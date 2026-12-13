@@ -77,7 +77,6 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +85,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.story.catalog.StoryMood
@@ -136,6 +134,54 @@ import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_action_edit
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.theater_action_save
+import com.promenar.infinity.resources.theater_badge_gm
+import com.promenar.infinity.resources.theater_badge_only_visible
+import com.promenar.infinity.resources.theater_badge_private_reply
+import com.promenar.infinity.resources.theater_badge_private_to
+import com.promenar.infinity.resources.theater_bookmarks_menu_save_action
+import com.promenar.infinity.resources.theater_branch_counter
+import com.promenar.infinity.resources.theater_branch_next_cd
+import com.promenar.infinity.resources.theater_branch_prev_cd
+import com.promenar.infinity.resources.theater_composer_mode_narrator
+import com.promenar.infinity.resources.theater_dice_crit_failure
+import com.promenar.infinity.resources.theater_dice_crit_success
+import com.promenar.infinity.resources.theater_dice_failure
+import com.promenar.infinity.resources.theater_dice_public_prefix
+import com.promenar.infinity.resources.theater_dice_secret_prefix
+import com.promenar.infinity.resources.theater_dice_success
+import com.promenar.infinity.resources.theater_hidden_private_event
+import com.promenar.infinity.resources.theater_hidden_secret_dice
+import com.promenar.infinity.resources.theater_hidden_secret_dice_multi
+import com.promenar.infinity.resources.theater_host_display_name
+import com.promenar.infinity.resources.theater_live_actor_tool
+import com.promenar.infinity.resources.theater_live_backstage_compacting
+import com.promenar.infinity.resources.theater_live_backstage_planning
+import com.promenar.infinity.resources.theater_live_backstage_settlement
+import com.promenar.infinity.resources.theater_live_expanding_intent
+import com.promenar.infinity.resources.theater_msg_edit_hint
+import com.promenar.infinity.resources.theater_msg_edit_title
+import com.promenar.infinity.resources.theater_narrator_display_name
+import com.promenar.infinity.resources.theater_player_edit_hint_intent
+import com.promenar.infinity.resources.theater_player_edit_hint_prose
+import com.promenar.infinity.resources.theater_player_edit_mode_intent
+import com.promenar.infinity.resources.theater_player_edit_mode_prose
+import com.promenar.infinity.resources.theater_player_edit_submit_intent
+import com.promenar.infinity.resources.theater_player_edit_submit_prose
+import com.promenar.infinity.resources.theater_player_edit_title
+import com.promenar.infinity.resources.theater_presence_event_absent
+import com.promenar.infinity.resources.theater_presence_event_absent_note
+import com.promenar.infinity.resources.theater_presence_event_present
+import com.promenar.infinity.resources.theater_private_settle_action
+import com.promenar.infinity.resources.theater_room_empty_stage
+import com.promenar.infinity.resources.theater_source_intent_label
+import com.promenar.infinity.resources.theater_source_intent_toggle_cd
+import com.promenar.infinity.resources.theater_state_filter_player
+import com.promenar.infinity.resources.theater_sync_turn_eyebrow
+import org.jetbrains.compose.resources.stringResource
 
 /** 静谧居中舞台空态：对齐 ChatScreen 留白呼吸感，不使用沉重边框卡片。 */
 @Composable
@@ -167,7 +213,7 @@ internal fun TheaterStageEmptyPlaceholder(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = stringResource(R.string.theater_room_empty_stage),
+            text = stringResource(Res.string.theater_room_empty_stage),
             style = InfinityTypography.bodySmall,
             color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
             textAlign = TextAlign.Center,
@@ -212,7 +258,7 @@ internal fun TheaterStageHiddenPrivateRow(
                 )
                 Text(
                     text = stringResource(
-                        R.string.theater_hidden_private_event,
+                        Res.string.theater_hidden_private_event,
                         item.participantNames.joinToString("、"),
                     ),
                     style = InfinityTypography.labelSmall,
@@ -276,7 +322,7 @@ internal fun TheaterStageVisibleRow(
         if (onCreateBookmark != null && !busy) {
             { dismiss ->
                 InfinityMenuItem(
-                    text = { Text(stringResource(R.string.theater_bookmarks_menu_save_action)) },
+                    text = { Text(stringResource(Res.string.theater_bookmarks_menu_save_action)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.BookmarkAdd,
@@ -298,7 +344,7 @@ internal fun TheaterStageVisibleRow(
         if (item.canSettleWorldEffects && !busy) {
             { dismiss ->
                 InfinityMenuItem(
-                    text = { Text(stringResource(R.string.theater_private_settle_action)) },
+                    text = { Text(stringResource(Res.string.theater_private_settle_action)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -424,7 +470,7 @@ internal fun TheaterStageVisibleRow(
                                     modifier = Modifier.size(11.dp),
                                 )
                                 Text(
-                                    text = stringResource(R.string.theater_badge_private_to, privateNames.joinToString("、")),
+                                    text = stringResource(Res.string.theater_badge_private_to, privateNames.joinToString("、")),
                                     style = InfinityTypography.labelSmall,
                                     color = scheme.primary,
                                     maxLines = 1,
@@ -455,7 +501,7 @@ internal fun TheaterStageVisibleRow(
                                 { dismiss ->
                                     if (hasSourceIntent && item.canEdit && !busy) {
                                         InfinityMenuItem(
-                                            text = { Text(stringResource(R.string.chat_action_edit)) },
+                                            text = { Text(stringResource(Res.string.chat_action_edit)) },
                                             leadingIcon = {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Edit,
@@ -573,7 +619,7 @@ internal fun TheaterStageVisibleRow(
                                             modifier = Modifier.size(13.dp),
                                         )
                                         Text(
-                                            text = stringResource(R.string.theater_composer_mode_narrator),
+                                            text = stringResource(Res.string.theater_composer_mode_narrator),
                                             style = InfinityTypography.labelMedium,
                                             color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
                                             maxLines = 1,
@@ -669,19 +715,19 @@ internal fun TheaterStageVisibleRow(
                 stringResource(storyMoodLabelRes(it))
             }
             val speakerDisplayName = if (isGm) {
-                stringResource(R.string.theater_host_display_name)
+                stringResource(Res.string.theater_host_display_name)
             } else {
                 item.authorName
             }
             val mastheadMeta = buildList {
-                if (isGm) add(stringResource(R.string.theater_badge_gm))
+                if (isGm) add(stringResource(Res.string.theater_badge_gm))
                 if (moodLabel != null) add(moodLabel)
                 if (isPrivate) {
                     add(
                         if (isDirectorView) {
-                            stringResource(R.string.theater_badge_only_visible, item.privateAudienceNames!!.joinToString("、"))
+                            stringResource(Res.string.theater_badge_only_visible, item.privateAudienceNames!!.joinToString("、"))
                         } else {
-                            stringResource(R.string.theater_badge_private_reply)
+                            stringResource(Res.string.theater_badge_private_reply)
                         },
                     )
                 }
@@ -1009,7 +1055,7 @@ private fun TheaterPlayerIntentEditorCard(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = stringResource(R.string.theater_player_edit_title),
+                    text = stringResource(Res.string.theater_player_edit_title),
                     style = InfinityTypography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -1021,7 +1067,7 @@ private fun TheaterPlayerIntentEditorCard(
                     onClick = { editAsIntent = true },
                     label = {
                         Text(
-                            text = stringResource(R.string.theater_player_edit_mode_intent),
+                            text = stringResource(Res.string.theater_player_edit_mode_intent),
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -1035,7 +1081,7 @@ private fun TheaterPlayerIntentEditorCard(
                     onClick = { editAsIntent = false },
                     label = {
                         Text(
-                            text = stringResource(R.string.theater_player_edit_mode_prose),
+                            text = stringResource(Res.string.theater_player_edit_mode_prose),
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -1096,8 +1142,8 @@ private fun TheaterPlayerIntentEditorCard(
             }
             Text(
                 text = stringResource(
-                    if (editAsIntent) R.string.theater_player_edit_hint_intent
-                    else R.string.theater_player_edit_hint_prose,
+                    if (editAsIntent) Res.string.theater_player_edit_hint_intent
+                    else Res.string.theater_player_edit_hint_prose,
                 ),
                 style = InfinityTypography.bodySmall,
                 color = scheme.onSurfaceVariant,
@@ -1108,15 +1154,15 @@ private fun TheaterPlayerIntentEditorCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InfinityButton(
-                    text = stringResource(R.string.common_btn_cancel),
+                    text = stringResource(Res.string.common_btn_cancel),
                     onClick = onCancel,
                     variant = InfinityButtonVariant.Outline,
                     size = InfinityButtonSize.Compact,
                 )
                 InfinityButton(
                     text = stringResource(
-                        if (editAsIntent) R.string.theater_player_edit_submit_intent
-                        else R.string.theater_player_edit_submit_prose,
+                        if (editAsIntent) Res.string.theater_player_edit_submit_intent
+                        else Res.string.theater_player_edit_submit_prose,
                     ),
                     onClick = { if (canSave) onSubmit(activeField.text.trim(), editAsIntent) },
                     variant = InfinityButtonVariant.Primary,
@@ -1171,7 +1217,7 @@ private fun TheaterInlineMessageEditorCard(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = stringResource(R.string.theater_msg_edit_title),
+                    text = stringResource(Res.string.theater_msg_edit_title),
                     style = InfinityTypography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = scheme.onSurface,
@@ -1225,7 +1271,7 @@ private fun TheaterInlineMessageEditorCard(
                 )
             }
             Text(
-                text = stringResource(R.string.theater_msg_edit_hint),
+                text = stringResource(Res.string.theater_msg_edit_hint),
                 style = InfinityTypography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -1235,13 +1281,13 @@ private fun TheaterInlineMessageEditorCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InfinityButton(
-                    text = stringResource(R.string.common_btn_cancel),
+                    text = stringResource(Res.string.common_btn_cancel),
                     onClick = onCancel,
                     variant = InfinityButtonVariant.Outline,
                     size = InfinityButtonSize.Compact,
                 )
                 InfinityButton(
-                    text = stringResource(R.string.theater_action_save),
+                    text = stringResource(Res.string.theater_action_save),
                     onClick = { if (canSave) onSave(fieldValue.text.trim()) },
                     variant = InfinityButtonVariant.Primary,
                     size = InfinityButtonSize.Compact,
@@ -1293,13 +1339,13 @@ private fun TheaterInlineBranchStepper(
         ) {
             Icon(
                 imageVector = Icons.Rounded.ChevronLeft,
-                contentDescription = stringResource(R.string.theater_branch_prev_cd),
+                contentDescription = stringResource(Res.string.theater_branch_prev_cd),
                 tint = if (hasPrev) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.30f),
                 modifier = Modifier.size(16.dp),
             )
         }
         Text(
-            text = stringResource(R.string.theater_branch_counter, currentIdx + 1, totalBranches),
+            text = stringResource(Res.string.theater_branch_counter, currentIdx + 1, totalBranches),
             style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = scheme.onSurfaceVariant,
             maxLines = 1,
@@ -1325,7 +1371,7 @@ private fun TheaterInlineBranchStepper(
         ) {
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = stringResource(R.string.theater_branch_next_cd),
+                contentDescription = stringResource(Res.string.theater_branch_next_cd),
                 tint = if (hasNext) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.30f),
                 modifier = Modifier.size(16.dp),
             )
@@ -1344,9 +1390,9 @@ private fun TheaterStagePresenceCue(
     val accent = if (event.present) domain.success else domain.warning
     val operator = event.operatorName.ifBlank { fallbackOperator }
     val text = when {
-        event.present -> stringResource(R.string.theater_presence_event_present, operator, event.actorName)
-        event.note.isNotBlank() -> stringResource(R.string.theater_presence_event_absent_note, operator, event.actorName, event.note)
-        else -> stringResource(R.string.theater_presence_event_absent, operator, event.actorName)
+        event.present -> stringResource(Res.string.theater_presence_event_present, operator, event.actorName)
+        event.note.isNotBlank() -> stringResource(Res.string.theater_presence_event_absent_note, operator, event.actorName, event.note)
+        else -> stringResource(Res.string.theater_presence_event_absent, operator, event.actorName)
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1384,12 +1430,12 @@ internal fun TheaterStageDiceLine(roll: StoryDiceRollEntity) {
         info.isSecret -> domain.warning
         else -> scheme.primary
     }
-    val prefix = stringResource(if (info.isSecret) R.string.theater_dice_secret_prefix else R.string.theater_dice_public_prefix)
+    val prefix = stringResource(if (info.isSecret) Res.string.theater_dice_secret_prefix else Res.string.theater_dice_public_prefix)
     val outcomeText = when {
-        info.critical == "SUCCESS" -> stringResource(R.string.theater_dice_crit_success)
-        info.critical == "FAILURE" -> stringResource(R.string.theater_dice_crit_failure)
-        info.success == true -> stringResource(R.string.theater_dice_success)
-        info.success == false -> stringResource(R.string.theater_dice_failure)
+        info.critical == "SUCCESS" -> stringResource(Res.string.theater_dice_crit_success)
+        info.critical == "FAILURE" -> stringResource(Res.string.theater_dice_crit_failure)
+        info.success == true -> stringResource(Res.string.theater_dice_success)
+        info.success == false -> stringResource(Res.string.theater_dice_failure)
         else -> null
     }
     val segments = buildList {
@@ -1455,9 +1501,9 @@ private fun TheaterStageHiddenDiceLine(count: Int) {
         )
         Text(
             text = if (count == 1) {
-                stringResource(R.string.theater_hidden_secret_dice)
+                stringResource(Res.string.theater_hidden_secret_dice)
             } else {
-                stringResource(R.string.theater_hidden_secret_dice_multi, count)
+                stringResource(Res.string.theater_hidden_secret_dice_multi, count)
             },
             style = InfinityTypography.labelMedium,
             color = scheme.onSurfaceVariant,
@@ -1498,8 +1544,8 @@ internal fun TheaterAttachedIntentStrip(
     onToggle: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val intentPrefix = stringResource(R.string.theater_source_intent_label)
-    val toggleCd = stringResource(R.string.theater_source_intent_toggle_cd)
+    val intentPrefix = stringResource(Res.string.theater_source_intent_label)
+    val toggleCd = stringResource(Res.string.theater_source_intent_toggle_cd)
     val headerText = resolveAttachedIntentHeaderText(
         intentPrefix = intentPrefix,
         choiceLabel = choiceLabel,
@@ -1579,8 +1625,8 @@ internal fun TheaterStagePendingCommitRow(
     val scheme = MaterialTheme.colorScheme
     val wallpaper = LocalChatWallpaperConfig.current
     val darkSurface = scheme.background.luminance() < 0.5f
-    val hostLabel = stringResource(R.string.theater_host_display_name)
-    val narratorLabel = stringResource(R.string.theater_narrator_display_name)
+    val hostLabel = stringResource(Res.string.theater_host_display_name)
+    val narratorLabel = stringResource(Res.string.theater_narrator_display_name)
 
     if (pending.syncSegments.size >= 2) {
         TheaterPendingSyncAggregatedCard(
@@ -1823,7 +1869,7 @@ private fun TheaterPendingSyncAggregatedCard(
                         modifier = Modifier.size(12.dp),
                     )
                     Text(
-                        text = stringResource(R.string.theater_sync_turn_eyebrow),
+                        text = stringResource(Res.string.theater_sync_turn_eyebrow),
                         style = InfinityTypography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1953,8 +1999,8 @@ internal fun TheaterStageStreamingRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val mutedColor = scheme.onSurfaceVariant.copy(alpha = 0.72f)
-    val hostLabel = stringResource(R.string.theater_host_display_name)
-    val narratorLabel = stringResource(R.string.theater_narrator_display_name)
+    val hostLabel = stringResource(Res.string.theater_host_display_name)
+    val narratorLabel = stringResource(Res.string.theater_narrator_display_name)
     val seat = participants.firstOrNull { it.id == liveState.activeSpeakerParticipantId }
 
     // 多轨同步扩写中：已完成分轨保持原位稳定展示，避免轨间切换时回落为「调度中」闪烁
@@ -1968,7 +2014,7 @@ internal fun TheaterStageStreamingRow(
             } else {
                 ""
             },
-            activeSpeakerLabel = liveState.activeSpeakerName ?: stringResource(R.string.theater_state_filter_player),
+            activeSpeakerLabel = liveState.activeSpeakerName ?: stringResource(Res.string.theater_state_filter_player),
         )
         return
     }
@@ -1980,9 +2026,9 @@ internal fun TheaterStageStreamingRow(
 
     if (isBackstage) {
         val quietLabel = when (liveState.stage) {
-            StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_live_backstage_settlement)
-            StoryLiveStage.COMPACTION -> stringResource(R.string.theater_live_backstage_compacting)
-            else -> stringResource(R.string.theater_live_backstage_planning)
+            StoryLiveStage.HOST_SETTLEMENT -> stringResource(Res.string.theater_live_backstage_settlement)
+            StoryLiveStage.COMPACTION -> stringResource(Res.string.theater_live_backstage_compacting)
+            else -> stringResource(Res.string.theater_live_backstage_planning)
         }
         Row(
             modifier = Modifier
@@ -2007,7 +2053,7 @@ internal fun TheaterStageStreamingRow(
         val dark = MaterialTheme.infinityDomainColors.isDark
         val wallpaper = LocalChatWallpaperConfig.current
         val protagonistName = liveState.activeSpeakerName?.takeIf(String::isNotBlank)
-            ?: stringResource(R.string.theater_state_filter_player)
+            ?: stringResource(Res.string.theater_state_filter_player)
         val hasBody = liveState.streamingText.isNotBlank()
         val bubbleColor = if (wallpaper.isActive) {
             if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.86f)
@@ -2047,7 +2093,7 @@ internal fun TheaterStageStreamingRow(
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
-                                text = stringResource(R.string.theater_live_expanding_intent, protagonistName),
+                                text = stringResource(Res.string.theater_live_expanding_intent, protagonistName),
                                 style = InfinityTypography.labelMedium,
                                 color = scheme.primary,
                                 fontWeight = FontWeight.Medium,
@@ -2158,7 +2204,7 @@ internal fun TheaterStageStreamingRow(
                 }
                 if (liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS) {
                     Text(
-                        text = stringResource(R.string.theater_live_actor_tool),
+                        text = stringResource(Res.string.theater_live_actor_tool),
                         style = InfinityTypography.labelSmall,
                         color = mutedColor,
                         maxLines = 1,

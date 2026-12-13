@@ -34,11 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.story.orchestration.StoryChapterBookmarkItem
 import com.promenar.infinity.data.story.relation.STORY_RELATION_PLAYER_ID
 import com.promenar.infinity.data.story.relation.StoryRelationEdge
@@ -65,6 +63,49 @@ import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.roundToInt
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.theater_action_delete
+import com.promenar.infinity.resources.theater_action_save
+import com.promenar.infinity.resources.theater_bookmarks_create_title
+import com.promenar.infinity.resources.theater_bookmarks_edit_title
+import com.promenar.infinity.resources.theater_bookmarks_name_label
+import com.promenar.infinity.resources.theater_bookmarks_name_placeholder
+import com.promenar.infinity.resources.theater_bookmarks_note_label
+import com.promenar.infinity.resources.theater_bookmarks_note_placeholder
+import com.promenar.infinity.resources.theater_bookmarks_restore_confirm
+import com.promenar.infinity.resources.theater_bookmarks_restore_message
+import com.promenar.infinity.resources.theater_bookmarks_restore_shared_hint
+import com.promenar.infinity.resources.theater_bookmarks_restore_soft_hint
+import com.promenar.infinity.resources.theater_bookmarks_restore_title
+import com.promenar.infinity.resources.theater_clone_confirm
+import com.promenar.infinity.resources.theater_clone_dialog_title
+import com.promenar.infinity.resources.theater_clone_keep_portraits
+import com.promenar.infinity.resources.theater_clone_keep_portraits_desc
+import com.promenar.infinity.resources.theater_clone_title_label
+import com.promenar.infinity.resources.theater_clone_title_suffix
+import com.promenar.infinity.resources.theater_relations_attitude_label
+import com.promenar.infinity.resources.theater_relations_edit_title
+import com.promenar.infinity.resources.theater_relations_from_label
+import com.promenar.infinity.resources.theater_relations_note_label
+import com.promenar.infinity.resources.theater_relations_remove_btn
+import com.promenar.infinity.resources.theater_relations_save_btn
+import com.promenar.infinity.resources.theater_relations_tag_label
+import com.promenar.infinity.resources.theater_relations_tag_placeholder
+import com.promenar.infinity.resources.theater_relations_to_label
+import com.promenar.infinity.resources.theater_relations_visibility_label
+import com.promenar.infinity.resources.theater_reset_confirm
+import com.promenar.infinity.resources.theater_reset_dialog_message
+import com.promenar.infinity.resources.theater_reset_dialog_message_generic
+import com.promenar.infinity.resources.theater_reset_dialog_title
+import com.promenar.infinity.resources.theater_reset_draft_hint
+import com.promenar.infinity.resources.theater_reset_keep_hint
+import com.promenar.infinity.resources.theater_state_perm_actor
+import com.promenar.infinity.resources.theater_state_perm_actor_player
+import com.promenar.infinity.resources.theater_state_perm_gm
+import com.promenar.infinity.resources.theater_state_perm_player
+import com.promenar.infinity.resources.theater_state_perm_public
+import org.jetbrains.compose.resources.stringResource
 
 // ============================================================================================
 // #7 章节存档点新建/编辑 & 一键软回滚确认弹窗
@@ -89,11 +130,11 @@ internal fun TheaterCreateOrEditBookmarkDialog(
 
     InfinityConfirmDialog(
         title = stringResource(
-            if (isEdit) R.string.theater_bookmarks_edit_title else R.string.theater_bookmarks_create_title,
+            if (isEdit) Res.string.theater_bookmarks_edit_title else Res.string.theater_bookmarks_create_title,
         ),
         message = "",
-        confirmText = stringResource(R.string.theater_action_save),
-        cancelText = stringResource(R.string.common_cancel),
+        confirmText = stringResource(Res.string.theater_action_save),
+        cancelText = stringResource(Res.string.common_cancel),
         confirmEnabled = trimmedTitle.isNotEmpty(),
         onConfirm = {
             if (trimmedTitle.isNotEmpty()) {
@@ -106,10 +147,10 @@ internal fun TheaterCreateOrEditBookmarkDialog(
                 InfinityTextField(
                     value = title,
                     onValueChange = { title = it.take(120) },
-                    label = { Text(stringResource(R.string.theater_bookmarks_name_label)) },
+                    label = { Text(stringResource(Res.string.theater_bookmarks_name_label)) },
                     placeholder = {
                         Text(
-                            stringResource(R.string.theater_bookmarks_name_placeholder),
+                            stringResource(Res.string.theater_bookmarks_name_placeholder),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -121,10 +162,10 @@ internal fun TheaterCreateOrEditBookmarkDialog(
                 InfinityTextField(
                     value = note,
                     onValueChange = { note = it.take(1000) },
-                    label = { Text(stringResource(R.string.theater_bookmarks_note_label)) },
+                    label = { Text(stringResource(Res.string.theater_bookmarks_note_label)) },
                     placeholder = {
                         Text(
-                            stringResource(R.string.theater_bookmarks_note_placeholder),
+                            stringResource(Res.string.theater_bookmarks_note_placeholder),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -136,7 +177,7 @@ internal fun TheaterCreateOrEditBookmarkDialog(
                 )
                 if (isEdit && onDelete != null) {
                     InfinityButton(
-                        text = stringResource(R.string.theater_action_delete),
+                        text = stringResource(Res.string.theater_action_delete),
                         onClick = onDelete,
                         variant = InfinityButtonVariant.DestructiveSurface,
                         size = InfinityButtonSize.Compact,
@@ -160,10 +201,10 @@ internal fun TheaterRestoreBookmarkConfirmDialog(
     val domain = MaterialTheme.infinityDomainColors
 
     InfinityConfirmDialog(
-        title = stringResource(R.string.theater_bookmarks_restore_title, bookmark.title),
-        message = stringResource(R.string.theater_bookmarks_restore_message),
-        confirmText = stringResource(R.string.theater_bookmarks_restore_confirm),
-        cancelText = stringResource(R.string.common_cancel),
+        title = stringResource(Res.string.theater_bookmarks_restore_title, bookmark.title),
+        message = stringResource(Res.string.theater_bookmarks_restore_message),
+        confirmText = stringResource(Res.string.theater_bookmarks_restore_confirm),
+        cancelText = stringResource(Res.string.common_cancel),
         icon = Icons.Rounded.History,
         onConfirm = onConfirm,
         onCancel = onDismiss,
@@ -184,7 +225,7 @@ internal fun TheaterRestoreBookmarkConfirmDialog(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.CallSplit, contentDescription = null, tint = domain.success, modifier = Modifier.size(14.dp))
                         Text(
-                            text = stringResource(R.string.theater_bookmarks_restore_soft_hint),
+                            text = stringResource(Res.string.theater_bookmarks_restore_soft_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurface,
                             maxLines = 1,
@@ -197,7 +238,7 @@ internal fun TheaterRestoreBookmarkConfirmDialog(
                     ) {
                         Icon(Icons.Rounded.Info, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                         Text(
-                            text = stringResource(R.string.theater_bookmarks_restore_shared_hint),
+                            text = stringResource(Res.string.theater_bookmarks_restore_shared_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -279,7 +320,7 @@ internal fun TheaterRelationEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(R.string.theater_relations_edit_title),
+                    text = stringResource(Res.string.theater_relations_edit_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -288,7 +329,7 @@ internal fun TheaterRelationEditorSheet(
                 )
                 InfinityIconButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.common_cancel),
+                    contentDescription = stringResource(Res.string.common_cancel),
                     onClick = onDismiss,
                     variant = InfinityIconButtonVariant.Ghost,
                     size = InfinityIconButtonSize.Compact,
@@ -304,7 +345,7 @@ internal fun TheaterRelationEditorSheet(
             ) {
                 // 起点角色选择
                 Text(
-                    text = stringResource(R.string.theater_relations_from_label),
+                    text = stringResource(Res.string.theater_relations_from_label),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                 )
@@ -332,7 +373,7 @@ internal fun TheaterRelationEditorSheet(
 
                 // 目标角色选择
                 Text(
-                    text = stringResource(R.string.theater_relations_to_label),
+                    text = stringResource(Res.string.theater_relations_to_label),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                 )
@@ -356,10 +397,10 @@ internal fun TheaterRelationEditorSheet(
                 InfinityTextField(
                     value = label,
                     onValueChange = { label = it.take(80) },
-                    label = { Text(stringResource(R.string.theater_relations_tag_label)) },
+                    label = { Text(stringResource(Res.string.theater_relations_tag_label)) },
                     placeholder = {
                         Text(
-                            stringResource(R.string.theater_relations_tag_placeholder),
+                            stringResource(Res.string.theater_relations_tag_placeholder),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -386,7 +427,7 @@ internal fun TheaterRelationEditorSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(R.string.theater_relations_attitude_label),
+                                text = stringResource(Res.string.theater_relations_attitude_label),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurface,
                             )
@@ -412,7 +453,7 @@ internal fun TheaterRelationEditorSheet(
                 InfinityTextField(
                     value = note,
                     onValueChange = { note = it.take(500) },
-                    label = { Text(stringResource(R.string.theater_relations_note_label)) },
+                    label = { Text(stringResource(Res.string.theater_relations_note_label)) },
                     singleLine = false,
                     maxLines = 3,
                     compact = true,
@@ -420,7 +461,7 @@ internal fun TheaterRelationEditorSheet(
                 )
 
                 Text(
-                    text = stringResource(R.string.theater_relations_visibility_label),
+                    text = stringResource(Res.string.theater_relations_visibility_label),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                 )
@@ -432,11 +473,11 @@ internal fun TheaterRelationEditorSheet(
                 ) {
                     legalVisibilities.forEach { vis ->
                         val visText = when (vis) {
-                            StoryStateFieldVisibility.PUBLIC -> stringResource(R.string.theater_state_perm_public)
-                            StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(R.string.theater_state_perm_player)
-                            StoryStateFieldVisibility.ACTOR_PLAYER -> stringResource(R.string.theater_state_perm_actor_player, fromActorName)
-                            StoryStateFieldVisibility.ACTOR_SECRET -> stringResource(R.string.theater_state_perm_actor, fromActorName)
-                            StoryStateFieldVisibility.GM_ONLY -> stringResource(R.string.theater_state_perm_gm)
+                            StoryStateFieldVisibility.PUBLIC -> stringResource(Res.string.theater_state_perm_public)
+                            StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(Res.string.theater_state_perm_player)
+                            StoryStateFieldVisibility.ACTOR_PLAYER -> stringResource(Res.string.theater_state_perm_actor_player, fromActorName)
+                            StoryStateFieldVisibility.ACTOR_SECRET -> stringResource(Res.string.theater_state_perm_actor, fromActorName)
+                            StoryStateFieldVisibility.GM_ONLY -> stringResource(Res.string.theater_state_perm_gm)
                         }
                         InfinityFilterChip(
                             selected = visibility == vis,
@@ -450,7 +491,7 @@ internal fun TheaterRelationEditorSheet(
             InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
                 if (existingEdge != null) {
                     InfinityPillButton(
-                        text = stringResource(R.string.theater_relations_remove_btn),
+                        text = stringResource(Res.string.theater_relations_remove_btn),
                         onClick = {
                             onSave(StoryRelationUpdate(remove = listOf(StoryRelationKey(fromId, toId))))
                         },
@@ -458,12 +499,12 @@ internal fun TheaterRelationEditorSheet(
                     )
                 }
                 InfinityPillButton(
-                    text = stringResource(R.string.common_cancel),
+                    text = stringResource(Res.string.common_cancel),
                     onClick = onDismiss,
                     tone = InfinityPillTone.NEUTRAL,
                 )
                 InfinityPillButton(
-                    text = stringResource(R.string.theater_relations_save_btn),
+                    text = stringResource(Res.string.theater_relations_save_btn),
                     onClick = {
                         val trimmedLabel = label.trim()
                         if (trimmedLabel.isNotEmpty()) {
@@ -503,7 +544,7 @@ internal fun TheaterCloneRoomDialog(
     onConfirm: (newTitle: String, includePortraitOverrides: Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val defaultSuffix = stringResource(R.string.theater_clone_title_suffix)
+    val defaultSuffix = stringResource(Res.string.theater_clone_title_suffix)
     var title by remember(sourceTitle, defaultSuffix) {
         mutableStateOf((sourceTitle.take(100) + defaultSuffix).take(120))
     }
@@ -511,10 +552,10 @@ internal fun TheaterCloneRoomDialog(
     val trimmedTitle = title.trim()
 
     InfinityConfirmDialog(
-        title = stringResource(R.string.theater_clone_dialog_title),
+        title = stringResource(Res.string.theater_clone_dialog_title),
         message = "",
-        confirmText = stringResource(R.string.theater_clone_confirm),
-        cancelText = stringResource(R.string.common_cancel),
+        confirmText = stringResource(Res.string.theater_clone_confirm),
+        cancelText = stringResource(Res.string.common_cancel),
         icon = Icons.Rounded.ContentCopy,
         confirmEnabled = trimmedTitle.isNotEmpty(),
         onConfirm = {
@@ -528,7 +569,7 @@ internal fun TheaterCloneRoomDialog(
                 InfinityTextField(
                     value = title,
                     onValueChange = { title = it.take(120) },
-                    label = { Text(stringResource(R.string.theater_clone_title_label)) },
+                    label = { Text(stringResource(Res.string.theater_clone_title_label)) },
                     singleLine = true,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -548,7 +589,7 @@ internal fun TheaterCloneRoomDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = stringResource(R.string.theater_clone_keep_portraits),
+                                text = stringResource(Res.string.theater_clone_keep_portraits),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = scheme.onSurface,
@@ -556,7 +597,7 @@ internal fun TheaterCloneRoomDialog(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = stringResource(R.string.theater_clone_keep_portraits_desc),
+                                text = stringResource(Res.string.theater_clone_keep_portraits_desc),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -582,14 +623,14 @@ internal fun TheaterResetRoomConfirmDialog(
     val domain = MaterialTheme.infinityDomainColors
 
     InfinityConfirmDialog(
-        title = stringResource(R.string.theater_reset_dialog_title),
+        title = stringResource(Res.string.theater_reset_dialog_title),
         message = if (turnCount > 0) {
-            stringResource(R.string.theater_reset_dialog_message, turnCount)
+            stringResource(Res.string.theater_reset_dialog_message, turnCount)
         } else {
-            stringResource(R.string.theater_reset_dialog_message_generic)
+            stringResource(Res.string.theater_reset_dialog_message_generic)
         },
-        confirmText = stringResource(R.string.theater_reset_confirm),
-        cancelText = stringResource(R.string.common_cancel),
+        confirmText = stringResource(Res.string.theater_reset_confirm),
+        cancelText = stringResource(Res.string.common_cancel),
         isDestructive = true,
         icon = Icons.Rounded.RestartAlt,
         onConfirm = onConfirm,
@@ -612,7 +653,7 @@ internal fun TheaterResetRoomConfirmDialog(
                     ) {
                         Icon(Icons.Rounded.CheckCircleOutline, contentDescription = null, tint = domain.success, modifier = Modifier.size(14.dp))
                         Text(
-                            text = stringResource(R.string.theater_reset_keep_hint),
+                            text = stringResource(Res.string.theater_reset_keep_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurface,
                             maxLines = 1,
@@ -625,7 +666,7 @@ internal fun TheaterResetRoomConfirmDialog(
                     ) {
                         Icon(Icons.Rounded.Restore, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(14.dp))
                         Text(
-                            text = stringResource(R.string.theater_reset_draft_hint),
+                            text = stringResource(Res.string.theater_reset_draft_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,

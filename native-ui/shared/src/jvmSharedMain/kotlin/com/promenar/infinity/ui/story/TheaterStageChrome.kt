@@ -1,6 +1,8 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.story
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -44,7 +46,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.isImeVisible
+import com.promenar.infinity.ui.common.rememberPlatformImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -124,7 +126,6 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -137,7 +138,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -208,6 +208,75 @@ import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_context_percentage
+import com.promenar.infinity.resources.chat_context_usage_title
+import com.promenar.infinity.resources.chat_inspector_collapse
+import com.promenar.infinity.resources.chat_inspector_expand
+import com.promenar.infinity.resources.chat_inspector_restore_width
+import com.promenar.infinity.resources.chat_inspector_widen
+import com.promenar.infinity.resources.theater_composer_hint_narrator
+import com.promenar.infinity.resources.theater_composer_hint_private
+import com.promenar.infinity.resources.theater_composer_hint_private_intent
+import com.promenar.infinity.resources.theater_composer_hint_private_pick
+import com.promenar.infinity.resources.theater_composer_hint_private_settle
+import com.promenar.infinity.resources.theater_composer_hint_private_settle_intent
+import com.promenar.infinity.resources.theater_composer_hint_public
+import com.promenar.infinity.resources.theater_composer_hint_public_intent
+import com.promenar.infinity.resources.theater_composer_mode_narrator
+import com.promenar.infinity.resources.theater_composer_mode_private
+import com.promenar.infinity.resources.theater_composer_mode_public
+import com.promenar.infinity.resources.theater_context_usage_cd
+import com.promenar.infinity.resources.theater_header_external_badge
+import com.promenar.infinity.resources.theater_header_spoiler_locked_short
+import com.promenar.infinity.resources.theater_host_display_name
+import com.promenar.infinity.resources.theater_input_mode_intent
+import com.promenar.infinity.resources.theater_input_mode_prose
+import com.promenar.infinity.resources.theater_input_mode_toggle_cd
+import com.promenar.infinity.resources.theater_inspector_tab_cast
+import com.promenar.infinity.resources.theater_inspector_tab_graph
+import com.promenar.infinity.resources.theater_inspector_tab_settings
+import com.promenar.infinity.resources.theater_inspector_tab_state
+import com.promenar.infinity.resources.theater_list_pane_collapse_cd
+import com.promenar.infinity.resources.theater_list_pane_expand_cd
+import com.promenar.infinity.resources.theater_menu_clone_draft
+import com.promenar.infinity.resources.theater_menu_clone_safe_badge
+import com.promenar.infinity.resources.theater_menu_conclude_unlock
+import com.promenar.infinity.resources.theater_menu_delete_room
+import com.promenar.infinity.resources.theater_menu_rename_room
+import com.promenar.infinity.resources.theater_menu_reset_draft
+import com.promenar.infinity.resources.theater_menu_room_settings
+import com.promenar.infinity.resources.theater_menu_switch_director
+import com.promenar.infinity.resources.theater_menu_switch_player
+import com.promenar.infinity.resources.theater_narrator_advance_cd
+import com.promenar.infinity.resources.theater_narrator_display_name
+import com.promenar.infinity.resources.theater_portrait_clear_view_cd
+import com.promenar.infinity.resources.theater_portrait_mode_cd
+import com.promenar.infinity.resources.theater_portrait_mode_follow_default
+import com.promenar.infinity.resources.theater_portrait_mode_title
+import com.promenar.infinity.resources.theater_private_settle_chip
+import com.promenar.infinity.resources.theater_private_settle_chip_short
+import com.promenar.infinity.resources.theater_quick_choice_cd
+import com.promenar.infinity.resources.theater_recovery_detail_committed
+import com.promenar.infinity.resources.theater_recovery_detail_uncommitted
+import com.promenar.infinity.resources.theater_recovery_dismiss_cd
+import com.promenar.infinity.resources.theater_recovery_retry_action
+import com.promenar.infinity.resources.theater_recovery_title_generic
+import com.promenar.infinity.resources.theater_recovery_title_stage_actor
+import com.promenar.infinity.resources.theater_recovery_title_stage_character
+import com.promenar.infinity.resources.theater_recovery_title_stage_host_planning
+import com.promenar.infinity.resources.theater_recovery_title_stage_host_settlement
+import com.promenar.infinity.resources.theater_recovery_title_stage_intent
+import com.promenar.infinity.resources.theater_recovery_title_stage_narrator
+import com.promenar.infinity.resources.theater_rehearsal_section_title
+import com.promenar.infinity.resources.theater_room_actions_header
+import com.promenar.infinity.resources.theater_room_inspector_cd
+import com.promenar.infinity.resources.theater_room_more_cd
+import com.promenar.infinity.resources.theater_stage_present_short
+import com.promenar.infinity.resources.theater_sync_queue_add_cd
+import com.promenar.infinity.resources.theater_sync_queue_send_cd
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 剧场检视器四个页签的统一图标。 */
 internal fun TheaterInspectorTab.stageIcon(): ImageVector = when (this) {
@@ -218,11 +287,11 @@ internal fun TheaterInspectorTab.stageIcon(): ImageVector = when (this) {
 }
 
 /** 剧场检视器四个页签的短标题资源。 */
-internal fun TheaterInspectorTab.stageLabelRes(): Int = when (this) {
-    TheaterInspectorTab.STATE -> R.string.theater_inspector_tab_state
-    TheaterInspectorTab.CAST -> R.string.theater_inspector_tab_cast
-    TheaterInspectorTab.GRAPH -> R.string.theater_inspector_tab_graph
-    TheaterInspectorTab.SETTINGS -> R.string.theater_inspector_tab_settings
+internal fun TheaterInspectorTab.stageLabelRes(): StringResource = when (this) {
+    TheaterInspectorTab.STATE -> Res.string.theater_inspector_tab_state
+    TheaterInspectorTab.CAST -> Res.string.theater_inspector_tab_cast
+    TheaterInspectorTab.GRAPH -> Res.string.theater_inspector_tab_graph
+    TheaterInspectorTab.SETTINGS -> Res.string.theater_inspector_tab_settings
 }
 
 /** 汇总后台异步任务运行/异常态，用于顶栏与检视器角标。 */
@@ -321,8 +390,8 @@ internal fun TheaterStageTopBar(
                                         variant = InfinityIconButtonVariant.Ghost,
                                         size = InfinityIconButtonSize.Standard,
                                         contentDescription = stringResource(
-                                            if (expanded) R.string.theater_list_pane_collapse_cd
-                                            else R.string.theater_list_pane_expand_cd,
+                                            if (expanded) Res.string.theater_list_pane_collapse_cd
+                                            else Res.string.theater_list_pane_expand_cd,
                                         ),
                                     ) {
                                         Icon(
@@ -345,7 +414,7 @@ internal fun TheaterStageTopBar(
                                         .heightIn(min = if (hasStatusLine) 30.dp else 48.dp)
                                         .clickable(
                                             role = Role.Button,
-                                            onClickLabel = stringResource(R.string.theater_menu_rename_room),
+                                            onClickLabel = stringResource(Res.string.theater_menu_rename_room),
                                             onClick = onRenameRoom,
                                         )
                                         .padding(bottom = if (hasStatusLine) 1.dp else 0.dp),
@@ -411,7 +480,7 @@ internal fun TheaterStageTopBar(
                                                         modifier = Modifier.size(12.dp),
                                                     )
                                                     Text(
-                                                        text = stringResource(R.string.theater_header_spoiler_locked_short),
+                                                        text = stringResource(Res.string.theater_header_spoiler_locked_short),
                                                         style = metaStyle,
                                                         color = domain.warning,
                                                         maxLines = 1,
@@ -532,7 +601,7 @@ internal fun TheaterStageTopBar(
                                                         modifier = Modifier.size(13.dp),
                                                     )
                                                     Text(
-                                                        text = stringResource(R.string.theater_header_external_badge, extCount),
+                                                        text = stringResource(Res.string.theater_header_external_badge, extCount),
                                                         style = metaStyle,
                                                         color = scheme.onSurfaceVariant,
                                                         maxLines = 1,
@@ -551,7 +620,7 @@ internal fun TheaterStageTopBar(
                                     onClick = onToggleClearView,
                                     variant = InfinityIconButtonVariant.Ghost,
                                     size = InfinityIconButtonSize.Standard,
-                                    contentDescription = stringResource(R.string.theater_portrait_clear_view_cd),
+                                    contentDescription = stringResource(Res.string.theater_portrait_clear_view_cd),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Visibility,
@@ -576,7 +645,7 @@ internal fun TheaterStageTopBar(
                                 }
                                 // 窄屏面板入口：1:1 复刻 ChatScreen PanelHubButton 视觉语汇，点按直开 93% 熏黑毛玻璃抽屉
                                 val hubInteraction = remember { MutableInteractionSource() }
-                                val hubCd = stringResource(R.string.theater_room_inspector_cd)
+                                val hubCd = stringResource(Res.string.theater_room_inspector_cd)
                                 Box(
                                     modifier = Modifier
                                         .size(InfinitySpacing.MinimumTouchTarget)
@@ -636,7 +705,7 @@ internal fun TheaterStageTopBar(
                                     onClick = { optionsMenuOpen = true },
                                     variant = InfinityIconButtonVariant.Ghost,
                                     size = InfinityIconButtonSize.Standard,
-                                    contentDescription = stringResource(R.string.theater_room_more_cd),
+                                    contentDescription = stringResource(Res.string.theater_room_more_cd),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.MoreVert,
@@ -650,9 +719,9 @@ internal fun TheaterStageTopBar(
                                     alignToAnchorEnd = true,
                                     minWidth = 196.dp,
                                 ) {
-                                    InfinityMenuHeader(stringResource(R.string.theater_room_actions_header))
+                                    InfinityMenuHeader(stringResource(Res.string.theater_room_actions_header))
                                     InfinityMenuItem(
-                                        text = { Text(stringResource(R.string.theater_menu_rename_room)) },
+                                        text = { Text(stringResource(Res.string.theater_menu_rename_room)) },
                                         leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                         onClick = {
                                             optionsMenuOpen = false
@@ -661,7 +730,7 @@ internal fun TheaterStageTopBar(
                                     )
                                     if (isSpoilerLocked && !isDirectorView) {
                                         InfinityMenuItem(
-                                            text = { Text(stringResource(R.string.theater_menu_conclude_unlock)) },
+                                            text = { Text(stringResource(Res.string.theater_menu_conclude_unlock)) },
                                             leadingIcon = { Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                             onClick = {
                                                 optionsMenuOpen = false
@@ -673,8 +742,8 @@ internal fun TheaterStageTopBar(
                                             text = {
                                                 Text(
                                                     stringResource(
-                                                        if (isDirectorView) R.string.theater_menu_switch_player
-                                                        else R.string.theater_menu_switch_director,
+                                                        if (isDirectorView) Res.string.theater_menu_switch_player
+                                                        else Res.string.theater_menu_switch_director,
                                                     ),
                                                 )
                                             },
@@ -692,7 +761,7 @@ internal fun TheaterStageTopBar(
                                         )
                                     }
                                     InfinityMenuItem(
-                                        text = { Text(stringResource(R.string.theater_menu_room_settings)) },
+                                        text = { Text(stringResource(Res.string.theater_menu_room_settings)) },
                                         leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                         onClick = {
                                             optionsMenuOpen = false
@@ -702,13 +771,13 @@ internal fun TheaterStageTopBar(
                                     val canCloneRoom = !(isSpoilerLocked && !isDirectorView) && !isGenerating
                                     val canResetRoom = snapshot?.room?.spoilerLocked != true && !isGenerating
                                     InfinityMenuDivider()
-                                    InfinityMenuHeader(stringResource(R.string.theater_rehearsal_section_title))
+                                    InfinityMenuHeader(stringResource(Res.string.theater_rehearsal_section_title))
                                     InfinityMenuItem(
-                                        text = { Text(stringResource(R.string.theater_menu_clone_draft)) },
+                                        text = { Text(stringResource(Res.string.theater_menu_clone_draft)) },
                                         leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                         trailingIcon = {
                                             TheaterTagBadge(
-                                                text = stringResource(R.string.theater_menu_clone_safe_badge),
+                                                text = stringResource(Res.string.theater_menu_clone_safe_badge),
                                                 accent = domain.success,
                                             )
                                         },
@@ -719,7 +788,7 @@ internal fun TheaterStageTopBar(
                                         },
                                     )
                                     InfinityMenuItem(
-                                        text = { Text(stringResource(R.string.theater_menu_reset_draft)) },
+                                        text = { Text(stringResource(Res.string.theater_menu_reset_draft)) },
                                         leadingIcon = { Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                         enabled = canResetRoom,
                                         destructive = true,
@@ -730,7 +799,7 @@ internal fun TheaterStageTopBar(
                                     )
                                     InfinityMenuDivider()
                                     InfinityMenuItem(
-                                        text = { Text(stringResource(R.string.theater_menu_delete_room)) },
+                                        text = { Text(stringResource(Res.string.theater_menu_delete_room)) },
                                         leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                         destructive = true,
                                         onClick = {
@@ -808,7 +877,7 @@ internal fun TheaterStageComposerDock(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     val animationsEnabled = rememberAnimationsEnabled()
-    val hostLabel = stringResource(R.string.theater_host_display_name)
+    val hostLabel = stringResource(Res.string.theater_host_display_name)
     val privateNames = remember(presentActors, privateTargetIds, hostLabel) {
         presentActors
             .filter { it.id in privateTargetIds }
@@ -827,20 +896,20 @@ internal fun TheaterStageComposerDock(
 
     val placeholder = when (composerMode) {
         TheaterComposerMode.PUBLIC -> stringResource(
-            if (effectiveIntentActive) R.string.theater_composer_hint_public_intent
-            else R.string.theater_composer_hint_public,
+            if (effectiveIntentActive) Res.string.theater_composer_hint_public_intent
+            else Res.string.theater_composer_hint_public,
         )
-        TheaterComposerMode.NARRATOR -> stringResource(R.string.theater_composer_hint_narrator)
+        TheaterComposerMode.NARRATOR -> stringResource(Res.string.theater_composer_hint_narrator)
         TheaterComposerMode.PRIVATE -> when {
-            privateNames.isEmpty() -> stringResource(R.string.theater_composer_hint_private_pick)
+            privateNames.isEmpty() -> stringResource(Res.string.theater_composer_hint_private_pick)
             settleWorldEffects -> stringResource(
-                if (effectiveIntentActive) R.string.theater_composer_hint_private_settle_intent
-                else R.string.theater_composer_hint_private_settle,
+                if (effectiveIntentActive) Res.string.theater_composer_hint_private_settle_intent
+                else Res.string.theater_composer_hint_private_settle,
                 privateNames.joinToString("、"),
             )
             else -> stringResource(
-                if (effectiveIntentActive) R.string.theater_composer_hint_private_intent
-                else R.string.theater_composer_hint_private,
+                if (effectiveIntentActive) Res.string.theater_composer_hint_private_intent
+                else Res.string.theater_composer_hint_private,
                 privateNames.joinToString("、"),
             )
         }
@@ -962,9 +1031,9 @@ internal fun TheaterStageComposerDock(
                     TheaterComposerMode.NARRATOR -> Icons.Rounded.Campaign
                 }
                 val modeLabel = when (composerMode) {
-                    TheaterComposerMode.PUBLIC -> stringResource(R.string.theater_composer_mode_public)
-                    TheaterComposerMode.PRIVATE -> stringResource(R.string.theater_composer_mode_private)
-                    TheaterComposerMode.NARRATOR -> stringResource(R.string.theater_composer_mode_narrator)
+                    TheaterComposerMode.PUBLIC -> stringResource(Res.string.theater_composer_mode_public)
+                    TheaterComposerMode.PRIVATE -> stringResource(Res.string.theater_composer_mode_private)
+                    TheaterComposerMode.NARRATOR -> stringResource(Res.string.theater_composer_mode_narrator)
                 }
                 val toolbarScroll = rememberScrollState()
                 Row(
@@ -989,7 +1058,7 @@ internal fun TheaterStageComposerDock(
                             minWidth = 176.dp,
                         ) {
                             InfinityMenuItem(
-                                text = { Text(stringResource(R.string.theater_composer_mode_public)) },
+                                text = { Text(stringResource(Res.string.theater_composer_mode_public)) },
                                 leadingIcon = { Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 selected = composerMode == TheaterComposerMode.PUBLIC,
                                 onClick = {
@@ -998,7 +1067,7 @@ internal fun TheaterStageComposerDock(
                                 },
                             )
                             InfinityMenuItem(
-                                text = { Text(stringResource(R.string.theater_composer_mode_private)) },
+                                text = { Text(stringResource(Res.string.theater_composer_mode_private)) },
                                 leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 selected = composerMode == TheaterComposerMode.PRIVATE,
                                 onClick = {
@@ -1007,7 +1076,7 @@ internal fun TheaterStageComposerDock(
                                 },
                             )
                             InfinityMenuItem(
-                                text = { Text(stringResource(R.string.theater_composer_mode_narrator)) },
+                                text = { Text(stringResource(Res.string.theater_composer_mode_narrator)) },
                                 leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 selected = composerMode == TheaterComposerMode.NARRATOR,
                                 onClick = {
@@ -1018,12 +1087,12 @@ internal fun TheaterStageComposerDock(
                         }
                     }
 
-                    val inputModeToggleCd = stringResource(R.string.theater_input_mode_toggle_cd)
+                    val inputModeToggleCd = stringResource(Res.string.theater_input_mode_toggle_cd)
                     TheaterComposerToolControl(
                         icon = if (effectiveIntentActive) Icons.Rounded.AutoAwesome else Icons.Rounded.EditNote,
                         label = stringResource(
-                            if (effectiveIntentActive) R.string.theater_input_mode_intent
-                            else R.string.theater_input_mode_prose,
+                            if (effectiveIntentActive) Res.string.theater_input_mode_intent
+                            else Res.string.theater_input_mode_prose,
                         ),
                         active = effectiveIntentActive,
                         trailingChevron = false,
@@ -1037,7 +1106,7 @@ internal fun TheaterStageComposerDock(
 
                     Box {
                         val portraitShort = stringResource(storyPortraitModeShortLabelRes(effectivePortraitMode))
-                        val portraitCd = stringResource(R.string.theater_portrait_mode_cd)
+                        val portraitCd = stringResource(Res.string.theater_portrait_mode_cd, portraitShort)
                         if (compactToolbar) {
                             TheaterComposerIconToolControl(
                                 icon = storyPortraitModeIcon(effectivePortraitMode),
@@ -1059,7 +1128,7 @@ internal fun TheaterStageComposerDock(
                             onDismissRequest = { portraitModeMenuOpen = false },
                             minWidth = 214.dp,
                         ) {
-                            InfinityMenuHeader(stringResource(R.string.theater_portrait_mode_title))
+                            InfinityMenuHeader(stringResource(Res.string.theater_portrait_mode_title))
                             StoryPortraitDisplayMode.entries.forEach { mode ->
                                 InfinityMenuItem(
                                     text = { Text(stringResource(storyPortraitModeLabelRes(mode))) },
@@ -1080,7 +1149,7 @@ internal fun TheaterStageComposerDock(
                                     text = {
                                         Text(
                                             stringResource(
-                                                R.string.theater_portrait_mode_follow_default,
+                                                Res.string.theater_portrait_mode_follow_default,
                                                 stringResource(storyPortraitModeLabelRes(defaultPortraitMode)),
                                             ),
                                         )
@@ -1118,7 +1187,7 @@ internal fun TheaterStageComposerDock(
                 // A1 显式「加入本回合同步队列」圆形小图标按钮（紧邻发送键，有草稿即亮起）
                 val haptics = LocalInfinityHaptics.current
                 val canQueueDraft = draftText.isNotBlank() && !isGenerating
-                val queueAddCd = stringResource(R.string.theater_sync_queue_add_cd)
+                val queueAddCd = stringResource(Res.string.theater_sync_queue_add_cd)
                 val queueBtnFill = if (canQueueDraft) {
                     scheme.primary.copy(alpha = if (dark) 0.18f else 0.11f)
                 } else if (dark) {
@@ -1157,7 +1226,7 @@ internal fun TheaterStageComposerDock(
                 Spacer(Modifier.width(6.dp))
 
                 val syncSendCd = if (queuedSyncActions.isNotEmpty() && !isGenerating) {
-                    stringResource(R.string.theater_sync_queue_send_cd, totalSyncCount)
+                    stringResource(Res.string.theater_sync_queue_send_cd, totalSyncCount)
                 } else {
                     null
                 }
@@ -1306,27 +1375,27 @@ internal fun TheaterStageFailureRecoveryRow(
     val shape = RoundedCornerShape(12.dp)
 
     val title = when (failure.stage) {
-        StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_recovery_title_stage_host_planning)
-        StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_recovery_title_stage_host_settlement)
-        StoryLiveStage.NARRATOR -> stringResource(R.string.theater_recovery_title_stage_narrator)
-        StoryLiveStage.PLAYER_INTENT_EXPANSION -> stringResource(R.string.theater_recovery_title_stage_intent)
+        StoryLiveStage.HOST_PLANNING -> stringResource(Res.string.theater_recovery_title_stage_host_planning)
+        StoryLiveStage.HOST_SETTLEMENT -> stringResource(Res.string.theater_recovery_title_stage_host_settlement)
+        StoryLiveStage.NARRATOR -> stringResource(Res.string.theater_recovery_title_stage_narrator)
+        StoryLiveStage.PLAYER_INTENT_EXPANSION -> stringResource(Res.string.theater_recovery_title_stage_intent)
         StoryLiveStage.CHARACTER, StoryLiveStage.PRIVATE_HOST -> {
             val speaker = failure.speakerName?.takeIf(String::isNotBlank)
             if (speaker != null) {
-                stringResource(R.string.theater_recovery_title_stage_actor, speaker)
+                stringResource(Res.string.theater_recovery_title_stage_actor, speaker)
             } else {
-                stringResource(R.string.theater_recovery_title_stage_character)
+                stringResource(Res.string.theater_recovery_title_stage_character)
             }
         }
-        else -> stringResource(R.string.theater_recovery_title_generic)
+        else -> stringResource(Res.string.theater_recovery_title_generic)
     }
     val detail = if (failure.inputAlreadyCommitted) {
-        stringResource(R.string.theater_recovery_detail_committed, failure.errorMessage)
+        stringResource(Res.string.theater_recovery_detail_committed, failure.errorMessage)
     } else {
-        stringResource(R.string.theater_recovery_detail_uncommitted, failure.errorMessage)
+        stringResource(Res.string.theater_recovery_detail_uncommitted, failure.errorMessage)
     }
-    val retryLabel = stringResource(R.string.theater_recovery_retry_action)
-    val dismissCd = stringResource(R.string.theater_recovery_dismiss_cd)
+    val retryLabel = stringResource(Res.string.theater_recovery_retry_action)
+    val dismissCd = stringResource(Res.string.theater_recovery_dismiss_cd)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -1571,7 +1640,7 @@ private fun TheaterStageQuickChoicesBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         choices.forEach { choice ->
-            val choiceCd = stringResource(R.string.theater_quick_choice_cd, choice.label)
+            val choiceCd = stringResource(Res.string.theater_quick_choice_cd, choice.label)
             Surface(
                 shape = tileShape,
                 color = tileFill,
@@ -1645,7 +1714,7 @@ private fun TheaterStageContextUsageRingButton(
     val percentage = (progress * 100f).roundToInt()
     val threshold = usage.autoCompactionThreshold.toFloat().coerceIn(0.5f, 0.95f)
     val indicatorColor = if (progress > threshold) scheme.tertiary else scheme.primary
-    val cd = stringResource(R.string.theater_context_usage_cd) + " $percentage%"
+    val cd = stringResource(Res.string.theater_context_usage_cd) + " $percentage%"
 
     val tokenIndicatorState = remember(usage, isGenerating) {
         ChatViewModel.TokenIndicatorState(
@@ -1682,7 +1751,7 @@ private fun TheaterStageContextUsageRingButton(
         )
         if (showPercentage) {
             Text(
-                text = stringResource(R.string.chat_context_percentage, percentage),
+                text = stringResource(Res.string.chat_context_percentage, percentage),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1698,7 +1767,7 @@ private fun TheaterStageContextUsageRingButton(
         side = InfinityPopoverSide.Above,
         align = InfinityPopoverAlign.Auto,
         width = 320.dp,
-        title = stringResource(R.string.chat_context_usage_title),
+        title = stringResource(Res.string.chat_context_usage_title),
     ) {
         ContextUsagePanel(
             state = tokenIndicatorState,
@@ -1766,8 +1835,8 @@ private fun TheaterStageCastRibbon(
         ) {
             // 公开/旁白模式：首位固定为内置「旁白」软方砖（点击 = 主持人静默结算 + 旁白推进剧情）
             if (!isPrivateMode) {
-                val narratorLabel = stringResource(R.string.theater_narrator_display_name)
-                val narratorCd = stringResource(R.string.theater_narrator_advance_cd)
+                val narratorLabel = stringResource(Res.string.theater_narrator_display_name)
+                val narratorCd = stringResource(Res.string.theater_narrator_advance_cd)
                 val narratorFill = scheme.primary.copy(alpha = if (dark) 0.18f else 0.12f)
                 val narratorBorder = scheme.primary.copy(alpha = 0.42f)
                 Row(
@@ -1884,7 +1953,7 @@ private fun TheaterStageCastRibbon(
                 neutralBorder
             }
             val settleFg = if (settleWorldEffects) scheme.primary else scheme.onSurfaceVariant
-            val settleDesc = stringResource(R.string.theater_private_settle_chip)
+            val settleDesc = stringResource(Res.string.theater_private_settle_chip)
             Row(
                 modifier = Modifier
                     .height(30.dp)
@@ -1910,7 +1979,7 @@ private fun TheaterStageCastRibbon(
                     modifier = Modifier.size(12.dp),
                 )
                 Text(
-                    text = stringResource(R.string.theater_private_settle_chip_short),
+                    text = stringResource(Res.string.theater_private_settle_chip_short),
                     style = InfinityTypography.labelMedium,
                     color = settleFg,
                     fontWeight = if (settleWorldEffects) FontWeight.SemiBold else FontWeight.Normal,
@@ -1919,7 +1988,7 @@ private fun TheaterStageCastRibbon(
                 )
             }
         } else {
-            val castLabel = stringResource(R.string.theater_stage_present_short, npcActors.size)
+            val castLabel = stringResource(Res.string.theater_stage_present_short, npcActors.size)
             Box(
                 modifier = Modifier
                     .height(30.dp)
@@ -1969,7 +2038,7 @@ internal fun TheaterStageInspectorCard(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val paneLabel = stringResource(R.string.theater_room_inspector_cd)
+    val paneLabel = stringResource(Res.string.theater_room_inspector_cd)
     val haptics = LocalInfinityHaptics.current
     val useFrosted = floating || frosted
     val chrome = rememberFrostedChromeMaterial(
@@ -2045,7 +2114,7 @@ internal fun TheaterStageInspectorCard(
                             variant = InfinityIconButtonVariant.Ghost,
                             size = InfinityIconButtonSize.Compact,
                             contentDescription = stringResource(
-                                if (widened) R.string.chat_inspector_restore_width else R.string.chat_inspector_widen,
+                                if (widened) Res.string.chat_inspector_restore_width else Res.string.chat_inspector_widen,
                             ),
                         ) {
                             Icon(
@@ -2062,7 +2131,7 @@ internal fun TheaterStageInspectorCard(
                             },
                             variant = InfinityIconButtonVariant.Ghost,
                             size = InfinityIconButtonSize.Compact,
-                            contentDescription = stringResource(R.string.chat_inspector_collapse),
+                            contentDescription = stringResource(Res.string.chat_inspector_collapse),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardDoubleArrowRight,
@@ -2201,7 +2270,7 @@ internal fun TheaterStageInspectorStrip(
                     },
                     variant = InfinityIconButtonVariant.Ghost,
                     size = InfinityIconButtonSize.Standard,
-                    contentDescription = stringResource(R.string.chat_inspector_expand),
+                    contentDescription = stringResource(Res.string.chat_inspector_expand),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardDoubleArrowLeft,
@@ -2226,7 +2295,7 @@ internal fun TheaterStagePortraitDrawer(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val paneLabel = stringResource(R.string.theater_room_inspector_cd)
+    val paneLabel = stringResource(Res.string.theater_room_inspector_cd)
     val haptics = LocalInfinityHaptics.current
     val chrome = rememberFrostedChromeMaterial(FrostedChromeRole.PORTRAIT_DRAWER)
     val dark = MaterialTheme.infinityDomainColors.isDark
@@ -2234,7 +2303,7 @@ internal fun TheaterStagePortraitDrawer(
     val scope = rememberCoroutineScope()
     val dragOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = with(density) { 110.dp.toPx() }
-    val imeVisible = WindowInsets.isImeVisible
+    val imeVisible = rememberPlatformImeVisible()
     val drawerShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     BackHandler(enabled = true, onBack = onClose)
@@ -2353,7 +2422,7 @@ internal fun TheaterStagePortraitDrawer(
                                     },
                                     variant = InfinityIconButtonVariant.Ghost,
                                     size = InfinityIconButtonSize.Standard,
-                                    contentDescription = stringResource(R.string.chat_inspector_collapse),
+                                    contentDescription = stringResource(Res.string.chat_inspector_collapse),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,

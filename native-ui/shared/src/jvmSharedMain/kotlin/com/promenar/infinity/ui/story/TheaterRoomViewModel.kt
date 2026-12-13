@@ -3,7 +3,9 @@ package com.promenar.infinity.ui.story
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.promenar.infinity.InfinityApplication
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.promenar.infinity.platform.LegacyApplication
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.StoryReader
@@ -1755,31 +1757,37 @@ internal class TheaterRoomViewModel(
         val agents: List<AgentEntity>,
     )
 
-    class Factory(
-        private val app: InfinityApplication,
-        private val sessionId: String,
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = TheaterRoomViewModel(
-            sessionId = sessionId,
-            catalog = app.storyCatalogRepository,
-            roomManager = app.storyRoomManager,
-            snapshotService = app.storyRoomSnapshotService,
-            orchestrator = app.storyRoomOrchestrator,
-            roomDao = app.database.storyRoomDao(),
-            artifactDao = app.database.storyArtifactDao(),
-            loadAgents = { app.database.agentDao().getAll() },
-            defaultModelsFlow = app.storyDefaultModelStore.state,
-            backgroundStatusFlow = app.storyRoomBackgroundStatus,
-            onRetryBackgroundTasks = app::retryStoryBackgroundTasks,
-            onEnsureLoreIndexed = app::ensureStoryLoreIndexed,
-            externalKnowledgeService = app.storyExternalKnowledgeService,
-            draftStore = app.theaterComposerDraftStore,
-            persistScope = app.theaterDraftPersistScope,
-        ) as T
-    }
-
     companion object {
         private const val DRAFT_PERSIST_DEBOUNCE_MS = 300L
+
+        fun factory(application: LegacyApplication, sessionId: String): ViewModelProvider.Factory =
+            platformTheaterRoomViewModelFactory(application, sessionId)
+
+        fun factory(host: TheaterHostDependencies, sessionId: String): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                TheaterRoomViewModel(
+                    sessionId = sessionId,
+                    catalog = host.catalog,
+                    roomManager = host.roomManager,
+                    snapshotService = host.snapshotService,
+                    orchestrator = host.orchestrator,
+                    roomDao = host.roomDao,
+                    artifactDao = host.artifactDao,
+                    loadAgents = host.loadAgents,
+                    defaultModelsFlow = host.defaultModelStore.state,
+                    backgroundStatusFlow = host.backgroundStatusFlow,
+                    onRetryBackgroundTasks = host.onRetryBackgroundTasks,
+                    onEnsureLoreIndexed = host.onEnsureLoreIndexed,
+                    externalKnowledgeService = host.externalKnowledgeService,
+                    draftStore = host.draftStore,
+                    persistScope = host.draftPersistScope,
+                )
+            }
+        }
     }
 }
+
+internal expect fun platformTheaterRoomViewModelFactory(
+    application: LegacyApplication,
+    sessionId: String,
+): ViewModelProvider.Factory

@@ -66,7 +66,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -75,7 +74,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.context.StoryDiceLogItem
@@ -108,6 +106,67 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.theater_bookmarks_count_badge
+import com.promenar.infinity.resources.theater_bookmarks_creator_agent
+import com.promenar.infinity.resources.theater_bookmarks_creator_user
+import com.promenar.infinity.resources.theater_bookmarks_current_badge
+import com.promenar.infinity.resources.theater_bookmarks_default_act
+import com.promenar.infinity.resources.theater_bookmarks_edit_cd
+import com.promenar.infinity.resources.theater_bookmarks_empty
+import com.promenar.infinity.resources.theater_bookmarks_empty_hint
+import com.promenar.infinity.resources.theater_bookmarks_new_btn
+import com.promenar.infinity.resources.theater_bookmarks_off_branch_badge
+import com.promenar.infinity.resources.theater_bookmarks_restore_btn
+import com.promenar.infinity.resources.theater_bookmarks_title
+import com.promenar.infinity.resources.theater_dice_badge_public
+import com.promenar.infinity.resources.theater_dice_badge_secret
+import com.promenar.infinity.resources.theater_dice_crit_failure
+import com.promenar.infinity.resources.theater_dice_crit_success
+import com.promenar.infinity.resources.theater_dice_default_reason
+import com.promenar.infinity.resources.theater_dice_failure
+import com.promenar.infinity.resources.theater_dice_filter_all
+import com.promenar.infinity.resources.theater_dice_filter_critical
+import com.promenar.infinity.resources.theater_dice_filter_public
+import com.promenar.infinity.resources.theater_dice_filter_secret
+import com.promenar.infinity.resources.theater_dice_hidden_banner_count
+import com.promenar.infinity.resources.theater_dice_log_empty
+import com.promenar.infinity.resources.theater_dice_log_title
+import com.promenar.infinity.resources.theater_dice_log_total_badge
+import com.promenar.infinity.resources.theater_dice_success
+import com.promenar.infinity.resources.theater_portrait_override_anti_leak_hint
+import com.promenar.infinity.resources.theater_portrait_override_batch_btn
+import com.promenar.infinity.resources.theater_portrait_override_clear_slot_cd
+import com.promenar.infinity.resources.theater_portrait_override_count_badge
+import com.promenar.infinity.resources.theater_portrait_override_grid_title
+import com.promenar.infinity.resources.theater_portrait_override_lightbox_btn
+import com.promenar.infinity.resources.theater_portrait_override_restore_btn
+import com.promenar.infinity.resources.theater_portrait_override_slot_default
+import com.promenar.infinity.resources.theater_portrait_override_slot_fallback
+import com.promenar.infinity.resources.theater_portrait_override_slot_library
+import com.promenar.infinity.resources.theater_portrait_override_slot_tag
+import com.promenar.infinity.resources.theater_relations_detail_badge
+import com.promenar.infinity.resources.theater_relations_director_only_badge
+import com.promenar.infinity.resources.theater_relations_empty
+import com.promenar.infinity.resources.theater_relations_legend_friendly
+import com.promenar.infinity.resources.theater_relations_legend_hostile
+import com.promenar.infinity.resources.theater_relations_legend_secret
+import com.promenar.infinity.resources.theater_relations_legend_trust
+import com.promenar.infinity.resources.theater_relations_list_badge
+import com.promenar.infinity.resources.theater_relations_list_hint
+import com.promenar.infinity.resources.theater_relations_locked_hint
+import com.promenar.infinity.resources.theater_relations_matrix_badge
+import com.promenar.infinity.resources.theater_relations_matrix_hint
+import com.promenar.infinity.resources.theater_relations_row_to_col
+import com.promenar.infinity.resources.theater_relations_secret_badge
+import com.promenar.infinity.resources.theater_relations_title
+import com.promenar.infinity.resources.theater_relations_unset_label
+import com.promenar.infinity.resources.theater_seat_portrait_label_field
+import com.promenar.infinity.resources.theater_state_action_edit
+import com.promenar.infinity.resources.theater_state_subtab_board
+import com.promenar.infinity.resources.theater_state_subtab_bookmarks
+import com.promenar.infinity.resources.theater_state_subtab_dice
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 检视器「状态」顶标签内嵌三段子切换：状态 | 判定 | 存档（严守 4 顶层标签不膨胀）。
@@ -184,9 +243,9 @@ internal fun TheaterStateInspectorHub(
         ) {
             InfinitySegmentedControl(
                 segments = listOf(
-                    InfinitySegment(TheaterStateSubTab.BOARD, stringResource(R.string.theater_state_subtab_board)),
-                    InfinitySegment(TheaterStateSubTab.DICE, stringResource(R.string.theater_state_subtab_dice)),
-                    InfinitySegment(TheaterStateSubTab.BOOKMARKS, stringResource(R.string.theater_state_subtab_bookmarks)),
+                    InfinitySegment(TheaterStateSubTab.BOARD, stringResource(Res.string.theater_state_subtab_board)),
+                    InfinitySegment(TheaterStateSubTab.DICE, stringResource(Res.string.theater_state_subtab_dice)),
+                    InfinitySegment(TheaterStateSubTab.BOOKMARKS, stringResource(Res.string.theater_state_subtab_bookmarks)),
                 ),
                 selected = activeSubTab,
                 onSelect = { activeSubTab = it },
@@ -304,7 +363,7 @@ internal fun TheaterDiceLogSubTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.theater_dice_log_title),
+                    text = stringResource(Res.string.theater_dice_log_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -312,7 +371,7 @@ internal fun TheaterDiceLogSubTab(
                     softWrap = false,
                 )
                 TheaterTagBadge(
-                    text = stringResource(R.string.theater_dice_log_total_badge, orderedRolls.size + hiddenDiceCount),
+                    text = stringResource(Res.string.theater_dice_log_total_badge, orderedRolls.size + hiddenDiceCount),
                     accent = scheme.primary,
                 )
             }
@@ -334,12 +393,12 @@ internal fun TheaterDiceLogSubTab(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             val filters = buildList {
-                add(TheaterDiceFilter.ALL to stringResource(R.string.theater_dice_filter_all, orderedRolls.size))
-                add(TheaterDiceFilter.PUBLIC to stringResource(R.string.theater_dice_filter_public, publicCount))
+                add(TheaterDiceFilter.ALL to stringResource(Res.string.theater_dice_filter_all, orderedRolls.size))
+                add(TheaterDiceFilter.PUBLIC to stringResource(Res.string.theater_dice_filter_public, publicCount))
                 if (isDirectorView) {
-                    add(TheaterDiceFilter.SECRET to stringResource(R.string.theater_dice_filter_secret, secretCount))
+                    add(TheaterDiceFilter.SECRET to stringResource(Res.string.theater_dice_filter_secret, secretCount))
                 }
-                add(TheaterDiceFilter.CRITICAL to stringResource(R.string.theater_dice_filter_critical, criticalCount))
+                add(TheaterDiceFilter.CRITICAL to stringResource(Res.string.theater_dice_filter_critical, criticalCount))
             }
             filters.forEach { (filter, label) ->
                 InfinityFilterChip(
@@ -370,7 +429,7 @@ internal fun TheaterDiceLogSubTab(
             ) {
                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(13.dp))
                 Text(
-                    text = stringResource(R.string.theater_dice_hidden_banner_count, hiddenDiceCount),
+                    text = stringResource(Res.string.theater_dice_hidden_banner_count, hiddenDiceCount),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -386,7 +445,7 @@ internal fun TheaterDiceLogSubTab(
             if (filteredRolls.isEmpty()) {
                 item(key = "dice-empty") {
                     Text(
-                        text = stringResource(R.string.theater_dice_log_empty),
+                        text = stringResource(Res.string.theater_dice_log_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp),
@@ -416,10 +475,10 @@ internal fun TheaterDiceLogCard(
         else -> scheme.primary
     }
     val outcomeLabel = when {
-        item.critical == "SUCCESS" -> stringResource(R.string.theater_dice_crit_success)
-        item.critical == "FAILURE" -> stringResource(R.string.theater_dice_crit_failure)
-        item.success == true -> stringResource(R.string.theater_dice_success)
-        item.success == false -> stringResource(R.string.theater_dice_failure)
+        item.critical == "SUCCESS" -> stringResource(Res.string.theater_dice_crit_success)
+        item.critical == "FAILURE" -> stringResource(Res.string.theater_dice_crit_failure)
+        item.success == true -> stringResource(Res.string.theater_dice_success)
+        item.success == false -> stringResource(Res.string.theater_dice_failure)
         else -> null
     }
     val timeText = remember(item.createdAt) {
@@ -436,7 +495,7 @@ internal fun TheaterDiceLogCard(
         formatDiceThreshold(item.dc, item.skillValue)
     }
     val reasonText = item.reason?.takeIf(String::isNotBlank)
-        ?: stringResource(R.string.theater_dice_default_reason)
+        ?: stringResource(Res.string.theater_dice_default_reason)
     val borderAccent = if (item.isSecret) domain.warning.copy(alpha = 0.42f) else palette.hairline
 
     Surface(
@@ -482,7 +541,7 @@ internal fun TheaterDiceLogCard(
                     )
                     TheaterTagBadge(
                         text = stringResource(
-                            if (item.isSecret) R.string.theater_dice_badge_secret else R.string.theater_dice_badge_public,
+                            if (item.isSecret) Res.string.theater_dice_badge_secret else Res.string.theater_dice_badge_public,
                         ),
                         accent = if (item.isSecret) domain.warning else scheme.primary,
                     )
@@ -564,7 +623,7 @@ internal fun TheaterBookmarksSubTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.theater_bookmarks_title),
+                    text = stringResource(Res.string.theater_bookmarks_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -572,12 +631,12 @@ internal fun TheaterBookmarksSubTab(
                     softWrap = false,
                 )
                 TheaterTagBadge(
-                    text = stringResource(R.string.theater_bookmarks_count_badge, sorted.size),
+                    text = stringResource(Res.string.theater_bookmarks_count_badge, sorted.size),
                     accent = scheme.primary,
                 )
             }
             TheaterEvolutionPillButton(
-                label = stringResource(R.string.theater_bookmarks_new_btn),
+                label = stringResource(Res.string.theater_bookmarks_new_btn),
                 icon = Icons.Rounded.BookmarkAdd,
                 accent = scheme.primary,
                 filled = true,
@@ -603,7 +662,7 @@ internal fun TheaterBookmarksSubTab(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.theater_bookmarks_empty),
+                                text = stringResource(Res.string.theater_bookmarks_empty),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onSurface,
@@ -611,7 +670,7 @@ internal fun TheaterBookmarksSubTab(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = stringResource(R.string.theater_bookmarks_empty_hint),
+                                text = stringResource(Res.string.theater_bookmarks_empty_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -644,10 +703,10 @@ internal fun TheaterBookmarkCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val actBadge = bookmark.actLabel.trim().ifEmpty { stringResource(R.string.theater_bookmarks_default_act) }
+    val actBadge = bookmark.actLabel.trim().ifEmpty { stringResource(Res.string.theater_bookmarks_default_act) }
     val creatorLabel = when (bookmark.createdBy) {
-        "USER" -> stringResource(R.string.theater_bookmarks_creator_user)
-        "AGENT" -> stringResource(R.string.theater_bookmarks_creator_agent)
+        "USER" -> stringResource(Res.string.theater_bookmarks_creator_user)
+        "AGENT" -> stringResource(Res.string.theater_bookmarks_creator_agent)
         else -> bookmark.createdBy
     }
     val timeText = remember(bookmark.createdAt) {
@@ -661,7 +720,7 @@ internal fun TheaterBookmarkCard(
         if (timeText != null) add(timeText)
         if (creatorLabel.isNotBlank()) add(creatorLabel)
         if (!bookmark.isOnActiveBranch && !bookmark.isCurrentHead) {
-            add(stringResource(R.string.theater_bookmarks_off_branch_badge))
+            add(stringResource(Res.string.theater_bookmarks_off_branch_badge))
         }
     }
     val previewText = bookmark.note?.takeIf(String::isNotBlank)
@@ -708,7 +767,7 @@ internal fun TheaterBookmarkCard(
                 )
                 if (bookmark.isCurrentHead) {
                     TheaterTagBadge(
-                        text = stringResource(R.string.theater_bookmarks_current_badge),
+                        text = stringResource(Res.string.theater_bookmarks_current_badge),
                         accent = domain.success,
                         icon = Icons.Rounded.Check,
                     )
@@ -737,7 +796,7 @@ internal fun TheaterBookmarkCard(
                 )
                 if (!bookmark.isCurrentHead) {
                     TheaterEvolutionPillButton(
-                        label = stringResource(R.string.theater_bookmarks_restore_btn),
+                        label = stringResource(Res.string.theater_bookmarks_restore_btn),
                         icon = Icons.Rounded.History,
                         accent = scheme.primary,
                         onClick = onRestore,
@@ -755,7 +814,7 @@ internal fun TheaterBookmarkCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.theater_bookmarks_edit_cd),
+                            contentDescription = stringResource(Res.string.theater_bookmarks_edit_cd),
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp),
                         )
@@ -819,7 +878,7 @@ internal fun TheaterRelationsSection(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.theater_relations_title),
+                        text = stringResource(Res.string.theater_relations_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
@@ -829,8 +888,8 @@ internal fun TheaterRelationsSection(
                     if (actors.size >= 2) {
                         TheaterTagBadge(
                             text = stringResource(
-                                if (useMatrix) R.string.theater_relations_matrix_badge
-                                else R.string.theater_relations_list_badge,
+                                if (useMatrix) Res.string.theater_relations_matrix_badge
+                                else Res.string.theater_relations_list_badge,
                                 actors.size,
                             ),
                             accent = scheme.primary,
@@ -840,9 +899,9 @@ internal fun TheaterRelationsSection(
                 Text(
                     text = stringResource(
                         when {
-                            isSpoilerLocked -> R.string.theater_relations_locked_hint
-                            useMatrix -> R.string.theater_relations_matrix_hint
-                            else -> R.string.theater_relations_list_hint
+                            isSpoilerLocked -> Res.string.theater_relations_locked_hint
+                            useMatrix -> Res.string.theater_relations_matrix_hint
+                            else -> Res.string.theater_relations_list_hint
                         },
                     ),
                     style = MaterialTheme.typography.labelSmall,
@@ -853,7 +912,7 @@ internal fun TheaterRelationsSection(
             }
             if (canEdit) {
                 TheaterEvolutionPillButton(
-                    label = stringResource(R.string.theater_state_action_edit),
+                    label = stringResource(Res.string.theater_state_action_edit),
                     icon = Icons.Rounded.Edit,
                     accent = scheme.primary,
                     onClick = {
@@ -876,7 +935,7 @@ internal fun TheaterRelationsSection(
 
         if (actors.size < 2) {
             Text(
-                text = stringResource(R.string.theater_relations_empty),
+                text = stringResource(Res.string.theater_relations_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -904,7 +963,7 @@ internal fun TheaterRelationsSection(
                     ) {
                         Box(modifier = Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
                             Text(
-                                text = stringResource(R.string.theater_relations_row_to_col),
+                                text = stringResource(Res.string.theater_relations_row_to_col),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -970,16 +1029,16 @@ internal fun TheaterRelationsSection(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RelationLegendDot(label = stringResource(R.string.theater_relations_legend_trust), color = domain.success)
-                        RelationLegendDot(label = stringResource(R.string.theater_relations_legend_friendly), color = scheme.primary)
-                        RelationLegendDot(label = stringResource(R.string.theater_relations_legend_hostile), color = scheme.error)
+                        RelationLegendDot(label = stringResource(Res.string.theater_relations_legend_trust), color = domain.success)
+                        RelationLegendDot(label = stringResource(Res.string.theater_relations_legend_friendly), color = scheme.primary)
+                        RelationLegendDot(label = stringResource(Res.string.theater_relations_legend_hostile), color = scheme.error)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(10.dp))
                             Text(
-                                text = stringResource(R.string.theater_relations_legend_secret),
+                                text = stringResource(Res.string.theater_relations_legend_secret),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1059,7 +1118,7 @@ internal fun TheaterRelationsSection(
                                 )
                                 Spacer(Modifier.weight(1f))
                                 TheaterTagBadge(
-                                    text = stringResource(R.string.theater_relations_detail_badge),
+                                    text = stringResource(Res.string.theater_relations_detail_badge),
                                     accent = scheme.primary,
                                 )
                             }
@@ -1172,7 +1231,7 @@ private fun TheaterMatrixScoreTile(
         if (isSecret) {
             Icon(
                 imageVector = Icons.Rounded.Lock,
-                contentDescription = stringResource(R.string.theater_relations_secret_badge),
+                contentDescription = stringResource(Res.string.theater_relations_secret_badge),
                 tint = domain.warning,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -1247,12 +1306,12 @@ private fun TheaterBidirectionalEdgeBlock(
                 softWrap = false,
             )
             TheaterTagBadge(
-                text = edge?.label ?: stringResource(R.string.theater_relations_unset_label),
+                text = edge?.label ?: stringResource(Res.string.theater_relations_unset_label),
                 accent = tone,
             )
             if (isSecret) {
                 TheaterTagBadge(
-                    text = stringResource(R.string.theater_relations_secret_badge),
+                    text = stringResource(Res.string.theater_relations_secret_badge),
                     accent = domain.warning,
                     icon = Icons.Rounded.Lock,
                 )
@@ -1380,12 +1439,12 @@ private fun TheaterCompactDirectionRow(
                 softWrap = false,
             )
             TheaterTagBadge(
-                text = edge?.label ?: stringResource(R.string.theater_relations_unset_label),
+                text = edge?.label ?: stringResource(Res.string.theater_relations_unset_label),
                 accent = tone,
             )
             if (isSecret) {
                 TheaterTagBadge(
-                    text = stringResource(R.string.theater_relations_director_only_badge),
+                    text = stringResource(Res.string.theater_relations_director_only_badge),
                     accent = domain.warning,
                     icon = Icons.Rounded.Lock,
                 )
@@ -1479,7 +1538,7 @@ internal fun TheaterRoomPortraitOverrideCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.theater_portrait_override_grid_title),
+                    text = stringResource(Res.string.theater_portrait_override_grid_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -1488,14 +1547,14 @@ internal fun TheaterRoomPortraitOverrideCard(
                 )
                 if (configuredCount > 0) {
                     TheaterTagBadge(
-                        text = stringResource(R.string.theater_portrait_override_count_badge, configuredCount),
+                        text = stringResource(Res.string.theater_portrait_override_count_badge, configuredCount),
                         accent = domain.warning,
                     )
                 }
                 Spacer(Modifier.weight(1f))
                 if (configuredCount > 0) {
                     TheaterEvolutionPillButton(
-                        label = stringResource(R.string.theater_portrait_override_restore_btn),
+                        label = stringResource(Res.string.theater_portrait_override_restore_btn),
                         icon = Icons.Rounded.Refresh,
                         accent = scheme.onSurfaceVariant,
                         enabled = !busy,
@@ -1516,7 +1575,7 @@ internal fun TheaterRoomPortraitOverrideCard(
             ) {
                 Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(13.dp))
                 Text(
-                    text = stringResource(R.string.theater_portrait_override_anti_leak_hint),
+                    text = stringResource(Res.string.theater_portrait_override_anti_leak_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.primary,
                     maxLines = 1,
@@ -1528,7 +1587,7 @@ internal fun TheaterRoomPortraitOverrideCard(
                 InfinityTextField(
                     value = overrideLabel,
                     onValueChange = { onLabelChange(it.take(120)) },
-                    label = { Text(stringResource(R.string.theater_seat_portrait_label_field)) },
+                    label = { Text(stringResource(Res.string.theater_seat_portrait_label_field)) },
                     singleLine = true,
                     compact = true,
                     enabled = !busy,
@@ -1563,7 +1622,7 @@ internal fun TheaterRoomPortraitOverrideCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 InfinityButton(
-                    text = stringResource(R.string.theater_portrait_override_batch_btn),
+                    text = stringResource(Res.string.theater_portrait_override_batch_btn),
                     onClick = onBatchImport,
                     enabled = !busy,
                     variant = InfinityButtonVariant.AccentSurface,
@@ -1572,7 +1631,7 @@ internal fun TheaterRoomPortraitOverrideCard(
                     modifier = Modifier.weight(1f),
                 )
                 InfinityButton(
-                    text = stringResource(R.string.theater_portrait_override_lightbox_btn),
+                    text = stringResource(Res.string.theater_portrait_override_lightbox_btn),
                     onClick = onOpenLightbox,
                     enabled = hasAnyPreviewAsset && !busy,
                     variant = InfinityButtonVariant.Surface,
@@ -1598,12 +1657,12 @@ private fun TheaterPortraitOverrideSlotTile(
     val domain = MaterialTheme.infinityDomainColors
     val shape = RoundedCornerShape(10.dp)
     val slotLabel = if (entry.mood == null) {
-        stringResource(R.string.theater_portrait_override_slot_default)
+        stringResource(Res.string.theater_portrait_override_slot_default)
     } else {
         stringResource(storyMoodLabelRes(entry.mood.key))
     }
     val filled = entry.asset != null
-    val clearCd = stringResource(R.string.theater_portrait_override_clear_slot_cd, slotLabel)
+    val clearCd = stringResource(Res.string.theater_portrait_override_clear_slot_cd, slotLabel)
 
     Column(
         modifier = modifier,
@@ -1640,7 +1699,7 @@ private fun TheaterPortraitOverrideSlotTile(
                         .padding(horizontal = 4.dp, vertical = 1.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.theater_portrait_override_slot_tag),
+                        text = stringResource(Res.string.theater_portrait_override_slot_tag),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         fontWeight = FontWeight.SemiBold,
                         color = InfinityDarkDomainColors.warning,
@@ -1680,9 +1739,9 @@ private fun TheaterPortraitOverrideSlotTile(
                     Text(
                         text = stringResource(
                             if (hasOverridePack) {
-                                R.string.theater_portrait_override_slot_fallback
+                                Res.string.theater_portrait_override_slot_fallback
                             } else {
-                                R.string.theater_portrait_override_slot_library
+                                Res.string.theater_portrait_override_slot_library
                             },
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),

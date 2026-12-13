@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.story
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +44,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,7 +51,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.catalog.SupportState
 import com.promenar.infinity.data.model.effectiveMediaSettings
@@ -95,6 +92,26 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlin.math.abs
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_model_picker_search
+import com.promenar.infinity.resources.theater_dice_crit_failure
+import com.promenar.infinity.resources.theater_dice_crit_success
+import com.promenar.infinity.resources.theater_dice_failure
+import com.promenar.infinity.resources.theater_dice_public_prefix
+import com.promenar.infinity.resources.theater_dice_secret_prefix
+import com.promenar.infinity.resources.theater_dice_success
+import com.promenar.infinity.resources.theater_hidden_secret_dice
+import com.promenar.infinity.resources.theater_hidden_secret_dice_multi
+import com.promenar.infinity.resources.theater_schedule_gm_led
+import com.promenar.infinity.resources.theater_schedule_manual
+import com.promenar.infinity.resources.theater_schedule_natural
+import com.promenar.infinity.resources.theater_schedule_round_robin
+import com.promenar.infinity.resources.theater_schedule_short_gm_led
+import com.promenar.infinity.resources.theater_schedule_short_manual
+import com.promenar.infinity.resources.theater_schedule_short_natural
+import com.promenar.infinity.resources.theater_schedule_short_round_robin
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 @Immutable
 internal data class TheaterObsidianPalette(
@@ -297,20 +314,18 @@ internal fun TheaterTagBadge(
     }
 }
 
-@StringRes
-internal fun schedulingLabelRes(mode: String): Int = when (mode) {
-    "ROUND_ROBIN" -> R.string.theater_schedule_round_robin
-    "NATURAL" -> R.string.theater_schedule_natural
-    "GM_LED" -> R.string.theater_schedule_gm_led
-    else -> R.string.theater_schedule_manual
+internal fun schedulingLabelRes(mode: String): StringResource = when (mode) {
+    "ROUND_ROBIN" -> Res.string.theater_schedule_round_robin
+    "NATURAL" -> Res.string.theater_schedule_natural
+    "GM_LED" -> Res.string.theater_schedule_gm_led
+    else -> Res.string.theater_schedule_manual
 }
 
-@StringRes
-internal fun schedulingShortLabelRes(mode: String): Int = when (mode) {
-    "ROUND_ROBIN" -> R.string.theater_schedule_short_round_robin
-    "NATURAL" -> R.string.theater_schedule_short_natural
-    "GM_LED" -> R.string.theater_schedule_short_gm_led
-    else -> R.string.theater_schedule_short_manual
+internal fun schedulingShortLabelRes(mode: String): StringResource = when (mode) {
+    "ROUND_ROBIN" -> Res.string.theater_schedule_short_round_robin
+    "NATURAL" -> Res.string.theater_schedule_short_natural
+    "GM_LED" -> Res.string.theater_schedule_short_gm_led
+    else -> Res.string.theater_schedule_short_manual
 }
 
 internal fun theaterRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
@@ -358,15 +373,15 @@ internal fun TheaterDiceRollCard(
     }
 
     val prefix = if (isSecret) {
-        stringResource(R.string.theater_dice_secret_prefix)
+        stringResource(Res.string.theater_dice_secret_prefix)
     } else {
-        stringResource(R.string.theater_dice_public_prefix)
+        stringResource(Res.string.theater_dice_public_prefix)
     }
     val outcomeText = when {
-        critical == "SUCCESS" -> stringResource(R.string.theater_dice_crit_success)
-        critical == "FAILURE" -> stringResource(R.string.theater_dice_crit_failure)
-        success == true -> stringResource(R.string.theater_dice_success)
-        success == false -> stringResource(R.string.theater_dice_failure)
+        critical == "SUCCESS" -> stringResource(Res.string.theater_dice_crit_success)
+        critical == "FAILURE" -> stringResource(Res.string.theater_dice_crit_failure)
+        success == true -> stringResource(Res.string.theater_dice_success)
+        success == false -> stringResource(Res.string.theater_dice_failure)
         else -> null
     }
     val thresholdText = when {
@@ -434,9 +449,9 @@ internal fun TheaterHiddenDiceStrip(
             )
             Text(
                 text = if (count == 1) {
-                    stringResource(R.string.theater_hidden_secret_dice)
+                    stringResource(Res.string.theater_hidden_secret_dice)
                 } else {
-                    stringResource(R.string.theater_hidden_secret_dice_multi, count)
+                    stringResource(Res.string.theater_hidden_secret_dice_multi, count)
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = warning,
@@ -666,7 +681,7 @@ internal fun TheaterModelPickerSheet(
             InfinitySearchBar(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = stringResource(R.string.common_model_picker_search),
+                placeholder = stringResource(Res.string.common_model_picker_search),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             )
         }

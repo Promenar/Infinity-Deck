@@ -50,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
@@ -84,6 +82,53 @@ import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.text.NumberFormat
 import java.util.Locale
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.theater_action_cancel
+import com.promenar.infinity.resources.theater_action_retry
+import com.promenar.infinity.resources.theater_header_bg_failed
+import com.promenar.infinity.resources.theater_header_bg_running
+import com.promenar.infinity.resources.theater_scenario_act_hint
+import com.promenar.infinity.resources.theater_scenario_act_label
+import com.promenar.infinity.resources.theater_scenario_dialog_subtitle
+import com.promenar.infinity.resources.theater_scenario_dialog_title
+import com.promenar.infinity.resources.theater_scenario_gm_section
+import com.promenar.infinity.resources.theater_scenario_premise_label
+import com.promenar.infinity.resources.theater_scenario_private_goal_label
+import com.promenar.infinity.resources.theater_scenario_public_goal_label
+import com.promenar.infinity.resources.theater_scenario_public_section
+import com.promenar.infinity.resources.theater_scenario_save_btn
+import com.promenar.infinity.resources.theater_scenario_timeline_hint
+import com.promenar.infinity.resources.theater_scenario_timeline_label
+import com.promenar.infinity.resources.theater_scenario_truth_label
+import com.promenar.infinity.resources.theater_trace_backstage_detail
+import com.promenar.infinity.resources.theater_trace_degraded_fallback
+import com.promenar.infinity.resources.theater_trace_expand_cd
+import com.promenar.infinity.resources.theater_trace_external_cutoff_invalid
+import com.promenar.infinity.resources.theater_trace_external_detail_both
+import com.promenar.infinity.resources.theater_trace_external_detail_docs
+import com.promenar.infinity.resources.theater_trace_external_detail_graph
+import com.promenar.infinity.resources.theater_trace_external_detail_lexical_both
+import com.promenar.infinity.resources.theater_trace_external_detail_lexical_docs
+import com.promenar.infinity.resources.theater_trace_external_short
+import com.promenar.infinity.resources.theater_trace_external_stale
+import com.promenar.infinity.resources.theater_trace_external_unavailable
+import com.promenar.infinity.resources.theater_trace_failed_fallback
+import com.promenar.infinity.resources.theater_trace_graph_detail
+import com.promenar.infinity.resources.theater_trace_graph_short
+import com.promenar.infinity.resources.theater_trace_memory_detail_lexical
+import com.promenar.infinity.resources.theater_trace_memory_detail_semantic
+import com.promenar.infinity.resources.theater_trace_memory_short
+import com.promenar.infinity.resources.theater_trace_row_backstage
+import com.promenar.infinity.resources.theater_trace_row_external
+import com.promenar.infinity.resources.theater_trace_row_graph
+import com.promenar.infinity.resources.theater_trace_row_memory
+import com.promenar.infinity.resources.theater_trace_row_worldbook
+import com.promenar.infinity.resources.theater_trace_worldbook_detail
+import com.promenar.infinity.resources.theater_trace_worldbook_detail_no_sem
+import com.promenar.infinity.resources.theater_trace_worldbook_detail_trimmed
+import com.promenar.infinity.resources.theater_trace_worldbook_short
+import com.promenar.infinity.resources.theater_trace_worldbook_trimmed_short
+import org.jetbrains.compose.resources.stringResource
 
 internal enum class TheaterIndicatorTone { RUNNING, OK, DEGRADED, FAILED, MUTED }
 
@@ -166,25 +211,25 @@ internal fun rememberTheaterRetrievalTracePresentation(
     val segments = buildList {
         if (showLore) {
             if (trace.lorebookTrimmedCount > 0) {
-                add(stringResource(R.string.theater_trace_worldbook_trimmed_short, trace.lorebookHitCount, trace.lorebookTrimmedCount))
+                add(stringResource(Res.string.theater_trace_worldbook_trimmed_short, trace.lorebookHitCount, trace.lorebookTrimmedCount))
             } else {
-                add(stringResource(R.string.theater_trace_worldbook_short, trace.lorebookHitCount))
+                add(stringResource(Res.string.theater_trace_worldbook_short, trace.lorebookHitCount))
             }
         }
         if (showMemory) {
-            add(stringResource(R.string.theater_trace_memory_short, trace.memoryHitCount))
+            add(stringResource(Res.string.theater_trace_memory_short, trace.memoryHitCount))
         }
         if (showGraph) {
-            add(stringResource(R.string.theater_trace_graph_short, maxOf(trace.graphEdgeCount, trace.graphNodeCount)))
+            add(stringResource(Res.string.theater_trace_graph_short, maxOf(trace.graphEdgeCount, trace.graphNodeCount)))
         }
         if (showExternal) {
-            add(stringResource(R.string.theater_trace_external_short, externalTotalHits))
+            add(stringResource(Res.string.theater_trace_external_short, externalTotalHits))
         }
     }
     val fallbackSummary = when {
         !trace.reasonSummary.isNullOrBlank() -> trace.reasonSummary
-        trace.status == StoryRetrievalStatus.FAILED -> stringResource(R.string.theater_trace_failed_fallback)
-        else -> stringResource(R.string.theater_trace_degraded_fallback)
+        trace.status == StoryRetrievalStatus.FAILED -> stringResource(Res.string.theater_trace_failed_fallback)
+        else -> stringResource(Res.string.theater_trace_degraded_fallback)
     }
     val displaySegments = segments.ifEmpty { listOf(fallbackSummary) }
 
@@ -194,22 +239,22 @@ internal fun rememberTheaterRetrievalTracePresentation(
             val budgetStr = formatTheaterTokenExact(trace.lorebookBudgetTokens)
             val detailText = when {
                 trace.lorebookTrimmedCount > 0 -> stringResource(
-                    R.string.theater_trace_worldbook_detail_trimmed,
+                    Res.string.theater_trace_worldbook_detail_trimmed,
                     trace.lorebookHitCount, trace.lorebookTrimmedCount, usedStr, budgetStr,
                 )
                 trace.ragEnabled && trace.lorebookSemanticCount > 0 -> stringResource(
-                    R.string.theater_trace_worldbook_detail,
+                    Res.string.theater_trace_worldbook_detail,
                     trace.lorebookHitCount, trace.lorebookKeywordCount, trace.lorebookSemanticCount, usedStr, budgetStr,
                 )
                 else -> stringResource(
-                    R.string.theater_trace_worldbook_detail_no_sem,
+                    Res.string.theater_trace_worldbook_detail_no_sem,
                     trace.lorebookHitCount, usedStr, budgetStr,
                 )
             }
             add(
                 TheaterTraceDetailItem(
                     icon = Icons.AutoMirrored.Rounded.MenuBook,
-                    label = stringResource(R.string.theater_trace_row_worldbook),
+                    label = stringResource(Res.string.theater_trace_row_worldbook),
                     text = detailText,
                     tone = if (trace.lorebookTrimmedCount > 0) TheaterIndicatorTone.DEGRADED else TheaterIndicatorTone.OK,
                 ),
@@ -219,10 +264,10 @@ internal fun rememberTheaterRetrievalTracePresentation(
             add(
                 TheaterTraceDetailItem(
                     icon = Icons.Rounded.Memory,
-                    label = stringResource(R.string.theater_trace_row_memory),
+                    label = stringResource(Res.string.theater_trace_row_memory),
                     text = stringResource(
-                        if (trace.memorySemanticUsed) R.string.theater_trace_memory_detail_semantic
-                        else R.string.theater_trace_memory_detail_lexical,
+                        if (trace.memorySemanticUsed) Res.string.theater_trace_memory_detail_semantic
+                        else Res.string.theater_trace_memory_detail_lexical,
                         trace.memoryHitCount,
                     ),
                     tone = TheaterIndicatorTone.OK,
@@ -233,8 +278,8 @@ internal fun rememberTheaterRetrievalTracePresentation(
             add(
                 TheaterTraceDetailItem(
                     icon = Icons.Rounded.Hub,
-                    label = stringResource(R.string.theater_trace_row_graph),
-                    text = stringResource(R.string.theater_trace_graph_detail, trace.graphEdgeCount, trace.graphNodeCount),
+                    label = stringResource(Res.string.theater_trace_row_graph),
+                    text = stringResource(Res.string.theater_trace_graph_detail, trace.graphEdgeCount, trace.graphNodeCount),
                     tone = TheaterIndicatorTone.OK,
                 ),
             )
@@ -242,22 +287,22 @@ internal fun rememberTheaterRetrievalTracePresentation(
         if (showExternal) {
             val isLexical = trace.externalStatus == StoryExternalStatus.LEXICAL_ONLY
             val detailText = when (trace.externalStatus) {
-                StoryExternalStatus.SOURCE_UNAVAILABLE -> stringResource(R.string.theater_trace_external_unavailable)
-                StoryExternalStatus.CUTOFF_INVALID -> stringResource(R.string.theater_trace_external_cutoff_invalid)
-                StoryExternalStatus.STALE_CONTEXT -> stringResource(R.string.theater_trace_external_stale)
+                StoryExternalStatus.SOURCE_UNAVAILABLE -> stringResource(Res.string.theater_trace_external_unavailable)
+                StoryExternalStatus.CUTOFF_INVALID -> stringResource(Res.string.theater_trace_external_cutoff_invalid)
+                StoryExternalStatus.STALE_CONTEXT -> stringResource(Res.string.theater_trace_external_stale)
                 else -> when {
                     trace.externalHitCount > 0 && trace.externalGraphHitCount > 0 -> stringResource(
-                        if (isLexical) R.string.theater_trace_external_detail_lexical_both
-                        else R.string.theater_trace_external_detail_both,
+                        if (isLexical) Res.string.theater_trace_external_detail_lexical_both
+                        else Res.string.theater_trace_external_detail_both,
                         trace.externalHitCount,
                         trace.externalGraphHitCount,
                     )
                     trace.externalHitCount > 0 -> stringResource(
-                        if (isLexical) R.string.theater_trace_external_detail_lexical_docs
-                        else R.string.theater_trace_external_detail_docs,
+                        if (isLexical) Res.string.theater_trace_external_detail_lexical_docs
+                        else Res.string.theater_trace_external_detail_docs,
                         trace.externalHitCount,
                     )
-                    else -> stringResource(R.string.theater_trace_external_detail_graph, trace.externalGraphHitCount)
+                    else -> stringResource(Res.string.theater_trace_external_detail_graph, trace.externalGraphHitCount)
                 }
             }
             val externalTone = when (trace.externalStatus) {
@@ -270,7 +315,7 @@ internal fun rememberTheaterRetrievalTracePresentation(
             add(
                 TheaterTraceDetailItem(
                     icon = Icons.AutoMirrored.Rounded.LibraryBooks,
-                    label = stringResource(R.string.theater_trace_row_external),
+                    label = stringResource(Res.string.theater_trace_row_external),
                     text = detailText,
                     tone = externalTone,
                 ),
@@ -280,8 +325,8 @@ internal fun rememberTheaterRetrievalTracePresentation(
             add(
                 TheaterTraceDetailItem(
                     icon = Icons.Rounded.Lock,
-                    label = stringResource(R.string.theater_trace_row_backstage),
-                    text = stringResource(R.string.theater_trace_backstage_detail, trace.backstageHitCount ?: 0),
+                    label = stringResource(Res.string.theater_trace_row_backstage),
+                    text = stringResource(Res.string.theater_trace_backstage_detail, trace.backstageHitCount ?: 0),
                     tone = TheaterIndicatorTone.DEGRADED,
                 ),
             )
@@ -290,7 +335,7 @@ internal fun rememberTheaterRetrievalTracePresentation(
             add(
                 TheaterTraceDetailItem(
                     icon = Icons.Rounded.Memory,
-                    label = stringResource(R.string.theater_trace_row_memory),
+                    label = stringResource(Res.string.theater_trace_row_memory),
                     text = trace.reasonSummary,
                     tone = if (trace.status == StoryRetrievalStatus.FAILED) TheaterIndicatorTone.FAILED else TheaterIndicatorTone.DEGRADED,
                 ),
@@ -340,7 +385,7 @@ internal fun TheaterRetrievalTraceSummaryChip(
             .clickable(
                 enabled = presentation.details.isNotEmpty(),
                 role = Role.Button,
-                onClickLabel = stringResource(R.string.theater_trace_expand_cd),
+                onClickLabel = stringResource(Res.string.theater_trace_expand_cd),
                 onClick = onToggle,
             ),
     ) {
@@ -488,7 +533,7 @@ internal fun TheaterHeaderBackgroundPill(
     val scheme = MaterialTheme.colorScheme
     val tone = if (running) TheaterIndicatorTone.RUNNING else TheaterIndicatorTone.FAILED
     val border = if (running) scheme.primary.copy(alpha = 0.45f) else scheme.error.copy(alpha = 0.45f)
-    val label = stringResource(if (running) R.string.theater_header_bg_running else R.string.theater_header_bg_failed)
+    val label = stringResource(if (running) Res.string.theater_header_bg_running else Res.string.theater_header_bg_failed)
 
     Surface(
         shape = CircleShape,
@@ -633,7 +678,7 @@ internal fun TheaterInspectorSyncStrip(
             }
             if (showRetryButton) {
                 InfinityButton(
-                    text = stringResource(R.string.theater_action_retry),
+                    text = stringResource(Res.string.theater_action_retry),
                     onClick = onAction,
                     variant = InfinityButtonVariant.AccentSurface,
                     size = InfinityButtonSize.Compact,
@@ -644,7 +689,7 @@ internal fun TheaterInspectorSyncStrip(
                     onClick = onAction,
                     variant = InfinityIconButtonVariant.Ghost,
                     size = InfinityIconButtonSize.Compact,
-                    contentDescription = stringResource(R.string.theater_action_retry),
+                    contentDescription = stringResource(Res.string.theater_action_retry),
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                 }
@@ -698,13 +743,13 @@ internal fun TheaterScenarioEditorDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = stringResource(R.string.theater_scenario_dialog_title),
+                            text = stringResource(Res.string.theater_scenario_dialog_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.theater_scenario_dialog_subtitle),
+                            text = stringResource(Res.string.theater_scenario_dialog_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -713,7 +758,7 @@ internal fun TheaterScenarioEditorDialog(
                         onClick = onDismiss,
                         variant = InfinityIconButtonVariant.Ghost,
                         size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(R.string.theater_action_cancel),
+                        contentDescription = stringResource(Res.string.theater_action_cancel),
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -728,7 +773,7 @@ internal fun TheaterScenarioEditorDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.theater_scenario_public_section),
+                        text = stringResource(Res.string.theater_scenario_public_section),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.primary,
                         fontWeight = FontWeight.SemiBold,
@@ -736,8 +781,8 @@ internal fun TheaterScenarioEditorDialog(
                     InfinityTextField(
                         value = currentAct,
                         onValueChange = { currentAct = it.take(80) },
-                        label = { Text(stringResource(R.string.theater_scenario_act_label)) },
-                        placeholder = { Text(stringResource(R.string.theater_scenario_act_hint)) },
+                        label = { Text(stringResource(Res.string.theater_scenario_act_label)) },
+                        placeholder = { Text(stringResource(Res.string.theater_scenario_act_hint)) },
                         singleLine = true,
                         compact = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -745,7 +790,7 @@ internal fun TheaterScenarioEditorDialog(
                     InfinityTextField(
                         value = publicObjective,
                         onValueChange = { publicObjective = it },
-                        label = { Text(stringResource(R.string.theater_scenario_public_goal_label)) },
+                        label = { Text(stringResource(Res.string.theater_scenario_public_goal_label)) },
                         minLines = 2,
                         maxLines = 4,
                         compact = true,
@@ -754,7 +799,7 @@ internal fun TheaterScenarioEditorDialog(
                     InfinityTextField(
                         value = premise,
                         onValueChange = { premise = it },
-                        label = { Text(stringResource(R.string.theater_scenario_premise_label)) },
+                        label = { Text(stringResource(Res.string.theater_scenario_premise_label)) },
                         minLines = 2,
                         maxLines = 4,
                         compact = true,
@@ -783,7 +828,7 @@ internal fun TheaterScenarioEditorDialog(
                                         modifier = Modifier.size(14.dp),
                                     )
                                     Text(
-                                        text = stringResource(R.string.theater_scenario_gm_section),
+                                        text = stringResource(Res.string.theater_scenario_gm_section),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = domain.warning,
                                         fontWeight = FontWeight.SemiBold,
@@ -792,7 +837,7 @@ internal fun TheaterScenarioEditorDialog(
                                 InfinityTextField(
                                     value = hiddenTruth,
                                     onValueChange = { hiddenTruth = it },
-                                    label = { Text(stringResource(R.string.theater_scenario_truth_label)) },
+                                    label = { Text(stringResource(Res.string.theater_scenario_truth_label)) },
                                     minLines = 2,
                                     maxLines = 5,
                                     compact = true,
@@ -801,8 +846,8 @@ internal fun TheaterScenarioEditorDialog(
                                 InfinityTextField(
                                     value = worldTimeline,
                                     onValueChange = { worldTimeline = it },
-                                    label = { Text(stringResource(R.string.theater_scenario_timeline_label)) },
-                                    supportingText = { Text(stringResource(R.string.theater_scenario_timeline_hint)) },
+                                    label = { Text(stringResource(Res.string.theater_scenario_timeline_label)) },
+                                    supportingText = { Text(stringResource(Res.string.theater_scenario_timeline_hint)) },
                                     minLines = 3,
                                     maxLines = 6,
                                     compact = true,
@@ -811,7 +856,7 @@ internal fun TheaterScenarioEditorDialog(
                                 InfinityTextField(
                                     value = privateObjective,
                                     onValueChange = { privateObjective = it },
-                                    label = { Text(stringResource(R.string.theater_scenario_private_goal_label)) },
+                                    label = { Text(stringResource(Res.string.theater_scenario_private_goal_label)) },
                                     minLines = 2,
                                     maxLines = 3,
                                     compact = true,
@@ -830,14 +875,14 @@ internal fun TheaterScenarioEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     InfinityButton(
-                        text = stringResource(R.string.theater_action_cancel),
+                        text = stringResource(Res.string.theater_action_cancel),
                         onClick = onDismiss,
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Standard,
                         modifier = Modifier.weight(1f),
                     )
                     InfinityButton(
-                        text = stringResource(R.string.theater_scenario_save_btn),
+                        text = stringResource(Res.string.theater_scenario_save_btn),
                         onClick = {
                             onSave(
                                 StoryRoomScenario(

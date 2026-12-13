@@ -1,7 +1,5 @@
 package com.promenar.infinity.ui.story
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,19 +64,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
-import com.promenar.infinity.data.manager.ProviderManager
-import com.promenar.infinity.data.story.catalog.StoryAvatarStore
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
@@ -92,8 +83,6 @@ import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.data.story.lore.LorebookFormat
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
-import android.net.Uri
-import com.promenar.infinity.ui.avatar.AvatarCropFiles
 import com.promenar.infinity.ui.avatar.rememberAvatarCropFromUriLauncher
 import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.common.BettboxListGroup
@@ -128,6 +117,96 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import com.promenar.infinity.platform.LegacyImageUri
+import com.promenar.infinity.ui.avatar.avatarFileImageUri
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.avatar_editor_replace_failed
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.common_cd_back
+import com.promenar.infinity.resources.theater_action_cancel
+import com.promenar.infinity.resources.theater_action_close
+import com.promenar.infinity.resources.theater_action_delete
+import com.promenar.infinity.resources.theater_action_save
+import com.promenar.infinity.resources.theater_delete_character_message
+import com.promenar.infinity.resources.theater_delete_character_title
+import com.promenar.infinity.resources.theater_delete_lorebook_message
+import com.promenar.infinity.resources.theater_delete_lorebook_title
+import com.promenar.infinity.resources.theater_delete_persona_message
+import com.promenar.infinity.resources.theater_delete_persona_title
+import com.promenar.infinity.resources.theater_editor_character_edit
+import com.promenar.infinity.resources.theater_editor_character_new
+import com.promenar.infinity.resources.theater_editor_lorebook_edit
+import com.promenar.infinity.resources.theater_editor_lorebook_new
+import com.promenar.infinity.resources.theater_editor_persona_edit
+import com.promenar.infinity.resources.theater_editor_persona_new
+import com.promenar.infinity.resources.theater_export_failed
+import com.promenar.infinity.resources.theater_export_json
+import com.promenar.infinity.resources.theater_export_png
+import com.promenar.infinity.resources.theater_export_success
+import com.promenar.infinity.resources.theater_field_default_persona
+import com.promenar.infinity.resources.theater_field_description
+import com.promenar.infinity.resources.theater_field_examples
+import com.promenar.infinity.resources.theater_field_first_message
+import com.promenar.infinity.resources.theater_field_model_default
+import com.promenar.infinity.resources.theater_field_model_override
+import com.promenar.infinity.resources.theater_field_name
+import com.promenar.infinity.resources.theater_field_personality
+import com.promenar.infinity.resources.theater_field_post_history
+import com.promenar.infinity.resources.theater_field_scan_depth
+import com.promenar.infinity.resources.theater_field_scenario
+import com.promenar.infinity.resources.theater_field_secret_notes
+import com.promenar.infinity.resources.theater_field_short_desc
+import com.promenar.infinity.resources.theater_field_speech_default
+import com.promenar.infinity.resources.theater_field_speech_model
+import com.promenar.infinity.resources.theater_field_system_prompt
+import com.promenar.infinity.resources.theater_field_tags
+import com.promenar.infinity.resources.theater_field_voice_id
+import com.promenar.infinity.resources.theater_lore_add_entry
+import com.promenar.infinity.resources.theater_lore_constant_desc
+import com.promenar.infinity.resources.theater_lore_constant_title
+import com.promenar.infinity.resources.theater_lore_edit_entry_title
+import com.promenar.infinity.resources.theater_lore_entries_title
+import com.promenar.infinity.resources.theater_lore_entry_constant
+import com.promenar.infinity.resources.theater_lore_entry_content
+import com.promenar.infinity.resources.theater_lore_entry_keys
+import com.promenar.infinity.resources.theater_lore_entry_secondary
+import com.promenar.infinity.resources.theater_lore_entry_title
+import com.promenar.infinity.resources.theater_lore_vis_badge_custom
+import com.promenar.infinity.resources.theater_lore_vis_badge_gm
+import com.promenar.infinity.resources.theater_lore_vis_gm_only
+import com.promenar.infinity.resources.theater_lore_vis_hint
+import com.promenar.infinity.resources.theater_lore_vis_public
+import com.promenar.infinity.resources.theater_lore_vis_role_gm
+import com.promenar.infinity.resources.theater_lore_vis_role_player
+import com.promenar.infinity.resources.theater_lore_vis_section
+import com.promenar.infinity.resources.theater_lore_vis_selected
+import com.promenar.infinity.resources.theater_portrait_avatar_change
+import com.promenar.infinity.resources.theater_portrait_avatar_choose_new
+import com.promenar.infinity.resources.theater_portrait_avatar_clear
+import com.promenar.infinity.resources.theater_portrait_avatar_configured_badge
+import com.promenar.infinity.resources.theater_portrait_avatar_from_portrait
+import com.promenar.infinity.resources.theater_portrait_avatar_sync_hint
+import com.promenar.infinity.resources.theater_portrait_avatar_title
+import com.promenar.infinity.resources.theater_portrait_badge_dynamic
+import com.promenar.infinity.resources.theater_portrait_badge_loop
+import com.promenar.infinity.resources.theater_portrait_batch_import
+import com.promenar.infinity.resources.theater_portrait_batch_imported
+import com.promenar.infinity.resources.theater_portrait_clear
+import com.promenar.infinity.resources.theater_portrait_expressions_hint
+import com.promenar.infinity.resources.theater_portrait_expressions_title
+import com.promenar.infinity.resources.theater_portrait_main_hint
+import com.promenar.infinity.resources.theater_portrait_main_title
+import com.promenar.infinity.resources.theater_portrait_pick
+import com.promenar.infinity.resources.theater_portrait_replace
+import com.promenar.infinity.resources.theater_portrait_section_title
+import com.promenar.infinity.resources.theater_portrait_slot_add_cd
+import com.promenar.infinity.resources.theater_portrait_slot_clear
+import com.promenar.infinity.resources.theater_portrait_slot_preview
+import com.promenar.infinity.resources.theater_portrait_slot_replace
+import com.promenar.infinity.resources.theater_portrait_slot_sheet_title
+import com.promenar.infinity.resources.theater_section_model_voice
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.getString
 
 @Composable
 internal fun TheaterCharacterEditorScreen(
@@ -135,15 +214,14 @@ internal fun TheaterCharacterEditorScreen(
     onNavigateBack: () -> Unit,
     embeddedInWidePane: Boolean = false,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val app = context.applicationContext as InfinityApplication
+    val host = rememberPlatformTheaterHost()
+    val readCroppedAvatar = rememberTheaterCroppedAvatarReader()
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val avatarStore = remember(app) { StoryAvatarStore(File(app.filesDir, "avatars")) }
-    val providerModels by ProviderManager.getInstance().providerModels.collectAsState()
+    val avatarReplaceFailedMsg = stringResource(Res.string.avatar_editor_replace_failed)
+    val providerModels by host.providerManager.providerModels.collectAsState()
 
     var loaded by remember(cardId) { mutableStateOf<CharacterCardEntity?>(null) }
     var name by remember(cardId) { mutableStateOf("") }
@@ -174,11 +252,10 @@ internal fun TheaterCharacterEditorScreen(
     var showModelPicker by remember(cardId) { mutableStateOf(false) }
     var showSpeechPicker by remember(cardId) { mutableStateOf(false) }
     var showDeleteConfirm by remember(cardId) { mutableStateOf(false) }
-    var pendingExportBytes by remember(cardId) { mutableStateOf<ByteArray?>(null) }
 
     LaunchedEffect(cardId) {
         if (cardId != null) {
-            val row = withContext(Dispatchers.IO) { app.storyCatalogRepository.getCharacter(cardId) }
+            val row = withContext(Dispatchers.IO) { host.catalog.getCharacter(cardId) }
             if (row != null) {
                 loaded = row
                 name = row.name
@@ -201,20 +278,15 @@ internal fun TheaterCharacterEditorScreen(
         }
     }
 
-    val saveCroppedAvatar: (Uri) -> Unit = { croppedUri ->
+    val saveCroppedAvatar: (LegacyImageUri) -> Unit = { croppedUri ->
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) {
-                    val bytes = context.contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
-                        ?: error("无法读取裁切后的头像")
-                    avatarStore.saveImage(bytes)
-                }
+                val bytes = readCroppedAvatar(croppedUri)
+                withContext(Dispatchers.IO) { host.avatarFiles.saveImage(bytes) }
             }.onSuccess { savedPath ->
-                AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                 stagedAvatars += savedPath
                 avatarPath = savedPath
             }.onFailure { err ->
-                AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                 notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
             }
         }
@@ -223,14 +295,14 @@ internal fun TheaterCharacterEditorScreen(
     val avatarCropLauncher = rememberAvatarCropLauncher(
         onCropped = saveCroppedAvatar,
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
         },
     )
 
     val avatarFromPortraitCropLauncher = rememberAvatarCropFromUriLauncher(
         onCropped = saveCroppedAvatar,
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
         },
     )
 
@@ -255,7 +327,7 @@ internal fun TheaterCharacterEditorScreen(
                 )
             } else {
                 scope.launch {
-                    runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(imported) }
+                    runCatching { host.catalog.discardUnreferencedPortrait(imported) }
                 }
             }
         },
@@ -265,50 +337,50 @@ internal fun TheaterCharacterEditorScreen(
         },
     )
 
-    val batchImportExpressions = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        scope.launch {
-            importingPortrait = true
-            var importedCount = 0
-            var nextMap = portraitManifest.expressions
-            val unmatched = mutableListOf<StoryPortraitAsset>()
-            for (uri in uris) {
-                val asset = runCatching {
-                    importPortraitFromUri(context, app.storyCatalogRepository, uri)
-                }.onFailure { err ->
-                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
-                }.getOrNull() ?: continue
-                stagedPortraits += asset
-                val matched = matchMoodFromFileName(queryDisplayName(context, uri))
-                if (matched != null) {
-                    nextMap = nextMap + (matched.key to asset)
-                    importedCount++
-                } else {
-                    unmatched += asset
-                }
-            }
-            if (unmatched.isNotEmpty()) {
-                val openMoods = StoryMood.entries.filter { it.key !in nextMap }
-                unmatched.forEachIndexed { idx, asset ->
-                    val slot = openMoods.getOrNull(idx)
-                    if (slot != null) {
-                        nextMap = nextMap + (slot.key to asset)
+    val batchImportExpressions = rememberTheaterBatchPortraitPicker(
+        catalog = host.catalog,
+        allowVideo = true,
+        onLoadingChange = { importingPortrait = it },
+        onImported = { importedItems ->
+            scope.launch {
+                var importedCount = 0
+                var nextMap = portraitManifest.expressions
+                val unmatched = mutableListOf<StoryPortraitAsset>()
+                for (item in importedItems) {
+                    stagedPortraits += item.asset
+                    val matched = matchMoodFromFileName(item.displayName)
+                    if (matched != null) {
+                        nextMap = nextMap + (matched.key to item.asset)
                         importedCount++
                     } else {
-                        runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(asset) }
+                        unmatched += item.asset
                     }
                 }
+                if (unmatched.isNotEmpty()) {
+                    val openMoods = StoryMood.entries.filter { it.key !in nextMap }
+                    unmatched.forEachIndexed { idx, asset ->
+                        val slot = openMoods.getOrNull(idx)
+                        if (slot != null) {
+                            nextMap = nextMap + (slot.key to asset)
+                            importedCount++
+                        } else {
+                            runCatching { host.catalog.discardUnreferencedPortrait(asset) }
+                        }
+                    }
+                }
+                portraitManifest = portraitManifest.copy(expressions = nextMap)
+                if (importedCount > 0) {
+                    notice?.show(
+                        InfinityNoticeSeverity.SUCCESS,
+                        getString(Res.string.theater_portrait_batch_imported, importedCount),
+                    )
+                }
             }
-            portraitManifest = portraitManifest.copy(expressions = nextMap)
-            if (importedCount > 0) {
-                notice?.show(
-                    InfinityNoticeSeverity.SUCCESS,
-                    resources.getString(R.string.theater_portrait_batch_imported, importedCount),
-                )
-            }
-            importingPortrait = false
-        }
-    }
+        },
+        onError = { err ->
+            notice?.show(InfinityNoticeSeverity.ERROR, err)
+        },
+    )
 
     val discardStagedAndBack: () -> Unit = {
         val toClean = stagedPortraits.toList()
@@ -317,46 +389,40 @@ internal fun TheaterCharacterEditorScreen(
         stagedAvatars.clear()
         if (toClean.isNotEmpty() || avatarsToClean.isNotEmpty()) {
             scope.launch {
-                toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
-                avatarsToClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
+                toClean.forEach { runCatching { host.catalog.discardUnreferencedPortrait(it) } }
+                avatarsToClean.forEach { runCatching { host.catalog.discardUnreferencedAvatar(it) } }
             }
         }
         onNavigateBack()
     }
 
-    val exportPngLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        val bytes = pendingExportBytes ?: return@rememberLauncherForActivityResult
-        pendingExportBytes = null
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("无法写入文件")
-                }
-            }.onSuccess {
-                notice?.show(InfinityNoticeSeverity.SUCCESS, resources.getString(R.string.theater_export_success, name))
-            }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.theater_export_failed, err.message ?: ""))
+    val exportPng = rememberTheaterFileExporter(
+        mimeType = "image/png",
+        onSuccess = {
+            scope.launch {
+                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name))
             }
-        }
-    }
+        },
+        onError = { err ->
+            scope.launch {
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err))
+            }
+        },
+    )
 
-    val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val bytes = pendingExportBytes ?: return@rememberLauncherForActivityResult
-        pendingExportBytes = null
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("无法写入文件")
-                }
-            }.onSuccess {
-                notice?.show(InfinityNoticeSeverity.SUCCESS, resources.getString(R.string.theater_export_success, name))
-            }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.theater_export_failed, err.message ?: ""))
+    val exportJson = rememberTheaterFileExporter(
+        mimeType = "application/json",
+        onSuccess = {
+            scope.launch {
+                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name))
             }
-        }
-    }
+        },
+        onError = { err ->
+            scope.launch {
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err))
+            }
+        },
+    )
 
     val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     val speechModels = remember(providerModels) { providerModels.theaterSpeechModels() }
@@ -377,14 +443,14 @@ internal fun TheaterCharacterEditorScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (!embeddedInWidePane) {
-                InfinityIconButton(onClick = discardStagedAndBack, contentDescription = stringResource(R.string.common_cd_back)) {
+                InfinityIconButton(onClick = discardStagedAndBack, contentDescription = stringResource(Res.string.common_cd_back)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = stringResource(
-                        if (cardId == null) R.string.theater_editor_character_new else R.string.theater_editor_character_edit,
+                        if (cardId == null) Res.string.theater_editor_character_new else Res.string.theater_editor_character_edit,
                     ),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -406,7 +472,7 @@ internal fun TheaterCharacterEditorScreen(
                 InfinityIconButton(
                     onClick = { showDeleteConfirm = true },
                     size = if (embeddedInWidePane) InfinityIconButtonSize.Compact else InfinityIconButtonSize.Standard,
-                    contentDescription = stringResource(R.string.theater_action_delete),
+                    contentDescription = stringResource(Res.string.theater_action_delete),
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(if (embeddedInWidePane) 18.dp else 22.dp))
                 }
@@ -415,7 +481,7 @@ internal fun TheaterCharacterEditorScreen(
                 InfinityIconButton(
                     onClick = onNavigateBack,
                     size = InfinityIconButtonSize.Compact,
-                    contentDescription = stringResource(R.string.theater_action_close),
+                    contentDescription = stringResource(Res.string.theater_action_close),
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -476,7 +542,7 @@ internal fun TheaterCharacterEditorScreen(
                             if (mainPortrait != null) {
                                 TheaterPortraitMediaSurface(
                                     asset = mainPortrait,
-                                    contentDescription = name.ifBlank { stringResource(R.string.theater_portrait_main_title) },
+                                    contentDescription = name.ifBlank { stringResource(Res.string.theater_portrait_main_title) },
                                     playMotion = false,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -500,7 +566,7 @@ internal fun TheaterCharacterEditorScreen(
                                                 modifier = Modifier.size(11.dp),
                                             )
                                             Text(
-                                                text = stringResource(R.string.theater_portrait_badge_loop),
+                                                text = stringResource(Res.string.theater_portrait_badge_loop),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = InfinityPureWhite,
                                             )
@@ -519,7 +585,7 @@ internal fun TheaterCharacterEditorScreen(
                                         modifier = Modifier.size(26.dp),
                                     )
                                     Text(
-                                        text = stringResource(R.string.theater_portrait_pick),
+                                        text = stringResource(Res.string.theater_portrait_pick),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant,
                                     )
@@ -535,7 +601,7 @@ internal fun TheaterCharacterEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.theater_portrait_section_title),
+                                    text = stringResource(Res.string.theater_portrait_section_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = scheme.onSurface,
@@ -550,7 +616,7 @@ internal fun TheaterCharacterEditorScreen(
                                 }
                             }
                             Text(
-                                text = stringResource(R.string.theater_portrait_main_hint),
+                                text = stringResource(Res.string.theater_portrait_main_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -560,7 +626,7 @@ internal fun TheaterCharacterEditorScreen(
                             ) {
                                 InfinityButton(
                                     text = stringResource(
-                                        if (mainPortrait != null) R.string.theater_portrait_replace else R.string.theater_portrait_pick,
+                                        if (mainPortrait != null) Res.string.theater_portrait_replace else Res.string.theater_portrait_pick,
                                     ),
                                     onClick = { mainPortraitCropLauncher.launch() },
                                     enabled = !importingPortrait,
@@ -571,7 +637,7 @@ internal fun TheaterCharacterEditorScreen(
                                 )
                                 if (mainPortrait != null) {
                                     InfinityButton(
-                                        text = stringResource(R.string.theater_portrait_slot_preview),
+                                        text = stringResource(Res.string.theater_portrait_slot_preview),
                                         onClick = {
                                             lightboxMood = StoryMood.NEUTRAL.key
                                             showLightbox = true
@@ -583,7 +649,7 @@ internal fun TheaterCharacterEditorScreen(
                                     InfinityIconButton(
                                         onClick = { portraitManifest = portraitManifest.copy(default = null) },
                                         size = InfinityIconButtonSize.Compact,
-                                        contentDescription = stringResource(R.string.theater_portrait_clear),
+                                        contentDescription = stringResource(Res.string.theater_portrait_clear),
                                     ) {
                                         Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                                     }
@@ -613,7 +679,7 @@ internal fun TheaterCharacterEditorScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.theater_portrait_avatar_title),
+                                        text = stringResource(Res.string.theater_portrait_avatar_title),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = scheme.onSurface,
@@ -622,13 +688,13 @@ internal fun TheaterCharacterEditorScreen(
                                     )
                                     if (!avatarPath.isNullOrBlank()) {
                                         TheaterTagBadge(
-                                            text = stringResource(R.string.theater_portrait_avatar_configured_badge),
+                                            text = stringResource(Res.string.theater_portrait_avatar_configured_badge),
                                             accent = scheme.primary,
                                         )
                                     }
                                 }
                                 Text(
-                                    text = stringResource(R.string.theater_portrait_avatar_sync_hint),
+                                    text = stringResource(Res.string.theater_portrait_avatar_sync_hint),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -644,11 +710,11 @@ internal fun TheaterCharacterEditorScreen(
                             if (mainPortrait != null) {
                                 val portraitImageSource = mainPortrait.posterPath ?: mainPortrait.path
                                 InfinityButton(
-                                    text = stringResource(R.string.theater_portrait_avatar_from_portrait),
+                                    text = stringResource(Res.string.theater_portrait_avatar_from_portrait),
                                     onClick = {
                                         val file = File(portraitImageSource)
                                         if (file.isFile) {
-                                            avatarFromPortraitCropLauncher.launch(Uri.fromFile(file))
+                                            avatarFromPortraitCropLauncher.launch(avatarFileImageUri(file))
                                         } else {
                                             avatarCropLauncher.launch()
                                         }
@@ -662,9 +728,9 @@ internal fun TheaterCharacterEditorScreen(
                             InfinityButton(
                                 text = stringResource(
                                     if (!avatarPath.isNullOrBlank()) {
-                                        R.string.theater_portrait_avatar_change
+                                        Res.string.theater_portrait_avatar_change
                                     } else {
-                                        R.string.theater_portrait_avatar_choose_new
+                                        Res.string.theater_portrait_avatar_choose_new
                                     },
                                 ),
                                 onClick = { avatarCropLauncher.launch() },
@@ -677,7 +743,7 @@ internal fun TheaterCharacterEditorScreen(
                                 InfinityIconButton(
                                     onClick = { avatarPath = null },
                                     size = InfinityIconButtonSize.Compact,
-                                    contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                                    contentDescription = stringResource(Res.string.theater_portrait_avatar_clear),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Delete,
@@ -701,20 +767,20 @@ internal fun TheaterCharacterEditorScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.theater_portrait_expressions_title, filledCount),
+                            text = stringResource(Res.string.theater_portrait_expressions_title, filledCount),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.primary,
                         )
                         Text(
-                            text = stringResource(R.string.theater_portrait_expressions_hint),
+                            text = stringResource(Res.string.theater_portrait_expressions_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
                     }
                     InfinityButton(
-                        text = stringResource(R.string.theater_portrait_batch_import),
-                        onClick = { batchImportExpressions.launch(THEATER_PORTRAIT_MIME_TYPES) },
+                        text = stringResource(Res.string.theater_portrait_batch_import),
+                        onClick = batchImportExpressions,
                         enabled = !importingPortrait,
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,
@@ -763,7 +829,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(stringResource(R.string.theater_field_name)) },
+                label = { Text(stringResource(Res.string.theater_field_name)) },
                 singleLine = true,
                 compact = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -771,7 +837,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = shortDesc,
                 onValueChange = { shortDesc = it },
-                label = { Text(stringResource(R.string.theater_field_short_desc)) },
+                label = { Text(stringResource(Res.string.theater_field_short_desc)) },
                 singleLine = true,
                 compact = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -779,7 +845,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = tagsText,
                 onValueChange = { tagsText = it },
-                label = { Text(stringResource(R.string.theater_field_tags)) },
+                label = { Text(stringResource(Res.string.theater_field_tags)) },
                 singleLine = true,
                 compact = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -787,7 +853,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text(stringResource(R.string.theater_field_description)) },
+                label = { Text(stringResource(Res.string.theater_field_description)) },
                 minLines = 3,
                 maxLines = 6,
                 modifier = Modifier.fillMaxWidth(),
@@ -795,7 +861,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = personality,
                 onValueChange = { personality = it },
-                label = { Text(stringResource(R.string.theater_field_personality)) },
+                label = { Text(stringResource(Res.string.theater_field_personality)) },
                 minLines = 2,
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
@@ -803,7 +869,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = scenario,
                 onValueChange = { scenario = it },
-                label = { Text(stringResource(R.string.theater_field_scenario)) },
+                label = { Text(stringResource(Res.string.theater_field_scenario)) },
                 minLines = 2,
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
@@ -811,7 +877,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = firstMessage,
                 onValueChange = { firstMessage = it },
-                label = { Text(stringResource(R.string.theater_field_first_message)) },
+                label = { Text(stringResource(Res.string.theater_field_first_message)) },
                 minLines = 2,
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
@@ -819,7 +885,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = examples,
                 onValueChange = { examples = it },
-                label = { Text(stringResource(R.string.theater_field_examples)) },
+                label = { Text(stringResource(Res.string.theater_field_examples)) },
                 minLines = 2,
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
@@ -827,7 +893,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = systemPrompt,
                 onValueChange = { systemPrompt = it },
-                label = { Text(stringResource(R.string.theater_field_system_prompt)) },
+                label = { Text(stringResource(Res.string.theater_field_system_prompt)) },
                 minLines = 2,
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
@@ -835,7 +901,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = postHistory,
                 onValueChange = { postHistory = it },
-                label = { Text(stringResource(R.string.theater_field_post_history)) },
+                label = { Text(stringResource(Res.string.theater_field_post_history)) },
                 minLines = 2,
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
@@ -851,7 +917,7 @@ internal fun TheaterCharacterEditorScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(15.dp))
                         Text(
-                            text = stringResource(R.string.theater_field_secret_notes),
+                            text = stringResource(Res.string.theater_field_secret_notes),
                             style = MaterialTheme.typography.labelMedium,
                             color = domain.warning,
                             fontWeight = FontWeight.SemiBold,
@@ -867,22 +933,22 @@ internal fun TheaterCharacterEditorScreen(
                 }
             }
 
-            InfinitySettingsSection(title = stringResource(R.string.theater_section_model_voice), bottomSpacing = 0.dp) {
+            InfinitySettingsSection(title = stringResource(Res.string.theater_section_model_voice), bottomSpacing = 0.dp) {
                 TheaterSelectRow(
                     icon = Icons.Rounded.SmartToy,
-                    title = stringResource(R.string.theater_field_model_override),
+                    title = stringResource(Res.string.theater_field_model_override),
                     value = chatModels.firstOrNull { it.id == modelId }?.name
                         ?: modelId?.let { resolveModelDisplayName(it, providerModels) }?.takeIf(String::isNotBlank)
-                        ?: stringResource(R.string.theater_field_model_default),
+                        ?: stringResource(Res.string.theater_field_model_default),
                     onClick = { showModelPicker = true },
                 )
                 InfinityGroupDivider()
                 TheaterSelectRow(
                     icon = Icons.Rounded.RecordVoiceOver,
-                    title = stringResource(R.string.theater_field_speech_model),
+                    title = stringResource(Res.string.theater_field_speech_model),
                     value = speechModels.firstOrNull { it.id == speechModelId }?.name
                         ?: speechModelId?.let { resolveModelDisplayName(it, providerModels) }?.takeIf(String::isNotBlank)
-                        ?: stringResource(R.string.theater_field_speech_default),
+                        ?: stringResource(Res.string.theater_field_speech_default),
                     onClick = { showSpeechPicker = true },
                 )
                 InfinityGroupDivider()
@@ -890,7 +956,7 @@ internal fun TheaterCharacterEditorScreen(
                     InfinityTextField(
                         value = voiceId,
                         onValueChange = { voiceId = it },
-                        label = { Text(stringResource(R.string.theater_field_voice_id)) },
+                        label = { Text(stringResource(Res.string.theater_field_voice_id)) },
                         singleLine = true,
                         compact = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -901,16 +967,15 @@ internal fun TheaterCharacterEditorScreen(
             if (loaded != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     InfinityButton(
-                        text = stringResource(R.string.theater_export_png),
+                        text = stringResource(Res.string.theater_export_png),
                         onClick = {
                             scope.launch {
                                 runCatching {
                                     withContext(Dispatchers.IO) {
-                                        app.storyCatalogRepository.exportCharacterPng(loaded!!.id, includeSecrets = false)
+                                        host.catalog.exportCharacterPng(loaded!!.id, includeSecrets = false)
                                     }
                                 }.onSuccess { bytes ->
-                                    pendingExportBytes = bytes
-                                    exportPngLauncher.launch("${name.ifBlank { "character" }}.png")
+                                    exportPng("${name.ifBlank { "character" }}.png", bytes)
                                 }.onFailure { err ->
                                     notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
                                 }
@@ -922,17 +987,16 @@ internal fun TheaterCharacterEditorScreen(
                         modifier = Modifier.weight(1f),
                     )
                     InfinityButton(
-                        text = stringResource(R.string.theater_export_json),
+                        text = stringResource(Res.string.theater_export_json),
                         onClick = {
                             scope.launch {
                                 runCatching {
                                     withContext(Dispatchers.IO) {
-                                        app.storyCatalogRepository.exportCharacterJson(loaded!!.id, CardSpecVersion.V3, includeSecrets = false)
+                                        host.catalog.exportCharacterJson(loaded!!.id, CardSpecVersion.V3, includeSecrets = false)
                                             .toByteArray(Charsets.UTF_8)
                                     }
                                 }.onSuccess { bytes ->
-                                    pendingExportBytes = bytes
-                                    exportJsonLauncher.launch("${name.ifBlank { "character" }}.json")
+                                    exportJson("${name.ifBlank { "character" }}.json", bytes)
                                 }.onFailure { err ->
                                     notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
                                 }
@@ -960,7 +1024,7 @@ internal fun TheaterCharacterEditorScreen(
             contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
-                text = stringResource(R.string.theater_action_save),
+                text = stringResource(Res.string.theater_action_save),
                 onClick = {
                     if (saving || name.isBlank()) return@InfinityButton
                     saving = true
@@ -992,13 +1056,13 @@ internal fun TheaterCharacterEditorScreen(
                     scope.launch {
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                val saved = app.storyCatalogRepository.saveCharacter(entity)
-                                app.storyCatalogRepository.updateCharacterPortraitManifest(saved.id, portraitManifest)
+                                val saved = host.catalog.saveCharacter(entity)
+                                host.catalog.updateCharacterPortraitManifest(saved.id, portraitManifest)
                                 val keptPaths = portraitManifest.allPaths()
                                 val unused = stagedPortraits.filter { it.path !in keptPaths }
-                                unused.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
+                                unused.forEach { runCatching { host.catalog.discardUnreferencedPortrait(it) } }
                                 val unusedAvatars = stagedAvatars.filter { it != avatarPath }
-                                unusedAvatars.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
+                                unusedAvatars.forEach { runCatching { host.catalog.discardUnreferencedAvatar(it) } }
                             }
                         }.onSuccess {
                             stagedPortraits.clear()
@@ -1022,8 +1086,8 @@ internal fun TheaterCharacterEditorScreen(
 
     TheaterModelPickerSheet(
         show = showModelPicker,
-        title = stringResource(R.string.theater_field_model_override),
-        defaultLabel = stringResource(R.string.theater_field_model_default),
+        title = stringResource(Res.string.theater_field_model_override),
+        defaultLabel = stringResource(Res.string.theater_field_model_default),
         selectedModelId = modelId,
         models = chatModels,
         onSelect = { modelId = it },
@@ -1032,8 +1096,8 @@ internal fun TheaterCharacterEditorScreen(
 
     TheaterModelPickerSheet(
         show = showSpeechPicker,
-        title = stringResource(R.string.theater_field_speech_model),
-        defaultLabel = stringResource(R.string.theater_field_speech_default),
+        title = stringResource(Res.string.theater_field_speech_model),
+        defaultLabel = stringResource(Res.string.theater_field_speech_default),
         selectedModelId = speechModelId,
         models = speechModels,
         onSelect = { speechModelId = it },
@@ -1046,14 +1110,14 @@ internal fun TheaterCharacterEditorScreen(
         show = activeSlotMood != null,
         onDismiss = { slotActionMood = null },
         title = activeSlotMood?.let {
-            stringResource(R.string.theater_portrait_slot_sheet_title, stringResource(storyMoodLabelRes(it.key)))
+            stringResource(Res.string.theater_portrait_slot_sheet_title, stringResource(storyMoodLabelRes(it.key)))
         },
         centeredMaxWidth = 420.dp,
     ) {
         if (activeSlotMood != null) {
             BettboxListGroup {
                 TheaterPickerOptionRow(
-                    label = stringResource(R.string.theater_portrait_slot_preview),
+                    label = stringResource(Res.string.theater_portrait_slot_preview),
                     leadingIcon = Icons.Rounded.Fullscreen,
                     onClick = {
                         slotActionMood = null
@@ -1063,7 +1127,7 @@ internal fun TheaterCharacterEditorScreen(
                 )
                 InfinityGroupDivider()
                 TheaterPickerOptionRow(
-                    label = stringResource(R.string.theater_portrait_slot_replace),
+                    label = stringResource(Res.string.theater_portrait_slot_replace),
                     leadingIcon = Icons.Rounded.Image,
                     onClick = {
                         slotActionMood = null
@@ -1073,7 +1137,7 @@ internal fun TheaterCharacterEditorScreen(
                 )
                 InfinityGroupDivider()
                 TheaterPickerOptionRow(
-                    label = stringResource(R.string.theater_portrait_slot_clear),
+                    label = stringResource(Res.string.theater_portrait_slot_clear),
                     leadingIcon = Icons.Rounded.Delete,
                     destructive = true,
                     onClick = {
@@ -1089,7 +1153,7 @@ internal fun TheaterCharacterEditorScreen(
 
     if (showLightbox) {
         TheaterPortraitLightbox(
-            actorName = name.ifBlank { stringResource(R.string.theater_editor_character_edit) },
+            actorName = name.ifBlank { stringResource(Res.string.theater_editor_character_edit) },
             subtitle = shortDesc.takeIf(String::isNotBlank),
             avatarPath = avatarPath,
             actorSeed = loaded?.id ?: name,
@@ -1105,13 +1169,13 @@ internal fun TheaterCharacterEditorScreen(
 
     if (showDeleteConfirm && loaded != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_delete_character_title),
-            message = stringResource(R.string.theater_delete_character_message),
-            confirmText = stringResource(R.string.theater_action_delete),
+            title = stringResource(Res.string.theater_delete_character_title),
+            message = stringResource(Res.string.theater_delete_character_message),
+            confirmText = stringResource(Res.string.theater_action_delete),
             onConfirm = {
                 showDeleteConfirm = false
                 scope.launch {
-                    withContext(Dispatchers.IO) { app.storyCatalogRepository.deleteCharacter(loaded!!.id) }
+                    withContext(Dispatchers.IO) { host.catalog.deleteCharacter(loaded!!.id) }
                     onNavigateBack()
                 }
             },
@@ -1174,7 +1238,7 @@ private fun CharacterExpressionSlotTile(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MotionPhotosOn,
-                                contentDescription = stringResource(R.string.theater_portrait_badge_dynamic),
+                                contentDescription = stringResource(Res.string.theater_portrait_badge_dynamic),
                                 tint = InfinityPureWhite,
                                 modifier = Modifier.size(10.dp),
                             )
@@ -1192,7 +1256,7 @@ private fun CharacterExpressionSlotTile(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.theater_portrait_slot_add_cd, label),
+                        contentDescription = stringResource(Res.string.theater_portrait_slot_add_cd, label),
                         tint = scheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1219,12 +1283,11 @@ internal fun TheaterPersonaEditorSheet(
     personaId: String?,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val app = context.applicationContext as InfinityApplication
+    val host = rememberPlatformTheaterHost()
+    val readCroppedAvatar = rememberTheaterCroppedAvatarReader()
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
-    val avatarStore = remember(app) { StoryAvatarStore(File(app.filesDir, "avatars")) }
+    val avatarReplaceFailedMsg = stringResource(Res.string.avatar_editor_replace_failed)
 
     var loaded by remember(show, personaId) { mutableStateOf<PlayerPersonaEntity?>(null) }
     var name by remember(show, personaId) { mutableStateOf("") }
@@ -1238,7 +1301,7 @@ internal fun TheaterPersonaEditorSheet(
 
     LaunchedEffect(show, personaId) {
         if (!show || personaId == null) return@LaunchedEffect
-        val row = withContext(Dispatchers.IO) { app.storyCatalogRepository.getPersona(personaId) }
+        val row = withContext(Dispatchers.IO) { host.catalog.getPersona(personaId) }
         if (row != null) {
             loaded = row
             name = row.name
@@ -1253,23 +1316,18 @@ internal fun TheaterPersonaEditorSheet(
         onCropped = { croppedUri ->
             scope.launch {
                 runCatching {
-                    withContext(Dispatchers.IO) {
-                        val bytes = context.contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
-                            ?: error("无法读取裁切后的头像")
-                        avatarStore.saveImage(bytes)
-                    }
+                    val bytes = readCroppedAvatar(croppedUri)
+                    withContext(Dispatchers.IO) { host.avatarFiles.saveImage(bytes) }
                 }.onSuccess { savedPath ->
-                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                     stagedAvatars += savedPath
                     avatarPath = savedPath
                 }.onFailure { err ->
-                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                     notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
                 }
             }
         },
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
         },
     )
 
@@ -1278,7 +1336,7 @@ internal fun TheaterPersonaEditorSheet(
         stagedAvatars.clear()
         if (toClean.isNotEmpty()) {
             scope.launch {
-                toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
+                toClean.forEach { runCatching { host.catalog.discardUnreferencedAvatar(it) } }
             }
         }
         onDismiss()
@@ -1288,14 +1346,14 @@ internal fun TheaterPersonaEditorSheet(
         show = show,
         onDismiss = discardStagedAndDismiss,
         title = stringResource(
-            if (personaId == null) R.string.theater_editor_persona_new else R.string.theater_editor_persona_edit,
+            if (personaId == null) Res.string.theater_editor_persona_new else Res.string.theater_editor_persona_edit,
         ),
         titleTrailing = if (loaded != null) {
             {
                 InfinityIconButton(
                     onClick = { showDeleteConfirm = true },
                     size = InfinityIconButtonSize.Compact,
-                    contentDescription = stringResource(R.string.theater_action_delete),
+                    contentDescription = stringResource(Res.string.theater_action_delete),
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -1315,9 +1373,9 @@ internal fun TheaterPersonaEditorSheet(
                 InfinityButton(
                     text = stringResource(
                         if (!avatarPath.isNullOrBlank()) {
-                            R.string.theater_portrait_avatar_change
+                            Res.string.theater_portrait_avatar_change
                         } else {
-                            R.string.theater_portrait_avatar_choose_new
+                            Res.string.theater_portrait_avatar_choose_new
                         },
                     ),
                     onClick = { avatarCropLauncher.launch() },
@@ -1330,7 +1388,7 @@ internal fun TheaterPersonaEditorSheet(
                     InfinityIconButton(
                         onClick = { avatarPath = null },
                         size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                        contentDescription = stringResource(Res.string.theater_portrait_avatar_clear),
                     ) {
                         Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -1339,7 +1397,7 @@ internal fun TheaterPersonaEditorSheet(
             InfinityTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(stringResource(R.string.theater_field_name)) },
+                label = { Text(stringResource(Res.string.theater_field_name)) },
                 singleLine = true,
                 compact = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -1347,7 +1405,7 @@ internal fun TheaterPersonaEditorSheet(
             InfinityTextField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text(stringResource(R.string.theater_field_description)) },
+                label = { Text(stringResource(Res.string.theater_field_description)) },
                 minLines = 2,
                 maxLines = 4,
                 compact = true,
@@ -1356,7 +1414,7 @@ internal fun TheaterPersonaEditorSheet(
             InfinityTextField(
                 value = secretNotes,
                 onValueChange = { secretNotes = it },
-                label = { Text(stringResource(R.string.theater_field_secret_notes)) },
+                label = { Text(stringResource(Res.string.theater_field_secret_notes)) },
                 minLines = 2,
                 maxLines = 3,
                 compact = true,
@@ -1370,7 +1428,7 @@ internal fun TheaterPersonaEditorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(stringResource(R.string.theater_field_default_persona), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(Res.string.theater_field_default_persona), style = MaterialTheme.typography.titleSmall)
                     Switch(checked = isDefault, onCheckedChange = { isDefault = it })
                 }
             }
@@ -1379,14 +1437,14 @@ internal fun TheaterPersonaEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 InfinityButton(
-                    text = stringResource(R.string.common_btn_cancel),
+                    text = stringResource(Res.string.common_btn_cancel),
                     onClick = discardStagedAndDismiss,
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
                     modifier = Modifier.weight(0.8f),
                 )
                 InfinityButton(
-                    text = stringResource(R.string.theater_action_save),
+                    text = stringResource(Res.string.theater_action_save),
                     onClick = {
                         if (saving || name.isBlank()) return@InfinityButton
                         saving = true
@@ -1406,11 +1464,11 @@ internal fun TheaterPersonaEditorSheet(
                         scope.launch {
                             runCatching {
                                 withContext(Dispatchers.IO) {
-                                    app.storyCatalogRepository.savePersona(row)
-                                    if (isDefault) app.storyCatalogRepository.setDefaultPersona(targetId)
-                                    else if (loaded?.defaultSlot == 1) app.storyCatalogRepository.setDefaultPersona(null)
+                                    host.catalog.savePersona(row)
+                                    if (isDefault) host.catalog.setDefaultPersona(targetId)
+                                    else if (loaded?.defaultSlot == 1) host.catalog.setDefaultPersona(null)
                                     stagedAvatars.filter { it != avatarPath }.forEach {
-                                        runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) }
+                                        runCatching { host.catalog.discardUnreferencedAvatar(it) }
                                     }
                                 }
                             }.onSuccess {
@@ -1435,13 +1493,13 @@ internal fun TheaterPersonaEditorSheet(
 
     if (showDeleteConfirm && loaded != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_delete_persona_title),
-            message = stringResource(R.string.theater_delete_persona_message),
-            confirmText = stringResource(R.string.theater_action_delete),
+            title = stringResource(Res.string.theater_delete_persona_title),
+            message = stringResource(Res.string.theater_delete_persona_message),
+            confirmText = stringResource(Res.string.theater_action_delete),
             onConfirm = {
                 showDeleteConfirm = false
                 scope.launch {
-                    withContext(Dispatchers.IO) { app.storyCatalogRepository.deletePersona(loaded!!.id) }
+                    withContext(Dispatchers.IO) { host.catalog.deletePersona(loaded!!.id) }
                     onDismiss()
                 }
             },
@@ -1456,13 +1514,12 @@ internal fun TheaterPersonaEditorScreen(
     personaId: String?,
     onNavigateBack: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val app = context.applicationContext as InfinityApplication
+    val host = rememberPlatformTheaterHost()
+    val readCroppedAvatar = rememberTheaterCroppedAvatarReader()
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
-    val avatarStore = remember(app) { StoryAvatarStore(File(app.filesDir, "avatars")) }
+    val avatarReplaceFailedMsg = stringResource(Res.string.avatar_editor_replace_failed)
 
     var loaded by remember(personaId) { mutableStateOf<PlayerPersonaEntity?>(null) }
     var name by remember(personaId) { mutableStateOf("") }
@@ -1476,7 +1533,7 @@ internal fun TheaterPersonaEditorScreen(
 
     LaunchedEffect(personaId) {
         if (personaId != null) {
-            val row = withContext(Dispatchers.IO) { app.storyCatalogRepository.getPersona(personaId) }
+            val row = withContext(Dispatchers.IO) { host.catalog.getPersona(personaId) }
             if (row != null) {
                 loaded = row
                 name = row.name
@@ -1492,23 +1549,18 @@ internal fun TheaterPersonaEditorScreen(
         onCropped = { croppedUri ->
             scope.launch {
                 runCatching {
-                    withContext(Dispatchers.IO) {
-                        val bytes = context.contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
-                            ?: error("无法读取裁切后的头像")
-                        avatarStore.saveImage(bytes)
-                    }
+                    val bytes = readCroppedAvatar(croppedUri)
+                    withContext(Dispatchers.IO) { host.avatarFiles.saveImage(bytes) }
                 }.onSuccess { savedPath ->
-                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                     stagedAvatars += savedPath
                     avatarPath = savedPath
                 }.onFailure { err ->
-                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                     notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
                 }
             }
         },
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
         },
     )
 
@@ -1517,7 +1569,7 @@ internal fun TheaterPersonaEditorScreen(
         stagedAvatars.clear()
         if (toClean.isNotEmpty()) {
             scope.launch {
-                toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
+                toClean.forEach { runCatching { host.catalog.discardUnreferencedAvatar(it) } }
             }
         }
         onNavigateBack()
@@ -1538,12 +1590,12 @@ internal fun TheaterPersonaEditorScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            InfinityIconButton(onClick = discardStagedAndBack, contentDescription = stringResource(R.string.common_cd_back)) {
+            InfinityIconButton(onClick = discardStagedAndBack, contentDescription = stringResource(Res.string.common_cd_back)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
             }
             InfinityHeaderTitle(
                 text = stringResource(
-                    if (personaId == null) R.string.theater_editor_persona_new else R.string.theater_editor_persona_edit,
+                    if (personaId == null) Res.string.theater_editor_persona_new else Res.string.theater_editor_persona_edit,
                 ),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
@@ -1553,7 +1605,7 @@ internal fun TheaterPersonaEditorScreen(
             if (loaded != null) {
                 InfinityIconButton(
                     onClick = { showDeleteConfirm = true },
-                    contentDescription = stringResource(R.string.theater_action_delete),
+                    contentDescription = stringResource(Res.string.theater_action_delete),
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = null)
                 }
@@ -1579,9 +1631,9 @@ internal fun TheaterPersonaEditorScreen(
                     InfinityButton(
                         text = stringResource(
                             if (!avatarPath.isNullOrBlank()) {
-                                R.string.theater_portrait_avatar_change
+                                Res.string.theater_portrait_avatar_change
                             } else {
-                                R.string.theater_portrait_avatar_choose_new
+                                Res.string.theater_portrait_avatar_choose_new
                             },
                         ),
                         onClick = { avatarCropLauncher.launch() },
@@ -1594,7 +1646,7 @@ internal fun TheaterPersonaEditorScreen(
                         InfinityIconButton(
                             onClick = { avatarPath = null },
                             size = InfinityIconButtonSize.Compact,
-                            contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                            contentDescription = stringResource(Res.string.theater_portrait_avatar_clear),
                         ) {
                             Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
@@ -1603,7 +1655,7 @@ internal fun TheaterPersonaEditorScreen(
                 InfinityTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.theater_field_name)) },
+                    label = { Text(stringResource(Res.string.theater_field_name)) },
                     singleLine = true,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -1611,7 +1663,7 @@ internal fun TheaterPersonaEditorScreen(
                 InfinityTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text(stringResource(R.string.theater_field_description)) },
+                    label = { Text(stringResource(Res.string.theater_field_description)) },
                     minLines = 3,
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
@@ -1619,7 +1671,7 @@ internal fun TheaterPersonaEditorScreen(
                 InfinityTextField(
                     value = secretNotes,
                     onValueChange = { secretNotes = it },
-                    label = { Text(stringResource(R.string.theater_field_secret_notes)) },
+                    label = { Text(stringResource(Res.string.theater_field_secret_notes)) },
                     minLines = 2,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
@@ -1632,7 +1684,7 @@ internal fun TheaterPersonaEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(stringResource(R.string.theater_field_default_persona), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(Res.string.theater_field_default_persona), style = MaterialTheme.typography.titleSmall)
                         Switch(checked = isDefault, onCheckedChange = { isDefault = it })
                     }
                 }
@@ -1647,7 +1699,7 @@ internal fun TheaterPersonaEditorScreen(
             contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
-                text = stringResource(R.string.theater_action_save),
+                text = stringResource(Res.string.theater_action_save),
                 onClick = {
                     if (saving || name.isBlank()) return@InfinityButton
                     saving = true
@@ -1667,11 +1719,11 @@ internal fun TheaterPersonaEditorScreen(
                     scope.launch {
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                app.storyCatalogRepository.savePersona(row)
-                                if (isDefault) app.storyCatalogRepository.setDefaultPersona(targetId)
-                                else if (loaded?.defaultSlot == 1) app.storyCatalogRepository.setDefaultPersona(null)
+                                host.catalog.savePersona(row)
+                                if (isDefault) host.catalog.setDefaultPersona(targetId)
+                                else if (loaded?.defaultSlot == 1) host.catalog.setDefaultPersona(null)
                                 stagedAvatars.filter { it != avatarPath }.forEach {
-                                    runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) }
+                                    runCatching { host.catalog.discardUnreferencedAvatar(it) }
                                 }
                             }
                         }.onSuccess {
@@ -1695,13 +1747,13 @@ internal fun TheaterPersonaEditorScreen(
 
     if (showDeleteConfirm && loaded != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_delete_persona_title),
-            message = stringResource(R.string.theater_delete_persona_message),
-            confirmText = stringResource(R.string.theater_action_delete),
+            title = stringResource(Res.string.theater_delete_persona_title),
+            message = stringResource(Res.string.theater_delete_persona_message),
+            confirmText = stringResource(Res.string.theater_action_delete),
             onConfirm = {
                 showDeleteConfirm = false
                 scope.launch {
-                    withContext(Dispatchers.IO) { app.storyCatalogRepository.deletePersona(loaded!!.id) }
+                    withContext(Dispatchers.IO) { host.catalog.deletePersona(loaded!!.id) }
                     onNavigateBack()
                 }
             },
@@ -1717,9 +1769,7 @@ internal fun TheaterLorebookEditorScreen(
     onNavigateBack: () -> Unit,
     embeddedInWidePane: Boolean = false,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val app = context.applicationContext as InfinityApplication
+    val host = rememberPlatformTheaterHost()
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
@@ -1732,12 +1782,11 @@ internal fun TheaterLorebookEditorScreen(
     var editingEntryIndex by remember(bookId) { mutableStateOf<Int?>(null) }
     var addingEntry by remember(bookId) { mutableStateOf(false) }
     var showDeleteConfirm by remember(bookId) { mutableStateOf(false) }
-    var pendingExportJson by remember(bookId) { mutableStateOf<String?>(null) }
-    val libraryCharacters by remember(app) { app.storyCatalogRepository.observeCharacters() }.collectAsState(initial = emptyList())
+    val libraryCharacters by remember(host) { host.catalog.observeCharacters() }.collectAsState(initial = emptyList())
 
     LaunchedEffect(bookId) {
         if (bookId != null) {
-            val loaded = withContext(Dispatchers.IO) { app.storyCatalogRepository.getLorebook(bookId) }
+            val loaded = withContext(Dispatchers.IO) { host.catalog.getLorebook(bookId) }
             if (loaded != null) {
                 name = loaded.book.name.orEmpty()
                 description = loaded.book.description.orEmpty()
@@ -1748,23 +1797,19 @@ internal fun TheaterLorebookEditorScreen(
         }
     }
 
-    val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val json = pendingExportJson ?: return@rememberLauncherForActivityResult
-        pendingExportJson = null
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-                        ?: error("无法写入文件")
-                }
-            }.onSuccess {
-                notice?.show(InfinityNoticeSeverity.SUCCESS, resources.getString(R.string.theater_export_success, name))
-            }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.theater_export_failed, err.message ?: ""))
+    val exportLorebookJson = rememberTheaterFileExporter(
+        mimeType = "application/json",
+        onSuccess = {
+            scope.launch {
+                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name))
             }
-        }
-    }
+        },
+        onError = { err ->
+            scope.launch {
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err))
+            }
+        },
+    )
 
     Column(
         modifier = Modifier
@@ -1782,14 +1827,14 @@ internal fun TheaterLorebookEditorScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (!embeddedInWidePane) {
-                InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(R.string.common_cd_back)) {
+                InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(Res.string.common_cd_back)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = stringResource(
-                        if (bookId == null) R.string.theater_editor_lorebook_new else R.string.theater_editor_lorebook_edit,
+                        if (bookId == null) Res.string.theater_editor_lorebook_new else Res.string.theater_editor_lorebook_edit,
                     ),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -1813,25 +1858,24 @@ internal fun TheaterLorebookEditorScreen(
                         scope.launch {
                             runCatching {
                                 withContext(Dispatchers.IO) {
-                                    app.storyCatalogRepository.exportLorebook(bookId, LorebookFormat.WORLD_INFO_OBJECT)
+                                    host.catalog.exportLorebook(bookId, LorebookFormat.WORLD_INFO_OBJECT)
                                 }
                             }.onSuccess { json ->
-                                pendingExportJson = json
-                                exportJsonLauncher.launch("${name.ifBlank { "lorebook" }}.json")
+                                exportLorebookJson("${name.ifBlank { "lorebook" }}.json", json.toByteArray(Charsets.UTF_8))
                             }.onFailure { err ->
                                 notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
                             }
                         }
                     },
                     size = if (embeddedInWidePane) InfinityIconButtonSize.Compact else InfinityIconButtonSize.Standard,
-                    contentDescription = stringResource(R.string.theater_export_json),
+                    contentDescription = stringResource(Res.string.theater_export_json),
                 ) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(if (embeddedInWidePane) 18.dp else 22.dp))
                 }
                 InfinityIconButton(
                     onClick = { showDeleteConfirm = true },
                     size = if (embeddedInWidePane) InfinityIconButtonSize.Compact else InfinityIconButtonSize.Standard,
-                    contentDescription = stringResource(R.string.theater_action_delete),
+                    contentDescription = stringResource(Res.string.theater_action_delete),
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(if (embeddedInWidePane) 18.dp else 22.dp))
                 }
@@ -1840,7 +1884,7 @@ internal fun TheaterLorebookEditorScreen(
                 InfinityIconButton(
                     onClick = onNavigateBack,
                     size = InfinityIconButtonSize.Compact,
-                    contentDescription = stringResource(R.string.theater_action_close),
+                    contentDescription = stringResource(Res.string.theater_action_close),
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -1866,7 +1910,7 @@ internal fun TheaterLorebookEditorScreen(
             InfinityTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(stringResource(R.string.theater_field_name)) },
+                label = { Text(stringResource(Res.string.theater_field_name)) },
                 singleLine = true,
                 compact = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -1874,7 +1918,7 @@ internal fun TheaterLorebookEditorScreen(
             InfinityTextField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text(stringResource(R.string.theater_field_short_desc)) },
+                label = { Text(stringResource(Res.string.theater_field_short_desc)) },
                 minLines = 2,
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
@@ -1890,14 +1934,14 @@ internal fun TheaterLorebookEditorScreen(
                 ) {
                     InfinityScrollingLine(Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.theater_field_scan_depth),
+                            text = stringResource(Res.string.theater_field_scan_depth),
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 1,
                             softWrap = false,
                         )
                     }
                     InfinityInlineStepper(
-                        title = stringResource(R.string.theater_field_scan_depth),
+                        title = stringResource(Res.string.theater_field_scan_depth),
                         value = scanDepth.toString(),
                         onDecrease = { if (scanDepth > 2) scanDepth -= 2 },
                         onIncrease = { if (scanDepth < 60) scanDepth += 2 },
@@ -1913,13 +1957,13 @@ internal fun TheaterLorebookEditorScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(R.string.theater_lore_entries_title, entries.size),
+                    text = stringResource(Res.string.theater_lore_entries_title, entries.size),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.primary,
                     fontWeight = FontWeight.SemiBold,
                 )
                 InfinityButton(
-                    text = stringResource(R.string.theater_lore_add_entry),
+                    text = stringResource(Res.string.theater_lore_add_entry),
                     onClick = { addingEntry = true },
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
@@ -1961,13 +2005,13 @@ internal fun TheaterLorebookEditorScreen(
                                         )
                                     }
                                     if (entry.constant) {
-                                        TheaterTagBadge(text = stringResource(R.string.theater_lore_entry_constant))
+                                        TheaterTagBadge(text = stringResource(Res.string.theater_lore_entry_constant))
                                     }
                                     val visRoles = entry.visibleRoles
                                     if (!visRoles.isNullOrEmpty()) {
                                         val visLabel = when {
-                                            visRoles == listOf("GM") -> stringResource(R.string.theater_lore_vis_badge_gm)
-                                            else -> stringResource(R.string.theater_lore_vis_badge_custom, visRoles.size)
+                                            visRoles == listOf("GM") -> stringResource(Res.string.theater_lore_vis_badge_gm)
+                                            else -> stringResource(Res.string.theater_lore_vis_badge_custom, visRoles.size)
                                         }
                                         TheaterTagBadge(
                                             text = visLabel,
@@ -1988,7 +2032,7 @@ internal fun TheaterLorebookEditorScreen(
                             }
                             InfinityIconButton(
                                 onClick = { entries.removeAt(idx) },
-                                contentDescription = stringResource(R.string.theater_action_delete),
+                                contentDescription = stringResource(Res.string.theater_action_delete),
                             ) {
                                 Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
@@ -2011,7 +2055,7 @@ internal fun TheaterLorebookEditorScreen(
             contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
-                text = stringResource(R.string.theater_action_save),
+                text = stringResource(Res.string.theater_action_save),
                 onClick = {
                     if (saving || name.isBlank()) return@InfinityButton
                     saving = true
@@ -2023,7 +2067,7 @@ internal fun TheaterLorebookEditorScreen(
                     )
                     scope.launch {
                         runCatching {
-                            withContext(Dispatchers.IO) { app.storyCatalogRepository.saveLorebook(book, id = bookId) }
+                            withContext(Dispatchers.IO) { host.catalog.saveLorebook(book, id = bookId) }
                         }.onSuccess {
                             saving = false
                             onNavigateBack()
@@ -2063,13 +2107,13 @@ internal fun TheaterLorebookEditorScreen(
 
     if (showDeleteConfirm && bookId != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_delete_lorebook_title),
-            message = stringResource(R.string.theater_delete_lorebook_message),
-            confirmText = stringResource(R.string.theater_action_delete),
+            title = stringResource(Res.string.theater_delete_lorebook_title),
+            message = stringResource(Res.string.theater_delete_lorebook_message),
+            confirmText = stringResource(Res.string.theater_action_delete),
             onConfirm = {
                 showDeleteConfirm = false
                 scope.launch {
-                    withContext(Dispatchers.IO) { app.storyCatalogRepository.deleteLorebook(bookId) }
+                    withContext(Dispatchers.IO) { host.catalog.deleteLorebook(bookId) }
                     onNavigateBack()
                 }
             },
@@ -2143,7 +2187,7 @@ private fun LoreEntryEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = stringResource(if (initial == null) R.string.theater_lore_add_entry else R.string.theater_lore_edit_entry_title),
+                        text = stringResource(if (initial == null) Res.string.theater_lore_add_entry else Res.string.theater_lore_edit_entry_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
@@ -2153,7 +2197,7 @@ private fun LoreEntryEditDialog(
                         onClick = onDismiss,
                         variant = InfinityIconButtonVariant.Ghost,
                         size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(R.string.theater_action_cancel),
+                        contentDescription = stringResource(Res.string.theater_action_cancel),
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -2170,7 +2214,7 @@ private fun LoreEntryEditDialog(
                     InfinityTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text(stringResource(R.string.theater_lore_entry_title)) },
+                        label = { Text(stringResource(Res.string.theater_lore_entry_title)) },
                         singleLine = true,
                         compact = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -2178,7 +2222,7 @@ private fun LoreEntryEditDialog(
                     InfinityTextField(
                         value = keysText,
                         onValueChange = { keysText = it },
-                        label = { Text(stringResource(R.string.theater_lore_entry_keys)) },
+                        label = { Text(stringResource(Res.string.theater_lore_entry_keys)) },
                         singleLine = true,
                         compact = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -2186,7 +2230,7 @@ private fun LoreEntryEditDialog(
                     InfinityTextField(
                         value = secondaryText,
                         onValueChange = { secondaryText = it },
-                        label = { Text(stringResource(R.string.theater_lore_entry_secondary)) },
+                        label = { Text(stringResource(Res.string.theater_lore_entry_secondary)) },
                         singleLine = true,
                         compact = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -2194,7 +2238,7 @@ private fun LoreEntryEditDialog(
                     InfinityTextField(
                         value = content,
                         onValueChange = { content = it },
-                        label = { Text(stringResource(R.string.theater_lore_entry_content)) },
+                        label = { Text(stringResource(Res.string.theater_lore_entry_content)) },
                         minLines = 3,
                         maxLines = 6,
                         compact = true,
@@ -2203,16 +2247,16 @@ private fun LoreEntryEditDialog(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = stringResource(R.string.theater_lore_vis_section),
+                            text = stringResource(Res.string.theater_lore_vis_section),
                             style = MaterialTheme.typography.labelMedium,
                             color = scheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
                         InfinitySegmentedControl(
                             segments = listOf(
-                                InfinitySegment("PUBLIC", stringResource(R.string.theater_lore_vis_public)),
-                                InfinitySegment("GM_ONLY", stringResource(R.string.theater_lore_vis_gm_only)),
-                                InfinitySegment("SELECTED", stringResource(R.string.theater_lore_vis_selected)),
+                                InfinitySegment("PUBLIC", stringResource(Res.string.theater_lore_vis_public)),
+                                InfinitySegment("GM_ONLY", stringResource(Res.string.theater_lore_vis_gm_only)),
+                                InfinitySegment("SELECTED", stringResource(Res.string.theater_lore_vis_selected)),
                             ),
                             selected = visibilityMode,
                             onSelect = { visibilityMode = it },
@@ -2237,7 +2281,7 @@ private fun LoreEntryEditDialog(
                                     selected = "GM" in selectedRoles,
                                     onClick = { toggle("GM") },
                                     leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                                    label = { Text(stringResource(R.string.theater_lore_vis_role_gm)) },
+                                    label = { Text(stringResource(Res.string.theater_lore_vis_role_gm)) },
                                 )
                                 libraryCharacters.forEach { card ->
                                     val key = "card:${card.id}"
@@ -2251,7 +2295,7 @@ private fun LoreEntryEditDialog(
                                 InfinityFilterChip(
                                     selected = "PLAYER" in selectedRoles,
                                     onClick = { toggle("PLAYER") },
-                                    label = { Text(stringResource(R.string.theater_lore_vis_role_player)) },
+                                    label = { Text(stringResource(Res.string.theater_lore_vis_role_player)) },
                                 )
                                 extraLegacyRoles.forEach { raw ->
                                     InfinityFilterChip(
@@ -2262,7 +2306,7 @@ private fun LoreEntryEditDialog(
                                 }
                             }
                             Text(
-                                text = stringResource(R.string.theater_lore_vis_hint),
+                                text = stringResource(Res.string.theater_lore_vis_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -2281,7 +2325,7 @@ private fun LoreEntryEditDialog(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                     Text(
-                                        text = stringResource(R.string.theater_lore_constant_title),
+                                        text = stringResource(Res.string.theater_lore_constant_title),
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = scheme.onSurface,
                                         maxLines = 1,
@@ -2290,7 +2334,7 @@ private fun LoreEntryEditDialog(
                                 }
                                 InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                     Text(
-                                        text = stringResource(R.string.theater_lore_constant_desc),
+                                        text = stringResource(Res.string.theater_lore_constant_desc),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = scheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -2311,14 +2355,14 @@ private fun LoreEntryEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     InfinityButton(
-                        text = stringResource(R.string.theater_action_cancel),
+                        text = stringResource(Res.string.theater_action_cancel),
                         onClick = onDismiss,
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Standard,
                         modifier = Modifier.weight(1f),
                     )
                     InfinityButton(
-                        text = stringResource(R.string.theater_action_save),
+                        text = stringResource(Res.string.theater_action_save),
                         onClick = {
                             val keys = keysText.split(',', '，').map(String::trim).filter(String::isNotEmpty)
                             val secondary = secondaryText.split(',', '，').map(String::trim).filter(String::isNotEmpty)
