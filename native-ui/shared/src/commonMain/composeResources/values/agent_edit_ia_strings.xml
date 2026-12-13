@@ -5,21 +5,21 @@
     <string name="agent_edit_section_new_session">New session defaults</string>
     <string name="agent_edit_skills">Skills</string>
     <plurals name="agent_edit_skills_value">
-        <item quantity="one">%d user skill enabled</item>
-        <item quantity="other">%d user skills enabled</item>
+        <item quantity="one">%1$d user skill enabled</item>
+        <item quantity="other">%1$d user skills enabled</item>
     </plurals>
     <string name="agent_edit_skills_desc">Uses globally enabled skills</string>
     <string name="agent_edit_mcp">MCP servers</string>
     <plurals name="agent_edit_mcp_value">
-        <item quantity="one">%d server</item>
-        <item quantity="other">%d servers</item>
+        <item quantity="one">%1$d server</item>
+        <item quantity="other">%1$d servers</item>
     </plurals>
     <string name="agent_edit_mcp_none">None</string>
     <string name="agent_edit_mcp_sheet_footer">Only globally enabled servers are listed</string>
     <string name="agent_edit_mcp_empty">No servers available. Add one in Settings.</string>
     <string name="agent_edit_mcp_unavailable">Unavailable</string>
     <string name="agent_edit_section_knowledge_memory">Library &amp; retrieval</string>
-    <string name="agent_edit_knowledge_footer">With tools off, retrieval runs every turn and the knowledge base isn\'t mounted</string>
+    <string name="agent_edit_knowledge_footer">With tools off, retrieval runs every turn and the knowledge base isn't mounted</string>
     <string name="agent_edit_retrieval_mode">Retrieval</string>
     <string name="agent_edit_retrieval_auto">Every turn</string>
     <string name="agent_edit_retrieval_auto_desc">Searches before each reply; suits models without tools</string>
@@ -38,8 +38,8 @@
     <string name="agent_scope_footer_link">Knowledge base settings</string>
     <string name="agent_edit_scheme_shared_footer">Changes apply everywhere this preset is used</string>
     <plurals name="agent_delete_message_sessions">
-        <item quantity="one">Closes %d chat and deletes the agent. This can\'t be undone</item>
-        <item quantity="other">Closes %d chats and deletes the agent. This can\'t be undone</item>
+        <item quantity="one">Closes %1$d chat and deletes the agent. This can't be undone</item>
+        <item quantity="other">Closes %1$d chats and deletes the agent. This can't be undone</item>
     </plurals>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="knowledge_search_query_line">Agent search · Query: %1$s</string>

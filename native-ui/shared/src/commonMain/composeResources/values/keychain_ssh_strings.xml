@@ -14,7 +14,7 @@
     <string name="keychain_ssh_import">Import</string>
     <string name="keychain_ssh_import_name_default">Imported key</string>
     <string name="keychain_ssh_passphrase_required">Passphrase required</string>
-    <string name="keychain_ssh_already_exists">Already in the keychain: %s</string>
+    <string name="keychain_ssh_already_exists">Already in the keychain: %1$s</string>
     <string name="keychain_ssh_generated">Generated, public key copied</string>
     <string name="keychain_ssh_imported">Imported</string>
     <string name="keychain_ssh_imported_clipboard">Imported, clipboard cleared</string>
@@ -35,25 +35,25 @@
     <string name="keychain_ssh_export_passphrase">Export passphrase</string>
     <string name="keychain_ssh_repeat">Repeat</string>
     <string name="keychain_ssh_passphrase_rule">At least 8 characters</string>
-    <string name="keychain_ssh_passphrase_mismatch">Doesn\'t match</string>
+    <string name="keychain_ssh_passphrase_mismatch">Doesn't match</string>
     <string name="keychain_ssh_export_button">Export</string>
-    <string name="keychain_ssh_exported">Exported “%s”</string>
-    <string name="keychain_auth_export">Export private key of “%s”</string>
+    <string name="keychain_ssh_exported">Exported “%1$s”</string>
+    <string name="keychain_auth_export">Export private key of “%1$s”</string>
     <string name="keychain_ssh_new_passphrase">New passphrase</string>
     <string name="keychain_ssh_passphrase_empty_hint">Leave empty to remove</string>
     <string name="keychain_ssh_passphrase_changed">Passphrase changed</string>
-    <string name="keychain_ssh_deploy_title">Deploy “%s”</string>
+    <string name="keychain_ssh_deploy_title">Deploy “%1$s”</string>
     <string name="keychain_ssh_deploy_target">~/.ssh/authorized_keys</string>
-    <string name="keychain_ssh_deploy_via_key">Sign in with “%s” to add</string>
+    <string name="keychain_ssh_deploy_via_key">Sign in with “%1$s” to add</string>
     <string name="keychain_ssh_deploy_via_current_key">Sign in with current key to add</string>
     <string name="keychain_ssh_deploy_via_saved">Password · saved</string>
     <string name="keychain_ssh_deploy_via_input">Password · enter now</string>
-    <string name="keychain_ssh_deploy_password">%s login password</string>
+    <string name="keychain_ssh_deploy_password">%1$s login password</string>
     <string name="keychain_ssh_deploy_switch">Sign in with this key afterwards</string>
     <string name="keychain_ssh_deploy_drop">Delete saved login password</string>
     <plurals name="keychain_ssh_deploy_run">
-        <item quantity="one">Deploy to %d host</item>
-        <item quantity="other">Deploy to %d hosts</item>
+        <item quantity="one">Deploy to %1$d host</item>
+        <item quantity="other">Deploy to %1$d hosts</item>
     </plurals>
     <string name="keychain_ssh_deploy_running">Deploying</string>
     <string name="keychain_ssh_deploy_done">All done</string>
@@ -74,8 +74,8 @@
     <string name="keychain_ssh_generate_menu">Generate SSH key</string>
     <string name="keychain_ssh_import_menu">Import SSH private key</string>
     <plurals name="keychain_ssh_sub_hosts">
-        <item quantity="one">%d host</item>
-        <item quantity="other">%d hosts</item>
+        <item quantity="one">%1$d host</item>
+        <item quantity="other">%1$d hosts</item>
     </plurals>
     <string name="keychain_ssh_sub_unused">Not used by hosts</string>
 </resources>

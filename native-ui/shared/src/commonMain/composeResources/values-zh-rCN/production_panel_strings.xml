@@ -10,19 +10,19 @@
     <string name="production_panel_kind_film">电影</string>
     <string name="production_panel_kind_series">剧集</string>
     <plurals name="production_panel_episode_count">
-        <item quantity="other">%d 集</item>
+        <item quantity="other">%1$d 集</item>
     </plurals>
     <plurals name="production_panel_shot_count">
-        <item quantity="other">%d 个镜头</item>
+        <item quantity="other">%1$d 个镜头</item>
     </plurals>
     <plurals name="production_panel_asset_usage">
-        <item quantity="other">%d 个镜头引用</item>
+        <item quantity="other">%1$d 个镜头引用</item>
     </plurals>
-    <string name="production_panel_episode_number">第 %d 集</string>
-    <string name="production_panel_scene_number">第 %d 场</string>
-    <string name="production_panel_seconds">%s 秒</string>
-    <string name="production_panel_anchor_at">%s 秒处</string>
-    <string name="production_panel_version">v%d</string>
+    <string name="production_panel_episode_number">第 %1$d 集</string>
+    <string name="production_panel_scene_number">第 %1$d 场</string>
+    <string name="production_panel_seconds">%1$s 秒</string>
+    <string name="production_panel_anchor_at">%1$s 秒处</string>
+    <string name="production_panel_version">v%1$d</string>
 
     <string name="production_panel_stage_script">剧本</string>
     <string name="production_panel_stage_visual_dev">视觉资产</string>
@@ -91,13 +91,13 @@
     <string name="production_panel_save">保存</string>
     <string name="production_panel_back">返回</string>
     <string name="production_panel_stage_menu">阶段状态</string>
-    <string name="production_panel_take_number">候选 %d</string>
+    <string name="production_panel_take_number">候选 %1$d</string>
 
     <string name="production_panel_prompt_title">编辑提示词</string>
 
-    <string name="production_panel_manifest_write_failed">清单写入失败：%s</string>
+    <string name="production_panel_manifest_write_failed">清单写入失败：%1$s</string>
     <string name="production_panel_manifest_external">清单文件已在外部修改</string>
-    <string name="production_panel_manifest_invalid">清单文件无法读取：%s</string>
+    <string name="production_panel_manifest_invalid">清单文件无法读取：%1$s</string>
     <string name="production_panel_manifest_adopt">以文件为准</string>
     <string name="production_panel_manifest_overwrite">覆盖文件</string>
     <string name="production_panel_manifest_adopt_title">使用外部清单文件？</string>

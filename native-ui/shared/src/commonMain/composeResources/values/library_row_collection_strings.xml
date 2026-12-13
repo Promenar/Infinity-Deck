@@ -14,6 +14,6 @@
         <item quantity="one">Collection · %1$d document</item>
         <item quantity="other">Collection · %1$d documents</item>
     </plurals>
-    <string name="lrc_follow_multi_desc">Each document\'s folder</string>
+    <string name="lrc_follow_multi_desc">Each document's folder</string>
     <string name="lrc_standalone_multi_desc">One per document</string>
 </resources>

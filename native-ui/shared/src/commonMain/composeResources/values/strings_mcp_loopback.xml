@@ -4,6 +4,6 @@
     <string name="mcp_bearer_token_storage">Stored locally; re-add server to change</string>
     <string name="mcp_invalid_endpoint">Enter a valid HTTP or HTTPS address</string>
     <string name="mcp_bearer_required">Invalid token; omit spaces or prefixes</string>
-    <string name="mcp_config_save_failed">Couldn\'t save the MCP configuration. Try again</string>
+    <string name="mcp_config_save_failed">Couldn't save the MCP configuration. Try again</string>
     <string name="mcp_config_saving">Saving…</string>
 </resources>

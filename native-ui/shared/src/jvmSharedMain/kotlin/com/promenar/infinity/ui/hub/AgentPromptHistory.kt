@@ -29,7 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.domain.model.AgentPromptRevision
-import com.promenar.infinity.platform.LocalAppLocale
+import com.promenar.infinity.platform.formatPlatformAbbrevDateTime
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_prompt_history_caption
 import com.promenar.infinity.resources.agent_prompt_history_chars
@@ -219,20 +219,8 @@ internal fun revisionSource(source: AgentPromptRevision.Source): String = string
 )
 
 @Composable
-private fun revisionTime(millis: Long): String {
-    val appLocale = LocalAppLocale.current
-    return remember(millis, appLocale) {
-        val locale = if (appLocale == "system" || appLocale.isBlank()) {
-            Locale.getDefault()
-        } else {
-            Locale.forLanguageTag(appLocale)
-        }
-        val pattern = if (locale.language == "zh") "M月d日 HH:mm" else "MMM d, HH:mm"
-        DateTimeFormatter.ofPattern(pattern, locale)
-            .withZone(ZoneId.systemDefault())
-            .format(Instant.ofEpochMilli(millis))
-    }
-}
+private fun revisionTime(millis: Long): String =
+    formatPlatformAbbrevDateTime(millis, includeYear = false)
 
 /** 版本详情：与当前内容的差异（删去的是当前有、此版本没有的行），以及恢复入口。 */
 @Composable

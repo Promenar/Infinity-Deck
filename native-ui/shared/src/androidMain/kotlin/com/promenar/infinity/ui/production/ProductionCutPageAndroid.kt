@@ -8,5 +8,5 @@ import java.io.File
 @Composable
 internal actual fun rememberProductionCacheDir(): File {
     val context = LocalContext.current
-    return remember(context) { context.cacheDir }
+    return remember(context) { context.cacheDir ?: File(System.getProperty("java.io.tmpdir") ?: ".") }
 }

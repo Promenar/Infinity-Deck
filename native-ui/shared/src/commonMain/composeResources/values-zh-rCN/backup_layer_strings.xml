@@ -18,7 +18,7 @@
     <string name="backup_layers_footer">恢复仅替换包内包含的项目。</string>
     <string name="backup_export_result_title">备份完成</string>
     <plurals name="backup_export_result_skipped">
-        <item quantity="other">%d 项没有备份</item>
+        <item quantity="other">%1$d 项没有备份</item>
     </plurals>
     <string name="backup_skip_reason_file">文件已缺失、发生变化或无法读取</string>
     <string name="backup_skip_reason_avatar">头像文件缺失，已清除引用</string>
@@ -27,27 +27,27 @@
     <string name="backup_restore_result_layers">已替换：%1$s；其余保持原样</string>
     <string name="backup_restore_result_attention">需要你处理</string>
     <plurals name="backup_degraded_session_agent">
-        <item quantity="other">%d 个会话的智能体不可用</item>
+        <item quantity="other">%1$d 个会话的智能体不可用</item>
     </plurals>
     <plurals name="backup_degraded_directory_workspace">
-        <item quantity="other">%d 个会话的文件夹工作区不可用</item>
+        <item quantity="other">%1$d 个会话的文件夹工作区不可用</item>
     </plurals>
     <plurals name="backup_degraded_session_workspace">
-        <item quantity="other">%d 个会话的工作区文件不可用</item>
+        <item quantity="other">%1$d 个会话的工作区文件不可用</item>
     </plurals>
     <plurals name="backup_degraded_artifact_workspace">
-        <item quantity="other">%d 个产物的工作区文件不可用</item>
+        <item quantity="other">%1$d 个产物的工作区文件不可用</item>
     </plurals>
     <plurals name="backup_degraded_knowledge_document">
-        <item quantity="other">%d 个知识文档引用不可用</item>
+        <item quantity="other">%1$d 个知识文档引用不可用</item>
     </plurals>
     <plurals name="backup_degraded_document_tag">
-        <item quantity="other">%d 个文档标签关联的文件不可用</item>
+        <item quantity="other">%1$d 个文档标签关联的文件不可用</item>
     </plurals>
     <plurals name="backup_degraded_citation_source">
-        <item quantity="other">%d 条引用记录未保留（对话已变化）</item>
+        <item quantity="other">%1$d 条引用记录未保留（对话已变化）</item>
     </plurals>
     <plurals name="backup_degraded_citation_document">
-        <item quantity="other">%d 条引用记录对应的文档不可用</item>
+        <item quantity="other">%1$d 条引用记录对应的文档不可用</item>
     </plurals>
 </resources>

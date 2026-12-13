@@ -17,13 +17,13 @@
     <string name="tailscale_path_no_reply_desc">Device may be offline or blocked by firewall</string>
     <string name="tailscale_peer_path_title">Connection path</string>
     <string name="tailscale_ping">Ping</string>
-    <string name="tailscale_ping_unavailable">Can\'t ping while Tailscale isn\'t running</string>
+    <string name="tailscale_ping_unavailable">Can't ping while Tailscale isn't running</string>
     <string name="tailscale_ping_pause">Pause</string>
     <string name="tailscale_ping_resume">Resume</string>
     <string name="tailscale_ping_none">–</string>
     <string name="tailscale_ping_min">Min %1$s</string>
     <string name="tailscale_ping_avg">Avg %1$s</string>
-    <string name="tailscale_ping_loss">Loss %1$d%%</string>
+    <string name="tailscale_ping_loss">Loss %1$d%</string>
     <string name="tailscale_ping_sent">%1$d sent</string>
     <string name="tailscale_ping_legend_relay">Relay</string>
     <string name="tailscale_ping_legend_timeout">Timeout</string>

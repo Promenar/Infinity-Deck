@@ -6,7 +6,7 @@
     <string name="remote_segment_tailscale">Tailscale</string>
     <string name="remote_segment_network">Network</string>
     <string name="remote_linux_git_hint">HTTPS uses these credentials; SSH remotes need built-in mode</string>
-    <string name="remote_linux_network_hint">Linux commands aren\'t limited by this allowlist</string>
+    <string name="remote_linux_network_hint">Linux commands aren't limited by this allowlist</string>
     <string name="remote_more_settings">More settings</string>
     <string name="remote_link_linux">Linux environment</string>
     <string name="remote_link_termux">Termux</string>
@@ -17,8 +17,8 @@
     <string name="remote_agent_session">Interactive session</string>
     <string name="remote_agent_jobs">Background jobs</string>
     <plurals name="remote_agent_jobs_running">
-        <item quantity="one">%d SSH background task running</item>
-        <item quantity="other">%d SSH background tasks running</item>
+        <item quantity="one">%1$d SSH background task running</item>
+        <item quantity="other">%1$d SSH background tasks running</item>
     </plurals>
     <string name="remote_agent_jobs_open">Open background jobs</string>
     <string name="remote_conn_section">Active connections</string>

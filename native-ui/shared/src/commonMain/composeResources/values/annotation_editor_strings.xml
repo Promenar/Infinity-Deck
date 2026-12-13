@@ -41,7 +41,7 @@
     <string name="annotation_text_placeholder">Add a note</string>
     <string name="annotation_text_place">Place</string>
     <string name="annotation_loading">Loading image…</string>
-    <string name="annotation_load_failed">Couldn\'t open the image</string>
+    <string name="annotation_load_failed">Couldn't open the image</string>
     <string name="annotation_too_large">Image too large to open</string>
     <string name="annotation_discard_title">Discard this drawing?</string>
     <string name="annotation_discard_message">What you drew will not be kept.</string>

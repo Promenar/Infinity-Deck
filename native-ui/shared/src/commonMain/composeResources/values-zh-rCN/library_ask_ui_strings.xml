@@ -8,7 +8,7 @@
     <string name="library_ask_retrieving">正在检索资料…</string>
     <string name="library_ask_answering">正在生成答案…</string>
     <plurals name="library_ask_answer_basis">
-        <item quantity="other">依据 %d 条资料</item>
+        <item quantity="other">依据 %1$d 条资料</item>
     </plurals>
     <string name="library_ask_no_answer_tip">可以换个说法再问，下面是最接近的结果。</string>
     <string name="library_ask_copy">复制</string>
@@ -57,7 +57,7 @@
     <string name="library_cited_recent_title">最近被引用</string>
     <string name="library_cited_empty">还没有被引用的文档</string>
     <plurals name="library_cited_count">
-        <item quantity="other">%d 次</item>
+        <item quantity="other">%1$d 次</item>
     </plurals>
     <string name="library_page_cited">常被引用</string>
     <string name="library_open_source">打开原文</string>

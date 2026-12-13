@@ -22,7 +22,7 @@
     <string name="keychain_new_entry">新建条目</string>
     <string name="keychain_add_git">添加 Git 凭据</string>
     <string name="keychain_github_login">用 GitHub 登录</string>
-    <string name="keychain_sub_updated">%s更新</string>
+    <string name="keychain_sub_updated">%1$s更新</string>
     <string name="keychain_sub_github">GitHub 登录</string>
     <string name="keychain_sub_git_rejected_login">授权已失效，需重新登录 GitHub</string>
     <string name="keychain_sub_git_rejected_token">令牌已被拒绝，需更换</string>
@@ -30,10 +30,10 @@
     <string name="keychain_reveal">验证后显示</string>
     <string name="keychain_hide">隐藏</string>
     <string name="keychain_copy">复制</string>
-    <string name="keychain_hide_countdown">%d 秒后隐藏</string>
+    <string name="keychain_hide_countdown">%1$d 秒后隐藏</string>
     <string name="keychain_copied">已复制，60 秒后从剪贴板清除</string>
-    <string name="keychain_auth_reveal">查看「%s」</string>
-    <string name="keychain_auth_copy">复制「%s」</string>
+    <string name="keychain_auth_reveal">查看「%1$s」</string>
+    <string name="keychain_auth_copy">复制「%1$s」</string>
     <string name="keychain_value_missing">没有保存值</string>
     <string name="keychain_value_api_key">API Key</string>
     <string name="keychain_value_vertex">Vertex 服务账号</string>
@@ -85,10 +85,10 @@
     <string name="keychain_edit">编辑</string>
     <string name="keychain_more">更多</string>
     <string name="keychain_delete">删除</string>
-    <string name="keychain_delete_title">删除「%s」？</string>
+    <string name="keychain_delete_title">删除「%1$s」？</string>
     <string name="keychain_delete_message">删除后无法恢复</string>
-    <string name="keychain_deleted">已删除「%s」</string>
-    <string name="keychain_delete_in_use">%s 正在使用，先给这些主机换密钥</string>
+    <string name="keychain_deleted">已删除「%1$s」</string>
+    <string name="keychain_delete_in_use">%1$s 正在使用，先给这些主机换密钥</string>
     <string name="keychain_delete_failed">删除失败</string>
     <string name="keychain_link_ssh">SSH 主机</string>
     <string name="keychain_link_providers">提供商管理</string>
@@ -114,6 +114,6 @@
     <string name="keychain_save_failed">保存失败</string>
     <string name="keychain_settings_entry_count_zero">没有条目</string>
     <plurals name="keychain_settings_entry_count">
-        <item quantity="other">%d 项</item>
+        <item quantity="other">%1$d 项</item>
     </plurals>
 </resources>

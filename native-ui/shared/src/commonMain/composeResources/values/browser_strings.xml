@@ -50,7 +50,7 @@
     <string name="skill_browser_open">Open web page</string>
     <string name="skill_browser_open_desc">Open a page in the Agent browser</string>
     <string name="skill_browser_snapshot">Read browser page</string>
-    <string name="skill_browser_snapshot_desc">List the page\'s interactive elements and read its main text</string>
+    <string name="skill_browser_snapshot_desc">List the page's interactive elements and read its main text</string>
     <string name="skill_browser_click">Click in browser</string>
     <string name="skill_browser_click_desc">Click a link or button on the current page</string>
     <string name="skill_browser_type">Type in browser</string>

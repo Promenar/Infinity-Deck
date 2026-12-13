@@ -1,10 +1,10 @@
 <resources>
     <string name="linux_runtime_install_summary">Install Linux environment</string>
     <string name="linux_runtime_reset_summary">Reset Linux environment</string>
-    <string name="linux_runtime_temp_directory">Couldn\'t create temporary runtime folder</string>
-    <string name="linux_runtime_workspace_directory">This workspace can\'t be mounted in Linux</string>
+    <string name="linux_runtime_temp_directory">Couldn't create temporary runtime folder</string>
+    <string name="linux_runtime_workspace_directory">This workspace can't be mounted in Linux</string>
     <string name="linux_runtime_mount_target">Mount targets must stay within /mnt/</string>
-    <string name="linux_runtime_read_only_mount">Read-only mounts aren\'t supported in Linux</string>
+    <string name="linux_runtime_read_only_mount">Read-only mounts aren't supported in Linux</string>
     <string name="linux_runtime_host_mount">Invalid host mount path</string>
     <string name="linux_runtime_working_directory">Working directory must be an absolute Linux path</string>
     <string name="linux_runtime_rootfs_damaged">The base system or version record is damaged</string>

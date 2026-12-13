@@ -26,11 +26,11 @@
     <string name="library_location_action_remove_list">Remove from list</string>
     <string name="library_location_action_unpin">Unpin shortcut</string>
     <string name="library_workspace_delete_title">Delete workspace?</string>
-    <string name="library_workspace_delete_message_files">Remove \"%1$s\" and permanently delete its app-internal folder and all local files (%2$d files, %3$s). This cannot be undone.</string>
-    <string name="library_workspace_delete_message_empty">Remove \"%1$s\" and delete its empty app-internal folder. This cannot be undone.</string>
+    <string name="library_workspace_delete_message_files">Remove "%1$s" and permanently delete its app-internal folder and all local files (%2$d files, %3$s). This cannot be undone.</string>
+    <string name="library_workspace_delete_message_empty">Remove "%1$s" and delete its empty app-internal folder. This cannot be undone.</string>
     <string name="library_workspace_delete_confirm">Delete</string>
     <string name="library_workspace_unlink_title">Remove from locations?</string>
-    <string name="library_workspace_unlink_message">Only removes \"%1$s\" from the locations list. Original files on your device storage will not be deleted.</string>
+    <string name="library_workspace_unlink_message">Only removes "%1$s" from the locations list. Original files on your device storage will not be deleted.</string>
     <string name="library_workspace_unlink_confirm">Remove</string>
     <string name="library_workspace_referenced_sessions_agents">Still bound by %1$d conversation(s) and %2$d agent(s). Switch their workspace first.</string>
     <string name="library_workspace_referenced_sessions">Still bound by %1$d conversation(s). Switch their workspace first.</string>
@@ -62,7 +62,7 @@
     <string name="library_kpi_fragments">Snippets</string>
 
     <string name="library_pending_title">Needs attention</string>
-    <string name="library_pending_failed">Couldn\'t be parsed</string>
+    <string name="library_pending_failed">Couldn't be parsed</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_pending_queued">Queued · #%1$d</string>
     <string name="library_pending_queued_plain">Queued</string>
@@ -100,9 +100,9 @@
     <string name="library_notice_retry_failed">Retry failed</string>
     <string name="library_notice_rebuild_failed">Rebuild failed</string>
     <string name="library_notice_import_failed">Import failed</string>
-    <string name="library_notice_note_failed">Couldn\'t save the note</string>
-    <string name="library_notice_clear_failed">Couldn\'t clear snippets</string>
-    <string name="library_notice_delete_failed">Couldn\'t delete the snippet</string>
+    <string name="library_notice_note_failed">Couldn't save the note</string>
+    <string name="library_notice_clear_failed">Couldn't clear snippets</string>
+    <string name="library_notice_delete_failed">Couldn't delete the snippet</string>
     <string name="library_notice_with_reason">%1$s: %2$s</string>
 
     <string name="library_doc_edit">Edit</string>

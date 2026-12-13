@@ -18,8 +18,8 @@
     <string name="backup_layers_footer">Restore replaces only included items.</string>
     <string name="backup_export_result_title">Backup complete</string>
     <plurals name="backup_export_result_skipped">
-        <item quantity="one">%d item was not backed up</item>
-        <item quantity="other">%d items were not backed up</item>
+        <item quantity="one">%1$d item was not backed up</item>
+        <item quantity="other">%1$d items were not backed up</item>
     </plurals>
     <string name="backup_skip_reason_file">The file is missing, changed or unreadable</string>
     <string name="backup_skip_reason_avatar">Avatar file missing; reference cleared</string>
@@ -28,35 +28,35 @@
     <string name="backup_restore_result_layers">Replaced: %1$s; everything else unchanged</string>
     <string name="backup_restore_result_attention">Needs your attention</string>
     <plurals name="backup_degraded_session_agent">
-        <item quantity="one">%d session\'s agent is unavailable</item>
-        <item quantity="other">%d sessions\' agents are unavailable</item>
+        <item quantity="one">%1$d session's agent is unavailable</item>
+        <item quantity="other">%1$d sessions' agents are unavailable</item>
     </plurals>
     <plurals name="backup_degraded_directory_workspace">
-        <item quantity="one">%d session\'s folder workspace is unavailable</item>
-        <item quantity="other">%d sessions\' folder workspaces are unavailable</item>
+        <item quantity="one">%1$d session's folder workspace is unavailable</item>
+        <item quantity="other">%1$d sessions' folder workspaces are unavailable</item>
     </plurals>
     <plurals name="backup_degraded_session_workspace">
-        <item quantity="one">%d session\'s workspace files are unavailable</item>
-        <item quantity="other">%d sessions\' workspace files are unavailable</item>
+        <item quantity="one">%1$d session's workspace files are unavailable</item>
+        <item quantity="other">%1$d sessions' workspace files are unavailable</item>
     </plurals>
     <plurals name="backup_degraded_artifact_workspace">
-        <item quantity="one">%d artifact\'s workspace file is unavailable</item>
-        <item quantity="other">%d artifacts\' workspace files are unavailable</item>
+        <item quantity="one">%1$d artifact's workspace file is unavailable</item>
+        <item quantity="other">%1$d artifacts' workspace files are unavailable</item>
     </plurals>
     <plurals name="backup_degraded_knowledge_document">
-        <item quantity="one">%d knowledge document reference is unavailable</item>
-        <item quantity="other">%d knowledge document references are unavailable</item>
+        <item quantity="one">%1$d knowledge document reference is unavailable</item>
+        <item quantity="other">%1$d knowledge document references are unavailable</item>
     </plurals>
     <plurals name="backup_degraded_document_tag">
-        <item quantity="one">%d document tag points to an unavailable file</item>
-        <item quantity="other">%d document tags point to unavailable files</item>
+        <item quantity="one">%1$d document tag points to an unavailable file</item>
+        <item quantity="other">%1$d document tags point to unavailable files</item>
     </plurals>
     <plurals name="backup_degraded_citation_source">
-        <item quantity="one">%d citation record dropped (conversation changed)</item>
-        <item quantity="other">%d citation records dropped (conversations changed)</item>
+        <item quantity="one">%1$d citation record dropped (conversation changed)</item>
+        <item quantity="other">%1$d citation records dropped (conversations changed)</item>
     </plurals>
     <plurals name="backup_degraded_citation_document">
-        <item quantity="one">%d citation record points to an unavailable document</item>
-        <item quantity="other">%d citation records point to unavailable documents</item>
+        <item quantity="one">%1$d citation record points to an unavailable document</item>
+        <item quantity="other">%1$d citation records point to unavailable documents</item>
     </plurals>
 </resources>

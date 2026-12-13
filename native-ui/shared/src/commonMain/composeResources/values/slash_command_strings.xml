@@ -12,7 +12,7 @@
     <string name="slash_cmd_rename_name">Rename</string>
     <string name="slash_cmd_rename_desc">Rename this chat; add a title after it</string>
     <string name="slash_cmd_prompt_name">Chat prompt</string>
-    <string name="slash_cmd_prompt_desc">Set this chat\'s prompt</string>
+    <string name="slash_cmd_prompt_desc">Set this chat's prompt</string>
     <string name="slash_cmd_compact_name">Compact context</string>
     <string name="slash_cmd_compact_desc">Summarize earlier turns</string>
     <string name="slash_cmd_clear_name">Clear history</string>
@@ -27,14 +27,14 @@
     <!-- 执行结果 -->
     <string name="slash_feedback_renamed">Renamed to “%1$s”</string>
     <string name="slash_feedback_prompt_saved">Chat prompt updated</string>
-    <string name="slash_feedback_prompt_failed">Couldn\'t save the chat prompt</string>
+    <string name="slash_feedback_prompt_failed">Couldn't save the chat prompt</string>
     <string name="slash_feedback_compacting">Compacting context…</string>
     <string name="slash_feedback_mode">Approvals set to “%1$s”</string>
     <string name="slash_feedback_tools_on">Tool use on</string>
     <string name="slash_feedback_tools_off">Tool use off</string>
     <string name="slash_feedback_exported">Exported %1$s</string>
     <string name="slash_feedback_export_failed">Export failed</string>
-    <string name="slash_feedback_new_failed">Couldn\'t create a new chat</string>
+    <string name="slash_feedback_new_failed">Couldn't create a new chat</string>
 
     <!-- 无法执行 -->
     <string name="slash_reject_nothing_to_clear">This chat has no messages to clear</string>
@@ -43,7 +43,7 @@
     <string name="slash_reject_unknown_toggle">Use /tools on or /tools off</string>
     <string name="slash_reject_unknown_format">Export supports md, txt, html, pdf or png</string>
     <string name="slash_block_disabled">Skill /%1$s is off. Turn it on in chat settings under Tools</string>
-    <string name="slash_block_pending_trust">Skill /%1$s isn\'t trusted yet. Review it in chat settings under Tools</string>
-    <string name="slash_block_broken">Skill /%1$s can\'t be loaded. Check its SKILL.md</string>
-    <string name="slash_block_scan_failed">Couldn\'t read your skills. The message wasn\'t sent</string>
+    <string name="slash_block_pending_trust">Skill /%1$s isn't trusted yet. Review it in chat settings under Tools</string>
+    <string name="slash_block_broken">Skill /%1$s can't be loaded. Check its SKILL.md</string>
+    <string name="slash_block_scan_failed">Couldn't read your skills. The message wasn't sent</string>
 </resources>

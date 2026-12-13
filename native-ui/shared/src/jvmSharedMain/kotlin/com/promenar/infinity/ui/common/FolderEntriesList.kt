@@ -34,7 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.domain.storage.ExternalFolderEntry
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
@@ -147,7 +147,7 @@ private fun FolderEntryRows(
                 }
                 val selecting = !selection.isNullOrEmpty()
                 val checked = selection?.contains(entry.path) == true
-                val subtitle = if (entry.isDirectory) null else PlatformFormatters.formatFileSize(entry.size)
+                val subtitle = if (entry.isDirectory) null else formatPlatformShortFileSize(entry.size)
                 val leading: @Composable () -> Unit = {
                     Icon(
                         when {

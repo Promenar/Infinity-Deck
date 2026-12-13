@@ -18,7 +18,7 @@
     <string name="agent_reach_paths_footer_builtin">File tools and commands share real paths in built-in mode.</string>
     <string name="agent_reach_path_workspace">Current workspace</string>
     <string name="agent_reach_path_workspace_desc">Commands start here by default</string>
-    <string name="agent_reach_path_session_desc">Reach it here when it isn\'t the workspace</string>
+    <string name="agent_reach_path_session_desc">Reach it here when it isn't the workspace</string>
     <string name="agent_reach_path_skills">Skills</string>
     <string name="agent_reach_path_skills_desc">Every change asks you first</string>
     <string name="agent_reach_mount_saf">System-granted folder</string>
@@ -31,11 +31,11 @@
     <string name="agent_reach_runner_linux">Linux commands</string>
     <string name="agent_reach_runner_linux_scope">Run in Alpine with every path above</string>
     <string name="agent_reach_runner_builtin">Built-in commands</string>
-    <string name="agent_reach_backend_builtin_scope">Runs with this app\'s permissions; can read and write all app data</string>
+    <string name="agent_reach_backend_builtin_scope">Runs with this app's permissions; can read and write all app data</string>
     <string name="agent_reach_runner_sandbox">Sandboxed scripts</string>
     <string name="agent_reach_backend_sandbox_scope">Workspace only; network access is declared per call</string>
     <string name="agent_reach_runner_termux">Termux</string>
-    <string name="agent_reach_backend_termux_scope">Runs in Termux home; can\'t see the workspace</string>
+    <string name="agent_reach_backend_termux_scope">Runs in Termux home; can't see the workspace</string>
     <string name="agent_reach_backend_termux_scope_shared">Runs in Termux home; can open the workspace</string>
     <string name="agent_reach_runner_ssh">SSH</string>
     <string name="agent_reach_backend_ssh_scope">Saved hosts only</string>
@@ -50,7 +50,7 @@
     <string name="agent_reach_status_no_hosts">No hosts saved</string>
     <string name="agent_reach_runners_linux_omits">Commands run inside built-in Linux in this mode.</string>
     <string name="agent_reach_runners_inactive">Off: %1$s</string>
-    <string name="agent_reach_list_separator">", "</string>
+    <string name="agent_reach_list_separator">,\u0020</string>
     <string name="agent_reach_runners_settings">Settings</string>
 
     <string name="agent_reach_section_approval">When it asks you</string>

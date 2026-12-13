@@ -23,7 +23,7 @@
     <string name="file_change_reason_large">File too large; line counts only</string>
     <string name="file_change_reason_too_complex">Too complex to compare; line counts only</string>
     <string name="file_change_reason_size_limit">Change too large to save; line counts only</string>
-    <string name="file_change_reason_unavailable">Couldn\'t read the file; no line changes</string>
+    <string name="file_change_reason_unavailable">Couldn't read the file; no line changes</string>
     <string name="file_change_reason_directory">Directory</string>
     <string name="file_change_reason_unchanged">No changes</string>
     <string name="file_change_reason_missing">Line changes not recorded</string>

@@ -26,7 +26,7 @@
     <string name="workspace_picker_load_failed">Cannot read this folder: %1$s</string>
     <string name="workspace_picker_register_failed">Cannot use this folder: %1$s</string>
 
-    <string name="workspace_kind_private">This chat\'s folder</string>
+    <string name="workspace_kind_private">This chat's folder</string>
     <string name="workspace_kind_project">App storage</string>
     <string name="workspace_kind_shared">Phone storage</string>
     <string name="workspace_location_project">Shared folder / %1$s</string>
@@ -39,7 +39,7 @@
     <string name="workspace_switch_failed">Switching failed. Try again</string>
 
     <string name="workspace_agent_default">Default workspace</string>
-    <string name="workspace_agent_default_none">This chat\'s folder (default)</string>
+    <string name="workspace_agent_default_none">This chat's folder (default)</string>
 
     <string name="workspace_kb_entry">Workspaces</string>
     <plurals name="workspace_kb_count">
@@ -54,14 +54,14 @@
     <string name="workspace_kb_delete">Remove from list</string>
     <string name="workspace_kb_delete_title">Remove from list?</string>
     <string name="workspace_kb_delete_message">Files in “%1$s” stay as they are.</string>
-    <string name="workspace_kb_delete_referenced">In use (chats: %1$d, agents: %2$d), so it can\'t be removed.</string>
+    <string name="workspace_kb_delete_referenced">In use (chats: %1$d, agents: %2$d), so it can't be removed.</string>
     <string name="workspace_kb_operation_failed">The operation failed. Try again</string>
     <string name="workspace_kb_folder_empty">This folder is empty</string>
     <string name="workspace_kb_import">Add to Library</string>
     <string name="workspace_kb_imported">Added to the Library; indexing</string>
     <string name="workspace_kb_import_failed">Could not add to the Library: %1$s</string>
-    <string name="workspace_kb_import_info">Copies the current content; later changes aren\'t synced.</string>
-    <string name="workspace_kb_preview_binary">Can\'t preview this type</string>
+    <string name="workspace_kb_import_info">Copies the current content; later changes aren't synced.</string>
+    <string name="workspace_kb_preview_binary">Can't preview this type</string>
     <string name="workspace_kb_preview_too_large">Text preview is limited to 256 KB.</string>
     <string name="workspace_kb_preview_failed">Cannot preview the file: %1$s</string>
     <string name="workspace_picker_use_named">Use %1$s</string>

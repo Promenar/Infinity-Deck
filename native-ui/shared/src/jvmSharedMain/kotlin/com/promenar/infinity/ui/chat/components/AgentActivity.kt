@@ -125,7 +125,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -684,7 +684,7 @@ private fun transferMetaSegments(job: BackgroundJob): List<String> {
     return listOfNotNull(
         sftpDirectionLabel(transfer.direction),
         sftpScopeLabel(transfer.localScope),
-        PlatformFormatters.formatFileSize(transfer.totalBytes ?: transfer.transferredBytes),
+        formatPlatformShortFileSize(transfer.totalBytes ?: transfer.transferredBytes),
         failureText,
         verifiedText,
     )
@@ -697,16 +697,16 @@ private fun SftpTransferProgress(transfer: SftpTransfer, modifier: Modifier = Mo
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
         if (fraction != null) InfinityLinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
         else InfinityLinearProgressIndicator(Modifier.fillMaxWidth())
-        val done = PlatformFormatters.formatFileSize(transfer.transferredBytes)
+        val done = formatPlatformShortFileSize(transfer.transferredBytes)
         val totalBytes = transfer.totalBytes
         val bytesSegment = if (totalBytes != null) {
-            stringResource(Res.string.sftp_transfer_bytes_of, done, PlatformFormatters.formatFileSize(totalBytes))
+            stringResource(Res.string.sftp_transfer_bytes_of, done, formatPlatformShortFileSize(totalBytes))
         } else {
             done
         }
         val speedBps = transfer.bytesPerSecond?.takeIf { it > 0 }
         val speedSegment = if (speedBps != null) {
-            stringResource(Res.string.sftp_transfer_speed, PlatformFormatters.formatFileSize(speedBps))
+            stringResource(Res.string.sftp_transfer_speed, formatPlatformShortFileSize(speedBps))
         } else {
             null
         }

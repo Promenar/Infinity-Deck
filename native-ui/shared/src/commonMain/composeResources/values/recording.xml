@@ -73,7 +73,7 @@
     <string name="recording_model_revision">Checksum · %1$s</string>
     <string name="recording_model_pinned">Pinned</string>
     <string name="recording_model_pin_failed">Could not pin model version</string>
-    <string name="recording_model_import_failed">Couldn\'t import model</string>
+    <string name="recording_model_import_failed">Couldn't import model</string>
     <string name="recording_model_locked">Unpin the current chat model or import a matching file</string>
     <string name="recording_model_download">Download a local cleanup model</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->

@@ -25,9 +25,9 @@
     <string name="turn_graph_sheet_done">新增 %1$s、%2$s</string>
     <string name="turn_graph_sheet_partial">新增 %1$s，抽取未完成</string>
     <plurals name="turn_graph_sheet_entities">
-        <item quantity="other">%d 个实体</item>
+        <item quantity="other">%1$d 个实体</item>
     </plurals>
     <plurals name="turn_graph_sheet_relations">
-        <item quantity="other">%d 条关系</item>
+        <item quantity="other">%1$d 条关系</item>
     </plurals>
 </resources>

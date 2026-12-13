@@ -19,7 +19,7 @@
     <string name="github_login_denied_title">You declined authorization</string>
     <string name="github_login_denied_detail">Try again to get a new code</string>
     <string name="github_login_disabled_title">Device sign-in is off</string>
-    <string name="github_login_disabled_detail">Browser sign-in isn\'t enabled for this app. Use a token instead.</string>
+    <string name="github_login_disabled_detail">Browser sign-in isn't enabled for this app. Use a token instead.</string>
     <string name="github_login_network_title">Can’t reach GitHub</string>
     <string name="github_login_network_detail">Check your connection and try again.</string>
     <string name="github_login_invalid_title">Unexpected response from GitHub</string>

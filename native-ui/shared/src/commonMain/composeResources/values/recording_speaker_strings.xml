@@ -16,7 +16,7 @@
     <string name="recording_speaker_default">Speaker %1$d</string>
     <string name="recording_speaker_stats">%1$d segments, %2$s</string>
     <string name="recording_speaker_unmatched">Unmatched</string>
-    <string name="recording_speaker_matched">Voiceprint %1$d%%</string>
+    <string name="recording_speaker_matched">Voiceprint %1$d%</string>
     <string name="recording_speaker_assigned">Voiceprint assigned</string>
     <string name="recording_speaker_this_segment">This segment %1$s</string>
     <string name="recording_speaker_all_segments">%1$s, all %2$d segments</string>

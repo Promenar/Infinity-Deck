@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_step_summary_separator">", "</string>
+    <string name="chat_step_summary_separator">,\u0020</string>
     <string name="chat_step_more_actions">More message actions</string>
     <string name="chat_step_expand_all">Show all</string>
     <string name="chat_step_collapse_all">Collapse</string>

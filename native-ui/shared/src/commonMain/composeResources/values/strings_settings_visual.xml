@@ -5,7 +5,7 @@
     <string name="settings_repeat_limit_description">Pause when the same tool and arguments repeat consecutively.</string>
     <string name="settings_reset_consent_description">Ask for confirmation the next time unlimited rounds are combined with no approvals.</string>
     <string name="settings_consent_reset">Unlimited rounds with no approvals confirmation reset</string>
-    <string name="settings_percent_value">%1$d%%</string>
+    <string name="settings_percent_value">%1$d%</string>
     <string name="settings_ssh_hosts_count">%1$d configured hosts</string>
     <string name="settings_status_loading">Checking status</string>
     <string name="settings_termux_entry">Termux setup and diagnostics</string>

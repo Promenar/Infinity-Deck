@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_progress_running">Working</string>
-    <string name="chat_progress_separator">", "</string>
+    <string name="chat_progress_separator">,\u0020</string>
     <plurals name="chat_progress_rounds">
-        <item quantity="one">%d tool round</item>
-        <item quantity="other">%d tool rounds</item>
+        <item quantity="one">%1$d tool round</item>
+        <item quantity="other">%1$d tool rounds</item>
     </plurals>
     <plurals name="chat_progress_calls">
-        <item quantity="one">%d tool call</item>
-        <item quantity="other">%d tool calls</item>
+        <item quantity="one">%1$d tool call</item>
+        <item quantity="other">%1$d tool calls</item>
     </plurals>
     <plurals name="chat_progress_rounds_unit">
         <item quantity="one">round</item>
@@ -19,6 +19,6 @@
         <item quantity="other">calls</item>
     </plurals>
     <string name="chat_progress_tokens_unit">tokens</string>
-    <string name="chat_progress_tokens_cd">%s tokens used</string>
-    <string name="chat_progress_tokens_estimated_cd">About %s tokens used (estimated)</string>
+    <string name="chat_progress_tokens_cd">%1$s tokens used</string>
+    <string name="chat_progress_tokens_estimated_cd">About %1$s tokens used (estimated)</string>
 </resources>

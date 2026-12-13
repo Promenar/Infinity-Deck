@@ -76,7 +76,8 @@ import com.promenar.infinity.domain.storage.ExternalMount
 import com.promenar.infinity.domain.storage.IExternalFolderManager
 import com.promenar.infinity.domain.storage.SftpRemoteMountSpec
 import com.promenar.infinity.platform.LocalPlatformCapabilities
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
+import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_panels_mount_add
 import com.promenar.infinity.resources.agent_reach_mount_command_visible
@@ -1309,11 +1310,13 @@ private fun ExternalMountBrowserPage(
                 backButtonTag = "external_mount_file_back",
                 depth = 1,
                 supporting = {
+                    val fileSizeText = formatPlatformShortFileSize(entry.size)
+                    val displayLocale = rememberAppDisplayLocale()
                     InfinityMetaLine(
                         segments = buildList {
-                            add(PlatformFormatters.formatFileSize(entry.size))
+                            add(fileSizeText)
                             if (entry.lastModified > 0L) add(
-                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, displayLocale)
                                     .format(Date(entry.lastModified)),
                             )
                         },

@@ -8,7 +8,7 @@
     <string name="settings_retrieval_template_custom">Custom template</string>
     <string name="settings_retrieval_hybrid_short">Vector and keyword matching</string>
     <string name="settings_retrieval_rewrite_short">Rewrite queries for retrieval</string>
-    <string name="settings_retrieval_rerank_managed">Reranking is on, so the limits and thresholds above don\'t apply.</string>
+    <string name="settings_retrieval_rerank_managed">Reranking is on, so the limits and thresholds above don't apply.</string>
     <string name="settings_retrieval_rerank_batch_title">Documents per rerank call</string>
     <string name="settings_retrieval_jit_short">Fill gaps in graph coverage</string>
     <string name="settings_retrieval_kg_context_title">Context token limit</string>
@@ -20,7 +20,7 @@
     <string name="settings_retrieval_kg_window_title">Window length (chars)</string>
     <string name="settings_retrieval_kg_concurrency_title">Parallel windows</string>
     <string name="settings_retrieval_kg_gleaning_title">Follow-up passes</string>
-    <string name="settings_retrieval_kg_budget_footer">Applied per document. You\'re asked first when estimated calls exceed the threshold.</string>
+    <string name="settings_retrieval_kg_budget_footer">Applied per document. You're asked first when estimated calls exceed the threshold.</string>
     <string name="settings_retrieval_agent_actions_section">Manage</string>
     <string name="settings_retrieval_icon_sparkles">Sparkles</string>
     <string name="settings_retrieval_icon_code">Code</string>

@@ -63,12 +63,12 @@
     <string name="tool_step_quality_max">最高质量</string>
     <string name="tool_step_background_transparent">透明背景</string>
     <plurals name="tool_step_image_count">
-        <item quantity="other">%d 张</item>
+        <item quantity="other">%1$d 张</item>
     </plurals>
     <plurals name="tool_step_reference_count">
-        <item quantity="other">参考 %d 张</item>
+        <item quantity="other">参考 %1$d 张</item>
     </plurals>
     <plurals name="tool_step_viewed_count">
-        <item quantity="other">已查看 %d 个</item>
+        <item quantity="other">已查看 %1$d 个</item>
     </plurals>
 </resources>

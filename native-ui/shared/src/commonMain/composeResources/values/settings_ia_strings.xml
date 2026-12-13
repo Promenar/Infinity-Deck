@@ -17,8 +17,8 @@
     <string name="settings_ia_skills_desc">User skills and project skills</string>
     <string name="settings_ia_mcp_title">MCP servers</string>
     <plurals name="settings_ia_mcp_count">
-        <item quantity="one">%d server</item>
-        <item quantity="other">%d servers</item>
+        <item quantity="one">%1$d server</item>
+        <item quantity="other">%1$d servers</item>
     </plurals>
     <string name="settings_ia_mcp_empty">No servers added</string>
     <string name="settings_ia_kb_settings_title">Knowledge base settings</string>
@@ -62,8 +62,8 @@
 
     <!-- 知识图谱 -->
     <plurals name="settings_ia_kg_entities">
-        <item quantity="one">%d entity</item>
-        <item quantity="other">%d entities</item>
+        <item quantity="one">%1$d entity</item>
+        <item quantity="other">%1$d entities</item>
     </plurals>
     <string name="settings_ia_kg_budget_section">Document extraction budget</string>
     <string name="settings_ia_kg_budget_footer">Per document; asks before exceeding the threshold</string>
@@ -80,14 +80,14 @@
     <string name="settings_ia_index_footer">Re-index after clearing. Source documents are kept</string>
     <string name="settings_ia_vector_stats">Vector stats</string>
     <plurals name="settings_ia_vector_chunks">
-        <item quantity="one">%d chunk</item>
-        <item quantity="other">%d chunks</item>
+        <item quantity="one">%1$d chunk</item>
+        <item quantity="other">%1$d chunks</item>
     </plurals>
     <string name="settings_ia_reindex_all">Rebuild all indexes</string>
     <string name="settings_ia_reindex_all_desc">Rebuilds the whole index with the current chunk settings</string>
     <plurals name="settings_ia_reindex_submitted">
-        <item quantity="one">Re-vectorizing %d document</item>
-        <item quantity="other">Re-vectorizing %d documents</item>
+        <item quantity="one">Re-vectorizing %1$d document</item>
+        <item quantity="other">Re-vectorizing %1$d documents</item>
     </plurals>
     <string name="settings_ia_reindex_empty">No documents to re-vectorize</string>
     <string name="settings_ia_advanced_params">Advanced parameters</string>
@@ -125,15 +125,15 @@
 
     <!-- 内置工具与 Web 搜索 -->
     <string name="settings_ia_knowledge_search_title">Knowledge search</string>
-    <string name="settings_ia_knowledge_search_desc">Follows the Agent\'s retrieval mode</string>
+    <string name="settings_ia_knowledge_search_desc">Follows the Agent's retrieval mode</string>
     <string name="settings_ia_domain_section">Domain filter</string>
     <string name="settings_ia_domain_include">Only search these domains</string>
     <string name="settings_ia_domain_exclude">Exclude these domains</string>
     <string name="settings_ia_domain_any">Any</string>
     <string name="settings_ia_domain_none">None</string>
     <plurals name="settings_ia_domain_count">
-        <item quantity="one">%d domain</item>
-        <item quantity="other">%d domains</item>
+        <item quantity="one">%1$d domain</item>
+        <item quantity="other">%1$d domains</item>
     </plurals>
     <string name="settings_ia_domain_footer">Include applies before exclude</string>
     <string name="settings_ia_domain_dialog_hint">One domain per line</string>
@@ -144,23 +144,23 @@
     <string name="settings_ia_tools_off_web_only">Only Web search stays on</string>
     <string name="settings_ia_skills_section">Skills</string>
     <plurals name="settings_ia_skills_enabled">
-        <item quantity="one">%d user skill enabled</item>
-        <item quantity="other">%d user skills enabled</item>
+        <item quantity="one">%1$d user skill enabled</item>
+        <item quantity="other">%1$d user skills enabled</item>
     </plurals>
     <plurals name="settings_ia_project_skills">
-        <item quantity="one">%d project skill</item>
-        <item quantity="other">%d project skills</item>
+        <item quantity="one">%1$d project skill</item>
+        <item quantity="other">%1$d project skills</item>
     </plurals>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="settings_ia_project_skills_in">%1$s · %2$s</string>
     <string name="settings_ia_skills_footer">Global setting; change it in Skill packs</string>
     <string name="settings_ia_session_options">Session options</string>
-    <string name="settings_ia_doc_scope_workspace_desc">Files in this session\'s workspace</string>
+    <string name="settings_ia_doc_scope_workspace_desc">Files in this session's workspace</string>
     <string name="settings_ia_doc_scope_kb">Workspace and knowledge base</string>
     <string name="settings_ia_doc_scope_kb_desc">Also documents in the knowledge base</string>
     <string name="settings_ia_scope_footer">Limits and new-session defaults are set in %1$s.</string>
     <string name="settings_ia_scope_footer_link">Agent settings</string>
-    <string name="settings_ia_scope_above_cap">Above the Agent\'s limit. Raise it in Agent settings</string>
+    <string name="settings_ia_scope_above_cap">Above the Agent's limit. Raise it in Agent settings</string>
     <string name="settings_ia_message_font">Message text size</string>
     <string name="settings_ia_message_font_desc">This chat only</string>
     <string name="settings_ia_message_font_footer">App-wide text size: Settings › Appearance › Text size</string>

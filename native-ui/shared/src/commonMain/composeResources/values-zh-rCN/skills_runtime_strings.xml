@@ -35,7 +35,7 @@
     <string name="skills_restore_notice_commit">提交 %1$s</string>
     <string name="skills_restore_notice_no_remote">未记录远端地址</string>
     <plurals name="skills_restore_notice_links">
-        <item quantity="other">已跳过 %d 个快捷链接</item>
+        <item quantity="other">已跳过 %1$d 个快捷链接</item>
     </plurals>
     <string name="skills_restore_notice_dismiss">知道了</string>
     <!-- 设置页技能包按来源分组；组标题计数与组名由 InfinityMetaLine 分段排版。 -->
@@ -46,6 +46,6 @@
     <string name="skills_group_enable_all">全部开启</string>
     <string name="skills_group_disable_all">全部关闭</string>
     <plurals name="skills_group_batch_failed">
-        <item quantity="other">%d 个技能未能切换</item>
+        <item quantity="other">%1$d 个技能未能切换</item>
     </plurals>
 </resources>

@@ -3,7 +3,7 @@
     <!-- 技能商店：设置“技能包”页入口、商店列表、技能详情与目录来源 -->
     <string name="skill_store_title">商店</string>
     <plurals name="skill_store_update_count">
-        <item quantity="other">%d 个更新</item>
+        <item quantity="other">%1$d 个更新</item>
     </plurals>
     <string name="skill_store_search">搜索技能</string>
     <string name="skill_store_filter_all">全部</string>
@@ -51,10 +51,10 @@
     <string name="skill_store_state_disabled">停用</string>
     <string name="skill_store_play_limited">Play 版中部分能力受限</string>
     <plurals name="skill_store_file_count">
-        <item quantity="other">%d 个文件</item>
+        <item quantity="other">%1$d 个文件</item>
     </plurals>
     <plurals name="skill_store_skill_count">
-        <item quantity="other">%d 个技能</item>
+        <item quantity="other">%1$d 个技能</item>
     </plurals>
     <string name="skill_store_document_unavailable">无法加载说明</string>
 

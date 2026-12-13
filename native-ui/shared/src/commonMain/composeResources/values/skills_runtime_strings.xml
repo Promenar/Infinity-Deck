@@ -16,27 +16,27 @@
     <string name="skills_runtime_toggle_cd">Enable %1$s</string>
     <string name="skills_runtime_trust">Trust</string>
     <string name="skills_runtime_trust_title">Trust %1$s?</string>
-    <string name="skills_runtime_trust_message">Enables this skill; you\'ll be asked again if it changes.</string>
+    <string name="skills_runtime_trust_message">Enables this skill; you'll be asked again if it changes.</string>
     <string name="skills_runtime_acknowledge">Confirm changes</string>
     <string name="skills_runtime_detail_path">Path</string>
     <string name="skills_runtime_detail_status">Status</string>
     <string name="skills_runtime_detail_files">Bundled files</string>
     <string name="skills_runtime_instructions_header">Instructions</string>
-    <string name="skills_runtime_document_unavailable">Couldn\'t read instructions</string>
+    <string name="skills_runtime_document_unavailable">Couldn't read instructions</string>
     <string name="skills_runtime_delete_title">Delete %1$s?</string>
     <string name="skills_runtime_error">Skill action failed: %1$s</string>
     <string name="sheet_tool_section_usage">Tool use</string>
     <string name="sheet_tool_tools_enabled">Use tools</string>
     <string name="skills_runtime_edit">Edit</string>
     <string name="skills_restore_notice_title">Skills restored</string>
-    <string name="skills_restore_notice_git">Sync history wasn\'t restored for these skills. Re-download to update.</string>
+    <string name="skills_restore_notice_git">Sync history wasn't restored for these skills. Re-download to update.</string>
     <string name="skills_restore_notice_remote">Remote: %1$s</string>
     <string name="skills_restore_notice_branch">Branch %1$s</string>
     <string name="skills_restore_notice_commit">Commit %1$s</string>
     <string name="skills_restore_notice_no_remote">No remote recorded</string>
     <plurals name="skills_restore_notice_links">
-        <item quantity="one">%d link skipped</item>
-        <item quantity="other">%d links skipped</item>
+        <item quantity="one">%1$d link skipped</item>
+        <item quantity="other">%1$d links skipped</item>
     </plurals>
     <string name="skills_restore_notice_dismiss">Got it</string>
     <!-- Settings skill packs grouped by source; the group name and count are laid out as InfinityMetaLine segments. -->
@@ -47,7 +47,7 @@
     <string name="skills_group_enable_all">Enable all</string>
     <string name="skills_group_disable_all">Disable all</string>
     <plurals name="skills_group_batch_failed">
-        <item quantity="one">%d skill couldn\'t be switched</item>
-        <item quantity="other">%d skills couldn\'t be switched</item>
+        <item quantity="one">%1$d skill couldn't be switched</item>
+        <item quantity="other">%1$d skills couldn't be switched</item>
     </plurals>
 </resources>

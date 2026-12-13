@@ -49,24 +49,24 @@
     <string name="recording_selection_delete_partial">Deleted %1$d. Skipped %3$d unavailable recordings. Try again for the %2$d still selected.</string>
     <string name="recording_selection_delete_unavailable">The selected recordings are no longer available for deletion.</string>
     <plurals name="recording_selection_count">
-        <item quantity="one">%d selected</item>
-        <item quantity="other">%d selected</item>
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
     </plurals>
     <plurals name="recording_selection_hidden">
-        <item quantity="one">%d outside results</item>
-        <item quantity="other">%d outside results</item>
+        <item quantity="one">%1$d outside results</item>
+        <item quantity="other">%1$d outside results</item>
     </plurals>
     <plurals name="recording_selection_delete_question">
-        <item quantity="one">Delete %d recording?</item>
-        <item quantity="other">Delete %d recordings?</item>
+        <item quantity="one">Delete %1$d recording?</item>
+        <item quantity="other">Delete %1$d recordings?</item>
     </plurals>
     <plurals name="recording_selection_delete_more">
-        <item quantity="one">%d more recording</item>
-        <item quantity="other">%d more recordings</item>
+        <item quantity="one">%1$d more recording</item>
+        <item quantity="other">%1$d more recordings</item>
     </plurals>
     <plurals name="recording_selection_deleted">
-        <item quantity="one">Deleted %d recording</item>
-        <item quantity="other">Deleted %d recordings</item>
+        <item quantity="one">Deleted %1$d recording</item>
+        <item quantity="other">Deleted %1$d recordings</item>
     </plurals>
     <string name="recording_has_summary">Summary available</string>
     <string name="recording_hotword_words">Hotwords, one per line</string>
@@ -97,7 +97,7 @@
     <string name="recording_setup_paused">Downloads paused</string>
     <string name="recording_setup_retry">Interrupted. Resume to keep downloading from your previous progress.</string>
     <string name="recording_setup_mb">%1$d MB</string>
-    <string name="recording_setup_percent">%1$d%%</string>
+    <string name="recording_setup_percent">%1$d%</string>
     <string name="recording_transcript_actions">Transcript options</string>
     <string name="recording_append_summary_pending">Organize the added transcript</string>
     <string name="recording_dialog_close">Close</string>
@@ -170,7 +170,7 @@
     <string name="recording_organize_wait_cloud_ready_note">Ready to start cloud cleanup.</string>
     <string name="recording_organize_start_now">Clean up now</string>
     <string name="recording_organize_wait_speakers_title">Waiting for speaker analysis</string>
-    <string name="recording_organize_speakers_progress">Analyzed %1$d%%</string>
+    <string name="recording_organize_speakers_progress">Analyzed %1$d%</string>
     <string name="recording_organize_wait_speakers_note">Speaker-attributed summary will start once analysis finishes.</string>
     <string name="recording_organize_unavailable_title">Cannot clean up</string>
     <string name="recording_organize_unavailable_reason">No cleanup model available</string>
@@ -213,8 +213,8 @@
     <string name="recording_export_estimate_png_min_width">≥%1$dpx\u00A0wide</string>
     <string name="recording_export_estimate_pdf_label">Adaptive PDF</string>
     <plurals name="recording_export_estimate_pages">
-        <item quantity="one">about %d page</item>
-        <item quantity="other">about %d pages</item>
+        <item quantity="one">about %1$d page</item>
+        <item quantity="other">about %1$d pages</item>
     </plurals>
     <string name="recording_export_share_chooser">Share recording</string>
     <string name="recording_preview_sample_echarts">Data chart (SVG on device)</string>

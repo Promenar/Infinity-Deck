@@ -13,12 +13,12 @@
     <string name="chat_inspector_restore_width">Restore inspector width</string>
     <string name="chat_inspector_running">running</string>
     <plurals name="chat_inspector_pending_approvals">
-        <item quantity="one">%d action waiting for approval</item>
-        <item quantity="other">%d actions waiting for approval</item>
+        <item quantity="one">%1$d action waiting for approval</item>
+        <item quantity="other">%1$d actions waiting for approval</item>
     </plurals>
     <plurals name="chat_inspector_count">
-        <item quantity="one">%d item</item>
-        <item quantity="other">%d items</item>
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
     </plurals>
     <string name="chat_inspector_approval_action">Go to approval</string>
     <string name="chat_inspector_run_empty_title">Nothing is running</string>

@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.artifact.ArtifactCandidate
 import com.promenar.infinity.data.artifact.ArtifactKind
 import com.promenar.infinity.data.artifact.ArtifactSummary
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.artifact_candidate_claim
 import com.promenar.infinity.resources.artifact_candidate_claim_cd
@@ -308,10 +308,11 @@ internal fun artifactMeta(artifact: ArtifactSummary): String {
     } else {
         null
     }
+    val formattedSize = if (artifact.sizeBytes != null) formatPlatformShortFileSize(artifact.sizeBytes) else null
     val parts = buildList {
         if (screenCountText != null) add(screenCountText)
         artifact.fileName?.substringAfterLast('.', "")?.takeIf(String::isNotEmpty)?.let { add(it.uppercase()) }
-        artifact.sizeBytes?.let { add(PlatformFormatters.formatFileSize(it)) }
+        if (formattedSize != null) add(formattedSize)
         add(version)
     }
     return parts.joinToString(" · ")  // wrap-check: allow 调用处均为单行省略

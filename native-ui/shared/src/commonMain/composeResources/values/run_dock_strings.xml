@@ -3,8 +3,8 @@
     <string name="run_dock_open">Open run details</string>
     <string name="run_dock_jump_approval_cd">%1$d approvals pending, jump to the first</string>
     <plurals name="run_dock_pending_approvals">
-        <item quantity="one">%d to approve</item>
-        <item quantity="other">%d to approve</item>
+        <item quantity="one">%1$d to approve</item>
+        <item quantity="other">%1$d to approve</item>
     </plurals>
     <string name="run_dock_waiting_approval">Waiting for approval</string>
     <string name="run_dock_plan_completed">Plan completed</string>
@@ -31,8 +31,8 @@
     <string name="state_board_maintained_by_agent">Maintained by the agent</string>
     <string name="state_board_updated_at">Updated %1$s</string>
     <plurals name="state_board_field_count">
-        <item quantity="one">%d field</item>
-        <item quantity="other">%d fields</item>
+        <item quantity="one">%1$d field</item>
+        <item quantity="other">%1$d fields</item>
     </plurals>
     <string name="state_board_more">More options</string>
     <string name="state_board_tag_manual">Edited by you</string>

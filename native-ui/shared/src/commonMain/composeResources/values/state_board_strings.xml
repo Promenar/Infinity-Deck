@@ -14,7 +14,7 @@
     <string name="state_remove_item">Remove item %1$d</string>
     <string name="state_board_empty_value">Empty</string>
     <string name="state_invalid_value">Value out of range or too long</string>
-    <string name="state_save_failed">Couldn\'t save. Reopen the editor</string>
+    <string name="state_save_failed">Couldn't save. Reopen the editor</string>
     <string name="state_created">State panel created: %1$s</string>
     <string name="state_defined">State panel defined: %1$s</string>
     <string name="state_updated">State updated: %1$s</string>

@@ -15,7 +15,7 @@
     <string name="chat_queue_move_front">移到最前</string>
     <string name="chat_queue_remove">删除</string>
     <string name="chat_queue_resume">继续</string>
-    <string name="chat_queue_show_all">展开全部 %d 条</string>
+    <string name="chat_queue_show_all">展开全部 %1$d 条</string>
     <string name="chat_queue_collapse">收起</string>
     <string name="chat_queue_item_cd">排队第 %1$d 条：%2$s</string>
     <string name="chat_queue_attachment_only">仅附件</string>

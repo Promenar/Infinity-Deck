@@ -524,8 +524,8 @@
     <string name="chat_context_btn_compress">立即压缩</string>
     <string name="chat_context_usage_fraction">%1$s / %2$s</string>
     <string name="chat_context_usage_total">%1$s / %2$s Token</string>
-    <string name="chat_context_usage_percent">已使用模型上下文的 %1$d%%</string>
-    <string name="chat_context_threshold">自动压缩阈值：%1$d%%</string>
+    <string name="chat_context_usage_percent">已使用模型上下文的 %1$d%</string>
+    <string name="chat_context_threshold">自动压缩阈值：%1$d%</string>
     <string name="chat_context_compress_unavailable_generating">生成中，完成后可压缩</string>
     <string name="chat_context_compress_unavailable_running">正在压缩上下文，请稍候</string>
     <string name="chat_context_nothing_to_compress">仅保留最近 %1$d 轮对话，暂无需压缩</string>
@@ -1029,7 +1029,7 @@
     <string name="wallpaper_entry_active_badge">已开启</string>
     <string name="wallpaper_entry_custom_label">自定义图片</string>
     <string name="wallpaper_meta_blur">模糊 %1$ddp</string>
-    <string name="wallpaper_meta_scrim">遮罩 %1$d%%</string>
+    <string name="wallpaper_meta_scrim">遮罩 %1$d%</string>
     <string name="wallpaper_action_reset">重置</string>
     <string name="wallpaper_action_replace_photo">更换图片</string>
     <string name="wallpaper_action_apply_accent">应用</string>
@@ -1055,7 +1055,7 @@
     <string name="wallpaper_blur_value">%1$ddp</string>
     <string name="wallpaper_scrim_dark_label">压暗遮罩</string>
     <string name="wallpaper_scrim_light_label">柔光遮罩</string>
-    <string name="wallpaper_scrim_value">%1$d%%</string>
+    <string name="wallpaper_scrim_value">%1$d%</string>
     <string name="wallpaper_assistant_card_title">助手正文半透衬底</string>
     <string name="wallpaper_assistant_card_desc">复杂背景上增强正文可读性</string>
     <string name="wallpaper_extract_accent_title">提取壁纸主色为强调色</string>
@@ -1098,7 +1098,7 @@
     <string name="token_7day_trend">7 日趋势</string>
     <string name="token_input_label">输入</string>
     <string name="token_output_label">输出</string>
-    <string name="token_est_cost">预估费用: $%s</string>
+    <string name="token_est_cost">预估费用: $%1$s</string>
     <string name="token_pricing_unavailable">暂无定价</string>
     <string name="token_by_provider">按提供商</string>
     <string name="token_by_provider_footer">轻点提供商可筛选下方模型明细</string>
@@ -1504,9 +1504,9 @@
     <string name="rag_details_kind_summary">事件</string>
     <string name="rag_details_kind_state">状态</string>
     <string name="rag_details_occurred_at">%1$s</string>
-    <string name="rag_details_score_similarity">相似度 %1$d%%</string>
-    <string name="rag_details_score_fused">相关度 %1$d%%</string>
-    <string name="rag_details_score_rerank_value">重排分 %1$d%%</string>
+    <string name="rag_details_score_similarity">相似度 %1$d%</string>
+    <string name="rag_details_score_fused">相关度 %1$d%</string>
+    <string name="rag_details_score_rerank_value">重排分 %1$d%</string>
     <string name="rag_details_rank_from_up">重排前第 %1$d，上升 %2$d 位</string>
     <string name="rag_details_rank_from_down">重排前第 %1$d，下降 %2$d 位</string>
     <string name="rag_details_rank_unchanged">重排后名次未变</string>
@@ -1705,7 +1705,7 @@
     <string name="agent_skills_legacy_header">旧版自定义工具定义（不会执行）</string>
     <string name="agent_skills_allowed_tools">关联工具：%1$s（仅供参考）</string>
     <plurals name="agent_skills_files_count">
-        <item quantity="other">%d 个附带文件</item>
+        <item quantity="other">%1$d 个附带文件</item>
     </plurals>
     <string name="backup_remote_size">%1$d 字节</string>
     <string name="kg_stats_nodes">%1$d 节点</string>
@@ -1888,7 +1888,7 @@
     <string name="common_mode_full_access_desc">常规操作免批，仅敏感配置需确认</string>
     <string name="chat_runtime_changes_title">改动了运行时关键数据</string>
     <plurals name="chat_runtime_changes_more">
-        <item quantity="other">另有 %d 项</item>
+        <item quantity="other">另有 %1$d 项</item>
     </plurals>
     <string name="chat_context_remaining">还可用 %1$s</string>
     <string name="chat_context_folded">已折叠 %1$d 条工具结果</string>
@@ -2157,7 +2157,7 @@
     <string name="theater_state_number_value_label">当前数值</string>
     <string name="theater_state_text_value_label">字段内容</string>
     <string name="theater_state_unit_label">单位（可选）</string>
-    <string name="theater_state_unit_placeholder">如 点、%%、m³</string>
+    <string name="theater_state_unit_placeholder">如 点、%、m³</string>
     <string name="theater_state_list_items_header">列表条目 (%1$d)</string>
     <string name="theater_state_list_item_placeholder">输入新条目…</string>
     <string name="theater_state_list_add_item">添加</string>
@@ -2474,7 +2474,7 @@
     <string name="theater_context_usage_cd">上下文用量</string>
     <string name="chat_step_theater_name">剧场管理</string>
     <string name="chat_step_theater_running">正在管理剧场</string>
-    <plurals name="chat_step_theater_done"><item quantity="other">管理剧场 %d 次</item></plurals>
+    <plurals name="chat_step_theater_done"><item quantity="other">管理剧场 %1$d 次</item></plurals>
     <string name="theater_sync_queue_add_cd">加入本回合同步队列</string>
     <string name="theater_sync_queue_send_cd">同步发送 %1$d 项动作</string>
     <string name="theater_sync_queue_header">同步本回合</string>

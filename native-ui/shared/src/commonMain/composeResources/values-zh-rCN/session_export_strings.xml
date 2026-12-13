@@ -5,7 +5,7 @@
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="session_export_subtitle">%1$s · %2$s</string>
     <plurals name="session_export_message_count">
-        <item quantity="other">%d 条消息</item>
+        <item quantity="other">%1$d 条消息</item>
     </plurals>
     <string name="session_export_section_format">格式</string>
     <string name="session_export_section_include">包含</string>
@@ -34,11 +34,11 @@
         <item quantity="other">%1$d 个 .%2$s 文件</item>
     </plurals>
     <plurals name="session_export_estimate_images">
-        <item quantity="other">%d 张长图</item>
+        <item quantity="other">%1$d 张长图</item>
     </plurals>
     <string name="session_export_estimate_pdf_layout">A4 竖版</string>
     <plurals name="session_export_estimate_pages">
-        <item quantity="other">约 %d 页</item>
+        <item quantity="other">约 %1$d 页</item>
     </plurals>
     <string name="session_export_estimate_zip_segment">1 个同名 .zip</string>
     <string name="session_export_estimate_with_zip">%1$s和 1 个同名 .zip</string>
@@ -56,7 +56,7 @@
     <string name="session_export_share_chooser">分享会话</string>
     <string name="session_export_saved">已保存 %1$s</string>
     <plurals name="session_export_saved_files">
-        <item quantity="other">已保存 %d 个文件</item>
+        <item quantity="other">已保存 %1$d 个文件</item>
     </plurals>
     <string name="session_export_failed">导出失败</string>
     <string name="session_export_save_failed">保存失败</string>

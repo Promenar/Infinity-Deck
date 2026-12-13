@@ -12,7 +12,7 @@
     <string name="artifact_kind_image">图片</string>
     <string name="artifact_kind_other">文件</string>
     <plurals name="artifact_screen_count">
-        <item quantity="other">%d 屏</item>
+        <item quantity="other">%1$d 屏</item>
     </plurals>
     <string name="artifact_meta_version">v%1$d</string>
     <string name="artifact_category_empty">这个分类还没有产物</string>

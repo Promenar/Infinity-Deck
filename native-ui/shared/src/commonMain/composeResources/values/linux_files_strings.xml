@@ -47,11 +47,11 @@
         <item quantity="other">%1$d days ago</item>
     </plurals>
     <string name="linux_files_empty">This folder is empty</string>
-    <string name="linux_files_load_failed">Couldn\'t read this folder: %1$s</string>
-    <string name="linux_files_not_ready_title">The Linux environment isn\'t ready</string>
+    <string name="linux_files_load_failed">Couldn't read this folder: %1$s</string>
+    <string name="linux_files_not_ready_title">The Linux environment isn't ready</string>
     <string name="linux_files_not_ready_message">Install or repair the Linux environment first</string>
     <string name="linux_files_not_ready_installing">Installing the Linux environment</string>
-    <string name="linux_files_not_ready_unavailable">This version or device doesn\'t include the Linux environment.</string>
+    <string name="linux_files_not_ready_unavailable">This version or device doesn't include the Linux environment.</string>
     <string name="linux_files_open_environment">Go to Linux environment</string>
     <string name="linux_files_binding_notice">“%1$s” points to %2$s, available only while a command runs</string>
     <string name="linux_files_name_label">Name</string>
@@ -69,14 +69,14 @@
     <string name="linux_files_op_renamed">Renamed to %1$s</string>
     <string name="linux_files_op_compressed">Compressed to %1$s</string>
     <string name="linux_files_op_chmod">Changed permissions of %1$s</string>
-    <string name="linux_files_error_name_invalid">That name isn\'t allowed</string>
+    <string name="linux_files_error_name_invalid">That name isn't allowed</string>
     <string name="linux_files_error_name_exists">An item with this name already exists</string>
     <string name="linux_files_error_not_found">The file or folder no longer exists</string>
     <string name="linux_files_error_outside_rootfs">The path is outside the Linux files</string>
-    <string name="linux_files_error_inside_source">Can\'t put a folder inside itself</string>
+    <string name="linux_files_error_inside_source">Can't put a folder inside itself</string>
     <string name="linux_files_error_changed">The file was changed elsewhere</string>
-    <string name="linux_files_error_not_ready">The Linux environment isn\'t ready</string>
-    <string name="linux_files_error_io">Couldn\'t read or write the file</string>
+    <string name="linux_files_error_not_ready">The Linux environment isn't ready</string>
+    <string name="linux_files_error_io">Couldn't read or write the file</string>
 
     <!-- Linux 文件详情 -->
     <string name="linux_file_tab_content">Content</string>
@@ -89,7 +89,7 @@
     <string name="linux_file_truncated">Read-only · first %1$s of %2$s</string>
     <string name="linux_file_binary">Binary file</string>
     <string name="linux_file_empty">Empty file</string>
-    <string name="linux_file_load_failed">Couldn\'t read this file: %1$s</string>
+    <string name="linux_file_load_failed">Couldn't read this file: %1$s</string>
     <string name="linux_file_hex_page">Page %1$d of %2$d</string>
     <string name="linux_file_hex_previous">Previous page</string>
     <string name="linux_file_hex_next">Next page</string>

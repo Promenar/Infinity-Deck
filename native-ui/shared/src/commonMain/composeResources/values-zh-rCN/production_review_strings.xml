@@ -37,7 +37,7 @@
     <string name="production_review_rounds">审核记录</string>
     <string name="production_review_round">第 %1$d 轮</string>
     <plurals name="production_review_round_items">
-        <item quantity="other">%d 条</item>
+        <item quantity="other">%1$d 条</item>
     </plurals>
 
     <string name="production_cost_section">生成统计</string>
@@ -45,10 +45,10 @@
     <string name="production_cost_none">暂无生成</string>
     <string name="production_cost_failed">失败 %1$d</string>
     <plurals name="production_cost_times">
-        <item quantity="other">%d 次</item>
+        <item quantity="other">%1$d 次</item>
     </plurals>
     <plurals name="production_cost_generated">
-        <item quantity="other">生成 %d 次</item>
+        <item quantity="other">生成 %1$d 次</item>
     </plurals>
 
     <string name="production_task_cancel">取消</string>

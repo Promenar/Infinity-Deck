@@ -22,7 +22,7 @@
     <string name="keychain_new_entry">New entry</string>
     <string name="keychain_add_git">Add Git credential</string>
     <string name="keychain_github_login">Sign in with GitHub</string>
-    <string name="keychain_sub_updated">Updated %s</string>
+    <string name="keychain_sub_updated">Updated %1$s</string>
     <string name="keychain_sub_github">GitHub sign-in</string>
     <string name="keychain_sub_git_rejected_login">Authorization expired, sign in to GitHub again</string>
     <string name="keychain_sub_git_rejected_token">Token rejected, replace it</string>
@@ -30,10 +30,10 @@
     <string name="keychain_reveal">Verify to show</string>
     <string name="keychain_hide">Hide</string>
     <string name="keychain_copy">Copy</string>
-    <string name="keychain_hide_countdown">Hides in %d s</string>
+    <string name="keychain_hide_countdown">Hides in %1$d s</string>
     <string name="keychain_copied">Copied · clears from clipboard in 60 s</string>
-    <string name="keychain_auth_reveal">Show “%s”</string>
-    <string name="keychain_auth_copy">Copy “%s”</string>
+    <string name="keychain_auth_reveal">Show “%1$s”</string>
+    <string name="keychain_auth_copy">Copy “%1$s”</string>
     <string name="keychain_value_missing">No value saved</string>
     <string name="keychain_value_api_key">API key</string>
     <string name="keychain_value_vertex">Vertex service account</string>
@@ -85,10 +85,10 @@
     <string name="keychain_edit">Edit</string>
     <string name="keychain_more">More</string>
     <string name="keychain_delete">Delete</string>
-    <string name="keychain_delete_title">Delete “%s”?</string>
+    <string name="keychain_delete_title">Delete “%1$s”?</string>
     <string name="keychain_delete_message">This can’t be undone</string>
-    <string name="keychain_deleted">Deleted “%s”</string>
-    <string name="keychain_delete_in_use">In use by %s; switch those hosts to another key first</string>
+    <string name="keychain_deleted">Deleted “%1$s”</string>
+    <string name="keychain_delete_in_use">In use by %1$s; switch those hosts to another key first</string>
     <string name="keychain_delete_failed">Couldn’t delete</string>
     <string name="keychain_link_ssh">SSH hosts</string>
     <string name="keychain_link_providers">Providers</string>
@@ -114,7 +114,7 @@
     <string name="keychain_save_failed">Couldn’t save</string>
     <string name="keychain_settings_entry_count_zero">No entries</string>
     <plurals name="keychain_settings_entry_count">
-        <item quantity="one">%d entry</item>
-        <item quantity="other">%d entries</item>
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
     </plurals>
 </resources>

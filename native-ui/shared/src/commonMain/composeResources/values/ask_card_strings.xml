@@ -3,8 +3,8 @@
     <string name="ask_card_title">Needs your answer</string>
     <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <plurals name="ask_card_title_many">
-        <item quantity="one">Needs your answer · %d question</item>
-        <item quantity="other">Needs your answer · %d questions</item>
+        <item quantity="one">Needs your answer · %1$d question</item>
+        <item quantity="other">Needs your answer · %1$d questions</item>
     </plurals>
     <string name="ask_card_tab_done">Answered</string>
     <string name="ask_card_single_hint">Pick one (or write a custom reply)</string>

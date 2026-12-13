@@ -17,7 +17,7 @@ import com.promenar.infinity.domain.schedule.ScheduleTrigger
 import com.promenar.infinity.domain.schedule.ScheduleCalculation
 
 fun canScheduleExact(context: Context): Boolean = DistributionCapabilities.exactAlarmAvailable &&
-    context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
 fun exactAlarmPermissionIntent(context: Context): Intent? = if (DistributionCapabilities.exactAlarmAvailable) {
     Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))

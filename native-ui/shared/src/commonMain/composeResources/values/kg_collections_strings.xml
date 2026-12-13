@@ -25,7 +25,7 @@
     <string name="kgc_batch_all_desc">Replaces the old graph once the new one is ready</string>
     <string name="kgc_estimate_calls_seg">~%1$s calls</string>
     <string name="kgc_batch_estimating">Estimating usage…</string>
-    <string name="kgc_batch_failed">Couldn\'t estimate: %1$s</string>
+    <string name="kgc_batch_failed">Couldn't estimate: %1$s</string>
     <string name="kgc_batch_no_model">No graph model selected. Choose one in Knowledge graph settings</string>
     <string name="kgc_batch_empty">No documents to extract</string>
     <string name="kgc_batch_start">Start</string>
@@ -59,7 +59,7 @@
     <string name="kgc_merge_by_user">Your decision</string>
     <string name="kgc_merge_by_alias">Declared alias</string>
     <string name="kgc_merge_revoke">Undo</string>
-    <string name="kgc_failed">Couldn\'t complete: %1$s</string>
+    <string name="kgc_failed">Couldn't complete: %1$s</string>
     <string name="kgc_doc_collection_row">Collection</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kgc_doc_collection_value">%1$s · article %2$d</string>

@@ -10,9 +10,9 @@
     <string name="panel_hub_git_none">非 Git 仓库</string>
     <string name="panel_hub_git_unavailable">无法读取</string>
     <plurals name="panel_hub_pending">
-        <item quantity="other">%d 项待处理</item>
+        <item quantity="other">%1$d 项待处理</item>
     </plurals>
     <plurals name="panel_hub_canvas_candidates">
-        <item quantity="other">%d 个待认领</item>
+        <item quantity="other">%1$d 个待认领</item>
     </plurals>
 </resources>

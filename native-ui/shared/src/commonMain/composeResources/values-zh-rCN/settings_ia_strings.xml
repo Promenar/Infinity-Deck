@@ -17,7 +17,7 @@
     <string name="settings_ia_skills_desc">用户技能与项目技能</string>
     <string name="settings_ia_mcp_title">MCP 服务器</string>
     <plurals name="settings_ia_mcp_count">
-        <item quantity="other">%d 个服务器</item>
+        <item quantity="other">%1$d 个服务器</item>
     </plurals>
     <string name="settings_ia_mcp_empty">未添加服务器</string>
     <string name="settings_ia_kb_settings_title">知识库设置</string>
@@ -61,7 +61,7 @@
 
     <!-- 知识图谱 -->
     <plurals name="settings_ia_kg_entities">
-        <item quantity="other">%d 个实体</item>
+        <item quantity="other">%1$d 个实体</item>
     </plurals>
     <string name="settings_ia_kg_budget_section">文档抽取预算</string>
     <string name="settings_ia_kg_budget_footer">按单篇文档计算，超出阈值前会先确认</string>
@@ -78,12 +78,12 @@
     <string name="settings_ia_index_footer">清除后需重新索引，原始文档保留</string>
     <string name="settings_ia_vector_stats">向量统计</string>
     <plurals name="settings_ia_vector_chunks">
-        <item quantity="other">%d 个分块</item>
+        <item quantity="other">%1$d 个分块</item>
     </plurals>
     <string name="settings_ia_reindex_all">重建全部索引</string>
     <string name="settings_ia_reindex_all_desc">按当前分块设置重建全部索引</string>
     <plurals name="settings_ia_reindex_submitted">
-        <item quantity="other">已提交 %d 个文档重新向量化</item>
+        <item quantity="other">已提交 %1$d 个文档重新向量化</item>
     </plurals>
     <string name="settings_ia_reindex_empty">没有需要重新向量化的文档</string>
     <string name="settings_ia_advanced_params">高级参数</string>
@@ -128,7 +128,7 @@
     <string name="settings_ia_domain_any">不限</string>
     <string name="settings_ia_domain_none">无</string>
     <plurals name="settings_ia_domain_count">
-        <item quantity="other">%d 个</item>
+        <item quantity="other">%1$d 个</item>
     </plurals>
     <string name="settings_ia_domain_footer">同时设置时，先限定后排除</string>
     <string name="settings_ia_domain_dialog_hint">每行一个域名</string>
@@ -139,10 +139,10 @@
     <string name="settings_ia_tools_off_web_only">仅保留 Web 搜索</string>
     <string name="settings_ia_skills_section">技能</string>
     <plurals name="settings_ia_skills_enabled">
-        <item quantity="other">用户技能 %d 个已启用</item>
+        <item quantity="other">用户技能 %1$d 个已启用</item>
     </plurals>
     <plurals name="settings_ia_project_skills">
-        <item quantity="other">项目技能 %d 个</item>
+        <item quantity="other">项目技能 %1$d 个</item>
     </plurals>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="settings_ia_project_skills_in">%1$s · %2$s</string>

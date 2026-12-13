@@ -120,7 +120,7 @@
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_diagnostics_failed">Last failed · %1$s</string>
     <string name="linux_diagnostics_running">Running…</string>
-    <string name="linux_phantom_procs_footer">Android 12+ limits child processes; if tasks are killed, enable \"Disable child process restrictions\" in Developer options.</string>
+    <string name="linux_phantom_procs_footer">Android 12+ limits child processes; if tasks are killed, enable "Disable child process restrictions" in Developer options.</string>
     <string name="linux_reset_title">Reset environment</string>
     <string name="linux_reset_subtitle">Clears packages and /root; keeps workspace</string>
     <string name="linux_reset_confirm_title">Reset the Linux environment?</string>
@@ -149,7 +149,7 @@
     <string name="linux_mirror_custom_invalid">Enter an HTTP or HTTPS address</string>
     <string name="linux_mirror_latency_failed">Unreachable</string>
     <string name="linux_mirror_latency_unknown">Not tested</string>
-    <string name="linux_mirrors_note">Always verified with Alpine\'s official keys</string>
+    <string name="linux_mirrors_note">Always verified with Alpine's official keys</string>
     <string name="linux_mirrors_done">Done</string>
 
     <!-- 软件包 -->

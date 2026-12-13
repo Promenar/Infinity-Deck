@@ -8,6 +8,7 @@ import com.promenar.infinity.data.local.ProviderConnectionOutcome
 import com.promenar.infinity.data.local.ProviderConnectionRecord
 import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure
 import com.promenar.infinity.platform.LocalAppLocale
+import com.promenar.infinity.platform.rememberPlatformSystemLocale
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.provider_connection_failed
 import com.promenar.infinity.resources.provider_connection_failed_auth
@@ -28,15 +29,16 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** 根据应用语言覆写解析当前展示区域；未覆写（`system`）时回退至 JVM 默认区域。 */
+/** 根据应用语言覆写解析当前展示区域；未覆写（`system`）时回退至平台界面区域（Android 遵循 Configuration 与多语言预览）。 */
 @Composable
 internal fun rememberAppDisplayLocale(): Locale {
     val tag = LocalAppLocale.current
-    return remember(tag) {
+    val systemLocale = rememberPlatformSystemLocale()
+    return remember(tag, systemLocale) {
         when {
-            tag == "system" || tag.isBlank() -> Locale.getDefault()
+            tag == "system" || tag.isBlank() -> systemLocale
             tag == "zh" -> Locale.forLanguageTag("zh-CN")
-            else -> Locale.forLanguageTag(tag).takeUnless { it.language.isBlank() } ?: Locale.getDefault()
+            else -> Locale.forLanguageTag(tag).takeUnless { it.language.isBlank() } ?: systemLocale
         }
     }
 }

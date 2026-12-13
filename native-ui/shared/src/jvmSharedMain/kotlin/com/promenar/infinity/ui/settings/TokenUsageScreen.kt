@@ -693,10 +693,11 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
     val hitLabels = dailyTrend.map { day -> day.cache.hitRate?.let { NumberFormat.getPercentInstance(locale).format(it) } }
     val textMeasurer = rememberTextMeasurer(cacheSize = 16)
     val density = LocalDensity.current
-    val axisTextStyle = MaterialTheme.typography.labelSmall.copy(
+    val axisTextStyle = androidx.compose.ui.text.TextStyle(
         color = onSurfaceVariantColor.copy(alpha = 0.7f),
         fontSize = with(density) { 10.dp.toSp() },
-        lineHeight = with(density) { 12.dp.toSp() },
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
     )
     val hitTextStyle = axisTextStyle.copy(color = primaryColor)
 
@@ -801,9 +802,8 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
                     val day = stats.day.takeLast(5)
                     val measured = textMeasurer.measure(text = day, style = axisTextStyle, maxLines = 1)
                     val labelWidth = measured.size.width.toFloat()
-                    val labelHeight = measured.size.height.toFloat()
                     val left = (x - labelWidth / 2f).coerceIn(0f, (chartWidth - labelWidth).coerceAtLeast(0f))
-                    val top = (size.height - labelHeight).coerceAtLeast(0f)
+                    val top = (size.height - measured.firstBaseline).coerceAtLeast(0f)
                     drawText(textLayoutResult = measured, topLeft = Offset(left, top))
                 }
                 // 当日命中率标在输入点上方。
@@ -813,9 +813,9 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
                     val inputY = chartHeight - (stats.inputTokens.toFloat() / maxTokens * chartHeight)
                     val measured = textMeasurer.measure(text = label, style = hitTextStyle, maxLines = 1)
                     val labelWidth = measured.size.width.toFloat()
-                    val labelHeight = measured.size.height.toFloat()
                     val left = (x - labelWidth / 2f).coerceIn(0f, (chartWidth - labelWidth).coerceAtLeast(0f))
-                    val top = (inputY - 6.dp.toPx() - labelHeight).coerceAtLeast(0f)
+                    val baselineY = (inputY - 6.dp.toPx()).coerceAtLeast(10.dp.toPx())
+                    val top = (baselineY - measured.firstBaseline).coerceAtLeast(0f)
                     drawText(textLayoutResult = measured, topLeft = Offset(left, top))
                 }
             }

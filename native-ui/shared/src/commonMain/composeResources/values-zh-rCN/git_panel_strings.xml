@@ -12,10 +12,10 @@
     <string name="git_panel_branch_unborn">%1$s · 尚无提交</string>
     <string name="git_panel_no_changes">无改动</string>
     <plurals name="git_panel_change_count">
-        <item quantity="other">%d 项改动</item>
+        <item quantity="other">%1$d 项改动</item>
     </plurals>
     <plurals name="git_panel_change_count_truncated">
-        <item quantity="other">%d+ 项改动</item>
+        <item quantity="other">%1$d+ 项改动</item>
     </plurals>
     <string name="git_panel_entry_python_unavailable">此设备暂不支持 Git 状态</string>
     <string name="git_panel_entry_loading">正在读取状态…</string>
@@ -40,7 +40,7 @@
     <string name="git_panel_change_renamed">重命名</string>
     <string name="git_panel_renamed_from">由 %1$s 重命名</string>
     <plurals name="git_panel_commit_files">
-        <item quantity="other">%d 个文件有改动</item>
+        <item quantity="other">%1$d 个文件有改动</item>
     </plurals>
     <plurals name="git_panel_commit_files_truncated">
         <item quantity="other">仅显示前 %1$d 个文件</item>
@@ -64,13 +64,13 @@
     <string name="git_panel_fetch_never">尚未抓取</string>
     <string name="git_panel_fetch_just_now">刚刚抓取</string>
     <plurals name="git_panel_fetch_minutes">
-        <item quantity="other">%d 分钟前抓取</item>
+        <item quantity="other">%1$d 分钟前抓取</item>
     </plurals>
     <plurals name="git_panel_fetch_hours">
-        <item quantity="other">%d 小时前抓取</item>
+        <item quantity="other">%1$d 小时前抓取</item>
     </plurals>
     <plurals name="git_panel_fetch_days">
-        <item quantity="other">%d 天前抓取</item>
+        <item quantity="other">%1$d 天前抓取</item>
     </plurals>
     <string name="git_panel_ahead">领先 %1$s</string>
     <string name="git_panel_behind">落后 %1$s</string>
@@ -83,7 +83,7 @@
         <item quantity="other">仅显示最近 %1$d 个分支</item>
     </plurals>
     <plurals name="git_top_bar_changes">
-        <item quantity="other">%d 处改动</item>
+        <item quantity="other">%1$d 处改动</item>
     </plurals>
     <string name="git_top_bar_cd">打开 Git 面板：%1$s</string>
     <string name="git_panel_status_refreshing">刷新中</string>

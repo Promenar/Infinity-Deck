@@ -39,8 +39,8 @@
     <string name="oauth_openrouter_proxy_action">Built-In Proxy</string>
     <string name="oauth_openrouter_proxy_running">Built-In Proxy active</string>
     <string name="oauth_openrouter_err_network_title">Unable to reach openrouter.ai</string>
-    <string name="oauth_openrouter_err_network_desc">Couldn\'t reach OpenRouter. Check your network or proxy.</string>
-    <string name="oauth_openrouter_err_network_desc_form">Couldn\'t reach OpenRouter. Check network or proxy.</string>
+    <string name="oauth_openrouter_err_network_desc">Couldn't reach OpenRouter. Check your network or proxy.</string>
+    <string name="oauth_openrouter_err_network_desc_form">Couldn't reach OpenRouter. Check network or proxy.</string>
     <string name="oauth_openrouter_err_rejected">Authorization expired or rejected. Please retry.</string>
     <string name="oauth_openrouter_err_state">Authorization verification failed. Please retry.</string>
     <string name="oauth_openrouter_err_browser">No browser available to open the sign-in page.</string>

@@ -5,13 +5,13 @@
     <string name="status_strip_dismiss">关闭</string>
     <string name="relative_time_just_now">刚刚</string>
     <plurals name="relative_time_minutes">
-        <item quantity="other">%d 分钟前</item>
+        <item quantity="other">%1$d 分钟前</item>
     </plurals>
     <plurals name="relative_time_hours">
-        <item quantity="other">%d 小时前</item>
+        <item quantity="other">%1$d 小时前</item>
     </plurals>
     <plurals name="relative_time_days">
-        <item quantity="other">%d 天前</item>
+        <item quantity="other">%1$d 天前</item>
     </plurals>
 
     <!-- 连接测试记录 -->
@@ -64,23 +64,23 @@
     <string name="provider_models_add_catalog_cutoff">截止 %1$s</string>
     <string name="provider_models_add_catalog_release">发布 %1$s</string>
     <string name="provider_models_add_submit_label">添加模型</string>
-    <string name="provider_models_last_sync">上次同步 %s</string>
+    <string name="provider_models_last_sync">上次同步 %1$s</string>
     <string name="provider_models_never_synced">尚未同步</string>
     <string name="provider_models_syncing">正在同步…</string>
     <string name="provider_models_sync_action">同步</string>
     <string name="provider_models_retry">重试</string>
     <string name="provider_models_add_manually">手动添加</string>
-    <string name="provider_models_search_empty">没有匹配“%s”的模型</string>
+    <string name="provider_models_search_empty">没有匹配“%1$s”的模型</string>
     <string name="provider_models_loading">正在加载模型</string>
-    <string name="provider_models_capabilities_description">能力：%s</string>
-    <string name="provider_models_context_description">上下文 %s token</string>
+    <string name="provider_models_capabilities_description">能力：%1$s</string>
+    <string name="provider_models_context_description">上下文 %1$s token</string>
     <string name="provider_models_edit_provider">编辑提供商</string>
 
     <!-- 模型编辑 -->
     <string name="model_editor_group_identity">基本信息</string>
     <string name="model_editor_group_specs">规格</string>
     <string name="model_editor_specs_footer">点按数值手动设置，优先于规格库</string>
-    <string name="model_editor_capabilities_selected">已选 %d 项</string>
+    <string name="model_editor_capabilities_selected">已选 %1$d 项</string>
     <string name="model_editor_capabilities_none">未选择</string>
     <string name="model_editor_group_cloud_media">云端媒体协议</string>
     <string name="model_editor_media_preset">生成接口预设</string>
@@ -124,7 +124,7 @@
     <string name="model_editor_test_action">测试</string>
     <string name="model_editor_delete">删除模型</string>
     <string name="model_editor_list_separator">、</string>
-    <string name="model_spec_edit_action">编辑%s</string>
+    <string name="model_spec_edit_action">编辑%1$s</string>
     <string name="model_spec_source_catalog">规格库</string>
     <string name="model_spec_source_provider">提供商</string>
     <string name="model_spec_source_manual">手动</string>

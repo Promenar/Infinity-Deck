@@ -1,8 +1,12 @@
 package com.promenar.infinity.ui.common.motion
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint as ComposePaint
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.asComposeImageBitmap
@@ -28,6 +32,19 @@ import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Shader as SkiaShader
+
+internal actual fun ComposeCanvas.drawGaussianSpriteHalo(
+    sprite: GaussianSprite,
+    cx: Float,
+    cy: Float,
+    layerAlpha: Float,
+    dark: Boolean,
+    fallbackPaint: ComposePaint,
+) {
+    fallbackPaint.blendMode = if (dark) ComposeBlendMode.Plus else ComposeBlendMode.SrcOver
+    fallbackPaint.alpha = layerAlpha.coerceIn(0f, 1f)
+    drawImage(sprite.image, Offset(cx - sprite.halfW, cy - sprite.halfH), fallbackPaint)
+}
 
 internal actual fun createArgbImageBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap {
     val bytes = ByteArray(width * height * 4)

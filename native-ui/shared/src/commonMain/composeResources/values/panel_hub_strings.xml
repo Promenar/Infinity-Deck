@@ -10,11 +10,11 @@
     <string name="panel_hub_git_none">Not a Git repo</string>
     <string name="panel_hub_git_unavailable">Unavailable</string>
     <plurals name="panel_hub_pending">
-        <item quantity="one">%d pending</item>
-        <item quantity="other">%d pending</item>
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
     </plurals>
     <plurals name="panel_hub_canvas_candidates">
-        <item quantity="one">%d to claim</item>
-        <item quantity="other">%d to claim</item>
+        <item quantity="one">%1$d to claim</item>
+        <item quantity="other">%1$d to claim</item>
     </plurals>
 </resources>

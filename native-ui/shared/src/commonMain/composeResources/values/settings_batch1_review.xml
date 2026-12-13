@@ -15,7 +15,7 @@
     <string name="settings_batch1_termux_ssh_setup_footer">whoami is your username; run passwd for password login.</string>
     <string name="settings_batch1_termux_ssh_host_footer">Add 127.0.0.1:8022 in SSH settings using your whoami username.</string>
     <string name="settings_batch1_termux_key_section">Public key login</string>
-    <string name="settings_batch1_backup_local_footer">WebDAV doesn\'t back up automatically</string>
+    <string name="settings_batch1_backup_local_footer">WebDAV doesn't back up automatically</string>
     <string name="settings_batch1_agent_skills_footer">Matching tasks load SKILL.md instructions and references. Skill packs themselves do not execute code.</string>
     <string name="settings_batch1_termux_enable_diagnostic_summary">Enable to run diagnostics</string>
 </resources>

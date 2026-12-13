@@ -4,7 +4,7 @@
     <string name="motion_surface_title">浮岛材质</string>
     <string name="motion_surface_frosted">毛玻璃</string>
     <string name="motion_surface_ambient">环境光</string>
-    <string name="motion_preview_backdrop">今天的天气简报：阴天，午后有小雨，气温约 18°C，湿度 70%%。夜间转晴，最低 12°C。</string>
+    <string name="motion_preview_backdrop">今天的天气简报：阴天，午后有小雨，气温约 18°C，湿度 70%。夜间转晴，最低 12°C。</string>
 
     <!-- 外观：空会话动画 -->
     <string name="motion_empty_led_morph">灯珠变形</string>

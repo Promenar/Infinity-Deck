@@ -5,8 +5,8 @@
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="session_export_subtitle">%1$s · %2$s</string>
     <plurals name="session_export_message_count">
-        <item quantity="one">%d message</item>
-        <item quantity="other">%d messages</item>
+        <item quantity="one">%1$d message</item>
+        <item quantity="other">%1$d messages</item>
     </plurals>
     <string name="session_export_section_format">Format</string>
     <string name="session_export_section_include">Include</string>
@@ -30,19 +30,19 @@
     <!-- 预计输出 -->
     <string name="session_export_estimate_title">Estimated output</string>
     <string name="session_export_estimate_loading">Estimating…</string>
-    <string name="session_export_estimate_unavailable">Can\'t estimate right now</string>
+    <string name="session_export_estimate_unavailable">Can't estimate right now</string>
     <plurals name="session_export_estimate_files">
         <item quantity="one">%1$d .%2$s file</item>
         <item quantity="other">%1$d .%2$s files</item>
     </plurals>
     <plurals name="session_export_estimate_images">
-        <item quantity="one">%d long image</item>
-        <item quantity="other">%d long images</item>
+        <item quantity="one">%1$d long image</item>
+        <item quantity="other">%1$d long images</item>
     </plurals>
     <string name="session_export_estimate_pdf_layout">A4 portrait</string>
     <plurals name="session_export_estimate_pages">
-        <item quantity="one">about %d page</item>
-        <item quantity="other">about %d pages</item>
+        <item quantity="one">about %1$d page</item>
+        <item quantity="other">about %1$d pages</item>
     </plurals>
     <string name="session_export_estimate_zip_segment">1 .zip with same name</string>
     <string name="session_export_estimate_with_zip">%1$s plus a .zip with the same name</string>
@@ -60,11 +60,11 @@
     <string name="session_export_share_chooser">Share chat</string>
     <string name="session_export_saved">Saved %1$s</string>
     <plurals name="session_export_saved_files">
-        <item quantity="one">Saved %d file</item>
-        <item quantity="other">Saved %d files</item>
+        <item quantity="one">Saved %1$d file</item>
+        <item quantity="other">Saved %1$d files</item>
     </plurals>
     <string name="session_export_failed">Export failed</string>
-    <string name="session_export_save_failed">Couldn\'t save the export</string>
+    <string name="session_export_save_failed">Couldn't save the export</string>
     <string name="session_export_no_target">No app can receive this export</string>
     <string name="session_export_label_user">You</string>
     <string name="session_export_label_assistant">Assistant</string>

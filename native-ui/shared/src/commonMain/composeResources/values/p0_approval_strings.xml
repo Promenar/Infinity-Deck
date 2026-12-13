@@ -18,7 +18,7 @@
     <string name="chat_approval_kind_termux_command">Termux command</string>
     <string name="chat_approval_kind_termux_command_detail">Runs in Termux within its granted folders.</string>
     <string name="chat_approval_kind_ssh_command">Remote command</string>
-    <string name="chat_approval_kind_ssh_command_detail">Runs with the remote account\'s permissions</string>
+    <string name="chat_approval_kind_ssh_command_detail">Runs with the remote account's permissions</string>
     <string name="chat_approval_kind_file_transfer">File transfer</string>
     <string name="chat_approval_kind_upload_detail">Uploads to %1$s.</string>
     <string name="chat_approval_kind_download_detail">Downloads from %1$s.</string>

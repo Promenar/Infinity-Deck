@@ -23,7 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.promenar.infinity.data.model.ImageGenerationResultData
 import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaRef
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.tool_step_background_transparent
 import com.promenar.infinity.resources.tool_step_image_count
@@ -146,7 +146,7 @@ internal fun mediaStepChips(facts: MediaStepFacts, viewed: Boolean): List<String
     if (qualityRes != null) chips.add(stringResource(qualityRes))
     if (facts.transparent) chips.add(stringResource(Res.string.tool_step_background_transparent))
     if (facts.format != null) chips.add(facts.format)
-    if (facts.totalBytes != null) chips.add(PlatformFormatters.formatFileSize(facts.totalBytes))
+    if (facts.totalBytes != null) chips.add(formatPlatformShortFileSize(facts.totalBytes))
     return chips
 }
 

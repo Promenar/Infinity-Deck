@@ -55,17 +55,17 @@
     <string name="agent_edit_conflict_field">The agent also changed %1$s</string>
     <string name="agent_edit_conflict_prompt">The agent also changed the prompt</string>
     <string name="agent_edit_conflict_mine">Yours: %1$s</string>
-    <string name="agent_edit_conflict_theirs">Agent\'s: %1$s</string>
+    <string name="agent_edit_conflict_theirs">Agent's: %1$s</string>
     <string name="agent_edit_conflict_local_value">Your unsaved change</string>
     <string name="agent_edit_conflict_other_setting">Other settings</string>
     <string name="agent_edit_conflict_view_diff">View diff</string>
     <string name="agent_edit_conflict_hide_diff">Hide diff</string>
     <string name="agent_edit_conflict_adopt">Use theirs</string>
     <string name="agent_edit_conflict_keep">Keep mine</string>
-    <string name="agent_edit_conflict_diff_caption">Your draft → the agent\'s version; the one you drop goes to history</string>
-    <string name="agent_edit_notice_adopted_prompt">Using the agent\'s version. Draft saved to history</string>
-    <string name="agent_edit_notice_kept_prompt">Saved your version. The agent\'s version is in history</string>
-    <string name="agent_edit_notice_adopted">Using the agent\'s change</string>
+    <string name="agent_edit_conflict_diff_caption">Your draft → the agent's version; the one you drop goes to history</string>
+    <string name="agent_edit_notice_adopted_prompt">Using the agent's version. Draft saved to history</string>
+    <string name="agent_edit_notice_kept_prompt">Saved your version. The agent's version is in history</string>
+    <string name="agent_edit_notice_adopted">Using the agent's change</string>
     <string name="agent_edit_notice_kept">Saved your change</string>
     <string name="agent_edit_notice_restored">Restored. Applies from the next turn</string>
 

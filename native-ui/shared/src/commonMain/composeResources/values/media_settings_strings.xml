@@ -224,7 +224,7 @@
     <string name="media_settings_workflow_fixed_count">%1$d fixed</string>
     <string name="media_settings_builtin_json_executor">Built-in generic JSON</string>
     <string name="media_settings_delete_workflow_title">Delete workflow?</string>
-    <string name="media_settings_delete_workflow_msg">Remove workflow \"%1$s\"?</string>
+    <string name="media_settings_delete_workflow_msg">Remove workflow "%1$s"?</string>
     <string name="media_settings_submitter_notice">Scripts run inside an isolated Python 3.14 sandbox with auth injected by a localhost proxy. Import desktop scripts or paste Python code directly.</string>
     <string name="media_settings_import_submitter">Import .py file</string>
     <string name="media_settings_paste_submitter">Create from code</string>
@@ -244,7 +244,7 @@
     <string name="media_settings_support_files">Support files</string>
     <string name="media_settings_add_support_file">Import support file</string>
     <string name="media_settings_delete_submitter_title">Delete submitter?</string>
-    <string name="media_settings_delete_submitter_msg">Remove submitter \"%1$s\"?</string>
+    <string name="media_settings_delete_submitter_msg">Remove submitter "%1$s"?</string>
     <string name="media_settings_wf_basic">Basics</string>
     <string name="media_settings_wf_id">Workflow ID</string>
     <string name="media_settings_wf_name">Name</string>

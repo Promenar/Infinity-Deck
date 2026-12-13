@@ -22,7 +22,7 @@
     <string name="tailscale_ping_resume">继续</string>
     <string name="tailscale_ping_min">最低 %1$s</string>
     <string name="tailscale_ping_avg">平均 %1$s</string>
-    <string name="tailscale_ping_loss">丢包 %1$d%%</string>
+    <string name="tailscale_ping_loss">丢包 %1$d%</string>
     <string name="tailscale_ping_sent">%1$d 次</string>
     <string name="tailscale_ping_legend_relay">中转</string>
     <string name="tailscale_ping_legend_timeout">超时</string>

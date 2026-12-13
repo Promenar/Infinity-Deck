@@ -3,7 +3,7 @@ package com.promenar.infinity.ui.skills.store
 import androidx.compose.runtime.Composable
 import com.promenar.infinity.data.skills.store.SkillChannel
 import com.promenar.infinity.data.skills.store.StoreFailure
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.skill_store_channels_both
 import com.promenar.infinity.resources.skill_store_failure_catalog
@@ -61,7 +61,7 @@ fun storeFailureText(failure: StoreFailure, httpStatus: Int?): String =
 
 /** 字节数按跨平台统一格式缩写（KB、MB）。 */
 @Composable
-fun storeSizeText(bytes: Long): String = PlatformFormatters.formatFileSize(bytes)
+fun storeSizeText(bytes: Long): String = formatPlatformShortFileSize(bytes)
 
 /** 适用版本：两个渠道都支持时写“侧载与 Play”，只支持侧载时写“仅侧载”。 */
 @Composable

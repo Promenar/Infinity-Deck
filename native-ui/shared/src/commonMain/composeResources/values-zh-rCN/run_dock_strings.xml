@@ -3,7 +3,7 @@
     <string name="run_dock_open">打开运行详情</string>
     <string name="run_dock_jump_approval_cd">%1$d 项待批准，跳到第一项</string>
     <plurals name="run_dock_pending_approvals">
-        <item quantity="other">%d 项待批准</item>
+        <item quantity="other">%1$d 项待批准</item>
     </plurals>
     <string name="run_dock_waiting_approval">等待审批</string>
     <string name="run_dock_plan_completed">计划已完成</string>
@@ -30,7 +30,7 @@
     <string name="state_board_maintained_by_agent">智能体维护</string>
     <string name="state_board_updated_at">%1$s 更新</string>
     <plurals name="state_board_field_count">
-        <item quantity="other">%d 项</item>
+        <item quantity="other">%1$d 项</item>
     </plurals>
     <string name="state_board_more">更多操作</string>
     <string name="state_board_tag_manual">你改过</string>

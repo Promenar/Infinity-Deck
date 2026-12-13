@@ -32,7 +32,7 @@
     <string name="ltm_save">Save</string>
     <string name="ltm_deleted">Memory deleted</string>
     <string name="ltm_undo">Undo</string>
-    <string name="ltm_save_failed">Couldn\'t save the memory</string>
+    <string name="ltm_save_failed">Couldn't save the memory</string>
     <string name="chat_memory_saved">Remembered %1$s</string>
     <string name="chat_memory_updated">Updated memory %1$s</string>
     <string name="chat_memory_forgotten">Forgot %1$s</string>

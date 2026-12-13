@@ -114,7 +114,7 @@
     <string name="agent_jobs_log_title">Job log</string>
     <string name="agent_jobs_log_loading">Loading…</string>
     <string name="agent_jobs_log_truncated">Showing the most recent output only.</string>
-    <string name="agent_jobs_log_failed">Couldn\'t read the log</string>
+    <string name="agent_jobs_log_failed">Couldn't read the log</string>
     <string name="agent_jobs_log_empty">No output yet</string>
     <string name="agent_jobs_log_reclaimed">Detailed log has been cleared.</string>
     <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
@@ -123,7 +123,7 @@
     <string name="agent_jobs_group_finished">Finished · %1$d</string>
     <string name="agent_jobs_clear_finished">Clear records</string>
     <string name="agent_jobs_clear_confirm_title">Clear finished records</string>
-    <string name="agent_jobs_clear_confirm_message">Clears %1$d finished records and logs. Can\'t be undone.</string>
+    <string name="agent_jobs_clear_confirm_message">Clears %1$d finished records and logs. Can't be undone.</string>
     <string name="agent_jobs_clear_confirm_message_with_running">Clears %1$d finished records and logs. %2$d running tasks stay.</string>
     <string name="agent_jobs_exit_badge">Exit %1$d</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->

@@ -42,7 +42,7 @@
     <string name="p2_media_models">媒体模型</string>
     <string name="p2_models_unavailable">媒体模型入口未连接</string>
     <string name="p2_progress">%1$d / %2$d</string>
-    <string name="p2_percent">%1$d%%</string>
+    <string name="p2_percent">%1$d%</string>
     <string name="p2_task_queued">排队</string>
     <string name="p2_task_submitting">提交中</string>
     <string name="p2_task_running">生成中</string>

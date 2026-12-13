@@ -63,15 +63,15 @@
     <string name="tool_step_quality_max">Max quality</string>
     <string name="tool_step_background_transparent">Transparent</string>
     <plurals name="tool_step_image_count">
-        <item quantity="one">%d image</item>
-        <item quantity="other">%d images</item>
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
     </plurals>
     <plurals name="tool_step_reference_count">
-        <item quantity="one">%d reference</item>
-        <item quantity="other">%d references</item>
+        <item quantity="one">%1$d reference</item>
+        <item quantity="other">%1$d references</item>
     </plurals>
     <plurals name="tool_step_viewed_count">
-        <item quantity="one">Viewed %d</item>
-        <item quantity="other">Viewed %d</item>
+        <item quantity="one">Viewed %1$d</item>
+        <item quantity="other">Viewed %1$d</item>
     </plurals>
 </resources>

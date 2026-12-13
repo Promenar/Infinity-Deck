@@ -8,7 +8,7 @@
     <string name="subagent_approval_title">From subagent · %1$s</string>
     <string name="subagent_approval_allow">Allow</string>
     <string name="subagent_approval_deny">Deny</string>
-    <string name="subagent_approval_timeout_hint">The subagent stops if this isn\'t handled within 10 minutes.</string>
+    <string name="subagent_approval_timeout_hint">The subagent stops if this isn't handled within 10 minutes.</string>
     <string name="subagent_preset_explorer">Explorer %1$d</string>
     <string name="subagent_default_name">Subagent %1$d</string>
     <string name="subagent_group_single">Subagent</string>

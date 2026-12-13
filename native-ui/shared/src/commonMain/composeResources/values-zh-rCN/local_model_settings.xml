@@ -14,7 +14,7 @@
     <string name="local_models_download">下载</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="local_models_downloading">%1$s · 正在下载</string>
-    <string name="local_models_progress">%1$d%%</string>
+    <string name="local_models_progress">%1$d%</string>
     <string name="local_models_downloaded">已下载</string>
     <string name="local_models_empty_library">暂无本地模型。</string>
     <string name="local_models_recording_pinned">已固定用于录音整理</string>

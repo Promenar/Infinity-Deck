@@ -13,14 +13,14 @@
     <string name="onboarding_linux_install">Install and continue</string>
     <string name="onboarding_linux_skip">Skip for now</string>
     <string name="onboarding_linux_background_note">Installs in background; available later in Settings</string>
-    <string name="onboarding_linux_capsule_running">Linux %1$d%%</string>
+    <string name="onboarding_linux_capsule_running">Linux %1$d%</string>
     <string name="onboarding_linux_capsule_preparing">Installing Linux</string>
     <string name="onboarding_linux_capsule_stopped">Linux stopped</string>
     <string name="onboarding_linux_capsule_ready">Linux ready</string>
     <string name="onboarding_linux_sheet_title">Linux environment</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
-    <string name="onboarding_linux_sheet_progress">%1$s · %2$d%%</string>
-    <string name="onboarding_linux_sheet_note_running">Closing won\'t stop the install</string>
+    <string name="onboarding_linux_sheet_progress">%1$s · %2$d%</string>
+    <string name="onboarding_linux_sheet_note_running">Closing won't stop the install</string>
     <string name="onboarding_linux_sheet_note_stopped">Retry resumes where it stopped</string>
     <string name="onboarding_linux_hide">Hide</string>
     <string name="onboarding_linux_retry">Retry from here</string>
@@ -55,7 +55,7 @@
     <string name="onboarding_provider_save_failed">Saving failed. Connect again</string>
     <string name="onboarding_provider_secret_missing">Enter a key</string>
     <string name="onboarding_local_model_unavailable">No local chat model loaded. Load a main model in Local Models first</string>
-    <string name="local_inference_release_unavailable">This version doesn\'t support local models. Choose a cloud provider.</string>
+    <string name="local_inference_release_unavailable">This version doesn't support local models. Choose a cloud provider.</string>
 
     <string name="onboarding_model_title">Choose a model</string>
     <string name="onboarding_model_desc">You can switch models anytime</string>
@@ -88,12 +88,12 @@
     <string name="onboarding_agent_action">Create agent</string>
     <string name="onboarding_agent_creating">Creating…</string>
 
-    <string name="onboarding_ready_title">You\'re all set</string>
+    <string name="onboarding_ready_title">You're all set</string>
     <string name="onboarding_ready_desc">Send your first message to finish setup</string>
     <string name="onboarding_ready_provider">Connected to %1$s</string>
     <string name="onboarding_ready_model">Model %1$s</string>
     <string name="onboarding_ready_agent">Agent “%1$s”</string>
-    <string name="onboarding_ready_linux_installing">Installing Linux %1$d%%</string>
+    <string name="onboarding_ready_linux_installing">Installing Linux %1$d%</string>
     <string name="onboarding_ready_linux_preparing">Installing Linux</string>
     <string name="onboarding_ready_linux_ok">Linux environment ready</string>
     <string name="onboarding_ready_linux_skipped">Linux not installed</string>
@@ -101,5 +101,5 @@
     <string name="onboarding_ready_linux_retry">Retry</string>
     <string name="onboarding_first_chat_action">Start your first chat</string>
     <string name="onboarding_skip_to_app">Skip to app</string>
-    <string name="onboarding_action_failed">Couldn\'t complete. Try again</string>
+    <string name="onboarding_action_failed">Couldn't complete. Try again</string>
 </resources>

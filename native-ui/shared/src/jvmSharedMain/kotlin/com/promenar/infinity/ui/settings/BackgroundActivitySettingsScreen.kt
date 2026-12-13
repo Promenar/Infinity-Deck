@@ -85,7 +85,7 @@ import com.promenar.infinity.domain.schedule.ScheduleTrigger
 import com.promenar.infinity.domain.schedule.ScheduledTask
 import com.promenar.infinity.domain.schedule.ScheduledTaskController
 import com.promenar.infinity.platform.LocalPlatformCapabilities
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.ui.chat.components.progressFraction
 import com.promenar.infinity.ui.chat.components.remainingMillis
 import com.promenar.infinity.resources.Res
@@ -167,6 +167,7 @@ import com.promenar.infinity.resources.sftp_transfer_verified
 import com.promenar.infinity.resources.ssh_remote_runner
 import com.promenar.infinity.ui.chat.components.CompactDuration
 import com.promenar.infinity.ui.chat.components.FireDay
+import com.promenar.infinity.ui.chat.components.fireTimeLabel
 import com.promenar.infinity.ui.chat.components.IntervalUnit
 import com.promenar.infinity.ui.chat.components.compactDuration
 import com.promenar.infinity.ui.chat.components.fireDay
@@ -723,7 +724,7 @@ private fun backgroundSettingsTransferMetaSegments(job: BackgroundJob): List<Str
     return listOfNotNull(
         backgroundSettingsSftpDirectionLabel(transfer.direction),
         scopeLabel,
-        PlatformFormatters.formatFileSize(sizeBytes),
+        formatPlatformShortFileSize(sizeBytes),
         failureLabel,
         verifiedLabel,
     )
@@ -735,16 +736,16 @@ private fun BackgroundSettingsTransferProgress(transfer: SftpTransfer, modifier:
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
         if (fraction != null) InfinityLinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
         else InfinityLinearProgressIndicator(Modifier.fillMaxWidth())
-        val done = PlatformFormatters.formatFileSize(transfer.transferredBytes)
+        val done = formatPlatformShortFileSize(transfer.transferredBytes)
         val total = transfer.totalBytes
         val bytesLabel = if (total != null) {
-            stringResource(Res.string.sftp_transfer_bytes_of, done, PlatformFormatters.formatFileSize(total))
+            stringResource(Res.string.sftp_transfer_bytes_of, done, formatPlatformShortFileSize(total))
         } else {
             done
         }
         val speed = transfer.bytesPerSecond?.takeIf { it > 0 }
         val speedLabel = if (speed != null) {
-            stringResource(Res.string.sftp_transfer_speed, PlatformFormatters.formatFileSize(speed))
+            stringResource(Res.string.sftp_transfer_speed, formatPlatformShortFileSize(speed))
         } else {
             null
         }
@@ -876,16 +877,8 @@ private fun backgroundSettingsScheduleStatus(task: ScheduledTask, nowMillis: Lon
 }
 
 @Composable
-private fun backgroundSettingsFireTimeLabel(fireAtMillis: Long, nowMillis: Long): String {
-    val locale = rememberAppDisplayLocale()
-    val zoned = Instant.ofEpochMilli(fireAtMillis).atZone(ZoneId.systemDefault())
-    val time = zoned.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
-    return when (fireDay(fireAtMillis, nowMillis)) {
-        FireDay.TODAY -> time
-        FireDay.TOMORROW -> stringResource(Res.string.agent_schedules_tomorrow, time)
-        FireDay.LATER -> zoned.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale))
-    }
-}
+private fun backgroundSettingsFireTimeLabel(fireAtMillis: Long, nowMillis: Long): String =
+    fireTimeLabel(fireAtMillis, nowMillis)
 
 @Composable
 private fun BackgroundSettingsSmallTag(

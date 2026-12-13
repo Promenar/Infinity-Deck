@@ -49,19 +49,19 @@
     <string name="recording_selection_delete_partial">已删除 %1$d 条，跳过 %3$d 条已不可删除的录音。仍选中 %2$d 条，可重试。</string>
     <string name="recording_selection_delete_unavailable">所选录音已不可删除。</string>
     <plurals name="recording_selection_count">
-        <item quantity="other">已选 %d 条</item>
+        <item quantity="other">已选 %1$d 条</item>
     </plurals>
     <plurals name="recording_selection_hidden">
-        <item quantity="other">%d 条在其他结果</item>
+        <item quantity="other">%1$d 条在其他结果</item>
     </plurals>
     <plurals name="recording_selection_delete_question">
-        <item quantity="other">删除 %d 条录音？</item>
+        <item quantity="other">删除 %1$d 条录音？</item>
     </plurals>
     <plurals name="recording_selection_delete_more">
-        <item quantity="other">另有 %d 条录音</item>
+        <item quantity="other">另有 %1$d 条录音</item>
     </plurals>
     <plurals name="recording_selection_deleted">
-        <item quantity="other">已删除 %d 条录音</item>
+        <item quantity="other">已删除 %1$d 条录音</item>
     </plurals>
     <string name="recording_has_summary">有整理稿</string>
     <string name="recording_hotword_words">本录音专用词，每行一个</string>
@@ -92,7 +92,7 @@
     <string name="recording_setup_paused">下载已暂停</string>
     <string name="recording_setup_retry">下载已中断。可以从现有进度继续下载。</string>
     <string name="recording_setup_mb">%1$d MB</string>
-    <string name="recording_setup_percent">%1$d%%</string>
+    <string name="recording_setup_percent">%1$d%</string>
     <string name="recording_transcript_actions">逐字稿选项</string>
     <string name="recording_append_summary_pending">整理新增的逐字稿</string>
     <string name="recording_dialog_close">关闭</string>
@@ -165,7 +165,7 @@
     <string name="recording_organize_wait_cloud_ready_note">即将发起云端整理调用。</string>
     <string name="recording_organize_start_now">立即整理</string>
     <string name="recording_organize_wait_speakers_title">等待说话人分析完成</string>
-    <string name="recording_organize_speakers_progress">分析 %1$d%%</string>
+    <string name="recording_organize_speakers_progress">分析 %1$d%</string>
     <string name="recording_organize_wait_speakers_note">分析完成后自动按发言人整理。</string>
     <string name="recording_organize_unavailable_title">无法整理</string>
     <string name="recording_organize_unavailable_reason">没有可用的整理模型</string>
@@ -208,7 +208,7 @@
     <string name="recording_export_estimate_png_min_width">≥%1$dpx 宽</string>
     <string name="recording_export_estimate_pdf_label">自适应矢量分页</string>
     <plurals name="recording_export_estimate_pages">
-        <item quantity="other">约 %d 页</item>
+        <item quantity="other">约 %1$d 页</item>
     </plurals>
     <string name="recording_export_share_chooser">分享录音文档</string>
     <string name="recording_preview_sample_echarts">数据图表（真机矢量渲染）</string>

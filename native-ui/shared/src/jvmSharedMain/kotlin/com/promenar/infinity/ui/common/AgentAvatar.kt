@@ -30,12 +30,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -47,16 +41,13 @@ import com.promenar.infinity.domain.avatar.AgentAvatarSpec
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_avatar
 import com.promenar.infinity.resources.agent_avatar_edit
-import com.promenar.infinity.resources.infinity_avatar_symbols
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityAvatarHighlight
 import com.promenar.infinity.ui.theme.InfinityAvatarInitialInk
-import com.promenar.infinity.ui.theme.InfinityAvatarInitialShadow
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.text.BreakIterator
 import kotlin.math.cos
 import kotlin.math.sin
-import org.jetbrains.compose.resources.Font
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -270,21 +261,18 @@ fun AgentAvatarArt(
             val colors = remember(color, effectiveSeed, dark, fallback) { generatedAvatarColors(color, effectiveSeed, dark, fallback) }
             val angle = remember(effectiveSeed) { generatedAvatarStyle(effectiveSeed).angleDegrees }
             val initial = remember(name) { agentAvatarInitial(name) }
-            val textMeasurer = rememberTextMeasurer()
-            val baseStyle = MaterialTheme.typography.titleLarge
+            val glyphDrawer = rememberAvatarGlyphDrawer(symbols = false)
             Canvas(modifier) {
                 drawGeneratedBackground(colors.first, colors.second, angle)
                 if (initial.isNotEmpty()) {
-                    drawCenteredText(
-                        textMeasurer = textMeasurer,
-                        text = initial,
-                        baseStyle = baseStyle,
-                        fontFamily = FontFamily.Default,
-                        fontWeight = FontWeight.Bold,
-                        color = InfinityAvatarInitialInk,
-                        textSizePx = size.minDimension * INITIAL_SCALE,
-                        shadow = true,
-                    )
+                    with(glyphDrawer) {
+                        drawCentered(
+                            text = initial,
+                            color = InfinityAvatarInitialInk,
+                            textSizePx = size.minDimension * INITIAL_SCALE,
+                            shadow = true,
+                        )
+                    }
                 }
             }
         }
@@ -294,22 +282,17 @@ fun AgentAvatarArt(
 /** 按字形实际外框居中绘制一个 Material Symbols 码位，字形大小为容器短边的 [SYMBOL_SCALE]。 */
 @Composable
 fun AvatarSymbolGlyph(codepoint: Int, color: Color, modifier: Modifier = Modifier, scale: Float = SYMBOL_SCALE) {
-    val symbolFont = Font(Res.font.infinity_avatar_symbols)
-    val fontFamily = remember(symbolFont) { FontFamily(symbolFont) }
-    val textMeasurer = rememberTextMeasurer()
-    val baseStyle = MaterialTheme.typography.titleLarge
+    val glyphDrawer = rememberAvatarGlyphDrawer(symbols = true)
     val text = remember(codepoint) { String(Character.toChars(codepoint)) }
     Canvas(modifier) {
-        drawCenteredText(
-            textMeasurer = textMeasurer,
-            text = text,
-            baseStyle = baseStyle,
-            fontFamily = fontFamily,
-            fontWeight = FontWeight.Normal,
-            color = color,
-            textSizePx = size.minDimension * scale,
-            shadow = false,
-        )
+        with(glyphDrawer) {
+            drawCentered(
+                text = text,
+                color = color,
+                textSizePx = size.minDimension * scale,
+                shadow = false,
+            )
+        }
     }
 }
 
@@ -326,47 +309,5 @@ private fun DrawScope.drawGeneratedBackground(start: Color, end: Color, angleDeg
             center = Offset(size.width * 0.28f, size.height * 0.22f),
             radius = size.minDimension * 0.5f,
         ),
-    )
-}
-
-private fun DrawScope.drawCenteredText(
-    textMeasurer: TextMeasurer,
-    text: String,
-    baseStyle: TextStyle,
-    fontFamily: FontFamily,
-    fontWeight: FontWeight,
-    color: Color,
-    textSizePx: Float,
-    shadow: Boolean,
-) {
-    if (textSizePx <= 0f) return
-    val fontSize = textSizePx.toSp()
-    val layout = textMeasurer.measure(
-        text = text,
-        style = baseStyle.copy(
-            fontFamily = fontFamily,
-            fontWeight = fontWeight,
-            fontSize = fontSize,
-            lineHeight = fontSize,
-        ),
-        maxLines = 1,
-        softWrap = false,
-    )
-    val topLeft = Offset(
-        x = (size.width - layout.size.width) / 2f,
-        y = (size.height - layout.size.height) / 2f,
-    )
-    // 投影用同一字形下移一小段先画一遍，再叠正文，让白字在浅色渐变上也有轮廓。
-    if (shadow) {
-        drawText(
-            textLayoutResult = layout,
-            color = InfinityAvatarInitialShadow,
-            topLeft = topLeft + Offset(0f, textSizePx * 0.03f),
-        )
-    }
-    drawText(
-        textLayoutResult = layout,
-        color = color,
-        topLeft = topLeft,
     )
 }

@@ -12,7 +12,7 @@
     <string name="avatar_editor_zoom">缩放</string>
     <string name="avatar_editor_zoom_out">缩小</string>
     <string name="avatar_editor_zoom_in">放大</string>
-    <string name="avatar_editor_zoom_percent">%1$d%%</string>
+    <string name="avatar_editor_zoom_percent">%1$d%</string>
     <string name="avatar_editor_rotate">旋转</string>
     <string name="avatar_editor_rotate_description">顺时针旋转 90°</string>
     <string name="avatar_editor_mirror">镜像</string>

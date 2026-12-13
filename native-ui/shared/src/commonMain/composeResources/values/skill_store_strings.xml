@@ -3,8 +3,8 @@
     <!-- 技能商店：设置“技能包”页入口、商店列表、技能详情与目录来源 -->
     <string name="skill_store_title">Store</string>
     <plurals name="skill_store_update_count">
-        <item quantity="one">%d update</item>
-        <item quantity="other">%d updates</item>
+        <item quantity="one">%1$d update</item>
+        <item quantity="other">%1$d updates</item>
     </plurals>
     <string name="skill_store_search">Search skills</string>
     <string name="skill_store_filter_all">All</string>
@@ -52,12 +52,12 @@
     <string name="skill_store_state_disabled">Disabled</string>
     <string name="skill_store_play_limited">Limited in the Play version</string>
     <plurals name="skill_store_file_count">
-        <item quantity="one">%d file</item>
-        <item quantity="other">%d files</item>
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
     </plurals>
     <plurals name="skill_store_skill_count">
-        <item quantity="one">%d skill</item>
-        <item quantity="other">%d skills</item>
+        <item quantity="one">%1$d skill</item>
+        <item quantity="other">%1$d skills</item>
     </plurals>
     <string name="skill_store_document_unavailable">Instructions unavailable</string>
 

@@ -140,13 +140,12 @@ internal class LedBatch(
             off.drawRects(canvas, corePaint)
         }
         if (blur > 0f) {
-            haloPaint.blendMode = if (dark) BlendMode.Plus else BlendMode.SrcOver
             for (c in 0 until colors) {
                 val baseRgb = palette[c].toArgb()
                 for (l in glowFrom until levels) {
                     val list = glows[c][l]
                     if (list.isEmpty) continue
-                    haloPaint.alpha = clamp01((l + 1f) / levels * glowAlpha * alpha)
+                    val layerAlpha = clamp01((l + 1f) / levels * glowAlpha * alpha)
                     val data = list.data
                     val totalFloats = list.count * 4
                     var i = 0
@@ -156,7 +155,7 @@ internal class LedBatch(
                         val gw = data[i + 2]
                         val gh = data[i + 3]
                         val sprite = GaussianBoxSpriteCache.get(baseRgb, gw, gh, blur)
-                        canvas.drawImage(sprite.image, Offset(cx - sprite.halfW, cy - sprite.halfH), haloPaint)
+                        canvas.drawGaussianSpriteHalo(sprite, cx, cy, layerAlpha, dark, haloPaint)
                         i += 4
                     }
                 }

@@ -54,7 +54,7 @@
     <string name="theater_media_crop_ratio_free">自由裁切</string>
     <string name="theater_media_crop_replace_video">换视频</string>
     <string name="theater_media_crop_trim_title">循环片段裁剪</string>
-    <string name="theater_media_crop_trim_selected">已选 %ss / 上限 20s</string>
+    <string name="theater_media_crop_trim_selected">已选 %1$ss / 上限 20s</string>
     <string name="theater_media_crop_video_hint">导出时使用硬件加速裁切画面、自动移除音轨并提取首帧作为封面</string>
     <string name="theater_media_crop_animated_keep">保留原动图 + 框选封面</string>
     <string name="theater_media_crop_animated_mp4">转为静音循环 MP4 并裁切</string>

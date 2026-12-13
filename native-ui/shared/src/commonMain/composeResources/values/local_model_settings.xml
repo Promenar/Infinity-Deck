@@ -14,7 +14,7 @@
     <string name="local_models_download">Download</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="local_models_downloading">%1$s · Downloading</string>
-    <string name="local_models_progress">%1$d%%</string>
+    <string name="local_models_progress">%1$d%</string>
     <string name="local_models_downloaded">Downloaded</string>
     <string name="local_models_empty_library">No local models yet.</string>
     <string name="local_models_recording_pinned">Pinned for recording cleanup</string>

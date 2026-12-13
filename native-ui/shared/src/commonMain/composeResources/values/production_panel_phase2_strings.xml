@@ -28,8 +28,8 @@
     <string name="p2_change_remove_character">Removed character</string>
     <string name="p2_change_cast_order">Cast order</string>
     <string name="p2_change_character_with_look">%1$s (%2$s)</string>
-    <string name="p2_change_dialogue_line">%1$s: \"%2$s\"</string>
-    <string name="p2_change_dialogue_line_tone">%1$s (%2$s): \"%3$s\"</string>
+    <string name="p2_change_dialogue_line">%1$s: "%2$s"</string>
+    <string name="p2_change_dialogue_line_tone">%1$s (%2$s): "%3$s"</string>
     <string name="p2_change_list_sep">, </string>
     <string name="p2_tasks">Tasks</string>
     <string name="p2_recent">Recent</string>
@@ -42,7 +42,7 @@
     <string name="p2_media_models">Media models</string>
     <string name="p2_models_unavailable">Media model settings unavailable</string>
     <string name="p2_progress">%1$d / %2$d</string>
-    <string name="p2_percent">%1$d%%</string>
+    <string name="p2_percent">%1$d%</string>
     <string name="p2_task_queued">Queued</string>
     <string name="p2_task_submitting">Submitting</string>
     <string name="p2_task_running">Generating</string>

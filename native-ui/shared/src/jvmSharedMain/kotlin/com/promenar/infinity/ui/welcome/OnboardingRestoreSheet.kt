@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.backup.BackupLayer
 import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.backup_content_keys
 import com.promenar.infinity.resources.backup_content_library
@@ -427,14 +428,16 @@ private fun WebDavPage(
             Text(stringResource(Res.string.onboarding_restore_webdav_empty), style = OnboardingType.caption(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         state.remoteBackups.forEach { remote ->
+            val remoteTimeText = if (remote.lastModifiedEpochMillis > 0) timeText(remote.lastModifiedEpochMillis) else null
+            val remoteSizeText = if (remote.sizeBytes >= 0) formatPlatformShortFileSize(remote.sizeBytes) else null
             OnboardingSheetOption(
                 icon = { Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) },
                 title = remote.fileName,
                 subtitle = "",
                 singleLineTitle = true,
                 meta = listOfNotNull(
-                    remote.lastModifiedEpochMillis.takeIf { it > 0 }?.let { timeText(it) },
-                    remote.sizeBytes.takeIf { it >= 0 }?.let { PlatformFormatters.formatFileSize(it) },
+                    remoteTimeText,
+                    remoteSizeText,
                 ),
                 onClick = { actions.onSelectRemote(remote) },
                 enabled = state.canExecute,
@@ -467,10 +470,15 @@ private fun ConfirmPage(
             InfinityScrollingLine(Modifier.fillMaxWidth()) {
                 Text(selected.name, style = OnboardingType.rowTitle(), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
             }
+            val confirmTime = peek.createdAt ?: selected.modifiedAt
+            val confirmTimeText = if (confirmTime != null) timeText(confirmTime) else null
+            val confirmSizeBytes = selected.sizeBytes?.takeIf { it >= 0 }
+            val confirmSizeText = if (confirmSizeBytes != null) formatPlatformShortFileSize(confirmSizeBytes) else null
+            val confirmVersionText = if (peek.appVersion != null) stringResource(Res.string.onboarding_restore_meta_version, peek.appVersion) else null
             val meta = listOfNotNull(
-                (peek.createdAt ?: selected.modifiedAt)?.let { timeText(it) },
-                selected.sizeBytes?.takeIf { it >= 0 }?.let { PlatformFormatters.formatFileSize(it) },
-                peek.appVersion?.let { stringResource(Res.string.onboarding_restore_meta_version, it) },
+                confirmTimeText,
+                confirmSizeText,
+                confirmVersionText,
             )
             if (meta.isNotEmpty()) {
                 InfinityMetaLine(segments = meta, style = OnboardingType.rowSubtitle(), color = onboardingFaintText)

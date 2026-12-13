@@ -6,7 +6,7 @@
     <string name="turn_memory_open">查看本轮记忆</string>
     <string name="turn_memory_title">本轮记忆</string>
     <plurals name="turn_memory_chunk_count">
-        <item quantity="other">%d 个记忆片段</item>
+        <item quantity="other">%1$d 个记忆片段</item>
     </plurals>
     <string name="turn_memory_chunks_title">已写入的片段</string>
     <string name="turn_memory_removed_hint">消息仍保留</string>
@@ -17,10 +17,10 @@
     <string name="turn_memory_retry">重试</string>
     <string name="turn_memory_remove_failed">未能从记忆中移除本轮</string>
     <plurals name="chat_undo_delete_count">
-        <item quantity="other">已删除 %d 条消息</item>
+        <item quantity="other">已删除 %1$d 条消息</item>
     </plurals>
     <plurals name="chat_undo_delete_with_memory">
-        <item quantity="other">已删除 %d 条消息及其记忆</item>
+        <item quantity="other">已删除 %1$d 条消息及其记忆</item>
     </plurals>
     <string name="chat_rag_scope_segment">范围：%1$s</string>
     <string name="chat_rag_breakdown_memory">记忆 %1$d 条</string>
@@ -31,15 +31,15 @@
     <string name="rag_trace_scope_graph">图谱对话证据</string>
     <string name="rag_trace_scope_documents">文档</string>
     <plurals name="rag_trace_reach_sessions">
-        <item quantity="other">%d 个会话</item>
+        <item quantity="other">%1$d 个会话</item>
     </plurals>
     <plurals name="rag_trace_reach_agents">
-        <item quantity="other">%d 个智能体</item>
+        <item quantity="other">%1$d 个智能体</item>
     </plurals>
     <string name="rag_trace_jit">临时抽取 %1$d 次</string>
     <string name="rag_trace_jit_model">%1$s</string>
     <plurals name="memory_scope_reach_sessions">
-        <item quantity="other">可检索 %d 个会话</item>
+        <item quantity="other">可检索 %1$d 个会话</item>
     </plurals>
     <string name="rag_trace_headline_hit">找到 %1$d 条，采用 %2$d 条</string>
     <string name="rag_trace_headline_empty">没有找到相关内容</string>

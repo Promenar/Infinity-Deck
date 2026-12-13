@@ -53,11 +53,11 @@
     <string name="termux_guidance_version">Install Termux 0.109 or newer</string>
     <string name="termux_guidance_permission">Grant command permission in Step 3 or system app permissions.</string>
     <string name="termux_guidance_external_apps">Run Step 2 below in Termux to allow external apps, then retry.</string>
-    <string name="termux_guidance_internal">Termux didn\'t finish. Open Termux to check.</string>
+    <string name="termux_guidance_internal">Termux didn't finish. Open Termux to check.</string>
     <string name="termux_guidance_command_failed">Command failed. Check error output and arguments.</string>
     <string name="termux_guidance_malformed">Invalid response from Termux. Update Termux and retry.</string>
     <string name="termux_guidance_integration_disabled">Turn on Termux integration above first.</string>
-    <string name="termux_guidance_start_failed">Couldn\'t start command. Check integration and background access for both apps.</string>
+    <string name="termux_guidance_start_failed">Couldn't start command. Check integration and background access for both apps.</string>
     <string name="termux_guidance_invalid_arguments">Check the command, absolute working directory, input length, and timeout of 1–600 seconds.</string>
     <string name="termux_guidance_timeout">Timed out. The command may still be running; check and stop it in Termux.</string>
     <string name="termux_error_status">Could not read Termux status. Refresh again later.</string>
@@ -80,11 +80,11 @@
     <string name="termux_error_app_details">Could not open app info. Find &brand; permissions in system settings.</string>
     <string name="termux_error_key_code">Could not read the SSH public key (%1$s). Check the key in SSH host settings.</string>
     <string name="termux_error_system_permission">The system denied the required permission. Check access in app info and try again.</string>
-    <string name="termux_command_diagnostic">printf \'INFINITY_TERMUX_OK\\n\'</string>
-    <string name="termux_command_external_apps">mkdir -p ~/.termux &amp;&amp; touch ~/.termux/termux.properties &amp;&amp; sed -i \'/^[[:space:]]*allow-external-apps[[:space:]]*=/d\' ~/.termux/termux.properties &amp;&amp; printf \'\\nallow-external-apps=true\\n\' &gt;&gt; ~/.termux/termux.properties &amp;&amp; termux-reload-settings</string>
+    <string name="termux_command_diagnostic">printf 'INFINITY_TERMUX_OK\\n'</string>
+    <string name="termux_command_external_apps">mkdir -p ~/.termux &amp;&amp; touch ~/.termux/termux.properties &amp;&amp; sed -i '/^[[:space:]]*allow-external-apps[[:space:]]*=/d' ~/.termux/termux.properties &amp;&amp; printf '\\nallow-external-apps=true\\n' &gt;&gt; ~/.termux/termux.properties &amp;&amp; termux-reload-settings</string>
     <string name="termux_command_ssh_setup">pkg install openssh\nwhoami</string>
     <string name="termux_command_password">passwd</string>
     <string name="termux_command_sshd">sshd -o ListenAddress=127.0.0.1</string>
     <string name="termux_command_wake_lock">termux-wake-lock</string>
-    <string name="termux_files_description">Authorize the Termux folder from a chat\'s External folders</string>
+    <string name="termux_files_description">Authorize the Termux folder from a chat's External folders</string>
 </resources>

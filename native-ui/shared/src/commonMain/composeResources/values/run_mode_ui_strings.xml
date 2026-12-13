@@ -7,16 +7,16 @@
     <string name="run_mode_chip_cd">Run mode: %1$s</string>
     <string name="run_mode_chip_unavailable_cd">Run mode: %1$s, environment unavailable</string>
     <string name="run_mode_linux_desc">Full command line; can install packages</string>
-    <string name="run_mode_builtin_desc">Limited tools; can\'t install packages</string>
+    <string name="run_mode_builtin_desc">Limited tools; can't install packages</string>
     <string name="run_mode_switch_note">Switching modes does not move existing files.</string>
     <string name="run_mode_select_title">Choose a run mode</string>
     <string name="run_mode_unavailable_title">Linux unavailable</string>
     <string name="run_mode_unavailable_body">%1$s Fix it before running commands</string>
-    <string name="run_mode_reason_not_installed">Linux isn\'t installed.</string>
-    <string name="run_mode_reason_interrupted">Linux installation didn\'t finish.</string>
+    <string name="run_mode_reason_not_installed">Linux isn't installed.</string>
+    <string name="run_mode_reason_interrupted">Linux installation didn't finish.</string>
     <string name="run_mode_reason_broken">Environment files are damaged.</string>
     <string name="run_mode_reason_busy">The environment is being installed or maintained.</string>
-    <string name="run_mode_reason_unsupported">This device can\'t run Linux.</string>
+    <string name="run_mode_reason_unsupported">This device can't run Linux.</string>
     <string name="run_mode_action_repair">Repair environment</string>
     <string name="run_mode_action_install">Install Linux</string>
     <string name="run_mode_action_builtin">Use built-in mode</string>
@@ -25,9 +25,9 @@
     <string name="run_mode_working_install">Installing Linux…</string>
     <string name="run_mode_working_reset">Resetting Linux…</string>
     <string name="run_mode_working_export">Exporting…</string>
-    <string name="run_mode_repair_failed_title">Can\'t repair without data loss</string>
+    <string name="run_mode_repair_failed_title">Can't repair without data loss</string>
     <string name="run_mode_repair_failed_body">Resetting erases Linux and personal files; session files stay.</string>
-    <string name="run_mode_rebuild_failed_title">Linux can\'t be rebuilt</string>
+    <string name="run_mode_rebuild_failed_title">Linux can't be rebuilt</string>
     <string name="run_mode_rebuild_failed_body">Export the projects under /root if you need them, then switch to built-in mode.</string>
     <string name="run_mode_loss_summary">Deletes system (%1$s), home (%2$s), and other folders (%3$s). Session files stay.</string>
     <plurals name="run_mode_loss_packages">
@@ -35,8 +35,8 @@
         <item quantity="other">%1$d installed packages</item>
     </plurals>
     <plurals name="run_mode_loss_unreadable">
-        <item quantity="one">%1$d location couldn\'t be read and isn\'t counted</item>
-        <item quantity="other">%1$d locations couldn\'t be read and aren\'t counted</item>
+        <item quantity="one">%1$d location couldn't be read and isn't counted</item>
+        <item quantity="other">%1$d locations couldn't be read and aren't counted</item>
     </plurals>
     <string name="run_mode_action_reset">Reset Linux</string>
     <string name="run_mode_action_export">Export Linux home files…</string>
@@ -45,7 +45,7 @@
     <string name="run_mode_reset_confirm_title">Reset Linux?</string>
     <string name="run_mode_reset_confirm_message">Installed packages and Linux home files will be permanently deleted. Session files stay.</string>
     <string name="run_mode_export_done_title">Export finished</string>
-    <string name="run_mode_export_partial_title">Some files weren\'t exported</string>
+    <string name="run_mode_export_partial_title">Some files weren't exported</string>
     <plurals name="run_mode_export_files">
         <item quantity="one">Exported %1$d file (%2$s) to %3$s</item>
         <item quantity="other">Exported %1$d files (%2$s) to %3$s</item>
@@ -59,10 +59,10 @@
     <string name="run_mode_export_reason_changed">changed during export</string>
     <string name="run_mode_export_reason_source">source unavailable</string>
     <string name="run_mode_export_offer_title">Export Linux home projects?</string>
-    <string name="run_mode_export_offer_body">Built-in mode can\'t use the Linux home folder. Export projects to the session folder</string>
+    <string name="run_mode_export_offer_body">Built-in mode can't use the Linux home folder. Export projects to the session folder</string>
     <string name="run_mode_done">Done</string>
-    <string name="run_mode_switch_failed">Couldn\'t switch the run mode. Try again.</string>
-    <string name="run_mode_action_failed">Couldn\'t finish. Try again.</string>
+    <string name="run_mode_switch_failed">Couldn't switch the run mode. Try again.</string>
+    <string name="run_mode_action_failed">Couldn't finish. Try again.</string>
     <string name="run_mode_startup_action">Fix</string>
     <string name="run_mode_folder_real_path_only">Linux chats require a storage path.</string>
     <string name="run_mode_folder_need_all_files">Allow all-files access to add a device folder.</string>

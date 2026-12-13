@@ -5,12 +5,12 @@
     <string name="agent_edit_section_new_session">新会话默认</string>
     <string name="agent_edit_skills">技能</string>
     <plurals name="agent_edit_skills_value">
-        <item quantity="other">用户技能 %d 个已启用</item>
+        <item quantity="other">用户技能 %1$d 个已启用</item>
     </plurals>
     <string name="agent_edit_skills_desc">使用全局已启用的技能</string>
     <string name="agent_edit_mcp">MCP 服务器</string>
     <plurals name="agent_edit_mcp_value">
-        <item quantity="other">%d 个</item>
+        <item quantity="other">%1$d 个</item>
     </plurals>
     <string name="agent_edit_mcp_none">未选择</string>
     <string name="agent_edit_mcp_sheet_footer">仅列出全局已启用的服务器</string>
@@ -36,7 +36,7 @@
     <string name="agent_scope_footer_link">知识库设置</string>
     <string name="agent_edit_scheme_shared_footer">修改方案会同步影响所有使用它的会话</string>
     <plurals name="agent_delete_message_sessions">
-        <item quantity="other">将关闭 %d 个会话并删除智能体，无法撤销</item>
+        <item quantity="other">将关闭 %1$d 个会话并删除智能体，无法撤销</item>
     </plurals>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="knowledge_search_query_line">智能体检索 · 查询词：%1$s</string>

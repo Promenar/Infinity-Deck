@@ -56,7 +56,7 @@ import com.promenar.infinity.data.production.previsExportDimensions
 import com.promenar.infinity.data.production.totalDurationSeconds
 import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.platform.LocalPlatformCapabilities
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
@@ -645,7 +645,7 @@ internal fun ProductionCutTab(
                         val record = cut.export
                         ProductionRow(stringResource(Res.string.p2_output_path), value = (record?.videoPath ?: cutOutputPath(production, cut)).removePrefix(production.rootPath + "/"))
                         if (record != null) {
-                            ProductionRow(stringResource(Res.string.p3_cut_file), valueSegments = listOf(secondsLabel(record.durationSeconds), PlatformFormatters.formatFileSize(record.sizeBytes)))
+                            ProductionRow(stringResource(Res.string.p3_cut_file), valueSegments = listOf(secondsLabel(record.durationSeconds), formatPlatformShortFileSize(record.sizeBytes)))
                         }
                         if (animationsEnabled) {
                             AnimatedVisibility(visible = running) {

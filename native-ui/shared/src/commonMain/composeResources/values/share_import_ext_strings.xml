@@ -23,7 +23,7 @@
     <string name="share_import_ext_kb_root">Storage root</string>
     <string name="share_import_ext_session_unselected">No chat selected</string>
     <string name="share_import_ext_result_title">Result</string>
-    <string name="share_import_ext_note_current">Files are saved in this chat\'s folder. Supported formats are indexed; others are kept as-is for the agent to handle.</string>
+    <string name="share_import_ext_note_current">Files are saved in this chat's folder. Supported formats are indexed; others are kept as-is for the agent to handle.</string>
     <string name="share_import_ext_note_other">Files go to the chat folder of “%1$s”. Its agent sees them the next time you open that chat.</string>
     <string name="share_import_ext_note_other_unselected">Choose which chat to import into. The app never picks one for you.</string>
     <string name="share_import_ext_note_linux">Saved to %1$s in Linux so agents can process them with commands. Not included in backups.</string>

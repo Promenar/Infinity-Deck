@@ -8,8 +8,8 @@
     <string name="library_ask_retrieving">Searching your library…</string>
     <string name="library_ask_answering">Writing the answer…</string>
     <plurals name="library_ask_answer_basis">
-        <item quantity="one">Based on %d source</item>
-        <item quantity="other">Based on %d sources</item>
+        <item quantity="one">Based on %1$d source</item>
+        <item quantity="other">Based on %1$d sources</item>
     </plurals>
     <string name="library_ask_no_answer_tip">Try asking another way. The closest results are below.</string>
     <string name="library_ask_copy">Copy</string>
@@ -22,8 +22,8 @@
     <string name="library_ask_keyword_body">No indexing model set; showing text matches only</string>
     <string name="library_ask_set_embedding">Set up</string>
 
-    <string name="library_ask_failed_embedding">The embedding model didn\'t respond.</string>
-    <string name="library_ask_failed_model">The quick model didn\'t respond.</string>
+    <string name="library_ask_failed_embedding">The embedding model didn't respond.</string>
+    <string name="library_ask_failed_model">The quick model didn't respond.</string>
     <string name="library_ask_failed_network">Network error.</string>
     <string name="library_ask_failed_unknown">Something went wrong.</string>
     <string name="library_ask_no_results">Nothing in your library matches.</string>
@@ -59,8 +59,8 @@
     <string name="library_cited_recent_title">Recently cited</string>
     <string name="library_cited_empty">No cited documents yet</string>
     <plurals name="library_cited_count">
-        <item quantity="one">%d time</item>
-        <item quantity="other">%d times</item>
+        <item quantity="one">%1$d time</item>
+        <item quantity="other">%1$d times</item>
     </plurals>
     <string name="library_page_cited">Most cited</string>
     <string name="library_open_source">Open the document</string>

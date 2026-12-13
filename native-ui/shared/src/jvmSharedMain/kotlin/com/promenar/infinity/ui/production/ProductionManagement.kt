@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import com.promenar.infinity.platform.LocalPlatformCapabilities
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformAbbrevDateTime
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -948,7 +948,7 @@ private fun ProductionReviewRounds(rounds: List<ReviewRound>) {
             ProductionRow(
                 stringResource(Res.string.production_review_round, round.number),
                 subtitle = pluralStringResource(Res.plurals.production_review_round_items, round.entries.size, round.entries.size),
-                value = PlatformFormatters.formatDateTime(round.sentAt),
+                value = formatPlatformAbbrevDateTime(round.sentAt, includeYear = true),
                 chevron = false,
             )
         }

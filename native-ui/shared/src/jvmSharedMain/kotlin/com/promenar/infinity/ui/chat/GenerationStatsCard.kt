@@ -104,6 +104,7 @@ import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
 import java.text.NumberFormat
 import java.util.Locale
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -151,7 +152,7 @@ internal fun formatStatsDurationResource(durationMs: Long, locale: Locale): Gene
 private fun GenerationStatsResourceText.resolve(): String = stringResource(resource, *args.toTypedArray())
 
 @Composable
-private fun currentLocale(): Locale = Locale.getDefault()
+private fun currentLocale(): Locale = rememberAppDisplayLocale()
 
 /**
  * 在锚点上方弹出生成统计浮卡；上方放不下时改在下方，两侧都放不下时放在空间较大的一侧并限制高度、内部滚动。

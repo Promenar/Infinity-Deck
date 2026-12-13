@@ -132,6 +132,7 @@ import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -740,7 +741,7 @@ internal fun SessionMessageRow(entry: SessionMessageEntry, modifier: Modifier = 
         SessionMessageEntry.PeerRelation.BRANCH -> stringResource(Res.string.session_message_from_branch, entry.peerTitle)
         SessionMessageEntry.PeerRelation.SUBAGENT -> stringResource(Res.string.session_message_from_subagent, entry.peerTitle)
     }
-    val locale = Locale.getDefault()
+    val locale = rememberAppDisplayLocale()
     val time = remember(entry.at, locale) { DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(entry.at)) }
     Column(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("CHAT_SESSION_MESSAGE_RECEIVED"),

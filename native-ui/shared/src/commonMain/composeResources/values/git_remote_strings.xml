@@ -13,7 +13,7 @@
     <string name="git_credentials_deleted">Deleted credentials for %1$s</string>
     <string name="git_credentials_invalid_host">Invalid host, for example github.com or git.example.com:8443</string>
     <string name="git_credentials_invalid_username">The user name must not be empty or contain spaces or colons.</string>
-    <string name="git_credentials_invalid_token">Token can\'t contain spaces or invalid characters.</string>
+    <string name="git_credentials_invalid_token">Token can't contain spaces or invalid characters.</string>
     <string name="git_credentials_load_failed">Could not read the saved credentials.</string>
     <string name="git_credentials_save_failed">Could not save the credentials. Try again.</string>
     <string name="git_credentials_delete_failed">Could not delete the credentials. Try again.</string>

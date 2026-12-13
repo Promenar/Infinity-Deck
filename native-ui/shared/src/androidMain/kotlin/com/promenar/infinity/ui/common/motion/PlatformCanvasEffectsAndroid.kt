@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.common.motion
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
+import android.graphics.BlendMode as AndroidBlendMode
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -10,22 +11,49 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader as AndroidShader
 import android.graphics.Typeface
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint as ComposePaint
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
+
+private class AndroidHaloDrawScratch {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    val dst = RectF()
+}
+
+private val androidHaloDrawScratch = ThreadLocal.withInitial { AndroidHaloDrawScratch() }
 
 internal actual fun createArgbImageBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap =
     Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
         setPixels(pixels, 0, width, 0, 0, width, height)
     }.asImageBitmap()
+
+internal actual fun ComposeCanvas.drawGaussianSpriteHalo(
+    sprite: GaussianSprite,
+    cx: Float,
+    cy: Float,
+    layerAlpha: Float,
+    dark: Boolean,
+    fallbackPaint: ComposePaint,
+) {
+    val scratch = androidHaloDrawScratch.get()!!
+    scratch.paint.blendMode = if (dark) AndroidBlendMode.PLUS else AndroidBlendMode.SRC_OVER
+    scratch.paint.alpha = (layerAlpha * 255f).roundToInt().coerceIn(0, 255)
+    scratch.dst.set(cx - sprite.halfW, cy - sprite.halfH, cx + sprite.halfW, cy + sprite.halfH)
+    nativeCanvas.drawBitmap(sprite.image.asAndroidBitmap(), null, scratch.dst, scratch.paint)
+}
 
 internal actual fun createFrostedRenderEffect(radiusPx: Float, saturation: Float): RenderEffect {
     val saturate = ColorMatrix().apply { setSaturation(saturation) }

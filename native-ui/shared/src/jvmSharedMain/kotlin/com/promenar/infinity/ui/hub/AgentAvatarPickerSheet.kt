@@ -57,7 +57,7 @@ import com.promenar.infinity.data.avatar.AvatarSymbolCategory
 import com.promenar.infinity.domain.avatar.AgentAvatarCodec
 import com.promenar.infinity.domain.avatar.AgentAvatarPalette
 import com.promenar.infinity.domain.avatar.AgentAvatarSpec
-import com.promenar.infinity.platform.LocalAppLocale
+import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_avatar_category_all
 import com.promenar.infinity.resources.agent_avatar_category_characters
@@ -184,12 +184,7 @@ internal fun avatarColorOptions(currentHex: String): List<AvatarColorOption> {
 
 @Composable
 private fun AvatarSymbol.label(): String {
-    val appLocale = LocalAppLocale.current
-    val isZh = if (appLocale == "system" || appLocale.isBlank()) {
-        Locale.getDefault().language == "zh"
-    } else {
-        appLocale.startsWith("zh", ignoreCase = true)
-    }
+    val isZh = rememberAppDisplayLocale().language == "zh"
     return if (isZh) labelZh else labelEn
 }
 

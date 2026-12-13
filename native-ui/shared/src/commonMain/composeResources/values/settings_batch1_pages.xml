@@ -2,7 +2,7 @@
 <resources>
     <string name="settings_batch1_disabled">Disabled</string>
     <string name="settings_batch1_rounds_50">50</string>
-    <string name="settings_batch1_scale_100">100%%</string>
+    <string name="settings_batch1_scale_100">100%</string>
     <string name="settings_batch1_tokens_100k">100K</string>
     <string name="settings_batch1_tokens_500k">500K</string>
     <string name="settings_batch1_tokens_1m">1M</string>

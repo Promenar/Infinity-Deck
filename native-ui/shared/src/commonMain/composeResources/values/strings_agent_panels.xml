@@ -2,7 +2,7 @@
 <resources>
     <string name="agent_panels_session_options">Session tools</string>
     <string name="agent_panels_mount_add">Add a folder</string>
-    <string name="agent_panels_irreversible_warning">This is permanent and can\'t be undone.</string>
+    <string name="agent_panels_irreversible_warning">This is permanent and can't be undone.</string>
     <string name="agent_panels_network_allowed">Network access allowed</string>
     <string name="agent_panels_revoke_permission">Revoke permission</string>
 </resources>

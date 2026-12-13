@@ -32,7 +32,7 @@ import com.promenar.infinity.resources.session_export_thinking
 import com.promenar.infinity.resources.session_export_title
 import com.promenar.infinity.resources.session_export_tools
 import com.promenar.infinity.resources.session_export_tools_desc
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -397,6 +397,6 @@ private fun estimateSegments(format: SessionExportFormat, state: SessionExportEs
             add(stringResource(Res.string.session_export_estimate_pdf_layout))
             add(pluralStringResource(Res.plurals.session_export_estimate_pages, pages, pages))
         }
-        add(stringResource(Res.string.session_export_estimate_size, PlatformFormatters.formatFileSize(estimate.approxBytes)))
+        add(stringResource(Res.string.session_export_estimate_size, formatPlatformShortFileSize(estimate.approxBytes)))
     }.map(String::keepCjkTailTogether)
 }

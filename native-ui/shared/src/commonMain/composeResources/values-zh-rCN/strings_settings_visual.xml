@@ -5,7 +5,7 @@
     <string name="settings_repeat_limit_description">相同工具和参数连续重复调用达到阈值时暂停。</string>
     <string name="settings_reset_consent_description">下次同时开启不限轮次与免批准时需要确认。</string>
     <string name="settings_consent_reset">已重置“不限轮次 + 免批准”的确认</string>
-    <string name="settings_percent_value">%1$d%%</string>
+    <string name="settings_percent_value">%1$d%</string>
     <string name="settings_ssh_hosts_count">已配置 %1$d 台主机</string>
     <string name="settings_status_loading">正在读取状态</string>
     <string name="settings_termux_entry">Termux 接入与诊断</string>

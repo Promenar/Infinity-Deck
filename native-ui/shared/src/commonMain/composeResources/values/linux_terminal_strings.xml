@@ -28,18 +28,18 @@
     <string name="linux_terminal_job_waiting">Waiting for output…</string>
     <string name="linux_terminal_job_truncated">showing recent output only</string>
     <string name="linux_terminal_opening">Starting terminal…</string>
-    <string name="linux_terminal_open_failed">Couldn\'t start the terminal.</string>
+    <string name="linux_terminal_open_failed">Couldn't start the terminal.</string>
     <string name="linux_terminal_retry">Retry</string>
     <string name="linux_terminal_open_environment">Go to Linux environment</string>
     <string name="linux_terminal_state_checking">Checking Linux environment…</string>
-    <string name="linux_terminal_state_not_installed">Linux environment isn\'t installed</string>
+    <string name="linux_terminal_state_not_installed">Linux environment isn't installed</string>
     <string name="linux_terminal_state_installing">Linux environment is installing</string>
     <string name="linux_terminal_state_interrupted">Installation was interrupted</string>
     <string name="linux_terminal_state_maintaining">Resetting or removing the Linux environment…</string>
     <string name="linux_terminal_state_broken">Linux environment needs repair</string>
-    <string name="linux_terminal_state_distribution">This version doesn\'t include a Linux environment</string>
+    <string name="linux_terminal_state_distribution">This version doesn't include a Linux environment</string>
     <string name="linux_terminal_state_distribution_desc">Sideload version only</string>
-    <string name="linux_terminal_state_abi">This device doesn\'t support the Linux environment</string>
+    <string name="linux_terminal_state_abi">This device doesn't support the Linux environment</string>
 
     <!-- 命令完整输出 -->
     <string name="linux_output_title">Command output</string>
@@ -83,10 +83,10 @@
     <string name="linux_output_copied">Copied</string>
     <string name="linux_output_saved">Saved to workspace: %1$s</string>
     <string name="linux_output_save_unsupported">Shared via the system instead</string>
-    <string name="linux_output_save_failed">Couldn\'t save the output</string>
+    <string name="linux_output_save_failed">Couldn't save the output</string>
     <string name="linux_output_loading">Loading output…</string>
     <string name="linux_output_pending">Command running or awaiting approval</string>
     <string name="linux_output_not_found">Output not found. The message may have been deleted.</string>
-    <string name="linux_output_failed">Couldn\'t read the output.</string>
+    <string name="linux_output_failed">Couldn't read the output.</string>
     <string name="linux_output_retry">Retry</string>
 </resources>

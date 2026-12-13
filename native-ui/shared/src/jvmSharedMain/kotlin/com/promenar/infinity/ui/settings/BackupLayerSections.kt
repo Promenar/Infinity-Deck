@@ -30,7 +30,7 @@ import com.promenar.infinity.data.backup.BackupLayer
 import com.promenar.infinity.data.backup.BackupRestoreResult
 import com.promenar.infinity.data.backup.BackupResultSummary
 import com.promenar.infinity.data.backup.BackupSkippedItem
-import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.backup_content_keys
 import com.promenar.infinity.resources.backup_content_library
@@ -103,7 +103,7 @@ internal fun backupLayerNames(layers: Collection<BackupLayer>): String =
         .joinToString(stringResource(Res.string.backup_layer_separator))
 
 @Composable
-internal fun formatBackupBytes(bytes: Long): String = PlatformFormatters.formatFileSize(bytes)
+internal fun formatBackupBytes(bytes: Long): String = formatPlatformShortFileSize(bytes)
 
 /** 已选层的预计总大小；还没有估算结果时返回 null。密钥层体积很小且估算需要读取密钥，不计入。 */
 internal fun selectedEstimateBytes(state: BackupUiState): Long? =

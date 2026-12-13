@@ -57,13 +57,13 @@
     <string name="common_cd_save">Save</string>
     <string name="common_cd_clear">Clear</string>
     <string name="common_retry">Retry</string>
-    <string name="agent_edit_error_load">Couldn\'t load the agent</string>
-    <string name="agent_edit_error_save">Couldn\'t save the agent</string>
-    <string name="agent_edit_error_delete">Couldn\'t delete the agent</string>
-    <string name="agent_edit_error_avatar">Couldn\'t set the avatar</string>
+    <string name="agent_edit_error_load">Couldn't load the agent</string>
+    <string name="agent_edit_error_save">Couldn't save the agent</string>
+    <string name="agent_edit_error_delete">Couldn't delete the agent</string>
+    <string name="agent_edit_error_avatar">Couldn't set the avatar</string>
     <string name="settings_error_token_load">Unable to refresh token usage.</string>
     <string name="settings_error_token_clear">Unable to clear token usage.</string>
-    <string name="settings_error_avatar">Couldn\'t save the avatar</string>
+    <string name="settings_error_avatar">Couldn't save the avatar</string>
     <string name="common_cd_collapse">Collapse</string>
     <string name="common_cd_expand">Expand</string>
     <string name="common_state_collapsed">Collapsed</string>
@@ -94,11 +94,11 @@
     <string name="params_tag_may_be_ignored">May be ignored</string>
     <string name="params_tag_off_while_thinking">Off while thinking</string>
     <plurals name="params_not_applicable_count">
-        <item quantity="one">%1$d parameter doesn\'t apply to this model</item>
-        <item quantity="other">%1$d parameters don\'t apply to this model</item>
+        <item quantity="one">%1$d parameter doesn't apply to this model</item>
+        <item quantity="other">%1$d parameters don't apply to this model</item>
     </plurals>
     <string name="params_not_applicable_desc">Not sent with requests</string>
-    <string name="params_list_separator">", "</string>
+    <string name="params_list_separator">,\u0020</string>
     <string name="agent_edit_default_params">Default parameters</string>
     <string name="agent_edit_reasoning_effort">Reasoning effort</string>
     <plurals name="agent_edit_params_count">
@@ -151,7 +151,7 @@
     <string name="provider_form_legacy_migration_required">Choose a supported provider and replace or clear the saved credential</string>
     <string name="provider_form_credential_kind_changed">Different credential type: enter a new one or clear the saved one</string>
     <string name="provider_form_saving">Saving securely…</string>
-    <string name="provider_form_save_failed">Couldn\'t save. Previous settings unchanged</string>
+    <string name="provider_form_save_failed">Couldn't save. Previous settings unchanged</string>
     <string name="provider_form_protocol_type">Protocol type</string>
     <string name="workbench_refresh">Refresh</string>
 
@@ -181,7 +181,7 @@
     <string name="startup_recovering_title">Safe recovery in progress</string>
     <string name="startup_recovering_message">Finishing interrupted work. Keep this screen open.</string>
     <string name="startup_blocked_title">Safe recovery needs attention</string>
-    <string name="startup_blocked_message">Local data recovery couldn\'t finish. Your data is protected; features are locked</string>
+    <string name="startup_blocked_message">Local data recovery couldn't finish. Your data is protected; features are locked</string>
     <string name="startup_blocked_icon_description">Safe recovery blocked</string>
     <string name="restore_not_applied_title">Restore did not complete</string>
     <string name="restore_not_applied_message">Your data is unchanged. Import again from Settings → Backup</string>
@@ -234,7 +234,7 @@
     <string name="share_import_reason_batch_large">The selected batch exceeds 100 MiB</string>
     <string name="share_import_reason_read">The file could not be read</string>
     <string name="share_import_reason_write">The file could not be saved</string>
-    <string name="share_import_reason_index">Not imported: indexing task couldn\'t be saved</string>
+    <string name="share_import_reason_index">Not imported: indexing task couldn't be saved</string>
     <string name="resource_explorer_title">Resource Explorer</string>
     <string name="files_session_workspaces_title">Session Workspaces</string>
     <string name="shared_confirm_delete_title">Confirm Delete</string>
@@ -297,7 +297,7 @@
     <string name="agent_edit_section_danger">Danger Zone</string>
     <string name="agent_edit_delete_btn">Delete Agent</string>
     <string name="agent_edit_delete_title">Delete Agent</string>
-    <string name="agent_edit_delete_message">This can\'t be undone</string>
+    <string name="agent_edit_delete_message">This can't be undone</string>
     <string name="agent_edit_delete_confirm">Delete</string>
 
     <!-- ============ RAG Config ============ -->
@@ -379,7 +379,7 @@
     <string name="settings_provider_empty">No providers configured yet.\nTap the button above to add one.</string>
     <string name="settings_add_provider">Add Provider</string>
     <string name="settings_delete_provider_title">Delete Provider</string>
-    <string name="settings_delete_provider_message">This can\'t be undone</string>
+    <string name="settings_delete_provider_message">This can't be undone</string>
     <string name="settings_manage_models">Manage Models</string>
     <string name="settings_provider_status_summary">%1$s · %2$s</string>
     <string name="settings_provider_state_enabled">Enabled</string>
@@ -451,16 +451,16 @@
     <string name="chat_draft_budget_exceeded">Over context (~%1$s / %2$s)</string>
     <string name="chat_draft_budget_combined">Attachments over context (~%1$s / %2$s)</string>
     <string name="chat_draft_budget_compactable">Over context (~%1$s / %2$s); compacts on send</string>
-    <string name="chat_draft_budget_unknown_window">This model doesn\'t report a context window</string>
+    <string name="chat_draft_budget_unknown_window">This model doesn't report a context window</string>
     <string name="chat_draft_budget_save">Save to workspace</string>
     <string name="chat_draft_budget_switch_model">Switch model</string>
-    <string name="chat_draft_save_failed">Couldn\'t save to the workspace. Try again.</string>
+    <string name="chat_draft_save_failed">Couldn't save to the workspace. Try again.</string>
     <string name="chat_draft_save_failed_unavailable">This chat has no writable workspace.</string>
     <string name="chat_draft_save_failed_read_only">The workspace is read-only.</string>
     <string name="chat_draft_save_failed_conflict">A file with this name already exists in the workspace.</string>
     <string name="chat_action_branch">Branch from this message</string>
     <string name="chat_branch_failed">Unable to create a branch from this message.</string>
-    <string name="chat_branch_failed_unstable">Message incomplete; can\'t branch</string>
+    <string name="chat_branch_failed_unstable">Message incomplete; can't branch</string>
     <string name="chat_branch_title">%1$s · Branch</string>
     <string name="chat_document_error_unsupported">Only TXT, MD, and MARKDOWN text documents are supported.</string>
     <string name="chat_document_error_empty">The selected document is empty and was not added.</string>
@@ -469,7 +469,7 @@
     <string name="chat_document_error_encoding">The document encoding is not supported. Convert it to UTF-8 and try again.</string>
     <string name="chat_document_error_read">The selected document could not be read. Please select it again.</string>
     <string name="chat_document_error_unknown_capacity">Model context size unknown. Save documents to the workspace or set the capacity</string>
-    <string name="chat_document_error_invalid_estimate">Couldn\'t estimate document context. Remove it and try again</string>
+    <string name="chat_document_error_invalid_estimate">Couldn't estimate document context. Remove it and try again</string>
     <string name="chat_document_error_over_capacity">Documents exceed context (%1$d / %2$d). Save to workspace or remove some.</string>
     <string name="chat_context_error_over_capacity">Context full (%1$d / %2$d). Compact or start a new chat.</string>
     <string name="chat_context_error_turn_documents">Too large for context (%1$d / %2$d). Save files to workspace or switch models.</string>
@@ -525,8 +525,8 @@
     <string name="chat_context_btn_compress">Compact Now</string>
     <string name="chat_context_usage_fraction">%1$s / %2$s</string>
     <string name="chat_context_usage_total">%1$s / %2$s tokens</string>
-    <string name="chat_context_usage_percent">%1$d%% of model context used</string>
-    <string name="chat_context_threshold">Auto-compaction threshold: %1$d%%</string>
+    <string name="chat_context_usage_percent">%1$d% of model context used</string>
+    <string name="chat_context_threshold">Auto-compaction threshold: %1$d%</string>
     <string name="chat_context_compress_unavailable_generating">Generating. Compact after it finishes</string>
     <string name="chat_context_compress_unavailable_running">Context is being compacted. Please wait.</string>
     <string name="chat_context_nothing_to_compress">Recent %1$d turns kept; nothing earlier to compact</string>
@@ -651,7 +651,7 @@
     <string name="sheet_tool_skills">Agent Skills</string>
     <string name="sheet_tool_mcp_servers">MCP Servers</string>
     <string name="sheet_tool_session_skills">Session custom skills</string>
-    <string name="sheet_tool_custom_unsandboxed">Custom scripts aren\'t available yet.</string>
+    <string name="sheet_tool_custom_unsandboxed">Custom scripts aren't available yet.</string>
     <string name="sheet_tool_user_skills">User Skills</string>
     <string name="sheet_tool_execution_mode">Approvals</string>
     <string name="sheet_tool_code_analysis">Code Analysis</string>
@@ -786,7 +786,7 @@
     <string name="backup_status_connection_success">Connection test succeeded</string>
     <string name="backup_status_export_success">Backup exported</string>
     <string name="backup_status_upload_success">Backup uploaded</string>
-    <string name="backup_status_success_cleanup_warning">Uploaded; some old backups weren\'t pruned</string>
+    <string name="backup_status_success_cleanup_warning">Uploaded; some old backups weren't pruned</string>
     <string name="backup_error_password_required">Enter and confirm the same password</string>
     <string name="backup_error_configuration_missing">Set up WebDAV first.</string>
     <string name="backup_error_connection">WebDAV connection failed. Check the settings.</string>
@@ -796,9 +796,9 @@
     <string name="backup_error_upload">Backup upload failed.</string>
     <string name="backup_error_restore">Backup restore failed</string>
     <string name="backup_error_restart">Restart failed. Retry or cancel the restore.</string>
-    <string name="backup_error_cleanup">Couldn\'t cancel the restore. Data is locked</string>
-    <string name="backup_error_document_create">Couldn\'t write to the selected file</string>
-    <string name="backup_error_document_open">Couldn\'t read the selected file</string>
+    <string name="backup_error_cleanup">Couldn't cancel the restore. Data is locked</string>
+    <string name="backup_error_document_create">Couldn't write to the selected file</string>
+    <string name="backup_error_document_open">Couldn't read the selected file</string>
     <string name="backup_error_reason_capacity">Over 512 MB limit or low storage. Deselect large items and retry</string>
     <string name="backup_error_reason_workspace_mismatch">Session files were deleted or changed outside the app, so the backup failed</string>
     <string name="backup_error_reason_skill_content">Skills folder has unsupported files or exceeds 512 MB</string>
@@ -1028,7 +1028,7 @@
     <string name="wallpaper_entry_active_badge">Active</string>
     <string name="wallpaper_entry_custom_label">Custom photo</string>
     <string name="wallpaper_meta_blur">Blur %1$ddp</string>
-    <string name="wallpaper_meta_scrim">Scrim %1$d%%</string>
+    <string name="wallpaper_meta_scrim">Scrim %1$d%</string>
     <string name="wallpaper_action_reset">Reset</string>
     <string name="wallpaper_action_replace_photo">Change photo</string>
     <string name="wallpaper_action_apply_accent">Apply</string>
@@ -1054,7 +1054,7 @@
     <string name="wallpaper_blur_value">%1$ddp</string>
     <string name="wallpaper_scrim_dark_label">Dark scrim</string>
     <string name="wallpaper_scrim_light_label">Soft veil</string>
-    <string name="wallpaper_scrim_value">%1$d%%</string>
+    <string name="wallpaper_scrim_value">%1$d%</string>
     <string name="wallpaper_assistant_card_title">Assistant reading backdrop</string>
     <string name="wallpaper_assistant_card_desc">Improves legibility over busy photos</string>
     <string name="wallpaper_extract_accent_title">Match accent color to wallpaper</string>
@@ -1097,7 +1097,7 @@
     <string name="token_7day_trend">7-Day Trend</string>
     <string name="token_input_label">Input</string>
     <string name="token_output_label">Output</string>
-    <string name="token_est_cost">Est. Cost: $%s</string>
+    <string name="token_est_cost">Est. Cost: $%1$s</string>
     <string name="token_pricing_unavailable">No pricing</string>
     <string name="token_by_provider">By provider</string>
     <string name="token_by_provider_footer">Tap a provider to filter models below</string>
@@ -1129,7 +1129,7 @@
     <string name="token_pricing_saved">Custom pricing saved</string>
     <string name="token_pricing_reset_done">Restored automatic pricing</string>
     <string name="model_editor_pricing_section">Reference pricing</string>
-    <string name="model_editor_pricing_footer">USD / 1M tokens, used for this model\'s cost estimate</string>
+    <string name="model_editor_pricing_footer">USD / 1M tokens, used for this model's cost estimate</string>
     <string name="model_editor_pricing_input">Input</string>
     <string name="model_editor_pricing_output">Output</string>
     <string name="model_editor_pricing_cache_read">Cache read</string>
@@ -1239,11 +1239,11 @@
 
     <!-- KnowledgeGraphScreen -->
     <string name="kg_title">Knowledge Graph</string>
-    <string name="kg_load_failed">Couldn\'t load the graph</string>
-    <string name="kg_load_failed_stale">Couldn\'t refresh. Showing the last result</string>
+    <string name="kg_load_failed">Couldn't load the graph</string>
+    <string name="kg_load_failed_stale">Couldn't refresh. Showing the last result</string>
     <string name="kg_select_document">Select a document</string>
     <string name="kg_document_options_empty">No documents with graphs yet</string>
-    <string name="kg_document_options_load_failed">Couldn\'t load the document list</string>
+    <string name="kg_document_options_load_failed">Couldn't load the document list</string>
     <string name="kg_document_required">No document selected</string>
     <string name="kg_open_accessibility_list">Open accessible relationship list</string>
     <string name="kg_accessibility_title">Nodes and relationships</string>
@@ -1417,7 +1417,7 @@
     <string name="search_secret_saving">Securely saving…</string>
     <string name="search_secret_saved">Key setting saved</string>
     <string name="search_secret_load_failed">The saved key could not be loaded.</string>
-    <string name="search_secret_save_failed">Couldn\'t save key; previous setting kept</string>
+    <string name="search_secret_save_failed">Couldn't save key; previous setting kept</string>
     <string name="search_secret_clear_failed">The saved key could not be cleared.</string>
     <string name="skills_metadata">Metadata</string>
     <string name="skills_tool_name_hint">Tool name (for example, my_custom_tool)</string>
@@ -1428,10 +1428,10 @@
     <string name="chat_menu_rename">Rename</string>
     <string name="chat_menu_delete_session">Delete Session</string>
     <string name="chat_dialog_clear_history_title">Clear History?</string>
-    <string name="chat_dialog_clear_history_msg">All messages will be deleted. This can\'t be undone</string>
+    <string name="chat_dialog_clear_history_msg">All messages will be deleted. This can't be undone</string>
     <string name="chat_dialog_delete_session_title">Delete Session?</string>
     <string name="chat_dialog_delete_session_msg">Messages and settings will be deleted permanently.</string>
-    <string name="chat_delete_session_failed">Couldn\'t delete the session. Try again</string>
+    <string name="chat_delete_session_failed">Couldn't delete the session. Try again</string>
     <string name="chat_dialog_rename_title">Rename Session</string>
     <string name="chat_dialog_rename_placeholder">Enter new name...</string>
     <string name="chat_confirm_delete_session_message">Are you sure you want to delete this session? This action cannot be undone.</string>
@@ -1489,7 +1489,7 @@
     <string name="rag_details_keywords">Keywords: %1$s</string>
     <string name="rag_details_open_link">Open link</string>
     <string name="rag_details_unknown_source">Unknown source</string>
-    <string name="rag_details_link_error">Couldn\'t open the link</string>
+    <string name="rag_details_link_error">Couldn't open the link</string>
     <string name="rag_details_retry">Retry</string>
     <string name="chat_rag_summary_hit">%1$d matches</string>
     <string name="chat_rag_summary_empty">No matches</string>
@@ -1509,9 +1509,9 @@
     <string name="rag_details_kind_summary">Event</string>
     <string name="rag_details_kind_state">State</string>
     <string name="rag_details_occurred_at">%1$s</string>
-    <string name="rag_details_score_similarity">Similarity %1$d%%</string>
-    <string name="rag_details_score_fused">Relevance %1$d%%</string>
-    <string name="rag_details_score_rerank_value">Rerank %1$d%%</string>
+    <string name="rag_details_score_similarity">Similarity %1$d%</string>
+    <string name="rag_details_score_fused">Relevance %1$d%</string>
+    <string name="rag_details_score_rerank_value">Rerank %1$d%</string>
     <string name="rag_details_rank_from_up">Was #%1$d, up %2$d</string>
     <string name="rag_details_rank_from_down">Was #%1$d, down %2$d</string>
     <string name="rag_details_rank_unchanged">Rank unchanged after rerank</string>
@@ -1556,15 +1556,15 @@
     <string name="chat_failure_toggle_expand_cd">Expand raw error details</string>
     <string name="chat_failure_toggle_collapse_cd">Collapse raw error details</string>
     <string name="generation_failure_output_limit">Reply hit length limit. Raise Max output in Parameters.</string>
-    <string name="generation_failure_content_filtered">The provider\'s content policy stopped this reply. Adjust the request and retry.</string>
+    <string name="generation_failure_content_filtered">The provider's content policy stopped this reply. Adjust the request and retry.</string>
     <string name="generation_failure_server">The provider is temporarily unavailable. Please retry.</string>
     <string name="generation_failure_busy">Another conversation is generating. Retry after it finishes.</string>
     <string name="generation_failure_persistence">The response could not be saved. Please retry.</string>
     <string name="generation_failure_tool_budget">Tool budget for this turn used up. Send a message to continue</string>
     <string name="generation_failure_tailnet_disabled">Built-in Tailscale is off; message not sent. Turn it on and retry</string>
-    <string name="generation_failure_tailnet_needs_login">Built-in Tailscale isn\'t signed in. Sign in and retry</string>
-    <string name="generation_failure_tailnet_failed">Built-in Tailscale couldn\'t connect, so the message wasn\'t sent.</string>
-    <string name="generation_failure_tailnet_timeout">Built-in Tailscale timed out, so the message wasn\'t sent.</string>
+    <string name="generation_failure_tailnet_needs_login">Built-in Tailscale isn't signed in. Sign in and retry</string>
+    <string name="generation_failure_tailnet_failed">Built-in Tailscale couldn't connect, so the message wasn't sent.</string>
+    <string name="generation_failure_tailnet_timeout">Built-in Tailscale timed out, so the message wasn't sent.</string>
     <string name="network_lights_label">Network</string>
     <string name="network_public_name">Internet</string>
     <string name="network_public_connected_label">Internet</string>
@@ -1627,7 +1627,7 @@
     <string name="provider_tailnet_peer_field_label">Tailnet device</string>
     <string name="provider_tailnet_peer_field_placeholder">Choose a device to fill in the address</string>
     <string name="provider_tailnet_peer_sheet_title">Choose a tailnet device</string>
-    <string name="provider_tailnet_peer_sheet_footer">Uses the device\'s address; path unchanged</string>
+    <string name="provider_tailnet_peer_sheet_footer">Uses the device's address; path unchanged</string>
     <string name="provider_tailnet_peer_offline">Offline</string>
     <string name="generation_failure_unknown">Generation failed. Please retry.</string>
 
@@ -1694,7 +1694,7 @@
     <string name="skill_python_exec_desc">Run Python in workspace</string>
     <string name="skill_python_sandbox">Python sandbox</string>
     <string name="skill_python_sandbox_desc">Run Python in offline sandbox</string>
-    <string name="agent_skills_intro">Skill packs are reusable task instructions (SKILL.md). When enabled, the agent loads a skill\'s instructions and reference files only when a task matches it. Skill packs never run code.</string>
+    <string name="agent_skills_intro">Skill packs are reusable task instructions (SKILL.md). When enabled, the agent loads a skill's instructions and reference files only when a task matches it. Skill packs never run code.</string>
     <string name="agent_skills_empty">No skill packs yet</string>
     <string name="agent_skills_import">Import</string>
     <string name="agent_skills_create">New skill</string>
@@ -1711,8 +1711,8 @@
     <string name="agent_skills_legacy_header">Legacy custom tool definitions (never executed)</string>
     <string name="agent_skills_allowed_tools">Declared tools: %1$s (info only)</string>
     <plurals name="agent_skills_files_count">
-        <item quantity="one">%d bundled file</item>
-        <item quantity="other">%d bundled files</item>
+        <item quantity="one">%1$d bundled file</item>
+        <item quantity="other">%1$d bundled files</item>
     </plurals>
     <string name="backup_remote_size">%1$d bytes</string>
     <string name="kg_stats_nodes">%1$d nodes</string>
@@ -1739,7 +1739,7 @@
     <string name="proxy_phase_error">Error</string>
     <string name="proxy_phase_no_nodes">No enabled nodes</string>
     <string name="proxy_section_service">Service &amp; status</string>
-    <string name="proxy_service_footer">In-app only; no system VPN and won\'t affect Tailscale.</string>
+    <string name="proxy_service_footer">In-app only; no system VPN and won't affect Tailscale.</string>
     <string name="proxy_enable">Enable built-in proxy</string>
     <string name="proxy_enable_desc">Loopback-only with per-run auth</string>
     <string name="proxy_unavailable_desc">This build does not include the built-in proxy core</string>
@@ -1767,7 +1767,7 @@
     <string name="proxy_subscription_more_cd">Subscription actions</string>
     <string name="proxy_subscription_delete">Delete subscription</string>
     <string name="proxy_subscription_delete_title">Delete subscription?</string>
-    <string name="proxy_subscription_delete_message">Removes subscription \"%1$s\" and nodes belonging only to it.</string>
+    <string name="proxy_subscription_delete_message">Removes subscription "%1$s" and nodes belonging only to it.</string>
     <string name="proxy_import_entry">Import subscription or node links</string>
     <string name="proxy_import_entry_desc">Subscriptions and node links</string>
     <string name="proxy_advanced_banner_title">Using custom YAML</string>
@@ -1794,7 +1794,7 @@
     <string name="proxy_node_test_single">Test latency</string>
     <string name="proxy_node_delete">Delete node</string>
     <string name="proxy_node_delete_title">Delete node?</string>
-    <string name="proxy_node_delete_message">Remove proxy node \"%1$s\"?</string>
+    <string name="proxy_node_delete_message">Remove proxy node "%1$s"?</string>
     <string name="proxy_section_scope">Scope &amp; Linux environment</string>
     <string name="proxy_scope_providers_title">AI model providers</string>
     <string name="proxy_scope_providers_desc">Direct by default; opt in per provider in provider settings</string>
@@ -1837,7 +1837,7 @@
     <string name="provider_proxy_status_off">Built-in proxy is off</string>
     <string name="provider_proxy_status_unavailable">Built-in proxy unavailable</string>
     <string name="provider_proxy_status_active_node">Active outbound: %1$s</string>
-    <string name="provider_proxy_status_warning">Won\'t fall back to direct until enabled</string>
+    <string name="provider_proxy_status_warning">Won't fall back to direct until enabled</string>
     <string name="provider_proxy_action_enable">Enable</string>
     <string name="provider_proxy_action_settings">Settings</string>
     <string name="provider_form_test_failed_proxy_unavailable">Built-in proxy is not running; enable it before testing</string>
@@ -1895,8 +1895,8 @@
     <string name="common_mode_full_access_desc">Routine actions auto; sensitive changes still ask</string>
     <string name="chat_runtime_changes_title">Critical app data changed</string>
     <plurals name="chat_runtime_changes_more">
-        <item quantity="one">%d more</item>
-        <item quantity="other">%d more</item>
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
     </plurals>
     <string name="chat_context_remaining">%1$s left</string>
     <string name="chat_context_folded">%1$d tool results folded</string>
@@ -2128,7 +2128,7 @@
     <string name="theater_state_drop_hint_player">Drop to Protagonist</string>
     <string name="theater_state_drop_hint_actor">Drop to %1$s</string>
     <string name="theater_state_widen_drop_title">Move to World Public?</string>
-    <string name="theater_state_widen_drop_message">Moving \"%1$s\" to World Public exposes it to all current and future in-scene characters and the public Narrator.</string>
+    <string name="theater_state_widen_drop_message">Moving "%1$s" to World Public exposes it to all current and future in-scene characters and the public Narrator.</string>
     <string name="theater_state_widen_drop_confirm">Move to Public</string>
     <string name="theater_state_filter_all">All</string>
     <string name="theater_state_filter_scene">World</string>
@@ -2165,14 +2165,14 @@
     <string name="theater_state_number_value_label">Value</string>
     <string name="theater_state_text_value_label">Content</string>
     <string name="theater_state_unit_label">Unit (optional)</string>
-    <string name="theater_state_unit_placeholder">e.g. pts, %%, m³</string>
+    <string name="theater_state_unit_placeholder">e.g. pts, %, m³</string>
     <string name="theater_state_list_items_header">List Items (%1$d)</string>
     <string name="theater_state_list_item_placeholder">Add an item…</string>
     <string name="theater_state_list_add_item">Add</string>
     <string name="theater_state_list_remove_item_cd">Remove item</string>
     <string name="theater_state_list_count_tag">List %1$d</string>
     <string name="theater_state_delete_confirm_title">Delete State Field?</string>
-    <string name="theater_state_delete_confirm_message">Removes \"%1$s\" from the current branch immediately for the next turn; rewinding to earlier branches can still restore it.</string>
+    <string name="theater_state_delete_confirm_message">Removes "%1$s" from the current branch immediately for the next turn; rewinding to earlier branches can still restore it.</string>
     <string name="theater_state_delete_confirm_btn">Delete</string>
     <string name="theater_state_field_added">State field added</string>
     <string name="theater_state_field_saved">State field saved</string>
@@ -2267,12 +2267,12 @@
     <string name="theater_cast_started_hint">Existing seats remain once a story starts. Tap a seat to edit its persona, model, or away status.</string>
     <string name="theater_cast_absence_note_line">Note: %1$s</string>
     <string name="theater_cast_absence_note_gm_line">Note: %1$s (by Host)</string>
-    <string name="theater_cast_absence_dialog_title">Mark \"%1$s\" Away</string>
+    <string name="theater_cast_absence_dialog_title">Mark "%1$s" Away</string>
     <string name="theater_cast_absence_dialog_message">Away characters pause auto-turns and leave the cue bar, while present actors receive their departure note.</string>
     <string name="theater_seat_editor_title">Edit Seat</string>
     <string name="theater_seat_editor_back_cd">Back to cast</string>
     <string name="theater_seat_presence_section">Presence</string>
-    <string name="theater_seat_gm_always_present">The out-of-story Host stays present without persona or portrait, handling rules, state boards, pacing, and narration. Add any in-story \"System\" or \"GM\" as a regular character.</string>
+    <string name="theater_seat_gm_always_present">The out-of-story Host stays present without persona or portrait, handling rules, state boards, pacing, and narration. Add any in-story "System" or "GM" as a regular character.</string>
     <string name="theater_seat_absence_note_label">Away Note (visible to present cast &amp; Host)</string>
     <string name="theater_seat_absence_note_placeholder">e.g., Travelled to harbor town for lamp oil</string>
     <string name="theater_seat_model_section">Model &amp; Voice</string>
@@ -2284,7 +2284,7 @@
     <string name="theater_seat_secret_director_label">Secret Notes (Director &amp; Actor Only)</string>
     <string name="theater_seat_writeback_title">Also Update Character Library</string>
     <string name="theater_seat_save_btn">Save Room Changes</string>
-    <string name="theater_seat_saved_notice">Updated seat \"%1$s\"</string>
+    <string name="theater_seat_saved_notice">Updated seat "%1$s"</string>
     <string name="theater_room_lorebooks_section">Bound World Books (%1$d)</string>
     <string name="theater_room_lorebooks_bind">Bind Book</string>
     <string name="theater_room_lorebooks_empty">No world books bound yet. Bind one to attach a dedicated setting to this story.</string>
@@ -2293,9 +2293,9 @@
     <string name="theater_room_lorebook_source_removed">source removed</string>
     <string name="theater_room_lorebook_refresh_cd">Refresh world book snapshot</string>
     <string name="theater_room_lorebook_unbind_cd">Unbind world book</string>
-    <string name="theater_room_lorebook_refreshed">Refreshed snapshot for \"%1$s\"</string>
-    <string name="theater_room_lorebook_bound">Bound world book \"%1$s\"</string>
-    <string name="theater_room_lorebook_unbound">Unbound world book \"%1$s\"</string>
+    <string name="theater_room_lorebook_refreshed">Refreshed snapshot for "%1$s"</string>
+    <string name="theater_room_lorebook_bound">Bound world book "%1$s"</string>
+    <string name="theater_room_lorebook_unbound">Unbound world book "%1$s"</string>
     <string name="theater_room_player_persona_section">Room Player Persona</string>
     <string name="theater_room_player_persona_switch">Switch</string>
     <string name="theater_room_player_persona_edit">Edit</string>
@@ -2306,9 +2306,9 @@
     <string name="theater_room_player_apply">Apply Persona Changes</string>
     <string name="theater_room_player_saved">Updated room player persona</string>
     <string name="theater_room_pacing_section">Pacing &amp; Rules</string>
-    <string name="theater_presence_event_absent">%1$s marked \"%2$s\" away</string>
-    <string name="theater_presence_event_absent_note">%1$s marked \"%2$s\" away: %3$s</string>
-    <string name="theater_presence_event_present">%1$s brought \"%2$s\" back</string>
+    <string name="theater_presence_event_absent">%1$s marked "%2$s" away</string>
+    <string name="theater_presence_event_absent_note">%1$s marked "%2$s" away: %3$s</string>
+    <string name="theater_presence_event_present">%1$s brought "%2$s" back</string>
     <string name="theater_lorebook_bound_rooms_count">Bound to %1$d room(s)</string>
     <string name="theater_no_available_lorebooks">All world books are already bound, or create one in Theater Settings.</string>
     <string name="theater_mood_neutral">Neutral</string>
@@ -2405,7 +2405,7 @@
     <string name="theater_host_editor_title">Host Settings</string>
     <string name="theater_host_save_btn">Save Host Settings</string>
     <string name="theater_create_host_title">Enable Out-of-Story Host</string>
-    <string name="theater_create_host_desc">No persona or portrait. Objectively manages world state, rules, and pacing; add in-story \"System/GM\" as regular characters.</string>
+    <string name="theater_create_host_desc">No persona or portrait. Objectively manages world state, rules, and pacing; add in-story "System/GM" as regular characters.</string>
     <string name="theater_msg_delete_title">Delete this theater message?</string>
     <string name="theater_msg_delete_message">Deleting this message removes subsequent branch replies, dice rolls, and state board updates, rolling back to the previous turn.</string>
     <string name="theater_msg_deleted_notice">Deleted message and rolled back branch</string>
@@ -2482,7 +2482,7 @@
     <string name="theater_context_usage_cd">Context usage</string>
     <string name="chat_step_theater_name">Theater</string>
     <string name="chat_step_theater_running">Managing theater</string>
-    <plurals name="chat_step_theater_done"><item quantity="one">Updated theater</item><item quantity="other">Updated theater %d times</item></plurals>
+    <plurals name="chat_step_theater_done"><item quantity="one">Updated theater</item><item quantity="other">Updated theater %1$d times</item></plurals>
     <string name="theater_sync_queue_add_cd">Add to sync turn queue</string>
     <string name="theater_sync_queue_send_cd">Send %1$d synced actions</string>
     <string name="theater_sync_queue_header">Sync Turn</string>
@@ -2536,10 +2536,10 @@
     <string name="theater_settings_intent_pov_first">1st Person (“I”)</string>
     <string name="theater_settings_intent_pov_second">2nd Person (“You”)</string>
     <string name="theater_settings_intent_pov_third">3rd Person (“%1$s”)</string>
-    <string name="theater_settings_intent_pov_desc_auto">Follows the room\'s existing POV</string>
-    <string name="theater_settings_intent_pov_desc_first">Narrates the protagonist as \"I\"</string>
-    <string name="theater_settings_intent_pov_desc_second">Narrates the protagonist as \"you\"</string>
-    <string name="theater_settings_intent_pov_desc_third">Narrates the protagonist as \"%1$s\"</string>
+    <string name="theater_settings_intent_pov_desc_auto">Follows the room's existing POV</string>
+    <string name="theater_settings_intent_pov_desc_first">Narrates the protagonist as "I"</string>
+    <string name="theater_settings_intent_pov_desc_second">Narrates the protagonist as "you"</string>
+    <string name="theater_settings_intent_pov_desc_third">Narrates the protagonist as "%1$s"</string>
     <string name="theater_settings_intent_word_target">Intent Expansion Length</string>
     <string name="theater_settings_intent_word_target_desc">Soft guide for concise protagonist actions</string>
     <string name="theater_sync_track_mode_toggle_cd">Toggle track intent expansion or raw prose</string>
@@ -2725,7 +2725,7 @@
     <string name="theater_rules_saved_notice">Auto rule saved</string>
     <string name="theater_rules_deleted_notice">Auto rule deleted</string>
     <string name="theater_rules_delete_title">Delete Auto Rule?</string>
-    <string name="theater_rules_delete_message">Remove rule \"%1$s\"? Existing field values stay unchanged.</string>
+    <string name="theater_rules_delete_message">Remove rule "%1$s"? Existing field values stay unchanged.</string>
     <string name="theater_rules_detail_delta_public">Applies on public turn settlement</string>
     <string name="theater_rules_detail_delta_present">Only while present</string>
     <string name="theater_rules_detail_clamped">Clamped</string>
@@ -2767,8 +2767,8 @@
     <string name="theater_bookmarks_created_notice">Chapter save created</string>
     <string name="theater_bookmarks_updated_notice">Chapter save updated</string>
     <string name="theater_bookmarks_deleted_notice">Chapter save deleted</string>
-    <string name="theater_bookmarks_restored_notice">Restored to \"%1$s\"</string>
-    <string name="theater_bookmarks_restore_title">Return to \"%1$s\"?</string>
+    <string name="theater_bookmarks_restored_notice">Restored to "%1$s"</string>
+    <string name="theater_bookmarks_restore_title">Return to "%1$s"?</string>
     <string name="theater_bookmarks_restore_message">Switches to this bookmark and restores state board, presence, and relations.</string>
     <string name="theater_bookmarks_restore_confirm">Restore Save</string>
     <string name="theater_bookmarks_restore_soft_hint">Keeps current branch intact; switch back anytime</string>
@@ -2834,7 +2834,7 @@
     <string name="theater_clone_keep_portraits">Keep room portrait overrides</string>
     <string name="theater_clone_keep_portraits_desc">Copy room-specific outfit slots into the new draft</string>
     <string name="theater_clone_confirm">Create Draft</string>
-    <string name="theater_clone_success_notice">Cloned draft \"%1$s\"</string>
+    <string name="theater_clone_success_notice">Cloned draft "%1$s"</string>
     <string name="theater_clone_open_action">Open Draft</string>
     <string name="theater_clone_locked_hint">Spoiler-locked rooms can only be cloned in Director view</string>
     <string name="theater_reset_dialog_title">Reset to Opening Draft?</string>
