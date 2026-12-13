@@ -2,17 +2,16 @@ package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /** 锁定 Bettbox 圆角分组面必须贯通设置深层页与两类首页业务列表。 */
 class BettboxGroupedSurfacesContractTest {
-    private val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun source(relativePath: String): String = Files.readAllBytes(
-        sourceRoot.resolve(relativePath),
-    ).toString(Charsets.UTF_8)
+    private fun source(relativePath: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/$relativePath").readText()
 
     @Test
     fun `共享分组面应使用无描边填色与二十 dp 圆角`() {

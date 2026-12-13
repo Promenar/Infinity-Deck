@@ -21,6 +21,8 @@ import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.protocol.StreamChunk
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.ui.common.status.NoticeSeverity
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -30,8 +32,6 @@ import io.ktor.http.headersOf
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.nio.file.Files
-import java.nio.file.Path
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -56,11 +56,10 @@ import org.junit.jupiter.api.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProviderModelReleaseBlockersTest {
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun source(relative: String): String = String(
-        Files.readAllBytes(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/$relative")),
-        Charsets.UTF_8,
-    )
+    private fun source(relative: String): String =
+        resolveSharedSource(nativeUiRoot, relative).readText()
 
     @Test
     fun `provider form uses unframed sections and one filled save action`() {

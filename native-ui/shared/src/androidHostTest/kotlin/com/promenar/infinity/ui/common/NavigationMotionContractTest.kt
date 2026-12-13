@@ -8,8 +8,6 @@ import com.promenar.infinity.ui.remote.encodeRemoteEntry
 import com.promenar.infinity.ui.remote.encodeRemoteTerminal
 import com.promenar.infinity.util.findNativeUiRoot
 import com.promenar.infinity.util.resolveSharedSource
-import java.nio.file.Files
-import java.nio.file.Path
 import org.junit.Test
 
 /** 锁定目录浏览页头、外部文件夹面板与全站层级切换动效的共享约定。 */
@@ -74,8 +72,8 @@ class NavigationMotionContractTest {
         assertThat(panel).contains("is ExternalMountPage.Form -> ExternalMountFormContent(")
         // 管理页按已挂载和添加方式分组，刷新在页头。
         val manager = panel.substringAfter("internal fun ExternalMountManagerContent(").substringBefore("private fun MountRefreshAction(")
-        assertThat(manager).contains("R.string.mount_section_mounted")
-        assertThat(manager).contains("R.string.agent_panels_mount_add")
+        assertThat(manager).contains("Res.string.mount_section_mounted")
+        assertThat(manager).contains("Res.string.agent_panels_mount_add")
         assertThat(manager).contains("MountRefreshAction(")
         assertThat(panel).contains("BackHandler(")
     }
@@ -113,24 +111,25 @@ class NavigationMotionContractTest {
 
     @Test
     fun `页面路由统一使用视差推入`() {
-        fun read(path: String) = Files.readAllBytes(Path.of(path)).toString(Charsets.UTF_8)
-        val nav = read("shared/src/androidMain/kotlin/com/promenar/infinity/navigation/NavGraph.kt")
+        val nav = resolveSharedSource(nativeUiRoot, "navigation/NavGraph.kt").readText()
+        val navAndroid = resolveSharedSource(nativeUiRoot, "navigation/NavGraphAndroid.kt").readText()
         val settingsPane = source("settings/SettingsTwoPane.kt")
         val hubPane = source("hub/HubThreePane.kt")
 
         // 主导航、设置右列与首页会话列都经同一个页面级 NavHost，目的地都有不透明外框。
-        for ((name, text) in listOf("NavGraph" to nav, "SettingsTwoPane" to settingsPane, "HubThreePane" to hubPane)) {
+        for ((name, text) in listOf("NavGraph" to nav, "NavGraphAndroid" to navAndroid, "SettingsTwoPane" to settingsPane, "HubThreePane" to hubPane)) {
             assertWithMessage(name).that(text).contains("InfinityPageNavHost(")
             assertWithMessage(name).that(Regex("(?<![A-Za-z])NavHost\\(").containsMatchIn(text)).isFalse()
             assertWithMessage(name).that(text).doesNotContain("import androidx.navigation.compose.composable")
         }
         assertThat(nav).doesNotContain("tween(300)")
+        assertThat(navAndroid).doesNotContain("tween(300)")
         // 栏内换根页面叠化；会话列迁移进来的初始层级直接出现。
         assertThat(settingsPane).contains("isSameLevel = isPaneRoot,")
         assertThat(hubPane).contains("isSameLevel = isPaneRoot,")
         assertThat(hubPane).contains("isInstant = { entry -> entry.id in initialEntryIds },")
 
-        val pages = read("shared/src/androidMain/kotlin/com/promenar/infinity/navigation/PageTransitions.kt")
+        val pages = resolveSharedSource(nativeUiRoot, "navigation/PageTransitions.kt").readText()
         assertThat(pages).contains("modifier = modifier.clipToBounds(),")
         assertThat(pages).contains("val chrome = LocalFrostedChromeMaterial.current")
         assertThat(pages).contains("chrome == null -> background")
@@ -144,20 +143,21 @@ class NavigationMotionContractTest {
 
     @Test
     fun `系统返回手势跟手进行视差返回`() {
-        fun read(path: String) = Files.readAllBytes(Path.of(path)).toString(Charsets.UTF_8)
         // 不传跟手返回的转场时，导航库在手势中改用淡入与缩小，视差与压暗都会丢失。
-        val pages = read("shared/src/androidMain/kotlin/com/promenar/infinity/navigation/PageTransitions.kt")
+        val pages = resolveSharedSource(nativeUiRoot, "navigation/PageTransitions.kt").readText()
         assertThat(pages).contains("predictivePopEnterTransition = { pageEnterFor(predictiveBackward()) },")
         assertThat(pages).contains("predictivePopExitTransition = { pageExitFor(predictiveBackward()) },")
         // 手势进度直接定位转场，位移曲线须为线性，页面才与手指同步。
         assertThat(source("theme/Motion.kt")).contains("tween(DurationMedium, easing = LinearEasing)")
         // Android 13–15 也走 OnBackInvokedCallback，才有跟手返回；Android 16 起 targetSdk 36 默认如此。
-        assertThat(read("app/src/main/AndroidManifest.xml")).contains("android:enableOnBackInvokedCallback=\"true\"")
+        assertThat(nativeUiRoot.resolve("app/src/main/AndroidManifest.xml").readText())
+            .contains("android:enableOnBackInvokedCallback=\"true\"")
 
         // BackHandler 优先取 NavigationEvent 调度器：被遮住的层必须连同它一起换成不接收返回的调度器。
         val pane = source("common/InfinityAdaptivePane.kt")
-        assertThat(pane).contains("LocalNavigationEventDispatcherOwner provides if (active) it else inert")
-        assertThat(pane).contains("LocalOnBackPressedDispatcherOwner provides if (active) it else inert")
+        val backHost = source("common/PlatformAdaptiveBackHostAndroid.kt")
+        assertThat(backHost).contains("LocalNavigationEventDispatcherOwner provides if (active) it else inert")
+        assertThat(backHost).contains("LocalOnBackPressedDispatcherOwner provides if (active) it else inert")
         // 不走 NavHost 的整页二级页面同样跟手：返回处理须能拿到手势进度。
         assertThat(pane).contains("events.collect { event -> gesture.drag(event.progress) }")
         assertThat(pane).doesNotContain("BackHandler(onBack = onBack)")
@@ -205,7 +205,7 @@ class NavigationMotionContractTest {
 
     @Test
     fun `低频页面的标签、状态与列表增删带过渡`() {
-        fun readPkg(relative: String) = Files.readAllBytes(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/$relative")).toString(Charsets.UTF_8)
+        fun readPkg(relative: String) = resolveSharedSource(nativeUiRoot, relative).readText()
         mapOf(
             "git/GitChangesPanel.kt" to listOf("label = \"git_panel_page\"", "rememberPanelTabPagerState(", "HorizontalPager(", "label = \"git_panel_title\"", "GitLoadContent("),
             "canvas/ArtifactsContent.kt" to listOf("rememberPanelTabPagerState(", "HorizontalPager(", "InfinityPanelTabs("),

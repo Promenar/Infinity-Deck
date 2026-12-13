@@ -1,6 +1,8 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -118,11 +120,6 @@ class UnifiedPromptEditorTest {
         assertThat(field).doesNotContain("Canvas(")
     }
 
-    private fun sourceFile(): File {
-        val root = File(System.getProperty("user.dir") ?: ".")
-        return sequenceOf(
-            root.resolve("shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/UnifiedPromptEditor.kt"),
-            root.resolve("native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/UnifiedPromptEditor.kt"),
-        ).first { it.isFile }
-    }
+    private fun sourceFile(): File =
+        resolveSharedSource(findNativeUiRoot(), "ui/common/UnifiedPromptEditor.kt")
 }

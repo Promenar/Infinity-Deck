@@ -1,24 +1,20 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 
 class MarkdownWideContentContractTest {
-    private val moduleRoot: Path = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
-        if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun source(relativePath: String): String = String(
-        Files.readAllBytes(moduleRoot.resolve(relativePath)),
-        Charsets.UTF_8,
-    )
+    private fun source(relativePath: String): String =
+        resolveSharedSource(nativeUiRoot, relativePath).readText()
 
     @Test
     fun `第三方 Markdown 回调不注册新的横向滚动`() {
-        val markdownSource = source("src/androidMain/kotlin/com/promenar/infinity/ui/common/MarkdownText.kt")
-        val tableSource = source("src/androidMain/kotlin/com/promenar/infinity/ui/renderer/TableWidget.kt")
+        val markdownSource = source("ui/common/MarkdownText.kt")
+        val tableSource = source("ui/renderer/TableWidget.kt")
         val callbackSource = markdownSource
             .substringAfter("markdownComponents(")
             .substringBefore("\n    Markdown(\n")
@@ -31,7 +27,7 @@ class MarkdownWideContentContractTest {
 
     @Test
     fun `单次 Markdown 成功回调只接管顶层代码节点`() {
-        val markdownSource = source("src/androidMain/kotlin/com/promenar/infinity/ui/common/MarkdownText.kt")
+        val markdownSource = source("ui/common/MarkdownText.kt")
         val hostSource = markdownSource.substringAfter("private fun WideContentHost")
 
         assertThat(markdownSource).contains("success = { state, resolvedComponents, successModifier ->")
@@ -61,8 +57,8 @@ class MarkdownWideContentContractTest {
 
     @Test
     fun `顶层表格由成功回调外部宽内容宿主接管且保留表格组件`() {
-        val markdownSource = source("src/androidMain/kotlin/com/promenar/infinity/ui/common/MarkdownText.kt")
-        val tableSource = source("src/androidMain/kotlin/com/promenar/infinity/ui/renderer/TableWidget.kt")
+        val markdownSource = source("ui/common/MarkdownText.kt")
+        val tableSource = source("ui/renderer/TableWidget.kt")
         val successSource = markdownSource
             .substringAfter("success = { state, resolvedComponents, successModifier ->")
             .substringBefore("private fun WideContentHost")
@@ -78,8 +74,8 @@ class MarkdownWideContentContractTest {
 
     @Test
     fun `宽内容外层横向滚动宿主先叠加横向渐隐边再注册横向滚动`() {
-        val markdownSource = source("src/androidMain/kotlin/com/promenar/infinity/ui/common/MarkdownText.kt")
-        val tableSource = source("src/androidMain/kotlin/com/promenar/infinity/ui/renderer/TableWidget.kt")
+        val markdownSource = source("ui/common/MarkdownText.kt")
+        val tableSource = source("ui/renderer/TableWidget.kt")
         val hostSource = markdownSource
             .substringAfter("private fun WideContentHost(")
             .substringBefore("private val bracketBlockLatex")

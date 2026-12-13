@@ -1,14 +1,15 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class SettingsVisualPrimitivesContractTest {
-    private fun source(fileName: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/$fileName"),
-    ).toString(Charsets.UTF_8)
+    private val nativeUiRoot = findNativeUiRoot()
+
+    private fun source(fileName: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/common/$fileName").readText()
 
     @Test
     fun `settings page layout owns the settings app bar background and standard content padding`() {

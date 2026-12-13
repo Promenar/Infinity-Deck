@@ -1,17 +1,18 @@
 package com.promenar.infinity.navigation
 
 import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
 import org.junit.Test
 
 class OnboardingNavigationContractTest {
-    private val navGraph = read("shared/src/androidMain/kotlin/com/promenar/infinity/navigation/NavGraph.kt")
-    private val navigationPolicy = read("shared/src/androidMain/kotlin/com/promenar/infinity/navigation/OnboardingNavigationPolicy.kt")
-    private val mainActivity = read("shared/src/androidMain/kotlin/com/promenar/infinity/MainActivity.kt")
-    private val application = read("shared/src/androidMain/kotlin/com/promenar/infinity/InfinityApplication.kt")
-    private val onboardingRoute = read("shared/src/androidMain/kotlin/com/promenar/infinity/ui/welcome/OnboardingRouteAndroid.kt")
+    private val nativeUiRoot = findNativeUiRoot()
+    private val navGraph = read("navigation/NavGraphAndroid.kt")
+    private val navigationPolicy = read("navigation/OnboardingNavigationPolicy.kt")
+    private val mainActivity = read("MainActivity.kt")
+    private val application = read("InfinityApplication.kt")
+    private val onboardingRoute = read("ui/welcome/OnboardingRouteAndroid.kt")
 
     @Test
     fun `启动目的地只取Activity创建时的引导快照而不随首聊完成重建导航图`() {
@@ -84,7 +85,7 @@ class OnboardingNavigationContractTest {
         assertThat(skipHandler).doesNotContain("navController.navigate(")
     }
 
-    private fun read(path: String) = Files.readAllBytes(Path.of(path)).toString(Charsets.UTF_8)
+    private fun read(path: String) = resolveSharedSource(nativeUiRoot, path).readText()
 
     private fun functionBody(source: String, signature: String): String {
         val start = source.indexOf(signature)

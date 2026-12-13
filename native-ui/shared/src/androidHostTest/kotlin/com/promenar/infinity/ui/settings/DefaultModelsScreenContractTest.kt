@@ -4,14 +4,14 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.model.catalog.ModelWorkload
 import com.promenar.infinity.data.model.catalog.SupportState
 import com.promenar.infinity.ui.common.ModelSelectionUiModel
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class DefaultModelsScreenContractTest {
-    private val screenSource = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/DefaultModelsScreen.kt"),
-    ).toString(Charsets.UTF_8)
+    private val nativeUiRoot = findNativeUiRoot()
+    private val screenSource = resolveSharedSource(nativeUiRoot, "ui/settings/DefaultModelsScreen.kt").readText()
+    private val androidRouteSource = resolveSharedSource(nativeUiRoot, "ui/settings/DefaultModelsScreenAndroid.kt").readText()
 
     @Test
     fun `default model role has three text roles and four cloud media roles`() {
@@ -29,8 +29,10 @@ class DefaultModelsScreenContractTest {
     fun `selecting model immediately persists on same path and does not save on return`() {
         val selection = screenSource.substringAfter("onSelect = { id, _ ->")
             .substringBefore("\n            }")
-        assertThat(selection).contains("viewModel.setPresetModel(role.type, id)")
+        assertThat(selection).contains("onSetPresetModel(role.type, id)")
         assertThat(selection).contains("activePickerRole = null")
+        assertThat(screenSource).contains("onSetPresetModel = viewModel::setPresetModel")
+        assertThat(androidRouteSource).contains("onSetPresetModel = viewModel::setPresetModel")
         assertThat(screenSource).doesNotContain("draftModel")
         assertThat(screenSource).doesNotContain("savePreset")
         assertThat(screenSource).doesNotContain("onNavigateBack = {")
@@ -38,10 +40,10 @@ class DefaultModelsScreenContractTest {
 
     @Test
     fun `each configured default model exposes explicit persistent clear`() {
-        assertThat(screenSource).contains("onClearModel = { role ->")
-        assertThat(screenSource).contains("viewModel.setPresetModel(role.type, \"\")")
+        assertThat(screenSource).contains("onClearModel = { role -> onSetPresetModel(role.type, \"\") }")
+        assertThat(screenSource).contains("onSetPresetModel = viewModel::setPresetModel")
         assertThat(screenSource).contains("default_model_clear:")
-        assertThat(screenSource).contains("R.string.common_cd_clear")
+        assertThat(screenSource).contains("Res.string.common_cd_clear")
     }
 
     @Test

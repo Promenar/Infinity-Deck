@@ -4,7 +4,8 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.distribution.DistributionCapabilities
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -16,9 +17,7 @@ import java.util.concurrent.Executors
 
 class BackgroundActivitySettingsTest {
 
-    private val moduleRoot = File(System.getProperty("user.dir") ?: ".").let { root ->
-        if (root.resolve("src/androidMain").isDirectory) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
     @Before
     fun setUp() {
@@ -114,8 +113,9 @@ class BackgroundActivitySettingsTest {
 
     @Test
     fun `后台与定时设置页使用LazyColumn惰性渲染且组合期不执行同步Binder探测`() {
-        val source = moduleRoot.resolve(
-            "src/androidMain/kotlin/com/promenar/infinity/ui/settings/BackgroundActivitySettingsScreen.kt",
+        val source = resolveSharedSource(
+            nativeUiRoot,
+            "ui/settings/BackgroundActivitySettingsScreen.kt",
         ).readText()
 
         assertThat(source).contains("LazyColumn(")

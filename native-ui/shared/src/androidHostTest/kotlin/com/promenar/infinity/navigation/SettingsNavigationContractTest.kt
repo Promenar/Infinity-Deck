@@ -1,23 +1,23 @@
 package com.promenar.infinity.navigation
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class SettingsNavigationContractTest {
-    private val navGraphSource = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/navigation/NavGraph.kt"),
-    ).toString(Charsets.UTF_8)
+    private val nativeUiRoot = findNativeUiRoot()
+    private val navDestinationsSource = resolveSharedSource(nativeUiRoot, "navigation/NavGraph.kt").readText()
+    private val navGraphSource = resolveSharedSource(nativeUiRoot, "navigation/NavGraphAndroid.kt").readText()
 
     @Test
     fun `navigation targets contain provider_list and default_models`() {
-        assertThat(navGraphSource).contains("const val THEME_CONFIG = \"theme_config\"")
-        assertThat(navGraphSource).contains("const val PROVIDER_LIST = \"provider_list\"")
-        assertThat(navGraphSource).contains("const val DEFAULT_MODELS = \"default_models\"")
-        assertThat(navGraphSource).contains("const val COMFY_HUB = \"comfy_hub\"")
-        assertThat(navGraphSource).contains("const val PROVIDER_FORM = \"provider_form?providerId={providerId}\"")
-        assertThat(navGraphSource).contains("const val PROVIDER_MODELS = \"provider_models/{providerId}\"")
+        assertThat(navDestinationsSource).contains("const val THEME_CONFIG = \"theme_config\"")
+        assertThat(navDestinationsSource).contains("const val PROVIDER_LIST = \"provider_list\"")
+        assertThat(navDestinationsSource).contains("const val DEFAULT_MODELS = \"default_models\"")
+        assertThat(navDestinationsSource).contains("const val COMFY_HUB = \"comfy_hub\"")
+        assertThat(navDestinationsSource).contains("const val PROVIDER_FORM = \"provider_form?providerId={providerId}\"")
+        assertThat(navDestinationsSource).contains("const val PROVIDER_MODELS = \"provider_models/{providerId}\"")
         assertThat(navGraphSource).contains("NavDestinations.PROVIDER_LIST")
         assertThat(navGraphSource).contains("NavDestinations.DEFAULT_MODELS")
     }

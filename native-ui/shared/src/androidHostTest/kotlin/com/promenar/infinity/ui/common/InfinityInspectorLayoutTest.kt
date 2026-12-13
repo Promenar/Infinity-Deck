@@ -2,11 +2,13 @@ package com.promenar.infinity.ui.common
 
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
+import com.promenar.infinity.util.sharedPackageRoots
 import org.junit.Test
 
 class InfinityInspectorLayoutTest {
+    private val nativeUiRoot = findNativeUiRoot()
     @Test fun `折叠屏内屏与平板启用检视器，竖屏与横屏手机仍按窄窗口`() {
         assertThat(infinityInspectorAvailable(814.dp, 898.dp)).isTrue()
         assertThat(infinityInspectorAvailable(1280.dp, 800.dp)).isTrue()
@@ -47,8 +49,8 @@ class InfinityInspectorLayoutTest {
     }
 
     @Test fun `检视器覆盖抽屉底栏分割线采用透明度相乘且顶栏无图钉切换`() {
-        val inspector = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/ChatInspector.kt"))
-        val chatScreen = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/ChatScreen.kt"))
+        val inspector = resolveSharedSource(nativeUiRoot, "ui/chat/ChatInspector.kt").readText()
+        val chatScreen = resolveSharedSource(nativeUiRoot, "ui/chat/ChatScreen.kt").readText()
 
         assertThat(inspector).contains("chrome?.edgeDivider?.let { it.copy(alpha = it.alpha * 0.7f) }")
         assertThat(inspector).contains("chrome?.edgeDivider?.let { it.copy(alpha = it.alpha * 0.55f) }")
@@ -76,14 +78,14 @@ class InfinityInspectorLayoutTest {
         assertThat(portraitSection).contains("ChatPortraitObsidianDrawer(")
         // 自定义透明/熏黑 Surface 必须显式透传 onSurface，防止脱离 Scaffold 后图标与正文落回黑色。
         assertThat(inspector.split("contentColor = MaterialTheme.colorScheme.onSurface").size - 1).isAtLeast(3)
-        val menu = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityDropdownMenu.kt"))
+        val menu = resolveSharedSource(nativeUiRoot, "ui/common/InfinityDropdownMenu.kt").readText()
         assertThat(menu).contains("contentColor = MaterialTheme.colorScheme.onSurface")
     }
 
     @Test fun `设置子页在检视器内屏蔽系统栏安全区且两档面板页头坐标常量统一`() {
-        val settingsLayout = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinitySettingsPageLayout.kt"))
-        val paneHeader = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityPaneHeader.kt"))
-        val runDetail = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/components/RunDetailSheet.kt"))
+        val settingsLayout = resolveSharedSource(nativeUiRoot, "ui/common/InfinitySettingsPageLayout.kt").readText()
+        val paneHeader = resolveSharedSource(nativeUiRoot, "ui/common/InfinityPaneHeader.kt").readText()
+        val runDetail = resolveSharedSource(nativeUiRoot, "ui/chat/components/RunDetailSheet.kt").readText()
 
         assertThat(settingsLayout).contains("LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector")
         assertThat(settingsLayout).contains("if (inInspector) WindowInsets(0) else WindowInsets.systemBars")
@@ -93,9 +95,9 @@ class InfinityInspectorLayoutTest {
     }
 
     @Test fun `附件菜单与全站自定义浮层全部对齐黑曜石熏黑原语且无散落原始 AlertDialog 或 ModalBottomSheet`() {
-        val attachmentMenu = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/AttachmentActionMenu.kt"))
-        val statsCard = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/GenerationStatsCard.kt"))
-        val jobLogDialog = Files.readString(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/components/BackgroundJobLogDialog.kt"))
+        val attachmentMenu = resolveSharedSource(nativeUiRoot, "ui/chat/AttachmentActionMenu.kt").readText()
+        val statsCard = resolveSharedSource(nativeUiRoot, "ui/chat/GenerationStatsCard.kt").readText()
+        val jobLogDialog = resolveSharedSource(nativeUiRoot, "ui/chat/components/BackgroundJobLogDialog.kt").readText()
 
         assertThat(attachmentMenu).contains("infinityMenuColors()")
         assertThat(attachmentMenu).contains("obsidianTopGlint(")
@@ -104,13 +106,12 @@ class InfinityInspectorLayoutTest {
         assertThat(statsCard).contains("InfinityObsidianDialogChip")
         assertThat(jobLogDialog).contains("InfinityObsidianDialogContainer")
 
-        val uiRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
         val rawAlertDialogs = mutableListOf<String>()
         val rawModalSheets = mutableListOf<String>()
-        Files.walk(uiRoot).use { stream ->
-            stream.filter { it.toString().endsWith(".kt") }.forEach { file ->
-                val rel = uiRoot.relativize(file).toString()
-                val text = Files.readString(file)
+        sharedPackageRoots(nativeUiRoot, "ui").forEach { uiRoot ->
+            uiRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+                val rel = file.relativeTo(uiRoot).invariantSeparatorsPath
+                val text = file.readText()
                 if (Regex("""\bAlertDialog\(""").containsMatchIn(text)) rawAlertDialogs += rel
                 if (rel != "common/InfinityBottomSheet.kt" && Regex("""\bModalBottomSheet\(""").containsMatchIn(text)) {
                     rawModalSheets += rel

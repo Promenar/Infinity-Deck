@@ -1,26 +1,15 @@
 package com.promenar.infinity.ui.hub
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class UserSettingsHomeScreenContractTest {
-    private val screenSource = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/hub/UserSettingsHomeScreen.kt"),
-    ).toString(Charsets.UTF_8)
-
-    private val providerListSourceFile = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/ProviderListScreen.kt")
-    private val providerListSource: String
-        get() = if (Files.exists(providerListSourceFile)) {
-            Files.readAllBytes(providerListSourceFile).toString(Charsets.UTF_8)
-        } else {
-            ""
-        }
-
-    private val uiTagsSource = Files.readAllBytes(
-        Path.of("shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt"),
-    ).toString(Charsets.UTF_8)
+    private val nativeUiRoot = findNativeUiRoot()
+    private val screenSource = resolveSharedSource(nativeUiRoot, "ui/hub/UserSettingsHomeScreen.kt").readText()
+    private val providerListSource = resolveSharedSource(nativeUiRoot, "ui/settings/ProviderListScreen.kt").readText()
+    private val uiTagsSource = resolveSharedSource(nativeUiRoot, "ui/testing/UiTags.kt").readText()
 
     @Test
     fun `settings-home 禁止内嵌 PrimaryTabRow 与 APP-PROVIDER Tab 机制`() {
@@ -223,9 +212,9 @@ class UserSettingsHomeScreenContractTest {
             .substringBefore("internal fun LanguageOption(")
         assertThat(sheet).contains("if (hasAvatar)")
         assertThat(sheet).contains("SETTINGS_PROFILE_DISPLAY_TOGGLE")
-        assertThat(sheet).contains("if (showsBrand) R.string.settings_profile_show_avatar else R.string.settings_profile_show_brand")
-        assertThat(sheet).contains("if (hasAvatar) R.string.settings_profile_change_avatar else R.string.settings_profile_set_avatar")
-        assertThat(sheet).contains("R.string.settings_edit_name")
+        assertThat(sheet).contains("if (showsBrand) Res.string.settings_profile_show_avatar else Res.string.settings_profile_show_brand")
+        assertThat(sheet).contains("if (hasAvatar) Res.string.settings_profile_change_avatar else Res.string.settings_profile_set_avatar")
+        assertThat(sheet).contains("Res.string.settings_edit_name")
         val route = screenSource.substringAfter("ProfileMenuSheet(\n            hasAvatar")
             .substringBefore("onSetAvatar")
         assertThat(route).contains("actions.onToggleProfileDisplay()")
@@ -247,8 +236,8 @@ class UserSettingsHomeScreenContractTest {
 
     @Test
     fun `provider empty state adapts to compact landscape height`() {
-        assertThat(providerListSource).contains("LocalConfiguration.current.screenHeightDp")
-        assertThat(providerListSource).contains("compactHeightEmptyState")
+        assertThat(providerListSource).contains("BoxWithConstraints(")
+        assertThat(providerListSource).contains("val compactHeightEmptyState = maxHeight < 480.dp")
         assertThat(providerListSource).contains("ProviderEmptyState(")
     }
 
@@ -284,7 +273,7 @@ class UserSettingsHomeScreenContractTest {
         assertThat(providerListSource).contains("verticalArrangement = Arrangement.spacedBy(0.dp)")
         assertThat(providerListSource).contains("BettboxListGroup(")
         assertThat(providerListSource).doesNotContain("footer = provider.baseUrl")
-        assertThat(providerListSource).contains("R.string.settings_provider_status_summary")
+        assertThat(providerListSource).contains("Res.string.settings_provider_status_summary")
         assertThat(providerListSource).contains("\"\${counts.enabled}/\${counts.total}\"")
         assertThat(providerListSource).contains("providerShortProtocolTag(")
         assertThat(providerListSource).doesNotContain("ProviderConnectionLine(")
@@ -306,7 +295,7 @@ class UserSettingsHomeScreenContractTest {
     @Test
     fun `state only carries values rendered by the title-only home surface`() {
         val state = screenSource.substringAfter("data class UserSettingsHomeScreenState(")
-            .substringBefore(")\n\ninternal data class UserSettingsHomeScreenActions")
+            .substringBefore("internal data class UserSettingsHomeScreenActions")
 
         assertThat(state).contains("val userName")
         assertThat(state).contains("val userAvatar")

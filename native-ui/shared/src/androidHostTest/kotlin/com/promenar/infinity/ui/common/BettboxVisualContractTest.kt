@@ -1,18 +1,18 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class BettboxVisualContractTest {
-    private fun common(fileName: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/$fileName"),
-    ).toString(Charsets.UTF_8)
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun ui(fileName: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/$fileName"),
-    ).toString(Charsets.UTF_8)
+    private fun common(fileName: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/common/$fileName").readText()
+
+    private fun ui(fileName: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/$fileName").readText()
 
     @Test
     fun `设置分组应使用 Bettbox 式 surfaceContainer 圆角连续列表`() {

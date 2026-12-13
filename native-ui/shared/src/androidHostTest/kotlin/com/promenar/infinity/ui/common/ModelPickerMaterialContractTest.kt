@@ -1,6 +1,8 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import java.io.File
 import org.junit.Test
 
@@ -14,23 +16,18 @@ import org.junit.Test
  */
 class ModelPickerMaterialContractTest {
 
-    private val projectRoot = File(System.getProperty("user.dir") ?: ".").let { root ->
-        if (root.resolve("src/androidMain").isDirectory) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun commonSourceFile(name: String): File = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/common/$name.kt",
-    )
+    private fun commonSourceFile(name: String): File =
+        resolveSharedSource(nativeUiRoot, "ui/common/$name.kt")
 
     private fun commonSource(name: String): String = commonSourceFile(name).readText()
 
-    private fun chatSource(name: String): String = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/chat/$name.kt",
-    ).readText()
+    private fun chatSource(name: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/chat/$name.kt").readText()
 
-    private fun source(relativePath: String): String = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/$relativePath.kt",
-    ).readText()
+    private fun source(relativePath: String): String =
+        resolveSharedSource(nativeUiRoot, "$relativePath.kt").readText()
 
     // ------------------------------------------------------------------
     // 共享 ModelSelectionListItem

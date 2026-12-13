@@ -1,15 +1,12 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
-import java.io.File
 
 class OverlayRowHeightIsolationContractTest {
-    private val uiCommonDir = listOf(
-        File("src/androidMain/kotlin/com/promenar/infinity/ui/common"),
-        File("shared/src/androidMain/kotlin/com/promenar/infinity/ui/common"),
-        File("native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common"),
-    ).first { it.isDirectory }
+    private val nativeUiRoot = findNativeUiRoot()
 
     @Test
     fun `所有浮层容器均重置 LocalRowHeightGroup，防止弹层内多行副标题导致父卡片高度跳变`() {
@@ -21,7 +18,7 @@ class OverlayRowHeightIsolationContractTest {
             "InfinityFullscreenDialog.kt",
         )
         overlayFiles.forEach { fileName ->
-            val source = File(uiCommonDir, fileName).readText()
+            val source = resolveSharedSource(nativeUiRoot, "ui/common/$fileName").readText()
             assertThat(source).contains("LocalRowHeightGroup provides null")
         }
     }

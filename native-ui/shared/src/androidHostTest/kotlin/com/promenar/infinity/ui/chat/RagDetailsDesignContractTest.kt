@@ -1,19 +1,20 @@
 package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class RagDetailsDesignContractTest {
-    private val moduleRoot = File(System.getProperty("user.dir") ?: ".").let { root ->
-        if (root.resolve("src/androidMain").isDirectory) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
+
+    private fun ragDetailsSource(): String =
+        resolveSharedSource(nativeUiRoot, "ui/chat/components/RagDetailsSheet.kt").readText() + "\n" +
+            resolveSharedSource(nativeUiRoot, "ui/chat/components/RagDetailsSheetAndroid.kt").readText()
 
     @Test
     fun `RAG 详情不再使用玻璃卡片微字号与硬编码状态色`() {
-        val source = moduleRoot.resolve(
-            "src/androidMain/kotlin/com/promenar/infinity/ui/chat/components/RagDetailsSheet.kt",
-        ).readText()
+        val source = ragDetailsSource()
 
         assertThat(source).doesNotContain("InfinityGlassCard")
         assertThat(source).doesNotContain("fontSize = 9.sp")
@@ -24,9 +25,7 @@ class RagDetailsDesignContractTest {
 
     @Test
     fun `RAG 会话入口不再使用霓虹轨道与装饰性无限动画`() {
-        val source = moduleRoot.resolve(
-            "src/androidMain/kotlin/com/promenar/infinity/ui/chat/ChatInlineComponents.kt",
-        ).readText()
+        val source = resolveSharedSource(nativeUiRoot, "ui/chat/ChatInlineComponents.kt").readText()
         val ragSource = source
             .substringAfter("fun RagProgressCard(")
             .substringBefore("\n@Composable\nfun ToolExecutionTimeline(")
@@ -40,18 +39,14 @@ class RagDetailsDesignContractTest {
 
     @Test
     fun `RAG 链接失败提示不声明未渲染的关闭动作`() {
-        val source = moduleRoot.resolve(
-            "src/androidMain/kotlin/com/promenar/infinity/ui/chat/components/RagDetailsSheet.kt",
-        ).readText()
+        val source = ragDetailsSource()
 
         assertThat(source).doesNotContain("withDismissAction = true")
     }
 
     @Test
     fun `RAG 链接打开保留协程取消语义`() {
-        val source = moduleRoot.resolve(
-            "src/androidMain/kotlin/com/promenar/infinity/ui/chat/components/RagDetailsSheet.kt",
-        ).readText()
+        val source = ragDetailsSource()
 
         assertThat(source).contains("catch (cancelled: CancellationException)")
         assertThat(source).contains("throw cancelled")

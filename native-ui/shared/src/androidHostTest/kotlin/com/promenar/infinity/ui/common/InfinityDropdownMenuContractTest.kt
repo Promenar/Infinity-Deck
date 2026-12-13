@@ -1,7 +1,8 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /**
@@ -10,17 +11,13 @@ import org.junit.Test
  * 2. 设置、智能体与对话页面统一使用 InfinityDropdownMenu。
  */
 class InfinityDropdownMenuContractTest {
-    private val projectRoot = File(System.getProperty("user.dir") ?: ".").let { root ->
-        if (root.resolve("src/androidMain").isDirectory) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun commonSource(name: String): String = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/common/$name.kt",
-    ).readText()
+    private fun commonSource(name: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/common/$name.kt").readText()
 
-    private fun screenSource(subpath: String): String = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/$subpath.kt",
-    ).readText()
+    private fun screenSource(subpath: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/$subpath.kt").readText()
 
     @Test
     fun `InfinityDropdownMenu 使用 14dp 同心圆角、深色黑曜石 L3 底色与浅色冷白底色及半透明分组线`() {

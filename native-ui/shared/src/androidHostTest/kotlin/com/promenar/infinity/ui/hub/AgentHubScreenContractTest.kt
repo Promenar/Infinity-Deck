@@ -1,7 +1,8 @@
 package com.promenar.infinity.ui.hub
 
 import com.google.common.truth.Truth.assertThat
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /**
@@ -10,18 +11,10 @@ import org.junit.Test
  * 仅断言源码文本内容，确保编译通过并以断言失败形式呈现预期 RED。
  */
 class AgentHubScreenContractTest {
-    private val projectRoot = File(System.getProperty("user.dir") ?: ".").let { root ->
-        if (root.resolve("src/androidMain").isDirectory) root else root.resolve("shared")
-    }
-    private val hubSource = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/hub/AgentHubScreen.kt",
-    )
-    private val swipeSource = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/common/SwipeableItem.kt",
-    )
-    private val uiTagsSource = projectRoot.resolve(
-        "src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt",
-    )
+    private val nativeUiRoot = findNativeUiRoot()
+    private val hubSource = resolveSharedSource(nativeUiRoot, "ui/hub/AgentHubScreen.kt")
+    private val swipeSource = resolveSharedSource(nativeUiRoot, "ui/common/SwipeableItem.kt")
+    private val uiTagsSource = resolveSharedSource(nativeUiRoot, "ui/testing/UiTags.kt")
 
     @Test
     fun `content seam exposes state actions and content without view model or providers`() {
@@ -44,8 +37,8 @@ class AgentHubScreenContractTest {
 
         assertThat(content).contains("InfinityTabHeader(")
         assertThat(content).contains("InfinitySettingsSection(")
-        assertThat(content).contains("R.string.hub_section_recent")
-        assertThat(content).contains("R.string.hub_section_agents")
+        assertThat(content).contains("Res.string.hub_section_recent")
+        assertThat(content).contains("Res.string.hub_section_agents")
         assertThat(source).doesNotContain("FloatingActionButton")
         assertThat(source).doesNotContain("AgentExpandableCard")
         assertThat(source).doesNotContain("HorizontalDivider")
@@ -70,7 +63,7 @@ class AgentHubScreenContractTest {
     fun `agent rows expand in place to list sessions instead of opening another page`() {
         val source = hubSource.readText()
         val content = source.substringAfter("internal fun AgentHubScreenContent(")
-        val agentRow = source.substringAfter("private fun HubAgentRow(").substringBefore("/** 头像宽度加间距")
+        val agentRow = source.substringAfter("private fun HubAgentRow(").substringBefore("/** 助手展开区")
         val expandedArea = source.substringAfter("private fun HubAgentSessions(").substringBefore("/** 带头像的列表行")
 
         assertThat(content).contains("var expandedAgentId by rememberSaveable")
@@ -80,12 +73,13 @@ class AgentHubScreenContractTest {
         assertThat(content.substringAfter("haptics.toggle(!expanded)")).contains("expandedAgentId = if (expanded) null else agentId")
         assertThat(agentRow).contains("onClick = onToggleExpand")
         assertThat(agentRow).contains("Icons.Rounded.ExpandMore")
-        assertThat(agentRow).contains("R.string.common_state_expanded")
+        assertThat(agentRow).contains("Res.string.common_state_expanded")
         // 展开区只列出会话；新建会话统一走页头 + 菜单，列表里不再有“新建会话”行与底部“添加智能体”行。
         assertThat(expandedArea).doesNotContain("R.string.sessions_btn_new")
+        assertThat(expandedArea).doesNotContain("Res.string.sessions_btn_new")
         assertThat(expandedArea).doesNotContain("onCreateSession")
         assertThat(source).doesNotContain("HubAddAgentRow")
-        assertThat(expandedArea).contains("R.string.hub_sessions_empty")
+        assertThat(expandedArea).contains("Res.string.hub_sessions_empty")
         assertThat(source).doesNotContain("onOpenAgentSessions")
         assertThat(source).doesNotContain("onNavigateToSessionList")
     }
@@ -97,7 +91,7 @@ class AgentHubScreenContractTest {
         val content = source.substringAfter("internal fun AgentHubScreenContent(")
 
         assertThat(route).contains("sessionListViewModel.operationFailed.collectAsState()")
-        assertThat(route).contains("R.string.sessions_operation_failed")
+        assertThat(route).contains("Res.string.sessions_operation_failed")
         assertThat(route).contains("sessionListViewModel.dismissOperationFailure()")
         assertThat(content).contains("snackbarHost = { SnackbarHost(snackbarHostState) }")
     }
@@ -124,10 +118,10 @@ class AgentHubScreenContractTest {
         val dialog = source.substringAfter("private fun AddAgentDialog(").substringBefore("/** 类型两段式按钮")
 
         val order = listOf(
-            "R.string.hub_dialog_label_name",
+            "Res.string.hub_dialog_label_name",
             "AgentTypeSelector(",
-            "R.string.hub_dialog_label_model",
-            "R.string.ux2_agent_dialog_prompt_optional",
+            "Res.string.hub_dialog_label_model",
+            "Res.string.ux2_agent_dialog_prompt_optional",
         ).map { dialog.indexOf(it) }
         assertThat(order).doesNotContain(-1)
         assertThat(order).isInOrder()
@@ -141,14 +135,14 @@ class AgentHubScreenContractTest {
         assertThat(source).doesNotContain("HubAddAgentRow")
         assertThat(source).contains("HubNewChatAction(")
         assertThat(source).contains("UiTags.HUB_EMPTY_ADD_AGENT")
-        assertThat(source).contains("R.string.hub_btn_add_agent")
+        assertThat(source).contains("Res.string.hub_btn_add_agent")
     }
 
     @Test
     fun `hub avatar surfaces pass raw icon and color while 40dp strip omits avatars`() {
         val hub = hubSource.readText()
-        val three = projectRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/hub/HubThreePane.kt").readText()
-        val edit = projectRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/hub/AgentEditScreen.kt").readText()
+        val three = resolveSharedSource(nativeUiRoot, "ui/hub/HubThreePane.kt").readText()
+        val edit = resolveSharedSource(nativeUiRoot, "ui/hub/AgentEditScreen.kt").readText()
         listOf(hub, three, edit).forEach { source ->
             assertThat(source).doesNotContain("agentIconVector(")
             assertThat(source).doesNotContain("agentAvatarTones(")
@@ -182,7 +176,8 @@ class AgentHubScreenContractTest {
 
         assertThat(source).contains("LocalDensity.current")
         assertThat(source).contains("80.dp.toPx()")
-        assertThat(source).contains("screenWidthDp.dp.toPx()")
+        assertThat(source).contains("LocalWindowInfo.current.containerSize.width")
+        assertThat(source).contains("360.dp.toPx()")
     }
 
     @Test
@@ -191,14 +186,14 @@ class AgentHubScreenContractTest {
 
         assertThat(source).contains("PushPin")
         assertThat(source).contains("pinnedState.takeIf { session.isPinned }")
-        assertThat(source).contains("R.string.sessions_tag_pinned).takeIf { agent.isPinned }")
+        assertThat(source).contains("Res.string.sessions_tag_pinned).takeIf { agent.isPinned }")
     }
 
     @Test
     fun `会话行标题固定单行，过长时横滑渐隐而不折行或省略`() {
         val row = hubSource.readText().substringAfter("private fun HubSessionRow(").substringBefore("trailingContent = {")
         assertThat(row).contains("singleLineTitle = true")
-        val layout = projectRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinitySettingsItem.kt").readText()
+        val layout = resolveSharedSource(nativeUiRoot, "ui/common/InfinitySettingsItem.kt").readText()
             .substringAfter("internal fun InfinitySettingsRowLayout(")
         // 默认严格单行且不再允许窄列/大字号退化为无限行。
         assertThat(layout).contains("singleLineTitle: Boolean = true")
