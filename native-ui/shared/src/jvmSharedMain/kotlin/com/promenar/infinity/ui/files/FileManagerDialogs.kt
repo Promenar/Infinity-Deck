@@ -22,19 +22,71 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.fullDisplayPath
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.platform.NoopPlatformUiActions
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.fm_cancel
+import com.promenar.infinity.resources.fm_close
+import com.promenar.infinity.resources.fm_compress
+import com.promenar.infinity.resources.fm_compress_confirm
+import com.promenar.infinity.resources.fm_copy_path
+import com.promenar.infinity.resources.fm_create
+import com.promenar.infinity.resources.fm_default_archive_name
+import com.promenar.infinity.resources.fm_default_file_name
+import com.promenar.infinity.resources.fm_default_folder_name
+import com.promenar.infinity.resources.fm_info_files
+import com.promenar.infinity.resources.fm_info_folders
+import com.promenar.infinity.resources.fm_info_free
+import com.promenar.infinity.resources.fm_info_full_path
+import com.promenar.infinity.resources.fm_info_git
+import com.promenar.infinity.resources.fm_info_items
+import com.promenar.infinity.resources.fm_info_knowledge
+import com.promenar.infinity.resources.fm_info_location
+import com.promenar.infinity.resources.fm_info_modified
+import com.promenar.infinity.resources.fm_info_origin
+import com.promenar.infinity.resources.fm_info_origin_app_project
+import com.promenar.infinity.resources.fm_info_origin_branch_worktree
+import com.promenar.infinity.resources.fm_info_origin_builtin_kb
+import com.promenar.infinity.resources.fm_info_origin_builtin_sessions
+import com.promenar.infinity.resources.fm_info_origin_external_mount
+import com.promenar.infinity.resources.fm_info_origin_linux_home
+import com.promenar.infinity.resources.fm_info_origin_retained_session
+import com.promenar.infinity.resources.fm_info_origin_sftp_remote
+import com.promenar.infinity.resources.fm_info_origin_shared_storage
+import com.promenar.infinity.resources.fm_info_ref_agents
+import com.promenar.infinity.resources.fm_info_ref_both
+import com.promenar.infinity.resources.fm_info_ref_none
+import com.promenar.infinity.resources.fm_info_ref_sessions
+import com.promenar.infinity.resources.fm_info_references
+import com.promenar.infinity.resources.fm_info_size
+import com.promenar.infinity.resources.fm_info_type
+import com.promenar.infinity.resources.fm_info_type_file
+import com.promenar.infinity.resources.fm_info_type_folder
+import com.promenar.infinity.resources.fm_item_count
+import com.promenar.infinity.resources.fm_name_invalid
+import com.promenar.infinity.resources.fm_name_label
+import com.promenar.infinity.resources.fm_new_folder
+import com.promenar.infinity.resources.fm_new_text_file
+import com.promenar.infinity.resources.fm_paste_as_file
+import com.promenar.infinity.resources.fm_paste_length
+import com.promenar.infinity.resources.fm_path_copied
+import com.promenar.infinity.resources.fm_rename
+import com.promenar.infinity.resources.fm_rename_confirm
+import com.promenar.infinity.resources.fm_selected_count
+import com.promenar.infinity.resources.permanent_delete_action
+import com.promenar.infinity.resources.permanent_delete_message
+import com.promenar.infinity.resources.permanent_delete_title
+import com.promenar.infinity.resources.sheet_tool_user_skills
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.files.state.FileManagerUiState
@@ -44,6 +96,8 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.breakableIdentifier
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * 资源管理器的对话框：新建、重命名、删除确认、压缩命名、粘贴为文件与详情。
@@ -75,10 +129,10 @@ internal fun FileManagerDialogHost(
     when (dialog) {
         null -> Unit
         FileManagerDialog.NewFolder -> FileNameDialog(
-            title = stringResource(R.string.fm_new_folder),
-            initial = stringResource(R.string.fm_default_folder_name),
+            title = stringResource(Res.string.fm_new_folder),
+            initial = stringResource(Res.string.fm_default_folder_name),
             selectBaseName = false,
-            confirmText = stringResource(R.string.fm_create),
+            confirmText = stringResource(Res.string.fm_create),
             onDismiss = onDismiss,
             onConfirm = { name ->
                 onDismiss()
@@ -86,10 +140,10 @@ internal fun FileManagerDialogHost(
             },
         )
         FileManagerDialog.NewTextFile -> FileNameDialog(
-            title = stringResource(R.string.fm_new_text_file),
-            initial = stringResource(R.string.fm_default_file_name),
+            title = stringResource(Res.string.fm_new_text_file),
+            initial = stringResource(Res.string.fm_default_file_name),
             selectBaseName = true,
-            confirmText = stringResource(R.string.fm_create),
+            confirmText = stringResource(Res.string.fm_create),
             onDismiss = onDismiss,
             onConfirm = { name ->
                 onDismiss()
@@ -97,10 +151,10 @@ internal fun FileManagerDialogHost(
             },
         )
         FileManagerDialog.PickerNewFolder -> FileNameDialog(
-            title = stringResource(R.string.fm_new_folder),
-            initial = stringResource(R.string.fm_default_folder_name),
+            title = stringResource(Res.string.fm_new_folder),
+            initial = stringResource(Res.string.fm_default_folder_name),
             selectBaseName = false,
-            confirmText = stringResource(R.string.fm_create),
+            confirmText = stringResource(Res.string.fm_create),
             onDismiss = onDismiss,
             onConfirm = { name ->
                 onDismiss()
@@ -108,10 +162,10 @@ internal fun FileManagerDialogHost(
             },
         )
         is FileManagerDialog.Rename -> FileNameDialog(
-            title = stringResource(R.string.fm_rename),
+            title = stringResource(Res.string.fm_rename),
             initial = dialog.item.name,
             selectBaseName = !dialog.item.isDirectory,
-            confirmText = stringResource(R.string.fm_rename_confirm),
+            confirmText = stringResource(Res.string.fm_rename_confirm),
             onDismiss = onDismiss,
             onConfirm = { name ->
                 onDismiss()
@@ -121,12 +175,12 @@ internal fun FileManagerDialogHost(
         is FileManagerDialog.Compress -> {
             val single = dialog.items.singleOrNull()
             val base = single?.name?.let { name -> name.take(renameSelectionEnd(name, single.isDirectory)) }
-                ?: state.currentFolderTitle().ifBlank { stringResource(R.string.fm_default_archive_name) }
+                ?: state.currentFolderTitle().ifBlank { stringResource(Res.string.fm_default_archive_name) }
             FileNameDialog(
-                title = stringResource(R.string.fm_compress),
+                title = stringResource(Res.string.fm_compress),
                 initial = "$base.zip",
                 selectBaseName = true,
-                confirmText = stringResource(R.string.fm_compress_confirm),
+                confirmText = stringResource(Res.string.fm_compress_confirm),
                 onDismiss = onDismiss,
                 onConfirm = { name ->
                     onDismiss()
@@ -136,11 +190,11 @@ internal fun FileManagerDialogHost(
             )
         }
         is FileManagerDialog.PasteAsFile -> FileNameDialog(
-            title = stringResource(R.string.fm_paste_as_file),
+            title = stringResource(Res.string.fm_paste_as_file),
             initial = dialog.defaultName,
             selectBaseName = true,
-            confirmText = stringResource(R.string.fm_create),
-            message = pluralStringResource(R.plurals.fm_paste_length, dialog.text.length, dialog.text.length),
+            confirmText = stringResource(Res.string.fm_create),
+            message = pluralStringResource(Res.plurals.fm_paste_length, dialog.text.length, dialog.text.length),
             onDismiss = onDismiss,
             onConfirm = { name ->
                 onDismiss()
@@ -150,10 +204,10 @@ internal fun FileManagerDialogHost(
         is FileManagerDialog.Delete -> {
             val count = dialog.items.size
             InfinityConfirmDialog(
-                title = pluralStringResource(R.plurals.permanent_delete_title, count, count),
-                message = stringResource(R.string.permanent_delete_message),
-                confirmText = stringResource(R.string.permanent_delete_action),
-                cancelText = stringResource(R.string.fm_cancel),
+                title = pluralStringResource(Res.plurals.permanent_delete_title, count, count),
+                message = stringResource(Res.string.permanent_delete_message),
+                confirmText = stringResource(Res.string.permanent_delete_action),
+                cancelText = stringResource(Res.string.fm_cancel),
                 isDestructive = true,
                 onConfirm = {
                     onDismiss()
@@ -167,7 +221,7 @@ internal fun FileManagerDialogHost(
             val single = dialog.items.singleOrNull()
             val copyPath = single?.let { state.location?.fullDisplayPath(it.ref.path) }
             FileDetailsDialog(
-                title = single?.name ?: pluralStringResource(R.plurals.fm_selected_count, dialog.items.size, dialog.items.size),
+                title = single?.name ?: pluralStringResource(Res.plurals.fm_selected_count, dialog.items.size, dialog.items.size),
                 detailRows = detailsInfoRows(dialog.items, state),
                 copyPath = copyPath,
                 onDismiss = onDismiss,
@@ -217,7 +271,7 @@ internal fun FileNameDialog(
         title = title,
         message = message,
         confirmText = confirmText,
-        cancelText = stringResource(R.string.fm_cancel),
+        cancelText = stringResource(Res.string.fm_cancel),
         onConfirm = { if (valid) onConfirm(value.text.trim()) },
         onCancel = onDismiss,
         confirmEnabled = valid,
@@ -228,10 +282,10 @@ internal fun FileNameDialog(
                 onValueChange = { value = it },
                 textStyle = LocalTextStyle.current.forInput(),
                 singleLine = true,
-                label = { Text(stringResource(R.string.fm_name_label)) },
+                label = { Text(stringResource(Res.string.fm_name_label)) },
                 isError = value.text.isNotEmpty() && !valid,
                 supportingText = if (value.text.isNotEmpty() && !valid) {
-                    { Text(stringResource(R.string.fm_name_invalid)) }
+                    { Text(stringResource(Res.string.fm_name_invalid)) }
                 } else {
                     null
                 },
@@ -257,6 +311,7 @@ internal fun FileDetailsDialog(
     onDismiss: () -> Unit,
     copyPath: String? = null,
 ) {
+    val platformUiActions = LocalPlatformUiActions.current
     val clipboard = LocalClipboardManager.current
     var copied by remember(copyPath) { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -265,15 +320,24 @@ internal fun FileDetailsDialog(
             copied = false
         }
     }
+    val copyLabel = if (copyPath != null) {
+        stringResource(if (copied) Res.string.fm_path_copied else Res.string.fm_copy_path)
+    } else {
+        null
+    }
     InfinityConfirmDialog(
         title = title,
         message = "",
-        confirmText = stringResource(R.string.fm_close),
-        cancelText = copyPath?.let { stringResource(if (copied) R.string.fm_path_copied else R.string.fm_copy_path) },
+        confirmText = stringResource(Res.string.fm_close),
+        cancelText = copyLabel,
         onConfirm = onDismiss,
         onCancel = {
             if (copyPath != null) {
-                clipboard.setText(AnnotatedString(copyPath))
+                if (platformUiActions !== NoopPlatformUiActions) {
+                    platformUiActions.copyToClipboard(copyPath)
+                } else {
+                    clipboard.setText(AnnotatedString(copyPath))
+                }
                 copied = true
             } else {
                 onDismiss()
@@ -319,25 +383,25 @@ internal fun locationPathText(state: FileManagerUiState): String =
 @Composable
 internal fun locationOriginText(location: FileLocation): String = when (location.storageKind) {
     FileLocationStorageKind.BUILTIN -> stringResource(
-        if (location.kind == FileLocationKind.KNOWLEDGE_BASE) R.string.fm_info_origin_builtin_kb
-        else R.string.fm_info_origin_builtin_sessions,
+        if (location.kind == FileLocationKind.KNOWLEDGE_BASE) Res.string.fm_info_origin_builtin_kb
+        else Res.string.fm_info_origin_builtin_sessions,
     )
-    FileLocationStorageKind.RETAINED_SESSION -> stringResource(R.string.fm_info_origin_retained_session)
-    FileLocationStorageKind.APP_PROJECT -> stringResource(R.string.fm_info_origin_app_project)
-    FileLocationStorageKind.BRANCH_WORKTREE -> stringResource(R.string.fm_info_origin_branch_worktree)
-    FileLocationStorageKind.SHARED_STORAGE -> stringResource(R.string.fm_info_origin_shared_storage)
-    FileLocationStorageKind.EXTERNAL_MOUNT -> stringResource(R.string.fm_info_origin_external_mount)
-    FileLocationStorageKind.SFTP_REMOTE -> stringResource(R.string.fm_info_origin_sftp_remote)
-    FileLocationStorageKind.LINUX_HOME -> stringResource(R.string.fm_info_origin_linux_home)
-    FileLocationStorageKind.USER_SKILLS -> stringResource(R.string.sheet_tool_user_skills)
+    FileLocationStorageKind.RETAINED_SESSION -> stringResource(Res.string.fm_info_origin_retained_session)
+    FileLocationStorageKind.APP_PROJECT -> stringResource(Res.string.fm_info_origin_app_project)
+    FileLocationStorageKind.BRANCH_WORKTREE -> stringResource(Res.string.fm_info_origin_branch_worktree)
+    FileLocationStorageKind.SHARED_STORAGE -> stringResource(Res.string.fm_info_origin_shared_storage)
+    FileLocationStorageKind.EXTERNAL_MOUNT -> stringResource(Res.string.fm_info_origin_external_mount)
+    FileLocationStorageKind.SFTP_REMOTE -> stringResource(Res.string.fm_info_origin_sftp_remote)
+    FileLocationStorageKind.LINUX_HOME -> stringResource(Res.string.fm_info_origin_linux_home)
+    FileLocationStorageKind.USER_SKILLS -> stringResource(Res.string.sheet_tool_user_skills)
 }
 
 @Composable
 internal fun workspaceReferenceText(sessions: Int, agents: Int): String = when {
-    sessions > 0 && agents > 0 -> stringResource(R.string.fm_info_ref_both, sessions, agents)
-    sessions > 0 -> stringResource(R.string.fm_info_ref_sessions, sessions)
-    agents > 0 -> stringResource(R.string.fm_info_ref_agents, agents)
-    else -> stringResource(R.string.fm_info_ref_none)
+    sessions > 0 && agents > 0 -> stringResource(Res.string.fm_info_ref_both, sessions, agents)
+    sessions > 0 -> stringResource(Res.string.fm_info_ref_sessions, sessions)
+    agents > 0 -> stringResource(Res.string.fm_info_ref_agents, agents)
+    else -> stringResource(Res.string.fm_info_ref_none)
 }
 
 /** 一级位置列表长按打开“文件夹详情”时复用的属性表（含来源、完整路径、引用状态与 Git）。 */
@@ -346,49 +410,57 @@ internal fun locationQuickDetailsRows(location: FileLocation, relativePath: Stri
     val rows = mutableListOf<FileInfoRow>()
     val cleanRel = relativePath.trim().trim('/')
     val crumbText = if (cleanRel.isEmpty()) location.title else "${location.title} › ${cleanRel.replace("/", " › ")}"
-    rows += FileInfoRow(stringResource(R.string.fm_info_location), crumbText)
-    rows += FileInfoRow(stringResource(R.string.fm_info_origin), locationOriginText(location))
-    location.fullDisplayPath(relativePath)?.let { fullPath ->
-        rows += FileInfoRow(stringResource(R.string.fm_info_full_path), fullPath, monospace = true)
+    rows += FileInfoRow(stringResource(Res.string.fm_info_location), crumbText)
+    rows += FileInfoRow(stringResource(Res.string.fm_info_origin), locationOriginText(location))
+    val fullPath = location.fullDisplayPath(relativePath)
+    if (fullPath != null) {
+        rows += FileInfoRow(stringResource(Res.string.fm_info_full_path), fullPath, monospace = true)
     }
     if (location.workspaceId != null) {
         rows += FileInfoRow(
-            stringResource(R.string.fm_info_references),
+            stringResource(Res.string.fm_info_references),
             workspaceReferenceText(location.referenceSessions, location.referenceAgents),
         )
     }
-    location.gitLabel()?.let { rows += FileInfoRow(stringResource(R.string.fm_info_git), it) }
+    val gitLabel = location.gitLabel()
+    if (gitLabel != null) {
+        rows += FileInfoRow(stringResource(Res.string.fm_info_git), gitLabel)
+    }
     return rows
 }
 
 @Composable
 private fun detailsInfoRows(items: List<FileItem>, state: FileManagerUiState): List<FileInfoRow> {
     val single = items.singleOrNull()
-    val rows = mutableListOf(FileInfoRow(stringResource(R.string.fm_info_location), locationPathText(state)))
+    val rows = mutableListOf(FileInfoRow(stringResource(Res.string.fm_info_location), locationPathText(state)))
     if (single != null) {
-        state.location?.fullDisplayPath(single.ref.path)?.let { fullPath ->
-            rows += FileInfoRow(stringResource(R.string.fm_info_full_path), fullPath, monospace = true)
+        val fullPath = state.location?.fullDisplayPath(single.ref.path)
+        if (fullPath != null) {
+            rows += FileInfoRow(stringResource(Res.string.fm_info_full_path), fullPath, monospace = true)
         }
         rows += FileInfoRow(
-            stringResource(R.string.fm_info_type),
-            stringResource(if (single.isDirectory) R.string.fm_info_type_folder else R.string.fm_info_type_file),
+            stringResource(Res.string.fm_info_type),
+            stringResource(if (single.isDirectory) Res.string.fm_info_type_folder else Res.string.fm_info_type_file),
         )
         if (single.isDirectory) {
-            single.childCount?.let { rows += FileInfoRow(stringResource(R.string.fm_info_items), pluralStringResource(R.plurals.fm_item_count, it, it)) }
+            val childCount = single.childCount
+            if (childCount != null) {
+                rows += FileInfoRow(stringResource(Res.string.fm_info_items), pluralStringResource(Res.plurals.fm_item_count, childCount, childCount))
+            }
         } else {
-            rows += FileInfoRow(stringResource(R.string.fm_info_size), formatFileSize(single.sizeBytes))
+            rows += FileInfoRow(stringResource(Res.string.fm_info_size), formatFileSize(single.sizeBytes))
         }
-        rows += FileInfoRow(stringResource(R.string.fm_info_modified), formatFileTime(single.lastModified))
-        single.knowledge?.let { knowledge ->
-            val status = stringResource(knowledgeStateLabel(knowledge.state))
-            rows += FileInfoRow(
-                stringResource(R.string.fm_info_knowledge),
-                knowledge.failureReason?.let { "$status\n${knowledgeFailureText(it)}" } ?: status,
-            )
+        rows += FileInfoRow(stringResource(Res.string.fm_info_modified), formatFileTime(single.lastModified))
+        val knowledge = single.knowledge
+        if (knowledge != null) {
+            val status = stringResource(knowledgeStateLabelResource(knowledge.state))
+            val failureReason = knowledge.failureReason
+            val knowledgeValue = if (failureReason != null) "$status\n${knowledgeFailureText(failureReason)}" else status
+            rows += FileInfoRow(stringResource(Res.string.fm_info_knowledge), knowledgeValue)
         }
     } else {
-        rows += FileInfoRow(stringResource(R.string.fm_info_items), pluralStringResource(R.plurals.fm_item_count, items.size, items.size))
-        rows += FileInfoRow(stringResource(R.string.fm_info_size), formatFileSize(items.filterNot { it.isDirectory }.sumOf { it.sizeBytes }))
+        rows += FileInfoRow(stringResource(Res.string.fm_info_items), pluralStringResource(Res.plurals.fm_item_count, items.size, items.size))
+        rows += FileInfoRow(stringResource(Res.string.fm_info_size), formatFileSize(items.filterNot { it.isDirectory }.sumOf { it.sizeBytes }))
     }
     return rows
 }
@@ -397,23 +469,31 @@ private fun detailsInfoRows(items: List<FileItem>, state: FileManagerUiState): L
 private fun folderDetailsInfoRows(state: FileManagerUiState): List<FileInfoRow> {
     val folders = state.items.count { it.isDirectory }
     val files = state.items.size - folders
-    val rows = mutableListOf(FileInfoRow(stringResource(R.string.fm_info_location), locationPathText(state)))
-    state.location?.let { loc ->
-        rows += FileInfoRow(stringResource(R.string.fm_info_origin), locationOriginText(loc))
-        loc.fullDisplayPath(state.path)?.let { fullPath ->
-            rows += FileInfoRow(stringResource(R.string.fm_info_full_path), fullPath, monospace = true)
+    val rows = mutableListOf(FileInfoRow(stringResource(Res.string.fm_info_location), locationPathText(state)))
+    val loc = state.location
+    if (loc != null) {
+        rows += FileInfoRow(stringResource(Res.string.fm_info_origin), locationOriginText(loc))
+        val fullPath = loc.fullDisplayPath(state.path)
+        if (fullPath != null) {
+            rows += FileInfoRow(stringResource(Res.string.fm_info_full_path), fullPath, monospace = true)
         }
         if (loc.workspaceId != null) {
             rows += FileInfoRow(
-                stringResource(R.string.fm_info_references),
+                stringResource(Res.string.fm_info_references),
                 workspaceReferenceText(loc.referenceSessions, loc.referenceAgents),
             )
         }
     }
-    rows += FileInfoRow(stringResource(R.string.fm_info_folders), pluralStringResource(R.plurals.fm_item_count, folders, folders))
-    rows += FileInfoRow(stringResource(R.string.fm_info_files), pluralStringResource(R.plurals.fm_item_count, files, files))
-    rows += FileInfoRow(stringResource(R.string.fm_info_size), formatFileSize(state.items.filterNot { it.isDirectory }.sumOf { it.sizeBytes }))
-    state.location?.freeBytes?.let { rows += FileInfoRow(stringResource(R.string.fm_info_free), formatFileSize(it)) }
-    state.location?.gitLabel()?.let { rows += FileInfoRow(stringResource(R.string.fm_info_git), it) }
+    rows += FileInfoRow(stringResource(Res.string.fm_info_folders), pluralStringResource(Res.plurals.fm_item_count, folders, folders))
+    rows += FileInfoRow(stringResource(Res.string.fm_info_files), pluralStringResource(Res.plurals.fm_item_count, files, files))
+    rows += FileInfoRow(stringResource(Res.string.fm_info_size), formatFileSize(state.items.filterNot { it.isDirectory }.sumOf { it.sizeBytes }))
+    val freeBytes = state.location?.freeBytes
+    if (freeBytes != null) {
+        rows += FileInfoRow(stringResource(Res.string.fm_info_free), formatFileSize(freeBytes))
+    }
+    val gitLabel = state.location?.gitLabel()
+    if (gitLabel != null) {
+        rows += FileInfoRow(stringResource(Res.string.fm_info_git), gitLabel)
+    }
     return rows
 }

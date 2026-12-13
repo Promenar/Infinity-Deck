@@ -1,8 +1,5 @@
 package com.promenar.infinity.ui.files
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,15 +23,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.AiIndexPolicy
 import com.promenar.infinity.domain.files.DefaultResourceUriCodec
 import com.promenar.infinity.domain.files.FileLocation
@@ -42,18 +38,42 @@ import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.ResourceBackupDomain
 import com.promenar.infinity.domain.files.ResourceRelativePath
 import com.promenar.infinity.domain.files.ResourceUri
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.platform.NoopPlatformUiActions
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_linux_root_home_short
+import com.promenar.infinity.resources.explorer_linux_root_switch_cd
+import com.promenar.infinity.resources.explorer_linux_root_system_short
+import com.promenar.infinity.resources.explorer_path_builtin_exec
+import com.promenar.infinity.resources.explorer_path_card_title
+import com.promenar.infinity.resources.explorer_path_copied
+import com.promenar.infinity.resources.explorer_path_copy
+import com.promenar.infinity.resources.explorer_path_linux_exec
+import com.promenar.infinity.resources.explorer_path_logical_uri
+import com.promenar.infinity.resources.explorer_trait_alpine_container
+import com.promenar.infinity.resources.explorer_trait_app_sandbox
+import com.promenar.infinity.resources.explorer_trait_backup_core
+import com.promenar.infinity.resources.explorer_trait_backup_knowledge
+import com.promenar.infinity.resources.explorer_trait_backup_none
+import com.promenar.infinity.resources.explorer_trait_backup_session
+import com.promenar.infinity.resources.explorer_trait_index_knowledge
+import com.promenar.infinity.resources.explorer_trait_index_none
+import com.promenar.infinity.resources.explorer_trait_index_session
+import com.promenar.infinity.resources.explorer_trait_keep_on_uninstall
+import com.promenar.infinity.resources.explorer_trait_readonly_guard
+import com.promenar.infinity.resources.explorer_trait_remote_sftp
+import com.promenar.infinity.resources.explorer_trait_start_chat_ready
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import org.jetbrains.compose.resources.stringResource
 
 internal const val LINUX_HOME_LOCATION_ID = "linux:home"
 internal const val LINUX_ROOT_LOCATION_ID = "linux:root"
@@ -69,40 +89,40 @@ internal fun rememberSpaceTraitBadges(location: FileLocation): List<SpaceTraitBa
     val storageChip = when (location.storageKind) {
         FileLocationStorageKind.SHARED_STORAGE,
         FileLocationStorageKind.EXTERNAL_MOUNT,
-        -> SpaceTraitBadge(stringResource(R.string.explorer_trait_keep_on_uninstall), TraitChipTone.POSITIVE)
+        -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_keep_on_uninstall), TraitChipTone.POSITIVE)
         FileLocationStorageKind.APP_PROJECT,
         FileLocationStorageKind.RETAINED_SESSION,
         FileLocationStorageKind.BRANCH_WORKTREE,
-        -> SpaceTraitBadge(stringResource(R.string.explorer_trait_app_sandbox), TraitChipTone.NEUTRAL)
-        FileLocationStorageKind.LINUX_HOME -> SpaceTraitBadge(stringResource(R.string.explorer_trait_alpine_container), TraitChipTone.NEUTRAL)
-        FileLocationStorageKind.SFTP_REMOTE -> SpaceTraitBadge(stringResource(R.string.explorer_trait_remote_sftp), TraitChipTone.NEUTRAL)
-        FileLocationStorageKind.USER_SKILLS -> SpaceTraitBadge(stringResource(R.string.explorer_trait_readonly_guard), TraitChipTone.WARNING)
+        -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_app_sandbox), TraitChipTone.NEUTRAL)
+        FileLocationStorageKind.LINUX_HOME -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_alpine_container), TraitChipTone.NEUTRAL)
+        FileLocationStorageKind.SFTP_REMOTE -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_remote_sftp), TraitChipTone.NEUTRAL)
+        FileLocationStorageKind.USER_SKILLS -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_readonly_guard), TraitChipTone.WARNING)
         FileLocationStorageKind.BUILTIN -> null
     }
     val backupChip = when {
         location.storageKind == FileLocationStorageKind.APP_PROJECT ||
             location.storageKind == FileLocationStorageKind.RETAINED_SESSION ->
-            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_none), TraitChipTone.WARNING)
+            SpaceTraitBadge(stringResource(Res.string.explorer_trait_backup_none), TraitChipTone.WARNING)
         traits?.backupDomain == ResourceBackupDomain.KNOWLEDGE ->
-            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_knowledge), TraitChipTone.POSITIVE)
+            SpaceTraitBadge(stringResource(Res.string.explorer_trait_backup_knowledge), TraitChipTone.POSITIVE)
         traits?.backupDomain == ResourceBackupDomain.CORE ->
-            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_core), TraitChipTone.POSITIVE)
+            SpaceTraitBadge(stringResource(Res.string.explorer_trait_backup_core), TraitChipTone.POSITIVE)
         traits?.backupDomain == ResourceBackupDomain.WORKSPACE_FILES ||
             traits?.backupDomain == ResourceBackupDomain.SESSIONS ->
-            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_session), TraitChipTone.POSITIVE)
+            SpaceTraitBadge(stringResource(Res.string.explorer_trait_backup_session), TraitChipTone.POSITIVE)
         traits?.backupDomain == ResourceBackupDomain.SECRETS ->
-            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_core), TraitChipTone.POSITIVE)
-        traits != null -> SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_none), TraitChipTone.WARNING)
+            SpaceTraitBadge(stringResource(Res.string.explorer_trait_backup_core), TraitChipTone.POSITIVE)
+        traits != null -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_backup_none), TraitChipTone.WARNING)
         else -> null
     }
     val indexChip = when (traits?.aiIndexPolicy) {
-        AiIndexPolicy.KNOWLEDGE_MANAGED -> SpaceTraitBadge(stringResource(R.string.explorer_trait_index_knowledge), TraitChipTone.ACCENT)
-        AiIndexPolicy.SESSION_SCOPED -> SpaceTraitBadge(stringResource(R.string.explorer_trait_index_session), TraitChipTone.ACCENT)
-        AiIndexPolicy.NONE -> SpaceTraitBadge(stringResource(R.string.explorer_trait_index_none), TraitChipTone.NEUTRAL)
+        AiIndexPolicy.KNOWLEDGE_MANAGED -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_index_knowledge), TraitChipTone.ACCENT)
+        AiIndexPolicy.SESSION_SCOPED -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_index_session), TraitChipTone.ACCENT)
+        AiIndexPolicy.NONE -> SpaceTraitBadge(stringResource(Res.string.explorer_trait_index_none), TraitChipTone.NEUTRAL)
         null -> null
     }
     val chatChip = if (location.capabilities.supportsStartSession) {
-        SpaceTraitBadge(stringResource(R.string.explorer_trait_start_chat_ready), TraitChipTone.POSITIVE)
+        SpaceTraitBadge(stringResource(Res.string.explorer_trait_start_chat_ready), TraitChipTone.POSITIVE)
     } else null
     return buildList {
         storageChip?.let(::add)
@@ -176,9 +196,9 @@ internal fun LinuxRootToggleControl(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val homeShort = stringResource(R.string.explorer_linux_root_home_short)
-    val rootShort = stringResource(R.string.explorer_linux_root_system_short)
-    val cd = stringResource(R.string.explorer_linux_root_switch_cd)
+    val homeShort = stringResource(Res.string.explorer_linux_root_home_short)
+    val rootShort = stringResource(Res.string.explorer_linux_root_system_short)
+    val cd = stringResource(Res.string.explorer_linux_root_switch_cd)
     val selected = if (locationId == LINUX_ROOT_LOCATION_ID) LINUX_ROOT_LOCATION_ID else "linux:home"
     val pillShape = RoundedCornerShape(12.dp)
     Surface(
@@ -225,7 +245,7 @@ internal fun LinuxRootToggleControl(
 internal fun formatItemLogicalUri(location: FileLocation, relativePath: String): String? {
     val rootUri = location.rootUri ?: return null
     val baseSegments = if (rootUri.path.displayPath == "/") emptyList()
-        else rootUri.path.displayPath.removePrefix("/").split('/').filter { it.isNotEmpty() }
+    else rootUri.path.displayPath.removePrefix("/").split('/').filter { it.isNotEmpty() }
     val relSegments = relativePath.trim().trim('/').split('/').filter { it.isNotEmpty() }
     return runCatching {
         val combined = ResourceRelativePath.fromSegments(baseSegments + relSegments)
@@ -249,7 +269,8 @@ internal fun DualLayerPathTruthCard(
     relativePath: String,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val platformUiActions = LocalPlatformUiActions.current
+    val clipboard = LocalClipboardManager.current
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
     val logicalUri = remember(location.rootUri, relativePath) { formatItemLogicalUri(location, relativePath) }
@@ -259,7 +280,7 @@ internal fun DualLayerPathTruthCard(
     if (logicalUri == null && builtinPath == null && linuxPath == null && badges.isEmpty()) return
 
     val copyTarget = linuxPath ?: builtinPath ?: logicalUri
-    val copiedMsg = stringResource(R.string.explorer_path_copied)
+    val copiedMsg = stringResource(Res.string.explorer_path_copied)
 
     Surface(
         shape = InfinityShapeTokens.ListGroup,
@@ -277,7 +298,7 @@ internal fun DualLayerPathTruthCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(R.string.explorer_path_card_title),
+                    text = stringResource(Res.string.explorer_path_card_title),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface,
                     maxLines = 1,
@@ -286,10 +307,13 @@ internal fun DualLayerPathTruthCard(
                 )
                 if (copyTarget != null) {
                     InfinityButton(
-                        text = stringResource(R.string.explorer_path_copy),
+                        text = stringResource(Res.string.explorer_path_copy),
                         onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("path", copyTarget))
+                            if (platformUiActions !== NoopPlatformUiActions) {
+                                platformUiActions.copyToClipboard(copyTarget)
+                            } else {
+                                clipboard.setText(AnnotatedString(copyTarget))
+                            }
                             notice?.show(InfinityNoticeSeverity.SUCCESS, copiedMsg)
                         },
                         variant = InfinityButtonVariant.Outline,
@@ -300,20 +324,20 @@ internal fun DualLayerPathTruthCard(
             }
             if (logicalUri != null) {
                 DualPathLine(
-                    label = stringResource(R.string.explorer_path_logical_uri),
+                    label = stringResource(Res.string.explorer_path_logical_uri),
                     value = logicalUri,
                     accent = true,
                 )
             }
             if (builtinPath != null) {
                 DualPathLine(
-                    label = stringResource(R.string.explorer_path_builtin_exec),
+                    label = stringResource(Res.string.explorer_path_builtin_exec),
                     value = builtinPath,
                 )
             }
             if (linuxPath != null) {
                 DualPathLine(
-                    label = stringResource(R.string.explorer_path_linux_exec),
+                    label = stringResource(Res.string.explorer_path_linux_exec),
                     value = linuxPath,
                 )
             }

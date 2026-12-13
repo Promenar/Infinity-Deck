@@ -3,6 +3,8 @@ package com.promenar.infinity.ui.files.state
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileManagerServices
 import com.promenar.infinity.domain.files.FileRef
@@ -10,7 +12,6 @@ import com.promenar.infinity.domain.files.FileSearchHit
 import com.promenar.infinity.domain.files.FileSortKey
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 
 sealed interface FileManagerScope {
     data object Library : FileManagerScope
@@ -87,11 +88,9 @@ class FileManagerViewModel(
 
     companion object {
         fun factory(services: FileManagerServices, scope: FileManagerScope, initial: FileRef? = null): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    require(modelClass.isAssignableFrom(FileManagerViewModel::class.java))
-                    return FileManagerViewModel(services, scope, initial) as T
+            viewModelFactory {
+                initializer {
+                    FileManagerViewModel(services, scope, initial)
                 }
             }
     }

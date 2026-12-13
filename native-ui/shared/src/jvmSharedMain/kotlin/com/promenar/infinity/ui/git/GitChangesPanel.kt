@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.git
 
 import androidx.compose.animation.AnimatedContent
@@ -9,70 +11,62 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.hierarchicalTransition
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Commit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -85,45 +79,121 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.git.GitBranch
 import com.promenar.infinity.data.git.GitBranchList
 import com.promenar.infinity.data.git.GitChangeGroup
 import com.promenar.infinity.data.git.GitChangeKind
 import com.promenar.infinity.data.git.GitChangeList
+import com.promenar.infinity.data.git.GitChangesService
 import com.promenar.infinity.data.git.GitCommitDetail
 import com.promenar.infinity.data.git.GitCommitLog
 import com.promenar.infinity.data.git.GitCommitSummary
 import com.promenar.infinity.data.git.GitFileChange
 import com.promenar.infinity.data.git.GitStatus
-import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.data.git.GitStatusCache
+import com.promenar.infinity.domain.branch.WorktreeEntry
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.git_panel_ahead
+import com.promenar.infinity.resources.git_panel_behind
+import com.promenar.infinity.resources.git_panel_branch_current
+import com.promenar.infinity.resources.git_panel_branch_detached
+import com.promenar.infinity.resources.git_panel_branch_unborn
+import com.promenar.infinity.resources.git_panel_branch_unknown
+import com.promenar.infinity.resources.git_panel_branches_truncated
+import com.promenar.infinity.resources.git_panel_change_added
+import com.promenar.infinity.resources.git_panel_change_count
+import com.promenar.infinity.resources.git_panel_change_count_truncated
+import com.promenar.infinity.resources.git_panel_change_deleted
+import com.promenar.infinity.resources.git_panel_change_modified
+import com.promenar.infinity.resources.git_panel_change_renamed
+import com.promenar.infinity.resources.git_panel_clean
+import com.promenar.infinity.resources.git_panel_commit_files
+import com.promenar.infinity.resources.git_panel_commit_files_truncated
+import com.promenar.infinity.resources.git_panel_commit_no_files
+import com.promenar.infinity.resources.git_panel_commits_truncated
+import com.promenar.infinity.resources.git_panel_diff_commit
+import com.promenar.infinity.resources.git_panel_diff_staged
+import com.promenar.infinity.resources.git_panel_diff_unstaged
+import com.promenar.infinity.resources.git_panel_diff_untracked
+import com.promenar.infinity.resources.git_panel_empty_repository
+import com.promenar.infinity.resources.git_panel_entry_cd
+import com.promenar.infinity.resources.git_panel_entry_failed
+import com.promenar.infinity.resources.git_panel_entry_loading
+import com.promenar.infinity.resources.git_panel_entry_python_unavailable
+import com.promenar.infinity.resources.git_panel_error_failed
+import com.promenar.infinity.resources.git_panel_error_not_repository
+import com.promenar.infinity.resources.git_panel_error_python
+import com.promenar.infinity.resources.git_panel_error_timeout
+import com.promenar.infinity.resources.git_panel_error_unsafe_path
+import com.promenar.infinity.resources.git_panel_error_workspace
+import com.promenar.infinity.resources.git_panel_fetch_days
+import com.promenar.infinity.resources.git_panel_fetch_hours
+import com.promenar.infinity.resources.git_panel_fetch_just_now
+import com.promenar.infinity.resources.git_panel_fetch_minutes
+import com.promenar.infinity.resources.git_panel_fetch_never
+import com.promenar.infinity.resources.git_panel_group_header
+import com.promenar.infinity.resources.git_panel_group_staged
+import com.promenar.infinity.resources.git_panel_group_truncated
+import com.promenar.infinity.resources.git_panel_group_unstaged
+import com.promenar.infinity.resources.git_panel_group_untracked
+import com.promenar.infinity.resources.git_panel_lines_a11y
+import com.promenar.infinity.resources.git_panel_lines_binary
+import com.promenar.infinity.resources.git_panel_no_branches
+import com.promenar.infinity.resources.git_panel_no_changes
+import com.promenar.infinity.resources.git_panel_no_commits
+import com.promenar.infinity.resources.git_panel_no_upstream
+import com.promenar.infinity.resources.git_panel_readonly_hint
+import com.promenar.infinity.resources.git_panel_refresh
+import com.promenar.infinity.resources.git_panel_renamed_from
+import com.promenar.infinity.resources.git_panel_status_refreshing
+import com.promenar.infinity.resources.git_panel_synced
+import com.promenar.infinity.resources.git_panel_tab_branches
+import com.promenar.infinity.resources.git_panel_tab_changes
+import com.promenar.infinity.resources.git_panel_tab_commits
+import com.promenar.infinity.resources.git_panel_title
+import com.promenar.infinity.resources.git_panel_tracking_unknown
+import com.promenar.infinity.resources.git_panel_upstream_missing
+import com.promenar.infinity.resources.git_top_bar_changes
+import com.promenar.infinity.resources.shared_loading
 import com.promenar.infinity.ui.common.BettboxListGroup
-import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityMetaSeparator
+import com.promenar.infinity.ui.common.InfinityPaneHeaderTitle
 import com.promenar.infinity.ui.common.InfinityPanePresentation
-import com.promenar.infinity.ui.common.InfinityRetryButton
-import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.InfinityPanelTabs
+import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InspectorPanelHeaderHeight
+import com.promenar.infinity.ui.common.InspectorPanelTopGap
+import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.diff.FileDiffModel
 import com.promenar.infinity.ui.common.diff.FileDiffView
+import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityMetaSeparator
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 object GitPanelTags {
     const val ROOT = "git_panel_root"
@@ -141,6 +211,12 @@ object GitPanelTags {
     fun commit(sha: String) = "git_panel_commit_$sha"
 }
 
+/** 宿主按会话注入 Git 变更面板 ViewModel 工厂；未提供时由平台默认工厂兜底。 */
+val LocalGitPanelViewModelFactory = staticCompositionLocalOf<((sessionId: String) -> ViewModelProvider.Factory)?> { null }
+
+@Composable
+internal expect fun rememberPlatformGitPanelViewModelFactory(sessionId: String): ViewModelProvider.Factory?
+
 /**
  * Git 变更的二级页面：由 [com.promenar.infinity.ui.common.InfinityAdaptivePaneHost] 承载，窄窗口整页、宽窗口在会话检视器中。
  * 打开时刷新一次，之后由用户手动刷新；页内详情先逐层返回，回到列表后再由 [onExit] 离开（为空时根层不显示返回）。
@@ -150,13 +226,39 @@ fun GitChangesPage(
     sessionId: String,
     onExit: (() -> Unit)?,
 ) {
-    val application = LocalContext.current.applicationContext as InfinityApplication
+    val factory = LocalGitPanelViewModelFactory.current?.invoke(sessionId)
+        ?: rememberPlatformGitPanelViewModelFactory(sessionId)
+        ?: return
     val viewModel: GitPanelViewModel = viewModel(
         key = "git-panel-$sessionId",
-        factory = GitPanelViewModel.factory(sessionId, application.gitChangesService, application.branchControls::listWorktrees, application.gitStatusCache),
+        factory = factory,
     )
+    GitChangesPage(viewModel = viewModel, onExit = onExit)
+}
+
+/** 显式注入 [GitChangesService] 的跨端入口，供桌面宿主或自定义容器直接装配。 */
+@Composable
+fun GitChangesPage(
+    sessionId: String,
+    service: GitChangesService,
+    onExit: (() -> Unit)?,
+    listWorktrees: (suspend (String) -> Result<List<WorktreeEntry>>)? = null,
+    statusCache: GitStatusCache? = null,
+) {
+    val viewModel: GitPanelViewModel = viewModel(
+        key = "git-panel-$sessionId",
+        factory = GitPanelViewModel.factory(sessionId, service, listWorktrees, statusCache),
+    )
+    GitChangesPage(viewModel = viewModel, onExit = onExit)
+}
+
+@Composable
+fun GitChangesPage(
+    viewModel: GitPanelViewModel,
+    onExit: (() -> Unit)?,
+) {
     // 页面在前台时才观察状态缓存；切到后台或离开即停止轮询。
-    androidx.lifecycle.compose.LifecycleStartEffect(viewModel) {
+    LifecycleStartEffect(viewModel) {
         viewModel.resumeStatus()
         onStopOrDispose { viewModel.close() }
     }
@@ -214,13 +316,13 @@ fun GitChangesPanel(
                         tabs = listOf(
                             InfinityPanelTab(
                                 value = GitPanelTab.CHANGES,
-                                label = stringResource(R.string.git_panel_tab_changes),
+                                label = stringResource(Res.string.git_panel_tab_changes),
                                 count = (shown.status as? GitLoad.Ready)?.value?.takeIf { !it.isClean }?.let { countBadge(it) },
                             ),
-                            InfinityPanelTab(value = GitPanelTab.COMMITS, label = stringResource(R.string.git_panel_tab_commits)),
+                            InfinityPanelTab(value = GitPanelTab.COMMITS, label = stringResource(Res.string.git_panel_tab_commits)),
                             InfinityPanelTab(
                                 value = GitPanelTab.BRANCHES,
-                                label = stringResource(R.string.git_panel_tab_branches),
+                                label = stringResource(Res.string.git_panel_tab_branches),
                                 count = (shown.branches as? GitLoad.Ready)?.value?.branches?.size?.takeIf { it > 0 }?.toString(),
                             ),
                         ),
@@ -307,8 +409,8 @@ private fun GitPanelHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (inInspector) com.promenar.infinity.ui.common.InspectorPanelTopGap else 0.dp)
-            .heightIn(min = com.promenar.infinity.ui.common.InspectorPanelHeaderHeight)
+            .padding(top = if (inInspector) InspectorPanelTopGap else 0.dp)
+            .heightIn(min = InspectorPanelHeaderHeight)
             .padding(
                 start = if (showBack) InfinitySpacing.XSmall else InfinitySpacing.ScreenHorizontal,
                 end = InfinitySpacing.XSmall,
@@ -333,24 +435,28 @@ private fun GitPanelHeader(
             modifier = Modifier.weight(1f),
             label = "git_panel_title",
         ) { shown ->
-            val currentDetail = shown.detail
-            when (currentDetail) {
+            when (val currentDetail = shown.detail) {
                 null -> {
                     val status = (shown.status as? GitLoad.Ready)?.value ?: readyStatus
-                    val title = status?.repositoryName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.git_panel_title)
-                    com.promenar.infinity.ui.common.InfinityPaneHeaderTitle(
+                    val title = status?.repositoryName?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.git_panel_title)
+                    val headerMeta: (@Composable RowScope.() -> Unit)? = if (status != null) {
+                        { GitHeaderBranchMeta(status, nowMillis) }
+                    } else {
+                        null
+                    }
+                    InfinityPaneHeaderTitle(
                         title = title,
                         modifier = Modifier.fillMaxWidth(),
-                        meta = status?.let { { GitHeaderBranchMeta(it, nowMillis) } },
+                        meta = headerMeta,
                     )
                 }
                 is GitPanelDetail.Change -> HeaderTitles(
                     title = currentDetail.change.path,
                     subtitle = stringResource(
                         when (currentDetail.group) {
-                            GitChangeGroup.STAGED -> R.string.git_panel_diff_staged
-                            GitChangeGroup.UNSTAGED -> R.string.git_panel_diff_unstaged
-                            GitChangeGroup.UNTRACKED -> R.string.git_panel_diff_untracked
+                            GitChangeGroup.STAGED -> Res.string.git_panel_diff_staged
+                            GitChangeGroup.UNSTAGED -> Res.string.git_panel_diff_unstaged
+                            GitChangeGroup.UNTRACKED -> Res.string.git_panel_diff_untracked
                         },
                     ),
                     identifier = true,
@@ -360,7 +466,7 @@ private fun GitPanelHeader(
                     if (file != null) {
                         HeaderTitles(
                             title = file.change.path,
-                            subtitle = stringResource(R.string.git_panel_diff_commit, currentDetail.summary.shortSha),
+                            subtitle = stringResource(Res.string.git_panel_diff_commit, currentDetail.summary.shortSha),
                             identifier = true,
                         )
                     } else {
@@ -414,7 +520,7 @@ private fun GitHeaderBranchMeta(status: GitStatus, nowMillis: Long?) {
             missing -> {
                 GitTrackingSeparator(separatorColor)
                 Text(
-                    text = stringResource(R.string.git_panel_upstream_missing, upstream),
+                    text = stringResource(Res.string.git_panel_upstream_missing, upstream),
                     style = InfinityTypography.labelMedium,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 1,
@@ -424,7 +530,7 @@ private fun GitHeaderBranchMeta(status: GitStatus, nowMillis: Long?) {
             upstream == null -> {
                 GitTrackingSeparator(separatorColor)
                 Text(
-                    text = stringResource(R.string.git_panel_no_upstream),
+                    text = stringResource(Res.string.git_panel_no_upstream),
                     style = InfinityTypography.labelMedium,
                     color = muted,
                     maxLines = 1,
@@ -446,12 +552,16 @@ private fun GitHeaderBranchMeta(status: GitStatus, nowMillis: Long?) {
                 if (!(synced && fetchAge == GitFetchAge.Never)) {
                     GitTrackingSeparator(separatorColor)
                     when {
-                        tracking.countsUnknown -> SyncCount(Icons.AutoMirrored.Rounded.HelpOutline, stringResource(R.string.git_panel_tracking_unknown), muted)
-                        synced -> SyncCount(Icons.Rounded.Check, stringResource(R.string.git_panel_synced), muted)
+                        tracking.countsUnknown -> SyncCount(Icons.AutoMirrored.Rounded.HelpOutline, stringResource(Res.string.git_panel_tracking_unknown), muted)
+                        synced -> SyncCount(Icons.Rounded.Check, stringResource(Res.string.git_panel_synced), muted)
                         else -> {
-                            behind?.let { SyncCount(Icons.Rounded.ArrowDownward, stringResource(R.string.git_panel_behind, it), MaterialTheme.infinityDomainColors.warning) }
+                            if (behind != null) {
+                                SyncCount(Icons.Rounded.ArrowDownward, stringResource(Res.string.git_panel_behind, behind), MaterialTheme.infinityDomainColors.warning)
+                            }
                             if (behind != null && ahead != null) GitTrackingSeparator(separatorColor)
-                            ahead?.let { SyncCount(Icons.Rounded.ArrowUpward, stringResource(R.string.git_panel_ahead, it), MaterialTheme.colorScheme.primary) }
+                            if (ahead != null) {
+                                SyncCount(Icons.Rounded.ArrowUpward, stringResource(Res.string.git_panel_ahead, ahead), MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -465,7 +575,7 @@ private fun GitHeaderBranchMeta(status: GitStatus, nowMillis: Long?) {
 /** 刷新按钮；后台刷新期间图标换成转圈，仍可再次点按。 */
 @Composable
 private fun RefreshButton(refreshing: Boolean, onClick: () -> Unit) {
-    val label = stringResource(if (refreshing) R.string.git_panel_status_refreshing else R.string.git_panel_refresh)
+    val label = stringResource(if (refreshing) Res.string.git_panel_status_refreshing else Res.string.git_panel_refresh)
     InfinityIconButton(
         onClick = onClick,
         contentDescription = label,
@@ -519,7 +629,7 @@ private fun RepositoryTitle(repositoryName: String?) {
             )
         }
         InfinityHeaderTitle(
-            text = repository ?: stringResource(R.string.git_panel_title),
+            text = repository ?: stringResource(Res.string.git_panel_title),
             style = InfinityTypography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -600,7 +710,7 @@ private fun BranchRefLine(status: GitStatus, modifier: Modifier) {
                 upstream == null -> {
                     GitTrackingSeparator(muted)
                     Text(
-                        text = stringResource(R.string.git_panel_no_upstream),
+                        text = stringResource(Res.string.git_panel_no_upstream),
                         style = InfinityTypography.bodySmall,
                         color = muted,
                         maxLines = 1,
@@ -638,7 +748,7 @@ private fun SyncLine(status: GitStatus, now: Long) {
     if (status.detached || upstream == null) return
     if (tracking.upstreamMissing == true) {
         Text(
-            text = stringResource(R.string.git_panel_upstream_missing, upstream),
+            text = stringResource(Res.string.git_panel_upstream_missing, upstream),
             style = InfinityTypography.bodySmall,
             color = MaterialTheme.colorScheme.error,
             maxLines = 2,
@@ -664,12 +774,16 @@ private fun SyncLine(status: GitStatus, now: Long) {
         // 从未抓取时“已同步”没有依据，只显示抓取时间；本地领先或落后的计数照常显示。
         if (!(synced && fetchAge == GitFetchAge.Never)) {
             when {
-                tracking.countsUnknown -> SyncCount(Icons.AutoMirrored.Rounded.HelpOutline, stringResource(R.string.git_panel_tracking_unknown), muted)
-                synced -> SyncCount(Icons.Rounded.Check, stringResource(R.string.git_panel_synced), muted)
+                tracking.countsUnknown -> SyncCount(Icons.AutoMirrored.Rounded.HelpOutline, stringResource(Res.string.git_panel_tracking_unknown), muted)
+                synced -> SyncCount(Icons.Rounded.Check, stringResource(Res.string.git_panel_synced), muted)
                 else -> {
-                    behind?.let { SyncCount(Icons.Rounded.ArrowDownward, stringResource(R.string.git_panel_behind, it), MaterialTheme.infinityDomainColors.warning) }
+                    if (behind != null) {
+                        SyncCount(Icons.Rounded.ArrowDownward, stringResource(Res.string.git_panel_behind, behind), MaterialTheme.infinityDomainColors.warning)
+                    }
                     if (behind != null && ahead != null) GitTrackingSeparator(separatorColor)
-                    ahead?.let { SyncCount(Icons.Rounded.ArrowUpward, stringResource(R.string.git_panel_ahead, it), MaterialTheme.colorScheme.primary) }
+                    if (ahead != null) {
+                        SyncCount(Icons.Rounded.ArrowUpward, stringResource(Res.string.git_panel_ahead, ahead), MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
             GitTrackingSeparator(separatorColor)
@@ -691,7 +805,7 @@ private fun GitTrackingSeparator(color: Color) {
 }
 
 @Composable
-private fun SyncCount(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: Color) {
+private fun SyncCount(icon: ImageVector, text: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
         Text(
@@ -706,28 +820,28 @@ private fun SyncCount(icon: androidx.compose.ui.graphics.vector.ImageVector, tex
 
 @Composable
 internal fun fetchAgeLabel(age: GitFetchAge): String = when (age) {
-    GitFetchAge.Never -> stringResource(R.string.git_panel_fetch_never)
-    GitFetchAge.JustNow -> stringResource(R.string.git_panel_fetch_just_now)
-    is GitFetchAge.Minutes -> pluralStringResource(R.plurals.git_panel_fetch_minutes, age.value, age.value)
-    is GitFetchAge.Hours -> pluralStringResource(R.plurals.git_panel_fetch_hours, age.value, age.value)
-    is GitFetchAge.Days -> pluralStringResource(R.plurals.git_panel_fetch_days, age.value, age.value)
+    GitFetchAge.Never -> stringResource(Res.string.git_panel_fetch_never)
+    GitFetchAge.JustNow -> stringResource(Res.string.git_panel_fetch_just_now)
+    is GitFetchAge.Minutes -> pluralStringResource(Res.plurals.git_panel_fetch_minutes, age.value, age.value)
+    is GitFetchAge.Hours -> pluralStringResource(Res.plurals.git_panel_fetch_hours, age.value, age.value)
+    is GitFetchAge.Days -> pluralStringResource(Res.plurals.git_panel_fetch_days, age.value, age.value)
 }
 
 @Composable
 internal fun branchLabel(branch: String?, detached: Boolean, headShortSha: String?, unborn: Boolean): String {
     val name = when {
-        detached -> stringResource(R.string.git_panel_branch_detached, headShortSha.orEmpty())
+        detached -> stringResource(Res.string.git_panel_branch_detached, headShortSha.orEmpty())
         branch != null -> branch
-        else -> stringResource(R.string.git_panel_branch_unknown)
+        else -> stringResource(Res.string.git_panel_branch_unknown)
     }
-    return if (unborn) stringResource(R.string.git_panel_branch_unborn, name) else name
+    return if (unborn) stringResource(Res.string.git_panel_branch_unborn, name) else name
 }
 
 @Composable
 internal fun changeCountLabel(count: Int, truncated: Boolean): String = when {
-    truncated -> pluralStringResource(R.plurals.git_panel_change_count_truncated, count, count)
-    count == 0 -> stringResource(R.string.git_panel_no_changes)
-    else -> pluralStringResource(R.plurals.git_panel_change_count, count, count)
+    truncated -> pluralStringResource(Res.plurals.git_panel_change_count_truncated, count, count)
+    count == 0 -> stringResource(Res.string.git_panel_no_changes)
+    else -> pluralStringResource(Res.plurals.git_panel_change_count, count, count)
 }
 
 // —— 工作区变更 ——
@@ -735,7 +849,7 @@ internal fun changeCountLabel(count: Int, truncated: Boolean): String = when {
 @Composable
 private fun ChangesContent(load: GitLoad<GitStatus>, actions: GitPanelActions) = GitLoadContent(load, "git_changes_state") { status ->
     // 面板只读：提交、推送等写操作由用户直接告诉 Agent。
-    val readonlyHint = stringResource(R.string.git_panel_readonly_hint)
+    val readonlyHint = stringResource(Res.string.git_panel_readonly_hint)
     when (status) {
         GitLoad.Loading -> GitPanelStateMessage(loading = true)
         is GitLoad.Failed -> GitPanelStateMessage(problem = status.problem, onRetry = actions.onRefresh)
@@ -743,12 +857,12 @@ private fun ChangesContent(load: GitLoad<GitStatus>, actions: GitPanelActions) =
             val value = status.value
             if (value.isClean) {
                 GitPanelStateMessage(
-                    message = stringResource(if (value.unborn) R.string.git_panel_empty_repository else R.string.git_panel_clean),
+                    message = stringResource(if (value.unborn) Res.string.git_panel_empty_repository else Res.string.git_panel_clean),
                     hint = readonlyHint,
                 )
             } else {
                 val hint = listOfNotNull(
-                    if (value.unborn) stringResource(R.string.git_panel_empty_repository) else null,
+                    if (value.unborn) stringResource(Res.string.git_panel_empty_repository) else null,
                     readonlyHint,
                 )
                 // 列表各项等高：惰性列表看不到屏幕外的行，按三组全部变更算出是否有带路径第二行的项。
@@ -774,12 +888,12 @@ private fun LazyListScope.changeGroup(group: GitChangeGroup, list: GitChangeList
     item(key = "header-${group.name}", contentType = "header") {
         GroupHeader(
             text = stringResource(
-                R.string.git_panel_group_header,
+                Res.string.git_panel_group_header,
                 stringResource(
                     when (group) {
-                        GitChangeGroup.STAGED -> R.string.git_panel_group_staged
-                        GitChangeGroup.UNSTAGED -> R.string.git_panel_group_unstaged
-                        GitChangeGroup.UNTRACKED -> R.string.git_panel_group_untracked
+                        GitChangeGroup.STAGED -> Res.string.git_panel_group_staged
+                        GitChangeGroup.UNSTAGED -> Res.string.git_panel_group_unstaged
+                        GitChangeGroup.UNTRACKED -> Res.string.git_panel_group_untracked
                     },
                 ),
                 list.size,
@@ -797,7 +911,7 @@ private fun LazyListScope.changeGroup(group: GitChangeGroup, list: GitChangeList
     }
     if (list.truncated) {
         item(key = "truncated-${group.name}", contentType = "footer") {
-            FooterNote(pluralStringResource(R.plurals.git_panel_group_truncated, list.size, list.size))
+            FooterNote(pluralStringResource(Res.plurals.git_panel_group_truncated, list.size, list.size))
         }
     }
 }
@@ -843,9 +957,9 @@ private fun ChangeRow(
     untracked: Boolean = false,
     twoLine: Boolean = change.hasSecondaryLine(),
 ) {
-    val kindLabel = if (untracked) stringResource(R.string.git_panel_group_untracked) else changeKindLabel(change.kind)
+    val kindLabel = if (untracked) stringResource(Res.string.git_panel_group_untracked) else changeKindLabel(change.kind)
     val linesA11y = if (change.addedLines != null && change.removedLines != null) {
-        stringResource(R.string.git_panel_lines_a11y, change.addedLines, change.removedLines)
+        stringResource(Res.string.git_panel_lines_a11y, change.addedLines, change.removedLines)
     } else null
     val name = change.path.substringAfterLast('/')
     val directory = change.path.substringBeforeLast('/', missingDelimiterValue = "")
@@ -872,7 +986,7 @@ private fun ChangeRow(
             )
             val secondary = when {
                 change.kind == GitChangeKind.RENAMED && change.oldPath != null ->
-                    stringResource(R.string.git_panel_renamed_from, change.oldPath)
+                    stringResource(Res.string.git_panel_renamed_from, change.oldPath)
                 directory.isNotEmpty() -> directory
                 else -> null
             }
@@ -924,7 +1038,7 @@ private fun LineCounts(change: GitFileChange) {
     val style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum")
     if (change.linesSkipped == "binary") {
         Text(
-            stringResource(R.string.git_panel_lines_binary),
+            stringResource(Res.string.git_panel_lines_binary),
             style = style,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -944,10 +1058,10 @@ private fun LineCounts(change: GitFileChange) {
 @Composable
 private fun changeKindLabel(kind: GitChangeKind): String = stringResource(
     when (kind) {
-        GitChangeKind.ADDED -> R.string.git_panel_change_added
-        GitChangeKind.MODIFIED -> R.string.git_panel_change_modified
-        GitChangeKind.DELETED -> R.string.git_panel_change_deleted
-        GitChangeKind.RENAMED -> R.string.git_panel_change_renamed
+        GitChangeKind.ADDED -> Res.string.git_panel_change_added
+        GitChangeKind.MODIFIED -> Res.string.git_panel_change_modified
+        GitChangeKind.DELETED -> Res.string.git_panel_change_deleted
+        GitChangeKind.RENAMED -> Res.string.git_panel_change_renamed
     },
 )
 
@@ -977,7 +1091,7 @@ private fun ChangeKindBadge(kind: GitChangeKind, untracked: Boolean = false) {
 private fun BranchesContent(
     load: GitLoad<GitBranchList>,
     actions: GitPanelActions,
-    worktrees: List<com.promenar.infinity.domain.branch.WorktreeEntry> = emptyList(),
+    worktrees: List<WorktreeEntry> = emptyList(),
     currentWorktreePath: String? = null,
 ) = GitLoadContent(load, "git_branches_state") { branches ->
     when (branches) {
@@ -986,7 +1100,7 @@ private fun BranchesContent(
         is GitLoad.Ready -> {
             val value = branches.value
             if (value.branches.isEmpty()) {
-                GitPanelStateMessage(message = stringResource(R.string.git_panel_no_branches))
+                GitPanelStateMessage(message = stringResource(Res.string.git_panel_no_branches))
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().testTag(GitPanelTags.BRANCHES_LIST),
@@ -998,7 +1112,7 @@ private fun BranchesContent(
                     }
                     if (value.truncated) {
                         item(key = "truncated", contentType = "footer") {
-                            FooterNote(pluralStringResource(R.plurals.git_panel_branches_truncated, value.branches.size, value.branches.size))
+                            FooterNote(pluralStringResource(Res.plurals.git_panel_branches_truncated, value.branches.size, value.branches.size))
                         }
                     }
                     worktreeSection(entries = worktrees, currentPath = currentWorktreePath, onSelect = null)
@@ -1027,7 +1141,7 @@ private fun BranchRow(branch: GitBranch) {
             if (branch.current) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = stringResource(R.string.git_panel_branch_current),
+                    contentDescription = stringResource(Res.string.git_panel_branch_current),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -1061,8 +1175,12 @@ private fun BranchRow(branch: GitBranch) {
         if (ahead != null || behind != null) {
             Column(horizontalAlignment = Alignment.End) {
                 val style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum")
-                ahead?.let { Text("\u2191$it", style = style, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false) }
-                behind?.let { Text("\u2193$it", style = style, color = MaterialTheme.infinityDomainColors.warning, maxLines = 1, softWrap = false) }
+                if (ahead != null) {
+                    Text("\u2191$ahead", style = style, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
+                }
+                if (behind != null) {
+                    Text("\u2193$behind", style = style, color = MaterialTheme.infinityDomainColors.warning, maxLines = 1, softWrap = false)
+                }
             }
         }
     }
@@ -1078,7 +1196,7 @@ private fun CommitsContent(load: GitLoad<GitCommitLog>, actions: GitPanelActions
         is GitLoad.Ready -> {
             val value = log.value
             if (value.commits.isEmpty()) {
-                GitPanelStateMessage(message = stringResource(R.string.git_panel_no_commits))
+                GitPanelStateMessage(message = stringResource(Res.string.git_panel_no_commits))
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().testTag(GitPanelTags.COMMITS_LIST),
@@ -1090,7 +1208,7 @@ private fun CommitsContent(load: GitLoad<GitCommitLog>, actions: GitPanelActions
                     }
                     if (value.truncated) {
                         item(key = "truncated", contentType = "footer") {
-                            FooterNote(pluralStringResource(R.plurals.git_panel_commits_truncated, value.commits.size, value.commits.size))
+                            FooterNote(pluralStringResource(Res.plurals.git_panel_commits_truncated, value.commits.size, value.commits.size))
                         }
                     }
                 }
@@ -1187,9 +1305,9 @@ private fun CommitDetailContent(detail: GitPanelDetail.Commit, actions: GitPanel
                 item(key = "files-header", contentType = "header") {
                     GroupHeader(
                         if (list.entries.isEmpty()) {
-                            stringResource(R.string.git_panel_commit_no_files)
+                            stringResource(Res.string.git_panel_commit_no_files)
                         } else {
-                            pluralStringResource(R.plurals.git_panel_commit_files, list.size, list.size)
+                            pluralStringResource(Res.plurals.git_panel_commit_files, list.size, list.size)
                         },
                     )
                 }
@@ -1198,7 +1316,7 @@ private fun CommitDetailContent(detail: GitPanelDetail.Commit, actions: GitPanel
                 }
                 if (list.truncated) {
                     item(key = "files-truncated", contentType = "footer") {
-                        FooterNote(pluralStringResource(R.plurals.git_panel_commit_files_truncated, list.size, list.size))
+                        FooterNote(pluralStringResource(Res.plurals.git_panel_commit_files_truncated, list.size, list.size))
                     }
                 }
             }
@@ -1252,12 +1370,12 @@ private fun DiffContent(load: GitLoad<FileDiffModel>, onRetry: () -> Unit) = Git
 @Composable
 internal fun problemMessage(problem: GitPanelProblem): String = stringResource(
     when (problem.kind) {
-        GitProblemKind.PYTHON_UNAVAILABLE -> R.string.git_panel_error_python
-        GitProblemKind.NOT_REPOSITORY -> R.string.git_panel_error_not_repository
-        GitProblemKind.WORKSPACE_UNAVAILABLE -> R.string.git_panel_error_workspace
-        GitProblemKind.TIMED_OUT -> R.string.git_panel_error_timeout
-        GitProblemKind.UNSAFE_PATH -> R.string.git_panel_error_unsafe_path
-        GitProblemKind.FAILED -> R.string.git_panel_error_failed
+        GitProblemKind.PYTHON_UNAVAILABLE -> Res.string.git_panel_error_python
+        GitProblemKind.NOT_REPOSITORY -> Res.string.git_panel_error_not_repository
+        GitProblemKind.WORKSPACE_UNAVAILABLE -> Res.string.git_panel_error_workspace
+        GitProblemKind.TIMED_OUT -> Res.string.git_panel_error_timeout
+        GitProblemKind.UNSAFE_PATH -> Res.string.git_panel_error_unsafe_path
+        GitProblemKind.FAILED -> Res.string.git_panel_error_failed
     },
 )
 
@@ -1272,7 +1390,7 @@ private fun GitPanelStateMessage(
     scrollable: Boolean = true,
 ) {
     val text = when {
-        loading -> stringResource(R.string.shared_loading)
+        loading -> stringResource(Res.string.shared_loading)
         problem != null -> problemMessage(problem)
         else -> message.orEmpty()
     }
@@ -1304,19 +1422,20 @@ private fun GitPanelStateMessage(
                 color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            problem?.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+            val problemDetailText = problem?.detail?.takeIf { it.isNotBlank() }
+            if (problemDetailText != null) {
                 Spacer(modifier = Modifier.height(InfinitySpacing.XSmall))
                 Text(
-                    text = detail,
+                    text = problemDetailText,
                     style = InfinityTypography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }
-            hint?.let {
+            if (hint != null) {
                 Spacer(modifier = Modifier.height(InfinitySpacing.Small))
                 Text(
-                    text = it,
+                    text = hint,
                     style = InfinityTypography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -1346,7 +1465,7 @@ internal fun gitSummarySuffix(summary: GitEntrySummary.Repository, compactChange
 @Composable
 internal fun gitSummaryCounts(summary: GitEntrySummary.Repository, compactChanges: Boolean = false): List<String> {
     val changes = if (compactChanges && !summary.truncated && summary.changeCount > 0) {
-        pluralStringResource(R.plurals.git_top_bar_changes, summary.changeCount, summary.changeCount)
+        pluralStringResource(Res.plurals.git_top_bar_changes, summary.changeCount, summary.changeCount)
     } else changeCountLabel(summary.changeCount, summary.truncated)
     return listOfNotNull(
         changes,
@@ -1366,15 +1485,15 @@ fun GitWorkspaceEntry(
         GitEntrySummary.Hidden -> return
         is GitEntrySummary.Repository ->
             listOf(branchLabel(summary.branch, summary.detached, summary.headShortSha, summary.unborn)) + gitSummaryCounts(summary)
-        GitEntrySummary.Loading -> listOf(stringResource(R.string.git_panel_entry_loading))
-        GitEntrySummary.PythonUnavailable -> listOf(stringResource(R.string.git_panel_entry_python_unavailable))
-        GitEntrySummary.Failed -> listOf(stringResource(R.string.git_panel_entry_failed))
+        GitEntrySummary.Loading -> listOf(stringResource(Res.string.git_panel_entry_loading))
+        GitEntrySummary.PythonUnavailable -> listOf(stringResource(Res.string.git_panel_entry_python_unavailable))
+        GitEntrySummary.Failed -> listOf(stringResource(Res.string.git_panel_entry_failed))
     }
     val accent: Color = when (summary) {
         is GitEntrySummary.Repository -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val label = stringResource(R.string.git_panel_entry_cd)
+    val label = stringResource(Res.string.git_panel_entry_cd)
     BettboxListGroup(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1394,7 +1513,7 @@ fun GitWorkspaceEntry(
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.RowTwoLineGap)) {
                 Text(
-                    text = stringResource(R.string.git_panel_title),
+                    text = stringResource(Res.string.git_panel_title),
                     style = InfinityTypography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
