@@ -11,7 +11,7 @@ class OnboardingNavigationContractTest {
     private val navigationPolicy = read("shared/src/androidMain/kotlin/com/promenar/infinity/navigation/OnboardingNavigationPolicy.kt")
     private val mainActivity = read("shared/src/androidMain/kotlin/com/promenar/infinity/MainActivity.kt")
     private val application = read("shared/src/androidMain/kotlin/com/promenar/infinity/InfinityApplication.kt")
-    private val onboardingRoute = read("shared/src/androidMain/kotlin/com/promenar/infinity/ui/welcome/OnboardingRoute.kt")
+    private val onboardingRoute = read("shared/src/androidMain/kotlin/com/promenar/infinity/ui/welcome/OnboardingRouteAndroid.kt")
 
     @Test
     fun `启动目的地只取Activity创建时的引导快照而不随首聊完成重建导航图`() {
