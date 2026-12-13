@@ -32,6 +32,7 @@ internal class DesktopWorkspaceFiles(
     private val database: InfinityDatabase,
     private val directories: SessionWorkspaceResolver,
     private val caches: File,
+    private val sessionDirectory: suspend (String) -> SessionWorkspace = directories::resolve,
 ) : ProductionRuntimeFiles, WorkspaceMediaResolver, WorkspaceMediaStore, CanvasWorkspaceFiles {
     private data class Target(val root: File, val path: String, val readOnly: Boolean, val mountId: String?)
     private data class Binding(val session: String, val target: Target, val receipt: ExternalFolderEntry)
@@ -54,7 +55,7 @@ internal class DesktopWorkspaceFiles(
             }
             return Target(root, relative, mount.readOnly, mount.id)
         }
-        val resolved = directories.resolve(session)
+        val resolved = sessionDirectory(session)
         val root = if (resolved is SessionWorkspace.Private && row.workspacePath != null) {
             DesktopWorkspaceAccess.root(row.workspacePath)
         } else directory(resolved)

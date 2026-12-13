@@ -25,6 +25,8 @@ import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
 import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.DesktopWorkspaceFiles
 import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
+import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
 import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
 import com.promenar.infinity.platform.DesktopPlatformAssets
@@ -99,7 +101,9 @@ class DesktopAppGraph private constructor(
     internal val secretStore: SecretStore,
     protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)?,
     storyLlmGateway: StoryLlmGateway?,
+    private val s2Router: com.promenar.infinity.data.remote.ProviderRequestRouter?,
 ) : AutoCloseable {
+    private val closed = AtomicBoolean(false)
     internal val database: InfinityDatabase = databaseHandle.database
     internal val sshHostStore = RoomSshHostStore(database.sshHostDao(), secretStore, database.keychainDao())
     internal val keychainRepository = DefaultKeychainRepository(
@@ -151,20 +155,22 @@ class DesktopAppGraph private constructor(
     private val workspaceAssets = DesktopPlatformAssets()
     private val workspaceProjects = paths.dataDir.resolve("projects")
     val sessionWorkspaceResolver = SessionWorkspaceResolver(database.sessionDao(), database.workspaceDao(),
-        workspaceProjects, DesktopWorkspaceAccess)
+        workspaceProjects, DesktopWorkspaceAccess, resolveSharedPrivateRoot = { source ->
+            database.sessionDao().getById(source)?.workspacePath?.let(::File)
+        })
     val workspaceDirectoryBrowser = WorkspaceDirectoryBrowser(workspaceProjects, DesktopWorkspaceAccess, database.workspaceDao())
 
     /** 调用方传入用户选定的目录；后端访问时逐段核验身份。 */
     fun desktopExternalFolderBackend(root: File): DesktopExternalFolderBackend = DesktopExternalFolderBackend(root)
 
-    private val workspaceFiles = DesktopWorkspaceFiles(database, sessionWorkspaceResolver, paths.cachesDir)
-    val canvasStore: CanvasStore = FileCanvasStore(paths.dataDir.resolve("canvas"), workspaceFiles = workspaceFiles)
-    val sessionArtifacts = FileSessionArtifacts(paths.dataDir.resolve("session-artifacts"), canvasStore, workspaceFiles)
+    internal val s2WorkspaceFiles = DesktopWorkspaceFiles(database, sessionWorkspaceResolver, paths.cachesDir, ::resolveS2Workspace)
+    val canvasStore: CanvasStore = FileCanvasStore(paths.dataDir.resolve("canvas"), workspaceFiles = s2WorkspaceFiles)
+    val sessionArtifacts = FileSessionArtifacts(paths.dataDir.resolve("session-artifacts"), canvasStore, s2WorkspaceFiles)
     val workspaceBrowser = DesktopWorkspaceBrowser(workspaceAssets)
     val documentReader = DesktopDocumentReader()
-    val productionRepository = ProductionRepository(database, workspaceFiles)
+    val productionRepository = ProductionRepository(database, s2WorkspaceFiles)
     val sessionExporter = DefaultSessionExporter(paths.cachesDir, workspaceAssets, DesktopExportSnapshotRenderer,
-        messageRepository, sessionRepository, workspaceFiles, agentName = { agentRepository.getById(it)?.name })
+        messageRepository, sessionRepository, s2WorkspaceFiles, agentName = { agentRepository.getById(it)?.name })
 
     private val gitDirectory = paths.cachesDir.resolve("git-inspect")
     private val gitRunner = DesktopGitInspection(workspaceAssets, seatbeltExecutor, gitDirectory)
@@ -178,22 +184,24 @@ class DesktopAppGraph private constructor(
 
     private val mediaLock = Mutex()
     private val workspaceHttp = OkHttpClient()
-    private val workspaceMediaDownloader = WorkspaceMediaDownloader(workspaceHttp, MediaFetchUrlPolicy { false }, { false })
+    internal val s2MediaDownloader = WorkspaceMediaDownloader(workspaceHttp, MediaFetchUrlPolicy { false }, { false })
     val comfyModule by lazy {
         ComfyModule(platformServices.preferences.open("infinity_settings"), secretStore, workspaceHttp,
-            workspaceFiles, workspaceFiles, paths.dataDir, paths.cachesDir)
+            s2WorkspaceFiles, s2WorkspaceFiles, paths.dataDir, paths.cachesDir)
     }
-    private var productionRuntime: ProductionMediaRuntime? = null
+    @Volatile private var productionRuntime: ProductionMediaRuntime? = null
     private var mediaQueue: MediaGenerationModule? = null
+
+    internal fun installedProductionMediaRuntime(): ProductionMediaRuntime = checkNotNull(productionRuntime)
 
     suspend fun productionMediaRuntime(): ProductionMediaRuntime = mediaLock.withLock {
         check(!closed.get()) { "桌面应用图已关闭" }
         productionRuntime?.let { return@withLock it }
         val queueMessages = loadMediaQueueMessages()
         ProductionMediaRuntime(
-            database, providerManager, workspaceFiles, productionRepository, workspaceFiles, workspaceFiles,
-            workspaceMediaDownloader, comfyModule, paths.cachesDir,
-            WorkspaceChainMediaOps(paths.cachesDir, workspaceFiles, workspaceFiles, DesktopMediaMetadataReader),
+            database, providerManager, s2WorkspaceFiles, productionRepository, s2WorkspaceFiles, s2WorkspaceFiles,
+            s2MediaDownloader, comfyModule, paths.cachesDir,
+            WorkspaceChainMediaOps(paths.cachesDir, s2WorkspaceFiles, s2WorkspaceFiles, DesktopMediaMetadataReader),
             loadShotPlanningMessages(), getQueue = { mediaQueue?.queue },
             installQueue = { registry, bindings, concurrency, available ->
                 mediaQueue = MediaGenerationModule(database, registry, bindings, concurrency, available, queueMessages)
@@ -215,25 +223,63 @@ class DesktopAppGraph private constructor(
             database.messageDao().getById(messageId)?.let { it.sessionId == sessionId && it.role == "user" } == true
         },
     )
+    internal suspend fun resolveS2Workspace(sessionId: String): SessionWorkspace {
+        val row = database.sessionDao().getById(sessionId)
+        val target = row?.worktreeDirectory ?: return sessionWorkspaceResolver.resolve(sessionId)
+        val id = "branch-worktree:$sessionId"
+        return try {
+            val workspaceId = requireNotNull(row.workspaceId) { "分支缺少已授权工作区" }
+            val parent = sessionWorkspaceResolver.resolveWorkspace(workspaceId) as? SessionWorkspace.Directory
+                ?: error("分支的授权工作区不可用")
+            val root = DesktopWorkspaceAccess.root(target)
+            require(root.toPath().startsWith(parent.root.toPath()) && root != parent.root) { "分支目录越出授权工作区" }
+            SessionWorkspace.Directory(WorkspaceEntity(id, WorkspaceEntity.KIND_SHARED, row.title, root.path, row.createdAt), root)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            SessionWorkspace.Unavailable(id, null, "分支 worktree 不可用或授权目录已变化")
+        }
+    }
+
     private val branchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    val branchSessionService = BranchSessionService(
+    private val s2RuntimeLock = Any()
+    private val s2Runtime = lazy {
+        DesktopWave2S2Runtime(this, sessionExecutionGate, s2Router ?: platformServices.providerRequestRouter, workspaceHttp)
+    }
+    val wave2S2: DesktopWave2S2Runtime
+        get() = synchronized(s2RuntimeLock) {
+            check(!closed.get()) { "桌面应用图已关闭" }
+            s2Runtime.value
+        }
+    val generationCoordinator get() = wave2S2.generationCoordinator
+    val sessionManager get() = wave2S2.sessionManager
+    val messageManager get() = wave2S2.messageManager
+    val toolExecutor get() = wave2S2.toolExecutor
+    val approvalManager get() = wave2S2.approvalManager
+    val skillRegistry get() = wave2S2.skillRegistry
+    val backgroundJobManager get() = wave2S2.backgroundJobManager
+    val contextCompactionService get() = wave2S2.contextCompactionService
+    val agentNetworkAccess get() = wave2S2.agentNetworkAccess
+    val builtinExecService get() = wave2S2.builtinExecService
+    internal val s2BranchPlans = BranchPlanLedger(database, sessionExecutionGate)
+    val branchSessionService by lazy { BranchSessionService(
         database = database,
-        plans = BranchPlanLedger(database, sessionExecutionGate),
+        plans = s2BranchPlans,
         questions = AskUserLedgerRepository(database, sessionExecutionGate),
         scope = branchScope,
-        coordinator = null,
-        store = ChatStore(),
-        messages = null,
+        coordinator = wave2S2.generationCoordinator,
+        store = wave2S2.store,
+        messages = wave2S2.messageBridge,
         load = sessionRepository::getById,
-        ensurePrivateRoot = { error("桌面端尚未接入分支自动准备") },
-        worktrees = null,
-        mailbox = null,
+        ensurePrivateRoot = { wave2S2.ensurePrivateRoot(it) },
+        worktrees = wave2S2.worktrees,
+        mailbox = wave2S2.mailbox,
         gate = sessionExecutionGate,
         track = {},
         worktreeFailedText = { it },
         historyBranches = BranchSessionUseCase(database),
         activateSession = chatService::selectSession,
-    )
+    ) }
 
     val theaterService = DesktopTheaterService(database, storyCatalogRepository, storyRoomManager, storyAccessPolicy,
         storyRunStore, storyLlmGateway ?: DesktopStoryLlmGateway(llmRouter, settingsStore), settingsStore)
@@ -241,9 +287,9 @@ class DesktopAppGraph private constructor(
     val syncService = DesktopSyncService(paths, database, secretStore, settingsStore, providerStore, syncLanProvider,
         beforeRestore = {
             check(!recordingService.state.value.isRecording && recordingService.state.value.busyRecordingId == null) { "请先结束录音或转写" }
-            check(chatService.sessions.value.none { it.isGenerating } && theaterService.rooms.value.none { it.isGenerating }) { "请先结束聊天与剧场生成" }
+            check(chatService.sessions.value.none { it.isGenerating } && theaterService.rooms.value.none { it.isGenerating } &&
+                synchronized(s2RuntimeLock) { !s2Runtime.isInitialized() || s2Runtime.value.generationCoordinator.active.value == null }) { "请先结束聊天与剧场生成" }
         }, afterRestore = { recordingService.refresh() })
-    private val closed = AtomicBoolean(false)
 
     // 仅返回脱敏后的元数据摘要，绝不向 UI 暴露明文凭据。
     suspend fun listCredentialsSummary(): List<DesktopCredentialSummary> = withContext(Dispatchers.IO) {
@@ -289,6 +335,7 @@ class DesktopAppGraph private constructor(
             closing { syncService.shutdown() }
             closing { branchScope.coroutineContext[Job]?.cancelAndJoin() }
             closing { workspaceServicesScope.coroutineContext[Job]?.cancelAndJoin() }
+            closing { synchronized(s2RuntimeLock) { if (s2Runtime.isInitialized()) s2Runtime.value else null }?.shutdown() }
             closing { workspaceBrowser.shutdown() }
             closing { mediaLock.withLock { productionRuntime?.shutdown(); mediaQueue?.shutdown() } }
             closing { productionRepository.shutdown() }
@@ -322,12 +369,13 @@ class DesktopAppGraph private constructor(
             queryDispatcher: CoroutineDispatcher = Dispatchers.IO,
             protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)? = null,
             storyLlmGateway: StoryLlmGateway? = null,
+            s2Router: com.promenar.infinity.data.remote.ProviderRequestRouter? = null,
         ): DesktopAppGraph {
             paths.ensureCreated()
             InfinityLogger.init(paths.logsDir)
             val handle = DesktopDatabaseFactory.open(paths.databaseFile, queryDispatcher)
             try {
-                return DesktopAppGraph(paths, handle, secretStore, protocolFactory, storyLlmGateway)
+                return DesktopAppGraph(paths, handle, secretStore, protocolFactory, storyLlmGateway, s2Router)
             } catch (failure: Throwable) {
                 runCatching { handle.close() }.onFailure(failure::addSuppressed)
                 throw failure
