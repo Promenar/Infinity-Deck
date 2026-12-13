@@ -2,8 +2,8 @@ package com.promenar.infinity.ui.chat
 
 import androidx.compose.runtime.staticCompositionLocalOf
 
-/** 远程面板底部平台专属设置链接类型：Android 侧映射为 `RemoteSettingsLink`，桌面端保留占位类型。 */
-expect class PlatformRemoteSettingsLink
+/** 远程面板底部平台专属设置链接类型：复用已跨端的 `RemoteSettingsLink`。 */
+typealias PlatformRemoteSettingsLink = com.promenar.infinity.ui.remote.RemoteSettingsLink
 
 /**
  * 会话设置面板与可达范围面板跳往全局设置的去向，由会话页所在的导航提供。

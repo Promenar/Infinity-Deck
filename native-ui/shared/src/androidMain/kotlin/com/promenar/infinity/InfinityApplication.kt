@@ -128,6 +128,7 @@ import com.promenar.infinity.ui.chat.ChatRouteDependencies
 import com.promenar.infinity.ui.chat.manager.KgProvider
 import com.promenar.infinity.ui.chat.manager.skills.WebSearchSkill
 import com.promenar.infinity.ui.chat.manager.skills.WebFetchSkill
+import com.promenar.infinity.ui.chat.template
 import com.promenar.infinity.ui.chat.manager.skills.ImageGenerationSkill
 import com.promenar.infinity.ui.chat.manager.skills.FileReadSkill
 import com.promenar.infinity.ui.chat.manager.skills.FileWriteSkill

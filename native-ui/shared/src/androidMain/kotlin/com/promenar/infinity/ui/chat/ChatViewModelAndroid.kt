@@ -430,7 +430,7 @@ fun ChatViewModel(
         canSaveImageAnnotation = { sessionId -> app.workspaceMediaStore.canSave(sessionId) },
         openUriInputStream = { uri -> application.contentResolver.openInputStream(uri) },
         ragSettingsStore = {
-            application.getSharedPreferences("rag_settings", android.content.Context.MODE_PRIVATE).asKeyValueStore()
+            application.getSharedPreferences("rag_settings", android.content.Context.MODE_PRIVATE).asKeyValueStore("rag_settings")
         },
         panelMessageListener = { panelMessageListenerOverride ?: app.productionReviewDispatcher },
         panelMessageScope = { panelMessageScopeOverride ?: app.productionReviewScope },
@@ -503,8 +503,8 @@ internal actual fun platformChatViewModelFactory(
             kgProvider = app.kgProvider,
             skillRegistry = app.skillRegistry,
             exportSessionUseCase = ExportSessionUseCase(
-                app.messageRepository as IMessageRepository,
-                app.sessionRepository as ISessionRepository,
+                app.messageRepository as com.promenar.infinity.domain.repository.IMessageRepository,
+                app.sessionRepository as com.promenar.infinity.domain.repository.ISessionRepository,
             ),
             branchSessionUseCase = BranchSessionUseCase(
                 app.database,

@@ -78,15 +78,20 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 
 /** 桌面端附件 URI 封装：统一承载 `file://` URI 或绝对文件路径，并容错解析本地路径。 */
-actual class PlatformChatUri(val value: String) {
+actual abstract class PlatformChatUri {
+    abstract val value: String
+    actual abstract override fun toString(): String
+}
+
+private class DesktopPlatformChatUri(override val value: String) : PlatformChatUri() {
     override fun toString(): String = value
     override fun equals(other: Any?): Boolean = other is PlatformChatUri && value == other.value
     override fun hashCode(): Int = value.hashCode()
 }
 
-internal actual fun parsePlatformChatUri(value: String): PlatformChatUri = PlatformChatUri(value)
+internal actual fun parsePlatformChatUri(value: String): PlatformChatUri = DesktopPlatformChatUri(value)
 
-internal actual fun fileToPlatformChatUri(file: File): PlatformChatUri = PlatformChatUri(file.toURI().toString())
+internal actual fun fileToPlatformChatUri(file: File): PlatformChatUri = DesktopPlatformChatUri(file.toURI().toString())
 
 internal actual fun PlatformChatUri.pathOrNull(): String? = resolveDesktopChatFile(value)?.path
 

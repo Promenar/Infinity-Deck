@@ -18,7 +18,7 @@ import androidx.compose.ui.graphics.toArgb
 
 internal actual class ComposerAuroraSweepCache actual constructor(
     private val center: Offset,
-    colorA: Color,
+    private val colorA: Color,
     colorMid: Color,
     colorB: Color,
 ) {

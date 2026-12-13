@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
@@ -14,7 +15,7 @@ import java.util.UUID
 import javax.imageio.ImageIO
 
 @Composable
-internal actual fun PlatformTailnetConnectOverlaySlot(
+internal actual fun BoxScope.PlatformTailnetConnectOverlaySlot(
     wait: TailnetWaitState?,
     onCancel: () -> Unit,
     bottomInset: Dp,

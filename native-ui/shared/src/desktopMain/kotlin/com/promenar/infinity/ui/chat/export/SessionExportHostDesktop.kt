@@ -34,7 +34,16 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 
-actual class ExportTarget(val path: String)
+actual abstract class ExportTarget {
+    abstract val path: String
+    actual abstract override fun toString(): String
+}
+
+private class DesktopExportTarget(override val path: String) : ExportTarget() {
+    override fun toString(): String = path
+    override fun equals(other: Any?): Boolean = other is ExportTarget && path == other.path
+    override fun hashCode(): Int = path.hashCode()
+}
 
 /** 由桌面端 [com.promenar.infinity.ui.chat.DesktopChatRoute] 注入的真实会话导出服务。 */
 internal val LocalDesktopSessionExporter = staticCompositionLocalOf<SessionExporter?> { null }
@@ -123,7 +132,7 @@ actual fun SessionExportHost(
                         }
                     }
                     lastSavedPath = picked
-                    viewModel.onSaveTarget(picked?.let(::ExportTarget))
+                    viewModel.onSaveTarget(picked?.let(::DesktopExportTarget))
                 }
                 is SessionExportEvent.Share -> {
                     val first = event.result.files.firstOrNull()

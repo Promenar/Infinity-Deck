@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 import com.promenar.infinity.R
+import com.promenar.infinity.domain.jobs.SftpTransferDirection
 import com.promenar.infinity.domain.tool.CommandToolBackend
 import com.promenar.infinity.domain.tool.CommandToolClassification
 import com.promenar.infinity.domain.tool.ToolExecutionTargets

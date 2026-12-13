@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
@@ -13,7 +14,7 @@ import com.promenar.infinity.ui.pet.PetOverlay
 import com.promenar.infinity.ui.pet.petLineData
 
 @Composable
-internal actual fun PlatformTailnetConnectOverlaySlot(
+internal actual fun BoxScope.PlatformTailnetConnectOverlaySlot(
     wait: TailnetWaitState?,
     onCancel: () -> Unit,
     bottomInset: Dp,

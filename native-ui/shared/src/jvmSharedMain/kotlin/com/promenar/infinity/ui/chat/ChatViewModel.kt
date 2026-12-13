@@ -244,7 +244,9 @@ internal fun stableFallbackToolCallId(
 }
 
 /** 跨端附件 URI 句柄：Android 为 `android.net.Uri` 别名，Desktop 为文件路径/URI 包装。 */
-expect class PlatformChatUri
+expect abstract class PlatformChatUri {
+    abstract override fun toString(): String
+}
 
 internal expect fun parsePlatformChatUri(value: String): PlatformChatUri
 

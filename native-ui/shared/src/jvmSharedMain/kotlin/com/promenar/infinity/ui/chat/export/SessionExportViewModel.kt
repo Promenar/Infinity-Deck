@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** 跨平台导出目标：Android 映射为 `android.net.Uri`，Desktop 映射为本地路径包装。 */
-expect class ExportTarget
+expect abstract class ExportTarget {
+    abstract override fun toString(): String
+}
 
 /** 导出过程中需要界面配合的一次性事件。 */
 sealed interface SessionExportEvent {

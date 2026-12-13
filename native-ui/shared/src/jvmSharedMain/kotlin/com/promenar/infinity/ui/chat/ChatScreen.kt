@@ -4706,7 +4706,7 @@ private fun TouchLockDialogWithClock(
 }
 
 @Composable
-internal expect fun PlatformTailnetConnectOverlaySlot(
+internal expect fun BoxScope.PlatformTailnetConnectOverlaySlot(
     wait: com.promenar.infinity.data.generation.TailnetWaitState?,
     onCancel: () -> Unit,
     bottomInset: androidx.compose.ui.unit.Dp,
