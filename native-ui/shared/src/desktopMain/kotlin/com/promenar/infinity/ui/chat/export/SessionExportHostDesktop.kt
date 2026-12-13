@@ -24,6 +24,7 @@ import com.promenar.infinity.resources.session_export_no_target
 import com.promenar.infinity.resources.session_export_save_failed
 import com.promenar.infinity.resources.session_export_saved
 import com.promenar.infinity.resources.session_export_saved_files
+import com.promenar.infinity.ui.chat.resolveDesktopChatFile
 import com.promenar.infinity.ui.common.SnackbarType
 import java.io.File
 import java.io.IOException
@@ -56,7 +57,7 @@ private object NoopDesktopSessionExporter : SessionExporter {
 
 internal object DesktopFileExportWriter : SessionExportTargetWriter {
     override suspend fun write(result: SessionExportResult, target: ExportTarget) = withContext(Dispatchers.IO) {
-        val destination = File(target.path)
+        val destination = resolveDesktopChatFile(target.path) ?: File(target.path)
         if (result.files.size == 1 && !destination.isDirectory) {
             destination.parentFile?.mkdirs()
             result.files.single().file.copyTo(destination, overwrite = true)

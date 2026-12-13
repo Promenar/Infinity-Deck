@@ -10,7 +10,7 @@ import com.promenar.infinity.data.chat.queue.ComposerQuotes
 import com.promenar.infinity.ui.chat.quote.ComposerQuoteArea
 import com.promenar.infinity.ui.chat.quote.LocalMessageQuoteActions
 import com.promenar.infinity.ui.chat.quote.MessageQuoteActions
-import com.promenar.infinity.ui.chat.runmode.labelRes
+import com.promenar.infinity.ui.chat.runmode.labelResource
 import com.promenar.infinity.ui.common.dimOnPress
 import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.theme.InfinityMonospace

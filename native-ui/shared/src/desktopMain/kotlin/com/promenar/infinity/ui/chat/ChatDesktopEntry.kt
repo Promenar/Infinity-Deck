@@ -289,6 +289,7 @@ fun DesktopChatRoute(
         LocalDesktopSlashCommandDeps provides slashCommandDeps,
         LocalDesktopResourceExplorerGraph provides graph,
         LocalDesktopSessionSettingsGraph provides graph,
+        LocalDesktopReadAloudCacheDir provides graph.paths.cachesDir,
         LocalInspectorStripLiftStore provides inspectorKeyValueStore,
         LocalGitPanelViewModelFactory provides gitPanelFactoryProvider,
         LocalAgentBrowserHost provides browserHost,

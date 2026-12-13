@@ -87,7 +87,7 @@ internal fun ExecutionModeButton(
     onJumpToApproval: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val modeDescription = stringResource(Res.string.chat_execution_mode_cd, stringResource(mode.labelRes))
+    val modeDescription = stringResource(Res.string.chat_execution_mode_cd, stringResource(mode.labelResource))
     val pending = pendingApprovals > 0
     val description = when {
         pending -> stringResource(Res.string.chat_execution_mode_pending_cd, pendingApprovals)
@@ -141,7 +141,7 @@ internal fun ExecutionModeButton(
                         // 浮层只放标题和一行短说明，完整解释在“Agent 可达范围”面板；说明须短到菜单宽度内放得下一行。
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                stringResource(option.labelRes),
+                                stringResource(option.labelResource),
                                 style = InfinityTypography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

@@ -297,6 +297,9 @@ internal expect fun rememberSessionActiveLocalModel(): SessionSettingsActiveLoca
 @Composable
 internal expect fun rememberSessionToolsHost(sessionId: String?): SessionToolsHostState
 
+@Composable
+internal expect fun rememberSessionProviderManager(): ProviderManager?
+
 /**
  * 宽窗口下点输入区模型按钮弹出的模型速选：与会话设置“模型”页同一列表，选中即关闭；
  * 底部“更多会话设置”打开完整会话设置（参数页）。
@@ -456,9 +459,15 @@ private fun ParamsPanel(
     val agentDefaults by androidx.compose.runtime.produceState<com.promenar.infinity.data.model.InferenceParams?>(
         initialValue = null, session?.agentId,
     ) { value = chatViewModel.agentInferenceDefaults() }
-    val providerManager = ProviderManager.getInstance()
-    val providers by providerManager.providers.collectAsStateWithLifecycle()
-    val providerModels by providerManager.providerModels.collectAsStateWithLifecycle()
+    val providerManager = rememberSessionProviderManager()
+    val providersFlow = remember(providerManager) {
+        providerManager?.providers ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+    val providerModelsFlow = remember(providerManager) {
+        providerManager?.providerModels ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+    val providers by providersFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val providerModels by providerModelsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val activeLocal = rememberSessionActiveLocalModel()
     val effectiveProviderModels = remember(providerModels, activeLocal) {
         val loaded = activeLocal?.model
@@ -728,7 +737,11 @@ private fun SettingsPanel(
     onDismiss: () -> Unit,
 ) {
     val navigation = LocalSessionSettingsNavigation.current
-    val presetRerankModel by ProviderManager.getInstance().rerankModelId.collectAsStateWithLifecycle()
+    val providerManager = rememberSessionProviderManager()
+    val rerankModelFlow = remember(providerManager) {
+        providerManager?.rerankModelId ?: kotlinx.coroutines.flow.flowOf("")
+    }
+    val presetRerankModel by rerankModelFlow.collectAsStateWithLifecycle(initialValue = "")
     val memoryPolicy by androidx.compose.runtime.produceState(
         initialValue = com.promenar.infinity.data.agent.AgentMemoryPolicy(), session?.agentId,
     ) { value = chatViewModel.agentMemoryPolicy() }

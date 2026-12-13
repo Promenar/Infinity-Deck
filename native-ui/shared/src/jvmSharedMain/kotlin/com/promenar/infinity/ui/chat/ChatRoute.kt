@@ -53,7 +53,7 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.TaskStep
 import com.promenar.infinity.data.model.turnMemory
 import com.promenar.infinity.data.rag.EmbeddingSetupHint
-import com.promenar.infinity.data.repository.LongTermMemoryRepository
+import com.promenar.infinity.data.memory.LongTermMemoryRepository
 import com.promenar.infinity.data.session.BranchSessionRejectReason
 import com.promenar.infinity.data.session.BranchSessionResult
 import com.promenar.infinity.data.session.EditedUserMessagePayload
@@ -341,7 +341,7 @@ class ChatRouteHost(
     val generationCoordinator: GenerationCoordinator,
     val subagentApprovalBroker: SubagentApprovalBroker = SubagentApprovalBroker(),
     val themePreferencesFlow: StateFlow<InfinityThemePreferences> = MutableStateFlow(InfinityThemePreferences()),
-    val providerManager: ProviderManager = ProviderManager.getInstance(),
+    val providerManager: ProviderManager,
     val rememberActiveLocalModel: @Composable () -> ModelInfo? = { null },
     val localRuntimeProviderDisplayName: Pair<String, String>? = null,
     val readAloudBackend: () -> GeminiMediaGenerationBackend,

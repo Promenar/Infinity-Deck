@@ -446,6 +446,7 @@ fun ChatViewModel(
         sshOwnerResumer = sshOwnerResumer,
         onAnnounceKeptFiles = { result -> com.promenar.infinity.ui.workspace.announceKeptFiles(application, result) },
         stringResolver = stringResolver,
+        providerManager = { runCatching { ProviderManager.getInstance() }.getOrNull() },
     )
 
     return ChatViewModel(

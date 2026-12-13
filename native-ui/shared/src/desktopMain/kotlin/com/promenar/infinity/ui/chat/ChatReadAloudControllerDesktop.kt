@@ -2,8 +2,9 @@ package com.promenar.infinity.ui.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import com.promenar.infinity.desktop.DesktopAppPaths
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.promenar.infinity.recording.DesktopAudioPlaybackPlayer
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -17,6 +18,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 由桌面端 [DesktopChatRoute] 注入的朗读音频缓存根目录（来自 `graph.paths.cachesDir`），避免隔离/测试图写入全局缓存目录。 */
+internal val LocalDesktopReadAloudCacheDir = staticCompositionLocalOf<File?> { null }
+
+private const val MAX_AFCONVERT_OUTPUT_BYTES = 16 * 1024
 
 /**
  * macOS / Desktop 朗读播放引擎：
@@ -89,13 +95,38 @@ private class DesktopReadAloudAudioEngine(
                 source.absolutePath,
                 temp.absolutePath,
             ).redirectErrorStream(true).start()
+            // 先异步排空合并输出流并限制留存字节，避免子进程填满管道缓冲区导致 waitFor 死锁。
+            val outputBuffer = ByteArrayOutputStream()
+            val drainThread = Thread({
+                runCatching {
+                    process.inputStream.use { input ->
+                        val chunk = ByteArray(4096)
+                        var captured = 0
+                        while (true) {
+                            val read = input.read(chunk)
+                            if (read < 0) break
+                            val remaining = MAX_AFCONVERT_OUTPUT_BYTES - captured
+                            if (remaining > 0) {
+                                val toWrite = minOf(read, remaining)
+                                outputBuffer.write(chunk, 0, toWrite)
+                                captured += toWrite
+                            }
+                        }
+                    }
+                }
+            }, "infinity-afconvert-drain").apply {
+                isDaemon = true
+                start()
+            }
             val finished = process.waitFor(20, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
+                drainThread.join(500L)
                 error("音频转码超时")
             }
+            drainThread.join(1_000L)
             if (process.exitValue() != 0 || !temp.isFile || temp.length() <= 44L) {
-                val out = runCatching { process.inputStream.bufferedReader().readText().trim() }.getOrDefault("")
+                val out = runCatching { outputBuffer.toString(Charsets.UTF_8.name()).trim() }.getOrDefault("")
                 error(out.ifBlank { "afconvert 转码失败（exit=${process.exitValue()}）" })
             }
             if (!temp.renameTo(target)) {
@@ -129,10 +160,17 @@ private class DesktopReadAloudAudioEngine(
 }
 
 @Composable
-internal actual fun rememberPlatformReadAloudHost(): PlatformReadAloudHost = remember {
-    val dir = DesktopAppPaths.default().cachesDir.resolve("chat_read_aloud")
-    PlatformReadAloudHost(
-        cacheDir = dir,
-        engineFactory = { DesktopReadAloudAudioEngine(dir) },
-    )
+internal actual fun rememberPlatformReadAloudHost(): PlatformReadAloudHost {
+    val injectedCachesDir = LocalDesktopReadAloudCacheDir.current
+        ?: LocalDesktopResourceExplorerGraph.current?.paths?.cachesDir
+    val dir = remember(injectedCachesDir) {
+        val base = injectedCachesDir ?: File(System.getProperty("java.io.tmpdir"), "infinity-deck-read-aloud")
+        base.resolve("chat_read_aloud")
+    }
+    return remember(dir) {
+        PlatformReadAloudHost(
+            cacheDir = dir,
+            engineFactory = { DesktopReadAloudAudioEngine(dir) },
+        )
+    }
 }

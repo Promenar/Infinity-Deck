@@ -14,6 +14,7 @@ import com.promenar.infinity.BuildConfig
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.local.inference.LocalSessionModelBridge
+import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
@@ -83,3 +84,7 @@ internal actual fun rememberSessionToolsHost(sessionId: String?): SessionToolsHo
         mcpConnectionSettings = mcpSettings,
     )
 }
+
+@Composable
+internal actual fun rememberSessionProviderManager(): ProviderManager? =
+    remember { runCatching { ProviderManager.getInstance() }.getOrNull() }

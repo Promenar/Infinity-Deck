@@ -324,6 +324,8 @@ class ChatViewModelHost(
     val sshOwnerResumer: suspend (String) -> Unit,
     val onAnnounceKeptFiles: (com.promenar.infinity.data.session.SessionDeletionResult) -> Unit,
     val stringResolver: ChatViewModelStringResolver,
+    val providerManager: () -> ProviderManager? = { runCatching { ProviderManager.getInstance() }.getOrNull() },
+    val onCleared: () -> Unit = {},
 )
 
 private const val MAX_ANNOTATED_PREVIEW_BYTES = 50 * 1024 * 1024
@@ -3148,7 +3150,7 @@ class ChatViewModel(
 
     private fun resolveDefaultModelId(): String? {
         return runCatching {
-            val providerManager = ProviderManager.getInstance()
+            val providerManager = host.providerManager() ?: return@runCatching null
             providerManager.summaryModelId.value.takeIf { it.isNotBlank() }
                 ?: providerManager.getMainConfiguredModelId()
         }.getOrNull()
@@ -3941,6 +3943,7 @@ class ChatViewModel(
         super.onCleared()
         abandonedPermissionSession?.let(generationPresentationStore::markSubmittedDraftRecoverable)
         abandonedPermissionSession?.let { id -> panelSubmissions[id]?.let { settlePanelSubmission(id, it) } }
+        host.onCleared()
         // 生成由应用级 owner 持有；ViewModel 销毁只移除观察者，不终止请求。
     }
 

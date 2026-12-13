@@ -186,20 +186,24 @@ private class DesktopSessionFileManagerServices(
             }
 
         override suspend fun createFolder(parent: FileRef, name: String): FileItem = withContext(Dispatchers.IO) {
-            val clean = name.trim()
-            if (clean.isEmpty() || '/' in clean || clean == "." || clean == "..") throw FileOpException(FileOpCode.INVALID_NAME)
+            val clean = validateSingleSegmentName(name)
             val root = rootOf(parent.locationId)
             val dir = File(resolveWithin(root, parent.path), clean)
+            if (!dir.canonicalFile.toPath().startsWith(root.canonicalFile.toPath())) {
+                throw FileOpException(FileOpCode.INVALID_NAME)
+            }
             if (dir.exists()) throw FileOpException(FileOpCode.NAME_EXISTS)
             if (!dir.mkdirs()) throw FileOpException(FileOpCode.IO)
             toFileItem(parent.locationId, root, dir)
         }
 
         override suspend fun createTextFile(parent: FileRef, name: String, content: String): FileItem = withContext(Dispatchers.IO) {
-            val clean = name.trim()
-            if (clean.isEmpty() || '/' in clean || clean == "." || clean == "..") throw FileOpException(FileOpCode.INVALID_NAME)
+            val clean = validateSingleSegmentName(name)
             val root = rootOf(parent.locationId)
             val file = File(resolveWithin(root, parent.path), clean)
+            if (!file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath())) {
+                throw FileOpException(FileOpCode.INVALID_NAME)
+            }
             if (file.exists()) throw FileOpException(FileOpCode.NAME_EXISTS)
             file.writeText(content, Charsets.UTF_8)
             toFileItem(parent.locationId, root, file)
@@ -217,11 +221,16 @@ private class DesktopSessionFileManagerServices(
             }
 
         override suspend fun rename(ref: FileRef, newName: String): FileItem = withContext(Dispatchers.IO) {
-            val clean = newName.trim()
-            if (clean.isEmpty() || '/' in clean || clean == "." || clean == "..") throw FileOpException(FileOpCode.INVALID_NAME)
+            val clean = validateSingleSegmentName(newName)
             val root = rootOf(ref.locationId)
+            val rootCanonical = root.canonicalFile
             val source = resolveWithin(root, ref.path)
-            val target = File(source.parentFile ?: root, clean)
+            if (source == rootCanonical) throw FileOpException(FileOpCode.READ_ONLY)
+            val parentDir = source.parentFile ?: throw FileOpException(FileOpCode.READ_ONLY)
+            val target = File(parentDir, clean)
+            if (!target.canonicalFile.toPath().startsWith(rootCanonical.toPath())) {
+                throw FileOpException(FileOpCode.INVALID_NAME)
+            }
             if (target.exists()) throw FileOpException(FileOpCode.NAME_EXISTS)
             if (!source.renameTo(target)) throw FileOpException(FileOpCode.IO)
             toFileItem(ref.locationId, root, target)
@@ -230,16 +239,22 @@ private class DesktopSessionFileManagerServices(
         override suspend fun copy(sources: List<FileRef>, targetDirectory: FileRef): FileOpOutcome = withContext(Dispatchers.IO) {
             val targetRoot = rootOf(targetDirectory.locationId)
             val targetDir = resolveWithin(targetRoot, targetDirectory.path)
+            val targetDirPath = targetDir.canonicalFile.toPath()
             val succeeded = mutableListOf<FileRef>()
             val failed = mutableListOf<FileOpFailure>()
             sources.forEach { srcRef ->
                 runCatching {
                     val srcRoot = rootOf(srcRef.locationId)
                     val src = resolveWithin(srcRoot, srcRef.path)
+                    if (src.isDirectory && targetDirPath.startsWith(src.canonicalFile.toPath())) {
+                        throw FileOpException(FileOpCode.INVALID_NAME, "不能复制到源目录内部")
+                    }
                     val dst = uniqueSibling(targetDir, src.name)
-                    src.copyRecursively(dst, overwrite = false)
+                    if (!src.copyRecursively(dst, overwrite = false)) throw FileOpException(FileOpCode.IO)
                     succeeded += FileRef(targetDirectory.locationId, relativePath(targetRoot, dst))
-                }.onFailure { failed += FileOpFailure(srcRef, FileOpCode.IO) }
+                }.onFailure { err ->
+                    failed += FileOpFailure(srcRef, (err as? FileOpException)?.code ?: FileOpCode.IO)
+                }
             }
             FileOpOutcome(succeeded, failed)
         }
@@ -247,16 +262,26 @@ private class DesktopSessionFileManagerServices(
         override suspend fun move(sources: List<FileRef>, targetDirectory: FileRef): FileOpOutcome = withContext(Dispatchers.IO) {
             val targetRoot = rootOf(targetDirectory.locationId)
             val targetDir = resolveWithin(targetRoot, targetDirectory.path)
+            val targetDirPath = targetDir.canonicalFile.toPath()
             val succeeded = mutableListOf<FileRef>()
             val failed = mutableListOf<FileOpFailure>()
             sources.forEach { srcRef ->
                 runCatching {
                     val srcRoot = rootOf(srcRef.locationId)
+                    val srcRootCanonical = srcRoot.canonicalFile
                     val src = resolveWithin(srcRoot, srcRef.path)
+                    if (src == srcRootCanonical) throw FileOpException(FileOpCode.READ_ONLY)
+                    if (src.isDirectory && targetDirPath.startsWith(src.canonicalFile.toPath())) {
+                        throw FileOpException(FileOpCode.INVALID_NAME, "不能移动到源目录内部")
+                    }
                     val dst = File(targetDir, src.name)
+                    if (dst.canonicalFile == src.canonicalFile) {
+                        succeeded += FileRef(targetDirectory.locationId, relativePath(targetRoot, dst))
+                        return@runCatching
+                    }
                     if (dst.exists()) throw FileOpException(FileOpCode.NAME_EXISTS)
                     if (!src.renameTo(dst)) {
-                        src.copyRecursively(dst, overwrite = false)
+                        if (!src.copyRecursively(dst, overwrite = false)) throw FileOpException(FileOpCode.IO)
                         src.deleteRecursively()
                     }
                     succeeded += FileRef(targetDirectory.locationId, relativePath(targetRoot, dst))
@@ -287,15 +312,20 @@ private class DesktopSessionFileManagerServices(
 
         override suspend fun compress(sources: List<FileRef>, targetDirectory: FileRef, archiveName: String): FileItem =
             withContext(Dispatchers.IO) {
+                val safeArchiveBase = validateSingleSegmentName(archiveName)
                 val targetRoot = rootOf(targetDirectory.locationId)
                 val targetDir = resolveWithin(targetRoot, targetDirectory.path)
-                val name = if (archiveName.endsWith(".zip", ignoreCase = true)) archiveName else "$archiveName.zip"
+                val name = if (safeArchiveBase.endsWith(".zip", ignoreCase = true)) safeArchiveBase else "$safeArchiveBase.zip"
                 val out = uniqueSibling(targetDir, name)
+                val outCanonical = out.canonicalFile
+                if (!outCanonical.toPath().startsWith(targetRoot.canonicalFile.toPath())) {
+                    throw FileOpException(FileOpCode.INVALID_NAME)
+                }
                 ZipOutputStream(out.outputStream().buffered()).use { zip ->
                     sources.forEach { srcRef ->
                         val src = resolveWithin(rootOf(srcRef.locationId), srcRef.path)
                         val base = src.parentFile ?: src
-                        src.walkTopDown().filter { it.isFile }.forEach { file ->
+                        src.walkTopDown().filter { it.isFile && it.canonicalFile != outCanonical }.forEach { file ->
                             val entryName = base.toPath().relativize(file.toPath()).toString().replace('\\', '/')
                             zip.putNextEntry(ZipEntry(entryName))
                             file.inputStream().use { it.copyTo(zip) }
@@ -312,19 +342,46 @@ private class DesktopSessionFileManagerServices(
             val outDir = uniqueSibling(resolveWithin(targetRoot, targetDirectory.path), src.nameWithoutExtension)
             outDir.mkdirs()
             val outCanonical = outDir.canonicalFile.toPath()
-            ZipFile(src).use { zip ->
-                val entries = zip.entries()
-                while (entries.hasMoreElements()) {
-                    val entry = entries.nextElement()
-                    val dest = File(outDir, entry.name).canonicalFile
-                    if (!dest.toPath().startsWith(outCanonical)) continue
-                    if (entry.isDirectory) {
-                        dest.mkdirs()
-                    } else {
-                        dest.parentFile?.mkdirs()
-                        zip.getInputStream(entry).use { input -> dest.outputStream().use { input.copyTo(it) } }
+            var entryCount = 0
+            var totalBytes = 0L
+            val buffer = ByteArray(16 * 1024)
+            try {
+                ZipFile(src).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        entryCount++
+                        if (entryCount > MAX_ZIP_EXTRACT_ENTRIES) {
+                            throw FileOpException(FileOpCode.TOO_LARGE, "压缩包条目数量超出安全上限")
+                        }
+                        val dest = File(outDir, entry.name).canonicalFile
+                        val destPath = dest.toPath()
+                        if (!destPath.startsWith(outCanonical) || (!entry.isDirectory && destPath == outCanonical)) {
+                            continue
+                        }
+                        if (entry.isDirectory) {
+                            dest.mkdirs()
+                        } else {
+                            dest.parentFile?.mkdirs()
+                            zip.getInputStream(entry).use { input ->
+                                dest.outputStream().buffered().use { out ->
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read < 0) break
+                                        totalBytes += read
+                                        if (totalBytes > MAX_ZIP_EXTRACT_BYTES) {
+                                            throw FileOpException(FileOpCode.TOO_LARGE, "解压总大小超出安全上限")
+                                        }
+                                        out.write(buffer, 0, read)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+            } catch (error: Throwable) {
+                runCatching { outDir.deleteRecursively() }
+                throw error
             }
             toFileItem(targetDirectory.locationId, targetRoot, outDir)
         }
@@ -336,11 +393,15 @@ private class DesktopSessionFileManagerServices(
             val failed = mutableListOf<FileOpFailure>()
             uris.forEach { raw ->
                 runCatching {
-                    val src = resolveDesktopChatFile(raw) ?: throw FileOpException(FileOpCode.INVALID_PATH)
-                    val dst = uniqueSibling(targetDir, src.name)
+                    val src = resolveDesktopChatFile(raw) ?: throw FileOpException(FileOpCode.INVALID_NAME)
+                    if (!src.isFile) throw FileOpException(FileOpCode.NOT_FOUND)
+                    val safeName = validateSingleSegmentName(src.name)
+                    val dst = uniqueSibling(targetDir, safeName)
                     src.copyTo(dst, overwrite = false)
                     succeeded += FileRef(targetDirectory.locationId, relativePath(targetRoot, dst))
-                }.onFailure { failed += FileOpFailure(FileRef(targetDirectory.locationId, raw), FileOpCode.IO) }
+                }.onFailure { err ->
+                    failed += FileOpFailure(FileRef(targetDirectory.locationId, raw), (err as? FileOpException)?.code ?: FileOpCode.IO)
+                }
             }
             FileOpOutcome(succeeded, failed)
         }
@@ -428,5 +489,25 @@ private class DesktopSessionFileManagerServices(
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun validateSingleSegmentName(raw: String): String {
+        val clean = raw.trim()
+        if (
+            clean.isEmpty() ||
+            clean == "." ||
+            clean == ".." ||
+            '/' in clean ||
+            '\\' in clean ||
+            clean.any { it.code < 0x20 || it.code == 0x7F }
+        ) {
+            throw FileOpException(FileOpCode.INVALID_NAME)
+        }
+        return clean
+    }
+
+    companion object {
+        private const val MAX_ZIP_EXTRACT_ENTRIES = 10_000
+        private const val MAX_ZIP_EXTRACT_BYTES = 512L * 1024L * 1024L
     }
 }

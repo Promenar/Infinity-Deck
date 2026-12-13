@@ -23,8 +23,7 @@ internal val LocalDesktopSessionSettingsGraph = staticCompositionLocalOf<Desktop
 
 @Composable
 internal actual fun rememberVisibleProviderModels(): List<ModelInfo> {
-    val graph = LocalDesktopSessionSettingsGraph.current
-    val providerManager = graph?.providerManager ?: ProviderManager.getInstance()
+    val providerManager = LocalDesktopSessionSettingsGraph.current?.providerManager ?: return emptyList()
     val providerModels by providerManager.providerModels.collectAsStateWithLifecycle()
     val providers by providerManager.providers.collectAsStateWithLifecycle()
     return remember(providerModels, providers) {
@@ -71,3 +70,7 @@ internal actual fun rememberSessionToolsHost(sessionId: String?): SessionToolsHo
         mcpConnectionSettings = graph?.mcpConnectionSettings,
     )
 }
+
+@Composable
+internal actual fun rememberSessionProviderManager(): ProviderManager? =
+    LocalDesktopSessionSettingsGraph.current?.providerManager
