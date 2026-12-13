@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.domain.media.MediaResolution
+import com.promenar.infinity.ui.avatar.NormalizedCropRect
 import com.promenar.infinity.domain.media.MediaSource
 import com.promenar.infinity.domain.media.WorkspaceMediaResolver
 import java.io.File
@@ -19,19 +20,8 @@ internal class TheaterWorkspaceMedia(
     private val resolver: WorkspaceMediaResolver,
     private val stagingDirectory: File,
     private val inspectVideo: (File) -> StoryVideoMetadata = { readVideoMetadata(context, Uri.fromFile(it)) },
-) {
-    data class Probe(
-        val container: String,
-        val width: Int,
-        val height: Int,
-        val durationMs: Long?,
-        val hasAlpha: Boolean,
-        val video: Boolean,
-        val animated: Boolean,
-        val sizeBytes: Int,
-    )
-
-    suspend fun <T> stage(sessionId: String, rawPath: String, use: suspend (File, ByteArray, Probe) -> T): T =
+) : StoryWorkspaceMedia {
+    override suspend fun <T> stage(sessionId: String, rawPath: String, use: suspend (File, ByteArray, StoryWorkspaceMediaProbe) -> T): T =
         withContext(Dispatchers.IO) {
             val path = workspaceVirtualPath(rawPath)
             val available = resolver.resolve(sessionId, path) as? MediaResolution.Available
@@ -67,38 +57,27 @@ internal class TheaterWorkspaceMedia(
             }
         }
 
-    private fun probe(file: File, bytes: ByteArray): Probe {
+    override fun cropImage(bytes: ByteArray, crop: NormalizedCropRect, maxEdge: Int): ByteArray =
+        cropStoryImage(bytes, crop, maxEdge)
+
+    private fun probe(file: File, bytes: ByteArray): StoryWorkspaceMediaProbe {
         val format = StoryPortraitContainer.detect(bytes)
         require(bytes.size <= StoryPortraitStore.limitForExtension(format.extension)) { "媒体大小超出限制" }
         if (format.video) {
             val video = inspectVideo(file)
-            return Probe(format.extension, video.width, video.height, video.durationMs, false, true, false, bytes.size)
+            return StoryWorkspaceMediaProbe(format.extension, video.width, video.height, video.durationMs, false, true, false, bytes.size)
         }
         val animation = format.animation
         if (animation != null) {
             StoryPortraitStore.validateDimensions(animation.width, animation.height)
             val duration = animation.durationMs
-            return Probe(format.extension, animation.width, animation.height, duration, animation.hasAlpha, false, true, bytes.size)
+            return StoryWorkspaceMediaProbe(format.extension, animation.width, animation.height, duration, animation.hasAlpha, false, true, bytes.size)
         }
         val bitmap = decodeStoryImage(bytes)
         try {
-            return Probe(format.extension, bitmap.width, bitmap.height, null, bitmap.hasTransparentPixels(), false, false, bytes.size)
+            return StoryWorkspaceMediaProbe(format.extension, bitmap.width, bitmap.height, null, bitmap.hasTransparentPixels(), false, false, bytes.size)
         } finally {
             bitmap.recycle()
         }
     }
-}
-
-internal fun workspaceVirtualPath(raw: String): String {
-    val path = raw.trim()
-    val components = path.removePrefix("/").split('/')
-    val virtualRoots = setOf("media", "mnt", "workspace", "session")
-    val virtualAbsolute = (components.first() in virtualRoots && components.size >= 2) ||
-        path.startsWith("/home/session/")
-    if (components.any { it.isBlank() || it == "." || it == ".." } ||
-        path.any { it.isISOControl() || it == '\\' || it == ':' || it == '%' } ||
-        (path.startsWith('/') && !virtualAbsolute)) {
-        theaterFailure("请使用当前会话的工作区虚拟路径或相对路径")
-    }
-    return path
 }

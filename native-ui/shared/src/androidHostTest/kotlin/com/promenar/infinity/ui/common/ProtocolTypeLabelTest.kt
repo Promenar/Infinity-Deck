@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.remote.protocol.ProtocolType
+import com.promenar.infinity.data.remote.protocol.labelRes
 import com.promenar.infinity.ui.settings.PROVIDER_PRESETS
 import com.promenar.infinity.ui.settings.label
 import com.promenar.infinity.util.XmlStringResources

@@ -108,6 +108,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.Media3PortraitVideoCropper
+import com.promenar.infinity.data.story.catalog.exportAnimatedPortraitAsMp4
+import com.promenar.infinity.data.story.catalog.importAnimatedPortraitWithCover
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitContainer
 import com.promenar.infinity.data.story.catalog.StoryPortraitStore

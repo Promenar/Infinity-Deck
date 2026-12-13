@@ -4,7 +4,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 
 @Serializable
@@ -139,6 +138,3 @@ internal class GraphExtractionCheckpoints(private val root: File, private val bu
         File(budgetDirectory(docId), "budget_${kgSha256(identity.contentHash)}_${kgSha256(runId)}.json")
     private fun budgetDirectory(docId: String) = File(budgetRoot, kgSha256(docId))
 }
-
-internal fun kgSha256(value: String): String = MessageDigest.getInstance("SHA-256")
-    .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 0xff) }

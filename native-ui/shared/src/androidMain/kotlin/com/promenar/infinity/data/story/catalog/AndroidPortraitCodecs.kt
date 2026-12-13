@@ -132,3 +132,7 @@ internal fun Bitmap.encodePng(): ByteArray = ByteArrayOutputStream().use { outpu
     check(compress(Bitmap.CompressFormat.PNG, 100, output)) { "立绘 PNG 编码失败" }
     output.toByteArray()
 }
+
+internal actual fun defaultStoryPortraitVideoInspector(): StoryPortraitStore.VideoInspector = AndroidPortraitVideoInspector
+
+internal actual fun defaultStoryPortraitImageCodec(): StoryPortraitStore.ImageCodec = AndroidPortraitImageCodec

@@ -255,3 +255,24 @@ internal fun readStoryMedia(file: File, limit: Int): ByteArray {
         }
     }
 }
+
+internal suspend fun StoryCatalogRepository.importAnimatedPortraitWithCover(
+    source: File,
+    crop: com.promenar.infinity.ui.avatar.NormalizedCropRect,
+): StoryPortraitAsset = StoryAnimatedMediaHelper(portraitStore).importWithCover(source, crop)
+
+internal suspend fun StoryCatalogRepository.exportAnimatedPortraitAsMp4(
+    context: android.content.Context,
+    source: File,
+    crop: com.promenar.infinity.ui.avatar.NormalizedCropRect,
+    startMs: Long,
+    endMs: Long?,
+    destination: File,
+): File = StoryAnimatedMediaHelper(portraitStore).exportLoopMp4(
+    context = context,
+    source = source,
+    crop = crop,
+    startMs = startMs,
+    endMs = endMs,
+    destination = destination,
+)

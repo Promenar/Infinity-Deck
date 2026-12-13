@@ -11,7 +11,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal const val ADB_TRACE_SOURCE_BYTES = 128 * 1024
 internal const val ADB_TRACE_SOURCE_OMITTED = "[omitted:source_limit]"
 
 internal enum class AdbRedactionBudget(val depth: Int, val bytes: Int) {
@@ -19,12 +18,12 @@ internal enum class AdbRedactionBudget(val depth: Int, val bytes: Int) {
     DETAIL(12, 48 * 1024),
 }
 
-internal class AdbTraceDeadline(
+internal actual class AdbTraceDeadline(
     private val expiresAtNanos: Long,
     val cancellation: CancellationSignal? = null,
     private val monotonicNanos: () -> Long = System::nanoTime,
 ) {
-    fun check() {
+    actual fun check() {
         if (Thread.currentThread().isInterrupted || monotonicNanos() - expiresAtNanos >= 0) throw AdbTraceTimeout()
     }
 }

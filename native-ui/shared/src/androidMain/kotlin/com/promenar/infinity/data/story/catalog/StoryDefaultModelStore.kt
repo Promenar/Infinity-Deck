@@ -5,13 +5,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class StoryDefaultModels(
-    val chatModelId: String? = null,
-    val speechModelId: String? = null,
-    val portraitDisplayMode: StoryPortraitDisplayMode = StoryPortraitDisplayMode.AMBIENT,
-    val hostModelId: String? = null,
-)
-
 class StoryDefaultModelStore(private val preferences: SharedPreferences) {
     private val lock = Any()
     private val models = MutableStateFlow(read())

@@ -16,12 +16,5 @@ object GpuDetector {
         }
     }
 
-    fun recommendedThreadCount(): Int {
-        val cores = Runtime.getRuntime().availableProcessors()
-        return when {
-            cores >= 8 -> 6
-            cores >= 6 -> 4
-            else -> 2
-        }
-    }
+    fun recommendedThreadCount(): Int = recommendedInferenceThreadCount()
 }

@@ -45,7 +45,7 @@ class SecureSecretUiContractTest {
     @Test
     fun `application routes Vertex credential parsing through the shared parser`() {
         val application = source("InfinityApplication.kt")
-        val router = source("data/remote/ProviderRequestRouter.kt")
+        val router = source("data/remote/DefaultProviderRequestRouter.kt")
 
         assertThat(application).contains("VertexCredentialParser")
         assertThat(router).contains("VertexCredentialParser")

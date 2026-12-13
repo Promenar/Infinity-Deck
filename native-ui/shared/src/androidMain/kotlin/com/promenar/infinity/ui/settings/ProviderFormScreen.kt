@@ -113,6 +113,8 @@ import com.promenar.infinity.data.remote.protocol.ProviderEndpointOperation
 import com.promenar.infinity.data.remote.protocol.ProviderEndpointResolver
 import com.promenar.infinity.data.remote.protocol.ProviderEndpointTarget
 import com.promenar.infinity.data.remote.protocol.ProtocolType
+import com.promenar.infinity.data.remote.protocol.iconRes
+import com.promenar.infinity.data.remote.protocol.labelRes
 import com.promenar.infinity.data.remote.protocol.VERTEX_DEFAULT_LOCATION
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection

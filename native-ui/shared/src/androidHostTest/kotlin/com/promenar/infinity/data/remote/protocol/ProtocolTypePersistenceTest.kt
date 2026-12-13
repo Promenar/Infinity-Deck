@@ -4,7 +4,9 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
+import com.promenar.infinity.util.sharedPackageRoots
 
 class ProtocolTypePersistenceTest {
     @Test
@@ -65,21 +67,20 @@ class ProtocolTypePersistenceTest {
 
     @Test
     fun `持久化和解析不得依赖运行时类名`() {
-        val sourceRoot = listOf(
-            File("src/androidMain/kotlin/com/promenar/infinity"),
-            File("shared/src/androidMain/kotlin/com/promenar/infinity"),
-            File("native-ui/shared/src/androidMain/kotlin/com/promenar/infinity"),
-        ).first { it.isDirectory }
+        val nativeUiRoot = findNativeUiRoot()
         val runtimeClassName = Regex("(?:::class(?:\\.java)?|javaClass)\\s*\\.\\s*(?:simpleName|name)\\b")
         listOf("data/manager/ProviderManager.kt", "data/remote/protocol/LlmProtocol.kt").forEach { path ->
-            assertThat(runtimeClassName.containsMatchIn(File(sourceRoot, path).readText())).isFalse()
+            assertThat(runtimeClassName.containsMatchIn(resolveSharedSource(nativeUiRoot, path).readText())).isFalse()
         }
         val directPersistence = Regex(
             "(?:putString(?:Set)?|encodeToString|toJson|insert|upsert)\\s*\\([^;{}]*?" + runtimeClassName.pattern,
         )
-        listOf("data", "ui").flatMap { File(sourceRoot, it).walkTopDown().filter { file -> file.extension == "kt" }.toList() }
+        listOf("data", "ui").asSequence()
+            .flatMap { sharedPackageRoots(nativeUiRoot, it) }
+            .flatMap { it.walkTopDown() }
+            .filter { it.isFile && it.extension == "kt" }
             .forEach { file ->
-                assertWithMessage(file.relativeTo(sourceRoot).path)
+                assertWithMessage(file.relativeTo(nativeUiRoot).path)
                     .that(directPersistence.containsMatchIn(file.readText())).isFalse()
             }
     }

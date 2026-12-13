@@ -470,8 +470,6 @@ internal class DefaultFileLocationsSource(
     }
 }
 
-internal fun isSystemSession(session: SessionEntity) = session.agentId == "__system__"
-
 internal fun hasPrivateSessionRoot(session: SessionEntity) =
     !isSystemSession(session) && !session.workspaceRootUuid.isNullOrBlank()
 

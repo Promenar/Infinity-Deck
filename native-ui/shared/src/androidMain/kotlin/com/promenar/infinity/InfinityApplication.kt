@@ -97,6 +97,7 @@ import com.promenar.infinity.data.model.ProviderConfig
 import com.promenar.infinity.data.model.toDomain
 import com.promenar.infinity.data.model.toCredentialUpdate
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
+import com.promenar.infinity.data.model.catalog.initialize
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.DefaultProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderRequestRouter

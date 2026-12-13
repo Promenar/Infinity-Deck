@@ -22,39 +22,15 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlin.coroutines.coroutineContext
 
-internal const val ADB_TRACE_PAGE_BYTES = 512 * 1024
-internal const val ADB_TRACE_TURN_TOOLS_BYTES = 192 * 1024
-
-internal enum class TraceInclude(val option: String) {
-    CONTENT("content"), REASONING("reasoning"), ARGUMENTS("arguments"), RESULTS("results"), STEPS("steps");
-
-    companion object {
-        val defaults = setOf(CONTENT, ARGUMENTS, RESULTS)
-        fun parse(csv: String): Set<TraceInclude>? {
-            val names = csv.split(',')
-            val fields = names.map { name -> entries.find { it.option == name } ?: return null }.toSet()
-            return fields.takeIf { it.size == names.size }
-        }
-    }
-}
-
-internal enum class RichTraceFormat { JSONL, TEXT }
-
-internal sealed interface RichTraceTarget {
-    data class Timeline(val page: TracePage, val include: Set<TraceInclude>) : RichTraceTarget
-    data class Call(val id: String, val attempt: Int?) : RichTraceTarget
-    data class Message(val id: String) : RichTraceTarget
-}
-
 internal class RichSessionTrace(
     private val db: InfinityDatabase,
     private val policy: AdbTracePolicy,
-) {
-    suspend fun legacyPrivacy(
+) : SessionTraceDetails {
+    override suspend fun legacyPrivacy(
         session: SessionEntity, row: MessageEntity, entries: List<ToolExecutionLedgerEntity>, deadline: AdbTraceDeadline,
     ): LegacyTracePrivacy = Snapshot(session, deadline, emptyMap()).legacyPrivacy(row, entries)
 
-    internal fun activeTheaterRows(
+    override fun activeTheaterRows(
         sessionId: String, page: TracePage?, deadline: AdbTraceDeadline,
     ): List<MessageEntity>? {
         val store = RichTraceStore(db, deadline, sessionId, policy.allowText)
@@ -68,10 +44,10 @@ internal class RichSessionTrace(
         return if (page == null) rows.asReversed() else rows
     }
 
-    internal fun activeTheaterSnapshots(sessionId: String, deadline: AdbTraceDeadline): List<JsonObject> =
+    override fun activeTheaterSnapshots(sessionId: String, deadline: AdbTraceDeadline): List<JsonObject> =
         RichTraceStore(db, deadline, sessionId, policy.allowText).storySnapshotRecords(sessionId)
 
-    suspend fun export(
+    override suspend fun export(
         requestedSession: String,
         target: RichTraceTarget,
         format: RichTraceFormat,
@@ -592,17 +568,7 @@ private data class TraceOwner(
     val indexIncomplete: Boolean,
 )
 
-internal data class LegacyTracePrivacy(
-    val spoilerLocked: Boolean = false,
-    val secretIds: Set<String> = emptySet(),
-    val unverifiedIds: Set<String> = emptySet(),
-    val receiptOmission: String? = null,
-    val theaterStateIds: Set<String> = emptySet(),
-)
 private data class TraceAssociation(val status: String, val message: MessageEntity? = null)
-
-internal fun isSecretReceipt(row: MessageEntity): Boolean =
-    isSecretTraceTool(row.name) || row.id.startsWith("secret_result_")
 
 private fun projectText(source: String?, omission: String?, redaction: RichTraceRedaction): JsonElement =
     if (omission != null) JsonPrimitive(traceOmitted(omission)) else redaction.payload(source)

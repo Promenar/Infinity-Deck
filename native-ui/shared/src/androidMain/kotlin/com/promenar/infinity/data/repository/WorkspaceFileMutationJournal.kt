@@ -513,7 +513,6 @@ class WorkspaceFileMutationRecoveryCoordinator(
     private fun conflict(message: String): Nothing = throw WorkspaceMutationRecoveryException(message)
 }
 
-internal const val LEGACY_ROOT_UNVERIFIED = "工作区根仍为旧版身份格式，且当前目录无法按旧格式核验，未自动迁移；文件、数据库与恢复记录均已保留"
 internal const val CREATE_OWNERSHIP_DIRECTORY = ".infinity_create_operations"
 internal const val CREATE_STAGED_NODE = "staged-node"
 internal const val CREATE_MANIFEST = "ownership-v1"

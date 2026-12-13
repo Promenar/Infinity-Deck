@@ -293,11 +293,11 @@ class DocumentReferenceExtractor(
         internal const val MAX_HTML_SOURCE_BYTES = 4L * 1024 * 1024
         private const val MAX_DOCX_EXPANDED_BYTES = 64L * 1024 * 1024
         private const val MAX_DOCX_ENTRIES = 2_048
-        const val DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        const val DOC_MIME = "application/msword"
-        const val HTML_MIME = "text/html"
-        val TEXT_MIME_TYPES = setOf("text/plain", "text/markdown", "text/csv", "application/json")
-        val SUPPORTED_MIME_TYPES = TEXT_MIME_TYPES + setOf("application/pdf", DOCX_MIME, DOC_MIME, HTML_MIME)
+        const val DOCX_MIME = DOCUMENT_REFERENCE_DOCX_MIME
+        const val DOC_MIME = DOCUMENT_REFERENCE_DOC_MIME
+        const val HTML_MIME = DOCUMENT_REFERENCE_HTML_MIME
+        val TEXT_MIME_TYPES get() = DOCUMENT_REFERENCE_TEXT_MIME_TYPES
+        val SUPPORTED_MIME_TYPES get() = SUPPORTED_DOCUMENT_REFERENCE_MIME_TYPES
 
         fun supports(entry: FileEntry): Boolean = !entry.isDirectory && entry.mimeType in SUPPORTED_MIME_TYPES &&
             entry.sizeBytes <= when (entry.mimeType) {

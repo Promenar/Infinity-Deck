@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.model
 
+import com.promenar.infinity.data.model.catalog.load
+
 import android.app.Application
 import android.content.res.AssetManager
 import com.google.common.truth.Truth.assertThat

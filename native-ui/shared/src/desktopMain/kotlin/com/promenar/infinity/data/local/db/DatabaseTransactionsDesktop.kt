@@ -41,3 +41,6 @@ internal actual suspend fun <R> RoomDatabase.runInDatabaseTransaction(block: sus
         }
     }
 }
+
+internal actual suspend fun RoomDatabase.isInPlatformDatabaseTransaction(): Boolean =
+    useWriterConnection { it.inTransaction() }

@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.sqlite.db.SimpleSQLiteQuery
-import androidx.sqlite.db.SupportSQLiteProgram
-import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.InfinityDatabase
@@ -67,11 +65,11 @@ class KgSessionGraphQueryPlanTest {
             "turnNodes" to KgSessionGraphQueries.turnNodes("s-0", (0..9).map { "a-0-$it" }, "shared"),
             "documents" to KgSessionGraphQueries.documents("n-0", 20),
             "sessionRefs" to KgSessionGraphQueries.sessionRefs("n-0", 20),
-            "subgraphNodes" to SimpleSQLiteQuery("SELECT n.* FROM kg_nodes n WHERE $nodePredicate " +
+            "subgraphNodes" to KgSessionGraphQuery("SELECT n.* FROM kg_nodes n WHERE $nodePredicate " +
                 "ORDER BY COALESCE(n.updated_at, n.created_at) DESC, n.id LIMIT ?", arrayOf<Any?>("shared", 300)),
-            "subgraphEdges" to SimpleSQLiteQuery("SELECT e.* FROM kg_edges e WHERE e.source_id IN (?) AND e.target_id IN (?) " +
+            "subgraphEdges" to KgSessionGraphQuery("SELECT e.* FROM kg_edges e WHERE e.source_id IN (?) AND e.target_id IN (?) " +
                 "AND $edgePredicate ORDER BY e.created_at DESC, e.id LIMIT ?", arrayOf<Any?>("n-0", "n-1", 1_200)),
-            "neighbours" to SimpleSQLiteQuery("SELECT DISTINCT n.* FROM kg_edges e JOIN kg_nodes n " +
+            "neighbours" to KgSessionGraphQuery("SELECT DISTINCT n.* FROM kg_edges e JOIN kg_nodes n " +
                 "ON n.id = CASE WHEN e.source_id = ? THEN e.target_id ELSE e.source_id END " +
                 "WHERE (e.source_id = ? OR e.target_id = ?) AND $edgePredicate AND $nodePredicate " +
                 "ORDER BY COALESCE(n.updated_at, n.created_at) DESC, n.id LIMIT ? OFFSET ?",
@@ -97,12 +95,8 @@ class KgSessionGraphQueryPlanTest {
         println("KG_SESSION_READ_MS ${(System.nanoTime() - started) / 1_000_000}")
     }
 
-    private fun explain(query: SupportSQLiteQuery): List<String> {
-        val explain = object : SupportSQLiteQuery {
-            override val sql = "EXPLAIN QUERY PLAN ${query.sql}"
-            override val argCount = query.argCount
-            override fun bindTo(statement: SupportSQLiteProgram) = query.bindTo(statement)
-        }
+    private fun explain(query: KgSessionGraphQuery): List<String> {
+        val explain = SimpleSQLiteQuery("EXPLAIN QUERY PLAN ${query.sql}", query.args)
         return database.openHelper.readableDatabase.query(explain).use { cursor ->
             buildList { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("detail"))) }
         }
