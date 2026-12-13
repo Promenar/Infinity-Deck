@@ -18,44 +18,129 @@ import com.promenar.infinity.recording.RecordingStore
 import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import com.promenar.infinity.desktop.service.*
+import com.promenar.infinity.data.remote.protocol.LlmProtocol
+import com.promenar.infinity.data.story.orchestration.StoryLlmGateway
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class DesktopCredentialSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val category: String,
+    val hasSecret: Boolean,
+)
 
 class DesktopAppGraph private constructor(
     val paths: DesktopAppPaths,
-    val databaseHandle: DesktopDatabaseHandle,
-    val secretStore: SecretStore,
+    private val databaseHandle: DesktopDatabaseHandle,
+    internal val secretStore: SecretStore,
+    protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)?,
+    storyLlmGateway: StoryLlmGateway?,
 ) : AutoCloseable {
-    val database: InfinityDatabase = databaseHandle.database
-    val sshHostStore = RoomSshHostStore(database.sshHostDao(), secretStore, database.keychainDao())
-    val keychainRepository = DefaultKeychainRepository(
+    internal val database: InfinityDatabase = databaseHandle.database
+    internal val sshHostStore = RoomSshHostStore(database.sshHostDao(), secretStore, database.keychainDao())
+    internal val keychainRepository = DefaultKeychainRepository(
         database.keychainDao(), database.sshHostDao(), sshHostStore, secretStore,
         SecretGitCredentialStore(secretStore), flowOf(emptyList()),
     )
-    val storyCatalogRepository = StoryCatalogRepository(
+    internal val storyCatalogRepository = StoryCatalogRepository(
         database, paths.portraitsDir.resolve("avatars"), StoryPortraitStore(paths.portraitsDir),
     )
-    val storyRoomManager = StoryRoomManager(database, storyCatalogRepository)
-    val storyAccessPolicy = StoryAccessPolicy(database)
+    internal val storyRoomManager = StoryRoomManager(database, storyCatalogRepository)
+    internal val storyAccessPolicy = StoryAccessPolicy(database)
     internal val storyRunStore = StoryRunStore(database, storyAccessPolicy, System::currentTimeMillis)
-    val storySnapshotService = StoryRoomSnapshotService(database, access = storyAccessPolicy)
+    internal val storySnapshotService = StoryRoomSnapshotService(database, access = storyAccessPolicy)
     internal val syncLanProvider = DesktopSyncLanProvider()
-    val seatbeltExecutor = MacSeatbeltExecutor()
+    internal val seatbeltExecutor = MacSeatbeltExecutor()
     internal val recordingStore = RecordingStore(paths.recordingsDir)
 
+    val settingsStore = DesktopSettingsStore(paths)
+    val providerStore = DesktopProviderStore(paths, secretStore)
+    val usageStore = DesktopUsageStore(paths, providerStore)
+    val llmRouter = DesktopLlmRouter(providerStore, usageStore, protocolFactory)
+    val chatService = DesktopChatService(database, paths, settingsStore, llmRouter, seatbeltExecutor)
+    val theaterService = DesktopTheaterService(database, storyCatalogRepository, storyRoomManager, storyAccessPolicy,
+        storyRunStore, storyLlmGateway ?: DesktopStoryLlmGateway(llmRouter, settingsStore), settingsStore)
+    val recordingService = DesktopRecordingService(paths, recordingStore, llmRouter)
+    val syncService = DesktopSyncService(paths, database, secretStore, settingsStore, providerStore, syncLanProvider,
+        beforeRestore = {
+            check(!recordingService.state.value.isRecording && recordingService.state.value.busyRecordingId == null) { "请先结束录音或转写" }
+            check(chatService.sessions.value.none { it.isGenerating } && theaterService.rooms.value.none { it.isGenerating }) { "请先结束聊天与剧场生成" }
+        }, afterRestore = { recordingService.refresh() })
+    private val closed = AtomicBoolean(false)
+
+    // 仅返回脱敏后的元数据摘要，绝不向 UI 暴露明文凭据。
+    suspend fun listCredentialsSummary(): List<DesktopCredentialSummary> = withContext(Dispatchers.IO) {
+        val providerItems = providerStore.state.value.providers.map { p ->
+            DesktopCredentialSummary(
+                id = "provider:${p.id}",
+                title = "${p.name} API Key",
+                subtitle = "macOS Keychain · ${p.baseUrl}",
+                category = "API_KEY",
+                hasSecret = p.hasApiKey,
+            )
+        }
+        val sshItems = database.sshHostDao().observeHosts().first().map { host ->
+            DesktopCredentialSummary(
+                id = "ssh:${host.id}",
+                title = host.alias.ifBlank { host.hostname },
+                subtitle = "${host.username}@${host.hostname}:${host.port} · ${host.authType}",
+                category = "SSH_HOST",
+                hasSecret = true,
+            )
+        }
+        val keychainItems = database.keychainDao().observeEntries().first().map { entry ->
+            DesktopCredentialSummary(
+                id = "keychain:${entry.id}",
+                title = entry.name,
+                subtitle = listOfNotNull(entry.category, entry.username, entry.url).joinToString(" · "),
+                category = entry.category,
+                hasSecret = true,
+            )
+        }
+        providerItems + sshItems + keychainItems
+    }
+
     // 数据库句柄负责按序关闭 Room、文件锁和进程内路径占用。
-    override fun close() = databaseHandle.close()
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        runBlocking(Dispatchers.IO) {
+            var failure: Throwable? = null
+            suspend fun closing(action: suspend () -> Unit) {
+                try { action() } catch (error: Throwable) { if (failure == null) failure = error else failure?.addSuppressed(error) }
+            }
+            closing { recordingService.shutdown() }
+            closing { syncService.shutdown() }
+            closing { chatService.shutdown() }
+            closing { theaterService.shutdown() }
+            closing { usageStore.close() }
+            closing { databaseHandle.close() }
+            failure?.let { throw it }
+        }
+    }
 
     companion object {
         fun create(
             paths: DesktopAppPaths = DesktopAppPaths.default(),
-            secretStore: SecretStore = MacKeychainSecretStore(indexFile = paths.dataDir.resolve("secret-index.json")),
+        ): DesktopAppGraph = create(paths, MacKeychainSecretStore(indexFile = paths.dataDir.resolve("secret-index.json")))
+
+        internal fun create(
+            paths: DesktopAppPaths = DesktopAppPaths.default(),
+            secretStore: SecretStore,
             queryDispatcher: CoroutineDispatcher = Dispatchers.IO,
+            protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)? = null,
+            storyLlmGateway: StoryLlmGateway? = null,
         ): DesktopAppGraph {
             paths.ensureCreated()
             InfinityLogger.init(paths.logsDir)
             val handle = DesktopDatabaseFactory.open(paths.databaseFile, queryDispatcher)
             try {
-                return DesktopAppGraph(paths, handle, secretStore)
+                return DesktopAppGraph(paths, handle, secretStore, protocolFactory, storyLlmGateway)
             } catch (failure: Throwable) {
                 runCatching { handle.close() }.onFailure(failure::addSuppressed)
                 throw failure
