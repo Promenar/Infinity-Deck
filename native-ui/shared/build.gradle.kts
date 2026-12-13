@@ -506,6 +506,7 @@ kotlin {
             resources.srcDir(desktopSharedAssetRoot)
         }
         desktopMain.dependencies {
+            implementation("org.apache.pdfbox:pdfbox:2.0.32")
             implementation(sherpaDesktopFiles)
             implementation(compose.desktop.currentOs)
             implementation("androidx.sqlite:sqlite-bundled:2.7.1")

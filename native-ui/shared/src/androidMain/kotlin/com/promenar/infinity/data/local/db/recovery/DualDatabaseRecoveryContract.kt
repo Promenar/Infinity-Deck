@@ -42,7 +42,6 @@ internal const val CURRENT_V31_IDENTITY = com.promenar.infinity.data.local.db.IN
 internal const val CURRENT_V30_IDENTITY = com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V30_IDENTITY_HASH
 internal const val CURRENT_V25_IDENTITY = com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V25_IDENTITY_HASH
 internal const val CURRENT_V24_IDENTITY = com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V24_IDENTITY_HASH
-internal const val DUAL_DATABASE_RECOVERY_INDEX_HOLD = "dual-database-recovery-hold-v1"
 internal const val RAG_WORKSPACE_SESSION_ID = "__infinity_rag_workspace__"
 internal const val RAG_SYSTEM_AGENT_ID = "__system__"
 
