@@ -19,6 +19,7 @@ actual interface LegacyPreferences {
 
 actual abstract class LegacyImageUri {
     internal abstract val file: java.io.File
+    actual abstract override fun toString(): String
 }
 
 internal actual fun legacyPreferences(context: LegacyContext): KeyValueStoreFactory = context.services.preferences

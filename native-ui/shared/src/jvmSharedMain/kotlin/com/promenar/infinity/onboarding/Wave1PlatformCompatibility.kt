@@ -7,7 +7,9 @@ import com.promenar.infinity.data.security.SecretStore
 expect abstract class LegacyContext
 expect open class LegacyApplication
 expect interface LegacyPreferences
-expect abstract class LegacyImageUri
+expect abstract class LegacyImageUri {
+    abstract override fun toString(): String
+}
 
 internal expect fun legacyPreferences(context: LegacyContext): KeyValueStoreFactory
 internal expect fun legacyPreferences(application: LegacyApplication): KeyValueStoreFactory
