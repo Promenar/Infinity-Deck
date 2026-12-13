@@ -59,8 +59,6 @@ data class StoryPortraitManifest(
         (listOfNotNull(default) + expressions.values).flatMapTo(linkedSetOf()) { it.paths() }
 }
 
-internal const val STORY_PORTRAIT_EXTENSION = "infinity_portrait"
-
 private fun CharacterCardEntity.extensionObject(): JsonObject =
     if (rawExtensionsJson.isBlank()) JsonObject(emptyMap())
     else requireNotNull(storySnapshotJson.parseToJsonElement(rawExtensionsJson) as? JsonObject) { "角色扩展须为 JSON 对象" }

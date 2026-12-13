@@ -82,5 +82,7 @@ abstract class SshHostDao : SshHostCredentialQueries() {
     }
 }
 
-/** 平台凭据读取入口，Android 保留同步查询合同。 */
+/** 平台凭据读取入口，Android 保留同步查询合同，Desktop 复用协程 DAO 查询。 */
 expect abstract class SshHostCredentialQueries()
+
+internal expect fun SshHostDao.findByIdSyncForCredential(id: String): SshHostEntity?

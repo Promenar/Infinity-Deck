@@ -8,7 +8,7 @@ import com.promenar.infinity.data.model.catalog.MetadataSource
 import com.promenar.infinity.data.model.catalog.ModelMetadataOverride
 import com.promenar.infinity.data.remote.stableModelId
 
-internal const val CUSTOM_MODEL_PRICING_OVERRIDES_KEY = "custom_model_pricing_overrides"
+
 
 internal val USER_EDITABLE_MODEL_FIELDS = setOf(
     "remoteModelId",

@@ -1,17 +1,16 @@
 package com.promenar.infinity.ui.settings
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 
 class SecureSecretUiContractTest {
-    private fun source(relative: String): String = String(
-        Files.readAllBytes(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/$relative")),
-        Charsets.UTF_8,
-    )
+    private val nativeUiRoot = findNativeUiRoot()
+
+    private fun source(relative: String): String = resolveSharedSource(nativeUiRoot, relative).readText()
 
     @Test
     fun `provider presets advertise only implemented protocols`() {

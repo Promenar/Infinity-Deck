@@ -177,8 +177,8 @@ private fun Request.withProxyCredentials(endpoint: BuiltInProxyEndpoint, publicT
     }.build()
 
 object BuiltInProxyConfig {
-    const val HTTP = "INFINITY_PROXY_HTTP"
-    const val SOCKS = "INFINITY_PROXY_SOCKS"
+    const val HTTP = BUILT_IN_PROXY_HTTP_ENV
+    const val SOCKS = BUILT_IN_PROXY_SOCKS_ENV
     const val NO_PROXY = "INFINITY_PROXY_NO_PROXY"
     val environmentKeys: Set<String> = setOf(HTTP, SOCKS, NO_PROXY)
 

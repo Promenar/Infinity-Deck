@@ -1,18 +1,16 @@
 package com.promenar.infinity.ui.ssh
 
 import com.google.common.truth.Truth.assertWithMessage
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 
 /** SSH 设置页可能出现的错误码都要有可读文案，不能把代码原样显示给用户。 */
 class SshErrorMessagesTest {
-    private val moduleRoot: Path = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
-        if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
     private fun source(relativePath: String): String =
-        String(Files.readAllBytes(moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/$relativePath")), Charsets.UTF_8)
+        resolveSharedSource(nativeUiRoot, relativePath).readText()
 
     @Test
     fun `表单与私钥载入抛出的错误码全部有文案`() {

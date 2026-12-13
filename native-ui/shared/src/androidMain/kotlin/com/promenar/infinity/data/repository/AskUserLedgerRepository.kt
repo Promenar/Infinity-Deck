@@ -26,7 +26,7 @@ import java.util.UUID
 data class AskUserBatchResult(val pending: PendingQuestion?, val messages: List<Message>)
 
 /** 回答、工具结果与唯一的续跑助手消息在同一事务中创建。 */
-data class AskUserResumption(val result: Message, val assistant: Message, val user: Message)
+
 
 /** 沿用账本文本状态和助手消息的工具参数；不改变 Room 表结构。 */
 class AskUserLedgerRepository(

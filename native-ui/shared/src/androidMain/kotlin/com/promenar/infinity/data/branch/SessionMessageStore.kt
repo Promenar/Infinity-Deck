@@ -6,6 +6,7 @@ import com.promenar.infinity.data.model.*
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.repository.INTERACTIVE_OUTCOME_ACK_PREFIX
 import com.promenar.infinity.data.repository.INTERACTIVE_OUTCOME_NAME
+import com.promenar.infinity.data.repository.SESSION_DELIVERY_MESSAGE_NAME
 import com.promenar.infinity.data.repository.interactiveOutcomeAck
 import com.promenar.infinity.domain.branch.*
 import com.promenar.infinity.domain.trigger.*
@@ -209,7 +210,7 @@ class SessionMessageStore(
     companion object {
         const val SENT_MESSAGE_NAME = "session_message_sent"
         const val RECORD_MESSAGE_NAME = "session_message_record"
-        const val DELIVERY_MESSAGE_NAME = "session_message_delivery"
+        const val DELIVERY_MESSAGE_NAME = SESSION_DELIVERY_MESSAGE_NAME
         const val WAKE_MESSAGE_NAME = "session_message_wake"
         const val PAUSED_MESSAGE_NAME = "session_auto_processing_paused"
         internal val internalMessageNames = listOf(DELIVERY_MESSAGE_NAME, WAKE_MESSAGE_NAME,

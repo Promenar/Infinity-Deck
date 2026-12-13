@@ -2,11 +2,20 @@ package com.promenar.infinity.data.backup
 
 import com.google.common.truth.Truth.assertWithMessage
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.sharedPackageRoots
 import org.junit.Test
-import java.nio.file.Files
-import java.nio.file.Path
 
 class BackupPreferenceInventoryTest {
+    private fun productionSources(): List<Pair<String, String>> {
+        val nativeUiRoot = findNativeUiRoot()
+        val desktopRoot = nativeUiRoot.resolve("shared/src/desktopMain")
+        return sharedPackageRoots(nativeUiRoot).filterNot { it.startsWith(desktopRoot) }.flatMap { root ->
+            root.walkTopDown().filter { it.isFile && it.extension == "kt" }
+                .map { it.relativeTo(root).invariantSeparatorsPath to it.readText() }.toList()
+        }
+    }
+
     private val injectedNamespaces = mapOf(
         "data/generation/P0RuntimeControls.kt#prefs" to "infinity_settings",
         "onboarding/OnboardingStateStore.kt#legacyPreferences" to "infinity_prefs",
@@ -83,13 +92,9 @@ class BackupPreferenceInventoryTest {
 
     @Test
     fun `生产偏好读写类型与备份契约一致`() {
-        val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity")
-        val sources = Files.walk(sourceRoot).use { stream ->
-            stream.filter { Files.isRegularFile(it) && it.toString().endsWith(".kt") }
-                .toList().associate { sourceRoot.relativize(it).toString() to Files.readString(it) }
-        }
+        val sources = productionSources()
         val constants = mutableMapOf<String, MutableSet<String>>()
-        sources.values.forEach { source ->
+        sources.forEach { (_, source) ->
             stringConstants.findAll(source).forEach { match ->
                 constants.getOrPut(match.groupValues[1], ::mutableSetOf).add(match.groupValues[2])
             }
@@ -435,10 +440,7 @@ class BackupPreferenceInventoryTest {
 
     @Test
     fun `all literal production preference keys are explicitly allowed or denied`() {
-        val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity")
-        val files = Files.walk(sourceRoot).use { stream ->
-            stream.filter { Files.isRegularFile(it) && it.toString().endsWith(".kt") }.toList()
-        }
+        val sources = productionSources()
         val preferenceDeclaration = Regex(
             "(?:val|var)\\s+(\\w+)[^=]*=?[\\s\\S]{0,160}?getSharedPreferences\\(\\s*\"([^\"]+)\""
         )
@@ -455,8 +457,7 @@ class BackupPreferenceInventoryTest {
                 "(?:(?:get|put)(?:String|StringSet|Boolean|Int|Long|Float)|contains|remove)\\(\\s*\"([^\"]+)\""
         )
 
-        files.forEach { file ->
-            val text = Files.readAllBytes(file).toString(Charsets.UTF_8)
+        sources.forEach { (file, text) ->
             val receiverNamespaces = (if ("getSharedPreferences" in text) preferenceDeclaration.findAll(text) else emptySequence()).associate {
                 it.groupValues[1] to it.groupValues[2]
             }
@@ -470,8 +471,7 @@ class BackupPreferenceInventoryTest {
                         .replace("\${id}", "sample")
                         .replace("\${modelId}", "sample")
                 }
-                val relative = sourceRoot.relativize(file).toString()
-                val declaredNamespace = receiverNamespaces[receiver] ?: injectedNamespaces["$relative#$receiver"]
+                val declaredNamespace = receiverNamespaces[receiver] ?: injectedNamespaces["$file#$receiver"]
                 if (declaredNamespace == null) {
                     if (receiver.contains("pref", ignoreCase = true) || receiver in typedPreferenceReceivers) {
                         assertWithMessage("疑似 SharedPreferences receiver 未解析，必须显式登记: $file -> $receiver")
@@ -488,8 +488,7 @@ class BackupPreferenceInventoryTest {
             }
             (if ("edit" in text) editorChain.findAll(text) else emptySequence()).forEach { chain ->
                 val receiver = chain.groupValues[1]
-                val relative = sourceRoot.relativize(file).toString()
-                val namespace = receiverNamespaces[receiver] ?: injectedNamespaces["$relative#$receiver"]
+                val namespace = receiverNamespaces[receiver] ?: injectedNamespaces["$file#$receiver"]
                 assertWithMessage("edit/apply receiver 未解析，必须显式登记: $file -> $receiver")
                     .that(namespace).isNotNull()
                 editorPut.findAll(chain.groupValues[2]).forEach { put ->
@@ -505,8 +504,7 @@ class BackupPreferenceInventoryTest {
             }
             (if ("edit" in text) editorScope.findAll(text) else emptySequence()).forEach { scope ->
                 val receiver = scope.groupValues[1]
-                val relative = sourceRoot.relativize(file).toString()
-                val namespace = receiverNamespaces[receiver] ?: injectedNamespaces["$relative#$receiver"]
+                val namespace = receiverNamespaces[receiver] ?: injectedNamespaces["$file#$receiver"]
                 assertWithMessage("edit().apply scope receiver 未解析，必须显式登记: $file -> $receiver")
                     .that(namespace).isNotNull()
                 scopePut.findAll(scope.groupValues[2]).forEach { put ->
