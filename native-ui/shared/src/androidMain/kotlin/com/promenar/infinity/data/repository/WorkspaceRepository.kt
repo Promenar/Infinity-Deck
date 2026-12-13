@@ -27,12 +27,6 @@ import com.promenar.infinity.data.rag.FileIndexEventSink
 import kotlinx.coroutines.CancellationException
 
 
-interface WorkspaceDeleteBarrierLease {
-    suspend fun awaitReady()
-    suspend fun commit()
-    suspend fun abort()
-}
-
 private object NoOpWorkspaceDeleteBarrierLease : WorkspaceDeleteBarrierLease {
     override suspend fun awaitReady() = Unit
     override suspend fun commit() = Unit

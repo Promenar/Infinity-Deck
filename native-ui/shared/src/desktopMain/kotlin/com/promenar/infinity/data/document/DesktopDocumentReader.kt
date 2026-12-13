@@ -29,7 +29,7 @@ import org.apache.poi.xslf.usermodel.XSLFTextShape
 import org.apache.poi.xwpf.extractor.XWPFWordExtractor
 import org.apache.poi.xwpf.usermodel.XWPFDocument
 
-object DesktopPdfExtractor : PlatformPdfExtractor {
+private object DesktopAttachmentPdfExtractor : PlatformPdfExtractor {
     override suspend fun extractText(file: File): String = withContext(Dispatchers.IO) {
         WkBridgeNative.load()
         WkBridgeNative.extractPdfText(file.path, MAX_OUTPUT)
@@ -41,7 +41,7 @@ object DesktopPdfExtractor : PlatformPdfExtractor {
 
 /** 读取用户选定的本地文件，沿用会话附件的正文、摘要和预算合同。 */
 class DesktopDocumentReader(
-    private val pdf: PlatformPdfExtractor = DesktopPdfExtractor,
+    private val pdf: PlatformPdfExtractor = DesktopAttachmentPdfExtractor,
     private val maxBytes: Int = MAX_CONTEXT_DOCUMENT_BYTES.toInt(),
 ) {
     init { require(maxBytes in 1 until Int.MAX_VALUE) }

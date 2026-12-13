@@ -28,7 +28,7 @@ fun FileOperationRepository(
     clock, executionGate, textPolicy, identityBaselines,
 )
 
-private class AndroidWorkspaceContentFileOps(private val files: WorkspaceFileOps) : WorkspaceContentFileOps {
+internal class AndroidWorkspaceContentFileOps(private val files: WorkspaceFileOps) : WorkspaceContentFileOps {
     override fun readLimited(root: Path, relative: List<String>, maxBytes: Long): ByteArray =
         translateLimit { files.readLimited(root, relative, maxBytes) }
 
