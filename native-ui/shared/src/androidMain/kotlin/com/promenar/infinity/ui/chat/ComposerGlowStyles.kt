@@ -35,6 +35,7 @@ import com.promenar.infinity.ui.common.motion.actOn
 import com.promenar.infinity.ui.common.motion.breath
 import com.promenar.infinity.ui.common.motion.clamp01
 import com.promenar.infinity.ui.common.motion.createRoundedRingHaloShader
+import com.promenar.infinity.ui.common.motion.draw
 import com.promenar.infinity.ui.common.motion.evenBlink
 import com.promenar.infinity.ui.common.motion.fract
 import com.promenar.infinity.ui.common.motion.heartbeat

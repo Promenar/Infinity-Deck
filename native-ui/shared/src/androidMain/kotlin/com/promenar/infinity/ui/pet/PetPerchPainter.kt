@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import com.promenar.infinity.ui.common.motion.GaussianDiskSpriteCache
+import com.promenar.infinity.ui.common.motion.bitmap
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt

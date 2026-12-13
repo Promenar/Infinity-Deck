@@ -3,9 +3,6 @@ package com.promenar.infinity.ui.common
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,14 +42,13 @@ private val LocalFocusTapRegions = staticCompositionLocalOf<FocusTapRegions?> { 
 private const val TapSlopPx = 24f
 
 /** 输入框以外的点按退出输入的区域；坐标统一取根布局坐标，区域内外的输入框都可登记。 */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FocusDismissArea(modifier: Modifier = Modifier, content: @Composable (Modifier) -> Unit) {
     val regions = remember { FocusTapRegions() }
     val focusManager = LocalFocusManager.current
     val origin = remember { arrayOf(Offset.Zero) }
     // 系统返回收起键盘时输入框仍保持焦点，这里一并退出。
-    val imeVisible = WindowInsets.isImeVisible
+    val imeVisible = rememberPlatformImeVisible()
     val imeWasVisible = remember { booleanArrayOf(false) }
     LaunchedEffect(imeVisible) {
         if (imeWasVisible[0] && !imeVisible) focusManager.clearFocus()
