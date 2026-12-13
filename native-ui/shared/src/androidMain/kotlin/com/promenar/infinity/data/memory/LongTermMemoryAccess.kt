@@ -16,11 +16,7 @@ object LongTermMemoryPreferences {
     fun setEnabled(settings: SharedPreferences, enabled: Boolean) { settings.edit().putBoolean(KEY, enabled).apply() }
 }
 
-interface LongTermMemoryAccess {
-    suspend fun isEnabled(session: Session): Boolean
-    suspend fun isEnabled(sessionId: String): Boolean
-    suspend fun ownerForSession(sessionId: String): String? = null
-}
+interface LongTermMemoryAccess : com.promenar.infinity.domain.ports.LongTermMemoryPort
 
 /** 工具续轮与真正执行前都读取当前助手隐私设置，不复用旧的可见性快照。 */
 class RoomLongTermMemoryAccess(

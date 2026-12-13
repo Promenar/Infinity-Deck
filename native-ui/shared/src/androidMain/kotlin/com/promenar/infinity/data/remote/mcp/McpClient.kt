@@ -53,7 +53,7 @@ class McpClient(
     private val connectionSettings: McpConnectionSettings? = null,
     private val serverId: String? = null,
     private val isCurrent: () -> Boolean = { true },
-) {
+) : com.promenar.infinity.domain.ports.McpClientPort {
     private val endpointKind = McpEndpointPolicy.kind(serverUrl)
     val defaultToolRisk: ToolRisk
         get() = if (endpointKind == McpEndpointPolicy.Kind.LOOPBACK_HTTP) ToolRisk.PROCESS else ToolRisk.UNKNOWN
@@ -65,7 +65,7 @@ class McpClient(
         require(isAllowed()) { "MCP_ENDPOINT_INVALID" }
     }
 
-    suspend fun listTools(): List<McpTool> {
+    override suspend fun listTools(): List<McpTool> {
         val tools = mutableListOf<McpTool>()
         val names = mutableSetOf<String>()
         val cursors = mutableSetOf<String>()
@@ -108,10 +108,13 @@ class McpClient(
         return tools
     }
 
-    suspend fun callTool(
+    suspend fun callTool(name: String, arguments: JsonElement): JsonElement =
+        callTool(name, arguments, discoveredHeaderParameters[name].orEmpty())
+
+    override suspend fun callTool(
         name: String,
         arguments: JsonElement,
-        headerParameters: Set<String> = discoveredHeaderParameters[name].orEmpty(),
+        headerParameters: Set<String>,
     ): JsonElement {
         if (!TOOL_NAME.matches(name)) throw McpProtocolException("MCP_TOOL_NAME_INVALID")
         val argumentObject = arguments as? JsonObject
@@ -418,11 +421,3 @@ internal object McpInputSchemaPolicy {
     private val HEADER_NAME = Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")
     private val PRIMITIVE_TYPES = setOf("string", "integer", "boolean")
 }
-
-data class McpTool(
-    val name: String,
-    val description: String,
-    val inputSchema: String,
-    val advertisedInputSchema: String = inputSchema,
-    val headerParameters: Set<String> = emptySet(),
-)

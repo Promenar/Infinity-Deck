@@ -106,7 +106,6 @@ import com.promenar.infinity.data.chat.queue.QueuePauseReason
 import com.promenar.infinity.data.chat.queue.QueuedMessage
 import com.promenar.infinity.data.chat.queue.PanelMessageOrigin
 import com.promenar.infinity.data.production.PanelMessageListener
-import com.promenar.infinity.data.production.captureWithdrawal
 import com.promenar.infinity.domain.generation.GenerationPhase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -289,12 +288,6 @@ enum class BackgroundWarningKind { FGS_UNAVAILABLE, NOTIFICATIONS_UNAVAILABLE }
  * [withMemory] 表示其中有已记入记忆的回复，提示需说明记忆一并删除。
  */
 data class DeletionUndo(val token: String, val count: Int, val withMemory: Boolean = false)
-
-/** “本轮记忆”面板的内容：本轮写入的片段，以及决定其他会话能否检索到它的设置。 */
-data class TurnMemoryDetails(
-    val chunks: List<String>,
-    val shareWithOtherAgents: Boolean,
-)
 
 /** 用户在待办面板上“标记完成”后可撤销的记录；[previousStatuses] 为各步骤原状态。 */
 data class TaskCompletionUndo(

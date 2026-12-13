@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.mediagen.comfy
 
+import com.promenar.infinity.domain.tool.COMFY_FIXED_OVERRIDE_TARGET_PREFIX
 import com.promenar.infinity.domain.mediagen.WorkflowFixedOverrideDiff
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -34,7 +35,7 @@ data class ComfyFixedOverridePreflight(
  * - 审批通过后仅当次运行生效，绝不改写原工作流基线。
  */
 object ComfyFixedOverrideApprovalPlanner {
-    const val TARGET_PREFIX = "comfy-fixed-override:"
+    const val TARGET_PREFIX = COMFY_FIXED_OVERRIDE_TARGET_PREFIX
     const val REASON_MAX_LENGTH = 300
 
     fun isOverrideTarget(target: String?): Boolean = target?.startsWith(TARGET_PREFIX) == true

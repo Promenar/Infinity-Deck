@@ -1,10 +1,25 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.agent.PresetAgents
+import com.promenar.infinity.data.branch.BranchPlanLedger
+import com.promenar.infinity.data.branch.BranchSessionService
+import com.promenar.infinity.data.chat.queue.ComposerQueueStore
+import com.promenar.infinity.data.chat.queue.FileComposerQueueStore
 import com.promenar.infinity.data.git.remote.SecretGitCredentialStore
 import com.promenar.infinity.data.keychain.DefaultKeychainRepository
 import com.promenar.infinity.data.local.db.DesktopDatabaseFactory
 import com.promenar.infinity.data.local.db.DesktopDatabaseHandle
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.repository.AgentRepository
+import com.promenar.infinity.data.repository.AskUserLedgerRepository
+import com.promenar.infinity.data.repository.FileOperationRepository
+import com.promenar.infinity.data.repository.MessageRepository
+import com.promenar.infinity.data.repository.ParameterSchemeRepository
+import com.promenar.infinity.data.repository.SessionRepository
+import com.promenar.infinity.data.repository.SkillRepository
+import com.promenar.infinity.data.repository.StateBoardRepository
+import com.promenar.infinity.data.session.BranchSessionUseCase
+import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +35,14 @@ import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.sync.transport.DesktopSyncLanProvider
 import com.promenar.infinity.recording.RecordingStore
 import com.promenar.infinity.utils.InfinityLogger
+import com.promenar.infinity.ui.chat.ChatStore
+import java.io.File
+import java.net.URI
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -82,6 +104,47 @@ class DesktopAppGraph private constructor(
     val usageStore = DesktopUsageStore(paths, providerStore)
     val llmRouter = DesktopLlmRouter(providerStore, usageStore, protocolFactory)
     val chatService = DesktopChatService(database, paths, settingsStore, llmRouter, seatbeltExecutor)
+
+    // 与现有桌面服务使用同一 Room 句柄，仓储写入会进入既有会话观察流。
+    val agentRepository = AgentRepository(database.agentDao(), database.agentRuleRevisionDao(), database)
+    val parameterSchemeRepository = ParameterSchemeRepository(database.parameterSchemeDao())
+    val sessionRepository = SessionRepository(database.sessionDao(), database.messageDao(), database = database)
+    val messageRepository = MessageRepository(database.messageDao())
+    val skillRepository = SkillRepository(database.skillDao())
+    val stateBoardRepository = StateBoardRepository(database)
+    val presetAgents get() = PresetAgents.defaults
+    private val sessionExecutionGate = SessionExecutionGate()
+    val fileOperationRepository = FileOperationRepository(database.fileEntryDao(), database.fileVersionDao(), executionGate = sessionExecutionGate)
+    val composerQueueStore: ComposerQueueStore = FileComposerQueueStore(
+        root = paths.dataDir.resolve("composer-queue"),
+        openImage = { source ->
+            val file = if (source.startsWith("file:")) File(URI(source)) else File(source)
+            file.takeIf { it.isAbsolute && it.isFile }?.inputStream()
+        },
+        isUserPersisted = { sessionId, messageId ->
+            database.messageDao().getById(messageId)?.let { it.sessionId == sessionId && it.role == "user" } == true
+        },
+    )
+    private val branchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val branchSessionService = BranchSessionService(
+        database = database,
+        plans = BranchPlanLedger(database, sessionExecutionGate),
+        questions = AskUserLedgerRepository(database, sessionExecutionGate),
+        scope = branchScope,
+        coordinator = null,
+        store = ChatStore(),
+        messages = null,
+        load = sessionRepository::getById,
+        ensurePrivateRoot = { error("桌面端尚未接入分支自动准备") },
+        worktrees = null,
+        mailbox = null,
+        gate = sessionExecutionGate,
+        track = {},
+        worktreeFailedText = { it },
+        historyBranches = BranchSessionUseCase(database),
+        activateSession = chatService::selectSession,
+    )
+
     val theaterService = DesktopTheaterService(database, storyCatalogRepository, storyRoomManager, storyAccessPolicy,
         storyRunStore, storyLlmGateway ?: DesktopStoryLlmGateway(llmRouter, settingsStore), settingsStore)
     val recordingService = DesktopRecordingService(paths, recordingStore, llmRouter)
@@ -134,6 +197,7 @@ class DesktopAppGraph private constructor(
             }
             closing { recordingService.shutdown() }
             closing { syncService.shutdown() }
+            closing { branchScope.coroutineContext[Job]?.cancelAndJoin() }
             closing { chatService.shutdown() }
             closing { theaterService.shutdown() }
             closing { usageStore.close() }

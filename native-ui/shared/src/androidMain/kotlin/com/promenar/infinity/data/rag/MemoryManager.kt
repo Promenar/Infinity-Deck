@@ -24,7 +24,10 @@ class MemoryManager(
     val ragConfig: RagConfiguration = RagConfiguration(),  // 改为 public 以支持 ContextBuilder 读取全局 KG 开关
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
-) {
+) : com.promenar.infinity.domain.ports.MemorySearchPort {
+    override suspend fun searchMemory(session: Session, query: String): List<RagReference> =
+        retrieveContext(query, session.id, RetrieveOptions(enableDocs = false, allowQueryRewrite = false)).references
+
     private val scopeResolver by lazy { RetrievalScopeResolver(graphStore.database) }
 
     data class RetrieveOptions(

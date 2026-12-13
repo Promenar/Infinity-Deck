@@ -92,7 +92,7 @@ data class CanvasPatch(val find: String, val replace: String)
 
 class CanvasException(val code: String, override val message: String) : Exception(message)
 
-interface CanvasStore {
+interface CanvasStore : com.promenar.infinity.domain.ports.SessionCanvasCleaner {
     suspend fun list(sessionId: String): List<CanvasMetadata>
     fun observe(sessionId: String): Flow<List<CanvasMetadata>>
     suspend fun create(sessionId: String, title: String, html: String, createdByMessageId: String): CanvasDocument
@@ -130,6 +130,6 @@ interface CanvasStore {
         expectedVersion: Int? = null,
     ): CanvasDocument = throw CanvasException("UNSUPPORTED", "当前存储不支持原型。")
 
-    suspend fun deleteSession(sessionId: String)
-    suspend fun copySession(sourceSessionId: String, targetSessionId: String, messageIdMap: Map<String, String>)
+    override suspend fun deleteSession(sessionId: String)
+    override suspend fun copySession(sourceSessionId: String, targetSessionId: String, messageIdMap: Map<String, String>)
 }

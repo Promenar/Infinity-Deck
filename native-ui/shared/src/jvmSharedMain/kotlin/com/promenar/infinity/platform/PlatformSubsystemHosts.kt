@@ -48,6 +48,11 @@ interface PlatformImageCodec {
 
 interface PlatformPdfExtractor {
     suspend fun extractText(file: File): String
+
+    /** 文档索引按页增量提取，页回调返回 false 时停止。返回源文件总页数。 */
+    interface Streaming : PlatformPdfExtractor {
+        fun writePages(file: File, output: java.io.Writer, pageCompleted: () -> Boolean): Int
+    }
 }
 
 /** 平台宿主集中注入，业务不创建第二套密钥库、路径或原生运行时。 */

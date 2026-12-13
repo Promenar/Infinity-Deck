@@ -3867,32 +3867,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         observer: (com.promenar.infinity.data.rag.VectorizationQueue) -> Unit,
     ): AutoCloseable = vectorizationQueueResource.observeInstances(observer)
 
-    val defaultAgents: List<com.promenar.infinity.domain.model.Agent> by lazy {
-        // DB 只保存与 Locale 无关的稳定 fallback；显示与编辑按 Activity 当前 Locale 叠加。
-        val preset = com.promenar.infinity.data.agent.PresetAgents
-        listOf(
-            com.promenar.infinity.domain.model.Agent(
-                id = "default",
-                name = preset.fallbackName("default"),
-                description = preset.fallbackDescription("default"),
-                icon = "sym:all_inclusive", color = "#6366F1", isPinned = true
-            ),
-            com.promenar.infinity.domain.model.Agent(
-                id = "coder",
-                name = preset.fallbackName("coder"),
-                description = preset.fallbackDescription("coder"),
-                systemPrompt = com.promenar.infinity.data.agent.PresetAgentPrompts.forAgentId("coder"),
-                icon = "sym:terminal", color = "#3B82F6"
-            ),
-            com.promenar.infinity.domain.model.Agent(
-                id = "writer",
-                name = preset.fallbackName("writer"),
-                description = preset.fallbackDescription("writer"),
-                systemPrompt = com.promenar.infinity.data.agent.PresetAgentPrompts.forAgentId("writer"),
-                icon = "sym:ink_pen", color = "#10B981"
-            )
-        )
-    }
+    val defaultAgents: List<com.promenar.infinity.domain.model.Agent>
+        get() = com.promenar.infinity.data.agent.PresetAgents.defaults
 
     fun updateProvider(
         protocolType: ProtocolType,

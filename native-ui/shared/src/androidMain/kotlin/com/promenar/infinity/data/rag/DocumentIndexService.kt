@@ -411,14 +411,3 @@ class RoomDocumentIndexService(
 }
 
 private const val DOCUMENT_REFERENCE_TYPE = "document_reference"
-
-class RoomDocumentArtifacts(
-    private val database: InfinityDatabase,
-) {
-    suspend fun clear(workspaceRootUuid: String, fileUuid: String, deleteTags: Boolean, clearVectors: Boolean = true,
-                      clearGraph: Boolean = true, preserveGraphOrder: Boolean = false) {
-        if (clearVectors) database.vectorDao().deleteByDocId(fileUuid)
-        if (clearGraph) GraphStore(database).clearGraphForDoc(fileUuid, preserveOrder = preserveGraphOrder)
-        if (deleteTags) database.documentTagDao().deleteByDocId(fileUuid)
-    }
-}

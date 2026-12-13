@@ -56,6 +56,6 @@ class BranchWorktreeWorkspaceResolver(
 
     companion object {
         const val KIND = "branch_worktree"
-        const val ID_PREFIX = "branch-worktree:"
+        const val ID_PREFIX = BRANCH_WORKTREE_ID_PREFIX
     }
 }

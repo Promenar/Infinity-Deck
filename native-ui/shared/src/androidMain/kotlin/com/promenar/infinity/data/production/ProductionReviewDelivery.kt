@@ -16,14 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** 会话把带来源标记的面板消息写入或撤回时的回调。 */
-interface PanelMessageListener {
-    suspend fun delivered(sessionId: String, origin: PanelMessageOrigin)
-    suspend fun withdrawn(sessionId: String, origin: PanelMessageOrigin)
-}
-
-/** 在投递前捕获本次接收序号，避免旧撤回回调影响同轮次的重新发送。 */
-internal fun PanelMessageListener.captureWithdrawal(sessionId: String, origin: PanelMessageOrigin): suspend () -> Unit =
-    if (this is ProductionReviewDispatcher) withdrawalCallback(sessionId, origin) else suspend { withdrawn(sessionId, origin) }
+interface PanelMessageListener : com.promenar.infinity.domain.ports.QueueReviewNotifier
 
 enum class ReviewDispatchResult { STARTED, QUEUED, EMPTY, ALREADY_QUEUED, IMPORTING, APPROVAL_PENDING, UNAVAILABLE }
 data class ReviewDispatch(val result: ReviewDispatchResult, val round: Int = 0, val count: Int = 0)
@@ -105,7 +98,10 @@ class ProductionReviewDispatcher(
         Unit
     }
 
-    internal fun withdrawalCallback(sessionId: String, origin: PanelMessageOrigin): suspend () -> Unit {
+    override fun captureWithdrawal(sessionId: String, origin: PanelMessageOrigin): suspend () -> Unit =
+        withdrawalCallback(sessionId, origin)
+
+    private fun withdrawalCallback(sessionId: String, origin: PanelMessageOrigin): suspend () -> Unit {
         val attempt = attempts[origin]
         return { withdraw(sessionId, origin, attempt) }
     }

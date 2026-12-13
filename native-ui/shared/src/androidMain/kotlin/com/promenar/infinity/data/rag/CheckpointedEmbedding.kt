@@ -21,13 +21,6 @@ internal data class EmbeddingCheckpointIdentity(
     val chunkOverlap: Int,
 )
 
-data class EmbeddingBatchProgress(
-    val processed: Int,
-    val total: Int,
-    val lastError: String? = null,
-    val isRetrying: Boolean = false,
-)
-
 /** 中文按一个 UTF-16 单元估算一个 token，补充字符按两个单元估算。 */
 internal fun embeddingBatchRanges(texts: List<String>): List<IntRange> {
     val ranges = mutableListOf<IntRange>()

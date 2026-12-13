@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.production
 
+import com.promenar.infinity.domain.tool.PRODUCTION_LOCK_TARGET_PREFIX
 import java.security.MessageDigest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -59,7 +60,7 @@ data class ProductionLockPreflight(
  * - 受锁定项受影响时返回确定性 [ProductionLockPreflight] 及其 `production-lock:` 授权目标供审批卡展示与事务复核。
  */
 object ProductionLockApprovalPlanner {
-    const val TARGET_PREFIX = "production-lock:"
+    const val TARGET_PREFIX = PRODUCTION_LOCK_TARGET_PREFIX
     const val REASON_MAX_LENGTH = 300
     private val LOCK_TARGET_REGEX = Regex("^production-lock:[^:]+:r([0-9]+):[0-9a-f]{24}$")
 
