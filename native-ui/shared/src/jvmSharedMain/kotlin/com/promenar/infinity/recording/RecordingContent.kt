@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.recording
 
 import androidx.compose.animation.AnimatedContent
@@ -1224,7 +1226,7 @@ internal fun RecordingPageContent(
                     val visibleSpeakerSession = rememberLastNonNull(
                         shown?.takeIf { it.distinguishSpeakers && !view.active },
                     )
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = shown?.distinguishSpeakers == true && !view.active,
                         enter = InfinityMotion.expandIn,
                         exit = InfinityMotion.shrinkOut,

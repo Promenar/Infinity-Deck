@@ -221,8 +221,8 @@ private class FileArtifactContent(val text: String, val chunks: List<String>?)
 internal suspend fun openArtifactExternally(context: Context, snapshot: ArtifactFileSnapshot) {
     val uri = try {
         withContext(Dispatchers.IO) {
-            MediaFileActions.cleanupShareCache(context)
-            val directory = File(MediaFileActions.shareDirectory(context), UUID.randomUUID().toString()).apply { mkdirs() }
+            MediaFileActions.cleanupShareCache(context.cacheDir)
+            val directory = File(MediaFileActions.shareDirectory(context.cacheDir), UUID.randomUUID().toString()).apply { mkdirs() }
             val name = (snapshot.summary.fileName ?: snapshot.file.name).replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_").take(120).ifBlank { "artifact" }
             val copy = File(directory, name)
             snapshot.file.inputStream().use { input -> copy.outputStream().use { input.copyTo(it) } }

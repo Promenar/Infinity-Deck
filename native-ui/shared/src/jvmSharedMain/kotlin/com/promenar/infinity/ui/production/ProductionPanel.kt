@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -580,7 +581,7 @@ fun ProductionPanelEmpty(
         }
         if (candidates.isNotEmpty()) {
             item("candidates") {
-                val rescanAction: (@Composable () -> Unit)? = if (onRescan != null) {
+                val rescanAction: (@Composable RowScope.() -> Unit)? = if (onRescan != null) {
                     {
                         InfinityPillButton(
                             text = stringResource(if (scanning) Res.string.p2_empty_scanning else Res.string.p2_empty_rescan),
