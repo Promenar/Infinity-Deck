@@ -1,8 +1,5 @@
 package com.promenar.infinity.ui.welcome
 
-import android.content.ClipboardManager
-import android.content.Context
-import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -34,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -72,6 +68,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,11 +77,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -98,11 +92,89 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.promenar.infinity.R
 import com.promenar.infinity.data.remote.oauth.ApiKeyClipboardDetector
+import com.promenar.infinity.data.remote.oauth.OpenRouterCallbackResult
+import com.promenar.infinity.data.remote.oauth.OpenRouterExchangeResult
+import com.promenar.infinity.data.remote.oauth.OpenRouterLoopbackServer
+import com.promenar.infinity.data.remote.oauth.OpenRouterOAuth
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure
 import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.platform.LocalAppLocale
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.common_cd_failed
+import com.promenar.infinity.resources.oauth_openrouter_btn_back_oauth
+import com.promenar.infinity.resources.oauth_openrouter_btn_manual
+import com.promenar.infinity.resources.oauth_openrouter_btn_manual_short
+import com.promenar.infinity.resources.oauth_openrouter_btn_primary
+import com.promenar.infinity.resources.oauth_openrouter_btn_reopen
+import com.promenar.infinity.resources.oauth_openrouter_btn_retry
+import com.promenar.infinity.resources.oauth_openrouter_err_browser
+import com.promenar.infinity.resources.oauth_openrouter_err_network_desc
+import com.promenar.infinity.resources.oauth_openrouter_err_network_title
+import com.promenar.infinity.resources.oauth_openrouter_err_rejected
+import com.promenar.infinity.resources.oauth_openrouter_err_state
+import com.promenar.infinity.resources.oauth_openrouter_exchanging_title
+import com.promenar.infinity.resources.oauth_openrouter_privacy_note
+import com.promenar.infinity.resources.oauth_openrouter_proxy_action
+import com.promenar.infinity.resources.oauth_openrouter_proxy_desc
+import com.promenar.infinity.resources.oauth_openrouter_proxy_running
+import com.promenar.infinity.resources.oauth_openrouter_proxy_title
+import com.promenar.infinity.resources.oauth_openrouter_waiting_desc
+import com.promenar.infinity.resources.oauth_openrouter_waiting_title
+import com.promenar.infinity.resources.onboarding_local_model_unavailable
+import com.promenar.infinity.resources.onboarding_provider_connect
+import com.promenar.infinity.resources.onboarding_provider_connected
+import com.promenar.infinity.resources.onboarding_provider_connecting
+import com.promenar.infinity.resources.onboarding_provider_custom
+import com.promenar.infinity.resources.onboarding_provider_custom_host
+import com.promenar.infinity.resources.onboarding_provider_failed
+import com.promenar.infinity.resources.onboarding_provider_failed_http
+import com.promenar.infinity.resources.onboarding_provider_reconnect
+import com.promenar.infinity.resources.onboarding_provider_save_failed
+import com.promenar.infinity.resources.onboarding_provider_search_empty
+import com.promenar.infinity.resources.onboarding_provider_secret_missing
+import com.promenar.infinity.resources.onboarding_provider_sheet_title
+import com.promenar.infinity.resources.onboarding_v2_advanced_toggle
+import com.promenar.infinity.resources.onboarding_v2_clipboard_fill
+import com.promenar.infinity.resources.onboarding_v2_clipboard_title
+import com.promenar.infinity.resources.onboarding_v2_desc
+import com.promenar.infinity.resources.onboarding_v2_open_console
+import com.promenar.infinity.resources.onboarding_v2_region_tag_china
+import com.promenar.infinity.resources.onboarding_v2_region_tag_custom
+import com.promenar.infinity.resources.onboarding_v2_region_tag_global
+import com.promenar.infinity.resources.onboarding_v2_region_tag_oauth
+import com.promenar.infinity.resources.onboarding_v2_switch_preset
+import com.promenar.infinity.resources.onboarding_v2_title
+import com.promenar.infinity.resources.provider_form_http_url_required
+import com.promenar.infinity.resources.provider_form_label_api_key
+import com.promenar.infinity.resources.provider_form_label_name
+import com.promenar.infinity.resources.provider_form_label_sa
+import com.promenar.infinity.resources.provider_form_label_url
+import com.promenar.infinity.resources.provider_form_paste_json
+import com.promenar.infinity.resources.provider_form_placeholder_api_key
+import com.promenar.infinity.resources.provider_form_placeholder_url
+import com.promenar.infinity.resources.provider_form_preset_title
+import com.promenar.infinity.resources.provider_form_protocol_type
+import com.promenar.infinity.resources.provider_form_test_failed_auth
+import com.promenar.infinity.resources.provider_form_test_failed_credentials
+import com.promenar.infinity.resources.provider_form_test_failed_endpoint
+import com.promenar.infinity.resources.provider_form_test_failed_missing
+import com.promenar.infinity.resources.provider_form_test_failed_network
+import com.promenar.infinity.resources.provider_form_test_failed_response
+import com.promenar.infinity.resources.provider_preset_region_china
+import com.promenar.infinity.resources.provider_preset_region_custom_only
+import com.promenar.infinity.resources.provider_preset_region_global
+import com.promenar.infinity.resources.provider_preset_region_oauth
+import com.promenar.infinity.resources.provider_preset_search_placeholder
+import com.promenar.infinity.resources.provider_preset_variants_count
+import com.promenar.infinity.resources.provider_protocol_short_anthropic
+import com.promenar.infinity.resources.provider_protocol_short_gemini
+import com.promenar.infinity.resources.provider_protocol_short_generic_openai
+import com.promenar.infinity.resources.provider_protocol_short_openai_responses
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.CompactOutlinedTextField
 import com.promenar.infinity.ui.common.InfinityButton
@@ -116,42 +188,61 @@ import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.OpenRouterOAuthCallbackOutcome
+import com.promenar.infinity.ui.common.OpenRouterOAuthExchangeOutcome
 import com.promenar.infinity.ui.common.OpenRouterOAuthFailureKind
+import com.promenar.infinity.ui.common.OpenRouterOAuthLoopbackHandle
+import com.promenar.infinity.ui.common.OpenRouterOAuthPkce
+import com.promenar.infinity.ui.common.OpenRouterOAuthStateMachine
 import com.promenar.infinity.ui.common.OpenRouterOAuthUiState
 import com.promenar.infinity.ui.common.ProviderPresetBadgeChip
+import com.promenar.infinity.ui.common.ProviderPresetBadgeChipTone
 import com.promenar.infinity.ui.common.SecretField
+import com.promenar.infinity.ui.common.cleartextUrlHelp
 import com.promenar.infinity.ui.common.label as protocolLabel
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
-import com.promenar.infinity.ui.common.openExternalBrowserUrl
-import com.promenar.infinity.ui.common.rememberOpenRouterOAuthController
 import com.promenar.infinity.ui.settings.CUSTOM_PROTOCOL_OPTIONS
 import com.promenar.infinity.ui.settings.PROVIDER_PRESETS
+import com.promenar.infinity.ui.settings.ProviderBadgeTone
 import com.promenar.infinity.ui.settings.ProviderPreset
-import com.promenar.infinity.ui.settings.ProviderPresetRegion
+import com.promenar.infinity.ui.settings.ProviderPresetBadge
 import com.promenar.infinity.ui.settings.ProviderPresetIcon
+import com.promenar.infinity.ui.settings.ProviderPresetRegion
 import com.promenar.infinity.ui.settings.displayLabel
 import com.promenar.infinity.ui.settings.isProviderEndpointAllowed
 import com.promenar.infinity.ui.settings.label
+import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import java.net.URI
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 private const val PRESET_CUSTOM = "Custom"
 private const val PRESET_LOCAL = "Local"
 private const val PRESET_OPENROUTER = "OpenRouter"
 private const val PRESET_SILICONFLOW = "SiliconFlow"
 
+/** 当 `LocalAppLocale` 为 `system` 时按当前平台读取展示语言（Android 兼容多语言预览与系统配置；桌面回退至 `rememberAppDisplayLocale()`）。 */
+@Composable
+internal expect fun rememberOnboardingPlatformFallbackLanguage(): String
+
 /** 新手引导预设分组（不含本地 GGUF，明确采用中立地域/能力分组，与常规设置保持一致）。 */
-internal fun onboardingServiceGroups(): List<Pair<Int, List<ProviderPreset>>> {
+internal fun onboardingServiceGroups(): List<Pair<StringResource, List<ProviderPreset>>> {
     val onboardingEligible = PROVIDER_PRESETS.filterNot { it.name == PRESET_LOCAL }
     val orderedRegions = listOf(
-        ProviderPresetRegion.OAUTH_ONE_CLICK to R.string.provider_preset_region_oauth,
-        ProviderPresetRegion.CHINA to R.string.provider_preset_region_china,
-        ProviderPresetRegion.GLOBAL to R.string.provider_preset_region_global,
-        ProviderPresetRegion.CUSTOM_LOCAL to R.string.provider_preset_region_custom_only,
+        ProviderPresetRegion.OAUTH_ONE_CLICK to Res.string.provider_preset_region_oauth,
+        ProviderPresetRegion.CHINA to Res.string.provider_preset_region_china,
+        ProviderPresetRegion.GLOBAL to Res.string.provider_preset_region_global,
+        ProviderPresetRegion.CUSTOM_LOCAL to Res.string.provider_preset_region_custom_only,
     )
     return orderedRegions.mapNotNull { (region, titleRes) ->
         val items = onboardingEligible.filter { it.region == region }
@@ -167,31 +258,82 @@ private fun presetByName(name: String): ProviderPreset =
 
 @Composable
 private fun ProviderPreset.displayName(): String = when (name) {
-    PRESET_CUSTOM -> stringResource(R.string.onboarding_provider_custom)
+    PRESET_CUSTOM -> stringResource(Res.string.onboarding_provider_custom)
     else -> label()
 }
 
 @Composable
 private fun ProviderPreset.hostLabel(): String = when (name) {
-    PRESET_CUSTOM -> stringResource(R.string.onboarding_provider_custom_host)
-    else -> Uri.parse(defaultBaseUrl).host ?: defaultBaseUrl
+    PRESET_CUSTOM -> stringResource(Res.string.onboarding_provider_custom_host)
+    else -> runCatching { URI(defaultBaseUrl).host }.getOrNull()?.takeIf(String::isNotBlank) ?: defaultBaseUrl
 }
 
 @Composable
 private fun ProviderPresetRegion.shortTagLabel(): String = when (this) {
-    ProviderPresetRegion.OAUTH_ONE_CLICK -> stringResource(R.string.onboarding_v2_region_tag_oauth)
-    ProviderPresetRegion.CHINA -> stringResource(R.string.onboarding_v2_region_tag_china)
-    ProviderPresetRegion.GLOBAL -> stringResource(R.string.onboarding_v2_region_tag_global)
-    ProviderPresetRegion.CUSTOM_LOCAL -> stringResource(R.string.onboarding_v2_region_tag_custom)
+    ProviderPresetRegion.OAUTH_ONE_CLICK -> stringResource(Res.string.onboarding_v2_region_tag_oauth)
+    ProviderPresetRegion.CHINA -> stringResource(Res.string.onboarding_v2_region_tag_china)
+    ProviderPresetRegion.GLOBAL -> stringResource(Res.string.onboarding_v2_region_tag_global)
+    ProviderPresetRegion.CUSTOM_LOCAL -> stringResource(Res.string.onboarding_v2_region_tag_custom)
+}
+
+@Composable
+private fun OnboardingPresetBadgeChip(
+    badge: ProviderPresetBadge,
+    modifier: Modifier = Modifier,
+) {
+    val tone = when (badge.tone) {
+        ProviderBadgeTone.PRIMARY -> ProviderPresetBadgeChipTone.PRIMARY
+        ProviderBadgeTone.SUCCESS -> ProviderPresetBadgeChipTone.SUCCESS
+        ProviderBadgeTone.NEUTRAL -> ProviderPresetBadgeChipTone.NEUTRAL
+    }
+    ProviderPresetBadgeChip(
+        label = stringResource(badge.labelResource),
+        tone = tone,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun rememberOnboardingDisplayLanguage(): String {
+    val appLocaleTag = LocalAppLocale.current
+    val appLocale = rememberAppDisplayLocale()
+    val platformFallback = rememberOnboardingPlatformFallbackLanguage()
+    return remember(appLocaleTag, appLocale, platformFallback) {
+        if (appLocaleTag == "system" || appLocaleTag.isBlank()) {
+            platformFallback.ifBlank { appLocale.language }
+        } else {
+            appLocale.language
+        }
+    }
+}
+
+private suspend fun Lifecycle.awaitOnboardingOAuthForeground() = withContext(Dispatchers.Main.immediate) {
+    while (!currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (currentState == Lifecycle.State.DESTROYED) throw CancellationException("OAuth 生命周期已销毁")
+        val foreground = CompletableDeferred<Unit>()
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> foreground.complete(Unit)
+                Lifecycle.Event.ON_DESTROY -> foreground.cancel()
+                else -> Unit
+            }
+        }
+        try {
+            addObserver(observer)
+            foreground.await()
+        } finally {
+            removeObserver(observer)
+        }
+    }
 }
 
 @Composable
 internal fun OnboardingProviderStep(state: OnboardingUiState, actions: OnboardingActions, wide: Boolean) {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val localeLanguage = remember(configuration) {
-        configuration.locales[0]?.language.orEmpty()
-    }
+    @Suppress("UNUSED_VARIABLE")
+    val ignoredWide = wide
+    val capabilities = LocalPlatformCapabilities.current
+    val platformUiActions = LocalPlatformUiActions.current
+    val localeLanguage = rememberOnboardingDisplayLanguage()
     val defaultPreset = remember(localeLanguage) { defaultOnboardingPresetName(localeLanguage) }
 
     var presetName by rememberSaveable { mutableStateOf(defaultPreset) }
@@ -220,7 +362,9 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
     val endpointValid = isProviderEndpointAllowed(protocol, baseUrl.trim())
     val canConnect = !connecting && !state.busy && endpointValid && secret.isNotBlank()
 
-    val openRouterOAuth = rememberOpenRouterOAuthController { mintedKey ->
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val latestOAuthCallback by rememberUpdatedState<(String) -> Unit> { mintedKey ->
         secret = mintedKey
         actions.onConnect(
             OnboardingProviderDraft(
@@ -232,20 +376,66 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
             ),
         )
     }
+    val openRouterOAuth = remember(scope, platformUiActions, lifecycleOwner, capabilities.isDesktop) {
+        OpenRouterOAuthStateMachine(
+            scope = scope,
+            onApiKeyReceived = { latestOAuthCallback(it) },
+            awaitForeground = {
+                if (!capabilities.isDesktop) {
+                    lifecycleOwner.lifecycle.awaitOnboardingOAuthForeground()
+                }
+            },
+            openBrowser = { url -> platformUiActions.openExternalUrl(url) },
+            bindLoopback = {
+                val server = OpenRouterLoopbackServer.bind()
+                object : OpenRouterOAuthLoopbackHandle {
+                    override val callbackUrl: String get() = server.callbackUrl
+                    override suspend fun awaitCallback(expectedState: String): OpenRouterOAuthCallbackOutcome =
+                        when (val result = server.awaitAuthorizationCode(expectedState = expectedState)) {
+                            is OpenRouterCallbackResult.Authorized -> OpenRouterOAuthCallbackOutcome.Authorized(result.code)
+                            OpenRouterCallbackResult.StateMismatch -> OpenRouterOAuthCallbackOutcome.StateMismatch
+                            OpenRouterCallbackResult.TimedOut, is OpenRouterCallbackResult.Failed ->
+                                OpenRouterOAuthCallbackOutcome.Rejected
+                            OpenRouterCallbackResult.Cancelled -> OpenRouterOAuthCallbackOutcome.Cancelled
+                        }
+                    override fun close() = server.close()
+                }
+            },
+            generatePkce = {
+                val pair = OpenRouterOAuth.generatePkcePair()
+                OpenRouterOAuthPkce(pair.codeVerifier, pair.codeChallenge, pair.state)
+            },
+            buildAuthUrl = { callbackUrl, codeChallenge, stateToken ->
+                OpenRouterOAuth.buildAuthorizationUrl(
+                    callbackUrl = callbackUrl,
+                    codeChallenge = codeChallenge,
+                    state = stateToken,
+                )
+            },
+            exchangeCode = { code, codeVerifier ->
+                when (val result = OpenRouterOAuth.exchangeAuthorizationCodeWithRetry(code, codeVerifier)) {
+                    is OpenRouterExchangeResult.Success -> OpenRouterOAuthExchangeOutcome.Success(result.apiKey)
+                    is OpenRouterExchangeResult.NetworkOrBlocked -> OpenRouterOAuthExchangeOutcome.NetworkOrBlocked
+                    is OpenRouterExchangeResult.Rejected, OpenRouterExchangeResult.InvalidResponse ->
+                        OpenRouterOAuthExchangeOutcome.Rejected
+                }
+            },
+        )
+    }
+    DisposableEffect(openRouterOAuth) {
+        onDispose { openRouterOAuth.cancel() }
+    }
 
     // 仅在应用回到前台且用户尚未填写密钥时温和检查剪贴板 API 密钥形态（不自动提交、不记录明文）。
-    val lifecycleOwner = LocalLifecycleOwner.current
     val inspection = LocalInspectionMode.current
-    DisposableEffect(lifecycleOwner, selected.name, showOAuthMode) {
+    val latestSecret by rememberUpdatedState(secret)
+    DisposableEffect(lifecycleOwner, platformUiActions, selected.name, showOAuthMode) {
         fun inspectClipboard() {
-            if (inspection || showOAuthMode || secret.isNotBlank()) {
+            if (inspection || showOAuthMode || latestSecret.isNotBlank()) {
                 clipboardCandidate = null
                 return
             }
-            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            val clipText = runCatching {
-                manager?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-            }.getOrNull()
+            val clipText = runCatching { platformUiActions.readClipboardText() }.getOrNull()
             clipboardCandidate = ApiKeyClipboardDetector.detectCandidate(clipText)
         }
         inspectClipboard()
@@ -300,9 +490,9 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                         Text(
                             stringResource(
                                 when {
-                                    connecting -> R.string.onboarding_provider_connecting
-                                    state.connect is OnboardingConnectStatus.Problem -> R.string.onboarding_provider_reconnect
-                                    else -> R.string.onboarding_provider_connect
+                                    connecting -> Res.string.onboarding_provider_connecting
+                                    state.connect is OnboardingConnectStatus.Problem -> Res.string.onboarding_provider_reconnect
+                                    else -> Res.string.onboarding_provider_connect
                                 },
                             ),
                             style = OnboardingType.button(),
@@ -314,11 +504,11 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
     ) {
         RiseIn(0) { ConnectionWire(state.connect) }
         OnboardingHeading(
-            stringResource(R.string.onboarding_v2_title),
-            stringResource(R.string.onboarding_v2_desc),
+            stringResource(Res.string.onboarding_v2_title),
+            stringResource(Res.string.onboarding_v2_desc),
             index = 1,
         )
-        if (onboardingRestoreStep(linuxOffered = state.linux != null) == OnboardingStep.PROVIDER) {
+        if (state.restoreAvailable && onboardingRestoreStep(linuxOffered = state.linux != null) == OnboardingStep.PROVIDER) {
             RiseIn(3) { OnboardingRestoreEntry(onClick = actions.onOpenRestore, enabled = !connecting && !state.busy) }
         }
 
@@ -338,6 +528,7 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                     oauthState = openRouterOAuth.uiState,
                     showChinaProxyHint = isCnLocale,
                     builtInProxyRunning = state.builtInProxyRunning,
+                    supportsBuiltInProxy = capabilities.supportsBuiltInProxy,
                     connecting = connecting,
                     onStartOAuth = openRouterOAuth::start,
                     onRetryOAuth = openRouterOAuth::retry,
@@ -364,7 +555,7 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                         secret = candidate
                         clipboardCandidate = null
                     },
-                    onOpenConsole = { url -> openExternalBrowserUrl(context, url) },
+                    onOpenConsole = { url -> platformUiActions.openExternalUrl(url) },
                     onSwitchBackToOAuth = if (selected.supportsOAuth) {
                         { forceManualKeyForOAuth = false }
                     } else {
@@ -381,7 +572,7 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!isCustom) {
                         InfinityButton(
-                            text = stringResource(R.string.onboarding_v2_advanced_toggle),
+                            text = stringResource(Res.string.onboarding_v2_advanced_toggle),
                             onClick = { advancedExpanded = !advancedExpanded },
                             variant = InfinityButtonVariant.Outline,
                             size = InfinityButtonSize.Compact,
@@ -415,14 +606,14 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                             CompactOutlinedTextField(
                                 value = baseUrl,
                                 onValueChange = { baseUrl = it },
-                                label = stringResource(R.string.provider_form_label_url),
-                                placeholder = stringResource(R.string.provider_form_placeholder_url),
+                                label = stringResource(Res.string.provider_form_label_url),
+                                placeholder = stringResource(Res.string.provider_form_placeholder_url),
                                 enabled = !connecting,
                                 isError = baseUrl.isNotBlank() && !endpointValid,
                                 supportingText = if (baseUrl.isNotBlank() && !endpointValid) {
-                                    stringResource(R.string.provider_form_http_url_required)
+                                    stringResource(Res.string.provider_form_http_url_required)
                                 } else {
-                                    com.promenar.infinity.ui.common.cleartextUrlHelp(baseUrl)
+                                    cleartextUrlHelp(baseUrl)
                                 },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                 modifier = Modifier.fillMaxWidth().testTag(OnboardingTags.PROVIDER_URL),
@@ -430,7 +621,7 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                             CompactOutlinedTextField(
                                 value = name,
                                 onValueChange = { name = it },
-                                label = stringResource(R.string.provider_form_label_name),
+                                label = stringResource(Res.string.provider_form_label_name),
                                 placeholder = selected.displayName(),
                                 enabled = !connecting,
                                 modifier = Modifier.fillMaxWidth(),
@@ -464,7 +655,7 @@ private fun OnboardingPresetDropdownTrigger(
     val regionTag = selected.region.shortTagLabel()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = stringResource(R.string.provider_form_preset_title),
+            text = stringResource(Res.string.provider_form_preset_title),
             style = OnboardingType.eyebrow(),
             color = onboardingFaintText,
         )
@@ -497,7 +688,7 @@ private fun OnboardingPresetDropdownTrigger(
                             overflow = TextOverflow.Ellipsis,
                         )
                         selected.badges.forEach { badge ->
-                            ProviderPresetBadgeChip(badge)
+                            OnboardingPresetBadgeChip(badge)
                         }
                     }
                     Text(
@@ -524,6 +715,7 @@ private fun OnboardingOpenRouterOAuthCard(
     oauthState: OpenRouterOAuthUiState,
     showChinaProxyHint: Boolean,
     builtInProxyRunning: Boolean,
+    supportsBuiltInProxy: Boolean,
     connecting: Boolean,
     onStartOAuth: () -> Unit,
     onRetryOAuth: () -> Unit,
@@ -562,8 +754,8 @@ private fun OnboardingOpenRouterOAuthCard(
                         }
                         Text(
                             text = stringResource(
-                                if (connecting) R.string.onboarding_provider_connecting
-                                else R.string.oauth_openrouter_btn_primary,
+                                if (connecting) Res.string.onboarding_provider_connecting
+                                else Res.string.oauth_openrouter_btn_primary,
                             ),
                             style = OnboardingType.button(),
                             maxLines = 1,
@@ -572,7 +764,7 @@ private fun OnboardingOpenRouterOAuthCard(
                     }
 
                     InfinityButton(
-                        text = stringResource(R.string.oauth_openrouter_btn_manual),
+                        text = stringResource(Res.string.oauth_openrouter_btn_manual),
                         onClick = onSwitchToManual,
                         variant = InfinityButtonVariant.Outline,
                         size = InfinityButtonSize.Standard,
@@ -600,28 +792,28 @@ private fun OnboardingOpenRouterOAuthCard(
                         }
                         Text(
                             text = stringResource(
-                                if (exchanging) R.string.oauth_openrouter_exchanging_title
-                                else R.string.oauth_openrouter_waiting_title,
+                                if (exchanging) Res.string.oauth_openrouter_exchanging_title
+                                else Res.string.oauth_openrouter_waiting_title,
                             ),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.oauth_openrouter_waiting_desc),
+                            text = stringResource(Res.string.oauth_openrouter_waiting_desc),
                             style = OnboardingType.caption(),
                             color = scheme.onSurfaceVariant,
                         )
                         if (!exchanging) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 InfinityButton(
-                                    text = stringResource(R.string.common_cancel),
+                                    text = stringResource(Res.string.common_cancel),
                                     onClick = onCancelOAuth,
                                     variant = InfinityButtonVariant.Outline,
                                     size = InfinityButtonSize.Standard,
                                     modifier = Modifier.weight(1f),
                                 )
                                 InfinityButton(
-                                    text = stringResource(R.string.oauth_openrouter_btn_reopen),
+                                    text = stringResource(Res.string.oauth_openrouter_btn_reopen),
                                     onClick = onReopenOAuth,
                                     variant = InfinityButtonVariant.Surface,
                                     size = InfinityButtonSize.Standard,
@@ -658,10 +850,10 @@ private fun OnboardingOpenRouterOAuthCard(
                                 Text(
                                     text = stringResource(
                                         when (oauthState.kind) {
-                                            OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED -> R.string.oauth_openrouter_err_network_title
-                                            OpenRouterOAuthFailureKind.REJECTED -> R.string.oauth_openrouter_err_rejected
-                                            OpenRouterOAuthFailureKind.STATE_MISMATCH -> R.string.oauth_openrouter_err_state
-                                            OpenRouterOAuthFailureKind.BROWSER_UNAVAILABLE -> R.string.oauth_openrouter_err_browser
+                                            OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED -> Res.string.oauth_openrouter_err_network_title
+                                            OpenRouterOAuthFailureKind.REJECTED -> Res.string.oauth_openrouter_err_rejected
+                                            OpenRouterOAuthFailureKind.STATE_MISMATCH -> Res.string.oauth_openrouter_err_state
+                                            OpenRouterOAuthFailureKind.BROWSER_UNAVAILABLE -> Res.string.oauth_openrouter_err_browser
                                         },
                                     ),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -669,7 +861,7 @@ private fun OnboardingOpenRouterOAuthCard(
                                 )
                                 if (isNetwork) {
                                     Text(
-                                        text = stringResource(R.string.oauth_openrouter_err_network_desc),
+                                        text = stringResource(Res.string.oauth_openrouter_err_network_desc),
                                         style = OnboardingType.caption(),
                                         color = scheme.onSurfaceVariant,
                                     )
@@ -677,7 +869,7 @@ private fun OnboardingOpenRouterOAuthCard(
                             }
                         }
                         InfinityButton(
-                            text = stringResource(R.string.oauth_openrouter_btn_retry),
+                            text = stringResource(Res.string.oauth_openrouter_btn_retry),
                             onClick = onRetryOAuth,
                             variant = InfinityButtonVariant.Primary,
                             size = InfinityButtonSize.Large,
@@ -690,14 +882,14 @@ private fun OnboardingOpenRouterOAuthCard(
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             InfinityButton(
-                                text = stringResource(R.string.onboarding_v2_switch_preset),
+                                text = stringResource(Res.string.onboarding_v2_switch_preset),
                                 onClick = onSwitchPreset,
                                 variant = InfinityButtonVariant.Outline,
                                 size = InfinityButtonSize.Standard,
                                 modifier = Modifier.weight(1f),
                             )
                             InfinityButton(
-                                text = stringResource(R.string.oauth_openrouter_btn_manual_short),
+                                text = stringResource(Res.string.oauth_openrouter_btn_manual_short),
                                 onClick = onSwitchToManual,
                                 variant = InfinityButtonVariant.Outline,
                                 size = InfinityButtonSize.Standard,
@@ -708,7 +900,7 @@ private fun OnboardingOpenRouterOAuthCard(
                 }
             }
 
-            if (showChinaProxyHint || (oauthState as? OpenRouterOAuthUiState.Failed)?.kind == OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED) {
+            if (supportsBuiltInProxy && (showChinaProxyHint || (oauthState as? OpenRouterOAuthUiState.Failed)?.kind == OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED)) {
                 val proxyAccent = if (builtInProxyRunning) domain.success else domain.warning
                 Surface(
                     shape = InfinityShapeTokens.Medium,
@@ -730,8 +922,8 @@ private fun OnboardingOpenRouterOAuthCard(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = stringResource(
-                                    if (builtInProxyRunning) R.string.oauth_openrouter_proxy_running
-                                    else R.string.oauth_openrouter_proxy_title,
+                                    if (builtInProxyRunning) Res.string.oauth_openrouter_proxy_running
+                                    else Res.string.oauth_openrouter_proxy_title,
                                 ),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.onSurface,
@@ -739,7 +931,7 @@ private fun OnboardingOpenRouterOAuthCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = stringResource(R.string.oauth_openrouter_proxy_desc),
+                                text = stringResource(Res.string.oauth_openrouter_proxy_desc),
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -747,7 +939,7 @@ private fun OnboardingOpenRouterOAuthCard(
                             )
                         }
                         InfinityButton(
-                            text = stringResource(R.string.oauth_openrouter_proxy_action),
+                            text = stringResource(Res.string.oauth_openrouter_proxy_action),
                             onClick = onOpenBuiltInProxy,
                             variant = InfinityButtonVariant.AccentSurface,
                             size = InfinityButtonSize.Compact,
@@ -763,7 +955,7 @@ private fun OnboardingOpenRouterOAuthCard(
             ) {
                 Icon(Icons.Rounded.Shield, contentDescription = null, tint = onboardingFaintText, modifier = Modifier.size(14.dp))
                 Text(
-                    text = stringResource(R.string.oauth_openrouter_privacy_note),
+                    text = stringResource(Res.string.oauth_openrouter_privacy_note),
                     style = OnboardingType.caption().copy(fontSize = 11.sp),
                     color = onboardingFaintText,
                 )
@@ -795,7 +987,7 @@ private fun OnboardingApiKeyBeginnerCard(
         ) {
             if (onSwitchBackToOAuth != null) {
                 InfinityButton(
-                    text = stringResource(R.string.oauth_openrouter_btn_back_oauth),
+                    text = stringResource(Res.string.oauth_openrouter_btn_back_oauth),
                     onClick = onSwitchBackToOAuth,
                     variant = InfinityButtonVariant.Outline,
                     size = InfinityButtonSize.Compact,
@@ -817,7 +1009,7 @@ private fun OnboardingApiKeyBeginnerCard(
                     tint = scheme.primary,
                     modifier = Modifier.size(16.dp),
                 )
-                val keyLabel = stringResource(if (vertex) R.string.provider_form_label_sa else R.string.provider_form_label_api_key)
+                val keyLabel = stringResource(if (vertex) Res.string.provider_form_label_sa else Res.string.provider_form_label_api_key)
                 Text(
                     text = "${selected.displayName()} $keyLabel", // wrap-check: allow 提供商名与密钥标题
                     style = OnboardingType.body().copy(fontWeight = FontWeight.Medium),
@@ -828,7 +1020,7 @@ private fun OnboardingApiKeyBeginnerCard(
                 )
                 if (consoleUrl != null) {
                     InfinityButton(
-                        text = stringResource(R.string.onboarding_v2_open_console),
+                        text = stringResource(Res.string.onboarding_v2_open_console),
                         onClick = { onOpenConsole(consoleUrl) },
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,
@@ -855,7 +1047,7 @@ private fun OnboardingApiKeyBeginnerCard(
                         Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.onboarding_v2_clipboard_title),
+                                text = stringResource(Res.string.onboarding_v2_clipboard_title),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.primary,
                                 maxLines = 1,
@@ -872,7 +1064,7 @@ private fun OnboardingApiKeyBeginnerCard(
                             }
                         }
                         InfinityButton(
-                            text = stringResource(R.string.onboarding_v2_clipboard_fill),
+                            text = stringResource(Res.string.onboarding_v2_clipboard_fill),
                             onClick = { onFillClipboard(clipboardCandidate) },
                             variant = InfinityButtonVariant.AccentSurface,
                             size = InfinityButtonSize.Compact,
@@ -888,8 +1080,8 @@ private fun OnboardingApiKeyBeginnerCard(
                 onRevealRequest = { null },
                 onClear = { onSecretChange("") },
                 modifier = Modifier.fillMaxWidth().testTag(OnboardingTags.PROVIDER_SECRET),
-                placeholder = stringResource(if (vertex) R.string.provider_form_paste_json else R.string.provider_form_placeholder_api_key),
-                label = stringResource(if (vertex) R.string.provider_form_label_sa else R.string.provider_form_label_api_key),
+                placeholder = stringResource(if (vertex) Res.string.provider_form_paste_json else Res.string.provider_form_placeholder_api_key),
+                label = stringResource(if (vertex) Res.string.provider_form_label_sa else Res.string.provider_form_label_api_key),
                 compact = true,
             )
         }
@@ -899,10 +1091,10 @@ private fun OnboardingApiKeyBeginnerCard(
 /** 四段等分放不下完整协议名，分段控件用短名称保持单行。 */
 @Composable
 private fun ProtocolType.shortLabel(): String = when (this) {
-    ProtocolType.Generic_OpenAI_Compat -> stringResource(R.string.provider_protocol_short_generic_openai)
-    ProtocolType.Anthropic_Messages -> stringResource(R.string.provider_protocol_short_anthropic)
-    ProtocolType.OpenAI_Responses -> stringResource(R.string.provider_protocol_short_openai_responses)
-    ProtocolType.Google_Gemini -> stringResource(R.string.provider_protocol_short_gemini)
+    ProtocolType.Generic_OpenAI_Compat -> stringResource(Res.string.provider_protocol_short_generic_openai)
+    ProtocolType.Anthropic_Messages -> stringResource(Res.string.provider_protocol_short_anthropic)
+    ProtocolType.OpenAI_Responses -> stringResource(Res.string.provider_protocol_short_openai_responses)
+    ProtocolType.Google_Gemini -> stringResource(Res.string.provider_protocol_short_gemini)
     else -> protocolLabel()
 }
 
@@ -910,7 +1102,7 @@ private fun ProtocolType.shortLabel(): String = when (this) {
 internal fun CustomProtocolPicker(selectedIndex: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
         Text(
-            stringResource(R.string.provider_form_protocol_type),
+            stringResource(Res.string.provider_form_protocol_type),
             style = OnboardingType.eyebrow(),
             color = onboardingFaintText,
         )
@@ -923,7 +1115,7 @@ internal fun CustomProtocolPicker(selectedIndex: Int, enabled: Boolean, onSelect
     }
 }
 
-/** 手机与云之间的连线：连接中数据点沿线流动，成功或失败时右端出现徽标；关闭动画时数据点静止。 */
+/** 设备与云之间的连线：连接中数据点沿线流动，成功或失败时右端出现徽标；关闭动画时数据点静止。 */
 @Composable
 private fun ConnectionWire(status: OnboardingConnectStatus) {
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
@@ -974,7 +1166,7 @@ private fun ConnectionWire(status: OnboardingConnectStatus) {
         }
         Box {
             WireEnd { Icon(Icons.Rounded.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = ok || failed,
                 enter = scaleIn(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)),
                 exit = scaleOut(tween(InfinityMotion.DurationShort)),
@@ -1035,40 +1227,40 @@ private fun ConnectStatusText(status: OnboardingConnectStatus) {
 @Composable
 private fun connectStatusText(status: OnboardingConnectStatus): String? = when (status) {
     OnboardingConnectStatus.Idle -> null
-    OnboardingConnectStatus.Connecting -> stringResource(R.string.onboarding_provider_connecting)
-    OnboardingConnectStatus.Connected -> stringResource(R.string.onboarding_provider_connected)
+    OnboardingConnectStatus.Connecting -> stringResource(Res.string.onboarding_provider_connecting)
+    OnboardingConnectStatus.Connected -> stringResource(Res.string.onboarding_provider_connected)
     is OnboardingConnectStatus.Problem -> when (val outcome = status.outcome) {
         is OnboardingConnectOutcome.Failed -> {
             val reason = outcome.reason
             if (reason == null) {
-                stringResource(R.string.onboarding_provider_save_failed)
+                stringResource(Res.string.onboarding_provider_save_failed)
             } else {
-                val prefix = stringResource(R.string.common_cd_failed)
+                val prefix = stringResource(Res.string.common_cd_failed)
                 val detail = stringResource(probeFailureText(reason))
-                outcome.statusCode?.let { stringResource(R.string.onboarding_provider_failed_http, prefix, it, detail) }
-                    ?: stringResource(R.string.onboarding_provider_failed, prefix, detail)
+                outcome.statusCode?.let { stringResource(Res.string.onboarding_provider_failed_http, prefix, it, detail) }
+                    ?: stringResource(Res.string.onboarding_provider_failed, prefix, detail)
             }
         }
-        OnboardingConnectOutcome.Invalid -> stringResource(R.string.onboarding_provider_secret_missing)
-        OnboardingConnectOutcome.LocalModelMissing -> stringResource(R.string.onboarding_local_model_unavailable)
+        OnboardingConnectOutcome.Invalid -> stringResource(Res.string.onboarding_provider_secret_missing)
+        OnboardingConnectOutcome.LocalModelMissing -> stringResource(Res.string.onboarding_local_model_unavailable)
         is OnboardingConnectOutcome.Connected -> null
     }
 }
 
-private fun probeFailureText(reason: ProviderConnectionProbeFailure): Int = when (reason) {
-    ProviderConnectionProbeFailure.AUTHENTICATION_REJECTED -> R.string.provider_form_test_failed_auth
-    ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE -> R.string.provider_form_test_failed_network
-    ProviderConnectionProbeFailure.ENDPOINT_INVALID -> R.string.provider_form_test_failed_endpoint
-    ProviderConnectionProbeFailure.CREDENTIALS_INVALID -> R.string.provider_form_test_failed_credentials
-    ProviderConnectionProbeFailure.CREDENTIALS_MISSING -> R.string.provider_form_test_failed_missing
-    ProviderConnectionProbeFailure.RESPONSE_INVALID -> R.string.provider_form_test_failed_response
+private fun probeFailureText(reason: ProviderConnectionProbeFailure): StringResource = when (reason) {
+    ProviderConnectionProbeFailure.AUTHENTICATION_REJECTED -> Res.string.provider_form_test_failed_auth
+    ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE -> Res.string.provider_form_test_failed_network
+    ProviderConnectionProbeFailure.ENDPOINT_INVALID -> Res.string.provider_form_test_failed_endpoint
+    ProviderConnectionProbeFailure.CREDENTIALS_INVALID -> Res.string.provider_form_test_failed_credentials
+    ProviderConnectionProbeFailure.CREDENTIALS_MISSING -> Res.string.provider_form_test_failed_missing
+    ProviderConnectionProbeFailure.RESPONSE_INVALID -> Res.string.provider_form_test_failed_response
 }
 
 /** 可搜索的提供商预设底部面板：按一键授权 / 中国提供商 / 海外提供商 / 自定义接口分组，紧跟免费/试用小徽章。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ServiceSheet(
-    groups: List<Pair<Int, List<ProviderPreset>>>,
+    groups: List<Pair<StringResource, List<ProviderPreset>>>,
     selected: ProviderPreset,
     onSelect: (ProviderPreset) -> Unit,
     onDismiss: () -> Unit,
@@ -1093,13 +1285,13 @@ private fun ServiceSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = stringResource(R.string.onboarding_provider_sheet_title),
+                text = stringResource(Res.string.onboarding_provider_sheet_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             )
             InfinitySearchBar(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = stringResource(R.string.provider_preset_search_placeholder),
+                placeholder = stringResource(Res.string.provider_preset_search_placeholder),
                 borderless = true,
                 modifier = Modifier.testTag(OnboardingTags.SERVICE_SEARCH),
             )
@@ -1116,7 +1308,7 @@ private fun ServiceSheet(
             if (filtered.isEmpty()) {
                 item {
                     Text(
-                        stringResource(R.string.onboarding_provider_search_empty),
+                        stringResource(Res.string.onboarding_provider_search_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = InfinitySpacing.Large),
@@ -1124,7 +1316,8 @@ private fun ServiceSheet(
                 }
             }
             filtered.forEach { (title, items) ->
-                item(key = "group_$title") {
+                val groupKey = items.first().region.name
+                item(key = "group_$groupKey") {
                     Text(
                         text = stringResource(title),
                         style = MaterialTheme.typography.labelLarge,
@@ -1132,14 +1325,14 @@ private fun ServiceSheet(
                         modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
                     )
                 }
-                item(key = "card_$title") {
+                item(key = "card_$groupKey") {
                     BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
                         items.forEachIndexed { idx, item ->
                             if (idx > 0) InfinityGroupDivider(startInset = 60.dp)
                             val (label, host) = labels.getValue(item)
                             val isSelected = item == selected
                             val subtitle = if (item.variants.size > 1) {
-                                val count = stringResource(R.string.provider_preset_variants_count, item.variants.size)
+                                val count = stringResource(Res.string.provider_preset_variants_count, item.variants.size)
                                 "$host · $count" // wrap-check: allow 预设主机与变体数
                             } else {
                                 host
@@ -1174,7 +1367,7 @@ private fun ServiceSheet(
                                             )
                                         }
                                         item.badges.forEach { badge ->
-                                            ProviderPresetBadgeChip(badge)
+                                            OnboardingPresetBadgeChip(badge)
                                         }
                                     }
                                     InfinityScrollingLine(Modifier.fillMaxWidth()) {

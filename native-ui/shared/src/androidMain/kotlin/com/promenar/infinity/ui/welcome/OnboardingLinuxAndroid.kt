@@ -1,31 +1,21 @@
 package com.promenar.infinity.ui.welcome
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -37,13 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import com.promenar.infinity.ui.common.InfinityModalSheet
-import com.promenar.infinity.ui.common.InfinitySheetHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -61,18 +48,20 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
+import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.domain.linux.LinuxOptionalPackage
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.linux.LinuxStepStatus
 import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.linux.settings.LINUX_BUNDLED_ALPINE_VERSION
 import com.promenar.infinity.ui.linux.settings.LinuxFailureCard
@@ -83,125 +72,95 @@ import com.promenar.infinity.ui.linux.settings.linuxOptionalPackageSubtitle
 import com.promenar.infinity.ui.linux.settings.linuxOptionalPackageTitle
 import com.promenar.infinity.ui.linux.settings.linuxRequiredBytes
 import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
-/** 选中语言后等字标压暗再推进；语言切换可能重建 Activity。 */
-private const val LanguageDisperseMillis = 420L
 private const val LinuxOutputLines = 6
 
-@Composable
-internal fun OnboardingIntro(onLanguageSelected: (String) -> Unit, busy: Boolean) {
-    val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    var selecting by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val select: (String) -> Unit = { code ->
-        if (!selecting && !busy) {
-            selecting = true
-            scope.launch {
-                if (animate) delay(LanguageDisperseMillis)
-                onLanguageSelected(code)
-                // 语言未能保存时引导停在本页，字标恢复后可再次选择。
-                delay(1_000)
-                selecting = false
-            }
-        }
+/** Android 引导页的 Linux 状态；渠道或 ABI 不支持时整体为 null，Linux 步骤与胶囊都不出现。 */
+internal data class OnboardingLinuxStatus(
+    val runtime: LinuxRuntimeState,
+    val packages: Set<LinuxOptionalPackage> = LinuxOptionalPackage.entries.toSet(),
+    /** 用户在面板里选择跳过后，胶囊收起，完成页按未安装显示。 */
+    val hidden: Boolean = false,
+)
+
+/** 将 Android Linux 运行态转为跨端引导摘要模型，同时保留原始状态供 Android 插槽与截图兼容渲染。 */
+internal fun OnboardingLinuxStatus.toSummary(): OnboardingLinuxSummary {
+    val phase = when (runtime) {
+        is LinuxRuntimeState.Ready -> OnboardingLinuxPhase.READY
+        is LinuxRuntimeState.Installing -> OnboardingLinuxPhase.INSTALLING
+        is LinuxRuntimeState.InstallInterrupted -> OnboardingLinuxPhase.INTERRUPTED
+        else -> OnboardingLinuxPhase.NOT_INSTALLED
     }
-    val wordmark: @Composable (Modifier) -> Unit = { modifier ->
-        Column(
-            modifier,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
-        ) {
-            OnboardingWordmark(Modifier.fillMaxWidth().heightIn(max = 200.dp).weight(1f, fill = false).fillMaxHeight(), dispersed = selecting)
-            Text(
-                stringResource(R.string.welcome_slogan),
-                style = OnboardingType.body().copy(fontSize = 12.5.sp, letterSpacing = 0.32.em),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-    val choices: @Composable (Modifier) -> Unit = { modifier ->
-        Column(
-            modifier
-                .widthIn(max = OnboardingDimens.CenteredMaxWidth)
-                .fillMaxWidth()
-                .padding(start = OnboardingDimens.PageMargin, end = OnboardingDimens.PageMargin, top = 24.dp, bottom = 44.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            RiseIn(0) {
-                Text(
-                    stringResource(R.string.onboarding_choose_language),
-                    style = OnboardingType.caption(),
-                    color = onboardingFaintText,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            RiseIn(1) {
-                OnboardingCard {
-                    LanguageRow("文", stringResource(R.string.welcome_lang_chinese), "zh", enabled = !selecting && !busy, onClick = select)
-                    HorizontalDivider(color = onboardingLineColor)
-                    LanguageRow("A", stringResource(R.string.welcome_lang_english), "en", enabled = !selecting && !busy, onClick = select)
-                }
-            }
-        }
-    }
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .testTag(OnboardingTags.step(OnboardingStep.LANGUAGE)),
-    ) {
-        if (maxWidth > maxHeight && maxHeight < 480.dp) {
-            // 横屏矮窗口：字标与语言按钮左右并排，按钮列可滚动，放大字号也能点到。
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                wordmark(Modifier.weight(1f).fillMaxHeight().padding(vertical = InfinitySpacing.Large))
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                    contentAlignment = Alignment.Center,
-                ) { choices(Modifier) }
-            }
-        } else {
-            // 竖屏与折叠屏内屏：居中单栏。
-            Column(
-                Modifier.fillMaxSize().padding(top = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                wordmark(Modifier.weight(1f).widthIn(max = OnboardingDimens.CenteredMaxWidth).fillMaxWidth())
-                choices(Modifier)
-            }
-        }
-    }
+    val fraction = (runtime as? LinuxRuntimeState.Installing)?.progress?.fraction
+    return OnboardingLinuxSummary(
+        phase = phase,
+        progressFraction = fraction,
+        hidden = hidden,
+        platformDetail = this,
+    )
 }
 
-/** 语言卡片里的一行：字形小图块、语言名与右侧箭头。 */
+/** Android 兼容工厂重载：允许现有 Android 路由与截图测试继续传入 [OnboardingLinuxStatus]。 */
+internal fun OnboardingUiState(
+    step: OnboardingStep,
+    linux: OnboardingLinuxStatus,
+    localInferenceAvailable: Boolean = false,
+    builtInProxyRunning: Boolean = false,
+    connect: OnboardingConnectStatus = OnboardingConnectStatus.Idle,
+    models: List<ModelInfo> = emptyList(),
+    hiddenModelCount: Int = 0,
+    modelsLoading: Boolean = false,
+    checkingModelId: String? = null,
+    failedModelIds: Set<String> = emptySet(),
+    providerName: String? = null,
+    modelName: String? = null,
+    agentName: String? = null,
+    busy: Boolean = false,
+    errorMessage: String? = null,
+    restore: OnboardingRestoreSheetState? = null,
+    restoreAvailable: Boolean = true,
+): OnboardingUiState = OnboardingUiState(
+    step = step,
+    linux = linux.toSummary(),
+    localInferenceAvailable = localInferenceAvailable,
+    builtInProxyRunning = builtInProxyRunning,
+    connect = connect,
+    models = models,
+    hiddenModelCount = hiddenModelCount,
+    modelsLoading = modelsLoading,
+    checkingModelId = checkingModelId,
+    failedModelIds = failedModelIds,
+    providerName = providerName,
+    modelName = modelName,
+    agentName = agentName,
+    busy = busy,
+    errorMessage = errorMessage,
+    restore = restore,
+    restoreAvailable = restoreAvailable,
+)
+
 @Composable
-private fun LanguageRow(glyph: String, label: String, code: String, enabled: Boolean, onClick: (String) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, role = Role.Button) { onClick(code) }
-            .heightIn(min = OnboardingDimens.RowMinHeight)
-            .padding(horizontal = 16.dp)
-            .testTag(OnboardingTags.LANGUAGE_PREFIX + code),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        OnboardingIconTile(Modifier.clearAndSetSemantics {}) {
-            Text(glyph, style = OnboardingType.caption().copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(label, style = OnboardingType.rowTitle(), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-        Icon(
-            Icons.AutoMirrored.Rounded.ArrowForwardIos,
-            contentDescription = null,
-            tint = onboardingFaintText,
-            modifier = Modifier.size(12.dp),
-        )
-    }
+internal actual fun DefaultOnboardingLinuxStepSlot(
+    linux: OnboardingLinuxSummary,
+    actions: OnboardingActions,
+) {
+    val status = linux.platformDetail as? OnboardingLinuxStatus ?: return
+    OnboardingLinuxStep(status, actions)
+}
+
+@Composable
+internal actual fun DefaultOnboardingLinuxSheetSlot(
+    linux: OnboardingLinuxSummary,
+    actions: OnboardingActions,
+    onDismiss: () -> Unit,
+) {
+    val status = linux.platformDetail as? OnboardingLinuxStatus ?: return
+    OnboardingLinuxSheet(status, actions, onDismiss)
 }
 
 @Composable
@@ -260,7 +219,7 @@ internal fun OnboardingLinuxStep(status: OnboardingLinuxStatus, actions: Onboard
                         title = stringResource(linuxOptionalPackageTitle(item)),
                         subtitle = linuxOptionalPackageSubtitle(item),
                         checked = item in status.packages,
-                        onCheckedChange = { actions.onSetLinuxPackage(item, it) },
+                        onCheckedChange = { actions.onPlatformLinuxPackageToggle?.invoke(item, it) },
                     )
                 }
             }
@@ -366,17 +325,6 @@ private fun LinuxTerminalPreview() {
             )
         }
     }
-}
-
-/** 30dp 的小图块：服务、语言与智能体列表行的图标底。 */
-@Composable
-internal fun OnboardingIconTile(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(
-        modifier
-            .size(OnboardingDimens.TileIcon)
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(9.dp)),
-        contentAlignment = Alignment.Center,
-    ) { content() }
 }
 
 /** Linux 面板：分步进度、实时输出尾部与取消、重试、跳过。安装在应用级作用域进行，关闭面板不影响。 */

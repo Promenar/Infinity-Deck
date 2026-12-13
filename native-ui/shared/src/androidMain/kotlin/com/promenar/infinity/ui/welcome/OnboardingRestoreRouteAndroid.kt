@@ -22,21 +22,16 @@ import com.promenar.infinity.ui.settings.BackupErrorCode
 import com.promenar.infinity.ui.settings.BackupOperation
 import com.promenar.infinity.ui.settings.BackupSuccessCode
 import com.promenar.infinity.ui.settings.BackupViewModel
+import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 引导页持有的恢复面板：[state] 为 null 表示面板关闭。 */
-internal class OnboardingRestoreController(
-    val state: OnboardingRestoreSheetState?,
-    val actions: OnboardingRestoreSheetActions,
-    val open: () -> Unit,
-)
-
 private const val RESTORE_VIEW_MODEL_KEY = "onboarding_restore"
 
 /**
- * 装配“从备份恢复”面板。恢复本身完全走设置页的 [BackupViewModel]：本机文件用 restoreLocal，
+ * 装配 Android 侧“从备份恢复”面板。恢复本身完全走设置页的 [BackupViewModel]：本机文件用 restoreLocal，
  * WebDAV 先保存配置再列出远端、选中后用 restoreSelectedRemote；暂存成功后由 [OnboardingRestoreOperations]
  * 记下向导恢复标记，随后视图模型请求重启，启动时提交并完成引导。
  */
@@ -100,6 +95,10 @@ internal fun rememberOnboardingRestore(store: OnboardingStateStore): OnboardingR
         }
     }
 
+    val remoteLookup = remember(backupState?.remoteBackups) {
+        backupState?.remoteBackups.orEmpty().associateBy { it.fileName }
+    }
+
     val actions = OnboardingRestoreSheetActions(
         onPickFile = { picker.launch("*/*") },
         onOpenWebDav = { goTo(OnboardingRestorePage.WEBDAV) },
@@ -114,15 +113,16 @@ internal fun rememberOnboardingRestore(store: OnboardingStateStore): OnboardingR
             }
         },
         onRevealWebDavPassword = { backup?.revealWebDavPassword() },
-        onSelectRemote = { remote ->
-            if (backup?.selectRemote(remote) == true) {
+        onSelectRemote = { remoteItem ->
+            val remote = remoteLookup[remoteItem.id] ?: remoteLookup[remoteItem.fileName]
+            if (remote != null && backup?.selectRemote(remote) == true) {
                 selectedUri = null
                 selected = OnboardingRestorePackage(
                     name = remote.fileName,
                     sizeBytes = remote.sizeBytes,
                     peek = BackupPackagePeek.Unknown,
                     modifiedAt = remote.lastModifiedEpochMillis.takeIf { it > 0 },
-                    remote = remote,
+                    remote = remoteItem,
                 )
                 goTo(OnboardingRestorePage.CONFIRM)
             }
@@ -158,16 +158,22 @@ internal fun rememberOnboardingRestore(store: OnboardingStateStore): OnboardingR
     )
 
     val state = if (open && backupState != null) {
+        val visibleOperation = backupState.operation.takeUnless { it === dismissedOperation } ?: BackupOperation.Idle
         OnboardingRestoreSheetState(
             page = page,
             selected = selected,
             inspecting = inspecting,
-            operation = backupState.operation.takeUnless { it === dismissedOperation } ?: BackupOperation.Idle,
+            status = visibleOperation.toOnboardingRestoreStatus(),
             canExecute = backupState.canExecute && !inspecting,
+            capabilities = OnboardingRestoreCapabilities(
+                supportsLocalFile = true,
+                supportsWebDav = true,
+                supportsLanSync = false,
+            ),
             webdavUrl = backupState.webdavUrl,
             webdavUser = backupState.webdavUser,
             hasWebDavPassword = backupState.hasWebDavPassword,
-            remoteBackups = backupState.remoteBackups,
+            remoteBackups = backupState.remoteBackups.map { it.toOnboardingRemoteItem() },
             remoteListed = backupState.remoteConfigRevision != null,
         )
     } else {
@@ -185,7 +191,7 @@ internal fun rememberOnboardingRestore(store: OnboardingStateStore): OnboardingR
 
 /** 与设置页一致：打开失败报告“无法打开文件”，成功则把输入流交给恢复管线，由管线负责关闭。 */
 private fun openAndRestoreLocal(resolver: ContentResolver, uri: Uri, vm: BackupViewModel, password: CharArray?) {
-    var input: java.io.InputStream? = null
+    var input: InputStream? = null
     var handedOff = false
     try {
         input = resolver.openInputStream(uri)
@@ -197,7 +203,7 @@ private fun openAndRestoreLocal(resolver: ContentResolver, uri: Uri, vm: BackupV
         }
     } catch (_: SecurityException) {
         vm.reportDocumentError(BackupErrorCode.DOCUMENT_OPEN_FAILED)
-    } catch (_: java.io.IOException) {
+    } catch (_: IOException) {
         vm.reportDocumentError(BackupErrorCode.DOCUMENT_OPEN_FAILED)
     } finally {
         if (!handedOff) {
@@ -227,7 +233,7 @@ private fun inspectLocalBackup(resolver: ContentResolver, uri: Uri): OnboardingR
         resolver.openInputStream(uri)?.use { peekBackupPackage(it) } ?: return null
     } catch (_: SecurityException) {
         return null
-    } catch (_: java.io.IOException) {
+    } catch (_: IOException) {
         return null
     }
     return OnboardingRestorePackage(

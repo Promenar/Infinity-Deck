@@ -12,7 +12,7 @@ import com.promenar.infinity.ui.settings.persistVerifiedProviderConnection
 import kotlinx.coroutines.CancellationException
 
 /** 引导内联表单的输入；[secret] 对 Vertex 是服务账号 JSON，对其它协议是 API Key。 */
-internal data class OnboardingProviderDraft(
+data class OnboardingProviderDraft(
     val protocol: ProtocolType,
     val baseUrl: String,
     val secret: String,
@@ -23,7 +23,7 @@ internal data class OnboardingProviderDraft(
         "OnboardingProviderDraft(protocol=$protocol, hasSecret=${secret.isNotBlank()}, useBuiltInProxy=$useBuiltInProxy)"
 }
 
-internal sealed interface OnboardingConnectOutcome {
+sealed interface OnboardingConnectOutcome {
     data class Connected(val providerId: String) : OnboardingConnectOutcome
 
     /** [reason] 为空表示探测通过但保存或读回校验失败。 */
@@ -38,7 +38,7 @@ internal sealed interface OnboardingConnectOutcome {
     data object LocalModelMissing : OnboardingConnectOutcome
 }
 
-internal typealias OnboardingProviderSave = suspend (
+typealias OnboardingProviderSave = suspend (
     existingProviderId: String?,
     protocol: ProtocolType,
     baseUrl: String,

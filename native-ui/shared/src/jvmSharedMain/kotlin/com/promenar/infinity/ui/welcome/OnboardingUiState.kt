@@ -1,16 +1,24 @@
 package com.promenar.infinity.ui.welcome
 
 import com.promenar.infinity.data.model.ModelInfo
-import com.promenar.infinity.domain.linux.LinuxOptionalPackage
-import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.onboarding.OnboardingStep
 
-/** 引导页的 Linux 状态；渠道或 ABI 不支持时整体为 null，Linux 步骤与胶囊都不出现。 */
-internal data class OnboardingLinuxStatus(
-    val runtime: LinuxRuntimeState,
-    val packages: Set<LinuxOptionalPackage> = LinuxOptionalPackage.entries.toSet(),
+/** 跨端 Linux 运行环境阶段摘要，彻底脱离 Android `domain.linux` 模型。 */
+enum class OnboardingLinuxPhase {
+    NOT_INSTALLED,
+    INSTALLING,
+    INTERRUPTED,
+    READY,
+}
+
+/** 引导页的跨端 Linux 状态摘要；桌面端或不提供内置 Linux 时为 null，步骤与胶囊均不出现。 */
+data class OnboardingLinuxSummary(
+    val phase: OnboardingLinuxPhase,
+    val progressFraction: Float? = null,
     /** 用户在面板里选择跳过后，胶囊收起，完成页按未安装显示。 */
     val hidden: Boolean = false,
+    /** 平台专属运行态载荷（如 Android 的 `OnboardingLinuxStatus`）；桌面端为 null。 */
+    val platformDetail: Any? = null,
 )
 
 internal sealed interface OnboardingConnectStatus {
@@ -23,7 +31,7 @@ internal sealed interface OnboardingConnectStatus {
 
 internal data class OnboardingUiState(
     val step: OnboardingStep,
-    val linux: OnboardingLinuxStatus? = null,
+    val linux: OnboardingLinuxSummary? = null,
     val localInferenceAvailable: Boolean = false,
     val builtInProxyRunning: Boolean = false,
     val connect: OnboardingConnectStatus = OnboardingConnectStatus.Idle,
@@ -40,11 +48,12 @@ internal data class OnboardingUiState(
     val errorMessage: String? = null,
     /** 从备份恢复的面板；null 表示面板关闭。 */
     val restore: OnboardingRestoreSheetState? = null,
+    /** 当前平台是否已装配恢复入口；未挂接恢复后端时隐藏首步恢复入口。 */
+    val restoreAvailable: Boolean = true,
 )
 
 internal class OnboardingActions(
     val onLanguageSelected: (String) -> Unit = {},
-    val onSetLinuxPackage: (LinuxOptionalPackage, Boolean) -> Unit = { _, _ -> },
     val onInstallLinux: () -> Unit = {},
     val onSkipLinux: () -> Unit = {},
     val onCancelLinux: () -> Unit = {},
@@ -63,6 +72,8 @@ internal class OnboardingActions(
     val onSkipOnboarding: () -> Unit = {},
     val onOpenRestore: () -> Unit = {},
     val restore: OnboardingRestoreSheetActions = OnboardingRestoreSheetActions(),
+    /** 平台专属 Linux 可选包勾选回调（由 Android 桥接层解释）；桌面端为 null。 */
+    val onPlatformLinuxPackageToggle: ((Any, Boolean) -> Unit)? = null,
 )
 
 /** 引导页的测试标签；设备测试与截图按步骤定位。 */
