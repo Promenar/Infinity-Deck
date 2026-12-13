@@ -151,7 +151,7 @@ class DesktopWave2S2Runtime internal constructor(
     private val searchClient = HttpClient(OkHttp) { engine { preconfigured = http } }
     private val search = WebSearchContextProvider(graph.platformServices.preferences.open("infinity_search"), searchClient, graph.secretStore)
     private val workspace = graph.indexedWorkspace
-    private val mounts = DesktopS2Mounts(graph, ssh, workspace)
+    internal val mounts = DesktopS2Mounts(graph, ssh, workspace)
     internal suspend fun visibleMounts(id: String) = mounts.visible(id)
     private val remoteMountTargets = RemoteMountTargetResolver(
         mounts, { graph.sshHostStore.find(it)?.executionIdentity() },

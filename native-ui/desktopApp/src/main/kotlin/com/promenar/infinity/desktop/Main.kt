@@ -284,21 +284,35 @@ fun renderDesktopPrototypes(outputDir: File) {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-private fun renderDesktopScenePng(content: @Composable () -> Unit): ByteArray =
-    ImageComposeScene(width = 2880, height = 1800, density = Density(2f)) {
-        CompositionLocalProvider(LocalDesktopReduceMotion provides true) {
-            content()
-        }
-    }.use { scene ->
-        // 给 Room IO Flow 与 LaunchedEffect 充分时间推送首屏真实数据，再抓取终帧 PNG。
-        repeat(8) { frame ->
-            scene.render(frame * 16_000_000L).close()
-            Thread.sleep(40L)
-        }
-        scene.render(8 * 16_000_000L).use { image ->
-            checkNotNull(image.encodeToData(EncodedImageFormat.PNG)).use { it.bytes }
+private fun renderDesktopScenePng(content: @Composable () -> Unit): ByteArray {
+    fun <T> onEdt(block: () -> T): T {
+        if (EventQueue.isDispatchThread()) return block()
+        var result: Result<T>? = null
+        EventQueue.invokeAndWait { result = runCatching(block) }
+        return result!!.getOrThrow()
+    }
+    val scene = onEdt {
+        ImageComposeScene(width = 2880, height = 1800, density = Density(2f)) {
+            CompositionLocalProvider(LocalDesktopReduceMotion provides true) {
+                content()
+            }
         }
     }
+    return try {
+        // 帧渲染在 AWT EDT 上执行（满足 NavHost/LifecycleRegistry 主线程要求），帧间退回调用线程让 Dispatchers.Main、Room IO Flow 与过渡动画（含骨架屏淡出与列表定位动画）充分落定。
+        repeat(18) { frame ->
+            onEdt { scene.render(frame * 32_000_000L).close() }
+            if (!EventQueue.isDispatchThread()) Thread.sleep(45L)
+        }
+        onEdt {
+            scene.render(18 * 32_000_000L).use { image ->
+                checkNotNull(image.encodeToData(EncodedImageFormat.PNG)).use { it.bytes }
+            }
+        }
+    } finally {
+        onEdt { scene.close() }
+    }
+}
 
 @Composable
 private fun FrameWindowScope.DesktopWindowContent(

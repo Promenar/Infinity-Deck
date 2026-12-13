@@ -2559,6 +2559,7 @@ private fun ChatScreenContentBody(
                             .testTag(ChatInspectorTags.SCRIM),
                     )
                 }
+                var inspectorTerminalSelected by rememberSaveable(state.sessionId) { mutableStateOf(false) }
                 Box(Modifier.fillMaxSize().padding(top = inspectorTop, bottom = padding.calculateBottomPadding()).imePadding()) {
                     AnimatedVisibility(
                         visible = inspectorRoot != null,
@@ -2575,16 +2576,26 @@ private fun ChatScreenContentBody(
                         // 先于页面内容注册：页内详情、子目录的返回优先，没有可后退的层级时逐层弹出、最后收起。
                         BackHandler(enabled = inspectorRoot != null, onBack = actions.onInspectorBack)
                         val shownRoot = inspectorRoot ?: lastInspectorRoot?.let { restoreChatPages(it).firstOrNull() } ?: ChatPage.Run
+                        val inspectorEntries = remember(hubEntries) {
+                            hubEntries.map { entry ->
+                                entry.copy(onOpen = { inspectorTerminalSelected = false; entry.onOpen() })
+                            }
+                        }
                         ChatInspectorCard(
                             root = shownRoot,
-                            entries = hubEntries,
+                            entries = inspectorEntries,
                             widened = inspectorWidened,
                             onToggleWiden = { inspectorWidened = !inspectorWidened },
-                            onCollapse = { actions.onSetInspectorPages(emptyList()) },
+                            onCollapse = {
+                                inspectorTerminalSelected = false
+                                actions.onSetInspectorPages(emptyList())
+                            },
                             floating = inspectorFloats,
                             frosted = inspectorFloats || wallpaperConfig.isActive,
                             backdrop = chatBackdrop,
                             onLockTouch = actions.onLockTouch.takeIf { uiState.isGenerating && !platformCapabilities.isDesktop },
+                            terminalSelected = inspectorTerminalSelected,
+                            onSelectTerminal = if (supportsInspectorTerminalTab()) ({ inspectorTerminalSelected = true }) else null,
                             terminalWorkspaceDir = state.terminalWorkspaceDir,
                             terminalWorkspaceLabel = state.terminalWorkspaceLabel,
                         ) {
@@ -2608,9 +2619,23 @@ private fun ChatScreenContentBody(
                             .inspectorStripDrag((constraints.maxHeight - stripHeight).coerceAtLeast(0).toFloat())
                             .onSizeChanged { stripHeight = it.height },
                     ) {
+                        val stripEntries = remember(hubEntries) {
+                            hubEntries.map { entry ->
+                                entry.copy(onOpen = { inspectorTerminalSelected = false; entry.onOpen() })
+                            }
+                        }
+                        val openTerminalOnDesktop: (() -> Unit)? = if (supportsInspectorTerminalTab()) {
+                            {
+                                inspectorTerminalSelected = true
+                                actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
+                            }
+                        } else {
+                            null
+                        }
                         ChatInspectorStrip(
-                            entries = hubEntries,
+                            entries = stripEntries,
                             onExpand = {
+                                inspectorTerminalSelected = false
                                 actions.onSetInspectorPages(
                                     openChatPageRoot(
                                         defaultChatInspectorRoot(
@@ -2623,6 +2648,7 @@ private fun ChatScreenContentBody(
                             },
                             backdrop = chatBackdrop,
                             onLockTouch = actions.onLockTouch.takeIf { uiState.isGenerating && !platformCapabilities.isDesktop },
+                            onOpenTerminal = openTerminalOnDesktop,
                         )
                     }
                     }

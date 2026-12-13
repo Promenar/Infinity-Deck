@@ -120,33 +120,58 @@ internal actual fun rasterizeWordmarkAlpha(
     maxTextSizeDp: Float,
     fitTextSize: (measure: (Float) -> Float, maxWidth: Float, maxSize: Float) -> Float,
 ): ByteArray {
-    val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.NORMAL)
+    if (width <= 0 || height <= 0 || wordmark.isEmpty()) return ByteArray((width * height).coerceAtLeast(0))
+    val mediumStyle = FontStyle(500, 5, org.jetbrains.skia.FontSlant.UPRIGHT)
+    val typeface = FontMgr.default.matchFamilyStyle("Helvetica Neue", mediumStyle)
+        ?: FontMgr.default.matchFamilyStyle("Arial", mediumStyle)
+        ?: FontMgr.default.matchFamilyStyle("SF Pro Display", mediumStyle)
+        ?: FontMgr.default.matchFamilyStyle(null, mediumStyle)
+        ?: FontMgr.default.matchFamilyStyle(null, FontStyle.NORMAL)
     val font = Font(typeface, maxTextSizeDp)
-    val letterSpacingEm = 0.12f
-    fun measureSpaced(size: Float): Float {
-        font.size = size
-        if (wordmark.isEmpty()) return 0f
-        val extra = letterSpacingEm * size * (wordmark.length - 1).coerceAtLeast(0)
-        return font.measureTextWidth(wordmark) + extra
-    }
-    val fitted = fitTextSize(::measureSpaced, width * 0.78f, maxTextSizeDp)
-    font.size = fitted
-    val info = ImageInfo.makeA8(width, height)
-    val bitmap = Bitmap().apply { allocPixels(info) }
-    val metrics = font.metrics
-    val baseline = centerYDp - (metrics.ascent + metrics.descent) / 2f
-    val totalWidth = measureSpaced(fitted)
-    var x = width / 2f - totalWidth / 2f
-    val extraStep = letterSpacingEm * fitted
     val paint = SkiaPaint().apply {
         isAntiAlias = true
         color = 0xFFFFFFFF.toInt()
     }
-    val canvas = SkiaCanvas(bitmap)
-    for (ch in wordmark) {
-        val glyph = ch.toString()
-        canvas.drawString(glyph, x, baseline, font, paint)
-        x += font.measureTextWidth(glyph) + extraStep
+    val info = ImageInfo.makeN32Premul(width, height)
+    val bitmap = Bitmap()
+    try {
+        val letterSpacingEm = 0.12f
+        fun measureSpaced(size: Float): Float {
+            font.size = size
+            val extra = letterSpacingEm * size * (wordmark.length - 1).coerceAtLeast(0)
+            return font.measureTextWidth(wordmark) + extra
+        }
+        val fitted = fitTextSize(::measureSpaced, width * 0.78f, maxTextSizeDp)
+        font.size = fitted
+        if (!bitmap.allocPixels(info)) return ByteArray(width * height)
+        val metrics = font.metrics
+        val baseline = centerYDp - (metrics.ascent + metrics.descent) / 2f
+        val totalWidth = measureSpaced(fitted)
+        var x = width / 2f - totalWidth / 2f
+        val extraStep = letterSpacingEm * fitted
+        val canvas = SkiaCanvas(bitmap)
+        try {
+            canvas.clear(0)
+            for (ch in wordmark) {
+                val glyph = ch.toString()
+                canvas.drawString(glyph, x, baseline, font, paint)
+                x += font.measureTextWidth(glyph) + extraStep
+            }
+        } finally {
+            canvas.close()
+        }
+        val rgba = bitmap.readPixels(info, width * 4, 0, 0) ?: return ByteArray(width * height)
+        val alpha = ByteArray(width * height)
+        var src = 3
+        for (i in alpha.indices) {
+            alpha[i] = rgba[src]
+            src += 4
+        }
+        return alpha
+    } finally {
+        bitmap.close()
+        paint.close()
+        font.close()
+        typeface?.close()
     }
-    return bitmap.readPixels(info, width, 0, 0) ?: ByteArray(width * height)
 }

@@ -60,7 +60,7 @@ object DesktopVerificationSeedSupport {
             existingProviderId = null,
             protocolType = ProtocolType.OpenAI_ChatCompletions,
             baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-            credential = CredentialUpdate.Replace("verification-fixture-token".toCharArray()),
+            credential = CredentialUpdate.Replace("verification-fixture-token"),
             model = "gemini-2.5-pro",
             name = "Google AI Studio",
             useBuiltInProxy = false,
@@ -306,12 +306,12 @@ object DesktopVerificationSeedSupport {
         val bytes = content.toByteArray(Charsets.UTF_8)
         graph.indexedWorkspace.createFileInWorkspaceStreaming(
             workspaceRootUuid = root.uuid,
-            fileUuid = id,
+            uuid = id,
             name = fileName,
             mimeType = "text/markdown",
             parentUuid = root.uuid,
             materializedPath = "/$fileName",
-            expectedBytes = bytes.size.toLong(),
+            maxBytes = bytes.size.toLong().coerceAtLeast(1L),
         ) { output ->
             output.write(bytes)
         }

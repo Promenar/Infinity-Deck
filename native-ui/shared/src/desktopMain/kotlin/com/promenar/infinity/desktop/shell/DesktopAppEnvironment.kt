@@ -477,8 +477,8 @@ private class DesktopFileManagerRemoteActions(
         scopeKey: String,
         relativePath: String,
     ): RemoteSha256Receipt = withContext(Dispatchers.IO) {
-        val mount = libraryRuntime.externalFolderManager.visible(scopeKey).firstOrNull { it.id == mountId }
-            ?: libraryRuntime.externalFolderManager.visible(ExternalMountPaths.LIBRARY_SCOPE).firstOrNull { it.id == mountId }
+        val mount = graph.wave2S2.visibleMounts(scopeKey).firstOrNull { it.id == mountId }
+            ?: graph.wave2S2.visibleMounts(ExternalMountPaths.LIBRARY_SCOPE).firstOrNull { it.id == mountId }
             ?: throw SshFailure("MOUNT_NOT_FOUND")
         if (mount.sourceType != ExternalMountPaths.SFTP_REMOTE_SOURCE) {
             throw SshFailure("INVALID_MOUNT_SPEC")
@@ -636,7 +636,7 @@ private class DesktopProductionPanelRuntimeHost(
         val workspaceFiles = DefaultProductionWorkspaceFiles(
             workspace = graph.indexedWorkspace,
             fileOperations = graph.fileOperationRepository,
-            mounts = libraryRuntime.externalFolderManager,
+            mounts = graph.wave2S2.mounts,
             media = graph.s2WorkspaceFiles,
             modeFor = { SessionRunMode.BUILTIN },
             sessionWorkspace = graph::resolveS2Workspace,

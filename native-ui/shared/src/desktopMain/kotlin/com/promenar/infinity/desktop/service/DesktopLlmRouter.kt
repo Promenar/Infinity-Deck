@@ -123,7 +123,10 @@ class DesktopLlmRouter internal constructor(
 }
 
 internal class DesktopStoryLlmGateway(private val router: DesktopLlmRouter, private val settings: DesktopSettingsStore) : StoryLlmGateway {
-    override suspend fun resolveModelId(modelId: String?): String = router.resolve(modelId ?: settings.state.value.theaterDefaultChatModelId).second.id
+    override suspend fun resolveModelId(modelId: String?): String? =
+        runCatching { router.resolve(modelId ?: settings.state.value.theaterDefaultChatModelId).second.id }.getOrNull()
+            ?: modelId?.takeIf(String::isNotBlank)
+            ?: settings.state.value.theaterDefaultChatModelId?.takeIf(String::isNotBlank)
     override fun modelContextLength(modelId: String?): Int? = runCatching { router.resolve(modelId).second.contextLength }.getOrNull()
     override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> = flow {
         request.beforeDispatch()

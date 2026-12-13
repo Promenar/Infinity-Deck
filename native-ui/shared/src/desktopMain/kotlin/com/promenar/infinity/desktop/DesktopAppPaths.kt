@@ -24,7 +24,9 @@ data class DesktopAppPaths private constructor(
         private const val APP_DIRECTORY = "Infinity Deck"
 
         fun default(): DesktopAppPaths {
-            val library = File(System.getProperty("user.home"), "Library")
+            val home = File(System.getProperty("user.home"))
+            val canonicalHome = runCatching { home.canonicalFile }.getOrElse { home.absoluteFile.normalize() }
+            val library = canonicalHome.resolve("Library")
             return DesktopAppPaths(
                 dataDir = library.resolve("Application Support/$APP_DIRECTORY"),
                 logsDir = library.resolve("Logs/$APP_DIRECTORY"),
@@ -33,7 +35,7 @@ data class DesktopAppPaths private constructor(
         }
 
         fun fromBaseDir(baseDir: File): DesktopAppPaths {
-            val base = baseDir.absoluteFile.normalize()
+            val base = runCatching { baseDir.canonicalFile }.getOrElse { baseDir.absoluteFile.normalize() }
             return DesktopAppPaths(base.resolve("data"), base.resolve("logs"), base.resolve("caches"))
         }
     }
