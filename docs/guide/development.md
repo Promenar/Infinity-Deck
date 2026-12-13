@@ -23,10 +23,11 @@
 # 1. 仓库静态契约、换行、清单、发行文案与对齐检查（仓库根）
 bash scripts/ci/android-static-checks.sh
 
-# 2. 共享层（Android 宿主 / Desktop JVM）与侧载渠道单元测试（native-ui 目录）
+# 2. 共享层（Android 宿主 / Desktop JVM）、桌面应用壳与侧载渠道单元测试（native-ui 目录）
 cd native-ui
 ./gradlew :shared:testAndroidHostTest
 ./gradlew :shared:desktopTest
+./gradlew :desktopApp:test
 ./gradlew :app:testSideloadDebugUnitTest
 
 # 3. 多进程并行截图基线校验（仓库根）

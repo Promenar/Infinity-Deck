@@ -1,0 +1,18 @@
+<resources>
+    <string name="desktop_title">Infinity Deck</string>
+    <string name="desktop_menu_file">File</string>
+    <string name="desktop_menu_edit">Edit</string>
+    <string name="desktop_menu_view">View</string>
+    <string name="desktop_menu_workspace">Workspace</string>
+    <string name="desktop_close">Close Window</string>
+    <string name="desktop_copy">Copy Terminal Output</string>
+    <string name="desktop_paste">Paste into Terminal</string>
+    <string name="desktop_inspector">Inspector</string>
+    <string name="desktop_appearance">Switch Appearance</string>
+    <string name="desktop_commands">Quick Commands</string>
+    <string name="desktop_chat">Chat</string>
+    <string name="desktop_theater">Theater</string>
+    <string name="desktop_recording">Recording</string>
+    <string name="desktop_sync">Device Sync</string>
+    <string name="desktop_settings">Settings</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="desktop_title">Infinity Deck</string>
+    <string name="desktop_menu_file">文件</string>
+    <string name="desktop_menu_edit">编辑</string>
+    <string name="desktop_menu_view">视图</string>
+    <string name="desktop_menu_workspace">工作区</string>
+    <string name="desktop_close">关闭窗口</string>
+    <string name="desktop_copy">复制终端输出</string>
+    <string name="desktop_paste">粘贴到终端</string>
+    <string name="desktop_inspector">检视器</string>
+    <string name="desktop_appearance">切换外观</string>
+    <string name="desktop_commands">快速命令</string>
+    <string name="desktop_chat">对话</string>
+    <string name="desktop_theater">剧场</string>
+    <string name="desktop_recording">离线录音</string>
+    <string name="desktop_sync">多端同步</string>
+    <string name="desktop_settings">设置</string>
+</resources>

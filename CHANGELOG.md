@@ -14,6 +14,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **macOS 移植 M3 桌面应用骨架、原生桥与自绘终端（原型待确认）**：
+  - 新增 `:desktopApp` 模块（CMP `1.12.2`、macOS 13+ / Apple Silicon `arm64` DMG 打包配置与 `NSMicrophoneUsageDescription`），接入 `DesktopAppGraph`、系统菜单栏快捷键与无头 Retina 2x 原型样张导出入口（`--render-prototypes`）。
+  - 在 `:shared` 落地桌面端 `InfinityTheme`、`com.materialkolor:material-color-utilities:6.1.0` HCT 种子色板（`SPEC_2021` 与 Android 位级对齐）、`JetBrains Mono NL` / `infinity_avatar_symbols` 字体资源与中英双语 `composeResources`。
+  - 落地三大配置缓存安全的 macOS 原生 JNI 桥自动构建与封装（`libmacchrome.dylib` 窗口毛玻璃/红绿灯/拖动区、`libwkbridge.dylib` 模式 B `WKWebView`/离屏快照/`kmpJsBridge`、`libmacpty.dylib` POSIX PTY + Seatbelt 沙盒会话）以及纯 Kotlin VT100/xterm-256color/TrueColor 自绘终端引擎与 `DesktopTerminalCanvas`；新增 4 个测试套件（`:shared:desktopTest` 扩至 10 套件 58 项、`:desktopApp:test` 2 项），Android 侧载全量门禁保持零退化。
 - **macOS 移植 M2 跨端核心上浮与桌面原生底座**：
   - 将基础底座、设计系统令牌与原样 AGSL→SkSL 浮岛流光着色器、Room v41 全量实体/DAO/29 项双入口迁移与可重入事务桥（含 Room 2.8.5 JVM 协程取消传播桥接）、安全/钥匙串/SSH、LAN 跨设备直连同步（TLS 1.3 + ZXing QR）与 v3 流式备份、剧场全量引擎（含 v0.117 全部 8 项能力）与结构化脱敏诊断、多提供商 LLM/RAG 检索及离线录音共享核心（共 497 个 `jvmSharedMain` 文件）上浮跨端共享，同时加固 `RemoteTransferJournal` 原子写盘消除固定临时文件竞态。
   - 落地 25 个 `desktopMain` macOS 平台实现：`BundledSQLiteDriver` 进程文件锁 `DesktopDatabaseFactory`、`/usr/bin/security -i` stdin-only `MacKeychainSecretStore`、三档 `/usr/bin/sandbox-exec` Seatbelt 执行器、官方 `sherpa-onnx` v2.0.1 macOS `arm64` ASR/声纹引擎与 JavaSound 录放桥、以及 `DesktopAppGraph`；新增 7 套件 42 项真实桌面 JVM 单测（`:shared:desktopTest`），Android `FrameworkSQLiteOpenHelperFactory` 与 Room v41 Schema 契约保持零改动且全量侧载回归零退化。

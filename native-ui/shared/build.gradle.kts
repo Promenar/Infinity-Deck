@@ -5,17 +5,24 @@ import com.promenar.infinity.buildlogic.PackagedPythonRelease
 import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
 import java.util.Properties
+import javax.inject.Inject
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.process.CommandLineArgumentProvider
+import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -26,6 +33,107 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
     id("org.jetbrains.compose")
+}
+
+abstract class CompileMacNativeDylib : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceFile: RegularFileProperty
+
+    @get:Input abstract val libraryName: Property<String>
+    @get:Input abstract val frameworks: ListProperty<String>
+    @get:Input abstract val extraFlags: ListProperty<String>
+    @get:Input abstract val jdkHome: Property<String>
+    @get:Input abstract val macOsHost: Property<Boolean>
+    @get:OutputFile abstract val outputFile: RegularFileProperty
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun compile() {
+        val source = sourceFile.get().asFile
+        val output = outputFile.get().asFile
+        val headers = File(jdkHome.get(), "include")
+        check(headers.resolve("jni.h").isFile && headers.resolve("darwin/jni_md.h").isFile) {
+            "构建 ${libraryName.get()} 需要包含 Darwin JNI 头文件的 JDK"
+        }
+        // 仅将已编译且完成临时签名的库发布到资源目录。
+        val staging = File(temporaryDir, output.name)
+        val arguments = listOf(
+            "xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=13.0", "-O2", "-dynamiclib",
+            "-I${headers.absolutePath}", "-I${headers.resolve("darwin").absolutePath}",
+            "-Wl,-install_name,@rpath/${output.name}", source.absolutePath,
+        ) + frameworks.get().flatMap { listOf("-framework", it) } + extraFlags.get() +
+            listOf("-o", staging.absolutePath)
+        execOperations.exec { commandLine(arguments) }
+        execOperations.exec { commandLine("codesign", "-s", "-", "-f", staging.absolutePath) }
+        output.parentFile.mkdirs()
+        staging.copyTo(output, overwrite = true)
+    }
+}
+
+abstract class SharedMacNativeDirArguments : CommandLineArgumentProvider {
+    @get:InputDirectory
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val nativeDirectory: DirectoryProperty
+
+    override fun asArguments(): Iterable<String> = nativeDirectory.orNull?.let {
+        listOf("-Dinfinity.macos.nativeDir=${it.asFile.absolutePath}")
+    }.orEmpty()
+}
+
+val isMacOsHost = providers.systemProperty("os.name").orNull?.startsWith("Mac") == true
+val macNativeResourceRoot = layout.buildDirectory.dir("generated/macosNative")
+val macNativeDirectory = macNativeResourceRoot.map { it.dir("native/macos-arm64") }
+val nativeJavaHome = providers.systemProperty("java.home")
+
+val buildMacChromeDylib = tasks.register<CompileMacNativeDylib>("buildMacChromeDylib") {
+    sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/macchrome/MacChrome.m"))
+    libraryName.set("macchrome")
+    frameworks.set(listOf("Cocoa", "QuartzCore"))
+    extraFlags.set(listOf("-fobjc-arc"))
+    outputFile.set(macNativeDirectory.map { it.file("libmacchrome.dylib") })
+}
+val buildWkBridgeDylib = tasks.register<CompileMacNativeDylib>("buildWkBridgeDylib") {
+    sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/wkbridge/WkBridge.m"))
+    libraryName.set("wkbridge")
+    frameworks.set(listOf("Cocoa", "WebKit", "QuartzCore"))
+    extraFlags.set(listOf("-fobjc-arc"))
+    outputFile.set(macNativeDirectory.map { it.file("libwkbridge.dylib") })
+}
+val buildMacPtyDylib = tasks.register<CompileMacNativeDylib>("buildMacPtyDylib") {
+    sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/macpty/MacPty.c"))
+    libraryName.set("macpty")
+    frameworks.set(emptyList())
+    extraFlags.set(listOf("-std=c11", "-lutil"))
+    outputFile.set(macNativeDirectory.map { it.file("libmacpty.dylib") })
+}
+tasks.withType<CompileMacNativeDylib>().configureEach {
+    group = "build"
+    jdkHome.set(nativeJavaHome)
+    macOsHost.set(isMacOsHost)
+    onlyIf("仅 macOS 主机具备 Apple 系统框架") { (it as CompileMacNativeDylib).macOsHost.get() }
+}
+
+val buildMacNativeDylibs = tasks.register("buildMacNativeDylibs") {
+    group = "build"
+    dependsOn(buildMacChromeDylib, buildWkBridgeDylib, buildMacPtyDylib)
+}
+tasks.matching { it.name == "desktopProcessResources" || it.name == "desktopJar" }.configureEach {
+    dependsOn(buildMacNativeDylibs)
+}
+tasks.withType<Test>().matching { it.name == "desktopTest" }.configureEach {
+    dependsOn(buildMacNativeDylibs)
+    if (isMacOsHost) {
+        jvmArgumentProviders.add(objects.newInstance<SharedMacNativeDirArguments>().apply {
+            nativeDirectory.set(macNativeDirectory)
+        })
+    }
+}
+
+compose.resources {
+    packageOfResClass = "com.promenar.infinity.desktop.resources"
+    generateResClass = always
 }
 
 abstract class GenerateCurrentRoomSchemaContracts : DefaultTask() {
@@ -281,6 +389,10 @@ kotlin {
     }
 
     sourceSets {
+        commonMain.dependencies {
+            // 资源访问器的基类由 Compose 生成到 commonMain，词条仍只来自 desktopMain。
+            implementation("org.jetbrains.compose.components:components-resources:1.12.2")
+        }
         val jvmSharedMain by getting
         jvmSharedMain.dependencies {
             implementation("org.jetbrains.compose.runtime:runtime:1.12.2")
@@ -362,7 +474,9 @@ kotlin {
             }
         }
 
-        val desktopMain by getting
+        val desktopMain by getting {
+            resources.srcDir(macNativeResourceRoot)
+        }
         desktopMain.dependencies {
             implementation(sherpaDesktopFiles)
             implementation(compose.desktop.currentOs)
@@ -370,6 +484,16 @@ kotlin {
             implementation("org.jetbrains.compose.ui:ui-backhandler:1.12.2")
             implementation("androidx.sqlite:sqlite-bundled:2.7.1")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+            implementation("com.materialkolor:material-color-utilities:6.1.0")
+            implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+            implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+            implementation("org.jetbrains.androidx.navigation:navigation-compose:2.10.0")
+            implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+            implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+            implementation("io.coil-kt.coil3:coil-svg:3.6.3")
+            implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
+            implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:0.46.0")
+            implementation("com.mikepenz:multiplatform-markdown-renderer-code:0.46.0")
         }
 
         val desktopTest by getting {

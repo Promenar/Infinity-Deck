@@ -22,5 +22,6 @@ dependencyResolutionManagement {
 rootProject.name = "InfinityDeck"
 include(":app")
 include(":shared")
+include(":desktopApp")
 include(":mainactivity-e2e")
 include(":blackbox-fixture")

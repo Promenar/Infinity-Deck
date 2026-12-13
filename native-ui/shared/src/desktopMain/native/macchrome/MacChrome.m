@@ -1,0 +1,284 @@
+// macOS 窗口外观与材质原生桥：侧栏系统材质、外观切换、红绿灯定位与标题栏拖动区域。
+// 所有 AppKit 调用投递到主线程；JNI 入口运行在 JVM 线程，统一包裹 @autoreleasepool 防止对象泄漏。
+#import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
+#include <jni.h>
+#include <math.h>
+
+#define JFN(name) Java_com_promenar_infinity_desktop_nativebridge_MacChromeBridge_##name
+
+static NSString *toNs(JNIEnv *env, jstring s) {
+    if (!s) return @"";
+    const jchar *chars = (*env)->GetStringChars(env, s, NULL);
+    if (!chars) return @"";
+    NSString *r = [[NSString alloc] initWithCharacters:chars length:(NSUInteger)(*env)->GetStringLength(env, s)];
+    (*env)->ReleaseStringChars(env, s, chars);
+    return r;
+}
+
+@interface ChromeBackdrop : NSView
+@end
+@implementation ChromeBackdrop
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
+@interface ChromeMaterial : NSVisualEffectView
+@end
+@implementation ChromeMaterial
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
+static NSWindow *findWindow(NSString *title) {
+    for (NSWindow *w in NSApp.windows) if ([w.title isEqualToString:title]) return w;
+    return nil;
+}
+
+static __weak NSWindow *gWin;
+static NSVisualEffectView *gFx;
+static NSView *gBase;
+static NSColor *gBaseColor;
+static NSArray<NSValue *> *gDragRects;
+static NSArray<NSValue *> *gNoDragRects;
+static id gMouseMonitor;
+static NSArray *gWindowObservers;
+static CGFloat gLastRadius = -1;
+static BOOL gDragging;
+
+static NSImage *roundedMask(CGFloat r) {
+    if (r <= 0) return nil;
+    CGFloat d = r * 2 + 1;
+    NSImage *img = [NSImage imageWithSize:NSMakeSize(d, d) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        [NSColor.blackColor setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:r yRadius:r] fill];
+        return YES;
+    }];
+    img.capInsets = NSEdgeInsetsMake(r, r, r, r);
+    img.resizingMode = NSImageResizingModeStretch;
+    return img;
+}
+
+static NSEvent *handleMouseDown(NSEvent *event) {
+    NSWindow *w = gWin;
+    if (gDragging || !w || event.window != w || !gDragRects.count || (w.styleMask & NSWindowStyleMaskFullScreen)) return event;
+    NSPoint p = [w.contentView convertPoint:event.locationInWindow fromView:nil];
+    NSPoint top = NSMakePoint(p.x, w.contentView.isFlipped ? p.y : NSHeight(w.contentView.bounds) - p.y);
+    for (NSValue *value in gNoDragRects) if (NSPointInRect(top, value.rectValue)) return event;
+    for (NSValue *value in gDragRects) {
+        if (!NSPointInRect(top, value.rectValue)) continue;
+        if (event.clickCount == 2) {
+            NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+            if ([action isEqualToString:@"Minimize"]) [w performMiniaturize:nil];
+            else if (![action isEqualToString:@"None"]) [w performZoom:nil];
+        } else {
+            gDragging = YES;
+            @try {
+                [w performWindowDragWithEvent:event];
+            } @finally {
+                gDragging = NO;
+            }
+        }
+        return nil;
+    }
+    return event;
+}
+
+static CGFloat gLightsX = -1, gLightsY = -1;
+
+static void layoutLights(NSWindow *w) {
+    if (!w || gLightsX < 0 || (w.styleMask & NSWindowStyleMaskFullScreen)) return;
+    NSButton *b[3] = {
+        [w standardWindowButton:NSWindowCloseButton],
+        [w standardWindowButton:NSWindowMiniaturizeButton],
+        [w standardWindowButton:NSWindowZoomButton],
+    };
+    if (!b[0] || !b[1] || !b[2]) return;
+    CGFloat spacing = NSMinX(b[1].frame) - NSMinX(b[0].frame);
+    NSView *bar = b[0].superview;
+    if (!bar) return;
+    CGFloat h = NSHeight(b[0].frame);
+    CGFloat yInBar = bar.isFlipped ? gLightsY : NSHeight(bar.bounds) - gLightsY - h;
+    for (int i = 0; i < 3; i++) [b[i] setFrameOrigin:NSMakePoint(gLightsX + i * spacing, yInBar)];
+}
+
+static void detach(void) {
+    if (gMouseMonitor) [NSEvent removeMonitor:gMouseMonitor];
+    gMouseMonitor = nil;
+    for (id observer in gWindowObservers) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    gWindowObservers = nil;
+    [gFx removeFromSuperview];
+    [gBase removeFromSuperview];
+    gFx = nil;
+    gBase = nil;
+    gWin = nil;
+    gLastRadius = -1;
+    gDragRects = nil;
+    gNoDragRects = nil;
+}
+
+JNIEXPORT void JNICALL JFN(setTrafficLights)(JNIEnv *env, jclass cls, jdouble x, jdouble y) {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            gLightsX = x; gLightsY = y;
+            layoutLights(gWin);
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(install)(JNIEnv *env, jclass cls, jstring title) {
+    @autoreleasepool {
+        NSString *t = toNs(env, title);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSWindow *w = findWindow(t);
+            if (!w || !w.contentView || gWin == w) return;
+            if (gWin || gWindowObservers) detach();
+            gWin = w;
+            NSView *content = w.contentView;
+            w.titleVisibility = NSWindowTitleHidden;
+            w.titlebarAppearsTransparent = YES;
+            w.styleMask |= NSWindowStyleMaskFullSizeContentView;
+            w.movableByWindowBackground = NO;
+            w.opaque = NO;
+            w.backgroundColor = NSColor.clearColor;
+            content.wantsLayer = YES;
+            content.layer.opaque = NO;
+            content.layer.backgroundColor = NSColor.clearColor.CGColor;
+            for (CALayer *l in content.layer.sublayers) l.opaque = NO;
+            if (!gBase) {
+                gBase = [[ChromeBackdrop alloc] initWithFrame:content.bounds];
+                gBase.wantsLayer = YES;
+                gBase.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+                gBase.layer.backgroundColor = (gBaseColor ?: w.backgroundColor).CGColor;
+                [content addSubview:gBase positioned:NSWindowBelow relativeTo:nil];
+                gBase.layer.zPosition = -2;
+            }
+            if (!gFx) {
+                gFx = [[ChromeMaterial alloc] initWithFrame:NSZeroRect];
+                gFx.material = NSVisualEffectMaterialSidebar;
+                gFx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+                gFx.state = NSVisualEffectStateFollowsWindowActiveState;
+                gFx.wantsLayer = YES;
+                gFx.hidden = YES;
+                [content addSubview:gFx positioned:NSWindowBelow relativeTo:nil];
+                gFx.layer.zPosition = -1;
+            }
+            gMouseMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
+                                                                 handler:^NSEvent *(NSEvent *event) {
+                return handleMouseDown(event);
+            }];
+            NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+            NSMutableArray *observers = [NSMutableArray array];
+            for (NSNotificationName name in @[NSWindowDidResizeNotification, NSWindowDidEndLiveResizeNotification,
+                                               NSWindowDidBecomeKeyNotification, NSWindowDidExitFullScreenNotification]) {
+                [observers addObject:[center addObserverForName:name object:w queue:nil usingBlock:^(NSNotification *note) {
+                    if (note.object == gWin) layoutLights(gWin);
+                }]];
+            }
+            [observers addObject:[center addObserverForName:NSWindowWillCloseNotification object:w queue:nil
+                                               usingBlock:^(NSNotification *note) {
+                if (note.object == gWin) detach();
+            }]];
+            gWindowObservers = observers;
+            layoutLights(w);
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(setMaterialRect)(JNIEnv *env, jclass cls, jdouble x, jdouble y, jdouble wd, jdouble ht, jdouble radius, jboolean visible) {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSWindow *w = gWin;
+            if (!w || !gFx) return;
+            NSView *content = w.contentView;
+            if (!isfinite(x) || !isfinite(y) || !isfinite(wd) || !isfinite(ht) || !isfinite(radius)
+                    || wd <= 0 || ht <= 0 || !visible) {
+                gFx.hidden = YES;
+                return;
+            }
+            NSRect f = NSMakeRect(x, content.isFlipped ? y : NSHeight(content.bounds) - y - ht, wd, ht);
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            gFx.frame = f;
+            if (radius != gLastRadius) { gFx.maskImage = roundedMask(radius); gLastRadius = radius; }
+            gFx.hidden = NO;
+            [CATransaction commit];
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(setBaseColor)(JNIEnv *env, jclass cls, jint argb) {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            gBaseColor = [NSColor colorWithSRGBRed:((argb >> 16) & 0xFF) / 255.0 green:((argb >> 8) & 0xFF) / 255.0 blue:(argb & 0xFF) / 255.0 alpha:1];
+            if (!gBase) return;
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            gBase.layer.backgroundColor = gBaseColor.CGColor;
+            [CATransaction commit];
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(setAppearance)(JNIEnv *env, jclass cls, jint mode) {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSApp.appearance = mode == 1 ? [NSAppearance appearanceNamed:NSAppearanceNameAqua]
+                             : mode == 2 ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : nil;
+        });
+    }
+}
+
+JNIEXPORT jboolean JNICALL JFN(systemDark)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        NSString *style = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"];
+        return [style isEqualToString:@"Dark"] ? JNI_TRUE : JNI_FALSE;
+    }
+}
+
+static NSArray<NSValue *> *parseRects(NSString *s) {
+    NSMutableArray *rects = [NSMutableArray array];
+    for (NSString *part in [s componentsSeparatedByString:@";"]) {
+        NSArray *n = [part componentsSeparatedByString:@","];
+        if (n.count != 4) continue;
+        double x = [n[0] doubleValue], y = [n[1] doubleValue], width = [n[2] doubleValue], height = [n[3] doubleValue];
+        if (isfinite(x) && isfinite(y) && isfinite(width) && isfinite(height) && width > 0 && height > 0)
+            [rects addObject:[NSValue valueWithRect:NSMakeRect(x, y, width, height)]];
+    }
+    return rects;
+}
+
+JNIEXPORT void JNICALL JFN(activate)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSApp activateIgnoringOtherApps:YES];
+            [gWin makeKeyAndOrderFront:nil];
+        });
+    }
+}
+
+JNIEXPORT jboolean JNICALL JFN(systemReduceMotion)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        CFPropertyListRef pref = CFPreferencesCopyAppValue(CFSTR("reduceMotion"), CFSTR("com.apple.universalaccess"));
+        BOOL enabled = [(__bridge id)pref respondsToSelector:@selector(boolValue)] && [(__bridge NSNumber *)pref boolValue];
+        if (pref) CFRelease(pref);
+        return enabled ? JNI_TRUE : JNI_FALSE;
+    }
+}
+
+JNIEXPORT void JNICALL JFN(setDragRegions)(JNIEnv *env, jclass cls, jstring spec) {
+    @autoreleasepool {
+        NSArray *parts = [toNs(env, spec) componentsSeparatedByString:@"|"];
+        NSArray *drag = parseRects(parts[0]);
+        NSArray *noDrag = parts.count > 1 ? parseRects(parts[1]) : @[];
+        dispatch_async(dispatch_get_main_queue(), ^{ gDragRects = drag; gNoDragRects = noDrag; });
+    }
+}
+
+JNIEXPORT jstring JNICALL JFN(runtimeInfo)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
+        NSString *style = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] ?: @"Light";
+        NSString *out = [NSString stringWithFormat:@"macos=%ld.%ld.%ld appearance=%@",
+                         (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion, style];
+        return (*env)->NewStringUTF(env, out.UTF8String);
+    }
+}
