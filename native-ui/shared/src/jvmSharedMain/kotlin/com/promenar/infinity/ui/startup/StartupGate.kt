@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -23,15 +24,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.backup.BackupStartupState
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.startup_blocked_detail_label
+import com.promenar.infinity.resources.startup_blocked_export
+import com.promenar.infinity.resources.startup_blocked_icon_description
+import com.promenar.infinity.resources.startup_blocked_message
+import com.promenar.infinity.resources.startup_blocked_title
+import com.promenar.infinity.resources.startup_dual_database_action
+import com.promenar.infinity.resources.startup_dual_database_blocked_title
+import com.promenar.infinity.resources.startup_dual_database_icon_description
+import com.promenar.infinity.resources.startup_dual_database_title
+import com.promenar.infinity.resources.startup_recovering_message
+import com.promenar.infinity.resources.startup_recovering_title
+import com.promenar.infinity.resources.startup_retry
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.theme.InfinityMonospace
+import org.jetbrains.compose.resources.stringResource
 
 object StartupGateTags {
     const val ROOT = "startup-gate"
@@ -65,30 +79,30 @@ fun StartupGate(
                     strokeWidth = 3.dp,
                 )
             },
-            title = stringResource(R.string.startup_recovering_title),
-            message = stringResource(R.string.startup_recovering_message),
+            title = stringResource(Res.string.startup_recovering_title),
+            message = stringResource(Res.string.startup_recovering_message),
         )
         BackupStartupState.Blocked -> StartupStatusSurface(
             stateTag = StartupGateTags.BLOCKED,
             icon = {
                 Icon(
                     imageVector = Icons.Rounded.WarningAmber,
-                    contentDescription = stringResource(R.string.startup_blocked_icon_description),
+                    contentDescription = stringResource(Res.string.startup_blocked_icon_description),
                     modifier = Modifier.size(48.dp),
                     tint = MaterialTheme.colorScheme.error,
                 )
             },
-            title = stringResource(R.string.startup_blocked_title),
-            message = stringResource(R.string.startup_blocked_message),
+            title = stringResource(Res.string.startup_blocked_title),
+            message = stringResource(Res.string.startup_blocked_message),
             action = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     blockedDetail?.takeIf(String::isNotBlank)?.let { detail ->
                         Text(
-                            text = stringResource(R.string.startup_blocked_detail_label) + ": " + detail,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = com.promenar.infinity.ui.theme.InfinityMonospace),
+                            text = stringResource(Res.string.startup_blocked_detail_label) + ": " + detail,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
                                 .padding(12.dp)
                                 .testTag(StartupGateTags.BLOCKED_DETAIL),
                         )
@@ -96,7 +110,7 @@ fun StartupGate(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         InfinityButton(
-                            text = stringResource(R.string.startup_retry),
+                            text = stringResource(Res.string.startup_retry),
                             onClick = onRetry,
                             variant = InfinityButtonVariant.Primary,
                             size = InfinityButtonSize.Large,
@@ -107,7 +121,7 @@ fun StartupGate(
                         )
                         if (onExportDiagnostics != null) {
                             InfinityButton(
-                                text = stringResource(R.string.startup_blocked_export),
+                                text = stringResource(Res.string.startup_blocked_export),
                                 onClick = onExportDiagnostics,
                                 variant = InfinityButtonVariant.Outline,
                                 size = InfinityButtonSize.Large,
@@ -123,16 +137,16 @@ fun StartupGate(
             icon = {
                 Icon(
                     imageVector = Icons.Rounded.WarningAmber,
-                    contentDescription = stringResource(R.string.startup_dual_database_icon_description),
+                    contentDescription = stringResource(Res.string.startup_dual_database_icon_description),
                     modifier = Modifier.size(48.dp),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             },
-            title = stringResource(R.string.startup_dual_database_title),
+            title = stringResource(Res.string.startup_dual_database_title),
             message = state.summary,
             action = {
                 InfinityButton(
-                    text = stringResource(R.string.startup_dual_database_action),
+                    text = stringResource(Res.string.startup_dual_database_action),
                     onClick = onRecoverBothDatabases,
                     variant = InfinityButtonVariant.Primary,
                     size = InfinityButtonSize.Large,
@@ -145,16 +159,16 @@ fun StartupGate(
             icon = {
                 Icon(
                     imageVector = Icons.Rounded.WarningAmber,
-                    contentDescription = stringResource(R.string.startup_blocked_icon_description),
+                    contentDescription = stringResource(Res.string.startup_blocked_icon_description),
                     modifier = Modifier.size(48.dp),
                     tint = MaterialTheme.colorScheme.error,
                 )
             },
-            title = stringResource(R.string.startup_dual_database_blocked_title),
+            title = stringResource(Res.string.startup_dual_database_blocked_title),
             message = state.detail,
             action = {
                 InfinityButton(
-                    text = stringResource(R.string.startup_retry),
+                    text = stringResource(Res.string.startup_retry),
                     onClick = onRetry,
                     variant = InfinityButtonVariant.Primary,
                     size = InfinityButtonSize.Large,

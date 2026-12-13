@@ -1,9 +1,5 @@
 package com.promenar.infinity.ui.settings
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -53,6 +49,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,10 +69,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -85,12 +81,61 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
-import com.promenar.infinity.utils.InfinityLogger
 import com.promenar.infinity.data.wallpaper.ImportedWallpaperEntry
+import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
+import com.promenar.infinity.data.wallpaper.WallpaperImportResult
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.wallpaper_action_apply_accent
+import com.promenar.infinity.resources.wallpaper_action_delete_current
+import com.promenar.infinity.resources.wallpaper_action_delete_photo_cd
+import com.promenar.infinity.resources.wallpaper_action_reset
+import com.promenar.infinity.resources.wallpaper_aspect_inner
+import com.promenar.infinity.resources.wallpaper_aspect_outer
+import com.promenar.infinity.resources.wallpaper_assistant_card_desc
+import com.promenar.infinity.resources.wallpaper_assistant_card_title
+import com.promenar.infinity.resources.wallpaper_blur_label
+import com.promenar.infinity.resources.wallpaper_blur_value
+import com.promenar.infinity.resources.wallpaper_delete_dialog_confirm
+import com.promenar.infinity.resources.wallpaper_delete_dialog_message
+import com.promenar.infinity.resources.wallpaper_delete_dialog_title
+import com.promenar.infinity.resources.wallpaper_entry_custom_label
+import com.promenar.infinity.resources.wallpaper_entry_off
+import com.promenar.infinity.resources.wallpaper_extract_accent_desc
+import com.promenar.infinity.resources.wallpaper_extract_accent_title
+import com.promenar.infinity.resources.wallpaper_framing_center
+import com.promenar.infinity.resources.wallpaper_framing_hint
+import com.promenar.infinity.resources.wallpaper_meta_blur
+import com.promenar.infinity.resources.wallpaper_meta_scrim
+import com.promenar.infinity.resources.wallpaper_notice_accent_applied
+import com.promenar.infinity.resources.wallpaper_notice_deleted
+import com.promenar.infinity.resources.wallpaper_notice_import_failed
+import com.promenar.infinity.resources.wallpaper_preset_abyssal_wave
+import com.promenar.infinity.resources.wallpaper_preset_amber_dusk
+import com.promenar.infinity.resources.wallpaper_preset_aurora
+import com.promenar.infinity.resources.wallpaper_preset_obsidian_topo
+import com.promenar.infinity.resources.wallpaper_preset_pine_mist
+import com.promenar.infinity.resources.wallpaper_preset_warm_paper
+import com.promenar.infinity.resources.wallpaper_preview_composer_hint
+import com.promenar.infinity.resources.wallpaper_preview_pure_framing
+import com.promenar.infinity.resources.wallpaper_preview_short_assistant_card_msg
+import com.promenar.infinity.resources.wallpaper_preview_short_assistant_plain_msg
+import com.promenar.infinity.resources.wallpaper_preview_short_user_msg
+import com.promenar.infinity.resources.wallpaper_preview_show_bubbles
+import com.promenar.infinity.resources.wallpaper_preview_title
+import com.promenar.infinity.resources.wallpaper_saved_photo_label
+import com.promenar.infinity.resources.wallpaper_scrim_dark_label
+import com.promenar.infinity.resources.wallpaper_scrim_light_label
+import com.promenar.infinity.resources.wallpaper_scrim_value
+import com.promenar.infinity.resources.wallpaper_section_readability
+import com.promenar.infinity.resources.wallpaper_section_source
+import com.promenar.infinity.resources.wallpaper_source_gallery
+import com.promenar.infinity.resources.wallpaper_source_none
+import com.promenar.infinity.resources.wallpaper_title
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -104,23 +149,34 @@ import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
+import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer
+import com.promenar.infinity.ui.wallpaper.LocalWallpaperAssetStore
 import com.promenar.infinity.ui.wallpaper.ProceduralWallpaperPresetArtwork
 import com.promenar.infinity.ui.wallpaper.WallpaperFraming
 import com.promenar.infinity.ui.wallpaper.WallpaperPresetId
 import com.promenar.infinity.ui.wallpaper.WallpaperSource
 import com.promenar.infinity.ui.wallpaper.isWideWallpaperViewport
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.promenar.infinity.utils.InfinityLogger
+import java.io.File
+import java.net.URI
 import java.util.Locale
 import kotlin.math.roundToInt
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
 
 private const val TAG = "WallpaperSettingsScreen"
 private val WallpaperStudioMaxWidth = 560.dp
@@ -129,38 +185,42 @@ private enum class WallpaperAspectPreviewMode { OUTER_PORTRAIT, INNER_WIDE }
 
 @Composable
 internal fun WallpaperPresetId.displayLabel(): String = when (this) {
-    WallpaperPresetId.AURORA -> stringResource(R.string.wallpaper_preset_aurora)
-    WallpaperPresetId.OBSIDIAN_TOPO -> stringResource(R.string.wallpaper_preset_obsidian_topo)
-    WallpaperPresetId.PINE_MIST -> stringResource(R.string.wallpaper_preset_pine_mist)
-    WallpaperPresetId.AMBER_DUSK -> stringResource(R.string.wallpaper_preset_amber_dusk)
-    WallpaperPresetId.ABYSSAL_WAVE -> stringResource(R.string.wallpaper_preset_abyssal_wave)
-    WallpaperPresetId.WARM_PAPER -> stringResource(R.string.wallpaper_preset_warm_paper)
+    WallpaperPresetId.AURORA -> stringResource(Res.string.wallpaper_preset_aurora)
+    WallpaperPresetId.OBSIDIAN_TOPO -> stringResource(Res.string.wallpaper_preset_obsidian_topo)
+    WallpaperPresetId.PINE_MIST -> stringResource(Res.string.wallpaper_preset_pine_mist)
+    WallpaperPresetId.AMBER_DUSK -> stringResource(Res.string.wallpaper_preset_amber_dusk)
+    WallpaperPresetId.ABYSSAL_WAVE -> stringResource(Res.string.wallpaper_preset_abyssal_wave)
+    WallpaperPresetId.WARM_PAPER -> stringResource(Res.string.wallpaper_preset_warm_paper)
 }
 
 @Composable
 internal fun ChatWallpaperConfig.summarySegments(): List<String> {
-    if (!isActive) return listOf(stringResource(R.string.wallpaper_entry_off))
+    if (!isActive) return listOf(stringResource(Res.string.wallpaper_entry_off))
     val sourceName = when (val s = source) {
-        WallpaperSource.None -> return listOf(stringResource(R.string.wallpaper_entry_off))
+        WallpaperSource.None -> return listOf(stringResource(Res.string.wallpaper_entry_off))
         is WallpaperSource.Preset -> s.id.displayLabel()
-        is WallpaperSource.Image -> stringResource(R.string.wallpaper_entry_custom_label)
+        is WallpaperSource.Image -> stringResource(Res.string.wallpaper_entry_custom_label)
     }
     val dimPercent = (clampedDimFraction * 100f).roundToInt()
     return buildList {
         add(sourceName)
-        if (clampedBlurDp > 0) add(stringResource(R.string.wallpaper_meta_blur, clampedBlurDp))
-        add(stringResource(R.string.wallpaper_meta_scrim, dimPercent))
+        if (clampedBlurDp > 0) add(stringResource(Res.string.wallpaper_meta_blur, clampedBlurDp))
+        add(stringResource(Res.string.wallpaper_meta_scrim, dimPercent))
     }
 }
 
+/** 跨平台聊天壁纸工作室入口：默认经 [LocalPlatformUiActions.pickFiles] 选择图片并导入 [WallpaperAssetStore]。 */
 @Composable
 fun WallpaperSettingsScreen(
+    themePreferenceStore: ThemePreferenceStore,
+    wallpaperAssetStore: WallpaperAssetStore,
     onNavigateBack: () -> Unit,
+    pickAndImportPhoto: (suspend (onImportStarted: () -> Unit) -> Result<WallpaperImportResult>?)? = null,
+    onFallbackNotify: ((String) -> Unit)? = null,
 ) {
-    val context = LocalContext.current
-    val app = context.applicationContext as InfinityApplication
-    val prefs by app.themePreferenceStore.state.collectAsStateWithLifecycle()
+    val prefs by themePreferenceStore.state.collectAsStateWithLifecycle()
     val noticeController = LocalInfinityNoticeController.current
+    val uiActions = LocalPlatformUiActions.current
     val scope = rememberCoroutineScope()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
@@ -168,49 +228,65 @@ fun WallpaperSettingsScreen(
     var libraryEntries by remember { mutableStateOf<List<ImportedWallpaperEntry>>(emptyList()) }
     var pendingDeleteFileName by remember { mutableStateOf<String?>(null) }
 
-    val accentAppliedMsg = stringResource(R.string.wallpaper_notice_accent_applied)
-    val importFailedMsg = stringResource(R.string.wallpaper_notice_import_failed)
-    val deletedMsg = stringResource(R.string.wallpaper_notice_deleted)
+    val accentAppliedMsg = stringResource(Res.string.wallpaper_notice_accent_applied)
+    val importFailedMsg = stringResource(Res.string.wallpaper_notice_import_failed)
+    val deletedMsg = stringResource(Res.string.wallpaper_notice_deleted)
 
     fun notify(message: String, severity: InfinityNoticeSeverity = InfinityNoticeSeverity.INFO) {
         if (noticeController != null) {
             noticeController.show(severity = severity, message = message)
         } else {
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            onFallbackNotify?.invoke(message)
         }
     }
 
     fun reloadLibrary() {
         scope.launch {
-            libraryEntries = app.wallpaperAssetStore.listImportedWallpapers()
+            libraryEntries = wallpaperAssetStore.listImportedWallpapers()
         }
     }
 
-    LaunchedEffect(Unit) {
-        libraryEntries = app.wallpaperAssetStore.listImportedWallpapers()
+    LaunchedEffect(wallpaperAssetStore) {
+        libraryEntries = wallpaperAssetStore.listImportedWallpapers()
     }
 
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun handlePickPhoto() {
+        if (importing) return
         scope.launch {
-            importing = true
-            val result = app.wallpaperAssetStore.importFromUri(uri)
-            importing = false
+            val result = try {
+                if (pickAndImportPhoto != null) {
+                    pickAndImportPhoto { importing = true }
+                } else {
+                    val picked = withContext(Dispatchers.IO) {
+                        uiActions.pickFiles(mimeTypes = listOf("image/*"), allowMultiple = false).firstOrNull()
+                    } ?: return@launch
+                    importing = true
+                    val file = runCatching {
+                        if (picked.pathOrUri.startsWith("file:")) File(URI(picked.pathOrUri)) else File(picked.pathOrUri)
+                    }.getOrElse { File(picked.pathOrUri) }
+                    wallpaperAssetStore.importFromFile(file)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            } finally {
+                importing = false
+            }
+            if (result == null) return@launch
             result.onSuccess { imported ->
                 val updated = ChatWallpaperConfig.forImportedImage(
                     fileName = imported.fileName,
                     extractedAccentArgb = imported.extractedAccentArgb,
                     dark = dark,
                 )
-                app.themePreferenceStore.setWallpaper(updated)
-                libraryEntries = app.wallpaperAssetStore.listImportedWallpapers()
+                themePreferenceStore.setWallpaper(updated)
+                libraryEntries = wallpaperAssetStore.listImportedWallpapers()
                 // 后台预烘焙默认模糊缓存并按上限维护本地壁纸库，保留多张历史图片供切换。
                 launch {
-                    app.wallpaperAssetStore.resolveDisplayFile(imported.fileName, updated.clampedBlurDp)
-                    app.wallpaperAssetStore.enforceLibraryLimit(keepFileName = imported.fileName)
-                    libraryEntries = app.wallpaperAssetStore.listImportedWallpapers()
+                    wallpaperAssetStore.resolveDisplayFile(imported.fileName, updated.clampedBlurDp)
+                    wallpaperAssetStore.enforceLibraryLimit(keepFileName = imported.fileName)
+                    libraryEntries = wallpaperAssetStore.listImportedWallpapers()
                 }
             }.onFailure { error ->
                 InfinityLogger.logError(TAG, error)
@@ -219,89 +295,89 @@ fun WallpaperSettingsScreen(
         }
     }
 
-    WallpaperSettingsScreenContent(
-        config = prefs.wallpaper,
-        importedWallpapers = libraryEntries,
-        importing = importing,
-        onNavigateBack = onNavigateBack,
-        onReset = {
-            app.themePreferenceStore.resetWallpaper()
-        },
-        onSelectNone = {
-            app.themePreferenceStore.resetWallpaper()
-        },
-        onPickPhoto = {
-            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        },
-        onSelectImportedPhoto = { entry ->
-            scope.launch {
-                val accent = app.wallpaperAssetStore.extractAccentForFile(entry.fileName)
-                val current = prefs.wallpaper
-                val switched = if (current.source is WallpaperSource.Image) {
-                    current.copy(
-                        source = WallpaperSource.Image(fileName = entry.fileName, extractedAccentArgb = accent),
-                        compactFraming = WallpaperFraming.Default,
-                        wideFraming = WallpaperFraming.Default,
-                    )
-                } else {
-                    ChatWallpaperConfig.forImportedImage(
-                        fileName = entry.fileName,
-                        extractedAccentArgb = accent,
-                        dark = dark,
-                    ).copy(assistantReadingCard = current.assistantReadingCard)
+    CompositionLocalProvider(LocalWallpaperAssetStore provides wallpaperAssetStore) {
+        WallpaperSettingsScreenContent(
+            config = prefs.wallpaper,
+            importedWallpapers = libraryEntries,
+            importing = importing,
+            onNavigateBack = onNavigateBack,
+            onReset = {
+                themePreferenceStore.resetWallpaper()
+            },
+            onSelectNone = {
+                themePreferenceStore.resetWallpaper()
+            },
+            onPickPhoto = ::handlePickPhoto,
+            onSelectImportedPhoto = { entry ->
+                scope.launch {
+                    val accent = wallpaperAssetStore.extractAccentForFile(entry.fileName)
+                    val current = prefs.wallpaper
+                    val switched = if (current.source is WallpaperSource.Image) {
+                        current.copy(
+                            source = WallpaperSource.Image(fileName = entry.fileName, extractedAccentArgb = accent),
+                            compactFraming = WallpaperFraming.Default,
+                            wideFraming = WallpaperFraming.Default,
+                        )
+                    } else {
+                        ChatWallpaperConfig.forImportedImage(
+                            fileName = entry.fileName,
+                            extractedAccentArgb = accent,
+                            dark = dark,
+                        ).copy(assistantReadingCard = current.assistantReadingCard)
+                    }
+                    themePreferenceStore.setWallpaper(switched)
+                    launch { wallpaperAssetStore.resolveDisplayFile(entry.fileName, switched.clampedBlurDp) }
                 }
-                app.themePreferenceStore.setWallpaper(switched)
-                launch { app.wallpaperAssetStore.resolveDisplayFile(entry.fileName, switched.clampedBlurDp) }
-            }
-        },
-        onRequestDeletePhoto = { fileName ->
-            pendingDeleteFileName = fileName
-        },
-        onSelectPreset = { preset ->
-            val current = prefs.wallpaper
-            app.themePreferenceStore.setWallpaper(
-                ChatWallpaperConfig.forPreset(
-                    preset = preset,
-                    dark = dark,
-                    assistantReadingCard = current.assistantReadingCard,
-                ),
-            )
-        },
-        onFramingChange = { wide, framing ->
-            app.themePreferenceStore.setWallpaper(prefs.wallpaper.withFraming(wide, framing))
-        },
-        onBlurChange = { blurDp ->
-            app.themePreferenceStore.setWallpaper(prefs.wallpaper.copy(blurDp = blurDp))
-        },
-        onDimChange = { dimFraction ->
-            app.themePreferenceStore.setWallpaper(prefs.wallpaper.copy(dimFraction = dimFraction))
-        },
-        onAssistantCardChange = { enabled ->
-            app.themePreferenceStore.setWallpaper(prefs.wallpaper.copy(assistantReadingCard = enabled))
-        },
-        onApplyAccent = { argb ->
-            app.themePreferenceStore.rememberCustomColor(argb)
-            app.themePreferenceStore.setPrimaryColor(Color(argb).value.toLong())
-            app.themePreferenceStore.setColorSource(InfinityColorSource.INFINITY)
-            notify(accentAppliedMsg, InfinityNoticeSeverity.SUCCESS)
-        },
-    )
+            },
+            onRequestDeletePhoto = { fileName ->
+                pendingDeleteFileName = fileName
+            },
+            onSelectPreset = { preset ->
+                val current = prefs.wallpaper
+                themePreferenceStore.setWallpaper(
+                    ChatWallpaperConfig.forPreset(
+                        preset = preset,
+                        dark = dark,
+                        assistantReadingCard = current.assistantReadingCard,
+                    ),
+                )
+            },
+            onFramingChange = { wide, framing ->
+                themePreferenceStore.setWallpaper(prefs.wallpaper.withFraming(wide, framing))
+            },
+            onBlurChange = { blurDp ->
+                themePreferenceStore.setWallpaper(prefs.wallpaper.copy(blurDp = blurDp))
+            },
+            onDimChange = { dimFraction ->
+                themePreferenceStore.setWallpaper(prefs.wallpaper.copy(dimFraction = dimFraction))
+            },
+            onAssistantCardChange = { enabled ->
+                themePreferenceStore.setWallpaper(prefs.wallpaper.copy(assistantReadingCard = enabled))
+            },
+            onApplyAccent = { argb ->
+                themePreferenceStore.rememberCustomColor(argb)
+                themePreferenceStore.setPrimaryColor(Color(argb).value.toLong())
+                themePreferenceStore.setColorSource(InfinityColorSource.INFINITY)
+                notify(accentAppliedMsg, InfinityNoticeSeverity.SUCCESS)
+            },
+        )
+    }
 
     val deleteTarget = pendingDeleteFileName
     if (deleteTarget != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.wallpaper_delete_dialog_title),
-            message = stringResource(R.string.wallpaper_delete_dialog_message),
-            confirmText = stringResource(R.string.wallpaper_delete_dialog_confirm),
-            cancelText = stringResource(R.string.common_cancel),
+            title = stringResource(Res.string.wallpaper_delete_dialog_title),
+            message = stringResource(Res.string.wallpaper_delete_dialog_message),
+            confirmText = stringResource(Res.string.wallpaper_delete_dialog_confirm),
+            cancelText = stringResource(Res.string.common_cancel),
             isDestructive = true,
             onConfirm = {
                 pendingDeleteFileName = null
                 scope.launch {
                     val activeFile = (prefs.wallpaper.source as? WallpaperSource.Image)?.fileName
-                    app.wallpaperAssetStore.deleteImportedWallpaper(deleteTarget)
+                    wallpaperAssetStore.deleteImportedWallpaper(deleteTarget)
                     if (activeFile == deleteTarget) {
-                        app.themePreferenceStore.resetWallpaper()
+                        themePreferenceStore.resetWallpaper()
                     }
                     reloadLibrary()
                     notify(deletedMsg, InfinityNoticeSeverity.INFO)
@@ -331,9 +407,12 @@ internal fun WallpaperSettingsScreenContent(
     onApplyAccent: (Int) -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val configuration = LocalConfiguration.current
-    val initialAspect = remember(configuration.screenWidthDp, configuration.screenHeightDp) {
-        if (isWideWallpaperViewport(configuration.screenWidthDp.toFloat(), configuration.screenHeightDp.toFloat())) {
+    val density = LocalDensity.current
+    val containerSize = LocalWindowInfo.current.containerSize
+    val screenWidthDp = with(density) { containerSize.width.toDp().value }
+    val screenHeightDp = with(density) { containerSize.height.toDp().value }
+    val initialAspect = remember(screenWidthDp, screenHeightDp) {
+        if (isWideWallpaperViewport(screenWidthDp, screenHeightDp)) {
             WallpaperAspectPreviewMode.INNER_WIDE
         } else {
             WallpaperAspectPreviewMode.OUTER_PORTRAIT
@@ -380,13 +459,13 @@ internal fun WallpaperSettingsScreenContent(
     }
 
     InfinitySettingsPageLayout(
-        title = stringResource(R.string.wallpaper_title),
+        title = stringResource(Res.string.wallpaper_title),
         onBack = onNavigateBack,
         horizontalContentPadding = 0.dp,
         actions = {
             if (config.isActive) {
                 InfinityButton(
-                    text = stringResource(R.string.wallpaper_action_reset),
+                    text = stringResource(Res.string.wallpaper_action_reset),
                     onClick = onReset,
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
@@ -512,8 +591,8 @@ private fun WallpaperInteractivePreviewStage(
                 ) {
                     InfinityButton(
                         text = stringResource(
-                            if (showBubbles) R.string.wallpaper_preview_pure_framing
-                            else R.string.wallpaper_preview_show_bubbles,
+                            if (showBubbles) Res.string.wallpaper_preview_pure_framing
+                            else Res.string.wallpaper_preview_show_bubbles,
                         ),
                         onClick = onToggleBubbles,
                         variant = InfinityButtonVariant.Surface,
@@ -522,7 +601,7 @@ private fun WallpaperInteractivePreviewStage(
                     )
                     if (isCustomPhoto) {
                         InfinityButton(
-                            text = stringResource(R.string.wallpaper_framing_center),
+                            text = stringResource(Res.string.wallpaper_framing_center),
                             onClick = onResetFraming,
                             variant = InfinityButtonVariant.Surface,
                             size = InfinityButtonSize.Compact,
@@ -619,7 +698,7 @@ private fun WallpaperInteractivePreviewStage(
                     ) {
                         Icon(Icons.Rounded.OpenWith, null, tint = scheme.primary, modifier = Modifier.size(14.dp))
                         Text(
-                            text = stringResource(R.string.wallpaper_framing_hint),
+                            text = stringResource(Res.string.wallpaper_framing_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -665,8 +744,8 @@ private fun WallpaperAspectSwitcher(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             listOf(
-                Triple(WallpaperAspectPreviewMode.OUTER_PORTRAIT, Icons.Rounded.PhoneAndroid, R.string.wallpaper_aspect_outer),
-                Triple(WallpaperAspectPreviewMode.INNER_WIDE, Icons.Rounded.TabletAndroid, R.string.wallpaper_aspect_inner),
+                Triple(WallpaperAspectPreviewMode.OUTER_PORTRAIT, Icons.Rounded.PhoneAndroid, Res.string.wallpaper_aspect_outer),
+                Triple(WallpaperAspectPreviewMode.INNER_WIDE, Icons.Rounded.TabletAndroid, Res.string.wallpaper_aspect_inner),
             ).forEach { (mode, icon, labelRes) ->
                 val active = mode == selected
                 Surface(
@@ -729,7 +808,7 @@ private fun WallpaperMiniChatOverlay(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = stringResource(R.string.wallpaper_preview_title),
+                text = stringResource(Res.string.wallpaper_preview_title),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
                 color = scheme.onSurface,
                 maxLines = 1,
@@ -738,8 +817,8 @@ private fun WallpaperMiniChatOverlay(
             )
             if (config.isActive) {
                 val badgeSegments = buildList {
-                    if (config.clampedBlurDp > 0) add(stringResource(R.string.wallpaper_meta_blur, config.clampedBlurDp))
-                    add(stringResource(R.string.wallpaper_meta_scrim, dimPercent))
+                    if (config.clampedBlurDp > 0) add(stringResource(Res.string.wallpaper_meta_blur, config.clampedBlurDp))
+                    add(stringResource(Res.string.wallpaper_meta_scrim, dimPercent))
                 }
                 InfinityMetaLine(
                     segments = badgeSegments,
@@ -777,7 +856,7 @@ private fun WallpaperMiniChatOverlay(
                     },
                 ) {
                     Text(
-                        text = stringResource(R.string.wallpaper_preview_short_user_msg),
+                        text = stringResource(Res.string.wallpaper_preview_short_user_msg),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 13.sp),
                         color = if (config.isActive && !dark) scheme.onPrimaryContainer else scheme.onSurface,
                         maxLines = 2,
@@ -798,7 +877,7 @@ private fun WallpaperMiniChatOverlay(
                     ),
                 ) {
                     Text(
-                        text = stringResource(R.string.wallpaper_preview_short_assistant_card_msg),
+                        text = stringResource(Res.string.wallpaper_preview_short_assistant_card_msg),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 13.sp),
                         color = scheme.onSurface,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
@@ -806,7 +885,7 @@ private fun WallpaperMiniChatOverlay(
                 }
             } else {
                 Text(
-                    text = stringResource(R.string.wallpaper_preview_short_assistant_plain_msg),
+                    text = stringResource(Res.string.wallpaper_preview_short_assistant_plain_msg),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 13.sp),
                     color = scheme.onSurface,
                     modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
@@ -828,7 +907,7 @@ private fun WallpaperMiniChatOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(R.string.wallpaper_preview_composer_hint),
+                        text = stringResource(Res.string.wallpaper_preview_composer_hint),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         color = scheme.onSurfaceVariant,
                     )
@@ -868,7 +947,8 @@ private fun WallpaperControlsColumn(
     val activeImageFile = (config.source as? WallpaperSource.Image)?.fileName
     val accentArgb = config.recommendedAccentArgb()
     val accentColor = accentArgb?.let { Color(it) } ?: scheme.primary
-    val context = LocalContext.current
+    val platformContext = LocalPlatformContext.current
+    val crossfadeEnabled = rememberAnimationsEnabled() && !LocalDesktopReduceMotion.current
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 1. 壁纸来源（纯净、相册导入、已导入多图管理、6 套程序化预设）
@@ -879,13 +959,13 @@ private fun WallpaperControlsColumn(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.wallpaper_section_source),
+                    text = stringResource(Res.string.wallpaper_section_source),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurfaceVariant,
                 )
                 if (activeImageFile != null) {
                     InfinityButton(
-                        text = stringResource(R.string.wallpaper_action_delete_current),
+                        text = stringResource(Res.string.wallpaper_action_delete_current),
                         onClick = { onRequestDeletePhoto(activeImageFile) },
                         variant = InfinityButtonVariant.DestructiveSurface,
                         size = InfinityButtonSize.Compact,
@@ -904,7 +984,7 @@ private fun WallpaperControlsColumn(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 WallpaperGalleryTile(
-                    label = stringResource(R.string.wallpaper_source_none),
+                    label = stringResource(Res.string.wallpaper_source_none),
                     selected = !config.isActive,
                     onClick = onSelectNone,
                     modifier = Modifier.testTag("wallpaper_source_none"),
@@ -923,7 +1003,7 @@ private fun WallpaperControlsColumn(
                 }
 
                 WallpaperGalleryTile(
-                    label = stringResource(R.string.wallpaper_source_gallery),
+                    label = stringResource(Res.string.wallpaper_source_gallery),
                     selected = false,
                     onClick = { if (!importing) onPickPhoto() },
                     modifier = Modifier.testTag("wallpaper_source_gallery"),
@@ -948,9 +1028,9 @@ private fun WallpaperControlsColumn(
                 // 本机已导入图片库：支持切换与单张删除
                 importedWallpapers.forEachIndexed { idx, entry ->
                     val isSelected = activeImageFile == entry.fileName
-                    val deleteCd = stringResource(R.string.wallpaper_action_delete_photo_cd, idx + 1)
+                    val deleteCd = stringResource(Res.string.wallpaper_action_delete_photo_cd, idx + 1)
                     WallpaperGalleryTile(
-                        label = stringResource(R.string.wallpaper_saved_photo_label, idx + 1),
+                        label = stringResource(Res.string.wallpaper_saved_photo_label, idx + 1),
                         selected = isSelected,
                         onClick = { onSelectImportedPhoto(entry) },
                         onDeleteClick = { onRequestDeletePhoto(entry.fileName) },
@@ -958,9 +1038,9 @@ private fun WallpaperControlsColumn(
                         modifier = Modifier.testTag("wallpaper_imported_${entry.fileName}"),
                     ) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context)
+                            model = ImageRequest.Builder(platformContext)
                                 .data(entry.file)
-                                .crossfade(120)
+                                .crossfade(crossfadeEnabled)
                                 .build(),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
@@ -989,15 +1069,15 @@ private fun WallpaperControlsColumn(
         // 2. 视觉与可读性调节
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = stringResource(R.string.wallpaper_section_readability),
+                text = stringResource(Res.string.wallpaper_section_readability),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = scheme.onSurfaceVariant,
             )
             BettboxListGroup {
                 WallpaperSliderRow(
                     icon = Icons.Rounded.BlurOn,
-                    label = stringResource(R.string.wallpaper_blur_label),
-                    valueText = stringResource(R.string.wallpaper_blur_value, blurDp),
+                    label = stringResource(Res.string.wallpaper_blur_label),
+                    valueText = stringResource(Res.string.wallpaper_blur_value, blurDp),
                     value = blurDp.toFloat(),
                     valueRange = ChatWallpaperConfig.MIN_BLUR_DP.toFloat()..ChatWallpaperConfig.MAX_BLUR_DP.toFloat(),
                     enabled = enabled,
@@ -1009,9 +1089,9 @@ private fun WallpaperControlsColumn(
                 WallpaperSliderRow(
                     icon = Icons.Rounded.Contrast,
                     label = stringResource(
-                        if (dark) R.string.wallpaper_scrim_dark_label else R.string.wallpaper_scrim_light_label,
+                        if (dark) Res.string.wallpaper_scrim_dark_label else Res.string.wallpaper_scrim_light_label,
                     ),
-                    valueText = stringResource(R.string.wallpaper_scrim_value, (dimFraction * 100f).roundToInt()),
+                    valueText = stringResource(Res.string.wallpaper_scrim_value, (dimFraction * 100f).roundToInt()),
                     value = dimFraction,
                     valueRange = ChatWallpaperConfig.MIN_DIM_FRACTION..ChatWallpaperConfig.MAX_DIM_FRACTION,
                     enabled = enabled,
@@ -1032,12 +1112,12 @@ private fun WallpaperControlsColumn(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = stringResource(R.string.wallpaper_assistant_card_title),
+                            text = stringResource(Res.string.wallpaper_assistant_card_title),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.45f),
                         )
                         Text(
-                            text = stringResource(R.string.wallpaper_assistant_card_desc),
+                            text = stringResource(Res.string.wallpaper_assistant_card_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (enabled) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.45f),
                         )
@@ -1068,18 +1148,18 @@ private fun WallpaperControlsColumn(
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = stringResource(R.string.wallpaper_extract_accent_title),
+                                text = stringResource(Res.string.wallpaper_extract_accent_title),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = scheme.onSurface,
                             )
                             Text(
-                                text = stringResource(R.string.wallpaper_extract_accent_desc),
+                                text = stringResource(Res.string.wallpaper_extract_accent_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
                         }
                         InfinityButton(
-                            text = stringResource(R.string.wallpaper_action_apply_accent),
+                            text = stringResource(Res.string.wallpaper_action_apply_accent),
                             onClick = { onApplyAccent(accentArgb) },
                             variant = InfinityButtonVariant.AccentSurface,
                             size = InfinityButtonSize.Compact,

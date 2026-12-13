@@ -1,8 +1,5 @@
 package com.promenar.infinity.ui.settings
 
-import com.promenar.infinity.ui.theme.InfinityPureWhite
-import com.promenar.infinity.ui.theme.InfinityPureBlack
-import com.promenar.infinity.ui.theme.InfinityMonospace
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,24 +38,35 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
-import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.settings_batch1_color_description
+import com.promenar.infinity.resources.theme_custom_color_apply
+import com.promenar.infinity.resources.theme_custom_color_hex
+import com.promenar.infinity.resources.theme_custom_color_hue_cd
+import com.promenar.infinity.resources.theme_custom_color_plane_cd
+import com.promenar.infinity.resources.theme_custom_color_recent
+import com.promenar.infinity.resources.theme_custom_color_title
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityPureBlack
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.forInput
 import kotlin.math.max
 import kotlin.math.min
-import com.promenar.infinity.ui.theme.forInput
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /** 取色器里的颜色：色相 0..360，饱和度与明度 0..1。 */
 internal data class HsvColor(val hue: Float, val saturation: Float, val value: Float) {
@@ -108,7 +116,7 @@ internal fun ThemeColorPickerSheet(
     onApply: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    InfinityBottomSheet(show = show, title = stringResource(R.string.theme_custom_color_title), onDismiss = onDismiss, scrollContent = true) {
+    InfinityBottomSheet(show = show, title = stringResource(Res.string.theme_custom_color_title), onDismiss = onDismiss, scrollContent = true) {
         var hsv by remember(show, initialArgb) { mutableStateOf(HsvColor.fromArgb(initialArgb)) }
         var hexText by remember(show, initialArgb) { mutableStateOf(formatHexColor(initialArgb)) }
         val argb = hsv.toArgb()
@@ -129,7 +137,7 @@ internal fun ThemeColorPickerSheet(
                         hexText = text.take(7)
                         parseHexColor(text)?.let { hsv = HsvColor.fromArgb(it) }
                     },
-                    label = { Text(stringResource(R.string.theme_custom_color_hex)) },
+                    label = { Text(stringResource(Res.string.theme_custom_color_hex)) },
                     singleLine = true,
                     isError = parseHexColor(hexText) == null,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = InfinityMonospace).forInput(),
@@ -140,13 +148,13 @@ internal fun ThemeColorPickerSheet(
             }
             if (recentColors.isNotEmpty()) {
                 Text(
-                    stringResource(R.string.theme_custom_color_recent),
+                    stringResource(Res.string.theme_custom_color_recent),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     recentColors.forEach { color ->
-                        val label = stringResource(R.string.settings_batch1_color_description, "%06X".format(color and 0xFFFFFF))
+                        val label = stringResource(Res.string.settings_batch1_color_description, "%06X".format(color and 0xFFFFFF))
                         Box(
                             Modifier.size(32.dp).clip(CircleShape).background(Color(color))
                                 .semantics { contentDescription = label }
@@ -157,9 +165,9 @@ internal fun ThemeColorPickerSheet(
                 }
             }
             InfinityPillRow(Modifier.fillMaxWidth()) {
-                InfinityPillButton(text = stringResource(R.string.common_cancel), onClick = onDismiss)
+                InfinityPillButton(text = stringResource(Res.string.common_cancel), onClick = onDismiss)
                 InfinityPillButton(
-                    text = stringResource(R.string.theme_custom_color_apply),
+                    text = stringResource(Res.string.theme_custom_color_apply),
                     onClick = { onApply(argb) },
                     tone = InfinityPillTone.PRIMARY,
                     modifier = Modifier.testTag("theme_custom_color_apply"),
@@ -174,7 +182,7 @@ internal fun ThemeColorPickerSheet(
 private fun SaturationValuePlane(hsv: HsvColor, onChange: (HsvColor) -> Unit) {
     val haptics = LocalInfinityHaptics.current
     val pure = Color.hsv(hsv.hue.mod(360f), 1f, 1f)
-    val description = stringResource(R.string.theme_custom_color_plane_cd)
+    val description = stringResource(Res.string.theme_custom_color_plane_cd)
     val latest = remember { mutableStateOf(hsv) }
     latest.value = hsv
     Canvas(
@@ -213,7 +221,7 @@ private fun SaturationValuePlane(hsv: HsvColor, onChange: (HsvColor) -> Unit) {
 @Composable
 private fun HueBar(hue: Float, onChange: (Float) -> Unit) {
     val rainbow = remember { (0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) } }
-    val description = stringResource(R.string.theme_custom_color_hue_cd)
+    val description = stringResource(Res.string.theme_custom_color_hue_cd)
     Canvas(
         Modifier.fillMaxWidth().height(28.dp)
             .semantics { contentDescription = description }

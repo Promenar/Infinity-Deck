@@ -1,12 +1,14 @@
 package com.promenar.infinity.ui.startup
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.restore_not_applied_dismiss
+import com.promenar.infinity.resources.restore_not_applied_message
+import com.promenar.infinity.resources.restore_not_applied_title
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import org.jetbrains.compose.resources.stringResource
 
 const val RESTORE_NOT_APPLIED_NOTICE_TAG = "restore_not_applied_notice"
 
@@ -16,9 +18,9 @@ fun RestoreNotAppliedDialog(onDismiss: () -> Unit) {
     InfinityConfirmDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag(RESTORE_NOT_APPLIED_NOTICE_TAG),
-        title = stringResource(R.string.restore_not_applied_title),
-        message = stringResource(R.string.restore_not_applied_message),
-        confirmText = stringResource(R.string.restore_not_applied_dismiss),
+        title = stringResource(Res.string.restore_not_applied_title),
+        message = stringResource(Res.string.restore_not_applied_message),
+        confirmText = stringResource(Res.string.restore_not_applied_dismiss),
         cancelText = null,
         onConfirm = onDismiss,
         onCancel = onDismiss,
