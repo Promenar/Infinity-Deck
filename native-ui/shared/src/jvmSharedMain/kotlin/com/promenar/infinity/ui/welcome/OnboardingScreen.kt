@@ -1,7 +1,5 @@
 package com.promenar.infinity.ui.welcome
 
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -59,8 +57,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -68,48 +69,77 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
-import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.onboarding_back
+import com.promenar.infinity.resources.onboarding_linux_capsule_preparing
+import com.promenar.infinity.resources.onboarding_linux_capsule_ready
+import com.promenar.infinity.resources.onboarding_linux_capsule_running
+import com.promenar.infinity.resources.onboarding_linux_capsule_stopped
+import com.promenar.infinity.resources.onboarding_rail_agent
+import com.promenar.infinity.resources.onboarding_rail_linux
+import com.promenar.infinity.resources.onboarding_rail_model
+import com.promenar.infinity.resources.onboarding_rail_provider
+import com.promenar.infinity.resources.onboarding_step_of
 import com.promenar.infinity.ui.chat.LedMorphWordmark
 import com.promenar.infinity.ui.chat.WordmarkPointer
 import com.promenar.infinity.ui.chat.trackWordmarkPointer
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureDarkTheme
 import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityIconButtonVariant
-import com.promenar.infinity.ui.common.InfinityMetaLine
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
-/** 宽于此值（折叠屏内屏、平板）时左栏常驻字标与竖排步骤，右栏是内容。 */
+/** 宽于此值（折叠屏内屏、平板、桌面窗口）时左栏常驻字标与竖排步骤，右栏是内容。 */
 private val WideLayoutMinWidth = 600.dp
 /** 步骤内元素依次上浮的错峰间隔。 */
 private const val RiseStaggerMillis = 45L
 
+/** 平台默认 Linux 步骤插槽（Android 兼容未显式传入 `linuxSlot` 的旧调用与截图测试；桌面端为空）。 */
+@Composable
+internal expect fun DefaultOnboardingLinuxStepSlot(
+    linux: OnboardingLinuxSummary,
+    actions: OnboardingActions,
+)
+
+/** 平台默认 Linux 详情弹层插槽（Android 兼容未显式传入 `linuxSheetSlot` 的旧调用；桌面端为空）。 */
+@Composable
+internal expect fun DefaultOnboardingLinuxSheetSlot(
+    linux: OnboardingLinuxSummary,
+    actions: OnboardingActions,
+    onDismiss: () -> Unit,
+)
+
 /**
- * 首次引导：语言 → Linux（仅侧载 arm64）→ 连接提供商 → 选择模型 → 创建 Agent → 准备就绪。
+ * 首次引导：语言 → Linux（仅 Android 侧载 arm64，桌面端传入 `linuxSlot = null` 且 `state.linux = null` 自动跳过）
+ * → 连接提供商 → 选择模型 → 创建 Agent → 准备就绪。
  * 外观固定为深色加纯黑背景、稀疏星空，主色跟随当前主题色；字标是会话页同一套灯珠变形。
  * 页面切换沿用共享 X 轴；系统“移除动画”时灯珠停在字标、星点不闪、元素不上浮。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun OnboardingScreen(
     state: OnboardingUiState,
     actions: OnboardingActions,
     modifier: Modifier = Modifier,
+    linuxSlot: (@Composable () -> Unit)? = null,
+    linuxSheetSlot: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     var linuxSheetOpen by rememberSaveable { mutableStateOf(false) }
-    // 静态预览没有返回分发器；运行时系统返回与左上角返回按钮一致。
-    if (LocalOnBackPressedDispatcherOwner.current != null) {
+    // 静态预览没有返回分发器；运行时系统返回（含桌面 Esc）与左上角返回按钮一致。
+    if (!LocalInspectionMode.current) {
         when (state.step) {
             OnboardingStep.MODEL -> BackHandler(enabled = !state.busy, onBack = actions.onBackToProvider)
             OnboardingStep.AGENT -> BackHandler(enabled = !state.busy, onBack = actions.onBackToModel)
@@ -127,24 +157,38 @@ internal fun OnboardingScreen(
                 if (intro) {
                     OnboardingIntro(onLanguageSelected = actions.onLanguageSelected, busy = state.busy)
                 } else {
-                    OnboardingFrame(state, actions, onOpenLinux = { linuxSheetOpen = true })
+                    OnboardingFrame(
+                        state = state,
+                        actions = actions,
+                        onOpenLinux = { linuxSheetOpen = true },
+                        linuxSlot = linuxSlot,
+                    )
                 }
             }
         }
         val linux = state.linux
         if (linuxSheetOpen && linux != null) {
-            OnboardingLinuxSheet(
-                status = linux,
-                actions = actions,
-                onDismiss = { linuxSheetOpen = false },
-            )
+            if (linuxSheetSlot != null) {
+                linuxSheetSlot { linuxSheetOpen = false }
+            } else {
+                DefaultOnboardingLinuxSheetSlot(
+                    linux = linux,
+                    actions = actions,
+                    onDismiss = { linuxSheetOpen = false },
+                )
+            }
         }
         state.restore?.let { OnboardingRestoreSheet(it, actions.restore) }
     }
 }
 
 @Composable
-private fun OnboardingFrame(state: OnboardingUiState, actions: OnboardingActions, onOpenLinux: () -> Unit) {
+private fun OnboardingFrame(
+    state: OnboardingUiState,
+    actions: OnboardingActions,
+    onOpenLinux: () -> Unit,
+    linuxSlot: (@Composable () -> Unit)?,
+) {
     val railSteps = onboardingRailSteps(state.linux != null)
     BoxWithConstraints(
         Modifier
@@ -181,7 +225,11 @@ private fun OnboardingFrame(state: OnboardingUiState, actions: OnboardingActions
                         val contentWidth = if (centered) OnboardingDimens.CenteredMaxWidth else OnboardingDimens.ContentMaxWidth
                         Box(Modifier.widthIn(max = contentWidth).fillMaxSize()) {
                             when (step) {
-                                OnboardingStep.LINUX -> state.linux?.let { OnboardingLinuxStep(it, actions) }
+                                OnboardingStep.LINUX -> when {
+                                    linuxSlot != null -> linuxSlot()
+                                    state.linux != null -> DefaultOnboardingLinuxStepSlot(state.linux, actions)
+                                    else -> Unit
+                                }
                                 OnboardingStep.PROVIDER -> OnboardingProviderStep(state, actions, wide)
                                 OnboardingStep.MODEL -> OnboardingModelStep(state, actions)
                                 OnboardingStep.AGENT -> OnboardingAgentStep(state, actions)
@@ -247,10 +295,10 @@ private fun OnboardingHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                androidx.compose.animation.AnimatedVisibility(visible = back != null, enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(visible = back != null, enter = fadeIn(), exit = fadeOut()) {
                     InfinityIconButton(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.onboarding_back),
+                        contentDescription = stringResource(Res.string.onboarding_back),
                         onClick = { back?.invoke() },
                         enabled = !state.busy,
                         variant = InfinityIconButtonVariant.Ghost,
@@ -277,7 +325,7 @@ private fun OnboardingHeader(
                 ) { shown ->
                     InfinityMetaLine(
                         segments = listOf(
-                            stringResource(R.string.onboarding_step_of, shown + 1, railSteps.size),
+                            stringResource(Res.string.onboarding_step_of, shown + 1, railSteps.size),
                             stringResource(railSteps[shown].railLabel()),
                         ),
                         style = OnboardingType.eyebrow(),
@@ -290,11 +338,11 @@ private fun OnboardingHeader(
     }
 }
 
-private fun OnboardingStep.railLabel(): Int = when (this) {
-    OnboardingStep.LINUX -> R.string.onboarding_rail_linux
-    OnboardingStep.PROVIDER -> R.string.onboarding_rail_provider
-    OnboardingStep.MODEL -> R.string.onboarding_rail_model
-    else -> R.string.onboarding_rail_agent
+private fun OnboardingStep.railLabel(): StringResource = when (this) {
+    OnboardingStep.LINUX -> Res.string.onboarding_rail_linux
+    OnboardingStep.PROVIDER -> Res.string.onboarding_rail_provider
+    OnboardingStep.MODEL -> Res.string.onboarding_rail_model
+    else -> Res.string.onboarding_rail_agent
 }
 
 /** 宽屏竖排步骤：已完成打勾，当前步骤主色描边，未到的步骤淡显；不画连线。 */
@@ -343,11 +391,11 @@ private fun OnboardingVerticalRail(steps: List<OnboardingStep>, current: Onboard
 
 /** 顶部 Linux 胶囊：安装中显示进度环与百分比，中断显示警示，就绪显示对勾；点按打开 Linux 面板。样式与卡片一致。 */
 @Composable
-private fun OnboardingLinuxCapsule(status: OnboardingLinuxStatus?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val runtime = status?.runtime
+private fun OnboardingLinuxCapsule(status: OnboardingLinuxSummary?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val visible = status != null && !status.hidden && (
-        runtime is LinuxRuntimeState.Installing || runtime is LinuxRuntimeState.InstallInterrupted ||
-            runtime is LinuxRuntimeState.Ready
+        status.phase == OnboardingLinuxPhase.INSTALLING ||
+            status.phase == OnboardingLinuxPhase.INTERRUPTED ||
+            status.phase == OnboardingLinuxPhase.READY
         )
     AnimatedVisibility(
         visible = visible,
@@ -355,8 +403,8 @@ private fun OnboardingLinuxCapsule(status: OnboardingLinuxStatus?, onClick: () -
         exit = fadeOut(tween(InfinityMotion.DurationShort)) + scaleOut(targetScale = 0.85f),
         modifier = modifier,
     ) {
-        val shown = remember { arrayOfNulls<LinuxRuntimeState>(1) }
-        if (runtime != null && visible) shown[0] = runtime
+        val shown = remember { arrayOfNulls<OnboardingLinuxSummary>(1) }
+        if (status != null && visible) shown[0] = status
         val current = shown[0] ?: return@AnimatedVisibility
         val label = linuxCapsuleLabel(current)
         Surface(
@@ -382,20 +430,20 @@ private fun OnboardingLinuxCapsule(status: OnboardingLinuxStatus?, onClick: () -
 }
 
 @Composable
-private fun linuxCapsuleLabel(runtime: LinuxRuntimeState): String = when (runtime) {
-    is LinuxRuntimeState.Installing -> runtime.progress.fraction?.let {
-        stringResource(R.string.onboarding_linux_capsule_running, (it * 100).toInt())
-    } ?: stringResource(R.string.onboarding_linux_capsule_preparing)
-    is LinuxRuntimeState.InstallInterrupted -> stringResource(R.string.onboarding_linux_capsule_stopped)
-    else -> stringResource(R.string.onboarding_linux_capsule_ready)
+private fun linuxCapsuleLabel(summary: OnboardingLinuxSummary): String = when (summary.phase) {
+    OnboardingLinuxPhase.INSTALLING -> summary.progressFraction?.let {
+        stringResource(Res.string.onboarding_linux_capsule_running, (it * 100).toInt())
+    } ?: stringResource(Res.string.onboarding_linux_capsule_preparing)
+    OnboardingLinuxPhase.INTERRUPTED -> stringResource(Res.string.onboarding_linux_capsule_stopped)
+    else -> stringResource(Res.string.onboarding_linux_capsule_ready)
 }
 
 @Composable
-private fun LinuxCapsuleIcon(runtime: LinuxRuntimeState) {
+private fun LinuxCapsuleIcon(summary: OnboardingLinuxSummary) {
     val success = MaterialTheme.infinityDomainColors.success
-    when (runtime) {
-        is LinuxRuntimeState.Installing -> OnboardingProgressRing(runtime.progress.fraction, Modifier.size(12.dp))
-        is LinuxRuntimeState.InstallInterrupted -> Box(
+    when (summary.phase) {
+        OnboardingLinuxPhase.INSTALLING -> OnboardingProgressRing(summary.progressFraction, Modifier.size(12.dp))
+        OnboardingLinuxPhase.INTERRUPTED -> Box(
             Modifier.size(14.dp).background(MaterialTheme.colorScheme.error, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -416,7 +464,7 @@ internal fun OnboardingProgressRing(fraction: Float?, modifier: Modifier = Modif
     Canvas(modifier) {
         val stroke = 2.dp.toPx()
         val inset = stroke / 2f
-        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+        val arcSize = Size(size.width - stroke, size.height - stroke)
         drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
         drawArc(value, -90f, 360f * animated.coerceIn(0f, 1f), false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
     }

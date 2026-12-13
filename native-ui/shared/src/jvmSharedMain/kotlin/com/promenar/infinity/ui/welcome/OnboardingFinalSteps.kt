@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.welcome
 
-import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -13,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,18 +46,56 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelInfo
-import com.promenar.infinity.domain.linux.LinuxRuntimeState
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.onboarding_agent_action
+import com.promenar.infinity.resources.onboarding_agent_creating
+import com.promenar.infinity.resources.onboarding_agent_default_name
+import com.promenar.infinity.resources.onboarding_agent_desc
+import com.promenar.infinity.resources.onboarding_agent_env_builtin
+import com.promenar.infinity.resources.onboarding_agent_env_installing
+import com.promenar.infinity.resources.onboarding_agent_env_linux
+import com.promenar.infinity.resources.onboarding_agent_env_stopped
+import com.promenar.infinity.resources.onboarding_agent_name
+import com.promenar.infinity.resources.onboarding_agent_suggestion_code
+import com.promenar.infinity.resources.onboarding_agent_suggestion_research
+import com.promenar.infinity.resources.onboarding_agent_suggestion_writing
+import com.promenar.infinity.resources.onboarding_agent_summary_env
+import com.promenar.infinity.resources.onboarding_agent_summary_model
+import com.promenar.infinity.resources.onboarding_agent_title
+import com.promenar.infinity.resources.onboarding_first_chat_action
+import com.promenar.infinity.resources.onboarding_model_back_provider
+import com.promenar.infinity.resources.onboarding_model_desc
+import com.promenar.infinity.resources.onboarding_model_empty
+import com.promenar.infinity.resources.onboarding_model_hidden
+import com.promenar.infinity.resources.onboarding_model_loading
+import com.promenar.infinity.resources.onboarding_model_refresh
+import com.promenar.infinity.resources.onboarding_model_tag_chat
+import com.promenar.infinity.resources.onboarding_model_tag_checking
+import com.promenar.infinity.resources.onboarding_model_tag_failed
+import com.promenar.infinity.resources.onboarding_model_tag_reasoning
+import com.promenar.infinity.resources.onboarding_model_tag_unknown
+import com.promenar.infinity.resources.onboarding_model_title
+import com.promenar.infinity.resources.onboarding_model_use
+import com.promenar.infinity.resources.onboarding_ready_agent
+import com.promenar.infinity.resources.onboarding_ready_desc
+import com.promenar.infinity.resources.onboarding_ready_linux_installing
+import com.promenar.infinity.resources.onboarding_ready_linux_ok
+import com.promenar.infinity.resources.onboarding_ready_linux_preparing
+import com.promenar.infinity.resources.onboarding_ready_linux_retry
+import com.promenar.infinity.resources.onboarding_ready_linux_skipped
+import com.promenar.infinity.resources.onboarding_ready_linux_stopped
+import com.promenar.infinity.resources.onboarding_ready_model
+import com.promenar.infinity.resources.onboarding_ready_provider
+import com.promenar.infinity.resources.onboarding_ready_title
+import com.promenar.infinity.resources.onboarding_skip_to_app
 import com.promenar.infinity.ui.common.CompactOutlinedTextField
 import com.promenar.infinity.ui.common.InfinityChip
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
@@ -69,13 +105,14 @@ import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.forInput
-import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import org.jetbrains.compose.resources.stringResource
 
 private const val AgentNameMaxLength = 40
 
@@ -98,12 +135,12 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                         InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                         Box(Modifier.size(InfinitySpacing.Small))
                     }
-                    Text(stringResource(R.string.onboarding_model_use), style = OnboardingType.button())
+                    Text(stringResource(Res.string.onboarding_model_use), style = OnboardingType.button())
                 }
             }
             val refreshButton: @Composable () -> Unit = {
                 InfinityPillButton(
-                    text = stringResource(R.string.onboarding_model_refresh),
+                    text = stringResource(Res.string.onboarding_model_refresh),
                     onClick = actions.onRefreshModels,
                     enabled = !state.modelsLoading && !checking,
                     icon = Icons.Rounded.Refresh,
@@ -114,7 +151,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                 // 没有可用模型时“返回连接提供商 / 刷新列表”是两条同级出路，并排放置。
                 InfinityPillRow(modifier = Modifier.fillMaxWidth(), reverseWhenStacked = false) {
                     InfinityPillButton(
-                        text = stringResource(R.string.onboarding_model_back_provider),
+                        text = stringResource(Res.string.onboarding_model_back_provider),
                         onClick = actions.onBackToProvider,
                         modifier = Modifier.testTag(OnboardingTags.MODEL_BACK_PROVIDER),
                     )
@@ -127,7 +164,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
     ) {
         item(key = "heading") {
             Column(Modifier.padding(bottom = 16.dp)) {
-                OnboardingHeading(stringResource(R.string.onboarding_model_title), stringResource(R.string.onboarding_model_desc))
+                OnboardingHeading(stringResource(Res.string.onboarding_model_title), stringResource(Res.string.onboarding_model_desc))
             }
         }
         when {
@@ -135,7 +172,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                 RiseIn(2) {
                     Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
                         Text(
-                            stringResource(R.string.onboarding_model_loading),
+                            stringResource(Res.string.onboarding_model_loading),
                             style = OnboardingType.body(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -146,7 +183,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
             state.models.isEmpty() -> item(key = "empty") {
                 RiseIn(2) {
                     Text(
-                        stringResource(R.string.onboarding_model_empty),
+                        stringResource(Res.string.onboarding_model_empty),
                         style = OnboardingType.body(),
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag(OnboardingTags.MODEL_EMPTY),
@@ -170,7 +207,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                 if (state.hiddenModelCount > 0) {
                     item(key = "hidden") {
                         Text(
-                            stringResource(R.string.onboarding_model_hidden, state.hiddenModelCount),
+                            stringResource(Res.string.onboarding_model_hidden, state.hiddenModelCount),
                             style = OnboardingType.caption(),
                             color = onboardingFaintText,
                         )
@@ -259,11 +296,11 @@ private fun ModelCard(
 @Composable
 private fun ModelTagChip(tag: ModelTag) {
     val (text, container, content) = when (tag) {
-        ModelTag.CHAT -> Triple(R.string.onboarding_model_tag_chat, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
-        ModelTag.REASONING -> Triple(R.string.onboarding_model_tag_reasoning, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
-        ModelTag.UNKNOWN -> Triple(R.string.onboarding_model_tag_unknown, MaterialTheme.infinityDomainColors.warningContainer, MaterialTheme.infinityDomainColors.onWarningContainer)
-        ModelTag.CHECKING -> Triple(R.string.onboarding_model_tag_checking, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-        ModelTag.FAILED -> Triple(R.string.onboarding_model_tag_failed, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+        ModelTag.CHAT -> Triple(Res.string.onboarding_model_tag_chat, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+        ModelTag.REASONING -> Triple(Res.string.onboarding_model_tag_reasoning, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+        ModelTag.UNKNOWN -> Triple(Res.string.onboarding_model_tag_unknown, MaterialTheme.infinityDomainColors.warningContainer, MaterialTheme.infinityDomainColors.onWarningContainer)
+        ModelTag.CHECKING -> Triple(Res.string.onboarding_model_tag_checking, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+        ModelTag.FAILED -> Triple(Res.string.onboarding_model_tag_failed, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
     }
     Surface(shape = RoundedCornerShape(6.dp), color = container) {
         Text(
@@ -277,16 +314,15 @@ private fun ModelTagChip(tag: ModelTag) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OnboardingAgentStep(state: OnboardingUiState, actions: OnboardingActions) {
     var name by rememberSaveable { mutableStateOf("") }
-    val fallback = stringResource(R.string.onboarding_agent_default_name)
+    val fallback = stringResource(Res.string.onboarding_agent_default_name)
     val shown = name.trim().ifEmpty { fallback }
     val suggestions = listOf(
-        stringResource(R.string.onboarding_agent_suggestion_research),
-        stringResource(R.string.onboarding_agent_suggestion_code),
-        stringResource(R.string.onboarding_agent_suggestion_writing),
+        stringResource(Res.string.onboarding_agent_suggestion_research),
+        stringResource(Res.string.onboarding_agent_suggestion_code),
+        stringResource(Res.string.onboarding_agent_suggestion_writing),
     )
     OnboardingStepPage(
         footer = {
@@ -301,13 +337,13 @@ internal fun OnboardingAgentStep(state: OnboardingUiState, actions: OnboardingAc
                     Box(Modifier.size(InfinitySpacing.Small))
                 }
                 Text(
-                    stringResource(if (state.busy) R.string.onboarding_agent_creating else R.string.onboarding_agent_action),
+                    stringResource(if (state.busy) Res.string.onboarding_agent_creating else Res.string.onboarding_agent_action),
                     style = OnboardingType.button(),
                 )
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 OnboardingSkipTextButton(
-                    text = stringResource(R.string.onboarding_skip_to_app),
+                    text = stringResource(Res.string.onboarding_skip_to_app),
                     onClick = actions.onSkipOnboarding,
                     enabled = !state.busy,
                     modifier = Modifier.testTag(OnboardingTags.AGENT_SKIP),
@@ -318,12 +354,12 @@ internal fun OnboardingAgentStep(state: OnboardingUiState, actions: OnboardingAc
         RiseIn(0, Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AgentOrb(shown) }
         }
-        OnboardingHeading(stringResource(R.string.onboarding_agent_title), stringResource(R.string.onboarding_agent_desc), centered = true, index = 1)
+        OnboardingHeading(stringResource(Res.string.onboarding_agent_title), stringResource(Res.string.onboarding_agent_desc), centered = true, index = 1)
         RiseIn(3) {
             CompactOutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(AgentNameMaxLength) },
-                label = stringResource(R.string.onboarding_agent_name),
+                label = stringResource(Res.string.onboarding_agent_name),
                 placeholder = fallback,
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth().testTag(OnboardingTags.AGENT_NAME),
@@ -339,8 +375,8 @@ internal fun OnboardingAgentStep(state: OnboardingUiState, actions: OnboardingAc
         RiseIn(5) {
             OnboardingCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryRow(stringResource(R.string.onboarding_agent_summary_model), state.modelName.orEmpty())
-                    SummaryRow(stringResource(R.string.onboarding_agent_summary_env), agentEnvironmentText(state.linux))
+                    SummaryRow(stringResource(Res.string.onboarding_agent_summary_model), state.modelName.orEmpty())
+                    SummaryRow(stringResource(Res.string.onboarding_agent_summary_env), agentEnvironmentText(state.linux))
                 }
             }
         }
@@ -348,12 +384,12 @@ internal fun OnboardingAgentStep(state: OnboardingUiState, actions: OnboardingAc
 }
 
 @Composable
-private fun agentEnvironmentText(linux: OnboardingLinuxStatus?): String = when (linux?.runtime) {
-    is LinuxRuntimeState.Ready -> stringResource(R.string.onboarding_agent_env_linux)
-    is LinuxRuntimeState.Installing -> stringResource(R.string.onboarding_agent_env_installing)
-    is LinuxRuntimeState.InstallInterrupted ->
-        if (linux.hidden) stringResource(R.string.onboarding_agent_env_builtin) else stringResource(R.string.onboarding_agent_env_stopped)
-    else -> stringResource(R.string.onboarding_agent_env_builtin)
+private fun agentEnvironmentText(linux: OnboardingLinuxSummary?): String = when (linux?.phase) {
+    OnboardingLinuxPhase.READY -> stringResource(Res.string.onboarding_agent_env_linux)
+    OnboardingLinuxPhase.INSTALLING -> stringResource(Res.string.onboarding_agent_env_installing)
+    OnboardingLinuxPhase.INTERRUPTED ->
+        if (linux.hidden) stringResource(Res.string.onboarding_agent_env_builtin) else stringResource(Res.string.onboarding_agent_env_stopped)
+    else -> stringResource(Res.string.onboarding_agent_env_builtin)
 }
 
 @Composable
@@ -421,12 +457,12 @@ internal fun OnboardingReadyStep(state: OnboardingUiState, actions: OnboardingAc
                     onClick = actions.onStartChat,
                     enabled = !state.busy,
                     modifier = Modifier.testTag(OnboardingTags.START_CHAT),
-                ) { Text(stringResource(R.string.onboarding_first_chat_action), style = OnboardingType.button()) }
+                ) { Text(stringResource(Res.string.onboarding_first_chat_action), style = OnboardingType.button()) }
             }
             RiseIn(8) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     OnboardingSkipTextButton(
-                        text = stringResource(R.string.onboarding_skip_to_app),
+                        text = stringResource(Res.string.onboarding_skip_to_app),
                         onClick = actions.onSkipOnboarding,
                         enabled = !state.busy,
                         modifier = Modifier.testTag(OnboardingTags.READY_SKIP),
@@ -436,16 +472,16 @@ internal fun OnboardingReadyStep(state: OnboardingUiState, actions: OnboardingAc
         },
     ) {
         OnboardingWordmark(Modifier.fillMaxWidth().height(170.dp))
-        OnboardingHeading(stringResource(R.string.onboarding_ready_title), stringResource(R.string.onboarding_ready_desc), centered = true)
+        OnboardingHeading(stringResource(Res.string.onboarding_ready_title), stringResource(Res.string.onboarding_ready_desc), centered = true)
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             state.providerName?.takeIf { it.isNotBlank() }?.let { name ->
-                RiseIn(2) { CheckRow(stringResource(R.string.onboarding_ready_provider, name), CheckState.DONE) }
+                RiseIn(2) { CheckRow(stringResource(Res.string.onboarding_ready_provider, name), CheckState.DONE) }
             }
             state.modelName?.takeIf { it.isNotBlank() }?.let { name ->
-                RiseIn(3) { CheckRow(stringResource(R.string.onboarding_ready_model, name), CheckState.DONE) }
+                RiseIn(3) { CheckRow(stringResource(Res.string.onboarding_ready_model, name), CheckState.DONE) }
             }
             state.agentName?.takeIf { it.isNotBlank() }?.let { name ->
-                RiseIn(4) { CheckRow(stringResource(R.string.onboarding_ready_agent, name), CheckState.DONE) }
+                RiseIn(4) { CheckRow(stringResource(Res.string.onboarding_ready_agent, name), CheckState.DONE) }
             }
             state.linux?.let { linux -> RiseIn(5) { LinuxReadyRow(linux, actions.onRetryLinux) } }
         }
@@ -455,32 +491,32 @@ internal fun OnboardingReadyStep(state: OnboardingUiState, actions: OnboardingAc
 private enum class CheckState { DONE, RUNNING, WARNING, OFF }
 
 @Composable
-private fun LinuxReadyRow(linux: OnboardingLinuxStatus, onRetry: () -> Unit) {
-    when (val runtime = linux.runtime) {
-        is LinuxRuntimeState.Ready -> CheckRow(stringResource(R.string.onboarding_ready_linux_ok), CheckState.DONE)
-        is LinuxRuntimeState.Installing -> {
-            val fraction = runtime.progress.fraction
+private fun LinuxReadyRow(linux: OnboardingLinuxSummary, onRetry: () -> Unit) {
+    when (linux.phase) {
+        OnboardingLinuxPhase.READY -> CheckRow(stringResource(Res.string.onboarding_ready_linux_ok), CheckState.DONE)
+        OnboardingLinuxPhase.INSTALLING -> {
+            val fraction = linux.progressFraction
             CheckRow(
-                fraction?.let { stringResource(R.string.onboarding_ready_linux_installing, (it * 100).toInt()) }
-                    ?: stringResource(R.string.onboarding_ready_linux_preparing),
+                fraction?.let { stringResource(Res.string.onboarding_ready_linux_installing, (it * 100).toInt()) }
+                    ?: stringResource(Res.string.onboarding_ready_linux_preparing),
                 CheckState.RUNNING,
                 fraction = fraction,
             )
         }
-        is LinuxRuntimeState.InstallInterrupted -> if (linux.hidden) {
-            CheckRow(stringResource(R.string.onboarding_ready_linux_skipped), CheckState.OFF)
+        OnboardingLinuxPhase.INTERRUPTED -> if (linux.hidden) {
+            CheckRow(stringResource(Res.string.onboarding_ready_linux_skipped), CheckState.OFF)
         } else {
-            CheckRow(stringResource(R.string.onboarding_ready_linux_stopped), CheckState.WARNING) {
+            CheckRow(stringResource(Res.string.onboarding_ready_linux_stopped), CheckState.WARNING) {
                 InfinityIconButton(
                     icon = Icons.Rounded.Refresh,
-                    contentDescription = stringResource(R.string.onboarding_ready_linux_retry),
+                    contentDescription = stringResource(Res.string.onboarding_ready_linux_retry),
                     onClick = onRetry,
                     variant = InfinityIconButtonVariant.Ghost,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        else -> CheckRow(stringResource(R.string.onboarding_ready_linux_skipped), CheckState.OFF)
+        OnboardingLinuxPhase.NOT_INSTALLED -> CheckRow(stringResource(Res.string.onboarding_ready_linux_skipped), CheckState.OFF)
     }
 }
 

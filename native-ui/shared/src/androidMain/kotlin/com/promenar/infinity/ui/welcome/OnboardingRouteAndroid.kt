@@ -1,7 +1,11 @@
 package com.promenar.infinity.ui.welcome
 
-import com.promenar.infinity.ui.common.providerDisplayName
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,8 +26,9 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.remote.provider.ProviderConnectionProbe
 import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure
 import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeResult
-import com.promenar.infinity.domain.usecase.IdGenerator
+import com.promenar.infinity.domain.linux.LinuxOptionalPackage
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
+import com.promenar.infinity.domain.usecase.IdGenerator
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.completeOnboardingToMain
 import com.promenar.infinity.navigation.openOnboardingFirstChat
@@ -33,6 +38,12 @@ import com.promenar.infinity.onboarding.OnboardingStateStore
 import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.onboarding.createOnboardingAgentSession
 import com.promenar.infinity.onboarding.onboardingOffersLinux
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.platform.NoopPlatformUiActions
+import com.promenar.infinity.platform.PickedFile
+import com.promenar.infinity.platform.PlatformUiActions
+import com.promenar.infinity.ui.common.openExternalBrowserUrl
+import com.promenar.infinity.ui.common.providerDisplayName
 import com.promenar.infinity.ui.linux.settings.LinuxEnvironmentViewModel
 import com.promenar.infinity.ui.settings.SettingsViewModel
 import com.promenar.infinity.ui.settings.localProviderModelsForConnection
@@ -44,10 +55,10 @@ import kotlinx.coroutines.withContext
 /** 当前安装是否在引导中提供 Linux 步骤：侧载渠道的运行时可用且主 ABI 为 arm64。 */
 internal fun InfinityApplication.offersOnboardingLinux(): Boolean = onboardingOffersLinux(
     linuxRuntimeAvailable = linux.runtime.state.value !is LinuxRuntimeState.Unavailable,
-    primaryAbi = android.os.Build.SUPPORTED_ABIS.firstOrNull(),
+    primaryAbi = Build.SUPPORTED_ABIS.firstOrNull(),
 )
 
-/** 首次引导的状态装配：步骤检查点来自 [store]，提供商、模型与 Linux 状态来自各自的视图模型。 */
+/** 首次引导的 Android 状态装配：步骤检查点来自 [store]，提供商、模型与 Linux 状态来自各自的视图模型。 */
 @Composable
 internal fun OnboardingRoute(
     store: OnboardingStateStore,
@@ -56,7 +67,8 @@ internal fun OnboardingRoute(
     modelsOverride: List<ModelInfo>?,
     forceLocalProbeFailureForTesting: Boolean,
 ) {
-    val app = LocalContext.current.applicationContext as InfinityApplication
+    val context = LocalContext.current
+    val app = context.applicationContext as InfinityApplication
     val onboarding by store.state.collectAsState()
     val settings: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
     val linuxViewModel: LinuxEnvironmentViewModel? =
@@ -76,6 +88,15 @@ internal fun OnboardingRoute(
     val restore = rememberOnboardingRestore(store)
     val actionFailed = stringResource(R.string.onboarding_action_failed)
     val modelFailed = stringResource(R.string.onboarding_model_probe_failed)
+
+    val existingPlatformUiActions = LocalPlatformUiActions.current
+    val effectivePlatformUiActions = remember(existingPlatformUiActions, context) {
+        if (existingPlatformUiActions !== NoopPlatformUiActions) {
+            existingPlatformUiActions
+        } else {
+            AndroidOnboardingUiActionsFallback(context)
+        }
+    }
 
     val allModels = modelsOverride ?: providerModels
     val candidates = onboardingModelCandidates(allModels, onboarding.providerId)
@@ -120,6 +141,8 @@ internal fun OnboardingRoute(
         saveProviderConfiguration(app, existing, protocol, baseUrl, credential, model, name, useBuiltInProxy)
     }
 
+    val linuxStatus = linuxState?.let { OnboardingLinuxStatus(it.runtime, it.installPackages, linuxHidden) }
+
     val actions = OnboardingActions(
         onLanguageSelected = { code ->
             if (!busy) {
@@ -128,7 +151,9 @@ internal fun OnboardingRoute(
                 busy = false
             }
         },
-        onSetLinuxPackage = { item, selected -> linuxViewModel?.setInstallPackage(item, selected) },
+        onPlatformLinuxPackageToggle = { item, selected ->
+            (item as? LinuxOptionalPackage)?.let { linuxViewModel?.setInstallPackage(it, selected) }
+        },
         onInstallLinux = {
             when (linuxState?.runtime) {
                 is LinuxRuntimeState.NotInstalled, is LinuxRuntimeState.InstallInterrupted -> linuxViewModel?.install()
@@ -281,26 +306,54 @@ internal fun OnboardingRoute(
         restore = restore.actions,
     )
 
-    OnboardingScreen(
-        state = OnboardingUiState(
-            step = onboarding.step,
-            linux = linuxState?.let { OnboardingLinuxStatus(it.runtime, it.installPackages, linuxHidden) },
-            localInferenceAvailable = app.localInferenceRuntimeGate.isAvailable,
-            builtInProxyRunning = proxyState.running,
-            connect = connect,
-            models = candidates,
-            hiddenModelCount = hiddenCount.coerceAtLeast(0),
-            modelsLoading = fetchingModels,
-            checkingModelId = checkingModelId,
-            failedModelIds = failedModelIds,
-            providerName = providerName,
-            modelName = modelName,
-            agentName = agentName,
-            busy = busy,
-            errorMessage = errorMessage,
-            // 恢复入口只在第一个配置步骤；离开该步骤时面板随之关闭。
-            restore = restore.state?.takeIf { onboarding.step == onboardingRestoreStep(store.linuxOffered) },
-        ),
-        actions = actions,
-    )
+    CompositionLocalProvider(LocalPlatformUiActions provides effectivePlatformUiActions) {
+        OnboardingScreen(
+            state = OnboardingUiState(
+                step = onboarding.step,
+                linux = linuxStatus?.toSummary(),
+                localInferenceAvailable = app.localInferenceRuntimeGate.isAvailable,
+                builtInProxyRunning = proxyState.running,
+                connect = connect,
+                models = candidates,
+                hiddenModelCount = hiddenCount.coerceAtLeast(0),
+                modelsLoading = fetchingModels,
+                checkingModelId = checkingModelId,
+                failedModelIds = failedModelIds,
+                providerName = providerName,
+                modelName = modelName,
+                agentName = agentName,
+                busy = busy,
+                errorMessage = errorMessage,
+                // 恢复入口只在第一个配置步骤；离开该步骤时面板随之关闭。
+                restore = restore.state?.takeIf { onboarding.step == onboardingRestoreStep(store.linuxOffered) },
+            ),
+            actions = actions,
+            linuxSlot = linuxStatus?.let { status -> { OnboardingLinuxStep(status, actions) } },
+            linuxSheetSlot = linuxStatus?.let { status ->
+                { onDismiss -> OnboardingLinuxSheet(status, actions, onDismiss) }
+            },
+        )
+    }
+}
+
+/** 宿主尚未在根节点提供 [LocalPlatformUiActions] 时的轻量化 Android 回退桥（剪贴板与外部浏览器）。 */
+private class AndroidOnboardingUiActionsFallback(private val context: Context) : PlatformUiActions {
+    override fun copyToClipboard(text: String) {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        manager?.setPrimaryClip(ClipData.newPlainText("Infinity Deck", text))
+    }
+
+    override fun readClipboardText(): String? {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        return runCatching {
+            manager?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull()
+    }
+
+    override fun openExternalUrl(url: String): Boolean = openExternalBrowserUrl(context, url)
+    override fun revealInFileManager(path: String): Boolean = false
+    override fun pickFiles(mimeTypes: List<String>, allowMultiple: Boolean): List<PickedFile> = emptyList()
+    override fun pickDirectory(initialPath: String?): String? = null
+    override fun saveFile(suggestedName: String, mimeType: String?): String? = null
+    override fun shareText(text: String, title: String?): Boolean = false
 }

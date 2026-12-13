@@ -5,13 +5,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -20,9 +21,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -131,6 +132,17 @@ internal fun OnboardingCard(
         border = BorderStroke(1.dp, onboardingLineColor),
         modifier = modifier.fillMaxWidth(),
     ) { Column(content = content) }
+}
+
+/** 30dp 的小图块：服务、语言与智能体列表行的图标底。 */
+@Composable
+internal fun OnboardingIconTile(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier
+            .size(OnboardingDimens.TileIcon)
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(9.dp)),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 /** 主按钮：高 46dp 的胶囊，采用全站方案 C 微光暗夜光轨胶囊。 */
