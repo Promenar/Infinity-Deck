@@ -63,6 +63,20 @@ class DesktopAppGraph private constructor(
     internal val seatbeltExecutor = MacSeatbeltExecutor()
     internal val recordingStore = RecordingStore(paths.recordingsDir)
 
+    private val wave1Services = lazy { DesktopPlatformServices(paths, database, secretStore) }
+    private val wave1Lock = Any()
+    val platformServices: DesktopPlatformServices
+        get() = synchronized(wave1Lock) {
+            check(!closed.get()) { "桌面应用图已关闭" }
+            wave1Services.value
+        }
+    val providerManager get() = platformServices.providerManager
+    val onboardingStateStore get() = platformServices.onboardingStateStore
+    val modelCatalogUpdater get() = platformServices.modelCatalogUpdater
+    val tokenStatsRepository get() = platformServices.tokenStatsRepository
+    val usageMonitorAggregator get() = platformServices.usageMonitorAggregator
+    val localeStore get() = platformServices.localeStore
+
     val settingsStore = DesktopSettingsStore(paths)
     val providerStore = DesktopProviderStore(paths, secretStore)
     val usageStore = DesktopUsageStore(paths, providerStore)
@@ -123,6 +137,11 @@ class DesktopAppGraph private constructor(
             closing { chatService.shutdown() }
             closing { theaterService.shutdown() }
             closing { usageStore.close() }
+            closing {
+                synchronized(wave1Lock) {
+                    if (wave1Services.isInitialized()) wave1Services.value.close()
+                }
+            }
             closing { databaseHandle.close() }
             failure?.let { throw it }
         }
@@ -158,7 +177,7 @@ class DesktopAppGraph private constructor(
     }
 }
 
-private class InMemoryEphemeralSecretStore : SecretStore {
+internal class InMemoryEphemeralSecretStore : SecretStore {
     private val map = LinkedHashMap<SecretId, ByteArray>()
     private val listeners = mutableListOf<(SecretId) -> Unit>()
     private val rev = MutableStateFlow(0L)
