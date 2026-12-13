@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.local.db
 
+import com.promenar.infinity.data.backup.BackupSqlType
 import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteStatement
@@ -45,6 +46,16 @@ private fun SQLiteStatement.bindArguments(args: Array<out Any?>) {
 private const val SQLITE_FLOAT = 2
 
 private class DesktopReadRows(private val statement: SQLiteStatement) : DatabaseReadRows {
+    override val columnNames: List<String> get() = (0 until columnCount).map(statement::getColumnName)
+    override fun getBlob(index: Int): ByteArray = statement.getBlob(index)
+    override fun columnType(index: Int): BackupSqlType = when (statement.getColumnType(index)) {
+        1 -> BackupSqlType.INTEGER
+        SQLITE_FLOAT -> BackupSqlType.FLOAT
+        3 -> BackupSqlType.STRING
+        4 -> BackupSqlType.BLOB
+        5 -> BackupSqlType.NULL
+        else -> error("未知的 SQLite 列类型")
+    }
     override val columnCount: Int get() = statement.getColumnCount()
     override fun columnIndex(name: String): Int =
         (0 until columnCount).firstOrNull { statement.getColumnName(it) == name }

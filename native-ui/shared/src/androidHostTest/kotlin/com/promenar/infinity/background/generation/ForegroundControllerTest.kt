@@ -48,7 +48,7 @@ class ForegroundControllerTest {
     @Test
     fun `controller区分系统禁止与FGS权限异常并检查通知权限`() {
         val source = Files.readAllBytes(
-            Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/background/generation/ForegroundController.kt"),
+            Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/background/generation/AndroidGenerationForegroundController.kt"),
         ).toString(Charsets.UTF_8)
 
         assertThat(source).contains("catch (error: ForegroundServiceStartNotAllowedException)")

@@ -7,7 +7,7 @@ import java.io.OutputStream
 internal fun StreamingPendingRestoreStore(base: AtomicFile, cryptor: PendingRestoreCryptor): StreamingPendingRestoreStore =
     StreamingPendingRestoreStore(base.baseFile, cryptor) { AndroidPendingRestoreAtomicFile(AtomicFile(it.toFile())) }
 
-private class AndroidPendingRestoreAtomicFile(private val file: AtomicFile) : PendingRestoreAtomicFile {
+internal class AndroidPendingRestoreAtomicFile(private val file: AtomicFile) : PendingRestoreAtomicFile {
     override fun exists(): Boolean = file.baseFile.exists()
     override fun openRead(): InputStream = file.openRead()
 

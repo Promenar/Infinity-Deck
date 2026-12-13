@@ -188,45 +188,6 @@ internal class FileRestoreJournal(
         }
     }
 
-    private fun readBoundedNoFollow(path: Path, limit: Long, label: String): ByteArray {
-        try {
-            FileChannel.open(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS).use { channel ->
-                val before = Files.readAttributes(
-                    path,
-                    java.nio.file.attribute.BasicFileAttributes::class.java,
-                    LinkOption.NOFOLLOW_LINKS,
-                )
-                if (!before.isRegularFile || before.isSymbolicLink || before.size() > limit) {
-                    throw BackupValidationException("$label 不是受信的有界普通文件")
-                }
-                val output = java.io.ByteArrayOutputStream(before.size().toInt())
-                val buffer = java.nio.ByteBuffer.allocate(4096)
-                var total = 0L
-                while (true) {
-                    buffer.clear()
-                    val count = channel.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > limit) throw BackupValidationException("$label 超过大小限制")
-                    output.write(buffer.array(), 0, count)
-                }
-                val after = Files.readAttributes(
-                    path,
-                    java.nio.file.attribute.BasicFileAttributes::class.java,
-                    LinkOption.NOFOLLOW_LINKS,
-                )
-                if (before.fileKey() != after.fileKey() || before.size() != after.size() || total != after.size()) {
-                    throw BackupValidationException("$label 读取期间身份发生变化")
-                }
-                return output.toByteArray()
-            }
-        } catch (error: BackupValidationException) {
-            throw error
-        } catch (error: Exception) {
-            throw BackupValidationException("无法安全读取$label", error)
-        }
-    }
-
     companion object {
         const val FILE_NAME = ".restore-journal.json"
         private const val MAX_JOURNAL_BYTES = 8L * 1024 * 1024
@@ -236,6 +197,45 @@ internal class FileRestoreJournal(
         private val ROOT_ID = Regex("restore-[A-Za-z0-9-]{1,72}")
         private val SHA_256 = Regex("[0-9a-f]{64}")
         private val OLD_ROOT_ID = Regex("-?[0-9]+:[A-Za-z0-9_-]{1,768}:(?:-|[0-9a-f]{64}(?:\\.[0-9a-f]{64})*)")
+
+        internal fun readBoundedNoFollow(path: Path, limit: Long, label: String): ByteArray {
+            try {
+                FileChannel.open(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS).use { channel ->
+                    val before = Files.readAttributes(
+                        path,
+                        java.nio.file.attribute.BasicFileAttributes::class.java,
+                        LinkOption.NOFOLLOW_LINKS,
+                    )
+                    if (!before.isRegularFile || before.isSymbolicLink || before.size() > limit) {
+                        throw BackupValidationException("$label 不是受信的有界普通文件")
+                    }
+                    val output = java.io.ByteArrayOutputStream(before.size().toInt())
+                    val buffer = java.nio.ByteBuffer.allocate(4096)
+                    var total = 0L
+                    while (true) {
+                        buffer.clear()
+                        val count = channel.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > limit) throw BackupValidationException("$label 超过大小限制")
+                        output.write(buffer.array(), 0, count)
+                    }
+                    val after = Files.readAttributes(
+                        path,
+                        java.nio.file.attribute.BasicFileAttributes::class.java,
+                        LinkOption.NOFOLLOW_LINKS,
+                    )
+                    if (before.fileKey() != after.fileKey() || before.size() != after.size() || total != after.size()) {
+                        throw BackupValidationException("$label 读取期间身份发生变化")
+                    }
+                    return output.toByteArray()
+                }
+            } catch (error: BackupValidationException) {
+                throw error
+            } catch (error: Exception) {
+                throw BackupValidationException("无法安全读取$label", error)
+            }
+        }
 
         fun requireTrustedDirectory(path: Path): Path {
             val absolute = path.toAbsolutePath().normalize()
