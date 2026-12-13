@@ -10,7 +10,6 @@ import com.promenar.infinity.data.document.external.ExternalDocumentFailure
 import com.promenar.infinity.data.document.external.ExternalDocumentInput
 import com.promenar.infinity.data.document.external.ExternalDocumentSender
 import com.promenar.infinity.data.document.external.ExternalDocumentStore
-import com.promenar.infinity.data.document.external.ExternalLibrarySaveResult
 import com.promenar.infinity.data.document.external.ExternalSendMode
 import com.promenar.infinity.data.model.WorkspaceDocumentReference
 import com.promenar.infinity.share.core.ShareKnowledgeFolder
@@ -46,7 +45,7 @@ class ExternalDocumentViewModelTest {
     private val targets = FakeTargets()
     private val memory = FakeMemory()
     private val librarySaves = mutableListOf<Triple<ExternalDocument, String, String>>()
-    private var libraryResult: ExternalLibrarySaveResult = ExternalLibrarySaveResult.Saved("doc-1", "周报.md", "/工作/周报.md")
+    private var libraryResult: ExternalDocumentLibrarySaveResult = ExternalDocumentLibrarySaveResult.Saved("doc-1", "周报.md", "/工作/周报.md")
 
     @Before
     fun setUp() {
@@ -187,7 +186,7 @@ class ExternalDocumentViewModelTest {
 
     @Test
     fun `存入失败时保留面板并提示`() = runTest {
-        libraryResult = ExternalLibrarySaveResult.Failed(null)
+        libraryResult = ExternalDocumentLibrarySaveResult.Failed(null)
         val vm = viewModel()
         val events = events(vm)
         vm.open(markdown("# a"))

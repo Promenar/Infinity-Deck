@@ -29,7 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
@@ -62,7 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -71,25 +73,53 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
-import com.promenar.infinity.R
-import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaRef
 import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.domain.media.MediaUnavailableReason
-import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.theme.rememberLastNonNull
-import kotlinx.coroutines.delay
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.canvas_card_reveal
+import com.promenar.infinity.resources.doc_viewer_save_as
+import com.promenar.infinity.resources.fm_copy_path
+import com.promenar.infinity.resources.media_action_locate
+import com.promenar.infinity.resources.media_action_open_with
+import com.promenar.infinity.resources.media_action_pause
+import com.promenar.infinity.resources.media_action_play
+import com.promenar.infinity.resources.media_action_save
+import com.promenar.infinity.resources.media_action_share
+import com.promenar.infinity.resources.media_action_view
+import com.promenar.infinity.resources.media_cd_audio
+import com.promenar.infinity.resources.media_cd_file
+import com.promenar.infinity.resources.media_cd_image
+import com.promenar.infinity.resources.media_cd_video
+import com.promenar.infinity.resources.media_kind_audio
+import com.promenar.infinity.resources.media_kind_video
+import com.promenar.infinity.resources.media_loading
+import com.promenar.infinity.resources.media_playback_progress
+import com.promenar.infinity.resources.media_unavailable_detail
+import com.promenar.infinity.resources.media_unavailable_directory
+import com.promenar.infinity.resources.media_unavailable_invalid_path
+import com.promenar.infinity.resources.media_unavailable_no_session
+import com.promenar.infinity.resources.media_unavailable_not_found
+import com.promenar.infinity.resources.media_unavailable_title
+import com.promenar.infinity.resources.media_unavailable_unreadable
+import com.promenar.infinity.resources.tool_step_reference_label
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import java.util.Locale
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
 
 /** 卡片所处位置：正文中的块级卡片，或工具步骤中沿用缩略图视觉的卡片。 */
 enum class MediaCardStyle { MARKDOWN, TOOL }
@@ -112,22 +142,22 @@ fun formatMediaDuration(durationMs: Long?): String? {
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60
     val seconds = totalSeconds % 60
-    return if (hours > 0) String.format(java.util.Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds) else String.format(java.util.Locale.ROOT, "%02d:%02d", minutes, seconds)
+    return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds) else String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
 }
 
 fun formatMediaSize(bytes: Long): String = when {
     bytes < 0 -> "--"
     bytes < 1024 -> "$bytes B"
-    bytes < 1024L * 1024 -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0)
-    bytes < 1024L * 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024))
-    else -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
+    bytes < 1024L * 1024 -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
+    bytes < 1024L * 1024 * 1024 -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024))
+    else -> String.format(Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
 }
 
 /** 文件类型短标签：取扩展名大写（如 PDF），没有扩展名时退回 MIME。 */
 fun mediaTypeLabel(ref: MediaRef): String? =
     mediaDisplayName(ref.path).substringAfterLast('.', missingDelimiterValue = "")
         .takeIf { it.isNotBlank() && it.length <= 8 }
-        ?.uppercase(java.util.Locale.ROOT)
+        ?.uppercase(Locale.ROOT)
         ?: ref.mimeType.takeIf(String::isNotBlank)
 
 internal fun mediaKindIcon(kind: MediaKind, mimeType: String? = null): ImageVector = when (kind) {
@@ -227,7 +257,7 @@ fun WorkspaceImageCard(
 ) {
     val ref = available.ref
     val name = mediaDisplayName(ref.path)
-    val description = stringResource(R.string.media_cd_image, alt?.takeIf(String::isNotBlank) ?: name)
+    val description = stringResource(Res.string.media_cd_image, alt?.takeIf(String::isNotBlank) ?: name)
     var showViewer by remember(model) { mutableStateOf(false) }
     var failed by remember(model) { mutableStateOf(false) }
     val ratio = mediaAspectRatio(ref.width, ref.height, DEFAULT_IMAGE_RATIO)
@@ -241,7 +271,7 @@ fun WorkspaceImageCard(
             .then(sizing)
             .clip(if (style == MediaCardStyle.TOOL) ToolThumbnailShape else CardShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(role = Role.Image, onClickLabel = stringResource(R.string.media_action_view)) {
+            .clickable(role = Role.Image, onClickLabel = stringResource(Res.string.media_action_view)) {
                 if (onOpen != null) onOpen() else showViewer = true
             }
             .semantics { contentDescription = description },
@@ -277,55 +307,38 @@ fun WorkspaceVideoCard(
 ) {
     val ref = available.ref
     val name = alt?.takeIf(String::isNotBlank) ?: mediaDisplayName(ref.path)
-    val session = rememberMediaPlayerSession(available)
-    var fullscreen by rememberSaveable(model.path) { mutableStateOf(false) }
-    var resumePositionMs by rememberSaveable(model.path) { mutableLongStateOf(0L) }
-    var resumePlaying by rememberSaveable(model.path) { mutableStateOf(false) }
-    val player = session.player
-    // 定期记下进度：滚出屏幕后回来、全屏中旋转导致界面重建时都能从原位置继续。
-    LaunchedEffect(player) {
-        val current = player ?: return@LaunchedEffect
-        while (true) {
-            resumePositionMs = current.currentPosition
-            resumePlaying = current.playWhenReady
-            delay(1_000)
-        }
-    }
-    LaunchedEffect(session) {
-        if (fullscreen && session.player == null) {
-            session.play(resumePositionMs)
-            if (!resumePlaying) session.pause()
-        }
-    }
+    val capabilities = LocalPlatformCapabilities.current
+    val inlineVideoSupported = capabilities.supportsVideoEditingFfmpeg
     val ratio = mediaAspectRatio(ref.width, ref.height, DEFAULT_VIDEO_RATIO)
     val durationText = formatMediaDuration(ref.durationMs)
-    val lastError = rememberLastNonNull(session.error, ref.path)
-    MediaCardSurface(modifier = modifier.widthIn(max = 560.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 420.dp)
-                .aspectRatio(ratio, matchHeightConstraintsFirst = true)
-                .clip(CardShape)
-                .background(MaterialTheme.colorScheme.scrim),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (player != null && !fullscreen) {
-                VideoSurface(player, Modifier.fillMaxSize())
+
+    if (!inlineVideoSupported) {
+        val environment = LocalWorkspaceMedia.current
+        val runner = if (environment != null) rememberMediaActionRunner(environment) else null
+        val fallbackSession = if (runner == null) rememberMediaPlayerSession(available) else null
+        val openExternal: () -> Unit = {
+            if (runner != null) {
+                runner.openWith(available)
             } else {
-                VideoCover(model = model, description = stringResource(R.string.media_cd_video, name))
+                fallbackSession?.play()
             }
-            AnimatedVisibility(
-                visible = player == null,
-                enter = fadeIn(tween(InfinityMotion.DurationShort)),
-                exit = fadeOut(tween(InfinityMotion.DurationShort)),
-                modifier = Modifier.matchParentSize(),
-            ) {
-                Box(Modifier.fillMaxSize()) {
+        }
+        MediaCardSurface(modifier = modifier.widthIn(max = 560.dp)) {
+            Column {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .aspectRatio(ratio, matchHeightConstraintsFirst = true)
+                        .clip(CardShape)
+                        .background(MaterialTheme.colorScheme.scrim),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VideoCover(model = model, description = stringResource(Res.string.media_cd_video, name))
                     InfinityIconButton(
-                        onClick = { session.play(resumePositionMs) },
+                        onClick = openExternal,
                         size = InfinityIconButtonSize.Large,
-                        contentDescription = stringResource(R.string.media_action_play),
+                        contentDescription = stringResource(Res.string.media_action_open_with),
                         accentOverride = MaterialTheme.infinityDomainColors.overlayContent,
                         modifier = Modifier
                             .size(56.dp)
@@ -340,22 +353,118 @@ fun WorkspaceVideoCard(
                         )
                     }
                     MediaBadge(
-                        text = listOfNotNull(stringResource(R.string.media_kind_video), durationText).joinToString(" · "),  // wrap-check: allow 单行省略角标
+                        text = listOfNotNull(stringResource(Res.string.media_kind_video), durationText).joinToString(" · "), // wrap-check: allow 单行省略角标
+                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.XSmall),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                ) {
+                    InfinityScrollingLine(Modifier.weight(1f)) {
+                        Text(
+                            text = name,
+                            style = InfinityTypography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    if (runner != null) {
+                        MediaActionButtons(available = available, runner = runner)
+                    } else {
+                        InfinityPillButton(
+                            text = stringResource(Res.string.media_action_open_with),
+                            onClick = openExternal,
+                            icon = Icons.Rounded.OpenInNew,
+                            compact = true,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val session = rememberMediaPlayerSession(available)
+    var fullscreen by rememberSaveable(model.path) { mutableStateOf(false) }
+    var resumePositionMs by rememberSaveable(model.path) { mutableLongStateOf(0L) }
+    var resumePlaying by rememberSaveable(model.path) { mutableStateOf(false) }
+    val active = session.isActive
+    // 定期记下进度：滚出屏幕后回来、全屏中旋转导致界面重建时都能从原位置继续。
+    LaunchedEffect(session, active) {
+        if (!active) return@LaunchedEffect
+        while (true) {
+            resumePositionMs = session.currentPositionMs
+            resumePlaying = session.playWhenReady
+            delay(1_000)
+        }
+    }
+    LaunchedEffect(session) {
+        if (fullscreen && !session.isActive) {
+            session.play(resumePositionMs)
+            if (!resumePlaying) session.pause()
+        }
+    }
+    MediaCardSurface(modifier = modifier.widthIn(max = 560.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .aspectRatio(ratio, matchHeightConstraintsFirst = true)
+                .clip(CardShape)
+                .background(MaterialTheme.colorScheme.scrim),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (active && !fullscreen) {
+                VideoSurface(session, Modifier.fillMaxSize())
+            } else {
+                VideoCover(model = model, description = stringResource(Res.string.media_cd_video, name))
+            }
+            AnimatedVisibility(
+                visible = !active,
+                enter = fadeIn(tween(InfinityMotion.DurationShort)),
+                exit = fadeOut(tween(InfinityMotion.DurationShort)),
+                modifier = Modifier.matchParentSize(),
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    InfinityIconButton(
+                        onClick = { session.play(resumePositionMs) },
+                        size = InfinityIconButtonSize.Large,
+                        contentDescription = stringResource(Res.string.media_action_play),
+                        accentOverride = MaterialTheme.infinityDomainColors.overlayContent,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .align(Alignment.Center)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                    MediaBadge(
+                        text = listOfNotNull(stringResource(Res.string.media_kind_video), durationText).joinToString(" · "), // wrap-check: allow 单行省略角标
                         modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
                     )
                 }
             }
             AnimatedVisibility(
-                visible = player != null,
+                visible = active,
                 enter = fadeIn(tween(InfinityMotion.DurationShort)) +
                     slideInVertically(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) { it / 2 },
                 exit = fadeOut(tween(InfinityMotion.DurationShort)) +
                     slideOutVertically(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                player?.let { activePlayer ->
+                if (active) {
                     MediaPlaybackControls(
-                        player = activePlayer,
+                        session = session,
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
@@ -366,20 +475,18 @@ fun WorkspaceVideoCard(
                 }
             }
             AnimatedVisibility(
-                visible = session.error != null,
+                visible = session.hasError,
                 enter = fadeIn(tween(InfinityMotion.DurationShort)),
                 exit = fadeOut(tween(InfinityMotion.DurationShort)),
                 modifier = Modifier.matchParentSize(),
             ) {
-                if (lastError != null) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
-                        MediaPlaybackError(onRetry = session::retry, contentColor = MaterialTheme.infinityDomainColors.overlayContent)
-                    }
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                    MediaPlaybackError(onRetry = session::retry, contentColor = MaterialTheme.infinityDomainColors.overlayContent)
                 }
             }
         }
     }
-    if (fullscreen && player != null) {
+    if (fullscreen && active) {
         FullscreenVideoDialog(session = session, onDismiss = { fullscreen = false })
     }
 }
@@ -427,7 +534,7 @@ fun WorkspaceAudioCard(
     showActions: Boolean = true,
 ) {
     val environment = LocalWorkspaceMedia.current
-    val runner = environment?.let { rememberMediaActionRunner(it) }
+    val runner = if (environment != null) rememberMediaActionRunner(environment) else null
     InlineAudioPlayerCard(
         available = available,
         title = title,
@@ -459,29 +566,28 @@ fun InlineAudioPlayerCard(
     val displayTitle = title?.takeIf(String::isNotBlank) ?: mediaDisplayName(ref.path)
     val session = rememberMediaPlayerSession(available)
     var resumePositionMs by rememberSaveable(ref.path) { mutableLongStateOf(0L) }
-    val player = session.player
-    val playing = rememberPlayerIsPlaying(player)
-    LaunchedEffect(player) {
-        val current = player ?: return@LaunchedEffect
+    val active = session.isActive
+    val playing = rememberPlayerIsPlaying(session)
+    LaunchedEffect(session, active) {
+        if (!active) return@LaunchedEffect
         while (true) {
-            resumePositionMs = current.currentPosition
+            resumePositionMs = session.currentPositionMs
             delay(1_000)
         }
     }
-    LaunchedEffect(session, autoPlay) { if (autoPlay && session.player == null) session.play(resumePositionMs) }
-    val audioDescription = stringResource(R.string.media_cd_audio, displayTitle)
-    val lastError = rememberLastNonNull(session.error, ref.path)
-    val progressLabel = stringResource(R.string.media_playback_progress)
+    LaunchedEffect(session, autoPlay) { if (autoPlay && !session.isActive) session.play(resumePositionMs) }
+    val audioDescription = stringResource(Res.string.media_cd_audio, displayTitle)
+    val progressLabel = stringResource(Res.string.media_playback_progress)
     val scheme = MaterialTheme.colorScheme
-    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val typeLabel = mediaTypeLabel(ref) ?: stringResource(R.string.media_kind_audio)
+    val fontScale = LocalDensity.current.fontScale
+    val typeLabel = mediaTypeLabel(ref) ?: stringResource(Res.string.media_kind_audio)
     val sizeLabel = ref.sizeBytes.takeIf { it > 0 }?.let(::formatMediaSize)
     val idleMetaSegments = listOfNotNull(
         typeLabel,
         sizeLabel,
         formatMediaDuration(ref.durationMs),
     )
-    val activePrefix = listOfNotNull(typeLabel, sizeLabel).joinToString(" · ")  // wrap-check: allow 单行显示
+    val activePrefix = listOfNotNull(typeLabel, sizeLabel).joinToString(" · ") // wrap-check: allow 单行显示
     Surface(
         modifier = modifier.widthIn(max = 560.dp).fillMaxWidth(),
         shape = InfinityShapeTokens.Field,
@@ -512,7 +618,7 @@ fun InlineAudioPlayerCard(
                             }
                         },
                         variant = if (playing) InfinityIconButtonVariant.Primary else InfinityIconButtonVariant.Surface,
-                        contentDescription = stringResource(if (playing) R.string.media_action_pause else R.string.media_action_play),
+                        contentDescription = stringResource(if (playing) Res.string.media_action_pause else Res.string.media_action_play),
                     ) {
                         AnimatedContent(
                             targetState = playing,
@@ -541,7 +647,7 @@ fun InlineAudioPlayerCard(
                                 softWrap = false,
                             )
                         }
-                        if (player != null) {
+                        if (active) {
                             val metaColor = if (playing) scheme.primary else scheme.onSurfaceVariant
                             InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                 Row(
@@ -564,7 +670,7 @@ fun InlineAudioPlayerCard(
                                     )
                                     CompositionLocalProvider(LocalContentColor provides metaColor) {
                                         ProvideTextStyle(InfinityTypography.labelSmall) {
-                                            MediaPositionText(player)
+                                            MediaPositionText(session)
                                         }
                                     }
                                 }
@@ -586,9 +692,9 @@ fun InlineAudioPlayerCard(
                         }
                     }
                 }
-                if (player != null) {
+                if (active) {
                     MediaProgressSlider(
-                        player = player,
+                        session = session,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(34.dp)
@@ -622,13 +728,11 @@ fun InlineAudioPlayerCard(
                     }
                 }
                 AnimatedVisibility(
-                    visible = session.error != null,
+                    visible = session.hasError,
                     enter = InfinityMotion.expandIn,
                     exit = InfinityMotion.shrinkOut,
                 ) {
-                    if (lastError != null) {
-                        MediaPlaybackError(onRetry = session::retry, modifier = Modifier.fillMaxWidth())
-                    }
+                    MediaPlaybackError(onRetry = session::retry, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -641,23 +745,55 @@ private fun AudioCardActionButtons(
     runner: MediaActionRunner,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    if (isDesktop) {
+        InfinityIconButton(
+            icon = Icons.Rounded.SaveAlt,
+            contentDescription = stringResource(Res.string.doc_viewer_save_as),
+            onClick = { runner.save(available) },
+            size = InfinityIconButtonSize.Compact,
+            tint = tint,
+        )
+        InfinityIconButton(
+            icon = Icons.Rounded.FolderOpen,
+            contentDescription = stringResource(Res.string.canvas_card_reveal),
+            onClick = { runner.revealInFileManager(available) },
+            size = InfinityIconButtonSize.Compact,
+            tint = tint,
+        )
+        InfinityIconButton(
+            icon = Icons.Rounded.ContentCopy,
+            contentDescription = stringResource(Res.string.fm_copy_path),
+            onClick = { runner.copyPath(available) },
+            size = InfinityIconButtonSize.Compact,
+            tint = tint,
+        )
+        InfinityIconButton(
+            icon = Icons.Rounded.OpenInNew,
+            contentDescription = stringResource(Res.string.media_action_open_with),
+            onClick = { runner.openWith(available) },
+            size = InfinityIconButtonSize.Compact,
+            tint = tint,
+        )
+        return
+    }
     InfinityIconButton(
         icon = Icons.Rounded.SaveAlt,
-        contentDescription = stringResource(R.string.media_action_save),
+        contentDescription = stringResource(Res.string.media_action_save),
         onClick = { runner.save(available) },
         size = InfinityIconButtonSize.Compact,
         tint = tint,
     )
     InfinityIconButton(
         icon = Icons.Rounded.Share,
-        contentDescription = stringResource(R.string.media_action_share),
+        contentDescription = stringResource(Res.string.media_action_share),
         onClick = { runner.share(available) },
         size = InfinityIconButtonSize.Compact,
         tint = tint,
     )
     InfinityIconButton(
         icon = Icons.Rounded.OpenInNew,
-        contentDescription = stringResource(R.string.media_action_open_with),
+        contentDescription = stringResource(Res.string.media_action_open_with),
         onClick = { runner.openWith(available) },
         size = InfinityIconButtonSize.Compact,
         tint = tint,
@@ -677,8 +813,8 @@ fun WorkspaceFileCard(
     val name = title?.takeIf(String::isNotBlank) ?: mediaDisplayName(ref.path)
     var showViewer by remember(model) { mutableStateOf(false) }
     val viewable = ref.kind != MediaKind.FILE
-    val description = stringResource(R.string.media_cd_file, name)
-    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val description = stringResource(Res.string.media_cd_file, name)
+    val fontScale = LocalDensity.current.fontScale
     MediaCardSurface(modifier = modifier.widthIn(max = 560.dp)) {
         BoxWithConstraints {
             // 窄屏或大字号时操作按钮换到第二行，保证文件名与大小不被截断。
@@ -687,7 +823,7 @@ fun WorkspaceFileCard(
                 modifier = Modifier
                     .clickable(
                         role = Role.Button,
-                        onClickLabel = stringResource(if (viewable) R.string.media_action_view else R.string.media_action_open_with),
+                        onClickLabel = stringResource(if (viewable) Res.string.media_action_view else Res.string.media_action_open_with),
                     ) { if (viewable) showViewer = true else runner.openWith(available) }
                     .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.XSmall, top = 4.dp, bottom = 4.dp),
             ) {
@@ -751,23 +887,53 @@ internal fun MediaActionButtons(
     includeOpen: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    if (isDesktop) {
+        if (includeOpen) {
+            InfinityIconButton(
+                icon = Icons.Rounded.OpenInNew,
+                contentDescription = stringResource(Res.string.media_action_open_with),
+                onClick = { runner.openWith(available) },
+                tint = tint,
+            )
+        }
+        InfinityIconButton(
+            icon = Icons.Rounded.SaveAlt,
+            contentDescription = stringResource(Res.string.doc_viewer_save_as),
+            onClick = { runner.save(available) },
+            tint = tint,
+        )
+        InfinityIconButton(
+            icon = Icons.Rounded.FolderOpen,
+            contentDescription = stringResource(Res.string.canvas_card_reveal),
+            onClick = { runner.revealInFileManager(available) },
+            tint = tint,
+        )
+        InfinityIconButton(
+            icon = Icons.Rounded.ContentCopy,
+            contentDescription = stringResource(Res.string.fm_copy_path),
+            onClick = { runner.copyPath(available) },
+            tint = tint,
+        )
+        return
+    }
     if (includeOpen) {
         InfinityIconButton(
             icon = Icons.Rounded.OpenInNew,
-            contentDescription = stringResource(R.string.media_action_open_with),
+            contentDescription = stringResource(Res.string.media_action_open_with),
             onClick = { runner.openWith(available) },
             tint = tint,
         )
     }
     InfinityIconButton(
         icon = Icons.Rounded.SaveAlt,
-        contentDescription = stringResource(R.string.media_action_save),
+        contentDescription = stringResource(Res.string.media_action_save),
         onClick = { runner.save(available) },
         tint = tint,
     )
     InfinityIconButton(
         icon = Icons.Rounded.Share,
-        contentDescription = stringResource(R.string.media_action_share),
+        contentDescription = stringResource(Res.string.media_action_share),
         onClick = { runner.share(available) },
         tint = tint,
     )
@@ -782,11 +948,11 @@ fun WorkspaceMediaUnavailable(
 ) {
     val reasonText = stringResource(
         when (reason) {
-            MediaUnavailableReason.NOT_FOUND -> R.string.media_unavailable_not_found
-            MediaUnavailableReason.INVALID_PATH -> R.string.media_unavailable_invalid_path
-            MediaUnavailableReason.IS_DIRECTORY -> R.string.media_unavailable_directory
-            MediaUnavailableReason.UNREADABLE -> R.string.media_unavailable_unreadable
-            null -> R.string.media_unavailable_no_session
+            MediaUnavailableReason.NOT_FOUND -> Res.string.media_unavailable_not_found
+            MediaUnavailableReason.INVALID_PATH -> Res.string.media_unavailable_invalid_path
+            MediaUnavailableReason.IS_DIRECTORY -> Res.string.media_unavailable_directory
+            MediaUnavailableReason.UNREADABLE -> Res.string.media_unavailable_unreadable
+            null -> Res.string.media_unavailable_no_session
         },
     )
     MediaCardSurface(modifier = modifier.widthIn(max = 560.dp)) {
@@ -799,13 +965,13 @@ fun WorkspaceMediaUnavailable(
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
-                    text = stringResource(R.string.media_unavailable_title),
+                    text = stringResource(Res.string.media_unavailable_title),
                     style = InfinityTypography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
             Text(
-                text = stringResource(R.string.media_unavailable_detail, reasonText, path),
+                text = stringResource(Res.string.media_unavailable_detail, reasonText, path),
                 style = InfinityTypography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
@@ -814,7 +980,7 @@ fun WorkspaceMediaUnavailable(
             )
             if (onLocate != null) {
                 InfinityPillButton(
-                    text = stringResource(R.string.media_action_locate),
+                    text = stringResource(Res.string.media_action_locate),
                     onClick = onLocate,
                     icon = Icons.Rounded.TravelExplore,
                     modifier = Modifier.padding(top = 4.dp),
@@ -826,7 +992,7 @@ fun WorkspaceMediaUnavailable(
 
 @Composable
 fun WorkspaceMediaLoading(hint: MediaRef?, style: MediaCardStyle, modifier: Modifier = Modifier, fill: Boolean = false) {
-    val loadingText = stringResource(R.string.media_loading)
+    val loadingText = stringResource(Res.string.media_loading)
     val visual = hint?.kind == MediaKind.IMAGE || hint?.kind == MediaKind.VIDEO
     val sizing = when {
         fill -> Modifier.fillMaxSize()
@@ -889,10 +1055,11 @@ fun ToolMediaList(media: List<MediaRef>, modifier: Modifier = Modifier) {
             WorkspaceMediaReference(path = ref.path, hint = ref, style = MediaCardStyle.TOOL)
         }
     }
-    groupStart?.let { start ->
+    val activeGroupStart = groupStart
+    if (activeGroupStart != null) {
         WorkspaceImageGroupViewer(
             items = images.map { WorkspaceImageItem(it.path, title = mediaDisplayName(it.path)) },
-            startIndex = start,
+            startIndex = activeGroupStart,
             onDismiss = { groupStart = null },
         )
     }
@@ -922,7 +1089,7 @@ private fun ToolGridImage(ref: MediaRef, onOpen: (() -> Unit)? = null) {
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            val unavailable = stringResource(R.string.media_unavailable_title)
+            val unavailable = stringResource(Res.string.media_unavailable_title)
             Icon(
                 Icons.Rounded.BrokenImage,
                 contentDescription = unavailable,
@@ -943,7 +1110,7 @@ fun ToolReferenceThumbnails(paths: List<String>, modifier: Modifier = Modifier) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            stringResource(R.string.tool_step_reference_label),
+            stringResource(Res.string.tool_step_reference_label),
             style = InfinityTypography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -965,10 +1132,11 @@ fun ToolReferenceThumbnails(paths: List<String>, modifier: Modifier = Modifier) 
             )
         }
     }
-    groupStart?.let { start ->
+    val activeGroupStart = groupStart
+    if (activeGroupStart != null) {
         WorkspaceImageGroupViewer(
             items = paths.map { WorkspaceImageItem(it, title = mediaDisplayName(it)) },
-            startIndex = start,
+            startIndex = activeGroupStart,
             onDismiss = { groupStart = null },
         )
     }
@@ -976,7 +1144,7 @@ fun ToolReferenceThumbnails(paths: List<String>, modifier: Modifier = Modifier) 
 
 private const val MAX_REFERENCE_THUMBNAILS = 5
 
-private fun mediaMimeFromPath(path: String): String = when (path.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)) {
+private fun mediaMimeFromPath(path: String): String = when (path.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
     "jpg", "jpeg" -> "image/jpeg"
     "webp" -> "image/webp"
     else -> "image/png"

@@ -2,17 +2,14 @@ package com.promenar.infinity.ui.document.external
 
 import android.content.SharedPreferences
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.createSavedStateHandle
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.document.external.ExternalDocumentLibrarySaver
 import com.promenar.infinity.data.document.external.ExternalDocumentSender
-import com.promenar.infinity.data.document.external.ExternalDocumentStore
 import com.promenar.infinity.data.rag.RagConfiguration
 import com.promenar.infinity.domain.usecase.IdGenerator
 import com.promenar.infinity.domain.usecase.RagConfigPersistence
 import com.promenar.infinity.domain.usecase.newSessionDefaults
+import com.promenar.infinity.platform.asKeyValueStore
 import com.promenar.infinity.share.core.AndroidShareIndexScheduler
 import com.promenar.infinity.share.core.ShareImportTargetProvider
 import com.promenar.infinity.share.core.ShareKnowledgeFolder
@@ -22,10 +19,8 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
-/** 应用内的存储空间、会话与智能体数据。 */
+/** Android 应用内的存储空间、会话与智能体数据（保留 SAF 与原生存储空间路由）。 */
 class AppExternalDocumentTargets(
     private val app: InfinityApplication,
     private val shareTargets: ShareImportTargetProvider,
@@ -56,44 +51,20 @@ class AppExternalDocumentTargets(
     }
 }
 
-/** 上次存入的文件夹层级，存成 JSON 数组。 */
-class PreferencesExternalFolderMemory(private val preferences: SharedPreferences) : ExternalFolderMemory {
-    override fun load(): List<ShareKnowledgeFolder> = try {
-        val array = JSONArray(preferences.getString(KEY_TRAIL, null) ?: return emptyList())
-        List(array.length()) { index ->
-            val item = array.getJSONObject(index)
-            ShareKnowledgeFolder(item.getString("uuid"), item.getString("name"), item.getString("path"))
-        }
-    } catch (_: org.json.JSONException) {
-        emptyList()
-    }
+/** Android 兼容构造：通过跨端 KeyValueStore 适配器包装 SharedPreferences。 */
+fun PreferencesExternalFolderMemory(preferences: SharedPreferences): PreferencesExternalFolderMemory =
+    PreferencesExternalFolderMemory(preferences.asKeyValueStore(FOLDER_MEMORY_PREFS))
 
-    override fun save(trail: List<ShareKnowledgeFolder>) {
-        val array = JSONArray()
-        trail.forEach { folder -> array.put(JSONObject().put("uuid", folder.uuid).put("name", folder.name).put("path", folder.path)) }
-        preferences.edit().putString(KEY_TRAIL, array.toString()).apply()
-    }
-
-    private companion object {
-        const val KEY_TRAIL = "last_storage_folder_trail"
-    }
+/** Android 主界面使用的外部文档查看器 ViewModel 工厂。 */
+fun externalDocumentViewModelFactory(app: InfinityApplication, shareTargets: ShareImportTargetProvider): ViewModelProvider.Factory {
+    val librarySaver = ExternalDocumentLibrarySaver(app.workspaceRepository, AndroidShareIndexScheduler(app))
+    return externalDocumentViewModelFactory(
+        stagingDirectory = File(app.noBackupFilesDir, EXTERNAL_DOCUMENT_DIRECTORY),
+        librarySave = { document, workspaceRootUuid, folderUuid ->
+            librarySaver.save(document, workspaceRootUuid, folderUuid).toExternalDocumentSaveResult()
+        },
+        sender = ExternalDocumentSender(app.composerDocumentInbox, app.documentWorkspaceSaver),
+        targets = AppExternalDocumentTargets(app, shareTargets),
+        folderMemory = PreferencesExternalFolderMemory(app.getSharedPreferences(FOLDER_MEMORY_PREFS, 0)),
+    )
 }
-
-/** 主界面使用的外部文档查看器 ViewModel 工厂。 */
-fun externalDocumentViewModelFactory(app: InfinityApplication, shareTargets: ShareImportTargetProvider): ViewModelProvider.Factory =
-    viewModelFactory {
-        initializer {
-            val librarySaver = ExternalDocumentLibrarySaver(app.workspaceRepository, AndroidShareIndexScheduler(app))
-            ExternalDocumentViewModel(
-                store = ExternalDocumentStore(File(app.noBackupFilesDir, EXTERNAL_DOCUMENT_DIRECTORY)),
-                librarySave = librarySaver::save,
-                sender = ExternalDocumentSender(app.composerDocumentInbox, app.documentWorkspaceSaver),
-                targets = AppExternalDocumentTargets(app, shareTargets),
-                folderMemory = PreferencesExternalFolderMemory(app.getSharedPreferences(FOLDER_MEMORY_PREFS, 0)),
-                savedState = createSavedStateHandle(),
-            )
-        }
-    }
-
-private const val EXTERNAL_DOCUMENT_DIRECTORY = "external-documents"
-private const val FOLDER_MEMORY_PREFS = "external_document_viewer"

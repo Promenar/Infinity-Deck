@@ -1,15 +1,12 @@
 package com.promenar.infinity.ui.workspace
 
-import android.app.Application
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.data.exec.PackagedPython
-import com.promenar.infinity.data.termux.TermuxAvailability
-import com.promenar.infinity.data.termux.TermuxPreferences
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.data.workspace.SessionWorkspace
-import com.promenar.infinity.distribution.DistributionCapabilities
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.network.AgentNetworkSnapshot
 import com.promenar.infinity.domain.storage.ExternalMount
@@ -28,7 +25,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 汇总会话 Agent 可达范围所需的现有数据源；每次打开面板重新解析工作区与 Termux 状态。 */
+/** 跨端可达范围 ViewModel 工厂注入点；桌面端由主壳注入，Android 端未显式提供时走默认宿主工厂。 */
+internal val LocalAgentReachViewModelFactory = staticCompositionLocalOf<((sessionId: String) -> ViewModelProvider.Factory)?> { null }
+
+/** 汇总会话 Agent 可达范围所需的现有数据源；每次打开面板重新解析工作区与平台执行后端状态。 */
 internal class AgentReachViewModel(
     private val resolveWorkspace: suspend () -> SessionWorkspace,
     mounts: Flow<List<ExternalMount>>,
@@ -36,12 +36,12 @@ internal class AgentReachViewModel(
     network: Flow<AgentNetworkSnapshot>,
     private val pythonAvailable: () -> Boolean,
     private val termuxEnabled: () -> Boolean,
-    private val termuxAvailability: suspend () -> TermuxAvailability,
+    private val termuxAvailability: suspend () -> ReachTermuxAvailability?,
     private val sideload: Boolean,
     runModeFlow: Flow<SessionRunMode?> = flowOf(null),
 ) : ViewModel() {
     private val workspace = MutableStateFlow<SessionWorkspaceUi>(SessionWorkspaceUi.Loading)
-    private val termux = MutableStateFlow<TermuxAvailability?>(null)
+    private val termux = MutableStateFlow<ReachTermuxAvailability?>(null)
     private val backendInputs = combine(
         sshHostCount.map<Int, Int?> { it }.onStart { emit(null) },
         termux,
@@ -71,7 +71,7 @@ internal class AgentReachViewModel(
     fun refresh() {
         viewModelScope.launch {
             workspace.value = try {
-                withContext(Dispatchers.IO) { resolveWorkspace() }.toUi()
+                withContext(Dispatchers.IO) { resolveWorkspace() }.toReachWorkspaceUi()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -79,28 +79,56 @@ internal class AgentReachViewModel(
             }
         }
         viewModelScope.launch {
-            termux.value = if (termuxEnabled()) runCatching { withContext(Dispatchers.IO) { termuxAvailability() } }.getOrNull() else null
+            termux.value = if (termuxEnabled()) {
+                runCatching { withContext(Dispatchers.IO) { termuxAvailability() } }.getOrNull()
+            } else {
+                null
+            }
         }
     }
 
     companion object {
-        fun factory(application: Application, sessionId: String): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val app = application as InfinityApplication
-                val preferences = app.getSharedPreferences("infinity_settings", android.content.Context.MODE_PRIVATE)
-                return AgentReachViewModel(
-                    resolveWorkspace = { app.sessionWorkspaceResolver.resolve(sessionId) },
-                    mounts = app.externalFolderManager.observeMounts(sessionId),
-                    sshHostCount = app.sshHostStore.observeHosts().map { it.size },
-                    network = app.agentNetworkAccess.snapshot,
-                    pythonAvailable = { PackagedPython.from(app).isAvailable },
-                    termuxEnabled = { TermuxPreferences.isEnabled(preferences) },
-                    termuxAvailability = { app.termuxRuntime.availability() },
-                    sideload = DistributionCapabilities.channel == "sideload",
-                    runModeFlow = app.sessionRunModes.observe(sessionId).map { it.mode },
-                ) as T
+        fun factory(
+            resolveWorkspace: suspend () -> SessionWorkspace,
+            mounts: Flow<List<ExternalMount>>,
+            sshHostCount: Flow<Int>,
+            network: Flow<AgentNetworkSnapshot>,
+            pythonAvailable: () -> Boolean,
+            termuxEnabled: () -> Boolean = { false },
+            termuxAvailability: suspend () -> ReachTermuxAvailability? = { null },
+            sideload: Boolean = true,
+            runModeFlow: Flow<SessionRunMode?> = flowOf(null),
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                AgentReachViewModel(
+                    resolveWorkspace = resolveWorkspace,
+                    mounts = mounts,
+                    sshHostCount = sshHostCount,
+                    network = network,
+                    pythonAvailable = pythonAvailable,
+                    termuxEnabled = termuxEnabled,
+                    termuxAvailability = termuxAvailability,
+                    sideload = sideload,
+                    runModeFlow = runModeFlow,
+                )
             }
         }
     }
+}
+
+private fun SessionWorkspace.toReachWorkspaceUi(): SessionWorkspaceUi = when (this) {
+    SessionWorkspace.Private -> SessionWorkspaceUi.Private
+    is SessionWorkspace.Directory -> SessionWorkspaceUi.Directory(
+        workspace.id,
+        workspace.displayName,
+        workspace.kind,
+        workspace.location,
+    )
+    is SessionWorkspace.Unavailable -> SessionWorkspaceUi.Unavailable(
+        workspaceId,
+        workspace?.displayName,
+        workspace?.kind,
+        workspace?.location,
+        reason,
+    )
 }

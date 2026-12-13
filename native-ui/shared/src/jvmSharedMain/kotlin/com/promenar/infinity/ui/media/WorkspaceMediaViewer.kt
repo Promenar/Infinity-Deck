@@ -3,7 +3,6 @@ package com.promenar.infinity.ui.media
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -19,11 +18,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaResolution
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.media_failure_unavailable
 import com.promenar.infinity.ui.annotation.LocalImageAnnotationLauncher
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinitySheetHeight
@@ -31,6 +31,7 @@ import com.promenar.infinity.ui.renderer.ImageLightboxActions
 import com.promenar.infinity.ui.renderer.ImageLightboxGallery
 import com.promenar.infinity.ui.renderer.ImageLightboxPage
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.stringResource
 
 /** 多图查看器条目：包含工作区路径与可选的顶栏标题/说明。 */
 data class WorkspaceImageItem(
@@ -125,7 +126,7 @@ fun WorkspaceImageGroupViewer(
     }
     val hostState = remember { SnackbarHostState() }
     val messenger = rememberSnackbarMediaMessenger(hostState)
-    val unavailableText = stringResource(R.string.media_failure_unavailable)
+    val unavailableText = stringResource(Res.string.media_failure_unavailable)
     CompositionLocalProvider(LocalMediaMessenger provides messenger) {
         val runner = rememberMediaActionRunner(environment)
         val annotate = LocalImageAnnotationLauncher.current
@@ -159,7 +160,7 @@ fun WorkspaceImageGroupViewer(
     }
 }
 
-/** 按类别打开已解析媒体：图片进 Lightbox，视频进全屏播放，音频与其它文件进底部面板。 */
+/** 按类别打开已解析媒体：图片进 Lightbox，视频按平台能力进全屏播放或缩略图外部播放面板，音频与其它文件进底部面板。 */
 @Composable
 fun WorkspaceMediaViewerFor(
     available: MediaResolution.Available,
@@ -169,9 +170,15 @@ fun WorkspaceMediaViewerFor(
     when (available.ref.kind) {
         MediaKind.IMAGE -> WorkspaceImageViewer(available = available, model = model, onDismiss = onDismiss)
         MediaKind.VIDEO -> {
-            val session = rememberMediaPlayerSession(available)
-            LaunchedEffect(session) { session.play() }
-            FullscreenVideoDialog(session = session, onDismiss = onDismiss)
+            if (LocalPlatformCapabilities.current.supportsVideoEditingFfmpeg) {
+                val session = rememberMediaPlayerSession(available)
+                LaunchedEffect(session) { session.play() }
+                FullscreenVideoDialog(session = session, onDismiss = onDismiss)
+            } else {
+                MediaPanelSheet(onDismiss = onDismiss) {
+                    WorkspaceVideoCard(available = available, model = model, alt = null)
+                }
+            }
         }
         MediaKind.AUDIO -> MediaPanelSheet(onDismiss = onDismiss) {
             WorkspaceAudioCard(available = available, autoPlay = true, showActions = true)
