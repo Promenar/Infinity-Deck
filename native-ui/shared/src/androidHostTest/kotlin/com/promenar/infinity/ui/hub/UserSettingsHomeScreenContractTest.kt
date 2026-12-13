@@ -8,6 +8,7 @@ import org.junit.Test
 class UserSettingsHomeScreenContractTest {
     private val nativeUiRoot = findNativeUiRoot()
     private val screenSource = resolveSharedSource(nativeUiRoot, "ui/hub/UserSettingsHomeScreen.kt").readText()
+    private val androidSource = resolveSharedSource(nativeUiRoot, "ui/hub/UserSettingsHomeScreenAndroid.kt").readText()
     private val providerListSource = resolveSharedSource(nativeUiRoot, "ui/settings/ProviderListScreen.kt").readText()
     private val uiTagsSource = resolveSharedSource(nativeUiRoot, "ui/testing/UiTags.kt").readText()
 
@@ -120,7 +121,8 @@ class UserSettingsHomeScreenContractTest {
         val knowledgeRoutes = listOf("RAG_GLOBAL_CONFIG", "RAG_ADVANCED_KG", "LONG_TERM_MEMORY", "RAG_DEBUG").map(knowledge::indexOf)
         assertThat(knowledgeRoutes).doesNotContain(-1)
         assertThat(knowledgeRoutes).isInStrictOrder()
-        assertThat(content).contains("EnvironmentConnectionRows(")
+        assertThat(content).contains("environmentSectionSlot")
+        assertThat(androidSource).contains("EnvironmentConnectionRows(")
     }
 
     @Test

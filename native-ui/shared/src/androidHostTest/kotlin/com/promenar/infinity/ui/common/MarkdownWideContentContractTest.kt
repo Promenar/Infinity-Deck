@@ -65,7 +65,8 @@ class MarkdownWideContentContractTest {
 
         assertThat(successSource).contains("GFMElementTypes.TABLE")
         assertThat(successSource).contains("WideContentHost(")
-        assertThat(successSource).contains("InfinityTableWidget(")
+        assertThat(successSource).contains("tableAdapter.RenderMeasuredTable(")
+        assertThat(source("ui/renderer/SharedMarkdownRichProviders.kt")).contains("InfinityTableWidget(")
         assertThat(successSource).contains("minimumContentWidth = tableLayout.totalWidth")
         assertThat(successSource).contains("MarkdownElement(node, resolvedComponents, renderContent)")
         assertThat(tableSource).contains("BoxWithConstraints")
