@@ -131,11 +131,11 @@ class DesktopWave2S2Runtime internal constructor(
     private val knowledge: GenerationKnowledgePort = DesktopGenerationKnowledge(database, rag.knowledgeCatalog, knowledgeTurns)
     private val settings = graph.platformServices.preferences.open("infinity_settings")
     private val networkPolicy = AgentNetworkPolicy()
-    private val live = ToolLiveOutputStore()
+    internal val live = ToolLiveOutputStore()
     private val output = ToolOutputStore(paths.dataDir.resolve("tool-output"))
     private val ledger = ToolExecutionLedgerRepository(database)
-    private val grants = TimedApprovalGrantStore(scope)
-    private val vault = SessionSecretVault()
+    internal val grants = TimedApprovalGrantStore(scope)
+    internal val vault = SessionSecretVault()
     private val activeExecs = ExecRunRegistry()
     private val keepAlive = object : ExecKeepAlive {
         override suspend fun <T> hold(run: ExecRunInfo, stop: () -> Unit, block: suspend () -> T): ExecHeld<T> {
@@ -146,7 +146,7 @@ class DesktopWave2S2Runtime internal constructor(
         override fun update(runId: String, transform: (ExecRunInfo) -> ExecRunInfo) = activeExecs.update(runId, transform)
     }
     val sshPrompts = com.promenar.infinity.data.ssh.SshUserPromptBroker()
-    private val ssh = SshRuntime(graph.sshHostStore, liveOutput = live, vault = vault)
+    internal val ssh = SshRuntime(graph.sshHostStore, liveOutput = live, vault = vault)
     private val runner = DesktopS2CommandExecutor(graph.seatbeltExecutor, paths)
     private val searchClient = HttpClient(OkHttp) { engine { preconfigured = http } }
     private val search = WebSearchContextProvider(graph.platformServices.preferences.open("infinity_search"), searchClient, graph.secretStore)
@@ -175,11 +175,11 @@ class DesktopWave2S2Runtime internal constructor(
     )
     private val tasks = TaskRepository(database.taskNodeDao(), database)
     private val questions = AskUserLedgerRepository(database, gate)
-    private val interactions = GenerationInteractionStore(
+    internal val interactions = GenerationInteractionStore(
         FileHeadlessInteractionPersistence(paths.dataDir.resolve("headless-generation.json")),
     )
     private val subagentCompletions = SubagentCompletionSteering(scope)
-    private val presentations = GenerationPresentationStore()
+    internal val presentations = GenerationPresentationStore()
 
     val publicNetwork = DesktopPublicNetworkMonitor(scope)
     val agentNetworkAccess = DefaultAgentNetworkAccess()
