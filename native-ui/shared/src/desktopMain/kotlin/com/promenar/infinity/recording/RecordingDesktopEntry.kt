@@ -137,6 +137,8 @@ private class DesktopRecordingPlayback(
 ) : RecordingUiPlayback {
     private var loadJob: Job? = null
     private var loadedFileKey: String? = null
+    private var startedAtNanos: Long = 0L
+    private var seenPlaying: Boolean = false
     override var playing by mutableStateOf(false)
         private set
     override var position by mutableFloatStateOf(0f)
@@ -145,13 +147,33 @@ private class DesktopRecordingPlayback(
         val currentMs = runCatching { player.currentPositionMs() }.getOrDefault(position.toLong())
         val durationMs = runCatching { player.durationMs() }.getOrDefault(0L)
         val stillPlaying = runCatching { player.isPlaying() }.getOrDefault(false)
-        position = if (!stillPlaying && durationMs > 0L && currentMs >= durationMs) 0f else currentMs.toFloat()
-        playing = stillPlaying
+        if (stillPlaying) {
+            seenPlaying = true
+            position = currentMs.toFloat()
+            playing = true
+            return
+        }
+        val withinStartupGrace = !seenPlaying && startedAtNanos > 0L &&
+            (System.nanoTime() - startedAtNanos) < PLAYBACK_STARTUP_GRACE_NANOS
+        if (withinStartupGrace) {
+            position = currentMs.toFloat()
+            return
+        }
+        position = if (durationMs > 0L && currentMs >= (durationMs - PLAYBACK_END_TOLERANCE_MS).coerceAtLeast(0L)) {
+            0f
+        } else {
+            currentMs.toFloat()
+        }
+        seenPlaying = false
+        startedAtNanos = 0L
+        playing = false
     }
 
     override fun play(file: File, timeMs: Long, onError: () -> Unit): Boolean {
         loadJob?.cancel()
         position = timeMs.coerceAtLeast(0L).toFloat()
+        seenPlaying = false
+        startedAtNanos = 0L
         loadJob = scope.launch {
             val result = withContext(Dispatchers.IO) {
                 if (!file.isFile) return@withContext null
@@ -161,16 +183,27 @@ private class DesktopRecordingPlayback(
                     if (needsOpen) {
                         player.open(file)
                     }
-                    player.seekTo(timeMs.coerceAtLeast(0L))
+                    val durationMs = player.durationMs()
+                    val targetMs = if (durationMs > 0L && timeMs >= (durationMs - PLAYBACK_END_TOLERANCE_MS).coerceAtLeast(0L)) {
+                        0L
+                    } else {
+                        timeMs.coerceAtLeast(0L)
+                    }
+                    player.seekTo(targetMs)
                     player.play()
-                    fileKey
+                    fileKey to targetMs
                 }.getOrNull()
             }
             if (result != null) {
-                loadedFileKey = result
+                loadedFileKey = result.first
+                position = result.second.toFloat()
+                seenPlaying = false
+                startedAtNanos = System.nanoTime()
                 playing = true
             } else {
                 loadedFileKey = null
+                seenPlaying = false
+                startedAtNanos = 0L
                 playing = false
                 onError()
             }
@@ -181,7 +214,15 @@ private class DesktopRecordingPlayback(
     override fun pause() {
         loadJob?.cancel()
         runCatching { player.pause() }
-        refreshPosition()
+        val currentMs = runCatching { player.currentPositionMs() }.getOrDefault(position.toLong())
+        val durationMs = runCatching { player.durationMs() }.getOrDefault(0L)
+        position = if (durationMs > 0L && currentMs >= (durationMs - PLAYBACK_END_TOLERANCE_MS).coerceAtLeast(0L)) {
+            0f
+        } else {
+            currentMs.toFloat()
+        }
+        seenPlaying = false
+        startedAtNanos = 0L
         playing = false
     }
 
@@ -189,11 +230,18 @@ private class DesktopRecordingPlayback(
         loadJob?.cancel()
         loadJob = null
         loadedFileKey = null
+        seenPlaying = false
+        startedAtNanos = 0L
         runCatching {
             player.stop()
             player.close()
         }
         playing = false
+    }
+
+    private companion object {
+        const val PLAYBACK_END_TOLERANCE_MS = 50L
+        const val PLAYBACK_STARTUP_GRACE_NANOS = 400_000_000L
     }
 }
 
@@ -240,6 +288,7 @@ internal fun RecordingDesktopEntry(
     val currentOnLocalModels by rememberUpdatedState(onLocalModels)
     val currentOnNotice by rememberUpdatedState(onNotice)
     val saveAsLabel = if (isZh) "另存为" else "Save As"
+    val saveAndRevealLabel = if (isZh) "保存并访达显示" else "Save & Reveal"
     val revealFinderLabel = if (isZh) "在访达中显示" else "Show in Finder"
     val exportWavLabel = if (isZh) "导出 WAV 音频" else "Export WAV Audio"
 
@@ -319,6 +368,7 @@ internal fun RecordingDesktopEntry(
                         withContext(Dispatchers.IO) { platformActions.revealInFileManager(savedFile.absolutePath) }
                     }
                     currentOnNotice?.invoke(getString(Res.string.session_export_saved, savedFile.name))
+                    exportSessionId = null
                 }
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
@@ -366,7 +416,6 @@ internal fun RecordingDesktopEntry(
 
     fun revealExistingOrExport(session: RecordingSession) {
         val saved = savedPaths[session.id]
-        val docPath = session.documentId
         val audioFile = controller.store.audio(session.id).takeIf { session.audioBytes > 0L }
         val fmt = exportFormat
         val sc = effectiveExportScope
@@ -374,7 +423,6 @@ internal fun RecordingDesktopEntry(
             val candidate = withContext(Dispatchers.IO) {
                 listOfNotNull(
                     saved?.let(::File),
-                    docPath?.let(::File),
                     audioFile,
                 ).firstOrNull { it.isFile }
             }
@@ -406,15 +454,22 @@ internal fun RecordingDesktopEntry(
         onDiscardCapture = { controller.discardCapture {} },
         onExportRaw = { session ->
             scope.launch {
-                val destination = withContext(Dispatchers.IO) {
-                    platformActions.saveFile("recording-${session.id.take(8)}.txt", "text/plain")
-                }
-                if (destination != null) {
-                    val target = File(destination)
-                    withContext(Dispatchers.IO) { target.parentFile?.mkdirs() }
-                    controller.exportRaw(session.id, target)
+                try {
+                    val destination = withContext(Dispatchers.IO) {
+                        platformActions.saveFile("recording-${session.id.take(8)}.txt", "text/plain")
+                    } ?: return@launch
+                    val target = withContext(Dispatchers.IO) {
+                        val file = File(destination)
+                        file.parentFile?.mkdirs()
+                        file.bufferedWriter(Charsets.UTF_8).use { it.write(recordingRawText(session)) }
+                        file
+                    }
                     savedPaths[session.id] = target.absolutePath
                     currentOnNotice?.invoke(getString(Res.string.session_export_saved, target.name))
+                } catch (e: Throwable) {
+                    if (e is CancellationException) throw e
+                    controller.report(RecordingMessage.EXPORT_FAILED.code)
+                    currentOnNotice?.invoke(exportSaveFailedMsg)
                 }
             }
         },
@@ -448,9 +503,7 @@ internal fun RecordingDesktopEntry(
                     icon = Icons.Rounded.GraphicEq,
                 )
             }
-            val hasLocalArtifact = savedPaths[session.id] != null ||
-                session.documentId != null ||
-                session.audioBytes > 0L
+            val hasLocalArtifact = savedPaths[session.id] != null || session.audioBytes > 0L
             if (hasLocalArtifact) {
                 RecordingDialogRow(
                     title = revealFinderLabel,
@@ -504,7 +557,7 @@ internal fun RecordingDesktopEntry(
                 exportError = null
             },
             onSave = { exportTextFor(exportSession, exportFormat, effectiveExportScope, revealAfterSave = false) },
-            onShare = { revealExistingOrExport(exportSession) },
+            onShare = { exportTextFor(exportSession, exportFormat, effectiveExportScope, revealAfterSave = true) },
             onCancelExport = {
                 exportJob?.cancel()
                 exportJob = null
@@ -512,7 +565,7 @@ internal fun RecordingDesktopEntry(
             },
             availableFormats = DesktopExportFormats,
             saveLabel = saveAsLabel,
-            shareLabel = revealFinderLabel,
+            shareLabel = saveAndRevealLabel,
             shareIcon = Icons.Rounded.FolderOpen,
             extraActionLabel = if (canExportWav) exportWavLabel else null,
             extraActionIcon = if (canExportWav) Icons.Rounded.GraphicEq else null,
