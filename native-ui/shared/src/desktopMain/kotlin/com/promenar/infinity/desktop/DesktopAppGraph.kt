@@ -69,7 +69,6 @@ import com.promenar.infinity.data.sync.transport.DesktopSyncLanProvider
 import com.promenar.infinity.recording.RecordingStore
 import com.promenar.infinity.utils.InfinityLogger
 import com.promenar.infinity.ui.chat.ChatStore
-import java.io.File
 import java.net.URI
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

@@ -6,6 +6,7 @@ import androidx.sqlite.driver.SupportSQLiteConnection
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.execSql
 import com.promenar.infinity.data.local.db.queryList
+import java.io.File
 
 internal fun SupportSQLiteDatabase.backfillResources(projectsRoot: File? = null) {
     ResourceRegistryBackfill.run(SupportSQLiteConnection(this), projectsRoot)

@@ -3,6 +3,7 @@ package com.promenar.infinity.data.git
 import com.promenar.infinity.data.exec.BuiltinCommandRequest
 import com.promenar.infinity.data.exec.BuiltinCommandRunner
 import com.promenar.infinity.data.exec.BuiltinExecEnvironment
+import java.io.File
 
 class BuiltinGitPythonRuntime(private val environment: BuiltinExecEnvironment) : GitPythonRuntime {
     override val available: Boolean get() = environment.pythonAvailable

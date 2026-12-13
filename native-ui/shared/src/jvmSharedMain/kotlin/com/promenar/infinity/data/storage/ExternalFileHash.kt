@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.storage
 
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 
 internal fun sha256File(file: File): String {
