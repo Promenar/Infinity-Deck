@@ -84,8 +84,6 @@ interface ExternalFolderBackend {
     }
 }
 
-class ExternalFolderException(val code: String, override val message: String) : Exception(message)
-
 object ExternalFolderPaths {
     fun normalize(raw: String): String {
         if ('\u0000' in raw || '\\' in raw) invalid()

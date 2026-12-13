@@ -7,8 +7,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal const val WORLD_SETTLEMENT_KIND = "WORLD_SETTLEMENT"
-
 internal class StoryPrivateEchoBlocked(message: String) : StoryModelFailure(message)
 
 internal class StoryWorldSettlement(

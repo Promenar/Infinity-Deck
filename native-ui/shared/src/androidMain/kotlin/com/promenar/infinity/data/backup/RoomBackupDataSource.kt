@@ -3,7 +3,7 @@ package com.promenar.infinity.data.backup
 import android.content.ContentValues
 import android.database.Cursor
 import androidx.room.withTransaction
-import com.promenar.infinity.data.files.ResourceRegistryBackfill
+import com.promenar.infinity.data.files.backfillResources
 import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V41_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
@@ -843,7 +843,7 @@ class RoomBackupDataSource(
                 } else replaceLayers(transformed, local!!, layerSet, validated.manifest.databaseSchemaVersion < 17)
                 SftpMountBackupPolicy.replace(database.externalMountDao(), transformed.rows(SftpMountBackupPolicy.TABLE))
                 val sqlite = database.openHelper.writableDatabase
-                ResourceRegistryBackfill.run(sqlite)
+                sqlite.backfillResources()
                 sqlite.execSQL("INSERT OR IGNORE INTO kg_collections(id,kind,title,root_ref,created_at) VALUES('shared','shared','通用知识',NULL,0)")
                 sqlite.execSQL("INSERT INTO vectors_fts(vectors_fts) VALUES('rebuild')")
                 com.promenar.infinity.data.rag.KgCollectionRepository(database).reconcileDocuments()

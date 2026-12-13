@@ -8,7 +8,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATIONS = ROOT / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/data/local/db/InfinityDatabaseMigrations.kt"
+MIGRATIONS = ROOT / "native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/local/db/InfinityDatabaseMigrations.kt"
 SCHEMA = ROOT / "native-ui/shared/schemas/com.promenar.infinity.data.local.db.InfinityDatabase/28.json"
 CURRENT_SCHEMA = SCHEMA.with_name("29.json")
 
@@ -18,7 +18,7 @@ class BranchSessionMigrationTest(unittest.TestCase):
         source = MIGRATIONS.read_text()
         migration = re.search(r"val MIGRATION_28_29\b(.*?)(?=\nval MIGRATION_|\Z)", source, re.S)
         self.assertIsNotNone(migration, "缺少 Room 28→29 迁移")
-        statements = re.findall(r'db\.execSQL\("(ALTER TABLE sessions [^"\n]+)"\)', migration.group(1))
+        statements = re.findall(r'db\.execSql\("(ALTER TABLE sessions [^"\n]+)"\)', migration.group(1))
         self.assertEqual(len(statements), 8)
         sessions = next(entity for entity in json.loads(SCHEMA.read_text())["database"]["entities"]
                         if entity["tableName"] == "sessions")

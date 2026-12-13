@@ -41,8 +41,8 @@ abstract class GenerateCurrentRoomSchemaContracts : DefaultTask() {
         val schemas = schemaFiles.files.map { file ->
             (JsonSlurper().parseText(file.readText()) as Map<*, *>).objectMap("database")
         }.sortedBy { (it.requiredValue("version") as Number).toInt() }
-        require(schemas.map { (it.requiredValue("version") as Number).toInt() } == (18..39).toList()) {
-            "完整数据库校验必须包含 v18 至 v39 的导出合同"
+        require(schemas.map { (it.requiredValue("version") as Number).toInt() } == (18..41).toList()) {
+            "完整数据库校验必须包含 v18 至 v41 的导出合同"
         }
         val source = buildString {
             appendLine("package com.promenar.infinity.data.local.db")
@@ -194,8 +194,8 @@ abstract class GenerateBuildConfigShim : DefaultTask() {
 val schemaDirectory = layout.projectDirectory.dir("schemas")
 val currentRoomSchemaContracts = tasks.register<GenerateCurrentRoomSchemaContracts>("generateCurrentRoomSchemaContracts") {
     group = "build setup"
-    description = "依据 v18 至 v39 导出版本生成完整数据库结构校验合同。"
-    schemaFiles.from((18..39).map { version ->
+    description = "依据 v18 至 v41 导出版本生成完整数据库结构校验合同。"
+    schemaFiles.from((18..41).map { version ->
         schemaDirectory.file("com.promenar.infinity.data.local.db.InfinityDatabase/$version.json")
     })
     outputDirectory.set(layout.buildDirectory.dir("generated/sources/currentRoomSchemaContracts"))
@@ -249,7 +249,10 @@ val sherpaDesktopFiles = files(
 val androidComposeBom = dependencies.platform("androidx.compose:compose-bom:2026.06.00")
 
 kotlin {
-    compilerOptions.languageVersion.set(KotlinVersion.KOTLIN_2_2)
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_2)
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
 
     android {
         namespace = "com.promenar.infinity"
@@ -369,7 +372,9 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
         }
 
-        val desktopTest by getting
+        val desktopTest by getting {
+            resources.srcDir(schemaDirectory)
+        }
         desktopTest.dependencies {
             implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
             implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
@@ -409,6 +414,7 @@ kotlin {
 
 dependencies {
     add("kspAndroid", "androidx.room:room-compiler:2.8.5")
+    add("kspDesktop", "androidx.room:room-compiler:2.8.5")
 }
 
 ksp {

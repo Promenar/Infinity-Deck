@@ -11,8 +11,8 @@ import java.util.UUID
 
 /** 跨进程身份只编码随机 nonce 与 inode；设备号只可用于存活句柄的瞬时校验。 */
 object PersistentFileIdentity {
-    private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-    private val identity = Regex("nx1:(${uuid.pattern})[|][0-9a-f]{64}")
+    private val uuid = PersistentFileIdentityFormat.nonce
+    private val identity = PersistentFileIdentityFormat.identity
     private val legacyFileKey = Regex("\\(dev=[0-9a-fA-F]+,ino=[0-9]+\\)")
     private const val ATTRIBUTE = "infinity_persistent_identity"
     private const val LEGACY_ATTRIBUTE = "nexara_persistent_identity"

@@ -29,7 +29,7 @@ internal data class LinuxSessionPath(val kind: LinuxSessionPathKind, val path: S
 /** 文件工具使用严格路径，不折叠点片段，避免审批和链接解析采用不同语义。 */
 object LinuxSessionPaths {
     const val PRIVATE_ROOT = "/home/session"
-    const val WORKSPACE_ROOT = "/workspace"
+    const val WORKSPACE_ROOT = DEFAULT_LINUX_WORKSPACE_ROOT
     const val SKILLS_ROOT = "/mnt/skills"
 
     fun normalize(raw: String, workingDirectory: String = WORKSPACE_ROOT): String {

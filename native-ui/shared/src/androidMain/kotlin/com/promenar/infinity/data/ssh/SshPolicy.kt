@@ -8,6 +8,7 @@ import com.jcraft.jsch.Logger
 import com.jcraft.jsch.UserInfo
 import com.promenar.infinity.data.security.SshCredential
 import com.promenar.infinity.domain.keychain.SshKeyType
+import com.promenar.infinity.domain.storage.isValidSshHostAlias
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -17,7 +18,7 @@ import java.util.Base64
 class SshFailure(val code: String) : Exception(code)
 
 object SshPolicy {
-    fun alias(value: String): String = value.takeIf { Regex("[a-z][a-z0-9_-]{0,47}").matches(it) }
+    fun alias(value: String): String = value.takeIf(::isValidSshHostAlias)
         ?: throw SshFailure("INVALID_HOST_ALIAS")
     fun path(value: String): String = value.takeIf { it.isNotBlank() && it.length <= 4096 && it.none(Character::isISOControl) }
         ?: throw SshFailure("INVALID_REMOTE_PATH")
