@@ -7,6 +7,7 @@ import com.promenar.infinity.platform.PlatformUiActions
 import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
 import java.io.File
 import java.net.URI
 import java.util.Base64
@@ -22,15 +23,19 @@ import org.jetbrains.skia.Image
 internal actual fun rememberPlatformImageLightboxDefaultActions(): PlatformImageLightboxDefaultActions {
     val uiActions = LocalPlatformUiActions.current
     val noticeController = LocalInfinityNoticeController.current
-    return remember(uiActions, noticeController) {
-        DesktopImageLightboxDefaultActions(uiActions, noticeController)
+    val wallpaperTarget = LocalLightboxWallpaperTarget.current
+    return remember(uiActions, noticeController, wallpaperTarget) {
+        DesktopImageLightboxDefaultActions(uiActions, noticeController, wallpaperTarget)
     }
 }
 
 private class DesktopImageLightboxDefaultActions(
     private val uiActions: PlatformUiActions,
     private val noticeController: InfinityNoticeController?,
+    private val wallpaperTarget: LightboxWallpaperTarget?,
 ) : PlatformImageLightboxDefaultActions {
+    override val canSetAsWallpaper: Boolean get() = wallpaperTarget != null
+
     override suspend fun saveImage(imageUrl: String, feedback: LightboxDefaultFeedback) {
         val pngBytes = withContext(Dispatchers.IO) { loadDesktopImagePngBytes(imageUrl) }
         if (pngBytes == null) {
@@ -82,8 +87,69 @@ private class DesktopImageLightboxDefaultActions(
     }
 
     override suspend fun setAsWallpaper(model: Any, dark: Boolean, successMessage: String, failureMessage: String) {
-        // 桌面端壁纸设置由调用方注入 onSetAsWallpaper 回调接入主题仓储；未提供时静默提示不可用。
-        noticeController?.show(InfinityNoticeSeverity.WARNING, failureMessage)
+        val target = wallpaperTarget
+        if (target == null) {
+            noticeController?.show(InfinityNoticeSeverity.WARNING, failureMessage)
+            return
+        }
+        val prepared = withContext(Dispatchers.IO) { prepareWallpaperSourceFile(model) }
+        if (prepared == null) {
+            noticeController?.show(InfinityNoticeSeverity.ERROR, failureMessage)
+            return
+        }
+        val imported = try {
+            target.wallpaperAssetStore.importFromFile(prepared.file)
+        } finally {
+            if (prepared.deleteAfter) runCatching { prepared.file.delete() }
+        }
+        imported.onSuccess { result ->
+            val config = ChatWallpaperConfig.forImportedImage(
+                fileName = result.fileName,
+                extractedAccentArgb = result.extractedAccentArgb,
+                dark = dark,
+            )
+            target.themePreferenceStore.setWallpaper(config)
+            target.wallpaperAssetStore.resolveDisplayFile(result.fileName, config.clampedBlurDp)
+            target.wallpaperAssetStore.enforceLibraryLimit(keepFileName = result.fileName)
+            noticeController?.show(InfinityNoticeSeverity.SUCCESS, successMessage)
+        }.onFailure {
+            noticeController?.show(InfinityNoticeSeverity.ERROR, failureMessage)
+        }
+    }
+}
+
+private data class PreparedWallpaperFile(
+    val file: File,
+    val deleteAfter: Boolean,
+)
+
+private fun prepareWallpaperSourceFile(model: Any): PreparedWallpaperFile? {
+    when (model) {
+        is File -> return model.takeIf(File::isFile)?.let { PreparedWallpaperFile(it, deleteAfter = false) }
+        is ByteArray -> {
+            if (model.isEmpty()) return null
+            return writeTemporaryWallpaperBytes(model, suffix = ".img")
+        }
+    }
+    val text = model.toString()
+    resolveLocalImageFile(text)?.let { return PreparedWallpaperFile(it, deleteAfter = false) }
+    val bytes = loadDesktopImagePngBytes(text) ?: return null
+    return writeTemporaryWallpaperBytes(bytes, suffix = ".png")
+}
+
+private fun writeTemporaryWallpaperBytes(bytes: ByteArray, suffix: String): PreparedWallpaperFile? {
+    var staged: File? = null
+    return try {
+        val file = File.createTempFile("infinity_wallpaper_", suffix)
+        staged = file
+        file.writeBytes(bytes)
+        PreparedWallpaperFile(file, deleteAfter = true)
+    } catch (cancelled: CancellationException) {
+        staged?.delete()
+        throw cancelled
+    } catch (_: Exception) {
+        staged?.delete()
+        null
     }
 }
 
@@ -92,7 +158,7 @@ private val desktopLightboxHttpClient by lazy { OkHttpClient() }
 private fun resolveLocalImageFile(source: String): File? {
     val trimmed = source.trim()
     if (trimmed.isEmpty()) return null
-    if (trimmed.startsWith("file://")) {
+    if (trimmed.startsWith("file:", ignoreCase = true)) {
         return runCatching { File(URI(trimmed)) }.getOrNull()?.takeIf(File::isFile)
     }
     return File(trimmed).takeIf(File::isFile)

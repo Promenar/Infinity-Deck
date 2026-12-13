@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.annotation_cd_edit_image
 import com.promenar.infinity.resources.media_action_close
@@ -110,6 +112,7 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.util.Locale
 import kotlin.math.hypot
@@ -144,8 +147,17 @@ internal data class LightboxDefaultFeedback(
     val shareFailed: String,
 )
 
+/** 图片灯箱“设为壁纸”默认动作所需的共享仓储注入点（桌面端由应用宿主提供）。 */
+data class LightboxWallpaperTarget(
+    val themePreferenceStore: ThemePreferenceStore,
+    val wallpaperAssetStore: WallpaperAssetStore,
+)
+
+val LocalLightboxWallpaperTarget = staticCompositionLocalOf<LightboxWallpaperTarget?> { null }
+
 /** 跨平台默认图片灯箱动作桥：调用方未传入 [ImageLightboxActions] 时使用。 */
 internal interface PlatformImageLightboxDefaultActions {
+    val canSetAsWallpaper: Boolean
     suspend fun saveImage(imageUrl: String, feedback: LightboxDefaultFeedback)
     suspend fun shareImage(imageUrl: String, feedback: LightboxDefaultFeedback)
     suspend fun setAsWallpaper(model: Any, dark: Boolean, successMessage: String, failureMessage: String)
@@ -435,32 +447,34 @@ fun ImageLightboxGallery(
                             ),
                         )
                     }
-                    val wallpaperOkMsg = stringResource(Res.string.wallpaper_notice_set_success)
-                    val wallpaperFailMsg = stringResource(Res.string.wallpaper_notice_import_failed)
-                    val darkForWallpaper = scheme.background.luminance() < 0.5f
-                    add(
-                        LightboxActionItem(
-                            icon = Icons.Rounded.Wallpaper,
-                            shortLabel = stringResource(Res.string.media_lightbox_action_wallpaper),
-                            description = stringResource(Res.string.media_action_set_wallpaper),
-                            testTag = "IMAGE_LIGHTBOX_SET_WALLPAPER",
-                            onClick = {
-                                val customHandler = currentActions?.onSetAsWallpaper
-                                if (customHandler != null) {
-                                    customHandler()
-                                } else {
-                                    scope.launch {
-                                        defaultActions.setAsWallpaper(
-                                            model = currentPage.model ?: currentPage.imageUrl,
-                                            dark = darkForWallpaper,
-                                            successMessage = wallpaperOkMsg,
-                                            failureMessage = wallpaperFailMsg,
-                                        )
+                    if (currentActions?.onSetAsWallpaper != null || defaultActions.canSetAsWallpaper) {
+                        val wallpaperOkMsg = stringResource(Res.string.wallpaper_notice_set_success)
+                        val wallpaperFailMsg = stringResource(Res.string.wallpaper_notice_import_failed)
+                        val darkForWallpaper = scheme.background.luminance() < 0.5f
+                        add(
+                            LightboxActionItem(
+                                icon = Icons.Rounded.Wallpaper,
+                                shortLabel = stringResource(Res.string.media_lightbox_action_wallpaper),
+                                description = stringResource(Res.string.media_action_set_wallpaper),
+                                testTag = "IMAGE_LIGHTBOX_SET_WALLPAPER",
+                                onClick = {
+                                    val customHandler = currentActions?.onSetAsWallpaper
+                                    if (customHandler != null) {
+                                        customHandler()
+                                    } else {
+                                        scope.launch {
+                                            defaultActions.setAsWallpaper(
+                                                model = currentPage.model ?: currentPage.imageUrl,
+                                                dark = darkForWallpaper,
+                                                successMessage = wallpaperOkMsg,
+                                                failureMessage = wallpaperFailMsg,
+                                            )
+                                        }
                                     }
-                                }
-                            },
-                        ),
-                    )
+                                },
+                            ),
+                        )
+                    }
                 }
                 LightboxBottomBar(
                     currentIndex = currentIndex,

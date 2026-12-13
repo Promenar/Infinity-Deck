@@ -29,6 +29,8 @@ internal actual fun rememberPlatformImageLightboxDefaultActions(): PlatformImage
 private class AndroidImageLightboxDefaultActions(
     private val context: Context,
 ) : PlatformImageLightboxDefaultActions {
+    override val canSetAsWallpaper: Boolean = true
+
     override suspend fun saveImage(imageUrl: String, feedback: LightboxDefaultFeedback) {
         saveImageToGallery(context, imageUrl, feedback)
     }

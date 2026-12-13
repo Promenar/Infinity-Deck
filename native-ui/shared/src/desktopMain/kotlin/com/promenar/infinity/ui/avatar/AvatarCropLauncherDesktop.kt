@@ -36,7 +36,7 @@ internal actual fun rememberAvatarCropFromUriLauncher(
                 withContext(Dispatchers.IO) {
                     uiActions.pickFiles(mimeTypes = listOf("image/*"), allowMultiple = false)
                         .firstOrNull()
-                        ?.let { avatarFileImageUri(File(it.pathOrUri)) }
+                        ?.let { avatarParseImageUri(it.pathOrUri) }
                 }
             },
             onResult = { result ->
@@ -80,7 +80,7 @@ internal actual fun rememberAvatarCropLauncher(
                 val picked = withContext(Dispatchers.IO) {
                     uiActions.pickFiles(mimeTypes = listOf("image/*"), allowMultiple = false).firstOrNull()
                 } ?: return@launch
-                directLauncher.launch(avatarFileImageUri(File(picked.pathOrUri)))
+                directLauncher.launch(avatarParseImageUri(picked.pathOrUri))
             }
         }
     }
