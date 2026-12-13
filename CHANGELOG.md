@@ -14,6 +14,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **macOS 移植 M2 跨端核心上浮与桌面原生底座**：
+  - 将基础底座、设计系统令牌与原样 AGSL→SkSL 浮岛流光着色器、Room v41 全量实体/DAO/29 项双入口迁移与可重入事务桥（含 Room 2.8.5 JVM 协程取消传播桥接）、安全/钥匙串/SSH、LAN 跨设备直连同步（TLS 1.3 + ZXing QR）与 v3 流式备份、剧场全量引擎（含 v0.117 全部 8 项能力）与结构化脱敏诊断、多提供商 LLM/RAG 检索及离线录音共享核心（共 497 个 `jvmSharedMain` 文件）上浮跨端共享，同时加固 `RemoteTransferJournal` 原子写盘消除固定临时文件竞态。
+  - 落地 25 个 `desktopMain` macOS 平台实现：`BundledSQLiteDriver` 进程文件锁 `DesktopDatabaseFactory`、`/usr/bin/security -i` stdin-only `MacKeychainSecretStore`、三档 `/usr/bin/sandbox-exec` Seatbelt 执行器、官方 `sherpa-onnx` v2.0.1 macOS `arm64` ASR/声纹引擎与 JavaSound 录放桥、以及 `DesktopAppGraph`；新增 7 套件 42 项真实桌面 JVM 单测（`:shared:desktopTest`），Android `FrameworkSQLiteOpenHelperFactory` 与 Room v41 Schema 契约保持零改动且全量侧载回归零退化。
 - **macOS 移植 M1 工程装配**：Android 主源码、资源、Room 合同和通用 JVM 测试由 `:shared` 承载，`:app` 继续负责安装变体与原生制品。新增独立 Desktop JVM 编译目标，同步测试与静态检查入口。
 
 ## [0.117.0-beta] - 2026-12-12

@@ -46,6 +46,7 @@ import com.promenar.infinity.data.story.state.StoryStateFieldVisibility.PUBLIC
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.data.story.storage.StoryVisibilityCodec
 import com.promenar.infinity.data.sync.engine.SYNC_FAILURE_EVENT
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import com.promenar.infinity.utils.InfinityLogger
@@ -217,7 +218,8 @@ class DesktopTheaterEngineTest {
             val backstage = MessageEntity("host-note", id, "assistant", "主持记录", status = "completed",
                 parentMessageId = root, createdAt = room.createdAt + 1, storyAuthorKind = "NARRATOR", visibleToJson = """["GM"]""")
             val source = MessageEntity("private-message", id, "user", "秘密托付蓝纹书函", status = "completed",
-                parentMessageId = root, createdAt = room.createdAt + 2, storyAuthorKind = "PLAYER", visibleToJson = Json.encodeToString(listOf("PLAYER", actor.id)))
+                parentMessageId = root, createdAt = room.createdAt + 2, storyAuthorKind = "PLAYER",
+                visibleToJson = StoryVisibilityCodec.encode(listOf("PLAYER", actor.id), setOf(actor.id)))
             val rooms = db.storyRoomDao()
             rooms.insertMessage(backstage)
             rooms.insertMessage(source)

@@ -1,17 +1,18 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /**
  * 视觉宪法 v1.4（§4.4 单行约束、跑马灯与文本溢出四档契约）核心原语契约测试。
  */
 class SingleLineAndMarqueeContractTest {
-    private fun source(relativePath: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/$relativePath"),
-    ).toString(Charsets.UTF_8)
+    private val nativeUiRoot = findNativeUiRoot()
+
+    private fun source(relativePath: String): String =
+        resolveSharedSource(nativeUiRoot, relativePath).readText(Charsets.UTF_8)
 
     @Test
     fun `T1 跑马灯原语尊重系统移除动画与预览模式，且允许手指拖拽接管`() {

@@ -6,17 +6,18 @@ import com.promenar.infinity.ui.remote.RemoteSubPage
 import com.promenar.infinity.ui.remote.decodeRemoteSubPage
 import com.promenar.infinity.ui.remote.encodeRemoteEntry
 import com.promenar.infinity.ui.remote.encodeRemoteTerminal
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Test
 
 /** 锁定目录浏览页头、外部文件夹面板与全站层级切换动效的共享约定。 */
 class NavigationMotionContractTest {
-    private val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun source(relativePath: String): String = Files.readAllBytes(
-        sourceRoot.resolve(relativePath),
-    ).toString(Charsets.UTF_8)
+    private fun source(relativePath: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/$relativePath").readText(Charsets.UTF_8)
 
     @Test
     fun `动效基准提供层级、同级与局部显隐三类过渡`() {

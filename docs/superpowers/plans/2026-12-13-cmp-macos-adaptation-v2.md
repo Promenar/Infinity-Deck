@@ -1,7 +1,7 @@
 # Infinity Deck macOS 移植适配可执行方案（v2.1 · 全决策定稿版）
 
 > **规划日期**：2026-12-13  
-> **状态**：**M0 五项实证验证与 M1（`:app` → `:shared` 一次性迁移）已完成并全量回归通过；CMP 基线经用户确认锁定为 `1.12.2`**  
+> **状态**：**M0 五项实证验证、M1（`:app` → `:shared` 一次性迁移）与 M2（跨端核心上浮 + macOS 原生平台实现）均已完成并通过全量 L2 Sideload 零退化回归；CMP 基线锁定为 `1.12.2`**  
 > **源码基线**：`main` @ `bfdeb067a`（`v0.117.0-beta` / `versionCode 347`，2,023 文件 / 499,758 行，Room schema `v41`，1,607 套件 / 12,330 项单测）  
 > **本机工具链实测**：macOS `27.2.1` (`arm64`)、OpenJDK `21.0.13`、Apple clang `21.0.0`、`/usr/bin/sandbox-exec` 可用  
 > **协作门禁**：严格遵循全局规则 `v1.11` 与项目 `AGENTS.md`（2026-12-13）——后端改造经最新 Sol 隔离 worktree 实施，全部本地编译、单测、截图、Preview 渲染、打包与实机验收统一由主控集中串行把控；桌面正式 UI 须按全局第 1.6 节先交高保真原型获确认后再施工。
@@ -102,10 +102,19 @@ native-ui/
 
 | 阶段 | 核心目标 | 主控验收门禁 |
 |---|---|---|
-| **M0 · 当前基线 PoC 复验**（独立分支 `feat/macos-m0-poc`，不动 `main`） | 在 `v0.117` + CMP `1.13.0` 下验证：① `:shared` + `jvmSharedMain` + CMP `1.13.0` 依赖对齐与截图/Lint 覆盖；② Room `2.8.5` v41 + `BundledSQLiteDriver` 真实建库/迁移/读写/事务回滚；③ `sherpa-onnx-jvm-2.0.1.jar` + `osx-aarch64` 原生库加载与 `TargetDataLine` 16 kHz 采集探测；④ `WkBridge.m` + `MacChrome.m` + **与 Android 一致的主题令牌与 AGSL→SkSL 浮岛光效渲染**；⑤ `/usr/bin/sandbox-exec` Seatbelt 读写与 `~/.ssh` 拦截实测 | M0 实测报告（5/5 逐项硬证据与渲染截图）；`main` 零改动 |
-| **M1 · 一次性搬迁 `:app` → `:shared`**（`main`，短暂冻结 Android 新功能） | `BuildConfig`→`AppBuildInfo`、注入风味边界、多根 `SourcePaths` 适配 84 项契约测试；业务/数据/UI/资源/Room schemas/1,545 单测一次性搬入 `:shared`，R8 consumer rules 同步迁移 | 全量 L2 Sideload 回归（12,330+ 单测、994 截图、Lint 零错）+ 双真机冷启冒烟 + 同步 `AGENTS.md` 门禁任务名 |
-| **M2 · 去耦、Room v41 跨端化与逐包上浮**（`main`，恢复 Android 正常迭代） | Sol 分包实施 `AppGraph`/`PlatformModule`、Room v41 双入口与 63 处事务、`recording` 4 薄接口、`data/story` 与 `data/sync` 上浮；前端 392 处 `R.string` 脚本迁入 `composeResources`、设计系统与 AGSL→SkSL 动画上浮 `commonMain` | 每批全量 Sideload 回归全绿；Android 覆盖升级零数据损坏；新增 `:shared:desktopTest` 全绿 |
-| **M3 · `:desktopApp` 骨架与桌面高保真原型确认** | 落地 `:desktopApp`（CMP `1.13.0` + `libmacchrome` + `libwkbridge` + Compose 自绘终端 + Seatbelt + Keychain + Sherpa macOS 适配）；交付与 Android 视觉/动效一致的桌面三栏工作台高保真原型（对话/剧场/录音/多端同步/设置） | 经用户明确确认高保真原型；`:desktopApp:run` 跑通主链路 |
+| **M0 · 当前基线 PoC 复验**（独立分支 `feat/macos-m0-poc`，不动 `main`） | 在 `v0.117` + CMP `1.12.2` 下验证：① `:shared` + `jvmSharedMain` + CMP `1.12.2` 依赖对齐与截图/Lint 覆盖；② Room `2.8.5` v41 + `BundledSQLiteDriver` 真实建库/迁移/读写/事务回滚；③ `sherpa-onnx-jvm-2.0.1.jar` + `osx-aarch64` 原生库加载与 `TargetDataLine` 16 kHz 采集探测；④ `WkBridge.m` + `MacChrome.m` + **与 Android 一致的主题令牌与 AGSL→SkSL 浮岛光效渲染**；⑤ `/usr/bin/sandbox-exec` Seatbelt 读写与 `~/.ssh` 拦截实测 | **已完成**：5/5 硬证据与双主题光效渲染截图通过；`main` 零改动 |
+| **M1 · 一次性搬迁 `:app` → `:shared`**（`main`，短暂冻结 Android 新功能） | `BuildConfig`→`AppBuildInfo`、注入风味边界、多根 `SourcePaths` 适配 84 项契约测试；业务/数据/UI/资源/Room schemas/1,545 单测一次性搬入 `:shared`，R8 consumer rules 同步迁移 | **已完成（`456d5f80a`）**：全量 L2 Sideload 回归全绿 |
+| **M2 · 去耦、Room v41 跨端化与逐包上浮**（`main`） | 分波次完成跨端基础底座与 AGSL→SkSL 着色器（M2-A）、Room v41 全量实体/DAO/29 项双入口迁移与 `DesktopDatabaseFactory`（M2-B）、安全/钥匙串/SSH/LAN 同步/v3 备份与 `RemoteTransferJournal` 原子化加固（M2-C1）、剧场全量引擎/状态板/脱敏诊断/LLM 协议与 RAG 检索核心（M2-C2）、离线录音共享核心 + 官方 Sherpa-ONNX v2.0.1 macOS `arm64` + JavaSound + macOS Keychain + 3 档 Seatbelt + `DesktopAppGraph`（M2-D） | **已完成**：`497` 个 `jvmSharedMain` + `25` 个 `desktopMain`；`:shared:desktopTest` 7 套件 42 项（连续 3 遍零失败）；Android L2 侧载全量 1,607 套件 12,330 项单测、91 类 994 张截图、Lint 零错误、16KB 页对齐与 Room v41 `identityHash` 位级零改动全绿 |
+| **M3 · `:desktopApp` 骨架与桌面高保真原型确认** | 落地 `:desktopApp`（CMP `1.12.2` + `libmacchrome` + `libwkbridge` + Compose 自绘终端 + 接入 `DesktopAppGraph`）；前端资源 `R.string` 按需迁入 `composeResources`；交付与 Android 视觉/动效一致的桌面三栏工作台高保真原型（对话/剧场/录音/多端同步/设置） | **下一步**：须经用户明确确认高保真原型（全局规则第 1.6 节）后再进入正式桌面 UI 实现；`:desktopApp:run` 跑通主链路 |
 | **M4 · macOS 首发闭环（Apple Silicon 本地 DMG）** | 落地全部首发功能并产出 `packageDmg` 本机安装包 | 全链路实机验收（对话、Seatbelt 沙盒、剧场大屏、真实麦克风离线录音转写、OPPO Find N5 ↔ MacBook 局域网扫码双向同步、逐屏对照原型与 Android 视觉/动效一致性） |
 | **M5 · 二期扩展与按需细拆** | Computer Use、Apple `container`、`.idpet` 宠物、影视本地渲染闭环、按需增量同步与 `:shared` 模块细拆 | 按子专项独立验收 |
 | **M6 · 正式签名、公证与官网双端分发** | Developer ID 签名、Hardened Runtime、`notarizeDmg`（含 `.dylib` 逐个签名）、GitHub Release 与 `infinityware.work/download/` 双端下载页 | 干净 Mac `spctl --assess` & `stapler validate` 通过 |
+
+---
+
+## 7. M2 关键工程沉淀与边界备注
+
+- **Room 2.8.5 JVM 协程取消传播缺陷及桥接修复**：上游 Room 2.8.5 在 JVM 端 `useWriterConnection` 会切换至数据库自带 `SupervisorJob` 上下文，导致调用方协程取消不会传播到活跃事务。已在 `DatabaseTransactionsDesktop.kt` 通过 `Job(parent = callerJob)` 取消桥接修复，无须 `@InternalCoroutinesApi` 即可在毫秒级回滚活跃事务（已覆以 `DesktopDatabaseTest` 回归测试）。
+- **CMP `1.12.2` 桌面着色器封装**：`PlatformRuntimeShaderDesktop.kt` 通过 Skia `RuntimeEffect` + `RuntimeShaderBuilder` 生成着色器，并经 `asComposeShader()` 封装为 `ShaderBrush`，与 Android API 33+ 共用 `HaloShaders.kt` 原样着色器源码。
+- **桌面安全与并发约束**：`MacKeychainSecretStore` 严格走 `/usr/bin/security -i` stdin 传参，命令行零秘密泄露；`MacSeatbeltExecutor` 对允许目录执行 `Path.toRealPath()` 规范化消除 `/var → /private/var` 符号链接绕过；`DesktopDatabaseFactory` 叠加进程内互斥表与跨进程 `FileChannel.tryLock()` 防 WAL 双开损坏；`RemoteTransferJournal` 统一收口至 `@Synchronized` + `AtomicFileOps.writeTextAtomically`。
+- **M3 进入门槛**：前端 `R.string` 按需向 `composeResources` 迁入与 `:desktopApp` 正式界面施工前，必须遵循全局规则第 1.6 节先交付并获得用户对桌面高保真原型的明确确认。

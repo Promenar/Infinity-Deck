@@ -2,16 +2,16 @@ package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /** 锁定全站布局稳定性与常驻控件契约，防止退化为裸字按钮、高度骤跳与重复内联提示。 */
 class LayoutStabilityContractTest {
-    private val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity")
+    private val nativeUiRoot = findNativeUiRoot()
 
     private fun source(relativePath: String): String =
-        Files.readAllBytes(sourceRoot.resolve(relativePath)).toString(Charsets.UTF_8)
+        resolveSharedSource(nativeUiRoot, relativePath).readText(Charsets.UTF_8)
 
     @Test
     fun `动效工具与折叠行遵循全站连续过渡约定`() {
