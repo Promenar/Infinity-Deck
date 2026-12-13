@@ -153,8 +153,6 @@ fun DesktopChatRoute(
             )
         }
     }
-    val fallbackInteractions = remember { GenerationInteractionStore() }
-    val fallbackToolLiveOutput = remember { ToolLiveOutputStore() }
     val fallbackSubagentApprovals = remember { SubagentApprovalBroker() }
     val fallbackDocumentInbox = remember { ComposerDocumentInbox() }
 
@@ -181,7 +179,7 @@ fun DesktopChatRoute(
             startupIssuesSheetSlot = null,
             resolveSessionWorkspace = { sid -> graph.resolveS2Workspace(sid) },
             resolveSessionTerminalDir = { sid -> resolveDesktopTerminalWorkspaceDir(graph, sid) },
-            generationInteractions = runtimeOverrides.generationInteractions ?: fallbackInteractions,
+            generationInteractions = runtimeOverrides.generationInteractions ?: graph.wave2S2.interactions,
             generationCoordinator = graph.generationCoordinator,
             subagentApprovalBroker = runtimeOverrides.subagentApprovalBroker ?: fallbackSubagentApprovals,
             themePreferencesFlow = themePreferenceStore.state,
@@ -202,7 +200,7 @@ fun DesktopChatRoute(
             agentBrowserState = { sid -> browserHost.state(sid) },
             observeSessionTitle = { sid -> graph.database.sessionDao().observeById(sid).map { it?.title } },
             branchControls = graph.branchSessionService,
-            toolLiveOutputStore = runtimeOverrides.toolLiveOutputStore ?: fallbackToolLiveOutput,
+            toolLiveOutputStore = runtimeOverrides.toolLiveOutputStore ?: graph.wave2S2.live,
             longTermMemoryRepository = graph.wave3.longTermMemoryRepository,
             loadDeleteSessionSummary = { sid ->
                 withContext(Dispatchers.IO) {

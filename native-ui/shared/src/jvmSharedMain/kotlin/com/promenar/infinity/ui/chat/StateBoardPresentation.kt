@@ -199,3 +199,13 @@ internal fun stateToolSummaryText(summary: StateToolSummary): String = when (sum
     Res.string.state_updated -> stringResource(summary.resource, summary.detail ?: stringResource(Res.string.state_no_changes))
     else -> stringResource(summary.resource)
 }
+
+internal fun stateToolSummary(invocation: ToolInvocationPresentation): StateToolSummary? {
+    val result = invocation.results.lastOrNull { it.type == "tool_result" } ?: return null
+    return stateToolSummary(
+        toolName = invocation.name,
+        failed = invocation.failed,
+        complete = invocation.complete,
+        resultContent = result.content,
+    )
+}

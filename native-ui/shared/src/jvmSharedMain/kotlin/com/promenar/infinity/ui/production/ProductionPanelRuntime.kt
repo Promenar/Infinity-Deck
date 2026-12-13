@@ -92,6 +92,45 @@ fun rememberProductionPanelServices(
 }
 
 @Composable
+fun rememberProductionPanelServices(
+    sessionId: String,
+    source: ProductionPanelSource,
+    openRoute: ((String) -> Unit)?,
+    sendPanelMessage: (suspend (String, PanelMessageOrigin) -> com.promenar.infinity.ui.chat.PanelSendResult)?,
+    sendSessionPrompt: (suspend (String) -> com.promenar.infinity.ui.chat.PanelSendResult)? = null,
+    host: ProductionPanelRuntimeHost? = null,
+): ProductionPanelServices {
+    val adaptedSendPanelMessage: (suspend (String, PanelMessageOrigin) -> ProductionChatSendOutcome)? =
+        if (sendPanelMessage != null) {
+            { text, origin -> sendPanelMessage(text, origin).toProductionChatSendOutcome() }
+        } else {
+            null
+        }
+    val adaptedSendSessionPrompt: (suspend (String) -> ProductionChatSendOutcome)? =
+        if (sendSessionPrompt != null) {
+            { text -> sendSessionPrompt(text).toProductionChatSendOutcome() }
+        } else {
+            null
+        }
+    return rememberProductionPanelServicesInternal(
+        sessionId = sessionId,
+        source = source,
+        openRoute = openRoute,
+        sendPanelMessage = adaptedSendPanelMessage,
+        sendSessionPrompt = adaptedSendSessionPrompt,
+        host = host,
+    )
+}
+
+internal fun com.promenar.infinity.ui.chat.PanelSendResult.toProductionChatSendOutcome(): ProductionChatSendOutcome = when (this) {
+    com.promenar.infinity.ui.chat.PanelSendResult.STARTED -> ProductionChatSendOutcome.STARTED
+    com.promenar.infinity.ui.chat.PanelSendResult.QUEUED -> ProductionChatSendOutcome.QUEUED
+    com.promenar.infinity.ui.chat.PanelSendResult.IMPORTING -> ProductionChatSendOutcome.IMPORTING
+    com.promenar.infinity.ui.chat.PanelSendResult.APPROVAL_PENDING -> ProductionChatSendOutcome.APPROVAL_PENDING
+    com.promenar.infinity.ui.chat.PanelSendResult.UNAVAILABLE -> ProductionChatSendOutcome.UNAVAILABLE
+}
+
+@Composable
 internal fun rememberProductionPanelServicesInternal(
     sessionId: String,
     source: ProductionPanelSource,

@@ -1,7 +1,8 @@
 package com.promenar.infinity.ui.chat.quote
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.contextmenu.builder.item
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItemWithComposableLeadingIcon
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuComponent
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
@@ -17,6 +18,11 @@ private class DesktopCopyActionHolder {
     var onClick: ((TextContextMenuSession) -> Unit)? = null
 }
 
+@Suppress("UNCHECKED_CAST")
+private fun TextContextMenuComponent.extractOnClick(): ((TextContextMenuSession) -> Unit)? = runCatching {
+    javaClass.getMethod("getOnClick").invoke(this) as? (TextContextMenuSession) -> Unit
+}.getOrNull()
+
 internal actual fun extractQuoteClipEntryText(clipEntry: ClipEntry?): CharSequence? = runCatching {
     val transferable = clipEntry?.nativeClipEntry as? Transferable ?: return null
     if (transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) {
@@ -26,6 +32,7 @@ internal actual fun extractQuoteClipEntryText(clipEntry: ClipEntry?): CharSequen
     }
 }.getOrNull()
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal actual fun Modifier.quotableSelectionContextMenu(
     label: String,
@@ -47,8 +54,8 @@ internal actual fun Modifier.quotableSelectionContextMenu(
             }
         }
         .filterTextContextMenuComponents { component ->
-            if (component.key == TextContextMenuKeys.CopyKey && component is TextContextMenuItemWithComposableLeadingIcon) {
-                copyAction.onClick = component.onClick
+            if (component.key == TextContextMenuKeys.CopyKey) {
+                component.extractOnClick()?.let { copyAction.onClick = it }
             }
             true
         }

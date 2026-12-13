@@ -6,7 +6,7 @@ import com.promenar.infinity.domain.storage.ExternalWorkspaceAccess
 
 actual data class ApprovalProductionLockPreflight(
     val productionId: String,
-    val productionTitle: String,
+    actual val productionTitle: String,
     val revision: Long,
     val reason: String,
     val unlockedSummaries: List<String>,
@@ -15,8 +15,8 @@ actual data class ApprovalProductionLockPreflight(
 
 actual data class ApprovalComfyFixedOverridePreflight(
     val workflowId: String,
-    val workflowName: String,
-    val hostName: String,
+    actual val workflowName: String,
+    actual val hostName: String,
     val submitterLabel: String,
     val reason: String,
     val authorizationTarget: String,

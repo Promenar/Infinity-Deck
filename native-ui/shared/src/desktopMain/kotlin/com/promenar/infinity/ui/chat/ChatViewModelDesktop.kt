@@ -272,7 +272,7 @@ private suspend fun estimateDesktopDraftBudget(
     val session = graph.wave2S2.store.getSession(sessionId) ?: graph.sessionRepository.getById(sessionId)
         ?: return@withContext DraftDocumentBudgetEvaluator.evaluate(
             Session(id = sessionId, agentId = "", title = ""),
-            DraftBudgetContext("", PromptRequest(model = "", messages = emptyList()), PromptWindow(null, null)),
+            DraftBudgetContext("", PromptRequest(model = "", messages = emptyList()), PromptWindow(null, 0)),
             draftText,
             documents,
         )
@@ -295,7 +295,7 @@ private suspend fun estimateDesktopDraftBudget(
         model = DraftBudgetContext(
             modelId = modelId,
             prompt = PromptRequest(model = modelId, messages = historyMessages),
-            window = PromptWindow(modelContext, null),
+            window = PromptWindow(modelContext, 0),
         ),
         draftText = draftText,
         documents = documents,
@@ -326,19 +326,19 @@ internal fun createDesktopChatViewModel(
     }
     val auxScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val gitCredentials = SecretGitCredentialStore(graph.secretStore)
-    val vault = overrides.sessionSecretVault ?: SessionSecretVault()
+    val vault = overrides.sessionSecretVault ?: wave2.vault
     val destinations = DefaultSecretDestinationWriter(
         git = { gitCredentials },
         hosts = graph.sshHostStore,
         provider = { graph.providerManager },
         jobs = { graph.backgroundJobManager },
         vault = vault,
-        githubLoginAvailable = false,
+        githubLoginAvailable = true,
     )
     val secretInput = overrides.secretInputCoordinator ?: SecretInputLedgerRepository(graph.database, destinations)
     val secretOutput = overrides.secretOutputController ?: DefaultSecretOutputController(vault, destinations)
-    val timedGrants = overrides.timedApprovalGrants ?: TimedApprovalGrantStore(auxScope)
-    val presentationStore = overrides.presentationStore ?: GenerationPresentationStore()
+    val timedGrants = overrides.timedApprovalGrants ?: wave2.grants
+    val presentationStore = overrides.presentationStore ?: wave2.presentations
     val draftRecovery = ComposerDraftRecoveryStore()
     val documentSaver = desktopDocumentWorkspaceSaver(graph)
     val citationRepo = RoomKnowledgeCitationRepository(graph.database)
@@ -381,7 +381,7 @@ internal fun createDesktopChatViewModel(
         },
         registerDirectoryBusyCheck = { null },
         onSelectSessionInteraction = { sessionId ->
-            overrides.onSelectSessionInteraction?.invoke(sessionId)
+            overrides.onSelectSessionInteraction?.invoke(sessionId) ?: wave2.interactions.selectSession(sessionId)
         },
         onCheckSessionRunMode = {},
         gitCredentialStore = { gitCredentials },
@@ -389,7 +389,7 @@ internal fun createDesktopChatViewModel(
             SecretSaveTargets(
                 sshHosts = graph.sshHostStore.observeHosts().first().map { SecretSaveTargets.Target(it.id, it.alias) },
                 providers = graph.providerManager.providers.value.map {
-                    SecretSaveTargets.Target(it.id, it.name.ifBlank { it.protocolType.name })
+                    SecretSaveTargets.Target(it.id, it.name.ifBlank { it.protocolType.toString() })
                 },
                 gitHosts = gitCredentials.credentials.value.map { it.host to it.username },
             )
@@ -422,9 +422,9 @@ internal fun createDesktopChatViewModel(
             ?: { id, text, docs -> estimateDesktopDraftBudget(graph, id, text, docs) },
         secretInputCoordinator = secretInput,
         secretOutputController = secretOutput,
-        sshOwnerCloser = overrides.sshOwnerCloser ?: {},
-        sshOwnerPauser = overrides.sshOwnerPauser ?: {},
-        sshOwnerResumer = overrides.sshOwnerResumer ?: {},
+        sshOwnerCloser = overrides.sshOwnerCloser ?: wave2.ssh::closeOwner,
+        sshOwnerPauser = overrides.sshOwnerPauser ?: wave2.ssh::pauseOwner,
+        sshOwnerResumer = overrides.sshOwnerResumer ?: wave2.ssh::resumeOwner,
         onAnnounceKeptFiles = {},
         stringResolver = DesktopChatStringResolver,
         providerManager = { graph.providerManager },

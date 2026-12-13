@@ -52,7 +52,9 @@ internal actual fun rememberPlatformResourceExplorerViewModel(sessionId: String)
                     val active = requireNotNull(graph) { "未注入桌面端 DesktopAppGraph" }
                     ResourceExplorerViewModel(
                         workspaceRepo = active.indexedWorkspace,
-                        workspaceAccess = ResourceExplorerWorkspaceAccess { id -> active.resolveS2Workspace(id) },
+                        workspaceAccess = object : ResourceExplorerWorkspaceAccess {
+                            override suspend fun resolve(sessionId: String) = active.resolveS2Workspace(sessionId)
+                        },
                     )
                 }
             }

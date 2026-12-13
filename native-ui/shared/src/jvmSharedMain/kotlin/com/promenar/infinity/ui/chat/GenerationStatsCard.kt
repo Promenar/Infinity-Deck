@@ -262,10 +262,11 @@ internal fun GenerationStatsCard(
             summary.cache?.let { CacheSection(it, locale) }
             Column {
                 summary.reasoningTokens?.let { StatsRow(stringResource(Res.string.generation_stats_reasoning), count(it)!!) }
+                val ttftMs = summary.timeToFirstTokenMs
+                val ttftText = if (ttftMs != null) formatStatsDurationResource(ttftMs, locale).resolve() else null
                 StatsRow(
                     stringResource(Res.string.generation_stats_ttft),
-                    val ttftMs = summary.timeToFirstTokenMs
-                    if (ttftMs != null) formatStatsDurationResource(ttftMs, locale).resolve() else null,
+                    ttftText,
                     unavailable,
                     unavailableDescription,
                 )
@@ -275,10 +276,11 @@ internal fun GenerationStatsCard(
                     unavailable,
                     unavailableDescription,
                 )
+                val endToEndMs = summary.endToEndMs
+                val endToEndText = if (endToEndMs != null) formatStatsDurationResource(endToEndMs, locale).resolve() else null
                 StatsRow(
                     stringResource(Res.string.generation_stats_end_to_end_time),
-                    val endToEndMs = summary.endToEndMs
-                    if (endToEndMs != null) formatStatsDurationResource(endToEndMs, locale).resolve() else null,
+                    endToEndText,
                     unavailable,
                     unavailableDescription,
                 )

@@ -38,35 +38,6 @@ internal actual fun rememberDefaultProductionPanelRuntimeHost(): ProductionPanel
  * Android 兼容重载：保留既有 `sendPanelMessage` / `sendSessionPrompt` 回调签名（供 `ChatScreen` 零改动调用）。
  * 第 4 参数不设默认值，与跨端 `chatBridge` 重载严格区分，避免 3 参调用歧义。
  */
-@Composable
-fun rememberProductionPanelServices(
-    sessionId: String,
-    source: ProductionPanelSource,
-    openRoute: ((String) -> Unit)?,
-    sendPanelMessage: (suspend (String, PanelMessageOrigin) -> PanelSendResult)?,
-    sendSessionPrompt: (suspend (String) -> PanelSendResult)? = null,
-): ProductionPanelServices {
-    val adaptedSendPanelMessage: (suspend (String, PanelMessageOrigin) -> ProductionChatSendOutcome)? =
-        if (sendPanelMessage != null) {
-            { text, origin -> sendPanelMessage(text, origin).toProductionChatSendOutcome() }
-        } else {
-            null
-        }
-    val adaptedSendSessionPrompt: (suspend (String) -> ProductionChatSendOutcome)? =
-        if (sendSessionPrompt != null) {
-            { text -> sendSessionPrompt(text).toProductionChatSendOutcome() }
-        } else {
-            null
-        }
-    return rememberProductionPanelServicesInternal(
-        sessionId = sessionId,
-        source = source,
-        openRoute = openRoute,
-        sendPanelMessage = adaptedSendPanelMessage,
-        sendSessionPrompt = adaptedSendSessionPrompt,
-    )
-}
-
 /** Android 兼容重载：直接接收 [ChatViewModel]，内部经 [ProductionChatBridge] 委托跨端装配实现。 */
 @Composable
 fun rememberProductionPanelServices(
@@ -97,14 +68,6 @@ fun rememberProductionPanelServices(
         openRoute = openRoute,
         chatBridge = bridge,
     )
-}
-
-private fun PanelSendResult.toProductionChatSendOutcome(): ProductionChatSendOutcome = when (this) {
-    PanelSendResult.STARTED -> ProductionChatSendOutcome.STARTED
-    PanelSendResult.QUEUED -> ProductionChatSendOutcome.QUEUED
-    PanelSendResult.IMPORTING -> ProductionChatSendOutcome.IMPORTING
-    PanelSendResult.APPROVAL_PENDING -> ProductionChatSendOutcome.APPROVAL_PENDING
-    PanelSendResult.UNAVAILABLE -> ProductionChatSendOutcome.UNAVAILABLE
 }
 
 private class AndroidProductionPanelRuntimeHost(

@@ -40,10 +40,15 @@ import kotlinx.serialization.json.intOrNull
 import org.jetbrains.compose.resources.stringResource
 
 /** 平台侧制作项锁定审批预检载荷；Android 端直接映射为 `ProductionLockPreflight`。 */
-expect class ApprovalProductionLockPreflight
+expect class ApprovalProductionLockPreflight {
+    val productionTitle: String
+}
 
 /** 平台侧 ComfyUI 固定字段覆写审批预检载荷；Android 端直接映射为 `ComfyFixedOverridePreflight`。 */
-expect class ApprovalComfyFixedOverridePreflight
+expect class ApprovalComfyFixedOverridePreflight {
+    val workflowName: String
+    val hostName: String
+}
 
 /** 审批卡的差异预览；为空时界面回退到参数文本片段。 */
 @Immutable

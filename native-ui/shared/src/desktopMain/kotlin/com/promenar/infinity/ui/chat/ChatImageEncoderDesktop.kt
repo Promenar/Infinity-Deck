@@ -33,7 +33,8 @@ internal actual fun encodePlatformImageToDataUrl(
     openStream: () -> InputStream?,
     maxDimensionPx: Int,
     jpegQuality: Int,
-): String? = try {
+): String? {
+    return try {
     val bytes = openStream()?.use { readBoundedDesktopImageBytes(it, MAX_DESKTOP_IMAGE_ENCODE_BYTES) } ?: return null
     if (bytes.isEmpty()) return null
     Data.makeFromBytes(bytes).use { data ->
@@ -83,4 +84,5 @@ internal actual fun encodePlatformImageToDataUrl(
     null
 } catch (_: OutOfMemoryError) {
     null
+}
 }

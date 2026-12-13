@@ -9,7 +9,7 @@ import com.promenar.infinity.ui.common.InfinityPopoverAnchor
  * 由这里把两者连起来：[model] 是输入区模型按钮；[runMode] 与 [turnMemory] 由多个控件共用，点按的控件先把自己的位置交过来。
  */
 @Stable
-internal class ChatPopoverAnchors {
+class ChatPopoverAnchors {
     val model = InfinityPopoverAnchor()
     val runMode = InfinityPopoverAnchor()
     val turnMemory = InfinityPopoverAnchor()

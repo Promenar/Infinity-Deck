@@ -247,17 +247,20 @@ private fun PendingApprovalShield(count: Int) {
 private fun ExecutionMode.hintRes(): StringResource = when (this) {
     ExecutionMode.WORKSPACE -> Res.string.chat_execution_mode_workspace_hint
     ExecutionMode.FULL_ACCESS -> Res.string.chat_execution_mode_full_access_hint
+    else -> Res.string.chat_execution_mode_workspace_hint
 }
 
 private fun ExecutionMode.icon(): ImageVector = when (this) {
     ExecutionMode.WORKSPACE -> Icons.Outlined.GppGood
     ExecutionMode.FULL_ACCESS -> Icons.Rounded.GppMaybe
+    else -> Icons.Outlined.GppGood
 }
 
 @Composable
 private fun ExecutionMode.tint() = when (this) {
     ExecutionMode.WORKSPACE -> MaterialTheme.colorScheme.onSurfaceVariant
     ExecutionMode.FULL_ACCESS -> MaterialTheme.colorScheme.tertiary
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 /** 限时免审批类别在界面上的名称，审批卡按钮与盾牌菜单共用。 */
