@@ -27,18 +27,22 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.library.AskHit
 import com.promenar.infinity.domain.library.ChunkLocator
 import com.promenar.infinity.domain.library.DocumentBody
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.library_doc_locate_cited
+import com.promenar.infinity.resources.library_doc_locate_count
+import com.promenar.infinity.resources.library_doc_locate_next
+import com.promenar.infinity.resources.library_doc_locate_prev
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 要在文档页定位的分块：来自问资料命中或对话引用。 */
 internal data class DocumentLocateRequest(
@@ -82,21 +86,21 @@ internal fun DocumentLocateBar(hitCount: Int, focus: Int, cited: Boolean, onMove
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val label = if (cited) {
-                stringResource(R.string.library_doc_locate_cited)
+                stringResource(Res.string.library_doc_locate_cited)
             } else {
-                pluralStringResource(R.plurals.library_doc_locate_count, hitCount, hitCount, focus + 1)
+                pluralStringResource(Res.plurals.library_doc_locate_count, hitCount, hitCount, focus + 1)
             }
             Text(label, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (hitCount > 1) {
                 InfinityIconButton(
                     icon = Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = stringResource(R.string.library_doc_locate_prev),
+                    contentDescription = stringResource(Res.string.library_doc_locate_prev),
                     onClick = { onMove(-1) },
                     tint = scheme.primary,
                 )
                 InfinityIconButton(
                     icon = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.library_doc_locate_next),
+                    contentDescription = stringResource(Res.string.library_doc_locate_next),
                     onClick = { onMove(1) },
                     tint = scheme.primary,
                 )

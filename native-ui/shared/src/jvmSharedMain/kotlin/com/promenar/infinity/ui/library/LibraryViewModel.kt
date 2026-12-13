@@ -3,9 +3,9 @@ package com.promenar.infinity.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.promenar.infinity.InfinityApplication
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.data.document.external.ExternalMarkdown
-import com.promenar.infinity.data.library.LibraryKnowledgeModule
 import com.promenar.infinity.data.workspace.WorkspaceDeleteResult
 import com.promenar.infinity.data.workspace.WorkspaceDeleteSummary
 import com.promenar.infinity.data.workspace.WorkspaceLibrary
@@ -15,18 +15,20 @@ import com.promenar.infinity.domain.files.FileOpException
 import com.promenar.infinity.domain.files.FileRef
 import com.promenar.infinity.domain.library.CitedDocument
 import com.promenar.infinity.domain.library.ConversationFragment
-import com.promenar.infinity.domain.library.DocumentCitation
-import com.promenar.infinity.domain.library.KnowledgeCitationRepository
 import com.promenar.infinity.domain.library.DocumentBody
+import com.promenar.infinity.domain.library.DocumentCitation
 import com.promenar.infinity.domain.library.DocumentInsight
 import com.promenar.infinity.domain.library.FragmentGroup
 import com.promenar.infinity.domain.library.GraphEstimate
+import com.promenar.infinity.domain.library.KnowledgeCitationRepository
 import com.promenar.infinity.domain.library.LibraryActionResult
 import com.promenar.infinity.domain.library.LibraryDocumentSummary
 import com.promenar.infinity.domain.library.LibraryKnowledgeSource
 import com.promenar.infinity.domain.library.LibraryOverview
 import com.promenar.infinity.domain.library.PendingDocument
 import com.promenar.infinity.domain.library.PendingKind
+import com.promenar.infinity.platform.LegacyApplication
+import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -128,7 +130,7 @@ class LibraryViewModel(
         LibraryLocations(locations, pins, names)
     }
         .catch { error ->
-            com.promenar.infinity.utils.InfinityLogger.logError("LibraryViewModel.locations", error)
+            InfinityLogger.logError("LibraryViewModel.locations", error)
             emit(LibraryLocations())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LibraryLocations())
@@ -203,7 +205,7 @@ class LibraryViewModel(
     /** 批量抽取面板提交后的提示；[failure] 为失败原因，成功时为 null。 */
     fun reportGraphQueued(failure: String?) {
         _notice.value = if (failure == null) LibraryNotice.ActionDone(LibraryNotice.Kind.GRAPH)
-            else LibraryNotice.ActionFailed(LibraryNotice.Kind.GRAPH, failure.takeIf { it.isNotBlank() })
+        else LibraryNotice.ActionFailed(LibraryNotice.Kind.GRAPH, failure.takeIf { it.isNotBlank() })
     }
 
     private fun runDocumentAction(documentId: String, kind: LibraryNotice.Kind, action: suspend () -> LibraryActionResult) {
@@ -354,22 +356,28 @@ class LibraryViewModel(
         val LIBRARY_ROOT = FileRef(LIBRARY_LOCATION_ID, "/")
         private val EMPTY_OVERVIEW = LibraryOverview(0, 0, 0, 0, 0, 0)
 
-        fun factory(application: InfinityApplication): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = LibraryViewModel(
-                knowledge = LibraryKnowledgeModule.create(application),
-                files = application.fileManagerServices,
-                citations = application.knowledgeCitationRepository,
-                workspaceLibrary = application.workspaceLibrary,
-                removeExternalMountAction = { mountId ->
-                    application.externalFolderManager.remove(mountId)
-                    application.fileManagerServices.pins.unpinLocation("external:$mountId")
-                },
-                setMountReadOnlyAction = { mountId, readOnly ->
-                    application.externalFolderManager.setMountReadOnly(mountId, readOnly)
-                },
-            ) as T
+        fun factory(
+            knowledge: LibraryKnowledgeSource,
+            files: FileManagerServices,
+            citations: KnowledgeCitationRepository,
+            workspaceLibrary: WorkspaceLibrary? = null,
+            removeExternalMountAction: (suspend (String) -> Unit)? = null,
+            setMountReadOnlyAction: (suspend (String, Boolean) -> Unit)? = null,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                LibraryViewModel(
+                    knowledge = knowledge,
+                    files = files,
+                    citations = citations,
+                    workspaceLibrary = workspaceLibrary,
+                    removeExternalMountAction = removeExternalMountAction,
+                    setMountReadOnlyAction = setMountReadOnlyAction,
+                )
+            }
         }
+
+        fun factory(application: LegacyApplication): ViewModelProvider.Factory =
+            legacyLibraryViewModelFactory(application)
     }
 }
 

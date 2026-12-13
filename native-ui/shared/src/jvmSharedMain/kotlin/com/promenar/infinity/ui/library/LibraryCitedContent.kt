@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.library
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,26 +21,36 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.library.CitationSource
 import com.promenar.infinity.domain.library.CitedDocument
 import com.promenar.infinity.domain.library.DocumentCitation
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.library_cite_ask_label
+import com.promenar.infinity.resources.library_cite_ask_title
+import com.promenar.infinity.resources.library_cite_label
+import com.promenar.infinity.resources.library_cited_count
+import com.promenar.infinity.resources.library_cited_empty
+import com.promenar.infinity.resources.library_cited_recent_title
+import com.promenar.infinity.resources.library_doc_cited_empty
+import com.promenar.infinity.resources.library_doc_cited_title
+import com.promenar.infinity.resources.library_fragments_deleted_session
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.ProvideGroupedPress
 import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * 引用记录在资料页的三处呈现：文档页“智能体怎么用它”、概览“智能体最近用到”与视图“智能体常用”。
@@ -56,12 +65,16 @@ internal fun DocumentCitationsCard(documentId: String, host: LibraryPageHost, ti
 
 @Composable
 internal fun DocumentCitationsCardContent(citations: List<DocumentCitation>, onOpenSession: (String) -> Unit, titleStyle: TextStyle? = null) {
-    LibraryCard(title = stringResource(R.string.library_doc_cited_title), count = citations.size, titleStyle = titleStyle) {
+    LibraryCard(title = stringResource(Res.string.library_doc_cited_title), count = citations.size, titleStyle = titleStyle) {
         if (citations.isEmpty()) {
-            LibraryEmptyText(stringResource(R.string.library_doc_cited_empty))
+            LibraryEmptyText(stringResource(Res.string.library_doc_cited_empty))
         } else {
             citations.forEach { citation ->
-                CitationRow(citation, onOpenSession = citation.sessionId?.let { id -> { onOpenSession(id) } })
+                val sessionId = citation.sessionId
+                CitationRow(
+                    citation = citation,
+                    onOpenSession = if (sessionId != null) ({ onOpenSession(sessionId) }) else null,
+                )
             }
         }
     }
@@ -72,14 +85,14 @@ private fun CitationRow(citation: DocumentCitation, onOpenSession: (() -> Unit)?
     val now = remember { System.currentTimeMillis() }
     val ask = citation.source == CitationSource.ASK
     val title = when {
-        ask -> stringResource(R.string.library_cite_ask_title, citation.askQuery.orEmpty())
-        else -> citation.sessionTitle ?: stringResource(R.string.library_fragments_deleted_session)
+        ask -> stringResource(Res.string.library_cite_ask_title, citation.askQuery.orEmpty())
+        else -> citation.sessionTitle ?: stringResource(Res.string.library_fragments_deleted_session)
     }
-    val label = if (ask) stringResource(R.string.library_cite_ask_label, citation.label) else stringResource(R.string.library_cite_label, citation.label)
+    val label = if (ask) stringResource(Res.string.library_cite_ask_label, citation.label) else stringResource(Res.string.library_cite_label, citation.label)
     CitedRowLayout(
         icon = if (ask) Icons.Rounded.Search else Icons.Rounded.Forum,
         title = title,
-        meta = listOfNotNull(label, citation.agentName, DateUtils.getRelativeTimeSpanString(citation.citedAt, now, DateUtils.MINUTE_IN_MILLIS).toString()),
+        meta = listOfNotNull(label, citation.agentName, formatLibraryRelativeMinuteTime(citation.citedAt, now)),
         onClick = if (ask || citation.sessionTitle == null) null else onOpenSession,
     )
 }
@@ -98,11 +111,11 @@ internal fun RecentCitedCard(host: LibraryPageHost) {
 @Composable
 internal fun RecentCitedCardContent(recent: List<CitedDocument>, onOpen: (String) -> Unit, onViewAll: () -> Unit) {
     LibraryCard(
-        title = stringResource(R.string.library_cited_recent_title),
+        title = stringResource(Res.string.library_cited_recent_title),
         onViewAll = if (recent.isNotEmpty()) onViewAll else null,
     ) {
         if (recent.isEmpty()) {
-            LibraryEmptyText(stringResource(R.string.library_cited_empty))
+            LibraryEmptyText(stringResource(Res.string.library_cited_empty))
         } else {
             recent.forEach { doc -> CitedDocumentRow(doc, onOpen = { onOpen(doc.documentId) }) }
         }
@@ -116,10 +129,10 @@ private fun CitedDocumentRow(doc: CitedDocument, onOpen: () -> Unit) {
         icon = Icons.Rounded.Description,
         title = doc.name,
         meta = listOfNotNull(
-            pluralStringResource(R.plurals.library_cited_count, doc.count, doc.count),
+            pluralStringResource(Res.plurals.library_cited_count, doc.count, doc.count),
             doc.lastSessionTitle,
             doc.lastAgentName,
-            DateUtils.getRelativeTimeSpanString(doc.lastCitedAt, now, DateUtils.MINUTE_IN_MILLIS).toString(),
+            formatLibraryRelativeMinuteTime(doc.lastCitedAt, now),
         ),
         onClick = onOpen,
     )
@@ -127,7 +140,7 @@ private fun CitedDocumentRow(doc: CitedDocument, onOpen: () -> Unit) {
 
 @Composable
 private fun CitedRowLayout(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     meta: List<String>,
     onClick: (() -> Unit)?,
@@ -163,16 +176,16 @@ internal fun LibraryCitedContent(host: LibraryPageHost, padding: PaddingValues) 
     val top by host.viewModel.topCited.collectAsStateWithLifecycle()
     val now = remember { System.currentTimeMillis() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        if (top.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(R.string.library_cited_empty)) }
+        if (top.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(Res.string.library_cited_empty)) }
         itemsIndexed(top, key = { _, it -> it.documentId }) { index, doc ->
             ProvideGroupedPress {
                 InfinitySettingsItem(
                     icon = Icons.Rounded.Description,
                     title = doc.name,
                     subtitleSegments = listOfNotNull(
-                        pluralStringResource(R.plurals.library_cited_count, doc.count, doc.count),
+                        pluralStringResource(Res.plurals.library_cited_count, doc.count, doc.count),
                         doc.lastSessionTitle,
-                        DateUtils.getRelativeTimeSpanString(doc.lastCitedAt, now, DateUtils.MINUTE_IN_MILLIS).toString(),
+                        formatLibraryRelativeMinuteTime(doc.lastCitedAt, now),
                     ),
                     singleLineTitle = true,
                     subtitleMaxLines = 1,

@@ -1,57 +1,28 @@
 package com.promenar.infinity.ui.library
 
-import com.promenar.infinity.ui.common.InfinityTagScrollRow
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.data.rag.KgDocumentSetting
-import com.promenar.infinity.data.rag.KgDocumentAssignment
-import com.promenar.infinity.data.rag.KgDocumentCollectionInfo
-import com.promenar.infinity.utils.InfinityLogger
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.AnimatedVisibility
-import com.promenar.infinity.ui.common.bettboxListGroupItem
-import com.promenar.infinity.ui.common.ProvideGroupedPress
-import com.promenar.infinity.ui.common.ProvideUniformRowHeight
-import com.promenar.infinity.ui.common.InfinityPillButton
-import com.promenar.infinity.ui.common.InfinityPillTone
-import com.promenar.infinity.ui.common.InfinitySettingsItem
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.AnimatedContent
-import android.app.Application
-import android.text.format.DateUtils
-import android.text.format.Formatter
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material3.HorizontalDivider
-import com.promenar.infinity.data.storage.REMOTE_PREVIEW_CACHE_MAX_BYTES
-import com.promenar.infinity.domain.storage.RemoteTransferDirection
-import com.promenar.infinity.ui.common.InfinityDropdownMenu
-import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.files.formatFileSize
-import com.promenar.infinity.ui.theme.infinityDomainColors
-import kotlinx.coroutines.flow.flowOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -59,22 +30,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -83,84 +63,204 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.foundation.ScrollState
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.R
+import com.promenar.infinity.data.rag.KgDocumentAssignment
+import com.promenar.infinity.data.rag.KgDocumentCollectionInfo
+import com.promenar.infinity.data.rag.KgDocumentSetting
+import com.promenar.infinity.data.storage.REMOTE_PREVIEW_CACHE_MAX_BYTES
+import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.library.ConversationFragment
 import com.promenar.infinity.domain.library.DocumentBody
+import com.promenar.infinity.domain.library.DocumentGraphState
 import com.promenar.infinity.domain.library.DocumentInsight
 import com.promenar.infinity.domain.library.FragmentGroup
+import com.promenar.infinity.domain.library.GraphStopReason
 import com.promenar.infinity.domain.library.LibraryDocumentSummary
 import com.promenar.infinity.domain.library.LibraryOverview
 import com.promenar.infinity.domain.library.PendingDocument
 import com.promenar.infinity.domain.library.PendingKind
 import com.promenar.infinity.domain.library.PendingStage
+import com.promenar.infinity.domain.storage.RemoteTransferDirection
+import com.promenar.infinity.domain.storage.RemoteTransferState
 import com.promenar.infinity.navigation.NavDestinations
-import com.promenar.infinity.ui.common.keepsFocusOnTap
-import com.promenar.infinity.ui.common.InfinityBackButton
-import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
-import com.promenar.infinity.ui.common.InfinityTextField
-import com.promenar.infinity.ui.common.IndexingIndicator
-import com.promenar.infinity.domain.library.DocumentGraphState
-import com.promenar.infinity.domain.library.GraphStopReason
-import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.recording.LOCAL_RECORDING_MIME
-import com.promenar.infinity.recording.LibraryRecordingPlayback
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_nav_home
+import com.promenar.infinity.resources.explorer_nav_pending_count
+import com.promenar.infinity.resources.explorer_nav_recent
+import com.promenar.infinity.resources.file_manager_location_library
+import com.promenar.infinity.resources.kda_mode_collection
+import com.promenar.infinity.resources.kda_row
+import com.promenar.infinity.resources.kda_row_collection
+import com.promenar.infinity.resources.kda_row_follow
+import com.promenar.infinity.resources.kgc_action_reextract
+import com.promenar.infinity.resources.kgc_doc_collection_row
+import com.promenar.infinity.resources.kgc_doc_collection_value
+import com.promenar.infinity.resources.library_action_confirm_graph
+import com.promenar.infinity.resources.library_action_extract_graph
+import com.promenar.infinity.resources.library_action_rebuild
+import com.promenar.infinity.resources.library_action_retry
+import com.promenar.infinity.resources.library_action_retry_graph
+import com.promenar.infinity.resources.library_doc_agent_view
+import com.promenar.infinity.resources.library_doc_chunks
+import com.promenar.infinity.resources.library_doc_details
+import com.promenar.infinity.resources.library_doc_edit
+import com.promenar.infinity.resources.library_doc_extracted
+import com.promenar.infinity.resources.library_doc_location
+import com.promenar.infinity.resources.library_doc_no_body
+import com.promenar.infinity.resources.library_doc_not_found
+import com.promenar.infinity.resources.library_doc_source
+import com.promenar.infinity.resources.library_doc_status
+import com.promenar.infinity.resources.library_doc_status_indexed
+import com.promenar.infinity.resources.library_doc_truncated
+import com.promenar.infinity.resources.library_doc_versions
+import com.promenar.infinity.resources.library_fragment_count
+import com.promenar.infinity.resources.library_fragment_delete
+import com.promenar.infinity.resources.library_fragments_clear
+import com.promenar.infinity.resources.library_fragments_clear_message
+import com.promenar.infinity.resources.library_fragments_clear_title
+import com.promenar.infinity.resources.library_fragments_deleted_session
+import com.promenar.infinity.resources.library_fragments_empty
+import com.promenar.infinity.resources.library_graph_attention
+import com.promenar.infinity.resources.library_graph_budget_calls
+import com.promenar.infinity.resources.library_graph_budget_duration
+import com.promenar.infinity.resources.library_graph_budget_output
+import com.promenar.infinity.resources.library_graph_row
+import com.promenar.infinity.resources.library_graph_state_complete
+import com.promenar.infinity.resources.library_graph_state_confirm
+import com.promenar.infinity.resources.library_graph_state_extracting
+import com.promenar.infinity.resources.library_graph_state_extracting_progress
+import com.promenar.infinity.resources.library_graph_state_none
+import com.promenar.infinity.resources.library_graph_state_partial
+import com.promenar.infinity.resources.library_group_pins
+import com.promenar.infinity.resources.library_kpi_documents
+import com.promenar.infinity.resources.library_kpi_fragments
+import com.promenar.infinity.resources.library_kpi_graph
+import com.promenar.infinity.resources.library_kpi_graph_relations
+import com.promenar.infinity.resources.library_kpi_memories
+import com.promenar.infinity.resources.library_kpi_memories_new
+import com.promenar.infinity.resources.library_memory_disabled
+import com.promenar.infinity.resources.library_memory_enable
+import com.promenar.infinity.resources.library_memory_search
+import com.promenar.infinity.resources.library_notice_with_reason
+import com.promenar.infinity.resources.library_overview_manage_transfers
+import com.promenar.infinity.resources.library_overview_preview_cache
+import com.promenar.infinity.resources.library_overview_remote_empty
+import com.promenar.infinity.resources.library_overview_remote_mounts_count
+import com.promenar.infinity.resources.library_overview_remote_title
+import com.promenar.infinity.resources.library_page_ask
+import com.promenar.infinity.resources.library_page_cited
+import com.promenar.infinity.resources.library_page_document
+import com.promenar.infinity.resources.library_page_files
+import com.promenar.infinity.resources.library_page_fragments
+import com.promenar.infinity.resources.library_page_graph
+import com.promenar.infinity.resources.library_page_memory
+import com.promenar.infinity.resources.library_page_overview
+import com.promenar.infinity.resources.library_page_pending
+import com.promenar.infinity.resources.library_page_recent
+import com.promenar.infinity.resources.library_page_transfers
+import com.promenar.infinity.resources.library_pending_empty
+import com.promenar.infinity.resources.library_pending_failed
+import com.promenar.infinity.resources.library_pending_graph
+import com.promenar.infinity.resources.library_pending_graph_progress
+import com.promenar.infinity.resources.library_pending_indexing
+import com.promenar.infinity.resources.library_pending_preparing
+import com.promenar.infinity.resources.library_pending_queued
+import com.promenar.infinity.resources.library_pending_queued_plain
+import com.promenar.infinity.resources.library_pending_retrying
+import com.promenar.infinity.resources.library_pending_saving
+import com.promenar.infinity.resources.library_pending_stale
+import com.promenar.infinity.resources.library_pending_title
+import com.promenar.infinity.resources.library_pending_vectorizing
+import com.promenar.infinity.resources.library_pending_vectorizing_progress
+import com.promenar.infinity.resources.library_recent_empty
+import com.promenar.infinity.resources.library_recent_title
+import com.promenar.infinity.resources.library_remote_add_mount
+import com.promenar.infinity.resources.library_transfers_more_queued
+import com.promenar.infinity.resources.library_view_all
+import com.promenar.infinity.resources.nav_tab_library
+import com.promenar.infinity.resources.recording_library_ui_document
+import com.promenar.infinity.resources.recording_local_document
+import com.promenar.infinity.resources.sftp_transfers_caching_from
+import com.promenar.infinity.resources.sftp_transfers_download_from
+import com.promenar.infinity.resources.sftp_transfers_upload_to
+import com.promenar.infinity.ui.common.IndexingIndicator
+import com.promenar.infinity.ui.common.InfinityBackButton
+import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityLoadingIndicator
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityMetaSeparator
+import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityPropertyDivider
+import com.promenar.infinity.ui.common.InfinityPropertyRow
+import com.promenar.infinity.ui.common.InfinityPropertySheet
+import com.promenar.infinity.ui.common.InfinityPropertyValueAligned
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityTabHeader
+import com.promenar.infinity.ui.common.InfinityTagScrollRow
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinitySettingsLeading
 import com.promenar.infinity.ui.common.MarkdownText
+import com.promenar.infinity.ui.common.ProvideGroupedPress
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
+import com.promenar.infinity.ui.common.bettboxListGroupItem
+import com.promenar.infinity.ui.common.keepsFocusOnTap
+import com.promenar.infinity.ui.files.formatFileSize
 import com.promenar.infinity.ui.memory.LongTermMemoryContent
 import com.promenar.infinity.ui.memory.LongTermMemoryEditSheet
 import com.promenar.infinity.ui.memory.LongTermMemorySourceLabel
 import com.promenar.infinity.ui.memory.LongTermMemoryViewModel
 import com.promenar.infinity.ui.rag.KnowledgeGraphScreen
+import com.promenar.infinity.ui.rag.KnowledgeGraphViewModel
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.utils.InfinityLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import com.promenar.infinity.ui.common.InfinityBottomSheet
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
-import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityIconButtonVariant
-import com.promenar.infinity.ui.common.InfinityMetaSeparator
-import com.promenar.infinity.ui.common.InfinityPropertyDivider
-import com.promenar.infinity.ui.common.InfinityPropertyRow
-import com.promenar.infinity.ui.common.InfinityPropertySheet
-import com.promenar.infinity.ui.common.InfinityPropertyValueAligned
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 内容宽度达到这个值时使用宽版（文档正文 + 检视器、概览两列卡片）。 */
 private val WideContentWidth = 600.dp
@@ -175,10 +275,15 @@ internal fun LibraryPageContent(
     host: LibraryPageHost,
     leading: LibraryLeading,
     trail: LibraryTrail?,
-    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
     val title = libraryPageTitle(page, host)
-    val crumbs = trail?.let { LibraryCrumbs(it.keys.map { key -> libraryPageTitle(LibraryPageKeys.parse(key), host) }, it.onGo) }
+    val crumbs = if (trail != null) {
+        val titles = trail.keys.map { key -> libraryPageTitle(LibraryPageKeys.parse(key), host) }
+        LibraryCrumbs(titles, trail.onGo)
+    } else {
+        null
+    }
     when (page) {
         is LibraryPage.Browse -> LibraryBrowsePage(page.ref, host, leading, previewFilePath = page.previewFilePath)
         LibraryPage.Graph -> LibraryGraphPage(host, leading)
@@ -204,33 +309,33 @@ internal fun LibraryPageContent(
 /** 页面在左列、图标条、页头与路径条里显示的名称。 */
 @Composable
 internal fun libraryPageTitle(page: LibraryPage, host: LibraryPageHost): String = when (page) {
-    LibraryPage.Overview -> stringResource(R.string.library_page_overview)
-    LibraryPage.Recent -> stringResource(R.string.library_page_recent)
-    LibraryPage.Pending -> stringResource(R.string.library_page_pending)
-    LibraryPage.Cited -> stringResource(R.string.library_page_cited)
-    LibraryPage.Memory -> stringResource(R.string.library_page_memory)
-    LibraryPage.Fragments -> stringResource(R.string.library_page_fragments)
-    LibraryPage.Graph -> stringResource(R.string.library_page_graph)
-    LibraryPage.Files -> stringResource(R.string.library_page_files)
-    LibraryPage.Transfers -> stringResource(R.string.library_page_transfers)
-    LibraryPage.Ask -> stringResource(R.string.library_page_ask)
+    LibraryPage.Overview -> stringResource(Res.string.library_page_overview)
+    LibraryPage.Recent -> stringResource(Res.string.library_page_recent)
+    LibraryPage.Pending -> stringResource(Res.string.library_page_pending)
+    LibraryPage.Cited -> stringResource(Res.string.library_page_cited)
+    LibraryPage.Memory -> stringResource(Res.string.library_page_memory)
+    LibraryPage.Fragments -> stringResource(Res.string.library_page_fragments)
+    LibraryPage.Graph -> stringResource(Res.string.library_page_graph)
+    LibraryPage.Files -> stringResource(Res.string.library_page_files)
+    LibraryPage.Transfers -> stringResource(Res.string.library_page_transfers)
+    LibraryPage.Ask -> stringResource(Res.string.library_page_ask)
     is LibraryPage.Document -> {
         val recent by host.viewModel.recent.collectAsStateWithLifecycle()
         val pending by host.viewModel.pending.collectAsStateWithLifecycle()
         recent.firstOrNull { it.documentId == page.documentId }?.name
             ?: pending.firstOrNull { it.documentId == page.documentId }?.name
-            ?: stringResource(R.string.library_page_document)
+            ?: stringResource(Res.string.library_page_document)
     }
     is LibraryPage.FragmentSession -> {
         val groups by host.viewModel.fragmentGroups.collectAsStateWithLifecycle()
         groups.firstOrNull { it.sessionId == page.sessionId }?.sessionTitle
-            ?: stringResource(R.string.library_fragments_deleted_session)
+            ?: stringResource(Res.string.library_fragments_deleted_session)
     }
     is LibraryPage.Browse -> {
         val locations by host.viewModel.locations.collectAsStateWithLifecycle()
         val location = locations.locations.firstOrNull { it.id == page.ref.locationId }
         if (page.ref.path == "/" || page.ref.path.isEmpty()) {
-            location?.title ?: locations.sessionNames[page.ref.locationId] ?: stringResource(R.string.library_page_files)
+            location?.title ?: locations.sessionNames[page.ref.locationId] ?: stringResource(Res.string.library_page_files)
         } else {
             pinTitle(page.ref)
         }
@@ -244,8 +349,8 @@ internal fun LibraryPageFrame(
     leading: LibraryLeading,
     crumbs: LibraryCrumbs?,
     modifier: Modifier = Modifier,
-    meta: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
-    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    meta: (@Composable RowScope.() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Column(modifier.fillMaxSize()) {
@@ -280,17 +385,17 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
     val recent by host.viewModel.recent.collectAsStateWithLifecycle()
     val pending by host.viewModel.pending.collectAsStateWithLifecycle()
     val hasRemoteStatus = remember(remoteTasks, locations.locations) {
-        locations.locations.any { it.storageKind == com.promenar.infinity.domain.files.FileLocationStorageKind.SFTP_REMOTE } ||
+        locations.locations.any { it.storageKind == FileLocationStorageKind.SFTP_REMOTE } ||
             remoteTasks.any {
-                it.state.isActiveTransfer() || it.state == com.promenar.infinity.domain.storage.RemoteTransferState.PAUSED
+                it.state.isActiveTransfer() || it.state == RemoteTransferState.PAUSED
             }
     }
     val groups = rememberLibraryNavGroups(host)
     val locationActions = host.locationActions
-    val pinsTitle = stringResource(R.string.library_group_pins)
+    val pinsTitle = stringResource(Res.string.library_group_pins)
 
     Column(Modifier.fillMaxSize().testTag(LibraryTags.page("home"))) {
-        InfinityTabHeader(title = stringResource(R.string.nav_tab_library)) {
+        InfinityTabHeader(title = stringResource(Res.string.nav_tab_library)) {
             RemoteTransferHeaderButton(
                 activeCount = transferSummary?.activeCount ?: 0,
                 onClick = { host.navigator.push(LibraryPageKeys.TRANSFERS) },
@@ -384,7 +489,8 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
                                 }
                             }
                         }
-                        group.action?.let { action ->
+                        val action = group.action
+                        if (action != null) {
                             InfinitySettingsItem(
                                 icon = action.icon,
                                 title = action.title,
@@ -423,17 +529,17 @@ private fun LibraryOuterRecentStrip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.explorer_nav_recent),
+                text = stringResource(Res.string.explorer_nav_recent),
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            com.promenar.infinity.ui.common.InfinityButton(
-                text = if (pendingCount > 0) stringResource(R.string.explorer_nav_pending_count, pendingCount) else stringResource(R.string.explorer_nav_home),
+            InfinityButton(
+                text = if (pendingCount > 0) stringResource(Res.string.explorer_nav_pending_count, pendingCount) else stringResource(Res.string.explorer_nav_home),
                 onClick = if (pendingCount > 0) onOpenPending else onOpenOverview,
-                variant = com.promenar.infinity.ui.common.InfinityButtonVariant.Outline,
-                size = com.promenar.infinity.ui.common.InfinityButtonSize.Compact,
+                variant = InfinityButtonVariant.Outline,
+                size = InfinityButtonSize.Compact,
             )
         }
         if (recent.isNotEmpty()) {
@@ -444,9 +550,9 @@ private fun LibraryOuterRecentStrip(
                 recent.forEach { doc ->
                     Surface(
                         onClick = { onOpenDocument(doc.documentId) },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = scheme.surfaceContainer,
-                        border = androidx.compose.foundation.BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+                        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
                         modifier = Modifier.weight(1f),
                     ) {
                         Column(
@@ -458,7 +564,7 @@ private fun LibraryOuterRecentStrip(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
-                                    androidx.compose.material.icons.Icons.Rounded.LocalLibrary,
+                                    Icons.Rounded.LocalLibrary,
                                     contentDescription = null,
                                     tint = scheme.primary,
                                     modifier = Modifier.size(16.dp),
@@ -473,7 +579,7 @@ private fun LibraryOuterRecentStrip(
                                 )
                             }
                             Text(
-                                text = stringResource(R.string.file_manager_location_library),
+                                text = stringResource(Res.string.file_manager_location_library),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -502,9 +608,9 @@ internal fun LibraryOverviewContent(host: LibraryPageHost, padding: PaddingValue
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val locations by vm.locations.collectAsStateWithLifecycle()
     val hasRemoteStatus = remember(remoteTasks, locations.locations) {
-        locations.locations.any { it.storageKind == com.promenar.infinity.domain.files.FileLocationStorageKind.SFTP_REMOTE } ||
+        locations.locations.any { it.storageKind == FileLocationStorageKind.SFTP_REMOTE } ||
             remoteTasks.any {
-                it.state.isActiveTransfer() || it.state == com.promenar.infinity.domain.storage.RemoteTransferState.PAUSED
+                it.state.isActiveTransfer() || it.state == RemoteTransferState.PAUSED
             }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -568,19 +674,19 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
     }.collectAsStateWithLifecycle(initialValue = null)
     val locations by host.viewModel.locations.collectAsStateWithLifecycle()
     val sftpMounts = remember(locations.locations) {
-        locations.locations.filter { it.storageKind == com.promenar.infinity.domain.files.FileLocationStorageKind.SFTP_REMOTE }
+        locations.locations.filter { it.storageKind == FileLocationStorageKind.SFTP_REMOTE }
     }
     val activeTask = remember(tasks) {
         tasks.firstOrNull { it.state.isActiveTransfer() }
-            ?: tasks.firstOrNull { it.state == com.promenar.infinity.domain.storage.RemoteTransferState.PAUSED }
+            ?: tasks.firstOrNull { it.state == RemoteTransferState.PAUSED }
     }
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
 
     LibraryCard(
-        title = stringResource(R.string.library_overview_remote_title),
+        title = stringResource(Res.string.library_overview_remote_title),
         onViewAll = { host.navigator.openSection(LibraryPageKeys.TRANSFERS) },
-        actionLabel = stringResource(R.string.library_overview_manage_transfers),
+        actionLabel = stringResource(Res.string.library_overview_manage_transfers),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small),
@@ -619,10 +725,10 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
                                     softWrap = false,
                                 )
                             }
-                            progress?.let { p ->
+                            if (progress != null) {
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "${(p * 100).toInt()}%",
+                                    "${(progress * 100).toInt()}%",
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = scheme.primary,
                                     maxLines = 1,
@@ -642,20 +748,21 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
                         }
                         val dirHost = stringResource(
                             when (activeTask.direction) {
-                                RemoteTransferDirection.UPLOAD -> R.string.sftp_transfers_upload_to
-                                RemoteTransferDirection.DOWNLOAD -> R.string.sftp_transfers_download_from
-                                RemoteTransferDirection.PREVIEW_CACHE -> R.string.sftp_transfers_caching_from
+                                RemoteTransferDirection.UPLOAD -> Res.string.sftp_transfers_upload_to
+                                RemoteTransferDirection.DOWNLOAD -> Res.string.sftp_transfers_download_from
+                                RemoteTransferDirection.PREVIEW_CACHE -> Res.string.sftp_transfers_caching_from
                             },
                             activeTask.hostAlias,
                         )
                         val otherActive = ((summary?.activeCount ?: 0) - 1).coerceAtLeast(0)
+                        val moreQueuedText = if (otherActive > 0) stringResource(Res.string.library_transfers_more_queued, otherActive) else null
                         InfinityScrollingLine(Modifier.fillMaxWidth()) {
                             InfinityMetaLine(
                                 segments = listOfNotNull(
                                     dirHost,
                                     if (activeTask.bytesTotal > 0L) "${formatFileSize(activeTask.bytesTransferred)} / ${formatFileSize(activeTask.bytesTotal)}" else null,
                                     formatTransferSpeed(activeTask.bytesPerSecond),
-                                    if (otherActive > 0) stringResource(R.string.library_transfers_more_queued, otherActive) else null,
+                                    moreQueuedText,
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
@@ -667,12 +774,12 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
             } else if (sftpMounts.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.library_overview_remote_empty),
+                    text = stringResource(Res.string.library_overview_remote_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                 )
                 InfinityPillButton(
-                    text = stringResource(R.string.library_remote_add_mount),
+                    text = stringResource(Res.string.library_remote_add_mount),
                     icon = Icons.Rounded.CloudUpload,
                     onClick = host.onAddRemoteMount,
                     tone = InfinityPillTone.NEUTRAL,
@@ -686,9 +793,9 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
                 InfinityScrollingLine(Modifier.fillMaxWidth()) {
                     InfinityMetaLine(
                         segments = listOf(
-                            stringResource(R.string.library_overview_remote_mounts_count, sftpMounts.size),
+                            stringResource(Res.string.library_overview_remote_mounts_count, sftpMounts.size),
                             stringResource(
-                                R.string.library_overview_preview_cache,
+                                Res.string.library_overview_preview_cache,
                                 formatFileSize(usedBytes),
                                 formatFileSize(maxBytes),
                             ),
@@ -732,12 +839,12 @@ internal fun LibraryPendingCard(
     onResolve: (PendingDocument) -> Unit,
 ) {
     LibraryCard(
-        title = stringResource(R.string.library_pending_title),
+        title = stringResource(Res.string.library_pending_title),
         count = pending.size,
         onViewAll = if (pending.size > OVERVIEW_PENDING) onViewAll else null,
     ) {
         if (pending.isEmpty()) {
-            LibraryEmptyText(stringResource(R.string.library_pending_empty))
+            LibraryEmptyText(stringResource(Res.string.library_pending_empty))
         } else {
             pending.take(OVERVIEW_PENDING).forEach { doc ->
                 PendingRow(doc, busy = doc.documentId in busy, onOpen = { onOpen(doc) }, onResolve = { onResolve(doc) })
@@ -754,11 +861,11 @@ internal fun LibraryRecentCard(
     onOpen: (LibraryDocumentSummary) -> Unit,
 ) {
     LibraryCard(
-        title = stringResource(R.string.library_recent_title),
+        title = stringResource(Res.string.library_recent_title),
         onViewAll = if (recent.size > OVERVIEW_RECENT) onViewAll else null,
     ) {
         if (recent.isEmpty()) {
-            LibraryEmptyText(stringResource(R.string.library_recent_empty))
+            LibraryEmptyText(stringResource(Res.string.library_recent_empty))
         } else {
             recent.take(OVERVIEW_RECENT).forEach { doc -> DocumentRow(doc, onOpen = { onOpen(doc) }) }
         }
@@ -777,39 +884,43 @@ internal fun LibraryKpiGrid(
     val tiles: List<@Composable (Modifier) -> Unit> = listOf(
         { m ->
             KpiTile(
-                label = stringResource(R.string.library_kpi_documents),
+                label = stringResource(Res.string.library_kpi_documents),
                 value = o?.indexedDocuments,
                 onClick = { open(LibraryPageKeys.FILES, LibraryPageKeys.RECENT) },
-                entry = if (entryCards) KpiEntry(LibraryPageKeys.FILES, Icons.Rounded.Description, stringResource(R.string.library_page_files), showLabel = true) else null,
+                entry = if (entryCards) KpiEntry(LibraryPageKeys.FILES, Icons.Rounded.Description, stringResource(Res.string.library_page_files), showLabel = true) else null,
                 modifier = m,
             )
         },
         { m ->
+            val newMemories = o?.newLongTermMemories?.takeIf { it > 0 }
+            val newMemoriesDetail = if (newMemories != null) stringResource(Res.string.library_kpi_memories_new, newMemories) else null
             KpiTile(
-                label = stringResource(R.string.library_kpi_memories),
+                label = stringResource(Res.string.library_kpi_memories),
                 value = o?.longTermMemories,
-                detail = o?.newLongTermMemories?.takeIf { it > 0 }?.let { stringResource(R.string.library_kpi_memories_new, it) },
+                detail = newMemoriesDetail,
                 onClick = { open(LibraryPageKeys.MEMORY, LibraryPageKeys.MEMORY) },
-                entry = if (entryCards) KpiEntry(LibraryPageKeys.MEMORY, Icons.Rounded.Psychology, stringResource(R.string.library_page_memory)) else null,
+                entry = if (entryCards) KpiEntry(LibraryPageKeys.MEMORY, Icons.Rounded.Psychology, stringResource(Res.string.library_page_memory)) else null,
                 modifier = m,
             )
         },
         { m ->
+            val relations = o?.graphRelations
+            val relationsDetail = if (relations != null) stringResource(Res.string.library_kpi_graph_relations, relations) else null
             KpiTile(
-                label = stringResource(R.string.library_kpi_graph),
+                label = stringResource(Res.string.library_kpi_graph),
                 value = o?.graphEntities,
-                detail = o?.graphRelations?.let { stringResource(R.string.library_kpi_graph_relations, it) },
+                detail = relationsDetail,
                 onClick = { open(LibraryPageKeys.GRAPH, LibraryPageKeys.GRAPH) },
-                entry = if (entryCards) KpiEntry(LibraryPageKeys.GRAPH, Icons.Rounded.Hub, stringResource(R.string.library_page_graph), showLabel = true) else null,
+                entry = if (entryCards) KpiEntry(LibraryPageKeys.GRAPH, Icons.Rounded.Hub, stringResource(Res.string.library_page_graph), showLabel = true) else null,
                 modifier = m,
             )
         },
         { m ->
             KpiTile(
-                label = stringResource(R.string.library_kpi_fragments),
+                label = stringResource(Res.string.library_kpi_fragments),
                 value = o?.fragments,
                 onClick = { open(LibraryPageKeys.FRAGMENTS, LibraryPageKeys.FRAGMENTS) },
-                entry = if (entryCards) KpiEntry(LibraryPageKeys.FRAGMENTS, Icons.Rounded.Forum, stringResource(R.string.library_page_fragments)) else null,
+                entry = if (entryCards) KpiEntry(LibraryPageKeys.FRAGMENTS, Icons.Rounded.Forum, stringResource(Res.string.library_page_fragments)) else null,
                 modifier = m,
             )
         },
@@ -840,14 +951,17 @@ private fun KpiTile(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.heightIn(min = 88.dp).then(entry?.let { Modifier.testTag(LibraryTags.navItem(it.key)) } ?: Modifier),
+        modifier = modifier.heightIn(min = 88.dp).then(if (entry != null) Modifier.testTag(LibraryTags.navItem(entry.key)) else Modifier),
     ) {
         Column(Modifier.padding(InfinitySpacing.Large), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // 图标单独一行，页面名占满卡片宽度，大字号英文长名按词换行而不是在词中断开。
-            entry?.let {
-                Icon(it.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            if (entry != null) {
+                Icon(entry.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Text(
-                    it.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    entry.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = InfinitySpacing.XSmall, bottom = InfinitySpacing.XSmall),
                 )
             }
@@ -861,8 +975,8 @@ private fun KpiTile(
             if (entry == null || entry.showLabel) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            detail?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -884,14 +998,15 @@ internal fun LibraryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(title, style = titleStyle ?: MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                count?.takeIf { it > 0 }?.let {
-                    Text(it.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val positiveCount = count?.takeIf { it > 0 }
+                if (positiveCount != null) {
+                    Text(positiveCount.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(InfinitySpacing.Small))
                 }
-                onViewAll?.let {
+                if (onViewAll != null) {
                     InfinityPillButton(
-                        text = actionLabel ?: stringResource(R.string.library_view_all),
-                        onClick = it,
+                        text = actionLabel ?: stringResource(Res.string.library_view_all),
+                        onClick = onViewAll,
                         tone = InfinityPillTone.NEUTRAL,
                         compact = true,
                     )
@@ -913,14 +1028,28 @@ internal fun LibraryEmptyText(text: String) {
 }
 
 @Composable
-private fun pendingStatusText(doc: PendingDocument): String = when (doc.kind) {
-    PendingKind.FAILED -> doc.reason?.let { stringResource(R.string.library_notice_with_reason, stringResource(R.string.library_pending_failed), it) }
-        ?: stringResource(R.string.library_pending_failed)
-    PendingKind.GRAPH_ATTENTION -> doc.reason?.let { stringResource(R.string.library_notice_with_reason, stringResource(R.string.library_graph_attention), it) }
-        ?: stringResource(R.string.library_graph_attention)
-    PendingKind.QUEUED -> doc.queuePosition?.let { stringResource(R.string.library_pending_queued, it) } ?: stringResource(R.string.library_pending_queued_plain)
-    PendingKind.INDEXING -> indexingStatusText(doc)
-    PendingKind.STALE -> stringResource(R.string.library_pending_stale)
+private fun pendingStatusText(doc: PendingDocument): String {
+    val reason = doc.reason
+    val queuePos = doc.queuePosition
+    return when (doc.kind) {
+        PendingKind.FAILED -> if (reason != null) {
+            stringResource(Res.string.library_notice_with_reason, stringResource(Res.string.library_pending_failed), reason)
+        } else {
+            stringResource(Res.string.library_pending_failed)
+        }
+        PendingKind.GRAPH_ATTENTION -> if (reason != null) {
+            stringResource(Res.string.library_notice_with_reason, stringResource(Res.string.library_graph_attention), reason)
+        } else {
+            stringResource(Res.string.library_graph_attention)
+        }
+        PendingKind.QUEUED -> if (queuePos != null) {
+            stringResource(Res.string.library_pending_queued, queuePos)
+        } else {
+            stringResource(Res.string.library_pending_queued_plain)
+        }
+        PendingKind.INDEXING -> indexingStatusText(doc)
+        PendingKind.STALE -> stringResource(Res.string.library_pending_stale)
+    }
 }
 
 @Composable
@@ -929,16 +1058,16 @@ private fun indexingStatusText(doc: PendingDocument): String {
     val total = doc.total?.takeIf { it > 0 }
     return when (doc.stage) {
         PendingStage.VECTORIZING -> when {
-            doc.lastError != null -> stringResource(R.string.library_pending_retrying, doc.lastError)
-            total != null && processed != null -> stringResource(R.string.library_pending_vectorizing_progress, processed, total)
-            else -> stringResource(R.string.library_pending_vectorizing)
+            doc.lastError != null -> stringResource(Res.string.library_pending_retrying, doc.lastError)
+            total != null && processed != null -> stringResource(Res.string.library_pending_vectorizing_progress, processed, total)
+            else -> stringResource(Res.string.library_pending_vectorizing)
         }
         PendingStage.EXTRACTING_GRAPH ->
-            if (total != null && processed != null) stringResource(R.string.library_pending_graph_progress, processed, total)
-            else stringResource(R.string.library_pending_graph)
-        PendingStage.SAVING -> stringResource(R.string.library_pending_saving)
-        PendingStage.PREPARING -> stringResource(R.string.library_pending_preparing)
-        null -> stringResource(R.string.library_pending_indexing)
+            if (total != null && processed != null) stringResource(Res.string.library_pending_graph_progress, processed, total)
+            else stringResource(Res.string.library_pending_graph)
+        PendingStage.SAVING -> stringResource(Res.string.library_pending_saving)
+        PendingStage.PREPARING -> stringResource(Res.string.library_pending_preparing)
+        null -> stringResource(Res.string.library_pending_indexing)
     }
 }
 
@@ -972,10 +1101,10 @@ private fun PendingRow(doc: PendingDocument, busy: Boolean, onOpen: () -> Unit, 
                 Text(doc.folderPath, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
             }
         }
-        val action = when (doc.kind) {
-            PendingKind.FAILED -> R.string.library_action_retry
-            PendingKind.GRAPH_ATTENTION -> if (doc.graphConfirmation) R.string.library_action_confirm_graph else R.string.library_action_retry_graph
-            PendingKind.STALE -> R.string.library_action_rebuild
+        val action: StringResource? = when (doc.kind) {
+            PendingKind.FAILED -> Res.string.library_action_retry
+            PendingKind.GRAPH_ATTENTION -> if (doc.graphConfirmation) Res.string.library_action_confirm_graph else Res.string.library_action_retry_graph
+            PendingKind.STALE -> Res.string.library_action_rebuild
             else -> null
         }
         if (action != null) {
@@ -998,7 +1127,10 @@ private fun PendingStatusLine(doc: PendingDocument, color: Color, style: TextSty
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
-        doc.indexMotionState()?.let { IndexingIndicator(it) }
+        val motion = doc.indexMotionState()
+        if (motion != null) {
+            IndexingIndicator(motion)
+        }
         Text(pendingStatusText(doc), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -1008,8 +1140,9 @@ private val PendingStatusLineHeight = 18.dp
 
 @Composable
 private fun DocumentRow(doc: LibraryDocumentSummary, onOpen: () -> Unit) {
-    val context = LocalContext.current
     val now = remember { System.currentTimeMillis() }
+    val sizeText = formatLibraryFileSize(doc.sizeBytes)
+    val timeText = formatLibraryRelativeMinuteTime(doc.lastModified, now)
     Row(
         Modifier
             .fillMaxWidth()
@@ -1028,8 +1161,8 @@ private fun DocumentRow(doc: LibraryDocumentSummary, onOpen: () -> Unit) {
                 InfinityMetaLine(
                     listOf(
                         doc.folderPath,
-                        Formatter.formatShortFileSize(context, doc.sizeBytes),
-                        DateUtils.getRelativeTimeSpanString(doc.lastModified, now, DateUtils.MINUTE_IN_MILLIS).toString(),
+                        sizeText,
+                        timeText,
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline,
@@ -1048,7 +1181,7 @@ private fun DocumentRow(doc: LibraryDocumentSummary, onOpen: () -> Unit) {
 private fun LibraryRecentContent(host: LibraryPageHost, padding: PaddingValues) {
     val recent by host.viewModel.recent.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        if (recent.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(R.string.library_recent_empty)) }
+        if (recent.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(Res.string.library_recent_empty)) }
         itemsIndexed(recent, key = { _, it -> it.documentId }) { index, doc ->
             ProvideGroupedPress {
                 Box(Modifier.animateItem().bettboxListGroupItem(index, recent.size)) {
@@ -1064,7 +1197,7 @@ private fun LibraryPendingContent(host: LibraryPageHost, padding: PaddingValues)
     val pending by host.viewModel.pending.collectAsStateWithLifecycle()
     val busy by host.viewModel.busyDocuments.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        if (pending.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(R.string.library_pending_empty)) }
+        if (pending.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(Res.string.library_pending_empty)) }
         itemsIndexed(pending, key = { _, it -> it.documentId }) { index, doc ->
             ProvideGroupedPress {
                 Box(Modifier.animateItem().bettboxListGroupItem(index, pending.size)) {
@@ -1135,7 +1268,9 @@ private fun LibraryDocumentPage(
             enter = InfinityMotion.expandIn,
             exit = InfinityMotion.shrinkOut,
         ) {
-            locateDataHolder.value?.let { (loc, req) ->
+            val held = locateDataHolder.value
+            if (held != null) {
+                val (loc, req) = held
                 DocumentLocateBar(
                     hitCount = loc.hitCount,
                     focus = focus.coerceIn(0, (loc.hitCount - 1).coerceAtLeast(0)),
@@ -1156,22 +1291,25 @@ private fun LibraryDocumentPage(
     var showDetails by rememberSaveable(documentId) { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= WideContentWidth
+        val headerMeta: (@Composable RowScope.() -> Unit)? = if (readyInsight != null) {
+            {
+                Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(documentGraphText(readyInsight.graph, livePending), softWrap = false, maxLines = 1)
+            }
+        } else {
+            null
+        }
         LibraryPageFrame(
             title = resolvedTitle,
             leading = leading,
             crumbs = crumbs,
             modifier = Modifier.testTag(LibraryTags.page("document")),
-            meta = readyInsight?.let { info ->
-                {
-                    Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(documentGraphText(info.graph, livePending), softWrap = false, maxLines = 1)
-                }
-            },
+            meta = headerMeta,
             actions = {
                 // 窄屏的详情与被引用收进底部面板，正文再长也能直接打开。
                 if (!wide && !notFound) {
-                    val attentionText = attention?.let { stringResource(documentAttentionText(it)) }
+                    val attentionText = if (attention != null) stringResource(documentAttentionText(attention)) else null
                     InfinityIconButton(
                         onClick = { showDetails = true },
                         variant = InfinityIconButtonVariant.Ghost,
@@ -1187,23 +1325,23 @@ private fun LibraryDocumentPage(
                                 }
                             },
                         ) {
-                            Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.library_doc_details))
+                            Icon(Icons.Outlined.Info, contentDescription = stringResource(Res.string.library_doc_details))
                         }
                     }
                 }
-                if (!notFound) LibraryRecordingPlayback(documentId)
+                if (!notFound) LibraryRecordingPlaybackButton(documentId = documentId, onOpenRecording = host.onOpenRecording)
                 val root = rootUuid
                 if (root != null) {
                     InfinityIconButton(
                         icon = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.library_doc_edit),
+                        contentDescription = stringResource(Res.string.library_doc_edit),
                         onClick = { host.onNavigateToSecondary(NavDestinations.docEditor(root, documentId)) },
                     )
                 }
             },
         ) { padding ->
             if (notFound) {
-                LibraryEmptyText(stringResource(R.string.library_doc_not_found))
+                LibraryEmptyText(stringResource(Res.string.library_doc_not_found))
                 return@LibraryPageFrame
             }
             val info = readyInsight
@@ -1222,7 +1360,9 @@ private fun LibraryDocumentPage(
                             .padding(top = padding.calculateTopPadding(), end = InfinitySpacing.ScreenHorizontal, bottom = padding.calculateBottomPadding()),
                         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
                     ) {
-                        info?.let { DocumentDetailCard(it, livePending, host) }
+                        if (info != null) {
+                            DocumentDetailCard(info, livePending, host)
+                        }
                         DocumentCitationsCard(documentId, host, titleStyle = MaterialTheme.typography.titleMedium)
                     }
                 }
@@ -1253,15 +1393,15 @@ private fun LibraryDocumentPage(
         InfinityBottomSheet(
             show = showDetails && !wide && !notFound,
             onDismiss = { showDetails = false },
-            title = stringResource(R.string.library_doc_agent_view),
+            title = stringResource(Res.string.library_doc_agent_view),
             scrollContent = true,
             dragGesturesEnabled = false,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large)) {
-                readyInsight?.let { info ->
+                if (readyInsight != null) {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = InfinitySpacing.Small)) {
-                            DocumentDetailSheet(info, livePending, host)
+                            DocumentDetailSheet(readyInsight, livePending, host)
                         }
                     }
                 }
@@ -1294,17 +1434,17 @@ private fun DocumentBodyState(
 ) {
     when (body) {
         Loaded.Loading -> Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.Center) {
-            com.promenar.infinity.ui.common.InfinityLoadingIndicator()
+            InfinityLoadingIndicator()
         }
         is Loaded.Ready -> {
             val value = body.value
             if (value == null || value.text.isBlank()) {
-                LibraryEmptyText(stringResource(R.string.library_doc_no_body))
+                LibraryEmptyText(stringResource(Res.string.library_doc_no_body))
                 return
             }
             Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
                 if (value.extracted) {
-                    Text(stringResource(R.string.library_doc_extracted), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.library_doc_extracted), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 SelectionContainer {
                     if (located != null) {
@@ -1316,7 +1456,7 @@ private fun DocumentBodyState(
                     }
                 }
                 if (value.truncated) {
-                    Text(stringResource(R.string.library_doc_truncated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.library_doc_truncated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1330,7 +1470,7 @@ private fun documentPending(info: DocumentInsight, livePending: PendingDocument?
 /** 宽屏右栏的详情卡。 */
 @Composable
 private fun DocumentDetailCard(info: DocumentInsight, livePending: PendingDocument?, host: LibraryPageHost) {
-    LibraryCard(title = stringResource(R.string.library_doc_agent_view), titleStyle = MaterialTheme.typography.titleMedium) {
+    LibraryCard(title = stringResource(Res.string.library_doc_agent_view), titleStyle = MaterialTheme.typography.titleMedium) {
         DocumentDetailSheet(info, livePending, host)
     }
 }
@@ -1338,41 +1478,42 @@ private fun DocumentDetailCard(info: DocumentInsight, livePending: PendingDocume
 /** 文档详情属性表，分索引、图谱与合集、文件三段；宽屏右栏与窄屏底部面板共用。 */
 @Composable
 private fun DocumentDetailSheet(info: DocumentInsight, livePending: PendingDocument?, host: LibraryPageHost) {
-    val context = LocalContext.current
     val busy by host.viewModel.busyDocuments.collectAsStateWithLifecycle()
     val enabled = info.documentId !in busy
     val pending = documentPending(info, livePending)
+    val sizeText = formatLibraryFileSize(info.sizeBytes)
+    val timeText = formatLibraryDateTime(info.lastModified)
     InfinityPropertySheet {
         DocumentStatusRow(info, pending, enabled, host)
-        InfinityPropertyRow(stringResource(R.string.library_doc_chunks), info.chunkCount.toString())
+        InfinityPropertyRow(stringResource(Res.string.library_doc_chunks), info.chunkCount.toString())
         InfinityPropertyDivider()
         if (info.mimeType == LOCAL_RECORDING_MIME) {
             InfinityPropertyRow(
-                label = stringResource(R.string.recording_library_ui_document),
-                value = stringResource(R.string.recording_local_document),
+                label = stringResource(Res.string.recording_library_ui_document),
+                value = stringResource(Res.string.recording_local_document),
             )
         } else {
             DocumentGraphRows(info, pending, enabled, host)
         }
         InfinityPropertyDivider()
         InfinityPropertyRow(
-            label = stringResource(R.string.library_doc_location),
+            label = stringResource(Res.string.library_doc_location),
             value = info.folderPath,
-            supporting = listOf(
-                Formatter.formatShortFileSize(context, info.sizeBytes),
-                DateUtils.formatDateTime(context, info.lastModified, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME),
-            ).joinToString(" $InfinityMetaSeparator "),
+            supporting = listOf(sizeText, timeText).joinToString(" $InfinityMetaSeparator "),
         )
-        info.source?.let { InfinityPropertyRow(stringResource(R.string.library_doc_source), it) }
-        if (info.versionCount > 0) InfinityPropertyRow(stringResource(R.string.library_doc_versions), info.versionCount.toString())
+        val source = info.source
+        if (source != null) {
+            InfinityPropertyRow(stringResource(Res.string.library_doc_source), source)
+        }
+        if (info.versionCount > 0) InfinityPropertyRow(stringResource(Res.string.library_doc_versions), info.versionCount.toString())
     }
 }
 
 /** 详情“状态”行的短状态；失败原因另起一行显示。 */
 @Composable
 private fun pendingStatusLabel(doc: PendingDocument): String = when (doc.kind) {
-    PendingKind.FAILED -> stringResource(R.string.library_pending_failed)
-    PendingKind.GRAPH_ATTENTION -> stringResource(R.string.library_graph_attention)
+    PendingKind.FAILED -> stringResource(Res.string.library_pending_failed)
+    PendingKind.GRAPH_ATTENTION -> stringResource(Res.string.library_graph_attention)
     else -> pendingStatusText(doc)
 }
 
@@ -1381,28 +1522,33 @@ private fun pendingStatusLabel(doc: PendingDocument): String = when (doc.kind) {
 private fun DocumentStatusRow(info: DocumentInsight, pending: PendingDocument?, enabled: Boolean, host: LibraryPageHost) {
     val problem = pending?.kind == PendingKind.FAILED || pending?.kind == PendingKind.STALE
     val color = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-    val action = when (pending?.kind) {
-        PendingKind.FAILED -> R.string.library_action_retry
-        PendingKind.STALE -> R.string.library_action_rebuild
+    val action: StringResource? = when (pending?.kind) {
+        PendingKind.FAILED -> Res.string.library_action_retry
+        PendingKind.STALE -> Res.string.library_action_rebuild
         else -> null
     }
     val reason = pending?.reason?.takeIf {
         pending.kind == PendingKind.FAILED || pending.kind == PendingKind.STALE || pending.kind == PendingKind.GRAPH_ATTENTION
     }
     InfinityPropertyRow(
-        label = stringResource(R.string.library_doc_status),
+        label = stringResource(Res.string.library_doc_status),
         valueContent = {
             if (pending == null) {
-                Text(stringResource(R.string.library_doc_status_indexed), style = MaterialTheme.typography.bodyMedium, color = color)
+                Text(stringResource(Res.string.library_doc_status_indexed), style = MaterialTheme.typography.bodyMedium, color = color)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                    pending.indexMotionState()?.let { IndexingIndicator(it) }
+                    val motion = pending.indexMotionState()
+                    if (motion != null) {
+                        IndexingIndicator(motion)
+                    }
                     Text(pendingStatusLabel(pending), style = MaterialTheme.typography.bodyMedium, color = color)
                 }
             }
         },
         supporting = reason,
-        trailing = if (action == null) null else {
+        trailing = if (action == null) {
+            null
+        } else {
             {
                 InfinityButton(
                     text = stringResource(action),
@@ -1419,28 +1565,28 @@ private fun DocumentStatusRow(info: DocumentInsight, pending: PendingDocument?, 
 /** 文档知识图谱状态的一行文字；文档详情“知识图谱”行与内屏页头信息行共用。 */
 @Composable
 internal fun documentGraphText(graph: DocumentGraphState, pending: PendingDocument?): String = when (graph) {
-        DocumentGraphState.NotExtracted -> stringResource(R.string.library_graph_state_none)
-        is DocumentGraphState.Extracting -> {
-            val progress = liveGraphProgress(graph.processed, graph.total, pending)
-            if (progress != null) stringResource(R.string.library_graph_state_extracting_progress, progress.first, progress.second)
-            else stringResource(R.string.library_graph_state_extracting)
-        }
-        is DocumentGraphState.Complete -> stringResource(R.string.library_graph_state_complete, graph.entities, graph.relations)
-        is DocumentGraphState.Partial -> stringResource(
-            R.string.library_graph_state_partial,
-            graph.processed,
-            graph.total,
-            stringResource(
-                when (graph.reason) {
-                    GraphStopReason.CALLS -> R.string.library_graph_budget_calls
-                    GraphStopReason.OUTPUT_TOKENS -> R.string.library_graph_budget_output
-                    GraphStopReason.DURATION -> R.string.library_graph_budget_duration
-                },
-            ),
-        )
-        is DocumentGraphState.ConfirmationRequired -> stringResource(R.string.library_graph_state_confirm)
-        is DocumentGraphState.Failed -> graph.reason
+    DocumentGraphState.NotExtracted -> stringResource(Res.string.library_graph_state_none)
+    is DocumentGraphState.Extracting -> {
+        val progress = liveGraphProgress(graph.processed, graph.total, pending)
+        if (progress != null) stringResource(Res.string.library_graph_state_extracting_progress, progress.first, progress.second)
+        else stringResource(Res.string.library_graph_state_extracting)
     }
+    is DocumentGraphState.Complete -> stringResource(Res.string.library_graph_state_complete, graph.entities, graph.relations)
+    is DocumentGraphState.Partial -> stringResource(
+        Res.string.library_graph_state_partial,
+        graph.processed,
+        graph.total,
+        stringResource(
+            when (graph.reason) {
+                GraphStopReason.CALLS -> Res.string.library_graph_budget_calls
+                GraphStopReason.OUTPUT_TOKENS -> Res.string.library_graph_budget_output
+                GraphStopReason.DURATION -> Res.string.library_graph_budget_duration
+            },
+        ),
+    )
+    is DocumentGraphState.ConfirmationRequired -> stringResource(Res.string.library_graph_state_confirm)
+    is DocumentGraphState.Failed -> graph.reason
+}
 
 /**
  * 详情第二段：知识图谱状态与动作（抽取、确认用量或重试）、实体标签、所属合集与合集归属。
@@ -1450,7 +1596,7 @@ internal fun documentGraphText(graph: DocumentGraphState, pending: PendingDocume
 private fun DocumentGraphRows(info: DocumentInsight, pending: PendingDocument?, enabled: Boolean, host: LibraryPageHost) {
     val graph = info.graph
     val text = documentGraphText(graph, pending)
-    val app = LocalContext.current.applicationContext as InfinityApplication
+    val kgHost = host.kgHost ?: resolveDefaultLibraryKgHost()
     var reextract by remember(info.documentId) { mutableStateOf(false) }
     var openSettings by remember(info.documentId) { mutableStateOf(false) }
     var openAssignment by remember(info.documentId) { mutableStateOf(false) }
@@ -1479,20 +1625,26 @@ private fun DocumentGraphRows(info: DocumentInsight, pending: PendingDocument?, 
     }
     // 文档还在排队、索引或解析失败时，先处理索引本身。
     val indexBusy = pending?.kind in setOf(PendingKind.QUEUED, PendingKind.INDEXING, PendingKind.FAILED)
-    val action: Pair<Int, () -> Unit>? = if (indexBusy) null else when (graph) {
-        DocumentGraphState.NotExtracted, is DocumentGraphState.ConfirmationRequired ->
-            (if (graph is DocumentGraphState.ConfirmationRequired) R.string.library_action_confirm_graph else R.string.library_action_extract_graph) to
-                { host.viewModel.requestGraphExtraction(info.documentId, info.name) }
-        is DocumentGraphState.Partial, is DocumentGraphState.Failed ->
-            R.string.library_action_retry_graph to { host.viewModel.retry(info.documentId) }
-        // 换了模型或提示词后可重新抽取，与批量抽取走同一个用量确认；旧图谱在新结果提交前保留。
-        is DocumentGraphState.Complete -> R.string.kgc_action_reextract to { reextract = host.collections.editable }
-        is DocumentGraphState.Extracting -> R.string.library_graph_state_extracting to {}
+    val action: Pair<StringResource, () -> Unit>? = if (indexBusy) {
+        null
+    } else {
+        when (graph) {
+            DocumentGraphState.NotExtracted, is DocumentGraphState.ConfirmationRequired ->
+                (if (graph is DocumentGraphState.ConfirmationRequired) Res.string.library_action_confirm_graph else Res.string.library_action_extract_graph) to
+                    { host.viewModel.requestGraphExtraction(info.documentId, info.name) }
+            is DocumentGraphState.Partial, is DocumentGraphState.Failed ->
+                Res.string.library_action_retry_graph to { host.viewModel.retry(info.documentId) }
+            // 换了模型或提示词后可重新抽取，与批量抽取走同一个用量确认；旧图谱在新结果提交前保留。
+            is DocumentGraphState.Complete -> Res.string.kgc_action_reextract to { reextract = host.collections.editable && kgHost != null }
+            is DocumentGraphState.Extracting -> Res.string.library_graph_state_extracting to {}
+        }
     }
     InfinityPropertyRow(
-        label = stringResource(R.string.library_graph_row),
+        label = stringResource(Res.string.library_graph_row),
         value = text,
-        trailing = if (action == null) null else {
+        trailing = if (action == null) {
+            null
+        } else {
             {
                 InfinityButton(
                     text = stringResource(action.first),
@@ -1513,48 +1665,56 @@ private fun DocumentGraphRows(info: DocumentInsight, pending: PendingDocument?, 
         enter = InfinityMotion.expandIn,
         exit = InfinityMotion.shrinkOut,
     ) {
-        heldEntities.value?.let { entities ->
+        val entities = heldEntities.value
+        if (entities != null) {
             InfinityPropertyValueAligned(Modifier.padding(bottom = InfinitySpacing.Small)) {
                 DocumentEntityChips(entities)
             }
         }
     }
-    collection?.let { current ->
-        val ordinal = current.ordinal
+    val currentCollection = collection
+    if (currentCollection != null) {
+        val ordinal = currentCollection.ordinal
         InfinityPropertyRow(
-            label = stringResource(R.string.kgc_doc_collection_row),
-            value = if (ordinal != null) stringResource(R.string.kgc_doc_collection_value, current.title, ordinal) else current.title,
-            onClick = { openSettings = host.collections.editable },
+            label = stringResource(Res.string.kgc_doc_collection_row),
+            value = if (ordinal != null) stringResource(Res.string.kgc_doc_collection_value, currentCollection.title, ordinal) else currentCollection.title,
+            onClick = { openSettings = host.collections.editable && kgHost != null },
             modifier = Modifier.testTag("library_doc_collection"),
         )
-        if (openSettings) {
-            KgCollectionSettingsHost(app, current.title, folderId = null, collectionId = current.collectionId) { openSettings = false }
+        if (openSettings && kgHost != null) {
+            KgCollectionSettingsHost(kgHost, currentCollection.title, folderId = null, collectionId = currentCollection.collectionId) { openSettings = false }
         }
     }
-    assignment?.let { current ->
+    val currentAssignment = assignment
+    if (currentAssignment != null) {
+        val collectionTitle = currentCollection?.title
+        val assignmentValue = when (currentAssignment.mode) {
+            KgDocumentSetting.FOLLOW_FOLDER -> stringResource(Res.string.kda_row_follow, currentAssignment.folderCollectionTitle)
+            KgDocumentSetting.COLLECTION -> if (collectionTitle != null) {
+                stringResource(Res.string.kda_row_collection, collectionTitle)
+            } else {
+                stringResource(Res.string.kda_mode_collection)
+            }
+            else -> stringResource(currentAssignment.mode.rowLabelResource())
+        }
         InfinityPropertyRow(
-            label = stringResource(R.string.kda_row),
-            value = when (current.mode) {
-                KgDocumentSetting.FOLLOW_FOLDER -> stringResource(R.string.kda_row_follow, current.folderCollectionTitle)
-                KgDocumentSetting.COLLECTION -> collection?.title?.let { stringResource(R.string.kda_row_collection, it) }
-                    ?: stringResource(R.string.kda_mode_collection)
-                else -> stringResource(current.mode.rowLabel())
-            },
-            onClick = { openAssignment = host.collections.editable },
+            label = stringResource(Res.string.kda_row),
+            value = assignmentValue,
+            onClick = { openAssignment = host.collections.editable && kgHost != null },
             modifier = Modifier.testTag("library_doc_assignment_row"),
         )
     }
-    if (openAssignment) {
+    if (openAssignment && kgHost != null) {
         DocumentCollectionAssignmentSheet(
-            app = app,
+            database = kgHost.database,
             documentId = info.documentId,
             documentName = info.name,
             onChanged = { assignmentVersion++ },
             onDismiss = { openAssignment = false },
         )
     }
-    if (reextract) {
-        KgBatchExtractionHost(app, KgBatchTarget.Documents(listOf(info.documentId)), onQueued = host.viewModel::reportGraphQueued) {
+    if (reextract && kgHost != null) {
+        KgBatchExtractionHost(kgHost, KgBatchTarget.Documents(listOf(info.documentId)), onQueued = host.viewModel::reportGraphQueued) {
             reextract = false
         }
     }
@@ -1614,16 +1774,16 @@ private fun DocumentAttentionBar(attention: DocumentAttention, enabled: Boolean,
     }
 }
 
-private fun documentAttentionText(attention: DocumentAttention): Int = when (attention) {
-    DocumentAttention.INDEX_FAILED -> R.string.library_pending_failed
-    DocumentAttention.STALE -> R.string.library_pending_stale
-    DocumentAttention.GRAPH_CONFIRM -> R.string.library_graph_state_confirm
+private fun documentAttentionText(attention: DocumentAttention): StringResource = when (attention) {
+    DocumentAttention.INDEX_FAILED -> Res.string.library_pending_failed
+    DocumentAttention.STALE -> Res.string.library_pending_stale
+    DocumentAttention.GRAPH_CONFIRM -> Res.string.library_graph_state_confirm
 }
 
-private fun documentAttentionAction(attention: DocumentAttention): Int = when (attention) {
-    DocumentAttention.INDEX_FAILED -> R.string.library_action_retry
-    DocumentAttention.STALE -> R.string.library_action_rebuild
-    DocumentAttention.GRAPH_CONFIRM -> R.string.library_action_confirm_graph
+private fun documentAttentionAction(attention: DocumentAttention): StringResource = when (attention) {
+    DocumentAttention.INDEX_FAILED -> Res.string.library_action_retry
+    DocumentAttention.STALE -> Res.string.library_action_rebuild
+    DocumentAttention.GRAPH_CONFIRM -> Res.string.library_action_confirm_graph
 }
 
 /** 提示条动作复用文档页已有的 ViewModel 调用。 */
@@ -1643,7 +1803,7 @@ private fun LibraryFragmentsContent(host: LibraryPageHost, padding: PaddingValue
     val groups by host.viewModel.fragmentGroups.collectAsStateWithLifecycle()
     ProvideUniformRowHeight(twoLine = groups.isNotEmpty()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            if (groups.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(R.string.library_fragments_empty)) }
+            if (groups.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(Res.string.library_fragments_empty)) }
             itemsIndexed(groups, key = { _, it -> it.sessionId }) { index, group ->
                 ProvideGroupedPress {
                     FragmentGroupRow(
@@ -1661,14 +1821,15 @@ private fun LibraryFragmentsContent(host: LibraryPageHost, padding: PaddingValue
 @Composable
 internal fun FragmentGroupRow(group: FragmentGroup, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val now = remember { System.currentTimeMillis() }
+    val timeText = formatLibraryRelativeMinuteTime(group.lastAt, now)
     InfinitySettingsItem(
         icon = Icons.Rounded.Forum,
-        title = group.sessionTitle ?: stringResource(R.string.library_fragments_deleted_session),
+        title = group.sessionTitle ?: stringResource(Res.string.library_fragments_deleted_session),
         titleColor = if (group.sessionTitle == null) MaterialTheme.colorScheme.onSurfaceVariant else null,
         subtitleSegments = listOfNotNull(
             group.agentName,
-            pluralStringResource(R.plurals.library_fragment_count, group.fragmentCount, group.fragmentCount),
-            DateUtils.getRelativeTimeSpanString(group.lastAt, now, DateUtils.MINUTE_IN_MILLIS).toString(),
+            pluralStringResource(Res.plurals.library_fragment_count, group.fragmentCount, group.fragmentCount),
+            timeText,
         ),
         singleLineTitle = true,
         subtitleMaxLines = 1,
@@ -1696,7 +1857,7 @@ private fun LibraryFragmentSessionPage(
         actions = {
             if (fragments.isNotEmpty()) {
                 InfinityButton(
-                    text = stringResource(R.string.library_fragments_clear),
+                    text = stringResource(Res.string.library_fragments_clear),
                     onClick = { confirmClear = true },
                     variant = InfinityButtonVariant.DestructiveSurface,
                     size = InfinityButtonSize.Compact,
@@ -1705,7 +1866,7 @@ private fun LibraryFragmentSessionPage(
         },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-            if (fragments.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(R.string.library_fragments_empty)) }
+            if (fragments.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(Res.string.library_fragments_empty)) }
             items(fragments, key = { it.id }) { fragment ->
                 Box(Modifier.animateItem()) { FragmentRow(fragment, onDelete = { host.viewModel.deleteFragment(fragment.id) }) }
             }
@@ -1713,9 +1874,9 @@ private fun LibraryFragmentSessionPage(
     }
     if (confirmClear) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.library_fragments_clear_title),
-            message = stringResource(R.string.library_fragments_clear_message),
-            confirmText = stringResource(R.string.library_fragments_clear),
+            title = stringResource(Res.string.library_fragments_clear_title),
+            message = stringResource(Res.string.library_fragments_clear_message),
+            confirmText = stringResource(Res.string.library_fragments_clear),
             onConfirm = {
                 confirmClear = false
                 host.viewModel.clearFragments(sessionId)
@@ -1729,12 +1890,12 @@ private fun LibraryFragmentSessionPage(
 
 @Composable
 private fun FragmentRow(fragment: ConversationFragment, onDelete: () -> Unit) {
-    val context = LocalContext.current
+    val createdText = formatLibraryDateTime(fragment.createdAt)
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = InfinitySpacing.Large, top = InfinitySpacing.Small, bottom = InfinitySpacing.Small), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).padding(top = InfinitySpacing.Small)) {
                 Text(
-                    DateUtils.formatDateTime(context, fragment.createdAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME),
+                    createdText,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline,
                 )
@@ -1744,7 +1905,7 @@ private fun FragmentRow(fragment: ConversationFragment, onDelete: () -> Unit) {
             }
             InfinityIconButton(
                 icon = Icons.Rounded.DeleteOutline,
-                contentDescription = stringResource(R.string.library_fragment_delete),
+                contentDescription = stringResource(Res.string.library_fragment_delete),
                 onClick = onDelete,
             )
         }
@@ -1761,8 +1922,8 @@ private fun LibraryMemoryPage(
     leading: LibraryLeading,
     crumbs: LibraryCrumbs?,
 ) {
-    val context = LocalContext.current
-    val memory: LongTermMemoryViewModel = viewModel(factory = LongTermMemoryViewModel.factory(context.applicationContext as Application))
+    val memoryFactory = host.memoryViewModelFactory ?: defaultLibraryMemoryViewModelFactory()
+    val memory: LongTermMemoryViewModel = viewModel(factory = memoryFactory)
     val enabled by memory.enabled.collectAsStateWithLifecycle()
     val items by memory.items.collectAsStateWithLifecycle()
     val query by memory.query.collectAsStateWithLifecycle()
@@ -1781,7 +1942,7 @@ private fun LibraryMemoryPage(
         actions = {
             InfinityIconButton(
                 icon = if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
-                contentDescription = stringResource(R.string.library_memory_search),
+                contentDescription = stringResource(Res.string.library_memory_search),
                 onClick = {
                     if (searching) memory.setQuery("")
                     searching = !searching
@@ -1795,7 +1956,7 @@ private fun LibraryMemoryPage(
                     value = query,
                     onValueChange = memory::setQuery,
                     singleLine = true,
-                    placeholder = { Text(stringResource(R.string.library_memory_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text(stringResource(Res.string.library_memory_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     textStyle = MaterialTheme.typography.bodyLarge.forInput(),
                     shape = MaterialTheme.shapes.extraLarge,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Small).keepsFocusOnTap(),
@@ -1821,13 +1982,13 @@ private fun LibraryMemoryPage(
                     ) {
                         Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
-                            stringResource(R.string.library_memory_disabled),
+                            stringResource(Res.string.library_memory_disabled),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
                         InfinityButton(
-                            text = stringResource(R.string.library_memory_enable),
+                            text = stringResource(Res.string.library_memory_enable),
                             onClick = { memory.setEnabled(true) },
                             variant = InfinityButtonVariant.AccentSurface,
                             size = InfinityButtonSize.Compact,
@@ -1874,6 +2035,8 @@ private fun LibraryMemoryPage(
 /** 知识图谱整页嵌入：沿用图谱页自己的顶栏与实体搜索，最左侧按钮换成资料页的展开 / 还原或返回。 */
 @Composable
 private fun LibraryGraphPage(host: LibraryPageHost, leading: LibraryLeading) {
+    val graphFactory = host.knowledgeGraphViewModelFactory ?: defaultLibraryKnowledgeGraphViewModelFactory()
+    val graphViewModel: KnowledgeGraphViewModel = viewModel(factory = graphFactory)
     val leadingButton: @Composable () -> Unit = {
         when (leading) {
             is LibraryLeading.Expand -> LibraryExpandButton(leading.expanded, leading.onToggle)
@@ -1883,6 +2046,7 @@ private fun LibraryGraphPage(host: LibraryPageHost, leading: LibraryLeading) {
     Box(Modifier.fillMaxSize().testTag(LibraryTags.page("graph"))) {
         CompositionLocalProvider(LocalInfinitySettingsLeading provides leadingButton) {
             KnowledgeGraphScreen(
+                viewModel = graphViewModel,
                 onNavigateBack = { host.navigator.back() },
                 onOpenSession = host.onOpenSession,
             )

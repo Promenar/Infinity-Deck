@@ -3,7 +3,8 @@ package com.promenar.infinity.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.promenar.infinity.InfinityApplication
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.domain.files.ExplorerSearch
 import com.promenar.infinity.domain.files.ExplorerSearchQuery
 import com.promenar.infinity.domain.files.ExplorerSearchSnapshot
@@ -15,6 +16,7 @@ import com.promenar.infinity.domain.library.AskHitKind
 import com.promenar.infinity.domain.library.AskMode
 import com.promenar.infinity.domain.library.AskScope
 import com.promenar.infinity.domain.library.LibraryAskService
+import com.promenar.infinity.platform.LegacyApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -244,13 +246,21 @@ class LibraryAskViewModel(
         private const val STOP_TIMEOUT_MS = 5_000L
         internal const val KEYWORD_DEBOUNCE_MS = 250L
 
-        fun factory(application: InfinityApplication): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = LibraryAskViewModel(
-                service = application.libraryAskService,
-                explorerSearch = application.fileManagerServices.explorerSearch,
-                locationsFlow = application.fileManagerServices.locations.observeLibraryLocations(),
-            ) as T
+        fun factory(
+            service: LibraryAskService,
+            explorerSearch: ExplorerSearch? = null,
+            locationsFlow: Flow<List<FileLocation>>? = null,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                LibraryAskViewModel(
+                    service = service,
+                    explorerSearch = explorerSearch,
+                    locationsFlow = locationsFlow,
+                )
+            }
         }
+
+        fun factory(application: LegacyApplication): ViewModelProvider.Factory =
+            legacyLibraryAskViewModelFactory(application)
     }
 }
