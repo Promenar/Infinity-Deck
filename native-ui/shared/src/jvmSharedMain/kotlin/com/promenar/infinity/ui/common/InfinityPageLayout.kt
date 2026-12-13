@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -36,11 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,23 +148,6 @@ fun InfinityPageLayout(
             ) {
                 content()
             }
-        }
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF131315)
-@Composable
-private fun InfinityPageLayoutPreview() {
-    InfinityTheme {
-        InfinityPageLayout(
-            title = "Settings",
-            onBack = {}
-        ) {
-            Text(
-                text = "Page content goes here",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
         }
     }
 }

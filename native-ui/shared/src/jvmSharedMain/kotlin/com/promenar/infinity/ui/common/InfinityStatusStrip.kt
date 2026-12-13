@@ -25,16 +25,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.status_strip_dismiss
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /** 状态条的四种语义色。 */
 enum class InfinityStatusKind { Success, Error, Info, Warning }
@@ -93,7 +94,7 @@ fun InfinityStatusStrip(
                     onClick = onDismiss,
                     enabled = dismissEnabled,
                     variant = InfinityIconButtonVariant.Ghost,
-                    contentDescription = stringResource(R.string.status_strip_dismiss),
+                    contentDescription = stringResource(Res.string.status_strip_dismiss),
                     accentOverride = content.copy(alpha = if (dismissEnabled) 0.85f else 0.4f),
                     modifier = dismissModifier.size(48.dp),
                 ) {

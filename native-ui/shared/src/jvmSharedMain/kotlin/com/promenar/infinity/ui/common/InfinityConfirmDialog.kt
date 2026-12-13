@@ -1,19 +1,11 @@
 package com.promenar.infinity.ui.common
 
-import android.os.Build
-import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityPureWhite
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,11 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,34 +26,33 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import com.promenar.infinity.R
+import com.promenar.infinity.platform.PlatformDialogWindowEffect
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityShapes
-import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 全站唯一的对话框：确认、提示与单字段输入都用它，自带窗口，不再外包 `Dialog`。
@@ -80,7 +68,7 @@ fun InfinityConfirmDialog(
     title: String,
     message: String,
     confirmText: String,
-    cancelText: String? = stringResource(R.string.common_btn_cancel),
+    cancelText: String? = stringResource(Res.string.common_btn_cancel),
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     isDestructive: Boolean = false,
@@ -100,7 +88,7 @@ fun InfinityConfirmDialog(
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         CompositionLocalProvider(LocalRowHeightGroup provides null) {
-            DialogWindowBackdrop()
+            PlatformDialogWindowEffect(dimAmount = DIALOG_DIM_AMOUNT)
             // 预览与截图只渲染首帧，直接从终态开始。
             val settled = LocalInspectionMode.current
             val alpha = remember { Animatable(if (settled) 1f else 0f) }
@@ -146,27 +134,13 @@ fun InfinityConfirmDialog(
     }
 }
 
-/** 对话框窗口背后的界面：加深遮罩，系统支持时再虚化。 */
-@Composable
-private fun DialogWindowBackdrop() {
-    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
-    val radius = with(LocalDensity.current) { DIALOG_BLUR_BEHIND.roundToPx() }
-    SideEffect {
-        window.setDimAmount(DIALOG_DIM_AMOUNT)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.attributes = window.attributes.apply { blurBehindRadius = radius }
-        }
-    }
-}
-
 /** 对话框卡片本身，不含窗口；截图测试与预览直接渲染它。 */
 @Composable
 internal fun InfinityConfirmDialogCard(
     title: String,
     message: String,
     confirmText: String,
-    cancelText: String? = stringResource(R.string.common_btn_cancel),
+    cancelText: String? = stringResource(Res.string.common_btn_cancel),
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     isDestructive: Boolean = false,
@@ -312,7 +286,6 @@ private fun DialogButtons(
     confirmButtonModifier: Modifier,
     cancelButtonModifier: Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val style = InfinityTypography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -364,38 +337,7 @@ private const val DIALOG_ENTER_SCALE = 0.92f
 private const val DIALOG_FADE_MILLIS = 120
 private const val DIALOG_DIM_AMOUNT = 0.56f
 private const val DIALOG_CARD_ALPHA = 0.94f
-private val DIALOG_BLUR_BEHIND: Dp = 16.dp
 private val DIALOG_BUTTON_HEIGHT: Dp = 46.dp
 private val DIALOG_STANDARD_BUTTON_HEIGHT: Dp = 42.dp
 private val DIALOG_BUTTON_GAP: Dp = 10.dp
 private val DIALOG_BUTTON_PADDING: Dp = 16.dp
-
-@Preview(showBackground = true, backgroundColor = 0xFF131315)
-@Composable
-private fun InfinityConfirmDialogPreview() {
-    InfinityTheme {
-        InfinityConfirmDialogCard(
-            title = "Delete Session",
-            message = "Are you sure you want to delete this session? This action cannot be undone.",
-            confirmText = "Delete",
-            onConfirm = {},
-            onCancel = {},
-            isDestructive = true
-        )
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF131315)
-@Composable
-private fun InfinityConfirmDialogNormalPreview() {
-    InfinityTheme {
-        InfinityConfirmDialogCard(
-            title = "Clear Cache",
-            message = "This will clear all cached data. Your sessions will not be affected.",
-            confirmText = "Clear",
-            onConfirm = {},
-            onCancel = {},
-            isDestructive = false
-        )
-    }
-}

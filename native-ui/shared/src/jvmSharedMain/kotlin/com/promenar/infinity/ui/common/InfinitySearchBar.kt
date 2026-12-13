@@ -37,23 +37,23 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cd_clear
+import com.promenar.infinity.resources.common_search_placeholder
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.forInput
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun InfinitySearchBar(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = stringResource(R.string.common_search_placeholder),
+    placeholder: String = stringResource(Res.string.common_search_placeholder),
     onSearch: (() -> Unit)? = null,
     onEscape: (() -> Unit)? = null,
     // 作用于输入框本身，供调用方挂接焦点请求等。
@@ -172,34 +172,12 @@ fun InfinitySearchBar(
             if (value.isNotEmpty()) {
                 InfinityIconButton(
                     icon = Icons.Rounded.Clear,
-                    contentDescription = stringResource(R.string.common_cd_clear),
+                    contentDescription = stringResource(Res.string.common_cd_clear),
                     onClick = { onValueChange("") },
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
                 )
             }
         }
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF131315)
-@Composable
-private fun InfinitySearchBarEmptyPreview() {
-    InfinityTheme {
-        InfinitySearchBar(
-            value = "",
-            onValueChange = {}
-        )
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF131315)
-@Composable
-private fun InfinitySearchBarWithTextPreview() {
-    InfinityTheme {
-        InfinitySearchBar(
-            value = "DeepSeek",
-            onValueChange = {}
-        )
     }
 }

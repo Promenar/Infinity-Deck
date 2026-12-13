@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -28,8 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -46,10 +45,10 @@ fun SwipeableItem(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val configuration = LocalConfiguration.current
     val density = LocalDensity.current
+    val windowWidthPx = LocalWindowInfo.current.containerSize.width
     val actionWidth = with(density) { 80.dp.toPx() }
-    val threshold = with(density) { configuration.screenWidthDp.dp.toPx() } * 0.25f
+    val threshold = (if (windowWidthPx > 0) windowWidthPx.toFloat() else with(density) { 360.dp.toPx() }) * 0.25f
     val maxOffset = actionWidth * 2.5f
 
     val offsetX = remember { Animatable(0f) }

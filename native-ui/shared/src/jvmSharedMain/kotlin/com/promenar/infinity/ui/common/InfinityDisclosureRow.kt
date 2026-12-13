@@ -18,12 +18,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.shared_btn_retry
 import com.promenar.infinity.ui.theme.InfinityMotion
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 展开/收起折叠行：次要色文字后跟方向箭头，整行可点，触控高度 48dp。
@@ -71,7 +72,7 @@ fun InfinityDisclosureRow(
 fun InfinityRetryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    text: String = stringResource(R.string.shared_btn_retry),
+    text: String = stringResource(Res.string.shared_btn_retry),
     enabled: Boolean = true,
 ) {
     InfinityPillButton(text = text, onClick = onClick, modifier = modifier, icon = Icons.Rounded.Refresh, enabled = enabled)

@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.common
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -24,16 +23,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.common_search_placeholder
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.stringResource
 
 /** 二级页顶栏搜索的状态；查询与开关由调用方持有。 */
 data class InfinityPageSearch(
@@ -50,7 +53,7 @@ data class InfinityPageSearch(
  *
  * 退出搜索时清空查询，回到页面完整内容。[search] 为 null（例如内容尚未就绪）时只显示标题与操作。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun InfinitySearchTopBar(
     title: String? = null,
@@ -62,7 +65,7 @@ fun InfinitySearchTopBar(
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val placeholder = search?.placeholder ?: stringResource(R.string.common_search_placeholder)
+    val placeholder = search?.placeholder ?: stringResource(Res.string.common_search_placeholder)
     val searching = search?.active == true
     val exitSearch: () -> Unit = {
         focusManager.clearFocus()
@@ -141,6 +144,7 @@ fun InfinitySearchTopBar(
  * 没有顶栏的面板（如检视器页签）里的工具行搜索：平时显示 [title] 与操作按钮，
  * 点放大镜后整行换成搜索框；关闭按钮或系统返回退出搜索并清空查询。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun InfinityToolbarSearch(
     search: InfinityPageSearch,
@@ -151,7 +155,7 @@ fun InfinityToolbarSearch(
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val placeholder = search.placeholder ?: stringResource(R.string.common_search_placeholder)
+    val placeholder = search.placeholder ?: stringResource(Res.string.common_search_placeholder)
     val exitSearch: () -> Unit = {
         focusManager.clearFocus()
         search.onQueryChange("")
@@ -187,7 +191,7 @@ fun InfinityToolbarSearch(
                 )
                 InfinityIconButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.common_btn_cancel),
+                    contentDescription = stringResource(Res.string.common_btn_cancel),
                     onClick = exitSearch,
                     modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
                 )

@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.common
 
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -26,15 +25,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -81,10 +78,10 @@ fun resolveInfinityPopoverAlign(align: InfinityPopoverAlign, anchor: IntRect, wi
 class InfinityPopoverAnchor {
     var bounds by mutableStateOf<IntRect?>(null)
         internal set
-    private var dismissedAt = 0L
+    private var dismissedAtNanos: Long? = null
 
     internal fun markDismissed() {
-        dismissedAt = SystemClock.uptimeMillis()
+        dismissedAtNanos = System.nanoTime()
     }
 
     /**
@@ -95,13 +92,13 @@ class InfinityPopoverAnchor {
     }
 
     fun consumeRecentDismiss(): Boolean {
-        val recent = SystemClock.uptimeMillis() - dismissedAt < RE_OPEN_GUARD_MS
-        dismissedAt = 0L
-        return recent
+        val at = dismissedAtNanos ?: return false
+        dismissedAtNanos = null
+        return System.nanoTime() - at < RE_OPEN_GUARD_NANOS
     }
 
     private companion object {
-        const val RE_OPEN_GUARD_MS = 400L
+        const val RE_OPEN_GUARD_NANOS = 400_000_000L
     }
 }
 
@@ -207,7 +204,7 @@ fun rememberInfinityPopoverBounds(): InfinityPopoverBounds {
     val marginPx = with(density) { InfinitySpacing.Large.roundToPx() }
     val gapPx = with(density) { InfinitySpacing.XSmall.roundToPx() }
     val safeDrawing = WindowInsets.safeDrawing
-    val rootHeightPx = LocalView.current.rootView.height
+    val rootHeightPx = LocalWindowInfo.current.containerSize.height
     return InfinityPopoverBounds(
         topLimitPx = safeDrawing.getTop(density) + marginPx,
         bottomLimitPx = rootHeightPx - safeDrawing.getBottom(density) - marginPx,
@@ -245,14 +242,15 @@ fun InfinityPopover(
     val provider = remember(bounds, side, align, anchorBounds) {
         InfinityAnchorPositionProvider(bounds, side, align, anchorBounds)
     }
-    val screenCapPx = with(density) { (LocalConfiguration.current.screenHeightDp * 0.7f).dp.roundToPx() }
+    val containerSize = LocalWindowInfo.current.containerSize
+    val screenCapPx = (containerSize.height * 0.7f).roundToInt()
     val maxHeight = with(density) { bounds.availableHeight(anchorBounds).coerceAtMost(screenCapPx).toDp() }
-    val windowWidth = LocalConfiguration.current.screenWidthDp.dp
-    val popoverWidth = width.coerceAtMost(windowWidth - InfinitySpacing.Large * 2)
+    val windowWidth = with(density) { containerSize.width.toDp() }
+    val popoverWidth = width.coerceAtMost((windowWidth - InfinitySpacing.Large * 2).coerceAtLeast(0.dp))
     val direction = LocalLayoutDirection.current
     val origin = infinityPopoverTransformOrigin(
         side,
-        resolveInfinityPopoverAlign(align, anchorBounds, LocalView.current.rootView.width, direction),
+        resolveInfinityPopoverAlign(align, anchorBounds, containerSize.width, direction),
         direction,
     )
     Popup(

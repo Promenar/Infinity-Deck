@@ -3,7 +3,6 @@ package com.promenar.infinity.ui.common
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,14 +10,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import kotlinx.coroutines.flow.collectLatest
-
-private val applicationStreamAnimationSettings = StreamAnimationSettings(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
 @Composable
 internal fun rememberSmoothStreamContent(
@@ -65,10 +59,5 @@ internal fun rememberSmoothStreamingContent(
 }
 
 @Composable
-internal fun rememberStreamAnimationsEnabled(): Boolean? {
-    if (LocalInspectionMode.current) return false
-    val resolver = LocalContext.current.applicationContext.contentResolver
-    val state = remember(resolver) { applicationStreamAnimationSettings.state(resolver) }
-    val enabled by state.collectAsState()
-    return enabled
-}
+internal fun rememberStreamAnimationsEnabled(): Boolean? =
+    if (LocalInspectionMode.current) false else rememberAnimationsEnabled()

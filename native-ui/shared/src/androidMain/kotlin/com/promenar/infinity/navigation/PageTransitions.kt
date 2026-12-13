@@ -62,9 +62,6 @@ import com.promenar.infinity.ui.theme.InfinityMotion
  */
 internal enum class PageChange { INSTANT, SAME_LEVEL, PUSH, POP, PREDICTIVE_POP }
 
-/** 换页中页面所处的层：上层带左缘阴影，下层随进度压暗；叠化与无动画时都不画。 */
-internal enum class PageLayer { NONE, TOP, UNDER }
-
 /** 返回一律是视差返回；前进时 [instant] 优先于 [sameLevel]。 */
 internal fun pageChange(pop: Boolean, instant: Boolean, sameLevel: Boolean): PageChange = when {
     pop -> PageChange.POP

@@ -12,12 +12,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.numeric_unlimited
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun InfinityValueRow(
@@ -74,7 +75,7 @@ internal fun numericValueLabel(spec: NumericSettingSpec, value: Double): String 
     val labelRes = spec.selectedPreset(value)?.labelRes
     return when {
         labelRes != null -> stringResource(labelRes)
-        spec.isUnlimited(value) -> stringResource(R.string.numeric_unlimited)
+        spec.isUnlimited(value) -> stringResource(Res.string.numeric_unlimited)
         else -> spec.format(value)
     }
 }

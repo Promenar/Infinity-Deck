@@ -1,10 +1,5 @@
 package com.promenar.infinity.ui.common
 
-import androidx.activity.OnBackPressedDispatcher
-import androidx.activity.OnBackPressedDispatcherOwner
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -29,7 +24,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.PredictiveBackHandler
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,16 +34,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.NavigationEventDispatcherOwner
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
 import com.promenar.infinity.navigation.PageLayer
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureBlack
@@ -134,6 +124,7 @@ object InfinityPaneTags {
  * 层级用 [InfinityPaneLevel] 叠放：下层保持组合、不接收返回，上层弹出后下层原样恢复。
  * 整页覆盖时系统返回手势跟手进行，手感与页面级换页一致（见 [InfinityPaneBackState]）；按键与按钮返回仍是原有的层级过渡。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun InfinityAdaptivePaneHost(
     paneVisible: Boolean,
@@ -432,41 +423,14 @@ private fun Modifier.paneBackEffect(back: InfinityPaneBackState, dark: Boolean, 
  */
 @Composable
 fun InfinityWindowBackScope(content: @Composable () -> Unit) {
-    val view = LocalView.current
-    val owner = remember(view) { view.findViewTreeOnBackPressedDispatcherOwner() }
-    val events = remember(view) { view.findViewTreeNavigationEventDispatcherOwner() }
-    val provided = listOfNotNull(
-        owner?.let { LocalOnBackPressedDispatcherOwner provides it },
-        events?.let { LocalNavigationEventDispatcherOwner provides it },
-    )
-    CompositionLocalProvider(*provided.toTypedArray(), content = content)
+    PlatformAdaptiveWindowBackHost(content)
 }
 
 /**
  * [active] 为 false 时，内容中的 BackHandler、PredictiveBackHandler 与 NavHost 改挂到不接收系统返回的调度器上；
  * 重新激活时按当前时刻重新注册，排在已有的返回处理之前。切换只换提供的值，不改变组合结构，内容状态保留。
- * BackHandler 优先取 [LocalNavigationEventDispatcherOwner]，取不到才用 [LocalOnBackPressedDispatcherOwner]，两者都要替换。
  */
 @Composable
 fun InfinityBackScope(active: Boolean, content: @Composable () -> Unit) {
-    val parent = LocalOnBackPressedDispatcherOwner.current
-    val parentEvents = LocalNavigationEventDispatcherOwner.current
-    if (parent == null && parentEvents == null) {
-        content()
-        return
-    }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val inert = remember(lifecycleOwner) {
-        // 两个调度器都是没有输入来源的根调度器，系统返回不会派发到这里。
-        object : OnBackPressedDispatcherOwner, NavigationEventDispatcherOwner {
-            override val onBackPressedDispatcher = OnBackPressedDispatcher()
-            override val navigationEventDispatcher = NavigationEventDispatcher()
-            override val lifecycle: Lifecycle get() = lifecycleOwner.lifecycle
-        }
-    }
-    val provided = listOfNotNull(
-        parent?.let { LocalOnBackPressedDispatcherOwner provides if (active) it else inert },
-        parentEvents?.let { LocalNavigationEventDispatcherOwner provides if (active) it else inert },
-    )
-    CompositionLocalProvider(*provided.toTypedArray(), content = content)
+    PlatformAdaptiveBackHost(active = active, content = content)
 }

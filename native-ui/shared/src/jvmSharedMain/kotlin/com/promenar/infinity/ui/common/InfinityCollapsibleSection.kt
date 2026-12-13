@@ -24,13 +24,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
-import com.promenar.infinity.ui.theme.InfinityTheme
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cd_collapse
+import com.promenar.infinity.resources.common_cd_expand
 import com.promenar.infinity.ui.theme.InfinityTypography
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun InfinityCollapsibleSection(
@@ -39,8 +40,9 @@ fun InfinityCollapsibleSection(
     content: @Composable () -> Unit
 ) {
     var expanded by remember { mutableStateOf(initiallyExpanded) }
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val animDuration = if (screenWidthDp < 360) 150 else 300
+    val widthPx = LocalWindowInfo.current.containerSize.width
+    val screenWidthDp = if (widthPx > 0) with(LocalDensity.current) { widthPx.toDp() } else 400.dp
+    val animDuration = if (screenWidthDp < 360.dp) 150 else 300
 
     Column(
         modifier = Modifier
@@ -59,7 +61,7 @@ fun InfinityCollapsibleSection(
                 } else {
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight
                 },
-                contentDescription = if (expanded) stringResource(R.string.common_cd_collapse) else stringResource(R.string.common_cd_expand),
+                contentDescription = if (expanded) stringResource(Res.string.common_cd_collapse) else stringResource(Res.string.common_cd_expand),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
@@ -78,40 +80,6 @@ fun InfinityCollapsibleSection(
                 Spacer(modifier = Modifier.height(8.dp))
                 content()
             }
-        }
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF131315)
-@Composable
-private fun InfinityCollapsibleSectionCollapsedPreview() {
-    InfinityTheme {
-        InfinityCollapsibleSection(
-            title = "Advanced Settings",
-            initiallyExpanded = false
-        ) {
-            Text(
-                text = "Hidden content here",
-                style = InfinityTypography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF131315)
-@Composable
-private fun InfinityCollapsibleSectionExpandedPreview() {
-    InfinityTheme {
-        InfinityCollapsibleSection(
-            title = "Advanced Settings",
-            initiallyExpanded = true
-        ) {
-            Text(
-                text = "Visible content here",
-                style = InfinityTypography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

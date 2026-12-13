@@ -1,14 +1,11 @@
 package com.promenar.infinity.ui.common
 
-import android.text.InputType
-import android.view.inputmethod.EditorInfo
-import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
@@ -22,33 +19,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.PlatformTextInputMethodRequest
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.field_row_secret_saved
+import com.promenar.infinity.resources.secret_field_clear
+import com.promenar.infinity.resources.secret_field_hide
+import com.promenar.infinity.resources.secret_field_placeholder
+import com.promenar.infinity.resources.secret_field_show
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
 
 internal const val SECRET_REVEAL_TIMEOUT_MILLIS = 15_000L
 private const val STORED_SECRET_MASK = "****"
@@ -62,36 +62,14 @@ private const val STORED_SECRET_FRAMELESS_MASK = "••••••••"
 val SecretKeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false)
 
 /**
- * 密钥输入向输入法声明的类型：普通文本并关闭候选词。不得带任何密码变体——ColorOS 对
- * 可见密码变体同样强制切换系统安全键盘（实测 com.oplus.securitykeyboard）。
- */
-internal const val SECRET_INPUT_TYPE = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-
-/**
  * 应用自管的密钥与口令不进入系统自动填充：密码管理器既不弹出保存提示，也不往里填入。
  * 文本框默认声明为可填充文本，此修饰须加在文本框的外层 modifier 上才能覆盖。
  */
 fun Modifier.excludeFromAutofill(): Modifier = semantics { contentDataType = ContentDataType.None }
 
-internal fun secretImeOptions(imeOptions: Int): Int = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-
-/** 包裹密钥输入框：改写输入法请求，保证普通键盘可粘贴，同时要求输入法不记录输入内容。 */
-@OptIn(ExperimentalComposeUiApi::class)
+/** 包裹密钥输入框：Android 端改写输入法请求关闭联想与学习并保持可粘贴；桌面端直通。 */
 @Composable
-fun SecretTextInput(content: @Composable () -> Unit) {
-    InterceptPlatformTextInput(
-        interceptor = { request, nextHandler ->
-            val secretRequest = PlatformTextInputMethodRequest { outAttributes ->
-                request.createInputConnection(outAttributes).also {
-                    outAttributes.inputType = SECRET_INPUT_TYPE
-                    outAttributes.imeOptions = secretImeOptions(outAttributes.imeOptions)
-                }
-            }
-            nextHandler.startInputMethod(secretRequest)
-        },
-        content = content,
-    )
-}
+expect fun SecretTextInput(content: @Composable () -> Unit)
 
 /**
  * 全站统一的短生命周期密钥输入框。
@@ -108,7 +86,7 @@ fun SecretField(
     onRevealRequest: suspend () -> CharArray?,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = stringResource(R.string.secret_field_placeholder),
+    placeholder: String = stringResource(Res.string.secret_field_placeholder),
     label: String? = null,
     supportingText: String? = null,
     isError: Boolean = false,
@@ -169,9 +147,10 @@ fun SecretField(
         }
     }
 
+    val currentSecret = transientSecret
     val displayValue = when {
         value.isNotEmpty() -> value
-        visible && transientSecret != null -> transientSecret!!.concatToString()
+        visible && currentSecret != null -> currentSecret.concatToString()
         hasStoredSecret -> STORED_SECRET_MASK
         else -> ""
     }
@@ -200,7 +179,7 @@ fun SecretField(
                 InfinityIconButton(
                     icon = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                     contentDescription = stringResource(
-                        if (visible) R.string.secret_field_hide else R.string.secret_field_show,
+                        if (visible) Res.string.secret_field_hide else Res.string.secret_field_show,
                     ),
                     onClick = {
                         if (visible) {
@@ -243,7 +222,7 @@ fun SecretField(
                 )
                 InfinityIconButton(
                     icon = Icons.Rounded.Clear,
-                    contentDescription = stringResource(R.string.secret_field_clear),
+                    contentDescription = stringResource(Res.string.secret_field_clear),
                     onClick = {
                         hide()
                         onValueChange("")
@@ -317,7 +296,7 @@ fun SecretField(
 @Composable
 private fun StoredSecretBadge() {
     androidx.compose.material3.Text(
-        text = stringResource(R.string.field_row_secret_saved),
+        text = stringResource(Res.string.field_row_secret_saved),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
