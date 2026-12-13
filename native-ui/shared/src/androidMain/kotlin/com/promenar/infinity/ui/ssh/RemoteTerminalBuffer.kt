@@ -6,7 +6,9 @@ import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 
 /** 仅桥接远端 PTY；不创建 Termux 本地会话或本地进程。 */
-internal class RemoteTerminalBuffer(columns: Int = 80, rows: Int = 24) {
+internal class RemoteTerminalBuffer(columns: Int, rows: Int) {
+    constructor() : this(80, 24)
+
     var onInput: (String) -> Unit = {}
     var onChanged: (() -> Unit)? = null
 
@@ -30,6 +32,9 @@ internal class RemoteTerminalBuffer(columns: Int = 80, rows: Int = 24) {
         SilentTerminalClient,
     )
 
+    val isCursorKeysApplicationMode: Boolean
+        get() = emulator.isCursorKeysApplicationMode
+
     fun append(output: String) {
         val bytes = output.toByteArray(Charsets.UTF_8)
         try {
@@ -38,6 +43,15 @@ internal class RemoteTerminalBuffer(columns: Int = 80, rows: Int = 24) {
             emulator.clearScrollCounter()
         } finally {
             bytes.fill(0)
+        }
+    }
+
+    fun resize(columns: Int, rows: Int) {
+        val safeCols = columns.coerceIn(2, 320)
+        val safeRows = rows.coerceIn(2, 200)
+        if (safeCols != emulator.mColumns || safeRows != emulator.mRows) {
+            emulator.resize(safeCols, safeRows)
+            onChanged?.invoke()
         }
     }
 
