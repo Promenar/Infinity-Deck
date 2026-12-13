@@ -23,11 +23,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.settings_command_copied
+import com.promenar.infinity.resources.settings_command_label
+import com.promenar.infinity.resources.settings_copy_command
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 /** 命令以原文复制；横向滚动仅作用于自有文本容器，不进入第三方渲染回调。 */
 @Composable
@@ -41,7 +44,7 @@ fun InfinityCommandBlock(
     val clipboard = LocalClipboardManager.current
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val copiedMessage = stringResource(R.string.settings_command_copied)
+    val copiedMessage = stringResource(Res.string.settings_command_copied)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -54,14 +57,14 @@ fun InfinityCommandBlock(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        stringResource(R.string.settings_command_label),
+                        stringResource(Res.string.settings_command_label),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
                     InfinityIconButton(
                         icon = Icons.Rounded.ContentCopy,
-                        contentDescription = stringResource(R.string.settings_copy_command),
+                        contentDescription = stringResource(Res.string.settings_copy_command),
                         enabled = enabled,
                         onClick = {
                             haptics.perform(InfinityHapticEvent.CONFIRM)

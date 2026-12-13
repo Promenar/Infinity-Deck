@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -153,24 +152,6 @@ internal fun infinityMenuPlacement(
     val y = rawY.coerceIn(limits.topLimitPx, maxY)
     return InfinityMenuPlacement(IntOffset(x, y), originX = if (growRight) 0f else 1f, originY = if (below) 0f else 1f)
 }
-
-/**
- * 长按菜单的按住位置：给触发长按的元素加 [Modifier.infinityMenuTouch]，每次按下记下手指的窗口坐标，
- * 交给 [InfinityDropdownMenu] 的 `touch` 后菜单从按住的位置长出。无障碍操作等没有按下的打开方式仍贴着锚点。
- */
-@Stable
-class InfinityMenuTouch {
-    internal var windowPoint by mutableStateOf<IntOffset?>(null)
-    internal var coordinates: LayoutCoordinates? = null
-
-    /** 菜单关闭后清掉，下次由键盘或无障碍打开时不沿用旧位置。 */
-    fun clear() {
-        windowPoint = null
-    }
-}
-
-@Composable
-fun rememberInfinityMenuTouch(): InfinityMenuTouch = remember { InfinityMenuTouch() }
 
 /**
  * 菜单这一轮打开时的按住点：只在从关到开的那一刻取，开着时再按别处不跟着走；

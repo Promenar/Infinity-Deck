@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.common
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,27 +24,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.common_search_placeholder
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 主标签页（对话、资料、设置）共用的大标题页头。
@@ -54,6 +54,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
  * 标题行下方展开搜索框并自动聚焦，返回键或“取消”退出搜索并清空查询。
  * 页头自带状态栏内边距，放在 Scaffold 的 topBar 槽位即可。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun InfinityTabHeader(
     title: String,
@@ -62,7 +63,7 @@ fun InfinityTabHeader(
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     onSearchActiveChange: ((Boolean) -> Unit)? = null,
-    searchPlaceholder: String = stringResource(R.string.common_search_placeholder),
+    searchPlaceholder: String = stringResource(Res.string.common_search_placeholder),
     searchFieldTag: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -131,7 +132,7 @@ fun InfinityTabHeader(
                 )
                 Spacer(Modifier.width(InfinitySpacing.XSmall))
                 InfinityButton(
-                    text = stringResource(R.string.common_btn_cancel),
+                    text = stringResource(Res.string.common_btn_cancel),
                     onClick = exitSearch,
                     variant = InfinityButtonVariant.Subtle,
                     size = InfinityButtonSize.Compact,

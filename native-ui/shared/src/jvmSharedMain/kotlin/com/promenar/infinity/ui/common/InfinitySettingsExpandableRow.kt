@@ -22,14 +22,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cd_collapse
+import com.promenar.infinity.resources.common_cd_expand
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 设置分组内的折叠行：外观与普通设置行一致，点按展开或收起其下的设置行，箭头随之翻转。
@@ -46,7 +48,7 @@ fun ColumnScope.InfinitySettingsExpandableRow(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "settings_expandable_chevron")
-    val stateLabel = stringResource(if (expanded) R.string.common_cd_collapse else R.string.common_cd_expand)
+    val stateLabel = stringResource(if (expanded) Res.string.common_cd_collapse else Res.string.common_cd_expand)
     InfinitySettingsRowLayout(
         title = title,
         subtitle = subtitle,

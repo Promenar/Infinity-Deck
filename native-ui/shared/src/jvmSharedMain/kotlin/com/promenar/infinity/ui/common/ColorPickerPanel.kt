@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,18 +37,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_color_custom
+import com.promenar.infinity.resources.numeric_color_value
 import com.promenar.infinity.ui.theme.InfinityPresetColors
-import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import org.jetbrains.compose.resources.stringResource
 
 val defaultPresetColors = InfinityPresetColors
 
@@ -108,7 +107,7 @@ fun ColorPickerPanel(
                     targetValue = if (isSelected) 1.08f else 1f,
                     label = "colorScale"
                 )
-                val colorDescription = stringResource(R.string.numeric_color_value, "%06X".format(color.toArgb() and 0xFFFFFF))
+                val colorDescription = stringResource(Res.string.numeric_color_value, "%06X".format(color.toArgb() and 0xFFFFFF))
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -159,7 +158,7 @@ fun ColorPickerPanel(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.common_color_custom),
+                        text = stringResource(Res.string.common_color_custom),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

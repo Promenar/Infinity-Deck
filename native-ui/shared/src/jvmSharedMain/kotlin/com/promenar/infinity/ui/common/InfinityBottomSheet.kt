@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -36,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,7 +42,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -60,11 +57,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.ui.theme.InfinityTheme
-import com.promenar.infinity.ui.theme.InfinityTypography
 
 /**
  * 全站上滑面板的高度策略：
@@ -178,7 +172,7 @@ fun InfinityModalSheet(
     val windowHeightDp = if (windowHeightPx > 0) {
         with(density) { windowHeightPx.toDp() }
     } else {
-        LocalConfiguration.current.screenHeightDp.dp
+        800.dp
     }
     val sheetWindowInsets = BottomSheetDefaults.windowInsets
     val topInsetDp = with(density) { sheetWindowInsets.getTop(this).toDp() }
@@ -305,8 +299,10 @@ internal class SheetBoundaryNestedScrollConnection : NestedScrollConnection {
 /** 宽窗口判定与会话检视器一致：宽不小于 600dp 且高不小于 480dp。 */
 @Composable
 fun rememberInfinityWideWindow(): Boolean {
-    val configuration = LocalConfiguration.current
-    return infinityInspectorAvailable(configuration.screenWidthDp.dp, configuration.screenHeightDp.dp)
+    val size = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) {
+        infinityInspectorAvailable(size.width.toDp(), size.height.toDp())
+    }
 }
 
 /** 居中的大尺寸对话框，宽窗口下承载原本的上滑面板内容。 */
@@ -321,7 +317,9 @@ private fun InfinityCenteredSheet(
     centeredMaxWidth: Dp = 640.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * INFINITY_CENTERED_SHEET_HEIGHT_FRACTION).dp
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val windowHeightDp = if (windowHeightPx > 0) with(LocalDensity.current) { windowHeightPx.toDp() } else 800.dp
+    val maxHeight = windowHeightDp * INFINITY_CENTERED_SHEET_HEIGHT_FRACTION
     val dismissOutside = properties.shouldDismissOnClickOutside
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -551,21 +549,3 @@ private fun InfinityBottomSheetTitle(
 }
 
 internal val INFINITY_BOTTOM_SHEET_DEFAULT_HEIGHT = InfinitySheetHeight.Content
-
-@Preview(showBackground = true, backgroundColor = 0xFF131315)
-@Composable
-private fun InfinityBottomSheetPreview() {
-    InfinityTheme {
-        InfinityBottomSheet(
-            show = true,
-            onDismiss = {},
-            title = "Sheet Title"
-        ) {
-            Text(
-                text = "Bottom sheet content goes here",
-                style = InfinityTypography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}

@@ -1,10 +1,11 @@
 package com.promenar.infinity.ui.common
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
-import com.promenar.infinity.R
 import com.promenar.infinity.data.tailnet.TailnetHosts
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cleartext_url_hint
 import java.net.URI
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 地址是否以明文离开本机：http 且目标不是本机回环或 tailnet 地址。
@@ -27,4 +28,4 @@ fun isCleartextRemoteUrl(url: String): Boolean {
 /** 地址输入框的帮助行：明文地址时返回“未加密”提示，否则返回 [fallback]。 */
 @Composable
 fun cleartextUrlHelp(url: String, fallback: String? = null): String? =
-    if (isCleartextRemoteUrl(url)) stringResource(R.string.common_cleartext_url_hint) else fallback
+    if (isCleartextRemoteUrl(url)) stringResource(Res.string.common_cleartext_url_hint) else fallback

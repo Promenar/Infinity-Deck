@@ -14,18 +14,22 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.numeric_custom
+import com.promenar.infinity.resources.numeric_default_value
+import com.promenar.infinity.resources.numeric_done
+import com.promenar.infinity.resources.numeric_range
+import com.promenar.infinity.resources.numeric_restore_default
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun InfinityValuePickerSheet(
@@ -79,7 +83,7 @@ fun InfinityValuePickerContent(
                     overflow = TextOverflow.Ellipsis,
                 )
                 InfinityButton(
-                    text = stringResource(R.string.numeric_restore_default),
+                    text = stringResource(Res.string.numeric_restore_default),
                     onClick = { draft = spec.defaultValue; onValueChange(draft) },
                     variant = InfinityButtonVariant.Subtle,
                     size = InfinityButtonSize.Compact,
@@ -103,7 +107,7 @@ fun InfinityValuePickerContent(
                                 onValueChange(preset.value); onDismiss()
                             })
                         .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (spec.isDefault(preset.value)) stringResource(R.string.numeric_default_value, label) else label,
+                        Text(if (spec.isDefault(preset.value)) stringResource(Res.string.numeric_default_value, label) else label,
                             style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (spec.selectedPreset(value)?.value == preset.value) {
@@ -112,7 +116,7 @@ fun InfinityValuePickerContent(
                     }
                 }
             }
-            InfinitySettingsItem(title = stringResource(R.string.numeric_custom), horizontalPadding = 0.dp,
+            InfinitySettingsItem(title = stringResource(Res.string.numeric_custom), horizontalPadding = 0.dp,
                 onClick = { customExpanded = true }, modifier = Modifier.testTag("numeric_custom"))
             if (customExpanded) {
                 InfinityTextField(value = customInput, onValueChange = { customInput = it; attempted = true },
@@ -127,13 +131,13 @@ fun InfinityValuePickerContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        stringResource(R.string.numeric_range, spec.format(spec.min), spec.format(spec.max)),
+                        stringResource(Res.string.numeric_range, spec.format(spec.min), spec.format(spec.max)),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f).testTag(if (invalid) "numeric_custom_error" else "numeric_custom_range"),
                     )
                     InfinityButton(
-                        text = stringResource(R.string.numeric_done),
+                        text = stringResource(Res.string.numeric_done),
                         onClick = {
                             attempted = true
                             spec.parseCustom(customInput).onSuccess { onValueChange(it); onDismiss() }
@@ -158,7 +162,7 @@ fun InfinityValuePickerContent(
             InfinitySegmentedControl(
                 segments = spec.effectivePresets.map { preset ->
                     val label = numericValueLabel(spec, preset.value)
-                    InfinitySegment(preset.value, if (spec.isDefault(preset.value)) stringResource(R.string.numeric_default_value, label) else label)
+                    InfinitySegment(preset.value, if (spec.isDefault(preset.value)) stringResource(Res.string.numeric_default_value, label) else label)
                 },
                 selected = spec.selectedPreset(draft)?.value,
                 onSelect = { draft = it; onValueChange(draft) },
