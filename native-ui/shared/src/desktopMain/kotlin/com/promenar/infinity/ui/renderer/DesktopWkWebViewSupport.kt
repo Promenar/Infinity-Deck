@@ -268,8 +268,8 @@ internal object DesktopRichContentAssetInliner {
             }
             if (inlinedMediaDataUri) {
                 result = result.replace(
-                    "media-src ${HtmlWorkspaceMediaSource.ORIGIN};",
-                    "media-src ${HtmlWorkspaceMediaSource.ORIGIN} data:;",
+                    "media-src https://${HtmlWorkspaceMediaSource.HOST};",
+                    "media-src https://${HtmlWorkspaceMediaSource.HOST} data:;",
                 )
             }
         }
