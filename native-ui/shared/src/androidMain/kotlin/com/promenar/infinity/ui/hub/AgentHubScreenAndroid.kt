@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.distribution.DistributionCapabilities
+import com.promenar.infinity.startup.StartupIssue
 import com.promenar.infinity.ui.settings.SettingsViewModel
 import com.promenar.infinity.ui.startup.StartupIssuesSheet
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
@@ -54,6 +55,44 @@ fun AgentHubScreen(
         }
     }
 
+    val removeBranchWorktreeAction: (suspend (String) -> Unit)? = if (app != null) {
+        { sessionId -> removeBranchWorktree(context, app.branchControls, sessionId) }
+    } else {
+        null
+    }
+    val loadWorkspaceSummaryAction: (suspend (String) -> DeleteSessionFileSummary?)? = if (app != null) {
+        { sessionId ->
+            app.privateWorkspaceSummary(sessionId)?.let { summary ->
+                DeleteSessionFileSummary(
+                    fileCount = summary.fileCount,
+                    totalBytes = summary.totalBytes,
+                )
+            }
+        }
+    } else {
+        null
+    }
+    val loadWorktreeBranchAction: (suspend (String) -> String?)? = if (app != null) {
+        worktreeBranchLoader(app)
+    } else {
+        null
+    }
+    val startupIssuesSheet: (@Composable (
+        onDismiss: () -> Unit,
+        diagnosisAgentId: (List<StartupIssue>) -> String?,
+        onOpenSession: (String) -> Unit,
+    ) -> Unit)? = if (app != null) {
+        { onDismiss, diagnosisAgentId, onOpenSession ->
+            StartupIssuesSheet(
+                onDismiss = onDismiss,
+                diagnosisAgentId = diagnosisAgentId,
+                onOpenSession = onOpenSession,
+            )
+        }
+    } else {
+        null
+    }
+
     AgentHubScreen(
         viewModel = viewModel,
         sessionListViewModel = sessionListViewModel,
@@ -66,28 +105,9 @@ fun AgentHubScreen(
         defaultModelId = defaultModelId,
         startupIssues = startupIssues,
         linuxAffectedCount = linuxAffected,
-        onRemoveBranchWorktree = app?.let { branchApp ->
-            { sessionId -> removeBranchWorktree(context, branchApp.branchControls, sessionId) }
-        },
-        loadWorkspaceSummary = app?.let { hostApp ->
-            { sessionId ->
-                hostApp.privateWorkspaceSummary(sessionId)?.let { summary ->
-                    DeleteSessionFileSummary(
-                        fileCount = summary.fileCount,
-                        totalBytes = summary.totalBytes,
-                    )
-                }
-            }
-        },
-        loadWorktreeBranch = app?.let(::worktreeBranchLoader),
-        startupIssuesSheetSlot = app?.let {
-            { onDismiss, diagnosisAgentId, onOpenSession ->
-                StartupIssuesSheet(
-                    onDismiss = onDismiss,
-                    diagnosisAgentId = diagnosisAgentId,
-                    onOpenSession = onOpenSession,
-                )
-            }
-        },
+        onRemoveBranchWorktree = removeBranchWorktreeAction,
+        loadWorkspaceSummary = loadWorkspaceSummaryAction,
+        loadWorktreeBranch = loadWorktreeBranchAction,
+        startupIssuesSheetSlot = startupIssuesSheet,
     )
 }

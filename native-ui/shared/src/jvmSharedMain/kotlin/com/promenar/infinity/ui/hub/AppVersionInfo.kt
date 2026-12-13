@@ -19,6 +19,8 @@ internal data class AppVersionInfo(
     companion object {
         const val UNKNOWN_COMMIT = "unknown"
         const val CHANNEL_SIDELOAD = "sideload"
+        const val CHANNEL_PLAY = "play"
+        const val CHANNEL_DESKTOP = "desktop"
 
         fun current() = AppVersionInfo(
             versionName = AppBuildInfo.versionName,

@@ -158,6 +158,8 @@ import com.promenar.infinity.resources.settings_update_failed
 import com.promenar.infinity.resources.settings_update_latest
 import com.promenar.infinity.resources.settings_website_open
 import com.promenar.infinity.resources.settings_website_url
+import com.promenar.infinity.resources.startup_issues_export_failed
+import com.promenar.infinity.resources.startup_issues_exported
 import com.promenar.infinity.resources.ux2_project_repository_url
 import com.promenar.infinity.resources.ux2_settings_channel_play
 import com.promenar.infinity.resources.ux2_settings_channel_sideload
@@ -166,6 +168,7 @@ import com.promenar.infinity.resources.ux2_settings_version_copied
 import com.promenar.infinity.resources.ux2_settings_version_copy_action
 import com.promenar.infinity.resources.ux2_settings_version_copy_text
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
+import com.promenar.infinity.ui.avatar.AvatarCropFiles
 import com.promenar.infinity.ui.avatar.avatarFileFromImageUri
 import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.chat.LedMorphWordmark
@@ -200,6 +203,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.utils.PlatformMonotonicClock
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -247,6 +251,7 @@ fun UserSettingsHomeScreen(
     }
 
     var avatarError by remember { mutableStateOf<UserSettingsErrorCode?>(null) }
+    val avatarCropCacheDir = remember { File(System.getProperty("java.io.tmpdir"), "infinity-deck-avatar-cache") }
     val avatarCropLauncher = rememberAvatarCropLauncher(
         onCropped = { croppedUri ->
             coroutineScope.launch {
@@ -258,24 +263,37 @@ fun UserSettingsHomeScreen(
                 } else {
                     false
                 }
-                if (file != null && file.exists()) {
-                    runCatching { file.delete() }
-                }
+                // 仅清理裁切器自有缓存目录内的临时文件，避免误删用户原图。
+                AvatarCropFiles.deleteFileIfOwned(avatarCropCacheDir, file)
                 avatarError = if (imported) null else UserSettingsErrorCode.AVATAR_IMPORT_FAILED
             }
         },
         onFailure = { avatarError = UserSettingsErrorCode.AVATAR_IMPORT_FAILED },
     )
 
+    val exportedMessage = stringResource(Res.string.startup_issues_exported)
+    val exportFailedMessage = stringResource(Res.string.startup_issues_export_failed)
+    fun notifyExport(message: String, severity: InfinityNoticeSeverity) {
+        if (noticeController != null) {
+            noticeController.show(severity = severity, message = message)
+        } else {
+            onNotify?.invoke(message)
+        }
+    }
     val defaultExportDiagnostics: () -> Unit = {
         coroutineScope.launch {
-            val destination = withContext(Dispatchers.IO) {
-                uiActions.saveFile(suggestedName = "infinity-diagnostics.ndjson", mimeType = "application/x-ndjson")
-            } ?: return@launch
-            withContext(Dispatchers.IO) {
-                runCatching {
+            try {
+                val destination = withContext(Dispatchers.IO) {
+                    uiActions.saveFile(suggestedName = "infinity-diagnostics.ndjson", mimeType = "application/x-ndjson")
+                } ?: return@launch
+                withContext(Dispatchers.IO) {
                     File(destination).outputStream().use { AppDiagnostics.export(it, "") }
                 }
+                notifyExport(exportedMessage, InfinityNoticeSeverity.SUCCESS)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notifyExport(exportFailedMessage, InfinityNoticeSeverity.ERROR)
             }
         }
     }
@@ -956,11 +974,20 @@ private fun UserProfileCard(
     }
 }
 
-/** 渠道显示名：侧载版或 Play 版。 */
+private fun desktopChannelLabel(): String {
+    val osName = System.getProperty("os.name").orEmpty()
+    return if (osName.contains("mac", ignoreCase = true)) "macOS" else "Desktop"
+}
+
+/** 渠道显示名：按真实构建渠道输出侧载版、Play 版、macOS / Desktop 或原始渠道标识。 */
 @Composable
-private fun channelLabel(info: AppVersionInfo): String = stringResource(
-    if (info.isSideload) Res.string.ux2_settings_channel_sideload else Res.string.ux2_settings_channel_play,
-)
+private fun channelLabel(info: AppVersionInfo): String = when (info.channel) {
+    AppVersionInfo.CHANNEL_SIDELOAD -> stringResource(Res.string.ux2_settings_channel_sideload)
+    AppVersionInfo.CHANNEL_PLAY -> stringResource(Res.string.ux2_settings_channel_play)
+    AppVersionInfo.CHANNEL_DESKTOP -> desktopChannelLabel()
+    else -> info.channel.takeIf { it.isNotBlank() }
+        ?: if (AppBuildInfo.isDesktop) desktopChannelLabel() else stringResource(Res.string.ux2_settings_channel_play)
+}
 
 /** “关于”行副标题与关于面板里的版本一行：“版本名（versionCode）· 渠道”。 */
 @Composable

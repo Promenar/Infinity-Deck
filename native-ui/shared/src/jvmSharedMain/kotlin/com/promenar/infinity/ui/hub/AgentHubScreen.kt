@@ -305,15 +305,21 @@ fun AgentHubScreen(
             onDeleteSession = { sessionId, retentionMode, removeWorktree ->
                 closeSessions(setOf(sessionId))
                 pendingDeleteSessionId = null
+                // 未向用户展示文件保留选项时（如桌面端或无私有空间摘要），收口为直接删除，避免回传默认归档枚举触发保护异常。
+                val effectiveRetentionMode = if (loadWorkspaceSummary == null) {
+                    SessionFileRetentionMode.DELETE
+                } else {
+                    retentionMode
+                }
                 if (removeWorktree && onRemoveBranchWorktree != null) {
                     deleteScope.launch {
                         withContext(NonCancellable) {
                             onRemoveBranchWorktree(sessionId)
                         }
-                        sessionListViewModel.deleteSession(sessionId, retentionMode)
+                        sessionListViewModel.deleteSession(sessionId, effectiveRetentionMode)
                     }
                 } else {
-                    sessionListViewModel.deleteSession(sessionId, retentionMode)
+                    sessionListViewModel.deleteSession(sessionId, effectiveRetentionMode)
                 }
             },
             loadWorkspaceSummary = loadWorkspaceSummary,
