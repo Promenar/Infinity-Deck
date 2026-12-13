@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,10 +49,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -60,20 +58,42 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.ProviderStatus
+import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ProviderListItem
 import com.promenar.infinity.data.model.UnsupportedProviderListItem
 import com.promenar.infinity.data.remote.protocol.ProtocolType
-import com.promenar.infinity.data.tailnet.TailnetEndpoints
-import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cd_edit
+import com.promenar.infinity.resources.provider_list_add_short
+import com.promenar.infinity.resources.provider_list_empty_title
+import com.promenar.infinity.resources.provider_list_enabled_models_count
+import com.promenar.infinity.resources.provider_list_missing_key_tag
+import com.promenar.infinity.resources.provider_list_providers_count
+import com.promenar.infinity.resources.provider_list_proxy_tag
+import com.promenar.infinity.resources.provider_list_tailnet_tag
+import com.promenar.infinity.resources.provider_list_unsupported_hint
+import com.promenar.infinity.resources.settings_add_provider
+import com.promenar.infinity.resources.settings_btn_delete
+import com.promenar.infinity.resources.settings_delete_provider_message
+import com.promenar.infinity.resources.settings_delete_provider_title
+import com.promenar.infinity.resources.settings_manage_models
+import com.promenar.infinity.resources.settings_provider_api_key_configured
+import com.promenar.infinity.resources.settings_provider_api_key_not_configured
+import com.promenar.infinity.resources.settings_provider_credentials_not_required
+import com.promenar.infinity.resources.settings_provider_management
+import com.promenar.infinity.resources.settings_provider_protocol_unsupported
+import com.promenar.infinity.resources.settings_provider_state_disabled
+import com.promenar.infinity.resources.settings_provider_state_enabled
+import com.promenar.infinity.resources.settings_provider_status_summary
+import com.promenar.infinity.resources.settings_provider_vertex_credentials_configured
+import com.promenar.infinity.resources.settings_provider_vertex_credentials_not_configured
+import com.promenar.infinity.resources.shared_btn_delete
+import com.promenar.infinity.resources.shared_btn_edit
 import com.promenar.infinity.ui.common.BettboxListGroup
-import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -84,6 +104,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelBrandResolver
@@ -92,49 +113,73 @@ import com.promenar.infinity.ui.common.providerDisplayName
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
+/** 跨端提供商列表主入口：直接绑定 [ProviderSettingsViewModel]，供桌面端与独立宿主复用。 */
 @Composable
 fun ProviderListScreen(
-    onNavigateToSecondary: (String) -> Unit,
-    onNavigateBack: () -> Unit
+    viewModel: ProviderSettingsViewModel,
+    onNavigateBack: () -> Unit,
+    onAddProvider: () -> Unit,
+    onEditProvider: (String) -> Unit,
+    onProviderModels: (String) -> Unit,
+    tailnetProviderIds: Set<String> = emptySet(),
 ) {
-    val context = LocalContext.current
-    val app = context.applicationContext as InfinityApplication
-    val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
     val providers by viewModel.providers.collectAsState()
     val unsupportedProviders by viewModel.unsupportedProviders.collectAsState()
     val models by viewModel.providerModels.collectAsState()
     val statuses by viewModel.providerStatuses.collectAsState()
-    val tailnetState by app.tailnetManager.state.collectAsStateWithLifecycle()
 
+    ProviderListScreenHost(
+        providers = providers,
+        unsupportedProviders = unsupportedProviders,
+        models = models,
+        statuses = statuses,
+        tailnetProviderIds = tailnetProviderIds,
+        onNavigateBack = onNavigateBack,
+        onAddProvider = onAddProvider,
+        onEditProvider = onEditProvider,
+        onProviderModels = onProviderModels,
+        onDeleteProvider = viewModel::deleteProvider,
+    )
+}
+
+@Composable
+internal fun ProviderListScreenHost(
+    providers: List<ProviderListItem>,
+    unsupportedProviders: List<UnsupportedProviderListItem>,
+    models: List<ModelInfo>,
+    statuses: Map<String, ProviderStatus>,
+    tailnetProviderIds: Set<String>,
+    onNavigateBack: () -> Unit,
+    onAddProvider: () -> Unit,
+    onEditProvider: (String) -> Unit,
+    onProviderModels: (String) -> Unit,
+    onDeleteProvider: (String) -> Unit,
+) {
     var showDeleteDialog by remember { mutableStateOf<String?>(null) }
 
     val modelCounts = remember(models) { providerModelCounts(models) }
-    val mediaCounts = remember(models) { providerMediaCounts(models) }
-    val tailnetProviderIds = remember(providers, tailnetState) {
-        providers.filter { TailnetEndpoints.isTailnetEndpoint(it.baseUrl, tailnetState) }.mapTo(mutableSetOf()) { it.id }
-    }
-    val state = remember(providers, unsupportedProviders, modelCounts, mediaCounts, statuses, tailnetProviderIds) {
+    val state = remember(providers, unsupportedProviders, modelCounts, statuses, tailnetProviderIds) {
         ProviderListScreenState(
             providers = providers,
             unsupportedProviders = unsupportedProviders,
             modelCounts = modelCounts,
-            mediaCounts = mediaCounts,
             statuses = statuses,
             tailnetProviderIds = tailnetProviderIds,
         )
     }
 
-    val actions = remember(viewModel, onNavigateToSecondary, onNavigateBack) {
+    val actions = remember(onNavigateBack, onAddProvider, onEditProvider, onProviderModels) {
         ProviderListScreenActions(
             onNavigateBack = onNavigateBack,
-            onAddProvider = { onNavigateToSecondary(NavDestinations.providerForm()) },
-            onEditProvider = { id -> onNavigateToSecondary(NavDestinations.providerForm(id)) },
-            onProviderModels = { id -> onNavigateToSecondary(NavDestinations.providerModels(id)) },
-            onRequestDeleteProvider = { id -> showDeleteDialog = id }
+            onAddProvider = onAddProvider,
+            onEditProvider = onEditProvider,
+            onProviderModels = onProviderModels,
+            onRequestDeleteProvider = { id -> showDeleteDialog = id },
         )
     }
 
@@ -146,15 +191,15 @@ fun ProviderListScreen(
     if (showDeleteDialog != null) {
         InfinityConfirmDialog(
             onDismissRequest = { showDeleteDialog = null },
-            title = stringResource(R.string.settings_delete_provider_title),
-            message = stringResource(R.string.settings_delete_provider_message),
-            confirmText = stringResource(R.string.settings_btn_delete),
+            title = stringResource(Res.string.settings_delete_provider_title),
+            message = stringResource(Res.string.settings_delete_provider_message),
+            confirmText = stringResource(Res.string.settings_btn_delete),
             isDestructive = true,
             onConfirm = {
-                showDeleteDialog?.let { viewModel.deleteProvider(it) }
+                showDeleteDialog?.let(onDeleteProvider)
                 showDeleteDialog = null
             },
-            onCancel = { showDeleteDialog = null }
+            onCancel = { showDeleteDialog = null },
         )
     }
 }
@@ -168,7 +213,6 @@ internal data class ProviderListScreenState(
     val statuses: Map<String, ProviderStatus> = emptyMap(),
     /** 地址指向 Tailscale 内网的提供商。 */
     val tailnetProviderIds: Set<String> = emptySet(),
-    val mediaCounts: Map<String, ProviderMediaCount> = emptyMap(),
 )
 
 internal data class ProviderListScreenActions(
@@ -176,7 +220,7 @@ internal data class ProviderListScreenActions(
     val onAddProvider: () -> Unit = {},
     val onEditProvider: (String) -> Unit = {},
     val onProviderModels: (String) -> Unit = {},
-    val onRequestDeleteProvider: (String) -> Unit = {}
+    val onRequestDeleteProvider: (String) -> Unit = {},
 )
 
 @Composable
@@ -185,14 +229,14 @@ internal fun ProviderListScreenContent(
     actions: ProviderListScreenActions,
 ) {
     InfinitySettingsPageLayout(
-        title = stringResource(R.string.settings_provider_management),
+        title = stringResource(Res.string.settings_provider_management),
         onBack = actions.onNavigateBack,
         horizontalContentPadding = 0.dp,
         modifier = Modifier.testTag(UiTags.SETTINGS_PROVIDER_LIST),
         actions = {
-            val addProviderDesc = stringResource(R.string.settings_add_provider)
+            val addProviderDesc = stringResource(Res.string.settings_add_provider)
             InfinityButton(
-                text = stringResource(R.string.provider_list_add_short),
+                text = stringResource(Res.string.provider_list_add_short),
                 onClick = actions.onAddProvider,
                 variant = InfinityButtonVariant.AccentSurface,
                 size = InfinityButtonSize.Compact,
@@ -202,72 +246,74 @@ internal fun ProviderListScreenContent(
                     .semantics { contentDescription = addProviderDesc }
                     .testTag(UiTags.SETTINGS_ADD_PROVIDER),
             )
-        }
+        },
     ) { contentPadding ->
-        val compactHeightEmptyState = LocalConfiguration.current.screenHeightDp < 480
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val compactHeightEmptyState = maxHeight < 480.dp
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            if (state.providers.isEmpty() && state.unsupportedProviders.isEmpty()) {
-                item("provider-empty") {
-                    Box(Modifier.animateItem()) {
-                        ProviderEmptyState(compactHeight = compactHeightEmptyState, onAdd = actions.onAddProvider)
-                    }
-                }
-            } else {
-                item("provider-summary") {
-                    val summary = providerListSummary(state.providers, state.unsupportedProviders.size)
-                    val enabledModelTotal = remember(state.modelCounts) {
-                        state.modelCounts.values.sumOf { it.enabled }
-                    }
-                    InfinityMetaLine(
-                        segments = listOf(
-                            stringResource(R.string.provider_list_providers_count, summary.total),
-                            stringResource(R.string.provider_list_enabled_models_count, enabledModelTotal),
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .animateItem()
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = InfinitySpacing.SectionHeaderBottom)
-                            .testTag(UiTags.PROVIDER_LIST_SUMMARY),
-                    )
-                }
-                if (state.providers.isNotEmpty() || state.unsupportedProviders.isNotEmpty()) item("provider-group") {
-                    // 全部提供商在一张连续分组卡片里；新增或删除时卡片高度平滑过渡，空态与分组之间淡入淡出。
-                    BettboxListGroup(
-                        modifier = Modifier
-                            .animateItem()
-                            .padding(horizontal = 16.dp)
-                            .animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)),
-                    ) {
-                        val rowCount = state.providers.size + state.unsupportedProviders.size
-                        state.providers.forEachIndexed { index, provider ->
-                            key(provider.id) {
-                                ProviderCard(
-                                    provider = provider,
-                                    counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
-                                    onTailnet = provider.id in state.tailnetProviderIds,
-                                    onClick = { actions.onProviderModels(provider.id) },
-                                    onEdit = { actions.onEditProvider(provider.id) },
-                                    onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                )
-                                if (index < rowCount - 1) InfinityGroupDivider(startInset = ProviderDividerInset)
-                            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                if (state.providers.isEmpty() && state.unsupportedProviders.isEmpty()) {
+                    item("provider-empty") {
+                        Box(Modifier.animateItem()) {
+                            ProviderEmptyState(compactHeight = compactHeightEmptyState, onAdd = actions.onAddProvider)
                         }
-                        state.unsupportedProviders.forEachIndexed { index, provider ->
-                            key(provider.id) {
-                                UnsupportedProviderCard(
-                                    provider = provider,
-                                    onEdit = { actions.onEditProvider(provider.id) },
-                                    onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                )
-                                if (state.providers.size + index < rowCount - 1) {
-                                    InfinityGroupDivider(startInset = ProviderDividerInset)
+                    }
+                } else {
+                    item("provider-summary") {
+                        val summary = providerListSummary(state.providers, state.unsupportedProviders.size)
+                        val enabledModelTotal = remember(state.modelCounts) {
+                            state.modelCounts.values.sumOf { it.enabled }
+                        }
+                        InfinityMetaLine(
+                            segments = listOf(
+                                stringResource(Res.string.provider_list_providers_count, summary.total),
+                                stringResource(Res.string.provider_list_enabled_models_count, enabledModelTotal),
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .animateItem()
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = InfinitySpacing.SectionHeaderBottom)
+                                .testTag(UiTags.PROVIDER_LIST_SUMMARY),
+                        )
+                    }
+                    if (state.providers.isNotEmpty() || state.unsupportedProviders.isNotEmpty()) item("provider-group") {
+                        // 全部提供商在一张连续分组卡片里；新增或删除时卡片高度平滑过渡，空态与分组之间淡入淡出。
+                        BettboxListGroup(
+                            modifier = Modifier
+                                .animateItem()
+                                .padding(horizontal = 16.dp)
+                                .animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)),
+                        ) {
+                            val rowCount = state.providers.size + state.unsupportedProviders.size
+                            state.providers.forEachIndexed { index, provider ->
+                                key(provider.id) {
+                                    ProviderCard(
+                                        provider = provider,
+                                        counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
+                                        onTailnet = provider.id in state.tailnetProviderIds,
+                                        onClick = { actions.onProviderModels(provider.id) },
+                                        onEdit = { actions.onEditProvider(provider.id) },
+                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                    )
+                                    if (index < rowCount - 1) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                }
+                            }
+                            state.unsupportedProviders.forEachIndexed { index, provider ->
+                                key(provider.id) {
+                                    UnsupportedProviderCard(
+                                        provider = provider,
+                                        onEdit = { actions.onEditProvider(provider.id) },
+                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                    )
+                                    if (state.providers.size + index < rowCount - 1) {
+                                        InfinityGroupDivider(startInset = ProviderDividerInset)
+                                    }
                                 }
                             }
                         }
@@ -289,21 +335,21 @@ private fun UnsupportedProviderCard(
     onDelete: (() -> Unit)?,
 ) {
     var menuExpanded by remember(provider.id) { mutableStateOf(false) }
-    val unsupportedDescription = stringResource(R.string.settings_provider_protocol_unsupported)
+    val unsupportedDescription = stringResource(Res.string.settings_provider_protocol_unsupported)
     val providerName = providerDisplayName(provider.name, protocol = null)
-    val deleteDescription = stringResource(R.string.shared_btn_delete)
+    val deleteDescription = stringResource(Res.string.shared_btn_delete)
     ProviderRowFrame(
         modifier = Modifier
             .testTag(UiTags.settingsProviderCard(provider.id))
             .semantics { stateDescription = unsupportedDescription },
         onClick = onEdit,
-        onClickLabel = stringResource(R.string.common_cd_edit),
+        onClickLabel = stringResource(Res.string.common_cd_edit),
         leading = { Box(Modifier.alpha(0.55f)) { ProviderAvatar(providerName, baseUrl = null) } },
         trailing = {
             if (onDelete == null) {
                 InfinityIconButton(
                     icon = Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.common_cd_edit),
+                    contentDescription = stringResource(Res.string.common_cd_edit),
                     onClick = onEdit,
                     variant = InfinityIconButtonVariant.Ghost,
                     modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
@@ -359,7 +405,7 @@ private fun UnsupportedProviderCard(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            stringResource(R.string.provider_list_unsupported_hint),
+            stringResource(Res.string.provider_list_unsupported_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -368,10 +414,10 @@ private fun UnsupportedProviderCard(
 
 @Composable
 private fun ProviderEmptyState(compactHeight: Boolean, onAdd: () -> Unit) {
-    val title = stringResource(R.string.provider_list_empty_title)
+    val title = stringResource(Res.string.provider_list_empty_title)
     val addButton: @Composable () -> Unit = {
         InfinityButton(
-            text = stringResource(R.string.settings_add_provider),
+            text = stringResource(Res.string.settings_add_provider),
             onClick = onAdd,
             variant = InfinityButtonVariant.Primary,
             size = InfinityButtonSize.Standard,
@@ -417,7 +463,7 @@ private fun ProviderEmptyState(compactHeight: Boolean, onAdd: () -> Unit) {
 }
 
 @Composable
-private fun ProviderEmptyIcon(size: androidx.compose.ui.unit.Dp) {
+private fun ProviderEmptyIcon(size: Dp) {
     Surface(
         modifier = Modifier.size(size),
         shape = MaterialTheme.shapes.extraLarge,
@@ -449,20 +495,20 @@ private fun ProviderCard(
 ) {
     val providerName = providerDisplayName(provider.name, provider.protocolType)
     var menuExpanded by remember(provider.id) { mutableStateOf(false) }
-    val manageDescription = stringResource(R.string.settings_manage_models)
-    val editDescription = stringResource(R.string.shared_btn_edit)
-    val deleteDescription = stringResource(R.string.shared_btn_delete)
+    val manageDescription = stringResource(Res.string.settings_manage_models)
+    val editDescription = stringResource(Res.string.shared_btn_edit)
+    val deleteDescription = stringResource(Res.string.shared_btn_delete)
     val actionsDescription = if (onDelete == null) {
         "$providerName: $editDescription"
     } else {
         "$providerName: $editDescription / $deleteDescription"
     }
     val enabledStatus = stringResource(
-        if (provider.enabled) R.string.settings_provider_state_enabled else R.string.settings_provider_state_disabled,
+        if (provider.enabled) Res.string.settings_provider_state_enabled else Res.string.settings_provider_state_disabled,
     )
     val credentialStatus = providerCredentialStatus(provider)
     val providerStateDescription = stringResource(
-        R.string.settings_provider_status_summary,
+        Res.string.settings_provider_status_summary,
         enabledStatus,
         credentialStatus,
     )
@@ -588,14 +634,14 @@ private fun ProviderCard(
             )
             if (onTailnet) {
                 ProviderMicroBadge(
-                    label = stringResource(R.string.provider_list_tailnet_tag),
+                    label = stringResource(Res.string.provider_list_tailnet_tag),
                     containerColor = scheme.secondaryContainer,
                     contentColor = scheme.onSecondaryContainer,
                     icon = Icons.Rounded.Lan,
                 )
             } else if (provider.useBuiltInProxy) {
                 ProviderMicroBadge(
-                    label = stringResource(R.string.provider_list_proxy_tag),
+                    label = stringResource(Res.string.provider_list_proxy_tag),
                     containerColor = scheme.primaryContainer.copy(alpha = 0.7f),
                     contentColor = scheme.onPrimaryContainer,
                     icon = Icons.Rounded.Shield,
@@ -609,7 +655,7 @@ private fun ProviderCard(
                 )
             } else if (missingCredential) {
                 ProviderMicroBadge(
-                    label = stringResource(R.string.provider_list_missing_key_tag),
+                    label = stringResource(Res.string.provider_list_missing_key_tag),
                     containerColor = domain.warningContainer,
                     contentColor = domain.warning,
                     icon = Icons.Rounded.WarningAmber,
@@ -762,12 +808,12 @@ private fun providerCredentialMissing(provider: ProviderListItem): Boolean = whe
 @Composable
 private fun providerCredentialStatus(provider: ProviderListItem): String = when (provider.protocolType) {
     ProtocolType.Google_VertexAI -> stringResource(
-        if (provider.hasVertexCredentials) R.string.settings_provider_vertex_credentials_configured
-        else R.string.settings_provider_vertex_credentials_not_configured,
+        if (provider.hasVertexCredentials) Res.string.settings_provider_vertex_credentials_configured
+        else Res.string.settings_provider_vertex_credentials_not_configured,
     )
-    ProtocolType.Local -> stringResource(R.string.settings_provider_credentials_not_required)
+    ProtocolType.Local -> stringResource(Res.string.settings_provider_credentials_not_required)
     else -> stringResource(
-        if (provider.hasApiKey) R.string.settings_provider_api_key_configured
-        else R.string.settings_provider_api_key_not_configured,
+        if (provider.hasApiKey) Res.string.settings_provider_api_key_configured
+        else Res.string.settings_provider_api_key_not_configured,
     )
 }

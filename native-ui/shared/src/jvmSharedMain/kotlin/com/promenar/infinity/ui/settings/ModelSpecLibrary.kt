@@ -6,13 +6,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.catalog.CatalogUpdatePhase
 import com.promenar.infinity.data.model.catalog.CatalogUpdateStatus
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.model_spec_bundled
+import com.promenar.infinity.resources.model_spec_failed_apply
+import com.promenar.infinity.resources.model_spec_failed_update
+import com.promenar.infinity.resources.model_spec_kept
+import com.promenar.infinity.resources.model_spec_kept_bundled
+import com.promenar.infinity.resources.model_spec_kept_unknown
+import com.promenar.infinity.resources.model_spec_up_to_date
+import com.promenar.infinity.resources.model_spec_updated
+import com.promenar.infinity.resources.model_spec_version
+import com.promenar.infinity.resources.model_spec_version_unapplied
 import java.text.NumberFormat
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * 规格库：界面上对模型目录（上下文长度、能力等规格数据）的称呼，与“同步”（从服务商拉模型列表）分开。
@@ -117,35 +126,38 @@ internal fun rememberSpecLibraryUi(
 /** ⋮ 菜单项第二行：“当前 MM-dd 版 · N 条”/“内置快照”/“新版本未应用”。 */
 @Composable
 internal fun specLibraryVersionText(version: SpecLibraryVersion?): String = when {
-    version == null -> stringResource(R.string.model_spec_version_unapplied)
-    version.bundled -> stringResource(R.string.model_spec_bundled)
-    else -> pluralStringResource(
-        R.plurals.model_spec_version,
-        version.records,
-        version.date.orEmpty(),
-        NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(version.records),
-    )
+    version == null -> stringResource(Res.string.model_spec_version_unapplied)
+    version.bundled -> stringResource(Res.string.model_spec_bundled)
+    else -> {
+        val locale = rememberAppDisplayLocale()
+        pluralStringResource(
+            Res.plurals.model_spec_version,
+            version.records,
+            version.date.orEmpty(),
+            NumberFormat.getIntegerInstance(locale).format(version.records),
+        )
+    }
 }
 
 /** 失败原因。 */
 @Composable
 internal fun specLibraryFailureText(failure: SpecLibraryFailure): String = when (failure) {
-    SpecLibraryFailure.UPDATE -> stringResource(R.string.model_spec_failed_update)
-    SpecLibraryFailure.APPLY -> stringResource(R.string.model_spec_failed_apply)
+    SpecLibraryFailure.UPDATE -> stringResource(Res.string.model_spec_failed_update)
+    SpecLibraryFailure.APPLY -> stringResource(Res.string.model_spec_failed_apply)
 }
 
 /** 失败时沿用的版本：“沿用 MM-dd 版”/“沿用内置快照”/“沿用现有版本”。 */
 @Composable
 internal fun specLibraryKeptText(kept: SpecLibraryVersion?): String = when {
-    kept == null -> stringResource(R.string.model_spec_kept_unknown)
-    kept.bundled -> stringResource(R.string.model_spec_kept_bundled)
-    else -> stringResource(R.string.model_spec_kept, kept.date.orEmpty())
+    kept == null -> stringResource(Res.string.model_spec_kept_unknown)
+    kept.bundled -> stringResource(Res.string.model_spec_kept_bundled)
+    else -> stringResource(Res.string.model_spec_kept, kept.date.orEmpty())
 }
 
 /** 更新完成的底部提示。 */
 @Composable
 internal fun specLibraryCompletionText(completion: SpecLibraryCompletion): String {
     val version = completion.version
-    val label = if (version.bundled) stringResource(R.string.model_spec_bundled) else version.date.orEmpty()
-    return stringResource(if (completion.changed) R.string.model_spec_updated else R.string.model_spec_up_to_date, label)
+    val label = if (version.bundled) stringResource(Res.string.model_spec_bundled) else version.date.orEmpty()
+    return stringResource(if (completion.changed) Res.string.model_spec_updated else Res.string.model_spec_up_to_date, label)
 }

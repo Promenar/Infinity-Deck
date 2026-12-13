@@ -5,6 +5,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,9 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -37,21 +44,80 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.rag.KgUsageStore
 import com.promenar.infinity.data.remote.protocol.ProtocolType
+import com.promenar.infinity.domain.repository.CacheUsageAggregate
 import com.promenar.infinity.domain.repository.DailyTokenStats
 import com.promenar.infinity.domain.repository.SessionTokenUsage
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.kg_usage_calls
+import com.promenar.infinity.resources.kg_usage_estimated
+import com.promenar.infinity.resources.kg_usage_other_models
+import com.promenar.infinity.resources.media_usage_load_failed
+import com.promenar.infinity.resources.settings_retrieval_data_section
+import com.promenar.infinity.resources.shared_btn_retry
+import com.promenar.infinity.resources.token_7day_trend
+import com.promenar.infinity.resources.token_by_model
+import com.promenar.infinity.resources.token_by_model_footer
+import com.promenar.infinity.resources.token_by_provider
+import com.promenar.infinity.resources.token_by_provider_footer
+import com.promenar.infinity.resources.token_cache_coverage
+import com.promenar.infinity.resources.token_cache_hit_short
+import com.promenar.infinity.resources.token_cache_none_reported
+import com.promenar.infinity.resources.token_cache_title
+import com.promenar.infinity.resources.token_cache_unreported_requests
+import com.promenar.infinity.resources.token_category_counts
+import com.promenar.infinity.resources.token_clear_confirm_desc
+import com.promenar.infinity.resources.token_clear_confirm_title
+import com.promenar.infinity.resources.token_clear_failed
+import com.promenar.infinity.resources.token_clear_history
+import com.promenar.infinity.resources.token_cost_partial_cache_discount
+import com.promenar.infinity.resources.token_est_cost
+import com.promenar.infinity.resources.token_filter_active
+import com.promenar.infinity.resources.token_filter_clear
+import com.promenar.infinity.resources.token_in_out
+import com.promenar.infinity.resources.token_in_short
+import com.promenar.infinity.resources.token_input_label
+import com.promenar.infinity.resources.token_load_failed
+import com.promenar.infinity.resources.token_no_data
+import com.promenar.infinity.resources.token_out_short
+import com.promenar.infinity.resources.token_output_label
+import com.promenar.infinity.resources.token_pricing_custom_badge
+import com.promenar.infinity.resources.token_pricing_reset_done
+import com.promenar.infinity.resources.token_pricing_saved
+import com.promenar.infinity.resources.token_pricing_set_action
+import com.promenar.infinity.resources.token_pricing_unavailable
+import com.promenar.infinity.resources.token_provider_deleted
+import com.promenar.infinity.resources.token_provider_legacy_note
+import com.promenar.infinity.resources.token_provider_models_count
+import com.promenar.infinity.resources.token_provider_partial_pricing
+import com.promenar.infinity.resources.token_provider_unattributed
+import com.promenar.infinity.resources.token_title
+import com.promenar.infinity.resources.token_tokens
+import com.promenar.infinity.resources.token_top_sessions
+import com.promenar.infinity.resources.token_total_usage
+import com.promenar.infinity.resources.token_trend_cache_read
+import com.promenar.infinity.resources.token_usage_categories
+import com.promenar.infinity.resources.token_usage_chat
+import com.promenar.infinity.resources.token_usage_kg
+import com.promenar.infinity.resources.token_usage_pet
+import com.promenar.infinity.resources.token_usage_subagent
+import com.promenar.infinity.ui.common.CacheSegmentBar
+import com.promenar.infinity.ui.common.CacheSegmentColors
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -61,45 +127,34 @@ import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
-import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ModelBrandResolver
 import com.promenar.infinity.ui.common.ModelBrandTile
 import com.promenar.infinity.ui.common.SettingsSectionHeader
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.pluralStringResource
-import com.promenar.infinity.ui.common.CacheSegmentBar
 import com.promenar.infinity.ui.common.formatCacheHitRate
-import com.promenar.infinity.domain.repository.CacheUsageAggregate
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import java.text.NumberFormat
+import java.util.Locale
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
+/** 跨端用量监控主入口：直接绑定 [TokenUsageViewModel]，供桌面端与 Android 薄壳共用。 */
 @Composable
 fun TokenUsageScreen(
-    onNavigateBack: () -> Unit
+    viewModel: TokenUsageViewModel,
+    onNavigateBack: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val viewModel: TokenUsageViewModel = viewModel(factory = TokenUsageViewModel.factory(context.applicationContext as android.app.Application))
     val state by viewModel.state.collectAsState()
 
     if (state.showClearConfirm) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.token_clear_confirm_title),
-            message = stringResource(R.string.token_clear_confirm_desc),
-            confirmText = stringResource(R.string.token_clear_history),
+            title = stringResource(Res.string.token_clear_confirm_title),
+            message = stringResource(Res.string.token_clear_confirm_desc),
+            confirmText = stringResource(Res.string.token_clear_history),
             onConfirm = { viewModel.clearStats() },
             onCancel = { viewModel.dismissClearConfirm() },
             onDismissRequest = { viewModel.dismissClearConfirm() },
@@ -108,8 +163,8 @@ fun TokenUsageScreen(
     }
 
     val noticeHost = LocalInfinityNoticeController.current
-    val pricingSavedMsg = stringResource(R.string.token_pricing_saved)
-    val pricingResetMsg = stringResource(R.string.token_pricing_reset_done)
+    val pricingSavedMsg = stringResource(Res.string.token_pricing_saved)
+    val pricingResetMsg = stringResource(Res.string.token_pricing_reset_done)
 
     TokenUsageScreenContent(
         state = state,
@@ -166,220 +221,223 @@ internal fun TokenUsageScreenContent(
     }
 
     InfinitySettingsPageLayout(
-        title = stringResource(R.string.token_title),
-        onBack = onNavigateBack
+        title = stringResource(Res.string.token_title),
+        onBack = onNavigateBack,
     ) { contentPadding ->
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(contentPadding),
         ) {
-        state.error?.let { error ->
-            TokenUsageErrorBanner(
-                message = stringResource(
-                    when (error) {
-                        TokenStatsErrorCode.LOAD_FAILED -> R.string.token_load_failed
-                        TokenStatsErrorCode.CLEAR_FAILED -> R.string.token_clear_failed
-                    },
-                ),
-                onRetry = onRetry,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-        }
-
-        if (state.operation == TokenStatsOperation.LOADING) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                InfinityCircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 2.dp
-                )
-            }
-        } else {
-            GlobalStatsCard(state)
-
-            if (state.mediaUsageUnavailable) {
+            state.error?.let { error ->
                 TokenUsageErrorBanner(
-                    message = stringResource(R.string.media_usage_load_failed),
-                    onRetry = onRetryMediaUsage,
-                    modifier = Modifier.padding(top = 12.dp),
+                    message = stringResource(
+                        when (error) {
+                            TokenStatsErrorCode.LOAD_FAILED -> Res.string.token_load_failed
+                            TokenStatsErrorCode.CLEAR_FAILED -> Res.string.token_clear_failed
+                        },
+                    ),
+                    onRetry = onRetry,
+                    modifier = Modifier.padding(bottom = 12.dp),
                 )
             }
-            if (state.mediaUsage.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(20.dp))
-                MediaUsageSection(state.mediaUsage)
-            }
 
-            if (state.globalCache.requests > 0) {
-                Spacer(modifier = Modifier.height(12.dp))
-                CacheUsageCard(state.globalCache)
-            }
-
-            if (state.categoryBreakdown.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(20.dp))
-                InfinitySettingsSection(
-                    title = stringResource(R.string.token_usage_categories),
-                    footer = if (state.categoryBreakdown.any { it.usage.estimated }) stringResource(R.string.kg_usage_estimated) else null,
-                ) {
-                    state.categoryBreakdown.forEach { category ->
-                        InfinitySettingsRowLayout(
-                            title = stringResource(
-                                when (category.category) {
-                                    "kg" -> R.string.token_usage_kg
-                                    "subagent" -> R.string.token_usage_subagent
-                                    "pet" -> R.string.token_usage_pet
-                                    else -> R.string.token_usage_chat
-                                },
-                            ),
-                            subtitle = stringResource(R.string.token_category_counts,
-                                formatTokenCount(category.usage.inputTokens), formatTokenCount(category.usage.outputTokens)),
-                            trailingContent = {
-                                if (category.category == "kg") Text(
-                                    stringResource(R.string.kg_usage_calls, category.calls),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            if (state.categoryBreakdown.isEmpty()) Spacer(modifier = Modifier.height(24.dp))
-
-            if (state.topSessions.isNotEmpty()) {
-                InfinitySettingsSection(title = stringResource(R.string.token_top_sessions)) {
-                    state.topSessions.forEachIndexed { index, session -> SessionRankingRow(index + 1, session) }
-                }
-            }
-
-            if (state.dailyTrend.isNotEmpty()) {
-                SettingsSectionHeader(stringResource(R.string.token_7day_trend))
-                TrendChart(state.dailyTrend)
-                Spacer(modifier = Modifier.height(20.dp))
-            }
-
-            if (state.providerBreakdown.isNotEmpty()) {
-                InfinitySettingsSection(
-                    title = stringResource(R.string.token_by_provider),
-                    footer = stringResource(R.string.token_by_provider_footer),
-                    typographicFooter = true,
-                ) {
-                    state.providerBreakdown.forEachIndexed { index, provider ->
-                        ProviderBreakdownRow(
-                            provider = provider,
-                            selected = provider.providerId == state.selectedProviderFilterId,
-                            showDivider = index < state.providerBreakdown.lastIndex,
-                            onClick = { onSelectProvider(provider.providerId) },
-                        )
-                    }
-                }
-            }
-
-            if (state.modelBreakdown.isNotEmpty()) {
-                val activeProvider = state.selectedProviderFilterId?.let { filterId ->
-                    state.providerBreakdown.firstOrNull { it.providerId == filterId }
-                }
-                val activeProviderName = activeProvider?.let { localizedProviderDisplayName(it) }
-                val modelHeaderSegments = listOfNotNull(
-                    stringResource(R.string.token_by_model),
-                    activeProviderName,
-                )
-                val modelFooter = if (onSaveCustomPricing != null) {
-                    stringResource(R.string.token_by_model_footer)
-                } else {
-                    null
-                }
-                Row(
+            if (state.operation == TokenStatsOperation.LOADING) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    InfinityMetaLine(
-                        segments = modelHeaderSegments,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    InfinityCircularProgressIndicator(
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f).semantics { heading() },
+                        strokeWidth = 2.dp,
                     )
-                    AnimatedVisibility(
-                        visible = activeProvider != null,
-                        enter = fadeIn() + expandHorizontally(),
-                        exit = fadeOut() + shrinkHorizontally(),
+                }
+            } else {
+                GlobalStatsCard(state)
+
+                if (state.mediaUsageUnavailable) {
+                    TokenUsageErrorBanner(
+                        message = stringResource(Res.string.media_usage_load_failed),
+                        onRetry = onRetryMediaUsage,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+                if (state.mediaUsage.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    MediaUsageSection(state.mediaUsage)
+                }
+
+                if (state.globalCache.requests > 0) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    CacheUsageCard(state.globalCache)
+                }
+
+                if (state.categoryBreakdown.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    InfinitySettingsSection(
+                        title = stringResource(Res.string.token_usage_categories),
+                        footer = if (state.categoryBreakdown.any { it.usage.estimated }) stringResource(Res.string.kg_usage_estimated) else null,
                     ) {
-                        InfinityButton(
-                            text = stringResource(R.string.token_filter_clear),
-                            onClick = { onSelectProvider(null) },
-                            variant = InfinityButtonVariant.Surface,
-                            size = InfinityButtonSize.Compact,
-                            icon = Icons.Rounded.Close,
+                        state.categoryBreakdown.forEach { category ->
+                            InfinitySettingsRowLayout(
+                                title = stringResource(
+                                    when (category.category) {
+                                        "kg" -> Res.string.token_usage_kg
+                                        "subagent" -> Res.string.token_usage_subagent
+                                        "pet" -> Res.string.token_usage_pet
+                                        else -> Res.string.token_usage_chat
+                                    },
+                                ),
+                                subtitle = stringResource(
+                                    Res.string.token_category_counts,
+                                    formatTokenCount(category.usage.inputTokens),
+                                    formatTokenCount(category.usage.outputTokens),
+                                ),
+                                trailingContent = {
+                                    if (category.category == "kg") Text(
+                                        stringResource(Res.string.kg_usage_calls, category.calls),
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (state.categoryBreakdown.isEmpty()) Spacer(modifier = Modifier.height(24.dp))
+
+                if (state.topSessions.isNotEmpty()) {
+                    InfinitySettingsSection(title = stringResource(Res.string.token_top_sessions)) {
+                        state.topSessions.forEachIndexed { index, session -> SessionRankingRow(index + 1, session) }
+                    }
+                }
+
+                if (state.dailyTrend.isNotEmpty()) {
+                    SettingsSectionHeader(stringResource(Res.string.token_7day_trend))
+                    TrendChart(state.dailyTrend)
+                    Spacer(modifier = Modifier.height(20.dp))
+                }
+
+                if (state.providerBreakdown.isNotEmpty()) {
+                    InfinitySettingsSection(
+                        title = stringResource(Res.string.token_by_provider),
+                        footer = stringResource(Res.string.token_by_provider_footer),
+                        typographicFooter = true,
+                    ) {
+                        state.providerBreakdown.forEachIndexed { index, provider ->
+                            ProviderBreakdownRow(
+                                provider = provider,
+                                selected = provider.providerId == state.selectedProviderFilterId,
+                                showDivider = index < state.providerBreakdown.lastIndex,
+                                onClick = { onSelectProvider(provider.providerId) },
+                            )
+                        }
+                    }
+                }
+
+                if (state.modelBreakdown.isNotEmpty()) {
+                    val activeProvider = state.selectedProviderFilterId?.let { filterId ->
+                        state.providerBreakdown.firstOrNull { it.providerId == filterId }
+                    }
+                    val activeProviderName = activeProvider?.let { localizedProviderDisplayName(it) }
+                    val modelHeaderSegments = listOfNotNull(
+                        stringResource(Res.string.token_by_model),
+                        activeProviderName,
+                    )
+                    val modelFooter = if (onSaveCustomPricing != null) {
+                        stringResource(Res.string.token_by_model_footer)
+                    } else {
+                        null
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        InfinityMetaLine(
+                            segments = modelHeaderSegments,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                        )
+                        AnimatedVisibility(
+                            visible = activeProvider != null,
+                            enter = fadeIn() + expandHorizontally(),
+                            exit = fadeOut() + shrinkHorizontally(),
+                        ) {
+                            InfinityButton(
+                                text = stringResource(Res.string.token_filter_clear),
+                                onClick = { onSelectProvider(null) },
+                                variant = InfinityButtonVariant.Surface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Close,
+                            )
+                        }
+                    }
+                    InfinitySettingsGroup(
+                        footer = modelFooter,
+                        typographicFooter = true,
+                    ) {
+                        state.modelBreakdown.forEachIndexed { index, model ->
+                            val editable = onSaveCustomPricing != null &&
+                                model.modelId != KgUsageStore.OTHER_MODEL_ID
+                            ModelBreakdownRow(
+                                model = model,
+                                hideProviderLabel = activeProvider != null,
+                                showDivider = index < state.modelBreakdown.lastIndex,
+                                onClick = if (editable) {
+                                    { editingPricingModelId = model.modelId }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                if (state.globalInput == 0L && state.globalOutput == 0L) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        ),
+                        shape = InfinityShapeTokens.Medium,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.token_no_data),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
                         )
                     }
                 }
-                InfinitySettingsGroup(
-                    footer = modelFooter,
-                    typographicFooter = true,
-                ) {
-                    state.modelBreakdown.forEachIndexed { index, model ->
-                        val editable = onSaveCustomPricing != null &&
-                            model.modelId != com.promenar.infinity.data.rag.KgUsageStore.OTHER_MODEL_ID
-                        ModelBreakdownRow(
-                            model = model,
-                            hideProviderLabel = activeProvider != null,
-                            showDivider = index < state.modelBreakdown.lastIndex,
-                            onClick = if (editable) {
-                                { editingPricingModelId = model.modelId }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
             }
 
-            if (state.globalInput == 0L && state.globalOutput == 0L) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                    ),
-                    shape = InfinityShapeTokens.Medium
-                ) {
-                    Text(
-                        text = stringResource(R.string.token_no_data),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
+            if (state.operation != TokenStatsOperation.LOADING) {
+                val precededBySection = !(state.globalInput == 0L && state.globalOutput == 0L) &&
+                    (state.modelBreakdown.isNotEmpty() || state.providerBreakdown.isNotEmpty() ||
+                        (state.dailyTrend.isEmpty() && (state.topSessions.isNotEmpty() || state.categoryBreakdown.isNotEmpty())))
+                if (!precededBySection) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+                InfinitySettingsSection(title = stringResource(Res.string.settings_retrieval_data_section)) {
+                    InfinitySettingsItem(
+                        icon = Icons.Rounded.DeleteOutline,
+                        title = stringResource(Res.string.token_clear_history),
+                        titleColor = MaterialTheme.colorScheme.error,
+                        onClick = onClear,
+                        enabled = state.operation == TokenStatsOperation.READY,
                     )
                 }
             }
-        }
-
-        if (state.operation != TokenStatsOperation.LOADING) {
-            val precededBySection = !(state.globalInput == 0L && state.globalOutput == 0L) &&
-                (state.modelBreakdown.isNotEmpty() || state.providerBreakdown.isNotEmpty() ||
-                    (state.dailyTrend.isEmpty() && (state.topSessions.isNotEmpty() || state.categoryBreakdown.isNotEmpty())))
-            if (!precededBySection) {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-            InfinitySettingsSection(title = stringResource(R.string.settings_retrieval_data_section)) {
-                InfinitySettingsItem(
-                    icon = Icons.Rounded.DeleteOutline,
-                    title = stringResource(R.string.token_clear_history),
-                    titleColor = MaterialTheme.colorScheme.error,
-                    onClick = onClear,
-                    enabled = state.operation == TokenStatsOperation.READY,
-                )
-            }
-        }
         }
     }
 }
@@ -407,7 +465,7 @@ private fun TokenUsageErrorBanner(
             modifier = Modifier.weight(1f),
         )
         InfinityButton(
-            text = stringResource(R.string.shared_btn_retry),
+            text = stringResource(Res.string.shared_btn_retry),
             onClick = onRetry,
             variant = InfinityButtonVariant.Surface,
             size = InfinityButtonSize.Compact,
@@ -423,17 +481,17 @@ private fun GlobalStatsCard(state: TokenStatsState) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = stringResource(R.string.token_total_usage),
+                text = stringResource(Res.string.token_total_usage),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
@@ -441,9 +499,9 @@ private fun GlobalStatsCard(state: TokenStatsState) {
                     Text(
                         text = "≈ ",
                         style = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
                         ),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                     )
                 }
                 Text(
@@ -451,7 +509,7 @@ private fun GlobalStatsCard(state: TokenStatsState) {
                     style = MaterialTheme.typography.headlineLarge.copy(
                         fontFeatureSettings = "tnum",
                         fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
                     ),
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -460,9 +518,9 @@ private fun GlobalStatsCard(state: TokenStatsState) {
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = stringResource(R.string.token_tokens),
+                text = stringResource(Res.string.token_tokens),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -471,10 +529,10 @@ private fun GlobalStatsCard(state: TokenStatsState) {
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.token_in_short, formatTokenCount(state.globalInput)),
+                    text = stringResource(Res.string.token_in_short, formatTokenCount(state.globalInput)),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFeatureSettings = "tnum",
                         fontWeight = FontWeight.SemiBold,
@@ -491,7 +549,7 @@ private fun GlobalStatsCard(state: TokenStatsState) {
                     softWrap = false,
                 )
                 Text(
-                    text = stringResource(R.string.token_out_short, formatTokenCount(state.globalOutput)),
+                    text = stringResource(Res.string.token_out_short, formatTokenCount(state.globalOutput)),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFeatureSettings = "tnum",
                         fontWeight = FontWeight.SemiBold,
@@ -505,7 +563,10 @@ private fun GlobalStatsCard(state: TokenStatsState) {
             if (state.globalCostUSD > 0.0) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = stringResource(R.string.token_est_cost, state.globalCostUSD),
+                    text = stringResource(
+                        Res.string.token_est_cost,
+                        String.format(Locale.US, "%.4f", state.globalCostUSD),
+                    ),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFeatureSettings = "tnum",
                         fontWeight = FontWeight.SemiBold,
@@ -516,7 +577,7 @@ private fun GlobalStatsCard(state: TokenStatsState) {
                 )
                 if (state.globalCacheDiscountMissing) {
                     Text(
-                        text = stringResource(R.string.token_cost_partial_cache_discount),
+                        text = stringResource(Res.string.token_cost_partial_cache_discount),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -530,7 +591,7 @@ private fun GlobalStatsCard(state: TokenStatsState) {
 @Composable
 private fun CacheUsageCard(cache: CacheUsageAggregate) {
     val colors = MaterialTheme.colorScheme
-    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
+    val locale = rememberAppDisplayLocale()
     Card(
         modifier = Modifier.fillMaxWidth().testTag(TOKEN_USAGE_CACHE_CARD_TAG),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
@@ -541,14 +602,14 @@ private fun CacheUsageCard(cache: CacheUsageAggregate) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = stringResource(R.string.token_cache_title),
+                    text = stringResource(Res.string.token_cache_title),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 val coverage = cache.coverage
                 if (coverage != null && cache.reportedRequests in 1 until cache.requests) {
                     Text(
-                        text = stringResource(R.string.token_cache_coverage, java.text.NumberFormat.getPercentInstance(locale).format(coverage)),
+                        text = stringResource(Res.string.token_cache_coverage, NumberFormat.getPercentInstance(locale).format(coverage)),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -559,14 +620,14 @@ private fun CacheUsageCard(cache: CacheUsageAggregate) {
             val rate = cache.hitRate
             if (rate == null) {
                 Text(
-                    text = stringResource(R.string.token_cache_none_reported),
+                    text = stringResource(Res.string.token_cache_none_reported),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
                 return@Column
             }
             val rateText = formatCacheHitRate(rate, locale)
-            val rateDescription = stringResource(R.string.token_cache_hit_short, rateText)
+            val rateDescription = stringResource(Res.string.token_cache_hit_short, rateText)
             Text(
                 text = rateText,
                 style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold),
@@ -584,7 +645,7 @@ private fun CacheUsageCard(cache: CacheUsageAggregate) {
             val unreported = (cache.requests - cache.reportedRequests).coerceAtLeast(0)
             if (unreported > 0) {
                 Text(
-                    text = pluralStringResource(R.plurals.token_cache_unreported_requests, unreported.toInt(), unreported.toInt()),
+                    text = pluralStringResource(Res.plurals.token_cache_unreported_requests, unreported.toInt(), unreported.toInt()),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -597,7 +658,7 @@ private fun CacheUsageCard(cache: CacheUsageAggregate) {
 private fun SessionRankingRow(rank: Int, session: SessionTokenUsage) {
     InfinitySettingsRowLayout(
         title = session.title ?: session.sessionId.take(8),
-        subtitle = stringResource(R.string.token_in_out, formatTokenCount(session.inputTokens), formatTokenCount(session.outputTokens)),
+        subtitle = stringResource(Res.string.token_in_out, formatTokenCount(session.inputTokens), formatTokenCount(session.outputTokens)),
         leadingContent = {
             Text(
                 rank.toString(),
@@ -626,23 +687,31 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val cacheColor = com.promenar.infinity.ui.common.CacheSegmentColors.read()
+    val cacheColor = CacheSegmentColors.read()
     val hasCache = dailyTrend.any { it.cache.reportedRequests > 0 }
-    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
-    val hitLabels = dailyTrend.map { day -> day.cache.hitRate?.let { java.text.NumberFormat.getPercentInstance(locale).format(it) } }
+    val locale = rememberAppDisplayLocale()
+    val hitLabels = dailyTrend.map { day -> day.cache.hitRate?.let { NumberFormat.getPercentInstance(locale).format(it) } }
+    val textMeasurer = rememberTextMeasurer(cacheSize = 16)
+    val density = LocalDensity.current
+    val axisTextStyle = MaterialTheme.typography.labelSmall.copy(
+        color = onSurfaceVariantColor.copy(alpha = 0.7f),
+        fontSize = with(density) { 10.dp.toSp() },
+        lineHeight = with(density) { 12.dp.toSp() },
+    )
+    val hitTextStyle = axisTextStyle.copy(color = primaryColor)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
-        )
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f),
+        ),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            androidx.compose.foundation.Canvas(
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(180.dp)
-                    .padding(16.dp)
+                    .padding(16.dp),
             ) {
                 val maxTokens = dailyTrend.maxOf { it.totalTokens }.coerceAtLeast(1)
                 val chartWidth = size.width
@@ -656,7 +725,7 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
                         color = outlineVariantColor.copy(alpha = 0.3f),
                         start = Offset(0f, y),
                         end = Offset(chartWidth, y),
-                        strokeWidth = 1f
+                        strokeWidth = 1f,
                     )
                 }
 
@@ -709,12 +778,12 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
                 drawPath(
                     path = outputPath,
                     color = tertiaryColor.copy(alpha = 0.6f),
-                    style = Stroke(width = 2.dp.toPx())
+                    style = Stroke(width = 2.dp.toPx()),
                 )
                 drawPath(
                     path = inputPath,
                     color = primaryColor,
-                    style = Stroke(width = 2.dp.toPx())
+                    style = Stroke(width = 2.dp.toPx()),
                 )
 
                 dailyTrend.forEachIndexed { index, stats ->
@@ -723,31 +792,31 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
                     drawCircle(
                         color = primaryColor,
                         radius = 3.dp.toPx(),
-                        center = Offset(x, inputY)
+                        center = Offset(x, inputY),
                     )
                 }
 
-                drawContext.canvas.nativeCanvas.apply {
-                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                        color = onSurfaceVariantColor.copy(alpha = 0.7f).toArgb()
-                        textSize = 10.dp.toPx()
-                        textAlign = android.graphics.Paint.Align.CENTER
-                    }
-                    val hitPaint = android.graphics.Paint(paint).apply { color = primaryColor.toArgb() }
-                    dailyTrend.forEachIndexed { index, stats ->
-                        val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
-                        val day = stats.day.takeLast(5)
-                        val half = paint.measureText(day) / 2
-                        drawText(day, x.coerceIn(half, chartWidth - half), size.height, paint)
-                    }
-                    // 当日命中率标在输入点上方。
-                    dailyTrend.forEachIndexed { index, stats ->
-                        val label = hitLabels[index] ?: return@forEachIndexed
-                        val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
-                        val inputY = chartHeight - (stats.inputTokens.toFloat() / maxTokens * chartHeight)
-                        val labelX = x.coerceIn(hitPaint.measureText(label) / 2, chartWidth - hitPaint.measureText(label) / 2)
-                        drawText(label, labelX, (inputY - 6.dp.toPx()).coerceAtLeast(10.dp.toPx()), hitPaint)
-                    }
+                dailyTrend.forEachIndexed { index, stats ->
+                    val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
+                    val day = stats.day.takeLast(5)
+                    val measured = textMeasurer.measure(text = day, style = axisTextStyle, maxLines = 1)
+                    val labelWidth = measured.size.width.toFloat()
+                    val labelHeight = measured.size.height.toFloat()
+                    val left = (x - labelWidth / 2f).coerceIn(0f, (chartWidth - labelWidth).coerceAtLeast(0f))
+                    val top = (size.height - labelHeight).coerceAtLeast(0f)
+                    drawText(textLayoutResult = measured, topLeft = Offset(left, top))
+                }
+                // 当日命中率标在输入点上方。
+                dailyTrend.forEachIndexed { index, stats ->
+                    val label = hitLabels[index] ?: return@forEachIndexed
+                    val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
+                    val inputY = chartHeight - (stats.inputTokens.toFloat() / maxTokens * chartHeight)
+                    val measured = textMeasurer.measure(text = label, style = hitTextStyle, maxLines = 1)
+                    val labelWidth = measured.size.width.toFloat()
+                    val labelHeight = measured.size.height.toFloat()
+                    val left = (x - labelWidth / 2f).coerceIn(0f, (chartWidth - labelWidth).coerceAtLeast(0f))
+                    val top = (inputY - 6.dp.toPx() - labelHeight).coerceAtLeast(0f)
+                    drawText(textLayoutResult = measured, topLeft = Offset(left, top))
                 }
             }
 
@@ -756,32 +825,32 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(primaryColor)
+                        .background(primaryColor),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = stringResource(R.string.token_input_label),
+                    text = stringResource(Res.string.token_input_label),
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                    color = onSurfaceVariantColor
+                    color = onSurfaceVariantColor,
                 )
                 Spacer(modifier = Modifier.width(16.dp))
                 Box(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(tertiaryColor.copy(alpha = 0.6f))
+                        .background(tertiaryColor.copy(alpha = 0.6f)),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = stringResource(R.string.token_output_label),
+                    text = stringResource(Res.string.token_output_label),
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                    color = onSurfaceVariantColor
+                    color = onSurfaceVariantColor,
                 )
                 if (hasCache) {
                     Spacer(modifier = Modifier.width(16.dp))
@@ -789,13 +858,13 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(cacheColor.copy(alpha = 0.4f))
+                            .background(cacheColor.copy(alpha = 0.4f)),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = stringResource(R.string.token_trend_cache_read),
+                        text = stringResource(Res.string.token_trend_cache_read),
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                        color = onSurfaceVariantColor
+                        color = onSurfaceVariantColor,
                     )
                 }
             }
@@ -805,15 +874,15 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
 
 @Composable
 private fun localizedProviderDisplayName(provider: ProviderUsageInfo): String = when {
-    provider.isUnattributed -> stringResource(R.string.token_provider_unattributed)
-    provider.isDeletedProvider -> stringResource(R.string.token_provider_deleted)
+    provider.isUnattributed -> stringResource(Res.string.token_provider_unattributed)
+    provider.isDeletedProvider -> stringResource(Res.string.token_provider_deleted)
     else -> provider.providerName
 }
 
 @Composable
 private fun localizedModelProviderLabel(model: ModelCostInfo): String? = when {
     model.providerId == null || model.providerId == UNATTRIBUTED_PROVIDER_ID -> null
-    model.isDeletedProvider -> stringResource(R.string.token_provider_deleted)
+    model.isDeletedProvider -> stringResource(Res.string.token_provider_deleted)
     else -> model.providerName?.takeIf { it.isNotBlank() }
 }
 
@@ -847,19 +916,19 @@ private fun ProviderBreakdownRow(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
+    val locale = rememberAppDisplayLocale()
     val displayName = localizedProviderDisplayName(provider)
     val cacheHit = provider.cache.hitRate?.let {
-        stringResource(R.string.token_cache_hit_short, formatCacheHitRate(it, locale))
+        stringResource(Res.string.token_cache_hit_short, formatCacheHitRate(it, locale))
     }
     val subtitleSegments = listOfNotNull(
-        stringResource(R.string.token_provider_models_count, provider.modelCount),
-        if (provider.isUnattributed) stringResource(R.string.token_provider_legacy_note) else cacheHit,
+        stringResource(Res.string.token_provider_models_count, provider.modelCount),
+        if (provider.isUnattributed) stringResource(Res.string.token_provider_legacy_note) else cacheHit,
     )
     val costText = when {
-        provider.pricedModelCount == 0 -> stringResource(R.string.token_pricing_unavailable)
+        provider.pricedModelCount == 0 -> stringResource(Res.string.token_pricing_unavailable)
         provider.costUSD > 0.0 -> formatUsdCostCompact(provider.costUSD)
-        provider.unpricedModelCount > 0 -> stringResource(R.string.token_provider_partial_pricing)
+        provider.unpricedModelCount > 0 -> stringResource(Res.string.token_provider_partial_pricing)
         else -> formatUsdCostCompact(0.0)
     }
     val costMuted = provider.pricedModelCount == 0 || (provider.costUSD <= 0.0 && provider.unpricedModelCount > 0)
@@ -903,7 +972,7 @@ private fun ProviderBreakdownRow(
                     )
                     if (selected) {
                         UsageMicroTag(
-                            text = stringResource(R.string.token_filter_active),
+                            text = stringResource(Res.string.token_filter_active),
                             containerColor = scheme.primary.copy(alpha = 0.16f),
                             contentColor = scheme.primary,
                         )
@@ -957,26 +1026,26 @@ private fun ModelBreakdownRow(
     onClick: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
-    val title = if (model.modelId == com.promenar.infinity.data.rag.KgUsageStore.OTHER_MODEL_ID) {
-        stringResource(R.string.kg_usage_other_models)
+    val locale = rememberAppDisplayLocale()
+    val title = if (model.modelId == KgUsageStore.OTHER_MODEL_ID) {
+        stringResource(Res.string.kg_usage_other_models)
     } else {
         model.name
     }
     val providerLabel = if (hideProviderLabel) null else localizedModelProviderLabel(model)
     val cacheHit = model.cache.hitRate?.let {
-        stringResource(R.string.token_cache_hit_short, formatCacheHitRate(it, locale))
+        stringResource(Res.string.token_cache_hit_short, formatCacheHitRate(it, locale))
     }
     val metaSegments = listOfNotNull(providerLabel, cacheHit)
     val ioLine = stringResource(
-        R.string.token_in_out,
+        Res.string.token_in_out,
         formatTokenCount(model.inputTokens),
         formatTokenCount(model.outputTokens),
     )
     val costText = when {
         model.pricingAvailable -> formatUsdCostCompact(model.costUSD)
-        onClick != null -> stringResource(R.string.token_pricing_set_action)
-        else -> stringResource(R.string.token_pricing_unavailable)
+        onClick != null -> stringResource(Res.string.token_pricing_set_action)
+        else -> stringResource(Res.string.token_pricing_unavailable)
     }
     val costColor = when {
         model.pricingAvailable -> scheme.tertiary
@@ -1013,7 +1082,7 @@ private fun ModelBreakdownRow(
                     )
                     if (model.hasCustomPricing) {
                         UsageMicroTag(
-                            text = stringResource(R.string.token_pricing_custom_badge),
+                            text = stringResource(Res.string.token_pricing_custom_badge),
                             containerColor = scheme.primary.copy(alpha = 0.14f),
                             contentColor = scheme.primary,
                         )
