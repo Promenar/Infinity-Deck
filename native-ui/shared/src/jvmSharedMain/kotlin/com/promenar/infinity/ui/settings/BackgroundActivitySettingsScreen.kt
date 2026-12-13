@@ -86,6 +86,8 @@ import com.promenar.infinity.domain.schedule.ScheduledTask
 import com.promenar.infinity.domain.schedule.ScheduledTaskController
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.ui.chat.components.progressFraction
+import com.promenar.infinity.ui.chat.components.remainingMillis
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_duration_hm
 import com.promenar.infinity.resources.agent_duration_ms

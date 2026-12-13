@@ -25,7 +25,7 @@ import com.promenar.infinity.ui.common.InfinityStepperSetting
 import org.jetbrains.compose.resources.stringResource
 
 /** “执行轮次与预算”页的设置值。 */
-internal data class SkillsSettingsVisualState(
+data class SkillsSettingsVisualState(
     val loopLimit: Int,
     val tokenLimit: Int,
     val repeatLimit: Int,
