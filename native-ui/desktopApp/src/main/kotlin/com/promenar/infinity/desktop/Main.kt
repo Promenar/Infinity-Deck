@@ -61,14 +61,103 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skiko.SkiaLayer
 
+internal data class DesktopLaunchOptions(
+    val renderOutputDir: File? = null,
+    val baseDir: File? = null,
+    val ephemeral: Boolean = false,
+    val initialWorkspace: DesktopWorkspace = DesktopWorkspace.CHAT,
+    val forceLight: Boolean = false,
+)
+
+internal fun parseDesktopLaunchOptions(
+    args: Array<String>,
+    systemProperties: (String) -> String? = { key -> System.getProperty(key) },
+): DesktopLaunchOptions {
+    var renderOutputDir: File? = null
+    var baseDirPath: String? = systemProperties("infinity.desktop.baseDir")?.trim()?.takeIf { it.isNotEmpty() }
+    var ephemeral = systemProperties("infinity.desktop.ephemeral")?.equals("true", ignoreCase = true) == true
+    var workspaceRaw: String? = systemProperties("infinity.desktop.workspace")?.trim()?.takeIf { it.isNotEmpty() }
+    var forceLight = systemProperties("infinity.desktop.light")?.equals("true", ignoreCase = true) == true
+
+    var index = 0
+    while (index < args.size) {
+        val arg = args[index]
+        when {
+            arg == "--render-prototypes" || arg == "--render-verification" -> {
+                val path = args.getOrNull(index + 1)
+                require(!path.isNullOrBlank() && !path.startsWith("--")) { "请为无头渲染参数指定输出目录" }
+                renderOutputDir = File(path)
+                index += 2
+            }
+            arg == "--base-dir" -> {
+                val path = args.getOrNull(index + 1)
+                require(!path.isNullOrBlank() && !path.startsWith("--")) { "请为 --base-dir 指定有效的数据根目录" }
+                baseDirPath = path.trim()
+                index += 2
+            }
+            arg.startsWith("--base-dir=") -> {
+                val path = arg.substringAfter("--base-dir=").trim()
+                require(path.isNotEmpty()) { "请为 --base-dir 指定有效的数据根目录" }
+                baseDirPath = path
+                index += 1
+            }
+            arg == "--ephemeral" -> {
+                ephemeral = true
+                index += 1
+            }
+            arg == "--workspace" -> {
+                val value = args.getOrNull(index + 1)
+                require(!value.isNullOrBlank() && !value.startsWith("--")) {
+                    "请为 --workspace 指定有效工作区（chat|theater|library|recording|settings|sync）"
+                }
+                workspaceRaw = value.trim()
+                index += 2
+            }
+            arg.startsWith("--workspace=") -> {
+                val value = arg.substringAfter("--workspace=").trim()
+                require(value.isNotEmpty()) {
+                    "请为 --workspace 指定有效工作区（chat|theater|library|recording|settings|sync）"
+                }
+                workspaceRaw = value
+                index += 1
+            }
+            arg == "--light" -> {
+                forceLight = true
+                index += 1
+            }
+            else -> {
+                index += 1
+            }
+        }
+    }
+
+    val workspace = workspaceRaw?.let(::parseDesktopWorkspaceOption) ?: DesktopWorkspace.CHAT
+    return DesktopLaunchOptions(
+        renderOutputDir = renderOutputDir,
+        baseDir = baseDirPath?.let { File(it) },
+        ephemeral = ephemeral,
+        initialWorkspace = workspace,
+        forceLight = forceLight,
+    )
+}
+
+private fun parseDesktopWorkspaceOption(raw: String): DesktopWorkspace = when (raw.lowercase(Locale.US)) {
+    "chat" -> DesktopWorkspace.CHAT
+    "theater" -> DesktopWorkspace.THEATER
+    "library" -> DesktopWorkspace.LIBRARY
+    "recording" -> DesktopWorkspace.RECORDING
+    "settings" -> DesktopWorkspace.SETTINGS
+    "sync" -> DesktopWorkspace.SYNC
+    else -> throw IllegalArgumentException(
+        "不支持的 --workspace 参数「$raw」，可选值：chat|theater|library|recording|settings|sync",
+    )
+}
+
 fun main(args: Array<String>) {
-    val renderArgIndex = args.indexOf("--render-prototypes").takeIf { it >= 0 }
-        ?: args.indexOf("--render-verification")
-    if (renderArgIndex >= 0) {
-        val path = args.getOrNull(renderArgIndex + 1)
-        require(!path.isNullOrBlank() && !path.startsWith("--")) { "请为无头渲染参数指定输出目录" }
+    val options = parseDesktopLaunchOptions(args)
+    options.renderOutputDir?.let { outputDir ->
         System.setProperty("java.awt.headless", "true")
-        renderDesktopPrototypes(File(path))
+        renderDesktopPrototypes(outputDir)
         exitProcess(0)
     }
 
@@ -77,19 +166,47 @@ fun main(args: Array<String>) {
     MacChromeBridge.load()
     WkBridgeNative.load()
     MacPtyBridge.load()
-    DesktopAppGraph.create().use { graph ->
-        DesktopTerminalRuntime(graph.paths).use { terminalRuntime ->
-            application(exitProcessOnExit = false) {
-                val strings = desktopShellStrings()
-                Window(
-                    onCloseRequest = ::exitApplication,
-                    title = strings.title,
-                    state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
-                ) {
-                    DesktopWindowContent(graph, strings, terminalRuntime, ::exitApplication)
+
+    // 若指定 --ephemeral 且未显式提供 --base-dir，则自动分配隔离临时目录并在退出后清理，绝不触碰用户数据与系统钥匙串。
+    val autoEphemeralDir: File? = if (options.ephemeral && options.baseDir == null) {
+        Files.createTempDirectory("infinity-desktop-ephemeral-").toFile()
+    } else {
+        null
+    }
+    val resolvedBaseDir = options.baseDir ?: autoEphemeralDir
+    val paths = resolvedBaseDir?.let { DesktopAppPaths.fromBaseDir(it) } ?: DesktopAppPaths.default()
+    val graph = if (options.ephemeral) {
+        DesktopAppGraph.createEphemeral(paths)
+    } else {
+        DesktopAppGraph.create(paths)
+    }
+
+    try {
+        graph.use { activeGraph ->
+            if (options.forceLight) {
+                runBlocking { activeGraph.settingsStore.setDarkMode(false) }
+            }
+            DesktopTerminalRuntime(activeGraph.paths).use { terminalRuntime ->
+                application(exitProcessOnExit = false) {
+                    val strings = desktopShellStrings()
+                    Window(
+                        onCloseRequest = ::exitApplication,
+                        title = strings.title,
+                        state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
+                    ) {
+                        DesktopWindowContent(
+                            graph = activeGraph,
+                            strings = strings,
+                            terminalRuntime = terminalRuntime,
+                            initialWorkspace = options.initialWorkspace,
+                            close = ::exitApplication,
+                        )
+                    }
                 }
             }
         }
+    } finally {
+        autoEphemeralDir?.deleteRecursively()
     }
 }
 
@@ -148,12 +265,14 @@ private fun FrameWindowScope.DesktopWindowContent(
     graph: DesktopAppGraph,
     strings: DesktopShellStrings,
     terminalRuntime: DesktopTerminalRuntime,
+    initialWorkspace: DesktopWorkspace = DesktopWorkspace.CHAT,
     close: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val settings by graph.settingsStore.state.collectAsState()
-    var uiState by remember { mutableStateOf(DesktopRootUiState()) }
+    var uiState by remember(initialWorkspace) { mutableStateOf(DesktopRootUiState(workspace = initialWorkspace)) }
     var sidebarBounds by remember { mutableStateOf(Rect.Zero) }
+    var dragRegionsSpec by remember { mutableStateOf("") }
     var chromeReady by remember { mutableStateOf(false) }
     var reduceMotion by remember { mutableStateOf(MacChromeBridge.systemReduceMotion()) }
     var terminal by remember { mutableStateOf<DesktopTerminalController?>(null) }
@@ -171,7 +290,8 @@ private fun FrameWindowScope.DesktopWindowContent(
             if (!attached || !window.isShowing || chromeReady) return
             enableTransparentSkiaLayer(window.contentPane)
             MacChromeBridge.install(strings.title)
-            MacChromeBridge.setTrafficLights(19.0, 19.0)
+            // 76pt 导航轨宽度内左右各留 12pt，严格对称居中 52pt 三颗红绿灯，绝不碰触右侧分隔线。
+            MacChromeBridge.setTrafficLights(12.0, 14.0)
             MacChromeBridge.activate()
             chromeReady = true
         }
@@ -227,10 +347,18 @@ private fun FrameWindowScope.DesktopWindowContent(
             )
         }
     }
+    LaunchedEffect(chromeReady, dragRegionsSpec) {
+        if (chromeReady && dragRegionsSpec.isNotEmpty()) {
+            MacChromeBridge.setDragRegions(dragRegionsSpec)
+        }
+    }
     SideEffect { WkBridgeNative.setOverlayActive(uiState.commandPaletteOpen) }
 
     val chooseWorkspace: (DesktopWorkspace) -> Unit = {
         uiState = uiState.copy(workspace = it, commandPaletteOpen = false)
+    }
+    val toggleChatSidebar = {
+        uiState = uiState.copy(chatSidebarVisible = !uiState.chatSidebarVisible)
     }
     val toggleInspector = { uiState = uiState.copy(inspectorVisible = !uiState.inspectorVisible) }
     val toggleDark = {
@@ -240,7 +368,16 @@ private fun FrameWindowScope.DesktopWindowContent(
     val toggleCommands = { uiState = uiState.copy(commandPaletteOpen = !uiState.commandPaletteOpen) }
     val activeTerminal = terminal.takeIf { uiState.workspace == DesktopWorkspace.CHAT && uiState.inspectorVisible }
 
-    DesktopMenuBar(strings, activeTerminal, chooseWorkspace, close, toggleInspector, toggleDark, toggleCommands)
+    DesktopMenuBar(
+        strings = strings,
+        terminal = activeTerminal,
+        chooseWorkspace = chooseWorkspace,
+        close = close,
+        toggleChatSidebar = toggleChatSidebar,
+        toggleInspector = toggleInspector,
+        toggleDark = toggleDark,
+        toggleCommands = toggleCommands,
+    )
     CompositionLocalProvider(LocalDesktopReduceMotion provides reduceMotion) {
         DesktopAppRoot(
             graph = graph,
@@ -255,7 +392,7 @@ private fun FrameWindowScope.DesktopWindowContent(
             interactiveTerminal = true,
             nativeSidebar = chromeReady,
             onSidebarBounds = { sidebarBounds = it },
-            onDragRegions = { spec -> if (chromeReady) MacChromeBridge.setDragRegions(spec) },
+            onDragRegions = { spec -> dragRegionsSpec = spec },
         )
     }
 }
@@ -282,11 +419,22 @@ private fun FrameWindowScope.DesktopMenuBar(
     terminal: DesktopTerminalController?,
     chooseWorkspace: (DesktopWorkspace) -> Unit,
     close: () -> Unit,
+    toggleChatSidebar: () -> Unit,
     toggleInspector: () -> Unit,
     toggleDark: () -> Unit,
     toggleCommands: () -> Unit,
 ) {
     val alive = terminal?.isAlive?.collectAsState()?.value == true
+    val isChinese = Locale.getDefault().language.equals("zh", ignoreCase = true)
+    // strings.workspaces 顺序保持与既有资源表兼容：[0]=对话, [1]=剧场, [2]=离线录音, [3]=多端同步, [4]=设置
+    val chatLabel = strings.workspaces.getOrNull(0) ?: DesktopWorkspace.CHAT.label
+    val theaterLabel = strings.workspaces.getOrNull(1) ?: DesktopWorkspace.THEATER.label
+    val recordingLabel = strings.workspaces.getOrNull(2) ?: DesktopWorkspace.RECORDING.label
+    val syncLabel = strings.workspaces.getOrNull(3) ?: DesktopWorkspace.SYNC.label
+    val settingsLabel = strings.workspaces.getOrNull(4) ?: DesktopWorkspace.SETTINGS.label
+    val libraryLabel = if (isChinese) DesktopWorkspace.LIBRARY.label else "Library"
+    val sidebarLabel = if (isChinese) "会话侧边栏" else "Session Sidebar"
+
     MenuBar {
         Menu(strings.file) {
             Item(strings.close, shortcut = KeyShortcut(Key.W, meta = true), onClick = close)
@@ -305,16 +453,30 @@ private fun FrameWindowScope.DesktopMenuBar(
             }
         }
         Menu(strings.view) {
+            Item(sidebarLabel, shortcut = KeyShortcut(Key.Backslash, meta = true), onClick = toggleChatSidebar)
             Item(strings.inspector, shortcut = KeyShortcut(Key.I, alt = true, meta = true), onClick = toggleInspector)
             Item(strings.appearance, shortcut = KeyShortcut(Key.D, shift = true, meta = true), onClick = toggleDark)
             Item(strings.commands, shortcut = KeyShortcut(Key.K, meta = true), onClick = toggleCommands)
         }
         Menu(strings.workspace) {
-            val shortcuts = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five)
-            for (workspace in DesktopWorkspace.entries) {
-                Item(strings.workspaces[workspace.ordinal], shortcut = KeyShortcut(shortcuts[workspace.ordinal], meta = true)) {
-                    chooseWorkspace(workspace)
-                }
+            Item(chatLabel, shortcut = KeyShortcut(Key.One, meta = true)) {
+                chooseWorkspace(DesktopWorkspace.CHAT)
+            }
+            Item(theaterLabel, shortcut = KeyShortcut(Key.Two, meta = true)) {
+                chooseWorkspace(DesktopWorkspace.THEATER)
+            }
+            Item(libraryLabel, shortcut = KeyShortcut(Key.Three, meta = true)) {
+                chooseWorkspace(DesktopWorkspace.LIBRARY)
+            }
+            Item(settingsLabel, shortcut = KeyShortcut(Key.Four, meta = true)) {
+                chooseWorkspace(DesktopWorkspace.SETTINGS)
+            }
+            Separator()
+            Item(recordingLabel, shortcut = KeyShortcut(Key.Five, meta = true)) {
+                chooseWorkspace(DesktopWorkspace.RECORDING)
+            }
+            Item(syncLabel) {
+                chooseWorkspace(DesktopWorkspace.SYNC)
             }
         }
     }

@@ -1,7 +1,13 @@
 package com.promenar.infinity.desktop.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -12,6 +18,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -23,19 +30,25 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,36 +57,49 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.promenar.infinity.desktop.createDesktopComposerHalo
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -90,19 +116,39 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
-internal enum class DesktopWorkspace(val label: String, val shortcut: String) {
-    CHAT("对话", "⌘1"),
-    THEATER("剧场", "⌘2"),
-    RECORDING("录音", "⌘3"),
-    SYNC("同步", "⌘4"),
-    SETTINGS("设置", "⌘5"),
+/** 桌面端三栏顶栏统一基准高度（56dp + 底部 1dp 细线）。 */
+internal val DesktopPaneHeaderHeight: Dp = 56.dp
+
+/**
+ * 桌面端工作区路由枚举：
+ * 一级主标签对齐 Android `MainTabScaffold.kt`（对话 ⌘1 / 剧场 ⌘2 / 资料 ⌘3 / 设置 ⌘4）；
+ * 离线录音（⌘5）位于导航轨下部快捷工具槽；跨设备同步回归「设置 → 跨设备同步与备份」受控路由。
+ */
+internal enum class DesktopWorkspace(
+    val label: String,
+    val shortcut: String,
+    val isPrimaryNav: Boolean = true,
+) {
+    CHAT("对话", "⌘1", isPrimaryNav = true),
+    THEATER("剧场", "⌘2", isPrimaryNav = true),
+    LIBRARY("资料", "⌘3", isPrimaryNav = true),
+    SETTINGS("设置", "⌘4", isPrimaryNav = true),
+    RECORDING("录音", "⌘5", isPrimaryNav = false),
+    SYNC("同步", "", isPrimaryNav = false),
 }
 
 internal enum class DesktopButtonTone { PRIMARY, SECONDARY, TONAL, DANGER }
+
+internal enum class DesktopBannerTone { INFO, SUCCESS, WARNING, DANGER }
+
+private fun Modifier.desktopPointerHand(enabled: Boolean): Modifier =
+    if (enabled) pointerHoverIcon(PointerIcon.Hand) else this
 
 @Composable
 internal fun DesktopOneLine(
@@ -120,6 +166,7 @@ internal fun DesktopOneLine(
         fontFeatureSettings = style.fontFeatureSettings ?: "tnum",
     ),
     maxLines = 1,
+    softWrap = false,
     overflow = TextOverflow.Ellipsis,
 )
 
@@ -148,7 +195,24 @@ internal fun DesktopReading(
     text = text,
     modifier = modifier,
     color = color,
-    style = MaterialTheme.typography.bodyMedium.forReading(),
+    style = MaterialTheme.typography.bodyMedium.forReading().copy(fontFeatureSettings = "tnum"),
+)
+
+/** 多行不截断辅助说明文本（对齐 DESIGN_SYSTEM.md 去框化排印注记与 T4 说明文规范）。 */
+@Composable
+internal fun DesktopHelperText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+    maxLines: Int = Int.MAX_VALUE,
+) = Text(
+    text = text,
+    modifier = modifier,
+    color = color,
+    style = style.forReading().copy(fontFeatureSettings = style.fontFeatureSettings ?: "tnum"),
+    maxLines = maxLines,
+    overflow = if (maxLines < Int.MAX_VALUE) TextOverflow.Ellipsis else TextOverflow.Clip,
 )
 
 @Composable
@@ -168,6 +232,66 @@ internal fun DesktopVerticalDivider(modifier: Modifier = Modifier) {
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
     )
+}
+
+/** 统一三栏顶栏基准线原语：固定 56dp 高度 + 可选底部 1dp 细线，确保左/中/右三栏顶栏水平齐平。 */
+@Composable
+internal fun DesktopPaneHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    subtitleMono: Boolean = false,
+    horizontalPadding: Dp = 16.dp,
+    showDivider: Boolean = true,
+    leading: (@Composable RowScope.() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(DesktopPaneHeaderHeight)
+                .padding(horizontal = horizontalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            leading?.invoke(this)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val sub = subtitle?.takeIf { it.isNotBlank() }
+                DesktopOneLine(
+                    text = title,
+                    style = if (sub != null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (sub != null) {
+                    if (subtitleMono) {
+                        DesktopMono(
+                            text = sub,
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    } else {
+                        DesktopOneLine(
+                            text = sub,
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+            if (trailing != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    content = trailing,
+                )
+            }
+        }
+        if (showDivider) {
+            DesktopHairline()
+        }
+    }
 }
 
 @Composable
@@ -208,8 +332,15 @@ internal fun DesktopButton(
     compact: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reduce = LocalDesktopReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !reduce) 0.975f else 1f,
+        animationSpec = tween(durationMillis = if (reduce) 0 else if (pressed) 60 else 150),
+        label = "desktopButtonPressScale",
+    )
     val shape = RoundedCornerShape(if (compact) 8.dp else 10.dp)
     val background = when (tone) {
         DesktopButtonTone.PRIMARY -> if (hovered) scheme.primary.copy(alpha = 0.90f) else scheme.primary
@@ -232,12 +363,23 @@ internal fun DesktopButton(
 
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .defaultMinSize(minHeight = if (compact) 30.dp else 34.dp)
             .clip(shape)
             .background(background)
             .then(if (borderColor != Color.Transparent) Modifier.border(1.dp, borderColor, shape) else Modifier)
+            .desktopPointerHand(enabled)
             .hoverable(interaction)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = if (compact) 10.dp else 13.dp, vertical = if (compact) 5.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -249,7 +391,7 @@ internal fun DesktopButton(
             text = label,
             color = contentColor,
             style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (tone == DesktopButtonTone.PRIMARY) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }
@@ -267,8 +409,15 @@ internal fun DesktopIconButton(
     circular: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reduce = LocalDesktopReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !reduce) 0.94f else 1f,
+        animationSpec = tween(durationMillis = if (reduce) 0 else if (pressed) 60 else 150),
+        label = "desktopIconButtonPressScale",
+    )
     val shape = if (circular) CircleShape else RoundedCornerShape(9.dp)
     val bg = when {
         tone == DesktopButtonTone.PRIMARY -> if (hovered) scheme.primary.copy(alpha = 0.88f) else scheme.primary
@@ -292,13 +441,24 @@ internal fun DesktopIconButton(
 
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .size(size)
             .clip(shape)
             .background(bg)
             .then(if (borderColor != Color.Transparent) Modifier.border(1.dp, borderColor, shape) else Modifier)
+            .desktopPointerHand(enabled)
             .hoverable(interaction)
             .semantics { this.contentDescription = contentDescription }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = tint)
@@ -361,16 +521,25 @@ internal fun DesktopSegmented(
     ) {
         options.forEachIndexed { index, label ->
             val active = index == selectedIndex
+            val interaction = remember { MutableInteractionSource() }
+            val hovered by interaction.collectIsHoveredAsState()
+            val bg = when {
+                active -> scheme.surfaceContainerHighest
+                hovered -> scheme.surfaceContainerHigh.copy(alpha = 0.65f)
+                else -> Color.Transparent
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(if (compact) 28.dp else 32.dp)
                     .clip(thumbShape)
-                    .background(if (active) scheme.surfaceContainerHighest else Color.Transparent)
+                    .background(bg)
                     .then(
                         if (active) Modifier.border(1.dp, scheme.outlineVariant.copy(alpha = 0.80f), thumbShape)
                         else Modifier,
                     )
+                    .desktopPointerHand(true)
+                    .hoverable(interaction)
                     .semantics { selected = active }
                     .clickable(role = Role.Tab) { onSelect(index) }
                     .padding(horizontal = 6.dp),
@@ -414,7 +583,7 @@ internal fun DesktopListGroup(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
+    val shape = InfinityShapeTokens.ListGroup
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -423,6 +592,535 @@ internal fun DesktopListGroup(
             .border(1.dp, scheme.outlineVariant.copy(alpha = 0.72f), shape),
         content = content,
     )
+}
+
+/**
+ * 对齐 Android `InfinitySettingsSection`：分组标题 + 连续 20dp 圆角列表组 + 去框化排印脚注。
+ */
+@Composable
+internal fun DesktopSettingsSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailingHeader: String? = null,
+    footer: String? = null,
+    bottomSpacing: Dp = 0.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        DesktopSectionHeader(
+            title = title,
+            trailing = trailingHeader,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        DesktopListGroup(content = content)
+        if (!footer.isNullOrBlank()) {
+            DesktopHelperText(
+                text = footer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (bottomSpacing > 0.dp) {
+            Spacer(Modifier.height(bottomSpacing))
+        }
+    }
+}
+
+/**
+ * 对齐 Android `InfinitySettingsItem`：统一行高档位（48 / 60 / 72dp）、图标槽、层级防倒挂与悬浮/选中反馈。
+ */
+@Composable
+internal fun DesktopSettingsItem(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    showChevron: Boolean = false,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    subtitleMaxLines: Int = 1,
+    onClick: (() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val hasSubtitle = !subtitle.isNullOrBlank()
+    val minHeight = when {
+        !hasSubtitle -> 48.dp
+        subtitleMaxLines > 1 -> 72.dp
+        else -> 60.dp
+    }
+    val rowBg = when {
+        selected -> scheme.primary.copy(alpha = 0.14f)
+        hovered && onClick != null && enabled -> scheme.surfaceContainerHigh.copy(alpha = 0.65f)
+        else -> Color.Transparent
+    }
+    val titleColor = when {
+        destructive -> scheme.error
+        selected -> scheme.primary
+        else -> scheme.onSurface
+    }
+    val iconTint = when {
+        destructive -> scheme.error
+        selected -> scheme.primary
+        else -> scheme.onSurfaceVariant
+    }
+
+    val clickMod = if (onClick != null) {
+        Modifier
+            .desktopPointerHand(enabled)
+            .hoverable(interaction)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    } else {
+        Modifier
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .background(rowBg)
+            .alpha(if (enabled) 1f else 0.42f)
+            .semantics { if (selected) this.selected = true }
+            .then(clickMod)
+            .padding(horizontal = 16.dp, vertical = if (hasSubtitle) 10.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (leadingContent != null) {
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { leadingContent() }
+        } else if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = iconTint)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            DesktopOneLine(
+                text = title,
+                color = titleColor,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                if (subtitleMaxLines <= 1) {
+                    DesktopOneLine(
+                        text = subtitle,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    DesktopHelperText(
+                        text = subtitle,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = subtitleMaxLines,
+                    )
+                }
+            }
+        }
+        if (trailingContent != null) {
+            trailingContent()
+        } else if (showChevron) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * 对齐 Android `InfinityValueRow`：左侧标题/副标题 + 右侧等宽数字或等宽标识取值 + 可选右箭头。
+ */
+@Composable
+internal fun DesktopValueRow(
+    title: String,
+    value: String,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    monoValue: Boolean = false,
+    enabled: Boolean = true,
+    showChevron: Boolean = onClick != null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    DesktopSettingsItem(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
+        enabled = enabled,
+        onClick = onClick,
+        modifier = modifier.semantics { stateDescription = value },
+        trailingContent = {
+            Row(
+                modifier = Modifier.widthIn(max = 280.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (monoValue) {
+                    DesktopMono(
+                        text = value,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                } else {
+                    DesktopOneLine(
+                        text = value,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (showChevron) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+    )
+}
+
+/**
+ * 双列键值属性行（对齐 Android `InfinityPropertyRow`）：左列定宽键名，右列自然换行取值，支持等宽与尾部槽。
+ */
+@Composable
+internal fun DesktopKeyValueRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    labelWidth: Dp = 112.dp,
+    monoValue: Boolean = false,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    supporting: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        DesktopOneLine(
+            text = label,
+            modifier = Modifier.width(labelWidth).padding(top = 1.dp),
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = value,
+                color = valueColor,
+                style = if (monoValue) {
+                    MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = InfinityMonospace,
+                        fontFeatureSettings = "tnum",
+                    )
+                } else {
+                    MaterialTheme.typography.bodyMedium.forReading().copy(fontFeatureSettings = "tnum")
+                },
+            )
+            if (!supporting.isNullOrBlank()) {
+                DesktopHelperText(
+                    text = supporting,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+/**
+ * 统一空态占位组件：矢量图标方砖 + 层级标题 + 不截断多行说明 + 可选行动按钮（零 Emoji、零裸文字按钮）。
+ */
+@Composable
+internal fun DesktopEmptyState(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    modifier: Modifier = Modifier,
+    primaryActionLabel: String? = null,
+    primaryActionIcon: ImageVector? = null,
+    onPrimaryAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    secondaryActionIcon: ImageVector? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val iconShape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .widthIn(max = 420.dp)
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(iconShape)
+                .background(scheme.primary.copy(alpha = 0.12f))
+                .border(1.dp, scheme.primary.copy(alpha = 0.28f), iconShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = scheme.primary)
+        }
+        DesktopOneLine(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        DesktopHelperText(
+            text = description,
+            style = MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center),
+            color = scheme.onSurfaceVariant,
+        )
+        val primaryLabel = primaryActionLabel?.takeIf { it.isNotBlank() }
+        val primaryAction = onPrimaryAction
+        val secondaryLabel = secondaryActionLabel?.takeIf { it.isNotBlank() }
+        val secondaryAction = onSecondaryAction
+        if ((primaryLabel != null && primaryAction != null) || (secondaryLabel != null && secondaryAction != null)) {
+            Spacer(Modifier.height(2.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (primaryLabel != null && primaryAction != null) {
+                    DesktopButton(
+                        label = primaryLabel,
+                        icon = primaryActionIcon,
+                        tone = DesktopButtonTone.PRIMARY,
+                        onClick = primaryAction,
+                    )
+                }
+                if (secondaryLabel != null && secondaryAction != null) {
+                    DesktopButton(
+                        label = secondaryLabel,
+                        icon = secondaryActionIcon,
+                        tone = DesktopButtonTone.SECONDARY,
+                        onClick = secondaryAction,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 对齐 Android `InfinityStatusStrip` 的四语义持久状态横幅（信息 / 成功 / 警示 / 错误）。
+ */
+@Composable
+internal fun DesktopBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    tone: DesktopBannerTone = DesktopBannerTone.INFO,
+    icon: ImageVector? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val shape = InfinityShapeTokens.Medium
+    val (bg, border, accent, defaultIcon) = when (tone) {
+        DesktopBannerTone.INFO -> BannerPalette(
+            bg = domain.info.copy(alpha = 0.12f),
+            border = domain.info.copy(alpha = 0.30f),
+            accent = domain.info,
+            icon = Icons.Rounded.Info,
+        )
+        DesktopBannerTone.SUCCESS -> BannerPalette(
+            bg = domain.success.copy(alpha = 0.12f),
+            border = domain.success.copy(alpha = 0.30f),
+            accent = domain.success,
+            icon = Icons.Rounded.CheckCircle,
+        )
+        DesktopBannerTone.WARNING -> BannerPalette(
+            bg = domain.warning.copy(alpha = 0.14f),
+            border = domain.warning.copy(alpha = 0.34f),
+            accent = domain.warning,
+            icon = Icons.Rounded.WarningAmber,
+        )
+        DesktopBannerTone.DANGER -> BannerPalette(
+            bg = scheme.error.copy(alpha = 0.12f),
+            border = scheme.error.copy(alpha = 0.36f),
+            accent = scheme.error,
+            icon = Icons.Rounded.ErrorOutline,
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .semantics {
+                liveRegion = if (tone == DesktopBannerTone.DANGER) LiveRegionMode.Assertive else LiveRegionMode.Polite
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = icon ?: defaultIcon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = accent,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (!title.isNullOrBlank()) {
+                DesktopOneLine(
+                    text = title,
+                    color = accent,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            DesktopHelperText(
+                text = message,
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            DesktopButton(
+                label = actionLabel,
+                tone = if (tone == DesktopBannerTone.DANGER) DesktopButtonTone.DANGER else DesktopButtonTone.SECONDARY,
+                compact = true,
+                onClick = onAction,
+            )
+        }
+        if (onDismiss != null) {
+            DesktopIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "关闭提示",
+                size = 28.dp,
+                onClick = onDismiss,
+            )
+        }
+    }
+}
+
+private data class BannerPalette(
+    val bg: Color,
+    val border: Color,
+    val accent: Color,
+    val icon: ImageVector,
+)
+
+/**
+ * 对齐 Android `InfinityLinearProgressIndicator` 的全胶囊进度条：
+ * 传入 `progress`（0f..1f）为确定进度微光渐变；传 `null` 为不确定扫光，并严格尊重 `LocalDesktopReduceMotion`。
+ */
+@Composable
+internal fun DesktopProgressBar(
+    progress: Float? = null,
+    modifier: Modifier = Modifier,
+    height: Dp = 6.dp,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val reduce = LocalDesktopReduceMotion.current
+    val borderColor = if (domain.isDark) {
+        domain.overlayContent.copy(alpha = 0.10f)
+    } else {
+        scheme.outlineVariant.copy(alpha = 0.55f)
+    }
+    val brightEnd = if (domain.isDark) lerp(color, domain.overlayContent, 0.28f) else color
+
+    if (progress != null) {
+        val clamped = if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f)
+        val startColor = color.copy(alpha = 0.80f)
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(height)
+                .progressSemantics(clamped)
+                .clip(CircleShape)
+                .background(trackColor)
+                .border(0.5.dp, borderColor, CircleShape)
+                .drawWithCache {
+                    onDrawBehind {
+                        if (clamped > 0f && size.width > 0f && size.height > 0f) {
+                            val fillWidth = (size.width * clamped).coerceAtLeast(size.height.coerceAtMost(size.width))
+                            val radius = size.height / 2f
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(startColor, brightEnd),
+                                    startX = 0f,
+                                    endX = fillWidth,
+                                ),
+                                topLeft = Offset.Zero,
+                                size = Size(fillWidth, size.height),
+                                cornerRadius = CornerRadius(radius, radius),
+                            )
+                        }
+                    }
+                },
+        )
+    } else {
+        val phaseState = if (!reduce) {
+            val transition = rememberInfiniteTransition(label = "desktopProgressBar")
+            transition.animateFloat(
+                initialValue = -0.35f,
+                targetValue = 1.35f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1350, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "desktopProgressBarPhase",
+            )
+        } else {
+            null
+        }
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(height)
+                .progressSemantics()
+                .clip(CircleShape)
+                .background(trackColor)
+                .border(0.5.dp, borderColor, CircleShape)
+                .drawWithCache {
+                    onDrawBehind {
+                        val phase = phaseState?.value ?: 0.48f
+                        val segmentW = size.width * 0.42f
+                        val left = (phase * size.width) - segmentW / 2f
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                0f to color.copy(alpha = 0f),
+                                0.32f to color.copy(alpha = 0.85f),
+                                0.68f to brightEnd,
+                                1f to color.copy(alpha = 0f),
+                                startX = left,
+                                endX = left + segmentW,
+                            ),
+                            topLeft = Offset(left, 0f),
+                            size = Size(segmentW, size.height),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                        )
+                    }
+                },
+        )
+    }
 }
 
 @Composable
@@ -438,10 +1136,12 @@ internal fun DesktopSwitch(
     val trackColor by animateColorAsState(
         targetValue = if (checked) scheme.primary else scheme.surfaceContainerHighest,
         animationSpec = tween(if (reduce) 0 else 160),
+        label = "desktopSwitchTrack",
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 2.dp,
         animationSpec = tween(if (reduce) 0 else 160),
+        label = "desktopSwitchThumb",
     )
     val thumbColor = if (checked) scheme.onPrimary else scheme.onSurfaceVariant
     Box(
@@ -450,6 +1150,7 @@ internal fun DesktopSwitch(
             .clip(CircleShape)
             .background(if (enabled) trackColor else trackColor.copy(alpha = 0.45f))
             .border(1.dp, if (checked) Color.Transparent else scheme.outlineVariant.copy(alpha = 0.8f), CircleShape)
+            .desktopPointerHand(enabled)
             .semantics { this.contentDescription = contentDescription }
             .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) },
         contentAlignment = Alignment.CenterStart,
@@ -470,11 +1171,13 @@ internal fun DesktopSlider(
     onValueChange: (Float) -> Unit,
     range: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val fraction = ((value - range.start) / (range.endInclusive - range.start).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     fun updateFromX(x: Float) {
+        if (!enabled) return
         val ratio = (x / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
         onValueChange(range.start + ratio * (range.endInclusive - range.start))
     }
@@ -482,14 +1185,18 @@ internal fun DesktopSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(28.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .desktopPointerHand(enabled)
             .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(range) {
-                detectTapGestures { offset -> updateFromX(offset.x) }
+            .pointerInput(range, enabled) {
+                if (enabled) detectTapGestures { offset -> updateFromX(offset.x) }
             }
-            .pointerInput(range) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    updateFromX(change.position.x)
+            .pointerInput(range, enabled) {
+                if (enabled) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        updateFromX(change.position.x)
+                    }
                 }
             },
         contentAlignment = Alignment.CenterStart,
@@ -530,14 +1237,21 @@ internal fun DesktopTextField(
     masked: Boolean = false,
     leadingIcon: ImageVector? = null,
     onKeyEvent: ((KeyEvent) -> Boolean)? = null,
+    enabled: Boolean = true,
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(10.dp)
+    val shape = InfinityShapeTokens.Field
+    var focused by remember { mutableStateOf(false) }
+    val borderColor = if (focused && enabled) scheme.primary.copy(alpha = 0.85f) else scheme.outlineVariant.copy(alpha = 0.78f)
+    val borderWidth = if (focused && enabled) 1.2.dp else 1.dp
+
     Row(
         modifier = modifier
+            .alpha(if (enabled) 1f else 0.50f)
             .clip(shape)
             .background(scheme.surfaceContainer)
-            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.78f), shape)
+            .border(borderWidth, borderColor, shape)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -547,7 +1261,7 @@ internal fun DesktopTextField(
                 imageVector = leadingIcon,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp).padding(top = if (singleLine) 0.dp else 2.dp),
-                tint = scheme.onSurfaceVariant,
+                tint = if (focused && enabled) scheme.primary else scheme.onSurfaceVariant,
             )
         }
         Box(Modifier.weight(1f)) {
@@ -563,17 +1277,23 @@ internal fun DesktopTextField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
+                enabled = enabled,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused }
                     .then(if (onKeyEvent != null) Modifier.onPreviewKeyEvent(onKeyEvent) else Modifier),
                 singleLine = singleLine,
                 minLines = minLines,
                 maxLines = maxLines,
-                textStyle = MaterialTheme.typography.bodyMedium.forInput().copy(color = scheme.onSurface),
+                textStyle = MaterialTheme.typography.bodyMedium.forInput().copy(
+                    color = scheme.onSurface,
+                    fontFeatureSettings = "tnum",
+                ),
                 cursorBrush = SolidColor(scheme.primary),
                 visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
             )
         }
+        trailingContent?.invoke()
     }
 }
 
@@ -607,7 +1327,11 @@ internal fun DesktopModalDialog(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     DesktopOneLine(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     if (!subtitle.isNullOrBlank()) {
-                        DesktopOneLine(subtitle, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                        DesktopHelperText(
+                            text = subtitle,
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                 }
                 DesktopIconButton(
@@ -651,47 +1375,142 @@ internal fun DesktopBrandMark(modifier: Modifier = Modifier) {
     }
 }
 
+private fun desktopVividAccent(color: Color): Color {
+    val r = color.red
+    val g = color.green
+    val b = color.blue
+    val maxC = max(r, max(g, b))
+    val minC = min(r, min(g, b))
+    val delta = maxC - minC
+    if (delta < 1e-4f) {
+        val v = max(maxC, 0.95f)
+        return Color(v, v, v, color.alpha)
+    }
+    val hue = when (maxC) {
+        r -> 60f * (((g - b) / delta).mod(6f))
+        g -> 60f * ((b - r) / delta + 2f)
+        else -> 60f * ((r - g) / delta + 4f)
+    }
+    val saturation = max(delta / maxC, 0.75f)
+    val value = max(maxC, 0.95f)
+    return Color.hsv(hue, saturation, value, color.alpha)
+}
+
+/**
+ * 桌面端输入浮岛容器：
+ * - 空闲态（`!generating && !error`）不绘制发灰外扩光晕与矩形边界，也不申请动画帧，仅呈现克制的黑曜石玻璃边界与顶缘高光（对齐 Android 空闲态）；
+ * - 生成态 / 错误态启用与 Android 逐字同源的 `ComposerHaloAgslSource` SkSL 流光环，外扩 30dp 留白并额外延伸绘制区至 48dp（>44dp 归零衰减半径），实现自然衰减至透明零裁切。
+ */
 @Composable
 internal fun DesktopComposerHalo(
     modifier: Modifier = Modifier,
     generating: Boolean,
     error: Boolean = false,
     fixedTime: Float? = null,
+    cornerRadius: Dp = 22.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val dark = MaterialTheme.infinityDomainColors.isDark
+    val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
     val reduce = LocalDesktopReduceMotion.current
-    val shader = remember { createDesktopComposerHalo() }
+    val haloPadding = 30.dp
+    val instant = fixedTime != null || reduce
+
+    val targetGen = if (generating) (if (dark) 0.90f else 0.72f) else 0f
+    val targetErr = if (error) 1f else 0f
+    val animatedGen by animateFloatAsState(
+        targetValue = targetGen,
+        animationSpec = tween(durationMillis = if (instant) 0 else if (generating) 320 else 480),
+        label = "desktopComposerHaloGen",
+    )
+    val animatedErr by animateFloatAsState(
+        targetValue = targetErr,
+        animationSpec = tween(durationMillis = if (instant) 0 else if (error) 220 else 480),
+        label = "desktopComposerHaloErr",
+    )
+    val effectiveGen = if (instant) targetGen else animatedGen
+    val effectiveErr = if (instant) targetErr else animatedErr
+    val haloVisible = effectiveGen > 0.004f || effectiveErr > 0.004f
+
     var time by remember { mutableFloatStateOf(fixedTime ?: 2.6f) }
-    LaunchedEffect(fixedTime, reduce, generating) {
-        if (fixedTime != null || reduce) return@LaunchedEffect
+    LaunchedEffect(fixedTime, reduce, haloVisible) {
+        if (fixedTime != null || reduce || !haloVisible) return@LaunchedEffect
         val start = withFrameNanos { it }
         while (true) {
             time = withFrameNanos { ((it - start) / 1e9).toFloat() }
-            delay(if (generating) 24 else 48)
+            delay(24)
         }
     }
+
+    val shader = remember(haloVisible) { if (haloVisible) createDesktopComposerHalo() else null }
+    val colorA = if (dark) scheme.primary else desktopVividAccent(scheme.primary)
+    val colorB = if (dark) scheme.tertiary else desktopVividAccent(scheme.tertiary)
+    val topGlintColor = if (dark) domain.overlayContent.copy(alpha = 0.14f) else domain.overlayContent.copy(alpha = 0.90f)
+    val idleRimColor = if (dark) domain.overlayContent.copy(alpha = 0.11f) else scheme.outlineVariant.copy(alpha = 0.48f)
+
     Box(modifier) {
-        Canvas(Modifier.matchParentSize()) {
-            val padding = 20.dp.toPx()
-            if (size.width <= 2 * padding || size.height <= 2 * padding) return@Canvas
-            val phase = fixedTime ?: if (reduce) 2.6f else time
-            shader.setFloatUniform("center", center.x, center.y)
-            shader.setFloatUniform("halfSize", center.x - padding, center.y - padding)
-            shader.setFloatUniform("radius", 22.dp.toPx())
-            shader.setFloatUniform("density", density)
-            shader.setFloatUniform("time", phase)
-            shader.setFloatUniform("gen", if (generating) (if (dark) 0.90f else 0.72f) else (if (dark) 0.36f else 0.26f))
-            shader.setFloatUniform("err", if (error) 1f else 0f)
-            shader.setFloatUniform("head", phase * 0.64f)
-            shader.setFloatUniform("lightMode", if (dark) 0f else 1f)
-            shader.setColorUniform("colorA", scheme.primary)
-            shader.setColorUniform("colorB", scheme.tertiary)
-            shader.setColorUniform("colorErr", scheme.error)
-            drawRect(shader.toComposeShaderBrush(), topLeft = Offset.Zero)
+        if (haloVisible && shader != null) {
+            Canvas(Modifier.matchParentSize()) {
+                val padPx = haloPadding.toPx()
+                if (size.width <= 2f * padPx || size.height <= 2f * padPx) return@Canvas
+                // 30dp 布局留白 + 18dp 透明衰减延展 = 48dp > Shader 44dp 归零阈值，彻底杜绝矩形边缘硬裁切。
+                val extraBleedPx = 18.dp.toPx()
+                val phase = fixedTime ?: if (reduce) 2.6f else time
+                shader.setFloatUniform("center", center.x, center.y)
+                shader.setFloatUniform("halfSize", center.x - padPx, center.y - padPx)
+                shader.setFloatUniform("radius", cornerRadius.toPx())
+                shader.setFloatUniform("density", density)
+                shader.setFloatUniform("time", phase)
+                shader.setFloatUniform("gen", effectiveGen)
+                shader.setFloatUniform("err", effectiveErr)
+                shader.setFloatUniform("head", phase * 0.64f)
+                shader.setFloatUniform("lightMode", if (dark) 0f else 1f)
+                shader.setColorUniform("colorA", colorA)
+                shader.setColorUniform("colorB", colorB)
+                shader.setColorUniform("colorErr", domain.signalDown)
+                drawRect(
+                    brush = shader.toComposeShaderBrush(),
+                    topLeft = Offset(-extraBleedPx, -extraBleedPx),
+                    size = Size(size.width + extraBleedPx * 2f, size.height + extraBleedPx * 2f),
+                )
+            }
         }
-        Box(Modifier.fillMaxWidth().padding(20.dp), content = content)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(haloPadding)
+                .drawWithContent {
+                    drawContent()
+                    val strokePx = 1.dp.toPx()
+                    val r = cornerRadius.toPx()
+                    val rectTopLeft = Offset(strokePx / 2f, strokePx / 2f)
+                    val rectSize = Size(
+                        (size.width - strokePx).coerceAtLeast(0f),
+                        (size.height - strokePx).coerceAtLeast(0f),
+                    )
+                    if (!haloVisible) {
+                        drawRoundRect(
+                            color = idleRimColor,
+                            topLeft = rectTopLeft,
+                            size = rectSize,
+                            cornerRadius = CornerRadius(r, r),
+                            style = Stroke(strokePx),
+                        )
+                    }
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            0f to topGlintColor,
+                            0.38f to Color.Transparent,
+                        ),
+                        topLeft = rectTopLeft,
+                        size = rectSize,
+                        cornerRadius = CornerRadius(r, r),
+                        style = Stroke(strokePx),
+                    )
+                },
+            content = content,
+        )
     }
 }
 
