@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.R
+import com.promenar.infinity.resources.*
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.catalog.SupportState
@@ -143,8 +144,8 @@ class TheaterUiLogicTest {
         assertThat(theaterActorInitial("艾琳")).isEqualTo("艾")
         assertThat(theaterActorInitial("雾港主持", isGm = true)).isEqualTo("主")
         assertThat(parseCardTags("""["克苏鲁", "调查员", ""]""")).containsExactly("克苏鲁", "调查员").inOrder()
-        assertThat(schedulingLabelRes("GM_LED")).isEqualTo(R.string.theater_schedule_gm_led)
-        assertThat(schedulingShortLabelRes("ROUND_ROBIN")).isEqualTo(R.string.theater_schedule_short_round_robin)
+        assertThat(schedulingLabelRes("GM_LED")).isEqualTo(Res.string.theater_schedule_gm_led)
+        assertThat(schedulingShortLabelRes("ROUND_ROBIN")).isEqualTo(Res.string.theater_schedule_short_round_robin)
     }
 
     @Test
@@ -412,9 +413,9 @@ class TheaterUiLogicTest {
         assertThat(StoryPortraitAsset("/a.webp", StoryPortraitMediaKind.ANIMATED_IMAGE).isDynamicMotion()).isTrue()
         assertThat(StoryPortraitAsset("/a.mp4", StoryPortraitMediaKind.LOOP_VIDEO).isDynamicMotion()).isTrue()
 
-        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.AMBIENT)).isEqualTo(R.string.theater_portrait_mode_ambient)
-        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.INLINE_CARD)).isEqualTo(R.string.theater_portrait_mode_inline)
-        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.OFF)).isEqualTo(R.string.theater_portrait_mode_off)
+        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.AMBIENT)).isEqualTo(Res.string.theater_portrait_mode_ambient)
+        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.INLINE_CARD)).isEqualTo(Res.string.theater_portrait_mode_inline)
+        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.OFF)).isEqualTo(Res.string.theater_portrait_mode_off)
     }
 
     @Test
