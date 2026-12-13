@@ -245,8 +245,8 @@ class ComposerGlowStylesPerfTest {
         val projectRoot = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
             .first { File(it, "shared/src/androidMain/kotlin/com/promenar/infinity/ui").isDirectory }
         val targets = listOf(
-            "shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/motion/LedPainter.kt",
-            "shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/EmptyChatStyles.kt",
+            "shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/motion/LedPainter.kt",
+            "shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/EmptyChatStyles.kt",
             "shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/ComposerGlowStyles.kt",
         )
         val pathImport = Regex("""import\s+android\.graphics\.Path\b""")

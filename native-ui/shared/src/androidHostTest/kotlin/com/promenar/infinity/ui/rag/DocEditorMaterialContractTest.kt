@@ -22,7 +22,7 @@ class DocEditorMaterialContractTest {
     private val tagSource: String by lazy {
         String(
             Files.readAllBytes(
-                moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt"),
+                moduleRoot.resolve("src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt"),
             ),
             Charsets.UTF_8,
         )

@@ -20,7 +20,7 @@ class AgentHubScreenContractTest {
         "src/androidMain/kotlin/com/promenar/infinity/ui/common/SwipeableItem.kt",
     )
     private val uiTagsSource = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt",
+        "src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt",
     )
 
     @Test

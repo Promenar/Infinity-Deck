@@ -274,7 +274,7 @@ class ProviderModelsScreenContractTest {
     )
 
     private fun readUiTags(): String = read(
-        "shared/src/androidMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt",
+        "shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt",
     )
 
     private fun read(path: String): String = String(

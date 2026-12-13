@@ -19,7 +19,7 @@ class UserSettingsHomeScreenContractTest {
         }
 
     private val uiTagsSource = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt"),
+        Path.of("shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt"),
     ).toString(Charsets.UTF_8)
 
     @Test

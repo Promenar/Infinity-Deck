@@ -37,7 +37,7 @@ class ChatRenderStateContractTest {
             "src/androidMain/kotlin/com/promenar/infinity/ui/chat/ChatScreen.kt",
         ).readText()
         val tags = moduleRoot.resolve(
-            "src/androidMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt",
+            "src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt",
         ).readText()
         assertThat(source).doesNotContain("CompactInputChip(")
         assertThat(source).doesNotContain("visualHeight = 34.dp")
