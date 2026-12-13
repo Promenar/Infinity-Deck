@@ -26,9 +26,9 @@ import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.platform.PlatformUiActions
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.canvas_load_error
+import com.promenar.infinity.resources.doc_viewer_saved_as
 import com.promenar.infinity.resources.media_toast_diagram_not_ready
 import com.promenar.infinity.resources.media_toast_save_failed
-import com.promenar.infinity.resources.media_toast_saved_to_photos
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
@@ -102,7 +102,7 @@ private class DesktopRichContentExporter(
             false
         }
         if (saved) {
-            noticeController?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.media_toast_saved_to_photos))
+            noticeController?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.doc_viewer_saved_as))
         } else {
             noticeController?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.media_toast_save_failed))
         }
@@ -126,7 +126,7 @@ private class DesktopRichContentExporter(
             false
         }
         if (saved) {
-            noticeController?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.media_toast_saved_to_photos))
+            noticeController?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.doc_viewer_saved_as))
         } else {
             noticeController?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.media_toast_save_failed))
         }
@@ -263,7 +263,7 @@ private suspend fun renderRichContentWithWebKit(
         val renderW = widthDp.coerceIn(280, 1440)
         val probeHeight = if (fixedHeight) maxHeight.coerceIn(320, 1200) else maxHeight.coerceIn(minHeight.coerceAtLeast(160), 1200)
         WkOffscreenClient.create(renderW, probeHeight).use { client ->
-            client.loadHtml(readyHtml)
+            client.loadExportHtml(readyHtml)
             client.awaitEvent("loaded")
             // 等待 Mermaid / ECharts / KaTeX / PlantUML 异步渲染完成首轮布局。
             delay(220L)

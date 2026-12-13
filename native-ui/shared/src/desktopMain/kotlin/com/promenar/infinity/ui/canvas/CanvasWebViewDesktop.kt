@@ -13,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,10 +115,31 @@ internal actual fun PlatformCanvasWebView(
     var embeddedClient by remember(palette.isDark) { mutableStateOf<DesktopWkEmbeddedClient?>(null) }
     var activeGate by remember(palette.isDark) { mutableStateOf<CanvasBridgeGate?>(null) }
     val loadedSeq = remember(palette.isDark) { MutableStateFlow(0) }
+    val terminatedSeq = remember(palette.isDark) { MutableStateFlow(0) }
+    var recoveryAttempt by remember(palette.isDark) { mutableIntStateOf(0) }
     var bounds by remember(palette.isDark) { mutableStateOf(DesktopCanvasBounds()) }
     var visualReady by remember(palette.isDark) { mutableStateOf(false) }
     var fallbackBitmap by remember(palette.isDark) { mutableStateOf<ImageBitmap?>(null) }
     var embeddedFailed by remember(palette.isDark) { mutableStateOf(false) }
+
+    LaunchedEffect(terminatedSeq) {
+        terminatedSeq.collect { seq ->
+            if (seq > 0) {
+                activeGate?.revoke()
+                activeGate = null
+                embeddedClient?.close()
+                embeddedClient = null
+                visualReady = false
+                if (recoveryAttempt < 2) {
+                    embeddedFailed = false
+                    recoveryAttempt += 1
+                } else {
+                    embeddedFailed = true
+                    recoveryAttempt += 1
+                }
+            }
+        }
+    }
 
     DisposableEffect(palette.isDark) {
         onDispose {
@@ -128,7 +150,7 @@ internal actual fun PlatformCanvasWebView(
         }
     }
 
-    LaunchedEffect(prepared, palette.isDark, preferredTitle, scriptsAllowed) {
+    LaunchedEffect(prepared, palette.isDark, preferredTitle, scriptsAllowed, recoveryAttempt) {
         val doc = prepared ?: return@LaunchedEffect
         visualReady = false
         fallbackBitmap = null
@@ -156,8 +178,9 @@ internal actual fun PlatformCanvasWebView(
                         )
                     },
                     onLifecycleEvent = { kind, _ ->
-                        if (kind == "loaded") {
-                            loadedSeq.update { it + 1 }
+                        when (kind) {
+                            "loaded" -> loadedSeq.update { it + 1 }
+                            "terminated" -> terminatedSeq.update { it + 1 }
                         }
                     },
                 )
@@ -172,9 +195,8 @@ internal actual fun PlatformCanvasWebView(
         }
 
         if (client != null) {
-            if (bounds.w > 1.0 && bounds.h > 1.0) {
-                client.setBounds(bounds.x, bounds.y, bounds.w, bounds.h)
-            }
+            // 文档未就绪前隐藏原生视图，防止 above=true 的空白层遮盖下方的 showVeil / CanvasLoading。
+            client.hide()
             val beforeLoaded = loadedSeq.value
             try {
                 client.loadExportHtml(html)
@@ -200,9 +222,9 @@ internal actual fun PlatformCanvasWebView(
         }
     }
 
-    LaunchedEffect(embeddedClient, bounds) {
+    LaunchedEffect(embeddedClient, bounds, visualReady) {
         val client = embeddedClient ?: return@LaunchedEffect
-        if (bounds.w > 1.0 && bounds.h > 1.0) {
+        if (visualReady && bounds.w > 1.0 && bounds.h > 1.0) {
             client.setBounds(bounds.x, bounds.y, bounds.w, bounds.h)
         } else {
             client.hide()

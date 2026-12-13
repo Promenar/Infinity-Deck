@@ -106,7 +106,7 @@ private suspend fun renderInlineLatexWithWebKit(html: String): DesktopInlineLate
         val secured = secureRichContentDocument(html)
         val readyHtml = DesktopRichContentAssetInliner.prepareForWebKit(secured)
         WkOffscreenClient.create(720, 64).use { client ->
-            client.loadHtml(readyHtml)
+            client.loadExportHtml(readyHtml)
             client.awaitEvent("loaded")
             delay(80L)
             val dimsRaw = client.eval(

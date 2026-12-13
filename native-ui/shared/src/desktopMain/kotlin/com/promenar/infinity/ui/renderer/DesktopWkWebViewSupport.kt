@@ -258,9 +258,19 @@ internal object DesktopRichContentAssetInliner {
         }
         if (workspaceMediaSource != null && HtmlWorkspaceMediaSource.HOST in result) {
             val urls = workspaceMediaUrlRegex.findAll(result).map { it.value }.distinct().toList()
+            var inlinedMediaDataUri = false
             for (url in urls) {
                 val dataUri = resolveWorkspaceMediaDataUri(workspaceMediaSource, url) ?: continue
+                if (dataUri.startsWith("data:audio/", ignoreCase = true) || dataUri.startsWith("data:video/", ignoreCase = true)) {
+                    inlinedMediaDataUri = true
+                }
                 result = result.replace(url, dataUri)
+            }
+            if (inlinedMediaDataUri) {
+                result = result.replace(
+                    "media-src ${HtmlWorkspaceMediaSource.ORIGIN};",
+                    "media-src ${HtmlWorkspaceMediaSource.ORIGIN} data:;",
+                )
             }
         }
         result

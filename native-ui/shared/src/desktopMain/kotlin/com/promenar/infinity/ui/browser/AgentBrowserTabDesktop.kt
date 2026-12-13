@@ -29,6 +29,7 @@ import com.promenar.infinity.ui.renderer.DesktopWkEmbeddedClient
 import com.promenar.infinity.ui.renderer.decodeSkiaImageBitmap
 import java.net.URI
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -130,6 +131,12 @@ internal class DesktopAgentBrowserTab(
     private val navigations = MutableStateFlow(0)
     private val errorSeq = MutableStateFlow(0)
     @Volatile private var lastLoadedTitle = ""
+    @Volatile private var lastSyncedUrl = ""
+    @Volatile private var historyIndex = 0
+    @Volatile private var historyTop = 0
+    private val pendingNavDirection = AtomicReference(NavDirection.NORMAL)
+
+    private enum class NavDirection { NORMAL, BACK, FORWARD }
 
     override val isAttached: Boolean get() = attached
     private val waitingForUser: Boolean get() = control.state.value.mode.let { it == BrowserMode.USER || it == BrowserMode.HANDOFF }
@@ -172,11 +179,11 @@ internal class DesktopAgentBrowserTab(
         }
 
         tabScope.launch {
-            backendMutex.withLock {
-                if (destroyed) return@withLock
+            val (createdClient, urlToLoad) = backendMutex.withLock {
+                if (destroyed) return@withLock null to null
                 if (embeddedClient != null && mountedWindowTitle == windowTitle) {
-                    applyEmbeddedBounds(embeddedClient!!, occluded)
-                    return@withLock
+                    applyEmbeddedBounds(embeddedClient!!, !attached || !visible)
+                    return@withLock null to null
                 }
                 embeddedClient?.close()
                 embeddedClient = null
@@ -184,14 +191,13 @@ internal class DesktopAgentBrowserTab(
                 val created = DesktopWkEmbeddedClient.tryCreate(
                     windowTitle = windowTitle,
                     above = true,
-                    onScriptMessage = ::handleScriptMessage,
+                    onScriptMessage = null,
                     onLifecycleEvent = ::handleEmbeddedEvent,
                 )
                 if (created == null || destroyed) {
                     created?.close()
                     _embeddedActive.value = false
-                    refreshOffscreenPreviewAsync()
-                    return@withLock
+                    return@withLock null to null
                 }
                 offscreenClient?.close()
                 offscreenClient = null
@@ -199,10 +205,14 @@ internal class DesktopAgentBrowserTab(
                 mountedWindowTitle = windowTitle
                 _embeddedActive.value = true
                 applyEmbeddedBounds(created, !attached || !visible)
-                val urlToLoad = currentUrl
-                if (urlToLoad.isNotBlank() && urlToLoad != "about:blank") {
-                    loadUrlOnEmbedded(created, urlToLoad)
-                }
+                created to currentUrl
+            }
+            if (createdClient == null) {
+                if (!_embeddedActive.value && !destroyed) refreshOffscreenPreviewIfNeeded()
+                return@launch
+            }
+            if (!urlToLoad.isNullOrBlank() && urlToLoad != "about:blank") {
+                runCatching { loadUrlOnEmbedded(createdClient, urlToLoad) }
             }
         }
     }
@@ -245,6 +255,7 @@ internal class DesktopAgentBrowserTab(
 
     override fun goBack() {
         control.userTakeOver(explicit = false)
+        pendingNavDirection.set(NavDirection.BACK)
         tabScope.launch {
             runCatching {
                 evalRaw("window.history.back(); 'ok'")
@@ -256,6 +267,7 @@ internal class DesktopAgentBrowserTab(
 
     override fun goForward() {
         control.userTakeOver(explicit = false)
+        pendingNavDirection.set(NavDirection.FORWARD)
         tabScope.launch {
             runCatching {
                 evalRaw("window.history.forward(); 'ok'")
@@ -472,6 +484,7 @@ internal class DesktopAgentBrowserTab(
         console.clear()
         network.clear()
         mainFrameError = null
+        pendingNavDirection.set(NavDirection.NORMAL)
         currentUrl = url
         network.request("GET", url, true)
         updatePage { it.copy(url = url, loading = true, progress = 15) }
@@ -576,16 +589,6 @@ internal class DesktopAgentBrowserTab(
         }
     }
 
-    private fun handleScriptMessage(raw: String) {
-        val obj = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return
-        if ((obj["method"] as? JsonPrimitive)?.contentOrNull != "browserConsole") return
-        val params = (obj["params"] as? JsonPrimitive)?.contentOrNull ?: return
-        val entry = runCatching { Json.parseToJsonElement(params).jsonObject }.getOrNull() ?: return
-        val level = (entry["level"] as? JsonPrimitive)?.contentOrNull ?: "log"
-        val text = (entry["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        console.append(level, text, currentUrl, (entry["line"] as? JsonPrimitive)?.intOrNull ?: 0)
-    }
-
     private suspend fun installConsoleHook() {
         runCatching {
             evalRaw(CONSOLE_HOOK_JS)
@@ -620,14 +623,39 @@ internal class DesktopAgentBrowserTab(
             ?: fallbackTitle
         val historyLen = (parsed?.get("historyLen") as? JsonPrimitive)?.intOrNull ?: 1
         currentUrl = resolvedUrl
+        val direction = pendingNavDirection.getAndSet(NavDirection.NORMAL)
+        when (direction) {
+            NavDirection.BACK -> {
+                if (historyIndex > 0) historyIndex -= 1
+            }
+            NavDirection.FORWARD -> {
+                if (historyIndex < historyTop) historyIndex += 1
+            }
+            NavDirection.NORMAL -> {
+                if (resolvedUrl.isNotBlank() && resolvedUrl != lastSyncedUrl) {
+                    if (lastSyncedUrl.isEmpty()) {
+                        historyIndex = (historyLen - 1).coerceAtLeast(0)
+                        historyTop = historyIndex
+                    } else {
+                        historyIndex += 1
+                        historyTop = historyIndex
+                    }
+                }
+            }
+        }
+        if (resolvedUrl.isNotBlank()) {
+            lastSyncedUrl = resolvedUrl
+        }
+        val canBack = historyIndex > 0
+        val canForward = historyIndex < historyTop
         updatePage {
             it.copy(
                 url = resolvedUrl,
                 title = resolvedTitle,
                 loading = false,
                 progress = 100,
-                canGoBack = historyLen > 1,
-                canGoForward = false,
+                canGoBack = canBack,
+                canGoForward = canForward,
             )
         }
     }
@@ -731,9 +759,6 @@ internal class DesktopAgentBrowserTab(
                     var mapped = lv === 'warn' ? 'warning' : (lv === 'info' ? 'log' : lv);
                     window.__nxConsoleBuf.push({level: mapped, message: msg});
                     if (window.__nxConsoleBuf.length > 200) window.__nxConsoleBuf.shift();
-                    if (window.kmpJsBridge && window.kmpJsBridge.callNative) {
-                      window.kmpJsBridge.callNative('browserConsole', JSON.stringify({level: mapped, message: msg}));
-                    }
                   } catch(_) {}
                   if (orig) return orig.apply(console, arguments);
                 };
