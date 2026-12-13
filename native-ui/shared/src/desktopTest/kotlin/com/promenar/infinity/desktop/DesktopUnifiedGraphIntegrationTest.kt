@@ -140,7 +140,7 @@ class DesktopUnifiedGraphIntegrationTest {
                     ragOptions = RagOptions(documentScope = DocumentScope.KNOWLEDGE_BASE, enableQueryRewrite = false, enableKnowledgeGraph = false),
                 ))
                 assertTrue(context.ragReferences.any { it.documentId == document.uuid })
-                assertTrue(context.finalSystemPrompt.contains("统一总装资料"))
+                assertTrue(context.turnContext.contains("统一总装资料"))
                 val edit = graph.fileOperationRepository.writeFileAtomicExact(
                     root.uuid, document.uuid, "revised library evidence", SESSION, document.hash,
                 )

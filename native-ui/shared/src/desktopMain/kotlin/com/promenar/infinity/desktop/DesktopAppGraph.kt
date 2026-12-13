@@ -287,9 +287,15 @@ class DesktopAppGraph private constructor(
     private lateinit var ragRuntime: DesktopWave3RagLibraryRuntime
     private lateinit var storyRecordingRuntime: DesktopWave4StoryAndRecordingRuntime
     private lateinit var generationRuntime: DesktopWave2S2Runtime
-    val wave2S2 get() = generationRuntime
-    val wave2 get() = generationRuntime
-    val wave3 get() = ragRuntime
+    val wave2S2: DesktopWave2S2Runtime get() {
+        check(!closed.get()) { "DesktopAppGraph 已关闭" }
+        return generationRuntime
+    }
+    val wave2 get() = wave2S2
+    val wave3: DesktopWave3RagLibraryRuntime get() {
+        check(!closed.get()) { "DesktopAppGraph 已关闭" }
+        return ragRuntime
+    }
     val ragLibrary get() = wave3
     internal val wave4StoryRecording get() = storyRecordingRuntime
     internal val theaterRuntime get() = wave4StoryRecording.theater
