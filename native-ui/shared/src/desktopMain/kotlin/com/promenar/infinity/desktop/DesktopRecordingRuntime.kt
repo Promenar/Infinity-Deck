@@ -32,7 +32,7 @@ internal class DesktopRecordingRuntime(
     cloudRoute: () -> ResolvedProviderModel? = { null },
     cloudProtocol: (ResolvedProviderModel) -> LlmProtocol = { error("未配置录音整理协议") },
     localModel: () -> SlotState? = { null },
-    localProtocol: (String, String) -> LlmProtocol = { error("未配置本地录音整理协议") },
+    localProtocol: (String, String) -> LlmProtocol = { _, _ -> error("未配置本地录音整理协议") },
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val models = paths.filesDir.resolve("models")
