@@ -417,8 +417,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // 共享资源访问器及其基类均由 commonMain 提供，两端继承同一份依赖。
-            implementation("org.jetbrains.compose.components:components-resources:1.12.2")
+            // 共享资源访问器及其基类均由 commonMain 提供，对上游 :app / :desktopApp 透出 StringResource 等公开类型。
+            api("org.jetbrains.compose.components:components-resources:1.12.2")
         }
         val jvmSharedMain by getting
         jvmSharedMain.dependencies {
