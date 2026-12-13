@@ -740,7 +740,7 @@ private class DesktopLibraryExternalFolderManager(
                 target.backend.readStream(target.relativePath, maxBytes, consume)
             }
 
-            override suspend fun availableBytes(path: String): Long = bound {
+            override suspend fun availableBytes(path: String): Long? = bound {
                 val target = resolveTarget(sessionId, path, writing = false)
                 target.backend.availableBytes(target.relativePath)
             }
