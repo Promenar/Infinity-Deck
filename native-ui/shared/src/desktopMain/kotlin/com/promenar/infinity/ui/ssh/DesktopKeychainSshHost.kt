@@ -46,8 +46,8 @@ class DesktopKeychainSshHost private constructor(
     val sshUserPrompts: SshUserPromptBroker get() = graph.wave2S2.sshPrompts
 
     override fun close() {
-        SshUserTerminals.closeFor(sshRuntime)
         if (ownsRuntime) {
+            SshUserTerminals.closeFor(sshRuntime)
             runCatching { sshRuntime.close() }
         }
         ownedHttpClient?.let { client ->
