@@ -1,83 +1,104 @@
 package com.promenar.infinity.data.story.catalog
 
-import java.awt.AlphaComposite
-import java.awt.Color
-import java.awt.RenderingHints
-import java.awt.geom.Ellipse2D
-import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import javax.imageio.ImageIO
+import com.promenar.infinity.ui.avatar.NormalizedCropRect
+import java.io.File
 import kotlin.math.roundToInt
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.SamplingMode
+import org.jetbrains.skia.Surface
 
 internal actual fun defaultStoryPortraitVideoInspector(): StoryPortraitStore.VideoInspector =
-    StoryPortraitStore.VideoInspector { error("桌面端当前无法读取剧场视频立绘") }
+    StoryPortraitStore.VideoInspector { unsupportedStoryVideo() }
+
+internal actual fun readStoryVideoMetadata(file: File): StoryVideoMetadata = unsupportedStoryVideo()
+
+private fun unsupportedStoryVideo(): Nothing =
+    throw UnsupportedOperationException("当前平台不支持读取剧场视频")
 
 internal actual fun defaultStoryPortraitImageCodec(): StoryPortraitStore.ImageCodec = DesktopPortraitImageCodec
 
-internal actual fun encodeStoryAvatarImage(bytes: ByteArray): ByteArray = decodeImage(bytes).toPng()
+internal actual fun encodeStoryAvatarImage(bytes: ByteArray): ByteArray = withStoryImage(bytes) { it.encoded() }
 
-private object DesktopPortraitImageCodec : StoryPortraitStore.ImageCodec {
-    override fun normalize(bytes: ByteArray, maxEdge: Int): StoryPortraitStore.EncodedImage {
-        val source = decodeImage(bytes)
-        val scale = minOf(1.0, maxEdge.toDouble() / maxOf(source.width, source.height))
-        val width = (source.width * scale).roundToInt().coerceAtLeast(1)
-        val height = (source.height * scale).roundToInt().coerceAtLeast(1)
-        val image = if (scale == 1.0) source else BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB).apply {
-            val graphics = createGraphics()
-            try {
-                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-                graphics.drawImage(source, 0, 0, width, height, null)
-            } finally {
-                graphics.dispose()
-            }
-        }
-        val transparent = image.colorModel.hasAlpha() && (0 until height).any { y ->
-            (0 until width).any { x -> image.getRGB(x, y) ushr 24 != 255 }
-        }
-        return StoryPortraitStore.EncodedImage(image.toPng(), width, height, transparent)
-    }
-
-    override fun cropAvatar(bytes: ByteArray, centerXFraction: Float, centerYFraction: Float, cropScale: Float): ByteArray {
-        val source = decodeImage(bytes)
-        val limit = minOf(source.width, source.height)
-        val side = (limit / cropScale).roundToInt().coerceIn(1, limit)
-        val left = (source.width * centerXFraction.coerceIn(0f, 1f) - side / 2f)
-            .roundToInt().coerceIn(0, source.width - side)
-        val top = (source.height * centerYFraction.coerceIn(0f, 1f) - side / 2f)
-            .roundToInt().coerceIn(0, source.height - side)
-        val diameter = minOf(512, side)
-        val result = BufferedImage(diameter, diameter, BufferedImage.TYPE_INT_ARGB)
-        val graphics = result.createGraphics()
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-            graphics.color = Color.WHITE
-            graphics.fill(Ellipse2D.Double(0.0, 0.0, diameter.toDouble(), diameter.toDouble()))
-            graphics.composite = AlphaComposite.SrcIn
-            graphics.drawImage(source, 0, 0, diameter, diameter, left, top, left + side, top + side, null)
-        } finally {
-            graphics.dispose()
-        }
-        return result.toPng()
-    }
+internal actual fun probeStoryImage(bytes: ByteArray): StoryImageMetadata = withStoryImage(bytes) {
+    StoryImageMetadata(it.width, it.height, it.hasTransparentPixels())
 }
 
-private fun decodeImage(bytes: ByteArray): BufferedImage =
-    checkNotNull(ImageIO.createImageInputStream(ByteArrayInputStream(bytes))) { "无法读取图片" }.use { input ->
-        val readers = ImageIO.getImageReaders(input)
-        require(readers.hasNext()) { "图片格式无法解码" }
-        val reader = readers.next()
-        try {
-            reader.setInput(input, true, true)
-            StoryPortraitStore.validateDimensions(reader.getWidth(0), reader.getHeight(0))
-            reader.read(0)
-        } finally {
-            reader.dispose()
+internal actual fun cropStoryImage(bytes: ByteArray, crop: NormalizedCropRect, maxEdge: Int): ByteArray =
+    withStoryImage(bytes) { image ->
+        val bounds = crop.sourceRect(image.width, image.height)
+        val (width, height) = storyImageSize(bounds.width, bounds.height, maxEdge)
+        image.drawStoryCrop(bounds, width, height) { it.encoded() }
+    }
+
+private object DesktopPortraitImageCodec : StoryPortraitStore.ImageCodec {
+    override fun normalize(bytes: ByteArray, maxEdge: Int): StoryPortraitStore.EncodedImage = withStoryImage(bytes) { image ->
+        val (width, height) = storyImageSize(image.width.toFloat(), image.height.toFloat(), maxEdge)
+        image.drawStoryCrop(Rect.makeWH(image.width.toFloat(), image.height.toFloat()), width, height) {
+            StoryPortraitStore.EncodedImage(it.encoded(), width, height, it.hasTransparentPixels())
         }
     }
 
-private fun BufferedImage.toPng(): ByteArray = ByteArrayOutputStream().use { output ->
-    check(ImageIO.write(this, "png", output)) { "无法编码 PNG 图片" }
-    output.toByteArray()
+    override fun cropAvatar(bytes: ByteArray, centerXFraction: Float, centerYFraction: Float, cropScale: Float): ByteArray =
+        withStoryImage(bytes) { source ->
+            val limit = minOf(source.width, source.height)
+            val side = (limit / cropScale).roundToInt().coerceIn(1, limit)
+            val left = (source.width * centerXFraction.coerceIn(0f, 1f) - side / 2f)
+                .roundToInt().coerceIn(0, source.width - side)
+            val top = (source.height * centerYFraction.coerceIn(0f, 1f) - side / 2f)
+                .roundToInt().coerceIn(0, source.height - side)
+            val diameter = minOf(512, side)
+            source.drawStoryCrop(
+                Rect.makeXYWH(left.toFloat(), top.toFloat(), side.toFloat(), side.toFloat()), diameter, diameter,
+                circle = true,
+            ) { it.encoded() }
+        }
+}
+
+internal fun storyImageSize(width: Float, height: Float, maxEdge: Int): Pair<Int, Int> {
+    require(maxEdge > 0) { "最大边必须大于零" }
+    val scale = minOf(1f, maxEdge / maxOf(width, height))
+    return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
+}
+
+internal fun NormalizedCropRect.sourceRect(width: Int, height: Int): Rect =
+    Rect.makeLTRB(left * width, top * height, right * width, bottom * height)
+
+private inline fun <T> withStoryImage(bytes: ByteArray, useImage: (Image) -> T): T =
+    Data.makeFromBytes(bytes).use { transfer ->
+        Codec.makeFromData(transfer).use { codec ->
+            StoryPortraitStore.validateDimensions(codec.width, codec.height)
+            codec.readPixels().use { bitmap -> Image.makeFromBitmap(bitmap).use(useImage) }
+        }
+    }
+
+internal fun Image.encoded(format: EncodedImageFormat = EncodedImageFormat.PNG): ByteArray =
+    requireNotNull(encodeToData(format, 100)) { "无法编码剧场图片" }.use { it.bytes }
+
+private fun Image.hasTransparentPixels(): Boolean = !isOpaque && Bitmap.makeFromImage(this).use { bitmap ->
+    (0 until height).any { y -> (0 until width).any { x -> bitmap.getColor(x, y) ushr 24 != 255 } }
+}
+
+internal inline fun <T> Image.drawStoryCrop(
+    source: Rect,
+    width: Int,
+    height: Int,
+    circle: Boolean = false,
+    useImage: (Image) -> T,
+): T = Surface.makeRasterN32Premul(width, height).use { surface ->
+    val canvas = surface.canvas
+    canvas.clear(0)
+    if (circle) {
+        val center = width / 2f
+        PathBuilder().use { builder ->
+            builder.addCircle(center, center, center).detach().use { canvas.clipPath(it, true) }
+        }
+    }
+    canvas.drawImageRect(this, source, Rect.makeWH(width.toFloat(), height.toFloat()), SamplingMode.LINEAR, null, true)
+    surface.makeImageSnapshot().use(useImage)
 }

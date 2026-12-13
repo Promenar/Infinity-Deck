@@ -1,0 +1,21 @@
+package com.promenar.infinity.recording
+
+import android.content.Context
+import com.promenar.infinity.data.local.inference.ModelDownloader
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+
+internal fun RecordingAsrModelManager(context: Context, scope: CoroutineScope): RecordingAsrModelManager =
+    RecordingAsrModelManager(
+        File(context.filesDir, "asr-models"), scope, RecordingAsrHttpDownload(ModelDownloader(context)), { context.assets.open(it) },
+    )
+
+internal fun RecordingRefineModelManager(context: Context, scope: CoroutineScope): RecordingRefineModelManager =
+    RecordingRefineModelManager(
+        File(context.filesDir, "asr-models"),
+        scope,
+        RecordingRefineHttpDownload(ModelDownloader(context)),
+    )
+
+internal actual fun isPlatformStorageExhausted(error: Throwable): Boolean =
+    error is android.system.ErrnoException && error.errno == android.system.OsConstants.ENOSPC

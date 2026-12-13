@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.local.inference
 
-import android.content.Context
+import com.promenar.infinity.platform.KeyValueStore
+import com.promenar.infinity.platform.PlatformPaths
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,9 +15,18 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /** 推荐 GGUF 的下载由应用持有，引导、设置和折叠切换共享同一下载任务。 */
-internal class RecordingModelInstaller(context: Context, private val scope: CoroutineScope) {
-    private val file = File(File(context.filesDir, "models"), RecordingModelPackage.filename)
-    private val downloader = ModelDownloader(context)
+internal class RecordingModelInstaller(
+    modelsDir: File,
+    preferences: KeyValueStore,
+    private val downloader: ModelDownloader,
+    private val scope: CoroutineScope,
+) {
+    constructor(paths: PlatformPaths, preferences: KeyValueStore, downloader: ModelDownloader, scope: CoroutineScope) :
+        this(File(paths.filesDir, "models"), preferences, downloader, scope)
+
+    val manifest = RecordingModelPackage
+    private val file = File(modelsDir, manifest.filename)
+    val revisions = LocalModelRevisionStore(modelsDir, preferences)
     private val stateValue = MutableStateFlow<ModelDownloader.DownloadState?>(null)
     val state = stateValue.asStateFlow()
     private var job: Job? = null

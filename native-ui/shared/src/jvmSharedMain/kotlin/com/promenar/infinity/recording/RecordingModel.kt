@@ -6,12 +6,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
-import com.promenar.infinity.data.manager.ProviderManager
-import com.promenar.infinity.data.remote.ProviderResolution
+import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.data.remote.ResolvedProviderModel
-import com.promenar.infinity.data.remote.protocol.LocalProtocol
+import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.remote.protocol.PromptRequest
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.remote.protocol.ProtocolType
@@ -19,13 +16,17 @@ import com.promenar.infinity.data.remote.protocol.StreamChunk
 import com.promenar.infinity.domain.generation.CompletionReason
 import java.security.MessageDigest
 
-internal class RecordingModel(private val app: InfinityApplication) {
+internal class RecordingModel(
+    private val cloudRoute: () -> ResolvedProviderModel?,
+    private val localModel: () -> SlotState?,
+    private val cloudProtocol: (ResolvedProviderModel) -> LlmProtocol,
+    private val localProtocol: (model: String, assistantPrefix: String) -> LlmProtocol,
+    private val defaultSpeakerName: (Int) -> String,
+) {
     data class Cloud(val key: String, val label: String, val route: ResolvedProviderModel)
 
     fun cloud(): Cloud? {
-        val id = ProviderManager.getInstance().summaryModelId.value
-        if (id.isBlank()) return null
-        val route = (app.providerRequestRouter.resolve(id) as? ProviderResolution.Success)?.value ?: return null
+        val route = cloudRoute() ?: return null
         if (route.config.protocolType == ProtocolType.Local) return null
         val key = listOf(route.providerId, route.remoteModelId, route.config.protocolType.persistedId,
             route.config.baseUrl, route.config.projectId, route.config.location).joinToString("\u0000")
@@ -34,11 +35,7 @@ internal class RecordingModel(private val app: InfinityApplication) {
         return Cloud(fingerprint, "${route.providerName} · ${route.remoteModelId}", route)
     }
 
-    fun local() = if (app.localInferenceRuntimeGate.isAvailable &&
-        app.getSharedPreferences("infinity_settings", android.content.Context.MODE_PRIVATE).getBoolean("local_models_enabled", false)
-    ) {
-        app.localInferenceEngine.mainSlot.value.takeIf { it.isLoaded }
-    } else null
+    fun local(): SlotState? = localModel()
 
     suspend fun organize(
         session: RecordingSession,
@@ -50,7 +47,7 @@ internal class RecordingModel(private val app: InfinityApplication) {
     ): String {
         val raw = range.joinToString("\n") { session.segments[it].text }
         val speaker = session.segments[range.first].speakerId?.takeIf { session.distinguishSpeakers }?.let {
-            session.speakerName(it) { index -> app.getString(R.string.recording_speaker_default, index) }
+            session.speakerName(it, defaultSpeakerName)
         }
         val speakerContext = speaker?.let { "当前说话人：$it\n" }.orEmpty()
         val budget = if (cloud == null) 160 else 2500
@@ -161,9 +158,8 @@ internal class RecordingModel(private val app: InfinityApplication) {
         val noThinking = cloud == null && localName?.contains("qwen3-0.6b", ignoreCase = true) == true
         val protocol = if (cloud != null) {
             check(session.cloudConsent == cloud.key)
-            app.createRoutedModelProtocol(cloud.route)
-        } else LocalProtocol(app.localInferenceEngine, requireNotNull(localName),
-            assistantPrefix = if (noThinking) "<think>\n\n</think>\n\n" else "")
+            cloudProtocol(cloud.route)
+        } else localProtocol(requireNotNull(localName), if (noThinking) "<think>\n\n</think>\n\n" else "")
         val prompt = PromptRequest(
             model = cloud?.route?.remoteModelId ?: requireNotNull(localName),
             messages = listOf(ProtocolMessage("system", instruction),

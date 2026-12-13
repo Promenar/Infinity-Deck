@@ -14,11 +14,11 @@ import java.io.Closeable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-internal interface StoryAnimationFrames : Closeable {
+internal actual interface StoryAnimationFrames : Closeable {
     fun at(timeMs: Long, crop: NormalizedCropRect, width: Int, height: Int): Bitmap
 }
 
-internal fun decodeStoryAnimation(bytes: ByteArray, format: StoryPortraitContainer.Format): StoryAnimationFrames =
+internal actual fun decodeStoryAnimation(bytes: ByteArray, format: StoryPortraitContainer.Format): StoryAnimationFrames =
     if (format.extension == "gif") GifFrames(bytes)
     else WebpFrames(bytes, requireNotNull(format.animation))
 
@@ -126,3 +126,18 @@ private class WebpFrames(
 
 private fun ByteArray.le(offset: Int, count: Int): Int =
     (0 until count).fold(0) { value, index -> value or ((this[offset + index].toInt() and 255) shl (index * 8)) }
+
+
+internal actual fun storyAnimationFramePng(
+    frames: StoryAnimationFrames, timeMs: Long, crop: NormalizedCropRect, width: Int, height: Int,
+): ByteArray {
+    val bitmap = frames.at(timeMs, crop, width, height)
+    return try {
+        java.io.ByteArrayOutputStream().use { output ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "无法编码动画帧" }
+            output.toByteArray()
+        }
+    } finally {
+        bitmap.recycle()
+    }
+}

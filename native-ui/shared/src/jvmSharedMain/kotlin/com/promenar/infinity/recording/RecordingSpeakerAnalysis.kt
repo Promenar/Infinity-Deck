@@ -1,51 +1,67 @@
 package com.promenar.infinity.recording
 
-import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarization
-import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationConfig
-import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationModelConfig
-import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationPyannoteModelConfig
-import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
-import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
-internal object RecordingSpeakerAnalysis {
-    private const val RATE = RecordingCapturePolicy.SAMPLE_RATE
-    private const val WINDOW_MS = 60_000L
-    private const val MATCH = 0.62f
-    private const val MIN_SAMPLE_MS = 1_200L
-    private const val MAX_SAMPLE_MS = 15_000L
-
-    private fun config(files: RecordingSpeakerModels) =
-        SpeakerEmbeddingExtractorConfig(model = files.embedding.absolutePath, numThreads = 2)
-
+internal interface RecordingSpeakerEngine {
     suspend fun analyze(
         files: RecordingSpeakerModels,
         wav: File,
         durationMs: Long,
         people: List<RecordingVoicePerson>,
         onProgress: suspend (Float) -> Unit,
-    ): RecordingSpeakerResult {
-        val engine = OfflineSpeakerDiarization(config = OfflineSpeakerDiarizationConfig(
-            segmentation = OfflineSpeakerSegmentationModelConfig(
-                pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(model = files.segmentation.absolutePath),
-                numThreads = 2,
-            ),
-            embedding = config(files),
-        ))
-        try {
-            require(engine.sampleRate() == RATE)
-            val embedding = SpeakerEmbeddingExtractor(config = config(files))
-            try {
+    ): RecordingSpeakerResult
+
+    fun sample(files: RecordingSpeakerModels, wav: File, segment: RecordingSegment, title: String): RecordingVoiceSample
+    fun sample(files: RecordingSpeakerModels, input: FloatArray, title: String): RecordingVoiceSample
+}
+
+internal data class RecordingDiarizationSpan(val start: Float, val end: Float, val speaker: Int)
+
+internal interface RecordingDiarizer : AutoCloseable {
+    val sampleRate: Int
+    fun process(samples: FloatArray): List<RecordingDiarizationSpan>
+}
+
+internal interface RecordingEmbedder : AutoCloseable {
+    fun vector(samples: FloatArray): List<Float>
+}
+
+internal const val SPEAKER_RATE = RecordingCapturePolicy.SAMPLE_RATE
+private const val WINDOW_MS = 60_000L
+private const val MATCH = 0.62f
+private const val MIN_SAMPLE_MS = 1_200L
+private const val MAX_SAMPLE_MS = 15_000L
+
+internal class RecordingSpeakerAnalysis(
+    private val openDiarizer: (RecordingSpeakerModels) -> RecordingDiarizer,
+    private val openEmbedder: (RecordingSpeakerModels) -> RecordingEmbedder,
+) : RecordingSpeakerEngine {
+    override suspend fun analyze(
+        files: RecordingSpeakerModels,
+        wav: File,
+        durationMs: Long,
+        people: List<RecordingVoicePerson>,
+        onProgress: suspend (Float) -> Unit,
+    ): RecordingSpeakerResult = withContext(Dispatchers.IO) {
+        require(durationMs >= 0) { "录音时长不能为负数" }
+        require(files.segmentation.isFile && files.segmentation.canRead()) { "无法读取说话人分离模型" }
+        require(files.embedding.isFile && files.embedding.canRead()) { "无法读取声纹模型" }
+        openDiarizer(files).use { engine ->
+            require(engine.sampleRate == SPEAKER_RATE) { "说话人分离模型必须使用 16 kHz 采样率" }
+            openEmbedder(files).use { embedding ->
                 val profiles = mutableListOf<List<Float>>()
                 val counts = mutableListOf<Int>()
                 val turns = mutableListOf<RecordingSpeakerTurn>()
                 val coroutine = currentCoroutineContext()
                 RandomAccessFile(wav, "r").use { file ->
-                    require(file.length() >= RecordingStore.WAV_HEADER_BYTES + durationMs * 32L)
+                    val bytes = file.length() - RecordingStore.WAV_HEADER_BYTES
+                    require(bytes >= 0 && durationMs <= bytes / 32L) { "录音文件短于声明的时长" }
                     var cursor = 0L
                     while (cursor < durationMs) {
                         coroutine.ensureActive()
@@ -57,10 +73,10 @@ internal object RecordingSpeakerAnalysis {
                         val mapped = mutableMapOf<Int, Int>()
                         for ((local, spans) in found.groupBy { it.speaker }) {
                             val longest = spans.maxBy { it.end - it.start }
-                            val begin = (longest.start * RATE).toInt().coerceIn(0, samples.size)
-                            val length = minOf((longest.end * RATE).toInt(), samples.size) - begin
-                            val vector = if (length >= RATE * MIN_SAMPLE_MS / 1_000) {
-                                embeddingVector(embedding, samples.copyOfRange(begin, begin + minOf(length, RATE * 8)))
+                            val begin = (longest.start * SPEAKER_RATE).toInt().coerceIn(0, samples.size)
+                            val length = minOf((longest.end * SPEAKER_RATE).toInt(), samples.size) - begin
+                            val vector = if (length >= SPEAKER_RATE * MIN_SAMPLE_MS / 1_000) {
+                                embedding.vector(samples.copyOfRange(begin, begin + minOf(length, SPEAKER_RATE * 8)))
                             } else emptyList()
                             val best = profiles.indices.filterNot(mapped.values::contains)
                                 .maxByOrNull { recordingCosine(vector, profiles[it]) }
@@ -94,54 +110,37 @@ internal object RecordingSpeakerAnalysis {
                     match?.first?.id?.let(matched::add)
                     RecordingSpeaker(index, match?.first?.name.orEmpty(), match?.first?.id, match?.second)
                 }
-                return RecordingSpeakerResult(turns, speakers)
-            } finally {
-                embedding.release()
+                RecordingSpeakerResult(turns, speakers)
             }
-        } finally {
-            engine.release()
         }
     }
 
-    fun sample(
+    override fun sample(
         files: RecordingSpeakerModels,
         wav: File,
         segment: RecordingSegment,
         title: String,
     ): RecordingVoiceSample {
         val end = minOf(segment.endMs, segment.startMs + MAX_SAMPLE_MS)
-        require(end - segment.startMs >= MIN_SAMPLE_MS)
+        require(end - segment.startMs >= MIN_SAMPLE_MS) { "声纹样本至少需要 1.2 秒" }
         val input = RandomAccessFile(wav, "r").use { readPcm(it, segment.startMs, end) }
         return sample(files, input, title)
     }
 
-    fun sample(files: RecordingSpeakerModels, input: FloatArray, title: String): RecordingVoiceSample {
-        val duration = input.size * 1_000L / RATE
-        require(duration in MIN_SAMPLE_MS..MAX_SAMPLE_MS)
-        require(input.any { kotlin.math.abs(it) >= 0.025f })
-        val extractor = SpeakerEmbeddingExtractor(config = config(files))
-        try {
-            val vector = embeddingVector(extractor, input)
-            check(vector.size == 192 && vector.all(Float::isFinite))
-            return RecordingVoiceSample(source = title.take(100), durationMs = duration, embedding = vector)
-        } finally {
-            extractor.release()
-        }
-    }
-
-    private fun embeddingVector(extractor: SpeakerEmbeddingExtractor, samples: FloatArray): List<Float> {
-        val stream = extractor.createStream()
-        try {
-            stream.acceptWaveform(samples, RATE)
-            stream.inputFinished()
-            return if (extractor.isReady(stream)) extractor.compute(stream).toList() else emptyList()
-        } finally {
-            stream.release()
+    override fun sample(files: RecordingSpeakerModels, input: FloatArray, title: String): RecordingVoiceSample {
+        val duration = input.size * 1_000L / SPEAKER_RATE
+        require(duration in MIN_SAMPLE_MS..MAX_SAMPLE_MS) { "声纹样本时长必须在 1.2 到 15 秒之间" }
+        require(input.any { kotlin.math.abs(it) >= 0.025f }) { "声纹样本音量过低" }
+        require(files.embedding.isFile && files.embedding.canRead()) { "无法读取声纹模型" }
+        return openEmbedder(files).use { extractor ->
+            val vector = extractor.vector(input)
+            check(vector.size == 192 && vector.all(Float::isFinite)) { "声纹模型返回的嵌入无效" }
+            RecordingVoiceSample(source = title.take(100), durationMs = duration, embedding = vector)
         }
     }
 
     private fun readPcm(file: RandomAccessFile, start: Long, end: Long): FloatArray {
-        require(start >= 0 && end >= start && end - start <= WINDOW_MS)
+        require(start >= 0 && end >= start && end - start <= WINDOW_MS) { "录音读取窗口无效" }
         val bytes = ByteArray(((end - start) * 32L).toInt())
         file.seek(RecordingStore.WAV_HEADER_BYTES + start * 32L)
         file.readFully(bytes)

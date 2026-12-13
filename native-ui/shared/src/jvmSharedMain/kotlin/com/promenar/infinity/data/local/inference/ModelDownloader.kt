@@ -1,6 +1,5 @@
 package com.promenar.infinity.data.local.inference
 
-import android.content.Context
 import com.promenar.infinity.data.proxy.BuiltInProxyRouting
 import com.promenar.infinity.data.proxy.InstalledBuiltInProxyRouting
 import com.promenar.infinity.data.proxy.applyOptionalBuiltInProxy
@@ -12,6 +11,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import com.promenar.infinity.platform.defaultPlatformCapabilities
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -24,15 +24,15 @@ class ModelDownloader internal constructor(
     private val modelsDir: File,
     private val client: OkHttpClient = createDefaultModelDownloadClient(),
 ) {
-    constructor(context: Context) : this(File(context.filesDir, "models"))
-
     companion object {
         internal fun createDefaultModelDownloadClient(
-            builtInProxy: () -> BuiltInProxyRouting = { InstalledBuiltInProxyRouting.routing },
+            builtInProxy: (() -> BuiltInProxyRouting)? = if (defaultPlatformCapabilities().supportsBuiltInProxy) {
+                { InstalledBuiltInProxyRouting.routing }
+            } else null,
         ): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
-            .applyOptionalBuiltInProxy(routing = builtInProxy, publicTargetOnly = true)
+            .apply { builtInProxy?.let { applyOptionalBuiltInProxy(routing = it, publicTargetOnly = true) } }
             .build()
     }
 

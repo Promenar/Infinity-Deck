@@ -12,22 +12,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 
-data class StoredModel(
-    val id: String,
-    val fileName: String,
-    val filePath: String,
-    val sizeBytes: Long,
-    val format: String,
-    val addedAt: Long,
-    val architecture: String = "",
-    val quantization: String = "",
-    val contextLength: Int = 0,
-    val embeddingLength: Int = 0,
-    val parameterCount: String = "",
-    val modelName: String = "",
-    val poolingType: Int? = null,
-)
-
 class ModelStorageManager(private val context: Context) {
     private companion object {
         val importCommit = Any()

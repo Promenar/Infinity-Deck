@@ -1,22 +1,42 @@
 package com.promenar.infinity.data.story.catalog
 
-import android.content.SharedPreferences
+import com.promenar.infinity.platform.KeyValueStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class StoryDefaultModelStore(private val preferences: SharedPreferences) {
+class StoryDefaultModelStore internal constructor(
+    private val preferences: KeyValueStore,
+    observe: ((() -> Unit) -> AutoCloseable)?,
+) : AutoCloseable {
+    constructor(preferences: KeyValueStore) : this(preferences, null)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val models = MutableStateFlow(read())
     val state: StateFlow<StoryDefaultModels> = models.asStateFlow()
 
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key == KEY_DEFAULT_CHAT_MODEL || key == KEY_DEFAULT_SPEECH_MODEL ||
-            key == KEY_DEFAULT_PORTRAIT_MODE || key == KEY_DEFAULT_HOST_MODEL
-        ) {
-            synchronized(lock) { models.value = read() }
+    private val subscription = if (observe != null) observe(::refresh) else {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            preferences.observeKeys().collect { key ->
+                if (key == null || key in keys) refresh()
+            }
         }
-    }.also(preferences::registerOnSharedPreferenceChangeListener)
+        null
+    }
+
+    private fun refresh() = synchronized(lock) { models.value = read() }
+
+    override fun close() {
+        subscription?.close()
+        scope.cancel()
+    }
 
     fun current(): StoryDefaultModels = read()
 
@@ -36,16 +56,19 @@ class StoryDefaultModelStore(private val preferences: SharedPreferences) {
     )
 
     private fun write(key: String, modelId: String?) = synchronized(lock) {
-        val editor = preferences.edit()
-        if (modelId.isNullOrBlank()) editor.remove(key) else editor.putString(key, modelId)
-        editor.apply()
+        preferences.edit {
+            if (modelId.isNullOrBlank()) remove(key) else putString(key, modelId)
+        }
         models.value = read()
     }
 
     companion object {
+        const val PREFERENCES_NAME = "infinity_settings"
         const val KEY_DEFAULT_CHAT_MODEL = "theater_default_model"
         const val KEY_DEFAULT_PORTRAIT_MODE = "theater_default_portrait_mode"
         const val KEY_DEFAULT_SPEECH_MODEL = "theater_default_speech_model"
         const val KEY_DEFAULT_HOST_MODEL = "theater_default_host_model"
+        private val keys = setOf(KEY_DEFAULT_CHAT_MODEL, KEY_DEFAULT_SPEECH_MODEL, KEY_DEFAULT_PORTRAIT_MODE, KEY_DEFAULT_HOST_MODEL)
+        internal fun observes(key: String?): Boolean = key == null || key in keys
     }
 }

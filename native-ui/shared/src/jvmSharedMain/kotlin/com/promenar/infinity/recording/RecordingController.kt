@@ -1,14 +1,10 @@
 package com.promenar.infinity.recording
 
-import android.content.Context
-import android.net.Uri
-import android.os.SystemClock
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
-import com.promenar.infinity.data.backup.BackupStartupState
+import com.promenar.infinity.data.local.inference.RecordingModelInstaller
+import com.promenar.infinity.platform.LegacyImageUri
 import com.promenar.infinity.utils.InfinityLogger
+import java.io.File
+import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -67,10 +63,6 @@ internal data class RecordingScreenState(
     val localReady get() = localLabel != null
 }
 
-internal typealias RecordingAudioCapture = suspend (
-    Context, RecordingStore, RecordingSession, () -> CaptureCommand, WithRecordingDecoder,
-    suspend () -> Unit, RecordingWaveformSampler, suspend (CaptureFrame) -> Unit,
-) -> CaptureCommand
 internal typealias RecordingDocumentPublisher = suspend (RecordingSession, suspend (String?, String) -> Unit) -> RecordingDocument
 
 internal data class RecordingBatchDeletion(
@@ -79,40 +71,58 @@ internal data class RecordingBatchDeletion(
     val unavailable: Int = 0,
 )
 
+internal interface RecordingWakeLock {
+    suspend fun <T> hold(action: suspend () -> T): T
+}
+
+internal object NoRecordingWakeLock : RecordingWakeLock {
+    override suspend fun <T> hold(action: suspend () -> T): T = action()
+}
+
+internal class RecordingControllerPlatform(
+    val defaultTitle: (String) -> String,
+    val enrollmentTitle: () -> String,
+    val assessHardware: () -> RecordingHardwareAssessment,
+    val awaitStartup: suspend (Long) -> Boolean = { true },
+    val isForeground: () -> Boolean = { true },
+    val elapsedRealtime: () -> Long = { System.nanoTime() / 1_000_000L },
+    val scheduleCloudRetry: () -> Unit = {},
+    val wakeLock: RecordingWakeLock = NoRecordingWakeLock,
+)
+
 internal class RecordingController(
-    private val app: InfinityApplication,
-    private val io: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val decoderFactory: RecordingDecoderFactory = RecordingDecoderFactory(::createRecordingDecoder),
-    private val recordAudio: RecordingAudioCapture = ::captureRecording,
+    val store: RecordingStore,
+    val recommendedModel: RecordingModelInstaller,
+    private val model: RecordingModel,
+    private val asr: RecordingAsrModelManager,
+    private val refine: RecordingRefineModelManager,
+    private val speakerModels: RecordingSpeakerModelManager,
+    private val hotwordStore: RecordingHotwordStore,
+    private val voiceStore: RecordingVoiceStore,
+    private val io: CoroutineScope,
+    private val decoderFactory: RecordingDecoderFactory,
+    private val recordAudio: PlatformRecordingCapture,
+    private val publishDocument: RecordingDocumentPublisher,
+    private val refinerFactory: RecordingRefinerFactory,
+    private val speakerEngine: RecordingSpeakerEngine,
+    private val platform: RecordingControllerPlatform,
     private val organizationEnabled: Boolean = true,
-    private val publishDocument: RecordingDocumentPublisher = { item, prepare ->
-        RecordingLibrary(app).publish(item, prepare)
-    },
-    private val recognizeWithWakeLock: suspend (suspend () -> List<RecordingSegment>) -> List<RecordingSegment> = { withRecordingRecognitionWakeLock(app, it) },
-    private val refinerFactory: RecordingRefinerFactory = RecordingRefinerFactory { dir, hotwords ->
-        createSenseVoiceRefiner(dir, hotwords)
-    },
+    private val recognizeWithWakeLock: suspend (suspend () -> List<RecordingSegment>) -> List<RecordingSegment> =
+        { platform.wakeLock.hold(it) },
+    private val openLegacyOutput: ((LegacyImageUri) -> OutputStream)? = null,
 ) {
-    val store = RecordingStore(app)
-    val recommendedModel = com.promenar.infinity.data.local.inference.RecordingModelInstaller(app, io)
-    private val model = RecordingModel(app)
-    private val asr = RecordingAsrModelManager(app, io)
     val asrModel = asr.state
     val asrModelInstalledBytes = asr.spec.installedBytes
     val asrModelDownloadBytes = asr.spec.bytes
-    private val refine = RecordingRefineModelManager(app, io)
     val refineModel = refine.state
     val refineModelDownloadBytes = refine.spec.bytes
     private val refineUse = Mutex()
     private val rtfTracker = RefineRtfTracker()
     private val refinedKeys = mutableMapOf<String, MutableSet<Pair<Long, Long>>>()
     @Volatile private var refineJob: Job? = null
-    private val hotwordStore = RecordingHotwordStore(java.io.File(app.filesDir, RecordingHotwordStore.FILE_NAME))
     private val _hotwords = MutableStateFlow<List<RecordingHotword>>(emptyList())
     val hotwords = _hotwords.asStateFlow()
-    private val speakerModels = RecordingSpeakerModelManager(app, io)
     val speakerModel = speakerModels.state
-    private val voiceStore = RecordingVoiceStore(java.io.File(app.noBackupFilesDir, RecordingVoiceStore.FILE_NAME))
     private val voicePeopleValue = MutableStateFlow<List<RecordingVoicePerson>>(emptyList())
     val voicePeople = voicePeopleValue.asStateFlow()
     private val speakerUse = Mutex()
@@ -166,10 +176,10 @@ internal class RecordingController(
                 null
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                R.string.recording_hotword_storage
+                RecordingMessage.HOTWORD_STORAGE.code
             }
             voicePeopleValue.value = runCatching { voiceStore.read() }.getOrDefault(emptyList())
-            val hardware = runCatching { RecordingHardwareAdvisor.assess(app) }.getOrNull()
+            val hardware = runCatching { platform.assessHardware() }.getOrNull()
             val savedRefineMode = runCatching { store.refineMode }.getOrDefault(RecordingRefineMode.AUTO)
             lock.withLock {
                 unfinishedRollbacks.addAll(rollbacks)
@@ -233,7 +243,7 @@ internal class RecordingController(
                 return@withLock
             }
             val item = (resume ?: store.newSession(
-                app.getString(R.string.recording_default_title,
+                platform.defaultTitle(
                     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())),
             )).copy(phase = RecordingPhase.Recording, lastOrganizeFailure = null)
             try {
@@ -243,7 +253,7 @@ internal class RecordingController(
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                report(R.string.recording_storage_failed)
+                report(RecordingMessage.STORAGE_FAILED.code)
                 if (_state.value.activeId == null) onIdle()
                 return@withLock
             }
@@ -280,7 +290,7 @@ internal class RecordingController(
         }
         try {
             val result = microphone.withLock {
-                recordAudio(app, store, item, command::get, { decode ->
+                recordAudio(store, item, command::get, { decode ->
                     recognizerUse.withLock {
                         val request = lock.withLock {
                             decoderRequest(item).also { _state.value = _state.value.copy(audioOnly = it.directory == null) }
@@ -343,9 +353,9 @@ internal class RecordingController(
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 replace(final)
-                report(R.string.recording_storage_failed)
+                report(RecordingMessage.STORAGE_FAILED.code)
             }
-            if (outcome == RecordingPhase.Interrupted) report(R.string.recording_capture_failed)
+            if (outcome == RecordingPhase.Interrupted) report(RecordingMessage.CAPTURE_FAILED.code)
             capture = null
             quiet = true
             _state.value = _state.value.copy(
@@ -384,7 +394,7 @@ internal class RecordingController(
                         save(finished)
                     } catch (failure: Exception) {
                         if (failure is CancellationException) throw failure
-                        report(R.string.recording_storage_failed)
+                        report(RecordingMessage.STORAGE_FAILED.code)
                         return@withLock
                     }
                     store.clearCapture(current.id)
@@ -416,7 +426,7 @@ internal class RecordingController(
                     store.markDiscard(id)
                 } catch (failure: Exception) {
                     if (failure is CancellationException) throw failure
-                    report(R.string.recording_storage_failed)
+                    report(RecordingMessage.STORAGE_FAILED.code)
                     return@withLock
                 }
                 cancelOrganizationFor(id)
@@ -433,7 +443,7 @@ internal class RecordingController(
             store.rollbackCapture(id)
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
-            report(R.string.recording_storage_failed)
+            report(RecordingMessage.STORAGE_FAILED.code)
             unfinishedRollbacks.add(id)
             original?.copy(captureRollbackPending = true)
         }
@@ -521,7 +531,7 @@ internal class RecordingController(
             try {
                 val request = lock.withLock { decoderRequest(item) }
                 val people = voicePeopleValue.value
-                val (result, refined) = withRecordingRecognitionWakeLock(app) {
+                val (result, refined) = platform.wakeLock.hold {
                     analyzeSpeakerRecording(item, files, item.segments, request, people) { fraction ->
                         lock.withLock { _state.value = _state.value.copy(speakerProgress = fraction) }
                     }
@@ -539,10 +549,10 @@ internal class RecordingController(
                 throw error
             } catch (_: Exception) {
                 lock.withLock { speakerAnalysisFailures[id] = item.audioBytes }
-                report(R.string.recording_speaker_analysis_failed)
+                report(RecordingMessage.SPEAKER_ANALYSIS_FAILED.code)
             } catch (_: LinkageError) {
                 lock.withLock { speakerAnalysisFailures[id] = item.audioBytes }
-                report(R.string.recording_speaker_analysis_failed)
+                report(RecordingMessage.SPEAKER_ANALYSIS_FAILED.code)
             } finally {
                 withContext(NonCancellable) {
                     lock.withLock {
@@ -564,7 +574,7 @@ internal class RecordingController(
     ): Pair<RecordingSpeakerResult, List<RecordingSegment>> {
         val audio = store.audio(item.id)
         val result = speakerUse.withLock {
-            RecordingSpeakerAnalysis.analyze(files, audio, item.durationMs, people) { progress(it * .8f) }
+            speakerEngine.analyze(files, audio, item.durationMs, people) { progress(it * .8f) }
         }
         val preserved = if (item.speakerAssignmentsEdited) segments else segments.map { it.copy(speakerId = null) }
         val needsRefinement = request.directory != null && result.speakers.size > 1 && preserved.isNotEmpty()
@@ -606,7 +616,7 @@ internal class RecordingController(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                report(R.string.recording_storage_failed)
+                report(RecordingMessage.STORAGE_FAILED.code)
             }
         }
     }
@@ -661,12 +671,12 @@ internal class RecordingController(
         val segment = item.segments.filter { it.speakerId == speakerId }.maxByOrNull { it.endMs - it.startMs }
             ?: error("说话人没有可用音频")
         val files = speakerModels.installed() ?: error("声纹模型未安装")
-        speakerUse.withLock { RecordingSpeakerAnalysis.sample(files, store.audio(id), segment, item.title) }
+        speakerUse.withLock { speakerEngine.sample(files, store.audio(id), segment, item.title) }
     }
 
     suspend fun enrollVoice(input: FloatArray): RecordingVoiceSample = withContext(Dispatchers.IO) {
         val files = speakerModels.installed() ?: error("声纹模型未安装")
-        speakerUse.withLock { RecordingSpeakerAnalysis.sample(files, input, app.getString(R.string.recording_voice_enroll)) }
+        speakerUse.withLock { speakerEngine.sample(files, input, platform.enrollmentTitle()) }
     }
 
     suspend fun <T> useVoiceMicrophone(action: suspend () -> T): T = microphone.withLock {
@@ -708,7 +718,7 @@ internal class RecordingController(
                     if (organizationEnabled) scheduleOrganization()
                 } catch (failure: Exception) {
                     if (failure is CancellationException) throw failure
-                    report(R.string.recording_storage_failed)
+                    report(RecordingMessage.STORAGE_FAILED.code)
                 }
             }
         }
@@ -720,7 +730,7 @@ internal class RecordingController(
 
     fun updateDraft(id: String, title: String, hotwords: List<String>, useHotwordLibrary: Boolean, editedText: String?) {
         val words = try { RecordingHotwordPolicy.sessionWords(hotwords) } catch (_: IllegalArgumentException) {
-            report(R.string.recording_hotword_invalid)
+            report(RecordingMessage.HOTWORD_INVALID.code)
             return
         }
         edit(id) {
@@ -907,7 +917,7 @@ internal class RecordingController(
     private fun decoderRequest(item: RecordingSession): RecordingDecoderRequest {
         val directory = asr.installedDirectory()
         val vocabulary = asr.tokenCharacters() ?: directory?.resolve("tokens.txt")?.useLines { recordingTokenCharacters(it) }.orEmpty()
-        return RecordingDecoderRequest(directory, effective(item), vocabulary, app.assets)
+        return RecordingDecoderRequest(directory, effective(item), vocabulary)
     }
 
     private suspend fun writeHotwords(entries: List<RecordingHotword>) {
@@ -927,10 +937,10 @@ internal class RecordingController(
                 writeHotwords(RecordingHotwordPolicy.validate(entries))
                 null
             } catch (_: IllegalArgumentException) {
-                R.string.recording_hotword_invalid
+                RecordingMessage.HOTWORD_INVALID.code
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                R.string.recording_hotword_storage
+                RecordingMessage.HOTWORD_STORAGE.code
             }
         }
     }
@@ -946,7 +956,7 @@ internal class RecordingController(
             lock.withLock {
                 try { writeHotwords(transform(_hotwords.value)) } catch (failure: Exception) {
                     if (failure is CancellationException) throw failure
-                    report(R.string.recording_hotword_storage)
+                    report(RecordingMessage.HOTWORD_STORAGE.code)
                 }
             }
         }
@@ -1015,7 +1025,7 @@ internal class RecordingController(
                         } else {
                             val audio = store.audio(id)
                             val twoPass = refineUse.withLock {
-                                withRecordingRecognitionWakeLock(app) {
+                                platform.wakeLock.hold {
                                     refinerFactory.create(refineDir, request.hotwords).use { refiner ->
                                         refineRecordingSegments(audio, streamedSegments, refiner) { progress ->
                                             lock.withLock {
@@ -1029,7 +1039,7 @@ internal class RecordingController(
                             }
                             if (!item.distinguishSpeakers || !item.speakerAssignmentsEdited) twoPass
                             else recognizerUse.withLock {
-                                withRecordingRecognitionWakeLock(app) {
+                                platform.wakeLock.hold {
                                     decoderFactory.create(request).use { decoder ->
                                         val refined = refineRecordingSpeakerSegments(
                                             audio, twoPass, item.assignedSpeakerTurns(), decoder, protectAssignments = true,
@@ -1041,7 +1051,7 @@ internal class RecordingController(
                         }
                         val speakerResult = speakerFiles?.let { files ->
                             try {
-                                withRecordingRecognitionWakeLock(app) {
+                                platform.wakeLock.hold {
                                     analyzeSpeakerRecording(item, files, segments, request, people) { fraction ->
                                         lock.withLock { _state.value = _state.value.copy(recognizeProgress = .85f + fraction * .15f) }
                                     }
@@ -1049,7 +1059,7 @@ internal class RecordingController(
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (_: Exception) {
-                                report(R.string.recording_speaker_analysis_failed)
+                                report(RecordingMessage.SPEAKER_ANALYSIS_FAILED.code)
                                 null
                             }
                         }
@@ -1076,8 +1086,8 @@ internal class RecordingController(
                         }
                     } catch (failure: Exception) {
                         if (failure is CancellationException) throw failure
-                        report(R.string.recording_recognize_failed)
-                    } catch (_: LinkageError) { report(R.string.recording_recognize_failed) }
+                        report(RecordingMessage.RECOGNIZE_FAILED.code)
+                    } catch (_: LinkageError) { report(RecordingMessage.RECOGNIZE_FAILED.code) }
                     finally {
                         withContext(NonCancellable) {
                             lock.withLock {
@@ -1118,7 +1128,7 @@ internal class RecordingController(
                     session(id)?.takeUnless { it.captureRollbackPending }?.let { save(it.copy(summaryPending = false)) }
                 } catch (failure: Exception) {
                     if (failure is CancellationException) throw failure
-                    report(R.string.recording_storage_failed)
+                    report(RecordingMessage.STORAGE_FAILED.code)
                 }
             }
         }
@@ -1144,7 +1154,7 @@ internal class RecordingController(
                     _state.value = _state.value.copy(failure = null)
                 } catch (failure: Exception) {
                     if (failure is CancellationException) throw failure
-                    report(R.string.recording_storage_failed)
+                    report(RecordingMessage.STORAGE_FAILED.code)
                 }
             }
         }
@@ -1157,7 +1167,7 @@ internal class RecordingController(
                 lock.withLock {
                     val item = session(id) ?: return@withLock
                     if (recordingDeletable(item, _state.value.activeId) && !discard(id)) {
-                        report(R.string.recording_storage_failed)
+                        report(RecordingMessage.STORAGE_FAILED.code)
                     }
                 }
             }
@@ -1193,7 +1203,7 @@ internal class RecordingController(
             publishing.withLock {
                 lock.withLock {
                     recordingsRemovedWithDocuments(_state.value.sessions, documentIds, _state.value.activeId)
-                        .forEach { if (!discard(it)) report(R.string.recording_storage_failed) }
+                        .forEach { if (!discard(it)) report(RecordingMessage.STORAGE_FAILED.code) }
                 }
             }
         }
@@ -1280,13 +1290,13 @@ internal class RecordingController(
                     val current = session(id) ?: return@withLock
                     save(current.copy(documentId = document.path, documentHash = document.hash, pendingDocumentHash = null,
                         libraryDocumentSnapshotHash = null))
-                    if (_state.value.failure == R.string.recording_publish_failed) {
+                    if (_state.value.failure == RecordingMessage.PUBLISH_FAILED.code) {
                         _state.value = _state.value.copy(failure = null)
                     }
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                report(R.string.recording_publish_failed)
+                report(RecordingMessage.PUBLISH_FAILED.code)
             }
         }
     }
@@ -1299,22 +1309,27 @@ internal class RecordingController(
             phase == RecordingPhase.Interrupted && (documentHash != null || publishedLanguage != null)) &&
             documentContentHash().let { it != documentHash && it != libraryDocumentSnapshotHash })
 
-    fun exportRaw(id: String, destination: Uri) {
+    fun exportRaw(id: String, destination: File) = exportRaw(id) { destination.outputStream() }
+
+    internal fun exportLegacyRaw(id: String, destination: LegacyImageUri) =
+        exportRaw(id) { requireNotNull(openLegacyOutput).invoke(destination) }
+
+    private fun exportRaw(id: String, openOutput: () -> OutputStream) {
         io.launch {
             val item = lock.withLock { session(id)?.takeUnless { it.captureRollbackPending } } ?: return@launch
             try {
-                val output = requireNotNull(app.contentResolver.openOutputStream(destination, "wt"))
+                val output = openOutput()
                 output.bufferedWriter(Charsets.UTF_8).use { it.write(recordingRawText(item)) }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                report(R.string.recording_export_failed)
+                report(RecordingMessage.EXPORT_FAILED.code)
             }
         }
     }
 
     suspend fun retryCloudQueue(): Boolean {
         state.first { it.ready }
-        if (withTimeoutOrNull(20_000) { app.startupState.first { it == BackupStartupState.Ready } } == null) return true
+        if (!platform.awaitStartup(20_000)) return true
         lock.withLock { cloudJobRunning = true }
         try {
             val complete = withTimeoutOrNull(135_000) {
@@ -1340,8 +1355,7 @@ internal class RecordingController(
         it.mode == RecordingMode.Auto && it.cloudConsent == key && it.needsFinalSummary()
     }
 
-    private fun isForeground(): Boolean =
-        ProcessLifecycleOwner.get().lifecycle.currentStateFlow.value.isAtLeast(Lifecycle.State.STARTED)
+    private fun isForeground(): Boolean = platform.isForeground()
 
     private fun RecordingSession.needsFinalSummary() = !captureRollbackPending && segments.isNotEmpty() &&
         phase in setOf(RecordingPhase.Finished, RecordingPhase.Interrupted) &&
@@ -1361,7 +1375,7 @@ internal class RecordingController(
             chooseRecordingRoute(candidate.mode, cloud?.key, candidate.cloudConsent, local != null, candidate.fallback)
         val item = _state.value.sessions.firstOrNull { candidate ->
             if (candidate.captureRollbackPending || candidate.id in _state.value.organizeCanceledIds ||
-                SystemClock.elapsedRealtime() < (nextAttempt[candidate.id] ?: 0L) ||
+                platform.elapsedRealtime() < (nextAttempt[candidate.id] ?: 0L) ||
                 active != null && candidate.id != active || candidate.id == _state.value.recognizingId ||
                 candidate.id == _state.value.speakerAnalysisId || candidate.id == _state.value.refiningId) return@firstOrNull false
             val selectedRoute = route(candidate)
@@ -1383,7 +1397,7 @@ internal class RecordingController(
         completingFirstLocalDraft = range?.first == 0 && selectedRoute == RecordingRoute.Local && !firstLocalDraftAttempted
         if (completingFirstLocalDraft) firstLocalDraftAttempted = true
         val hotwords = effective(item)
-        val started = SystemClock.elapsedRealtime()
+        val started = platform.elapsedRealtime()
         val audioAtStart = maxOf(_state.value.durationMs, item.durationMs)
         val glossary = recordingHotwordGlossary(hotwords)
         val fingerprint = if (live) null else item.summaryFingerprint(glossary, selectedCloud?.key ?: local?.modelPath.orEmpty())
@@ -1437,7 +1451,7 @@ internal class RecordingController(
                 }
                 var batch: RecordingSummaryProgress? = null
                 var firstOutput = 0L
-                val inferenceStarted = SystemClock.elapsedRealtime()
+                val inferenceStarted = platform.elapsedRealtime()
                 val stepTimeoutMs = if (live) 30_000L else maxOf(
                     180_000L,
                     com.promenar.infinity.data.remote.ModelRequestTimeouts.socketMillis(
@@ -1446,7 +1460,7 @@ internal class RecordingController(
                 )
                 val result = withTimeoutOrNull(stepTimeoutMs) {
                     if (range != null) model.organize(item, range, selectedCloud, local?.modelName, glossary) {
-                        firstOutput = SystemClock.elapsedRealtime() - inferenceStarted
+                        firstOutput = platform.elapsedRealtime() - inferenceStarted
                     }
                     else if (requireNotNull(progress).cursor < item.segments.size) {
                         batch = model.summarizeBatch(item, progress, selectedCloud, local?.modelName, glossary)
@@ -1456,7 +1470,7 @@ internal class RecordingController(
                         ""
                     } else renderRecordingSummary(item, progress.overview, progress.points, progress.actions)
                 } ?: throw java.util.concurrent.TimeoutException()
-                val inferenceFinished = SystemClock.elapsedRealtime()
+                val inferenceFinished = platform.elapsedRealtime()
                 lock.withLock {
                     currentCoroutineContext().ensureActive()
                     val current = session(item.id) ?: return@withLock
@@ -1470,13 +1484,13 @@ internal class RecordingController(
                             range.any { current.segments[it] != item.segments[it] }) return@withLock
                         save(current.copy(draftBatches = current.draftBatches + RecordingDraftBatch(range.first, range.last + 1, result)))
                         InfinityLogger.diagnostic("recording.draft_batch", mapOf(
-                            "latency_ms" to (SystemClock.elapsedRealtime() - started),
+                            "latency_ms" to (platform.elapsedRealtime() - started),
                             "lag_ms" to (_state.value.durationMs - item.segments[range.last].endMs).coerceAtLeast(0),
                             "start_audio_ms" to audioAtStart,
                             "segment_end_ms" to item.segments[range.last].endMs,
                             "first_output_ms" to firstOutput,
                             "inference_ms" to (inferenceFinished - inferenceStarted),
-                            "commit_ms" to (SystemClock.elapsedRealtime() - inferenceFinished),
+                            "commit_ms" to (platform.elapsedRealtime() - inferenceFinished),
                             "segments" to (range.last - range.first + 1),
                         ))
                     } else {
@@ -1507,13 +1521,13 @@ internal class RecordingController(
                             "points" to requireNotNull(progress).points.size, "language" to item.outputLanguage.name))
                         publish(current.id)
                     }
-                    if (_state.value.failure == R.string.recording_organize_failed) _state.value = _state.value.copy(failure = null)
+                    if (_state.value.failure == RecordingMessage.ORGANIZE_FAILED.code) _state.value = _state.value.copy(failure = null)
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 InfinityLogger.diagnostic("recording.organization_failed", mapOf(
                     "stage" to stage, "cause" to failure.javaClass.simpleName, "remote" to useCloud,
-                    "elapsed_ms" to (SystemClock.elapsedRealtime() - started),
+                    "elapsed_ms" to (platform.elapsedRealtime() - started),
                 ))
                 val kind = when (failure) {
                     is java.util.concurrent.TimeoutException -> RecordingOrganizeErrorKind.Timeout
@@ -1524,11 +1538,11 @@ internal class RecordingController(
                 }
                 lock.withLock {
                     currentCoroutineContext().ensureActive()
-                    nextAttempt[item.id] = SystemClock.elapsedRealtime() + if (live) 5_000 else 60_000
+                    nextAttempt[item.id] = platform.elapsedRealtime() + if (live) 5_000 else 60_000
                     if (!live) session(item.id)?.takeUnless { it.captureRollbackPending }?.let { current ->
                         val nowEpoch = System.currentTimeMillis()
                         val failed = current.copy(lastOrganizeFailure = RecordingOrganizeFailure(kind, runEngine,
-                            nowEpoch, SystemClock.elapsedRealtime() - started, nowEpoch + 60_000L))
+                            nowEpoch, platform.elapsedRealtime() - started, nowEpoch + 60_000L))
                         runCatching { save(failed) }.onFailure { replace(failed) }
                     }
                 }
@@ -1558,7 +1572,7 @@ internal class RecordingController(
         replace(item)
         if (item.mode == RecordingMode.Auto && item.cloudConsent != null &&
             item.needsFinalSummary()) {
-            runCatching { RecordingRetryService.ensureScheduled(app) }
+            runCatching { platform.scheduleCloudRetry() }
         }
     }
 
@@ -1577,7 +1591,7 @@ internal class RecordingController(
 
     /** 失败提示收起后清除这条失败；整理失败保留到下次整理成功，页面据此显示“待整理”。 */
     fun dismissFailure(message: Int) {
-        if (message == R.string.recording_organize_failed) return
+        if (message == RecordingMessage.ORGANIZE_FAILED.code) return
         io.launch {
             lock.withLock {
                 if (_state.value.failure == message) _state.value = _state.value.copy(failure = null)
@@ -1585,5 +1599,3 @@ internal class RecordingController(
         }
     }
 }
-
-internal fun Context.recordingController() = (applicationContext as InfinityApplication).recordings
