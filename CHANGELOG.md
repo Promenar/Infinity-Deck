@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 集中共享 MCP、技能目录、定时任务、更新检查、v3 备份、WebDAV 和局域网同步后端。新增桌面运行时装配入口、Room 定时任务重排与基于钥匙串的加密恢复暂存，供桌面应用总装接入。
+
 - macOS 与 Android 共享工作区文件、Git 检查、会话导出、画布、Artifact、非视频制作与媒体队列后端。桌面应用图接入本地目录、PDFKit 和 WKWebView。
 
 - **macOS 移植 M4 首版完整桌面应用与 Apple Silicon `.dmg` 闭环**：

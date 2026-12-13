@@ -9,6 +9,9 @@ internal expect suspend fun <R> InfinityDatabase.withReadSql(
 
 internal interface DatabaseReadRows {
     val columnCount: Int
+    val columnNames: List<String>
+    fun columnType(index: Int): com.promenar.infinity.data.backup.BackupSqlType
+    fun getBlob(index: Int): ByteArray
     fun columnIndex(name: String): Int
     fun step(): Boolean
     fun isNull(index: Int): Boolean

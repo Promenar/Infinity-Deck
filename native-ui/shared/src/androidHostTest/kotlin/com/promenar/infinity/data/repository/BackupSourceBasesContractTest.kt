@@ -29,8 +29,8 @@ class BackupSourceBasesContractTest {
 
     @Test
     fun `export and startup restore build the data source from the same bases`() {
-        val repository = source("shared/src/androidMain/kotlin/com/promenar/infinity/data/repository/BackupRepository.kt")
-        val runtime = source("shared/src/androidMain/kotlin/com/promenar/infinity/data/backup/BackupRuntime.kt")
+        val repository = source("shared/src/androidMain/kotlin/com/promenar/infinity/data/repository/BackupRepositoryAndroid.kt")
+        val runtime = source("shared/src/androidMain/kotlin/com/promenar/infinity/data/backup/BackupRuntimeAndroid.kt")
 
         assertThat(repository).contains("trustedSourceBases = appBackupSourceBases(app.filesDir)")
         assertThat(runtime).contains("trustedSourceBases = appBackupSourceBases(appContext.filesDir)")
