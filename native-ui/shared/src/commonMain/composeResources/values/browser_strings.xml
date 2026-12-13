@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_title">Browser</string>
+    <string name="browser_cd_open">Open Agent browser</string>
+    <string name="browser_cd_reload">Reload</string>
+    <string name="browser_address_hint">Search or type a URL</string>
+    <string name="browser_address_cancel">Cancel</string>
+    <string name="browser_cd_close">Close browser</string>
+    <string name="browser_cd_forward">Forward</string>
+    <string name="browser_cd_back">Back</string>
+    <string name="browser_loading">Loading…</string>
+    <string name="browser_empty_title">No page open yet</string>
+    <string name="browser_empty_detail">Enter a URL or search</string>
+    <string name="browser_mode_agent">Agent is working</string>
+    <string name="browser_mode_user">You are in control</string>
+    <string name="browser_mode_user_detail">Agent is paused</string>
+    <string name="browser_take_over">Take over</string>
+    <string name="browser_hand_back">Hand back</string>
+    <string name="browser_handoff_done">Done</string>
+    <string name="browser_handoff_login">Sign in yourself</string>
+    <string name="browser_handoff_payment">Enter payment details yourself</string>
+    <string name="browser_handoff_verification">Enter the verification code yourself</string>
+    <string name="browser_handoff_detail">Highlighted inputs stay private</string>
+    <string name="browser_handoff_field_badge">Only you can type here</string>
+    <string name="browser_action_open">Opening %1$s</string>
+    <string name="browser_action_snapshot">Reading the page</string>
+    <string name="browser_action_click">Clicking “%1$s”</string>
+    <string name="browser_action_click_fallback">Clicking element</string>
+    <string name="browser_action_type">Type “%1$s”</string>
+    <string name="browser_unsupported_title">System WebView is too old</string>
+    <string name="browser_unsupported_detail">Current version: %1$s</string>
+    <string name="browser_unsupported_missing">none</string>
+    <string name="browser_update_webview">Update WebView</string>
+    <string name="browser_step_open">Open page</string>
+    <string name="browser_step_snapshot">Read page</string>
+    <plurals name="browser_step_snapshot_count">
+        <item quantity="one">%1$d interactive element</item>
+        <item quantity="other">%1$d interactive elements</item>
+    </plurals>
+    <string name="browser_step_click">Click</string>
+    <string name="browser_step_type">Type</string>
+    <string name="browser_step_handoff_waiting">Needs you</string>
+    <string name="browser_step_handoff_done">You finished</string>
+    <string name="browser_handoff_target_login">sign-in page</string>
+    <string name="browser_handoff_target_payment">payment details</string>
+    <string name="browser_handoff_target_verification">verification code</string>
+    <string name="chat_inspector_tab_browser">Browser</string>
+    <string name="chat_inspector_browser_agent">Agent is using the browser</string>
+    <string name="chat_inspector_browser_needs_you">Browser needs you</string>
+    <string name="skill_browser_open">Open web page</string>
+    <string name="skill_browser_open_desc">Open a page in the Agent browser</string>
+    <string name="skill_browser_snapshot">Read browser page</string>
+    <string name="skill_browser_snapshot_desc">List the page\'s interactive elements and read its main text</string>
+    <string name="skill_browser_click">Click in browser</string>
+    <string name="skill_browser_click_desc">Click a link or button on the current page</string>
+    <string name="skill_browser_type">Type in browser</string>
+    <string name="skill_browser_type_desc">Fill text fields; you enter passwords, payment and codes</string>
+    <plurals name="chat_step_browser_done">
+        <item quantity="one">Took %1$d browser step</item>
+        <item quantity="other">Took %1$d browser steps</item>
+    </plurals>
+    <string name="chat_step_browser_running">Using the browser…</string>
+    <string name="chat_step_browser_name">Browser</string>
+</resources>

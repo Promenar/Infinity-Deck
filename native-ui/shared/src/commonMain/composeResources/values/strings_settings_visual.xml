@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_execution_budget">Execution rounds and budget</string>
+    <string name="settings_local_remote">Local and remote</string>
+    <string name="settings_repeat_limit_description">Pause when the same tool and arguments repeat consecutively.</string>
+    <string name="settings_reset_consent_description">Ask for confirmation the next time unlimited rounds are combined with no approvals.</string>
+    <string name="settings_consent_reset">Unlimited rounds with no approvals confirmation reset</string>
+    <string name="settings_percent_value">%1$d%%</string>
+    <string name="settings_ssh_hosts_count">%1$d configured hosts</string>
+    <string name="settings_status_loading">Checking status</string>
+    <string name="settings_termux_entry">Termux setup and diagnostics</string>
+    <string name="settings_termux_not_installed">Not installed</string>
+    <string name="settings_termux_unsupported_version">Installed version needs an update</string>
+    <string name="settings_termux_permission_required">Installed · Permission required</string>
+    <string name="settings_termux_available">Installed · Permission granted</string>
+    <string name="settings_command_label">Command</string>
+    <string name="settings_copy_command">Copy command</string>
+    <string name="settings_command_copied">Command copied</string>
+</resources>

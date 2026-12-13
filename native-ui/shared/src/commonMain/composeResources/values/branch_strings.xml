@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="branch_plan_header">Branch plan</string>
+    <string name="branch_plan_work_mode">Work in</string>
+    <string name="branch_plan_context">Context</string>
+    <string name="branch_plan_approval">Approval mode</string>
+    <string name="branch_work_shared">Main workspace</string>
+    <string name="branch_work_worktree">Separate Git worktree</string>
+    <string name="branch_context_fresh">Fresh</string>
+    <string name="branch_context_inherit">Inherit from main</string>
+    <string name="branch_mode_full_access">No approvals</string>
+    <string name="branch_mode_workspace">Approve by risk</string>
+    <string name="branch_mode_same_as_parent">%1$s (same)</string>
+    <string name="branch_mode_differs_stricter">Differs from main session: risky commands and deletes need approval</string>
+    <string name="branch_mode_differs_looser">Looser than main: commands run without asking.</string>
+    <string name="branch_option_toggle">Switch</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="branch_worktree_line">From %1$s · %2$s</string>
+    <string name="branch_worktree_reason">Why: %1$s %2$s</string>
+    <string name="branch_worktree_approve_note">Creates a separate branch folder on approval.</string>
+    <string name="branch_plan_steps">Steps</string>
+    <string name="branch_plan_exclusions">Out of scope</string>
+    <string name="branch_plan_communication">Communication</string>
+    <string name="branch_plan_expand">Show full plan</string>
+    <string name="branch_plan_collapse">Hide full plan</string>
+    <string name="branch_plan_decline">Decline</string>
+    <string name="branch_plan_here">Run here</string>
+    <string name="branch_plan_dispatch">Dispatch</string>
+    <string name="branch_decision_here">You chose to run it here: %1$s</string>
+    <string name="branch_decision_declined">Not dispatched: %1$s</string>
+    <string name="branch_label">Branch</string>
+    <string name="branch_open_cd">Open branch</string>
+    <string name="branch_activity_generating">Generating</string>
+    <string name="branch_activity_queued">Queued</string>
+    <string name="branch_activity_waiting_input">Waiting for your answer</string>
+    <string name="branch_activity_waiting_approval">Waiting for your approval</string>
+    <string name="branch_activity_idle">Not started</string>
+    <string name="branch_activity_round_done">Round %1$d done</string>
+    <string name="branch_auto_wake_paused">Paused after %1$d automatic messages. Send a message to continue</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="branch_origin_from">Dispatched from “%1$s” · work plan</string>
+    <string name="branch_origin_parent_deleted">Main session deleted · work plan</string>
+    <string name="session_message_sent_to">Sent to “%1$s”</string>
+    <string name="session_message_from_parent">From main session</string>
+    <string name="session_message_from_branch">From branch “%1$s”</string>
+    <string name="session_message_from_subagent">From sub-agent “%1$s”</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="session_message_source_line">%1$s · %2$s</string>
+    <string name="session_message_open_parent">Open main session</string>
+    <string name="session_message_open_branch">Open branch</string>
+    <string name="session_message_open_subagent">Open sub-agent</string>
+    <string name="git_worktree_header">Worktrees</string>
+    <string name="git_worktree_main">Main directory</string>
+    <string name="git_worktree_used_by">used by “%1$s”</string>
+    <string name="git_worktree_unused">no session uses it</string>
+    <string name="git_worktree_current">Viewing</string>
+    <string name="git_worktree_open_cd">View this worktree</string>
+    <string name="git_worktree_note">Ask the agent to merge or remove</string>
+</resources>

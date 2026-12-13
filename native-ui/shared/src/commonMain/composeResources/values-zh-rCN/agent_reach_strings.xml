@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE resources [<!ENTITY brand "Infinity Deck">]>
+<resources>
+    <string name="agent_reach_title">智能体可达范围</string>
+
+    <string name="agent_reach_run_mode_linux">Linux 模式</string>
+    <string name="agent_reach_run_mode_builtin">内置模式</string>
+    <string name="agent_reach_permission_workspace">按风险审批</string>
+    <string name="agent_reach_permission_full_access">免批准</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="agent_reach_workspace_storage">%1$s · %2$s</string>
+    <string name="agent_reach_workspace_unavailable">工作区当前不可用</string>
+
+    <string name="agent_reach_section_paths">文件位置</string>
+    <string name="agent_reach_paths_footer_linux">其它路径在重置 Linux 时清空</string>
+    <string name="agent_reach_paths_footer_builtin">内置模式下文件工具与命令共用相同真实路径。</string>
+    <string name="agent_reach_path_workspace">当前工作区</string>
+    <string name="agent_reach_path_workspace_desc">命令默认从这里开始</string>
+    <string name="agent_reach_path_session_desc">工作区不是它时，从这里访问</string>
+    <string name="agent_reach_path_skills">技能</string>
+    <string name="agent_reach_path_skills_desc">每次改动都要你批准</string>
+    <string name="agent_reach_mount_saf">系统授权的文件夹</string>
+    <string name="agent_reach_mount_path">设备路径</string>
+    <string name="agent_reach_mount_access_files_only">只有文件工具能访问</string>
+    <string name="agent_reach_mount_access_commands">命令也能访问</string>
+    <string name="agent_reach_mount_unavailable">当前不可用</string>
+
+    <string name="agent_reach_section_backends">运行代码</string>
+    <string name="agent_reach_runner_linux">Linux 命令</string>
+    <string name="agent_reach_runner_linux_scope">在 Alpine 中运行，可访问上方列出的路径</string>
+    <string name="agent_reach_runner_builtin">内置命令</string>
+    <string name="agent_reach_backend_builtin_scope">以本应用权限运行，可读写全部应用数据</string>
+    <string name="agent_reach_runner_sandbox">隔离脚本</string>
+    <string name="agent_reach_backend_sandbox_scope">只能访问工作区；联网需逐次声明</string>
+    <string name="agent_reach_runner_termux">Termux</string>
+    <string name="agent_reach_backend_termux_scope">在 Termux 主目录运行，看不到工作区</string>
+    <string name="agent_reach_backend_termux_scope_shared">在 Termux 主目录运行，可访问工作区</string>
+    <string name="agent_reach_runner_ssh">SSH</string>
+    <string name="agent_reach_backend_ssh_scope">只连已登记的主机</string>
+    <plurals name="agent_reach_ssh_hosts">
+        <item quantity="other">已登记 %1$d 台主机</item>
+    </plurals>
+    <string name="agent_reach_status_ready">可用</string>
+    <string name="agent_reach_status_shell_only">只有 Shell，无内置 Python</string>
+    <string name="agent_reach_status_js_only">只有 JavaScript，无内置 Python</string>
+    <string name="agent_reach_status_disabled">未启用</string>
+    <string name="agent_reach_status_no_hosts">未登记主机</string>
+    <string name="agent_reach_runners_linux_omits">Linux 模式下命令统一在内置 Linux 中运行。</string>
+    <string name="agent_reach_runners_inactive">未启用：%1$s</string>
+    <string name="agent_reach_list_separator">、</string>
+    <string name="agent_reach_runners_settings">设置</string>
+
+    <string name="agent_reach_section_approval">什么时候问你</string>
+    <string name="agent_reach_approval_footer">敏感配置与外部连接始终逐次确认，高危系统命令自动拦截。</string>
+
+    <string name="agent_reach_section_network">能连到哪里</string>
+    <string name="agent_reach_network_public">直连访问</string>
+    <string name="agent_reach_network_lan">局域网与本机</string>
+    <string name="agent_reach_network_configured">MCP 与 SSH</string>
+    <string name="agent_reach_network_configured_desc">只连你添加过的地址和主机</string>
+    <string name="agent_reach_network_details">各工具明细</string>
+
+    <string name="agent_reach_mount_command_visible">命令可访问</string>
+    <string name="agent_reach_mount_files_only">仅文件工具</string>
+    <string name="agent_reach_network_direct">经 HTTP 或 HTTPS 直连访问</string>
+</resources>

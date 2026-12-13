@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="github_login_title">Sign in to GitHub in browser</string>
+    <string name="github_login_requesting">Getting an authorization code…</string>
+    <string name="github_login_instructions">Open %1$s in your browser and enter this code.</string>
+    <string name="github_login_code_note">Code valid for 15 minutes</string>
+    <string name="github_login_copy_open">Copy and open browser</string>
+    <string name="github_login_code_label">GitHub authorization code</string>
+    <string name="github_login_waiting">Waiting for you to authorize in the browser…</string>
+    <string name="github_login_waiting_note">Code expires in %1$s</string>
+    <string name="github_login_reopen">Open browser again</string>
+    <string name="github_login_success_title">Signed in to GitHub</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="github_login_success_detail">User %1$s · token stored encrypted on this device</string>
+    <string name="github_login_done">Done</string>
+    <string name="github_login_retry">Try again</string>
+    <string name="github_login_expired_title">Code expired</string>
+    <string name="github_login_expired_detail">Try again to get a new code</string>
+    <string name="github_login_denied_title">You declined authorization</string>
+    <string name="github_login_denied_detail">Try again to get a new code</string>
+    <string name="github_login_disabled_title">Device sign-in is off</string>
+    <string name="github_login_disabled_detail">Browser sign-in isn\'t enabled for this app. Use a token instead.</string>
+    <string name="github_login_network_title">Can’t reach GitHub</string>
+    <string name="github_login_network_detail">Check your connection and try again.</string>
+    <string name="github_login_invalid_title">Unexpected response from GitHub</string>
+    <string name="github_login_invalid_detail">Nothing saved. Try again later or add a token manually.</string>
+    <string name="github_login_save_failed_title">Couldn’t save the credential</string>
+    <string name="github_login_save_failed_detail">Couldn’t write the token to encrypted storage. Try again.</string>
+    <string name="github_login_not_configured_title">GitHub sign-in isn’t set up in this build</string>
+    <string name="github_login_not_configured_detail">Add a token manually instead.</string>
+</resources>

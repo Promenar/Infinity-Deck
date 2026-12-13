@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 资料页级外部文件夹：入口与挂载面板 -->
+    <string name="library_mounts_entry">Add external folder</string>
+    <string name="library_mounts_title">External folders</string>
+    <string name="library_mounts_empty_hint">Kept when chats are deleted; any chat can use them.</string>
+    <string name="library_mounts_attach_section">From Library</string>
+    <string name="library_mounts_attach_hint">Uses existing access</string>
+    <string name="library_mounts_attach_desc">Attach to this chat</string>
+    <plurals name="library_mounts_remove_references">
+        <item quantity="one">%1$d chat uses this folder. Its reference stays and keeps working there.</item>
+        <item quantity="other">%1$d chats use this folder. Their references stay and keep working there.</item>
+    </plurals>
+</resources>

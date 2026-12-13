@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 会话导出面板：从会话菜单或不带参数的 /export 打开 -->
+    <string name="session_export_title">Export chat</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="session_export_subtitle">%1$s · %2$s</string>
+    <plurals name="session_export_message_count">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <string name="session_export_section_format">Format</string>
+    <string name="session_export_section_include">Include</string>
+
+    <!-- 格式按钮：格式名，下方小字为扩展名 -->
+    <string name="session_export_format_markdown">Markdown</string>
+    <string name="session_export_format_txt">Plain text</string>
+    <string name="session_export_format_html">Web page</string>
+    <string name="session_export_format_pdf">PDF</string>
+    <string name="session_export_format_png">Image</string>
+
+    <!-- 包含开关 -->
+    <string name="session_export_thinking">Thinking</string>
+    <string name="session_export_tools">Tool calls</string>
+    <string name="session_export_tools_desc">Tool names and result summaries; no command output</string>
+    <string name="session_export_attachments">Attachments</string>
+    <string name="session_export_attachments_desc_text">Text inline; other files in .zip</string>
+    <string name="session_export_attachments_desc_snapshot">Includes images; other files listed by name</string>
+    <string name="session_export_attachments_desc_html">Embeds images; other files in .zip</string>
+
+    <!-- 预计输出 -->
+    <string name="session_export_estimate_title">Estimated output</string>
+    <string name="session_export_estimate_loading">Estimating…</string>
+    <string name="session_export_estimate_unavailable">Can\'t estimate right now</string>
+    <plurals name="session_export_estimate_files">
+        <item quantity="one">%1$d .%2$s file</item>
+        <item quantity="other">%1$d .%2$s files</item>
+    </plurals>
+    <plurals name="session_export_estimate_images">
+        <item quantity="one">%d long image</item>
+        <item quantity="other">%d long images</item>
+    </plurals>
+    <string name="session_export_estimate_pdf_layout">A4 portrait</string>
+    <plurals name="session_export_estimate_pages">
+        <item quantity="one">about %d page</item>
+        <item quantity="other">about %d pages</item>
+    </plurals>
+    <string name="session_export_estimate_zip_segment">1 .zip with same name</string>
+    <string name="session_export_estimate_with_zip">%1$s plus a .zip with the same name</string>
+    <string name="session_export_estimate_size">about %1$s</string>
+    <string name="session_export_estimate_join">%1$s, %2$s</string>
+
+    <!-- 各格式说明 -->
+    <string name="session_export_footer_txt">No formatting or images</string>
+
+    <!-- 操作与结果 -->
+    <string name="session_export_save">Save to…</string>
+    <string name="session_export_share">Share</string>
+    <string name="session_export_running">Generating %1$s…</string>
+    <string name="session_export_cancel">Cancel</string>
+    <string name="session_export_share_chooser">Share chat</string>
+    <string name="session_export_saved">Saved %1$s</string>
+    <plurals name="session_export_saved_files">
+        <item quantity="one">Saved %d file</item>
+        <item quantity="other">Saved %d files</item>
+    </plurals>
+    <string name="session_export_failed">Export failed</string>
+    <string name="session_export_save_failed">Couldn\'t save the export</string>
+    <string name="session_export_no_target">No app can receive this export</string>
+    <string name="session_export_label_user">You</string>
+    <string name="session_export_label_assistant">Assistant</string>
+    <string name="session_export_label_tool">Tool</string>
+    <string name="session_export_label_model">Model</string>
+    <string name="session_export_label_exported_at">Exported</string>
+    <string name="session_export_label_no_messages">(No messages)</string>
+    <string name="session_export_label_unreadable"> (unreadable)</string>
+    <string name="session_export_label_image_alt">Attached image</string>
+    <string name="session_export_html_lang">en</string>
+</resources>

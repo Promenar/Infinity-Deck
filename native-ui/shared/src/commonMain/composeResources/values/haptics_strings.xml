@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="haptics_settings_section">Haptics</string>
+    <string name="haptics_setting_title">Haptic feedback</string>
+    <string name="haptics_setting_summary">Subtle feedback on actions and replies</string>
+</resources>

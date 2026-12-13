@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 协议类型名称 -->
+    <string name="provider_protocol_openai_chat_completions">OpenAI Chat Completions</string>
+    <string name="provider_protocol_openai_responses">OpenAI Responses</string>
+    <string name="provider_protocol_anthropic_messages">Anthropic Messages</string>
+    <string name="provider_protocol_google_vertex_ai">Google Vertex AI</string>
+    <string name="provider_protocol_google_gemini">Google Gemini API</string>
+    <string name="provider_protocol_cohere_chat">Cohere Chat</string>
+    <string name="provider_protocol_mistral_chat">Mistral Chat</string>
+    <string name="provider_protocol_deepseek">DeepSeek</string>
+    <string name="provider_protocol_generic_openai">OpenAI 兼容（通用）</string>
+    <string name="provider_protocol_moonshot_kimi">Moonshot (Kimi)</string>
+    <string name="provider_protocol_qwen">通义千问 (Qwen)</string>
+    <string name="provider_protocol_zhipu">智谱 (GLM)</string>
+    <string name="provider_protocol_doubao">豆包 (Doubao)</string>
+    <string name="provider_protocol_yi">零一万物 (Yi)</string>
+    <string name="provider_protocol_baichuan">百川 (Baichuan)</string>
+    <string name="provider_protocol_local">本地推理</string>
+
+    <!-- 引导页四段协议选择的短名称 -->
+    <string name="provider_protocol_short_generic_openai">通用兼容</string>
+    <string name="provider_protocol_short_anthropic">Anthropic</string>
+    <string name="provider_protocol_short_openai_responses">Responses</string>
+    <string name="provider_protocol_short_gemini">Gemini</string>
+
+    <!-- 预设提供商名称 -->
+    <string name="provider_preset_qwen">通义千问</string>
+    <string name="provider_preset_zhipu">智谱</string>
+    <string name="provider_preset_doubao">豆包</string>
+    <string name="provider_preset_baichuan">百川</string>
+    <string name="provider_preset_custom">自定义</string>
+    <string name="provider_preset_local">本地推理</string>
+    <string name="provider_preset_bailian_coding">百炼 Coding Plan</string>
+    <string name="provider_preset_zhipu_coding">智谱 Coding Plan</string>
+    <string name="provider_preset_kimi_coding">Kimi Coding Plan</string>
+    <string name="provider_preset_ark_coding">方舟 Coding Plan</string>
+    <string name="provider_preset_minimax_token_plan">MiniMax Token Plan</string>
+
+    <!-- 预设分类与端点变体 -->
+    <string name="provider_preset_cat_subscription">订阅计划与聚合网关</string>
+    <string name="provider_preset_cat_official">主流官方云</string>
+    <string name="provider_preset_cat_custom">本地与自定义</string>
+    <string name="provider_preset_variant_title">端点与协议变体</string>
+    <string name="provider_variant_openai_compat">OpenAI 兼容</string>
+    <string name="provider_variant_anthropic">Anthropic 协议</string>
+    <string name="provider_variant_coding">Coding 专属</string>
+    <string name="provider_variant_standard">标准 API</string>
+    <string name="provider_variant_cn">中国 (.cn)</string>
+    <string name="provider_variant_global">国际</string>
+    <string name="provider_variant_beijing">中国（北京）</string>
+    <string name="provider_variant_singapore">国际（新加坡）</string>
+    <string name="provider_variant_cn_openai">中国 OpenAI</string>
+    <string name="provider_variant_cn_anthropic">中国 Anthropic</string>
+    <string name="provider_variant_intl_openai">国际 OpenAI</string>
+    <string name="provider_variant_intl_anthropic">国际 Anthropic</string>
+    <string name="provider_variant_cn_standard">中国标准</string>
+    <string name="provider_variant_cn_coding">中国 Coding</string>
+    <string name="provider_variant_intl_standard">国际标准 (Z.AI)</string>
+    <string name="provider_variant_intl_coding">国际 Coding (Z.AI)</string>
+</resources>

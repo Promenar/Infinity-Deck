@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_inline_retrieval_knowledge_running">Searching Library…</string>
+    <string name="chat_inline_retrieval_knowledge_completed">Searched Library</string>
+    <string name="chat_inline_retrieval_knowledge_failed">Could not search Library</string>
+    <string name="chat_inline_retrieval_web_running">Searching the web…</string>
+    <string name="chat_inline_retrieval_web_completed">Searched the web</string>
+    <string name="chat_inline_retrieval_web_failed">Could not search the web</string>
+    <string name="chat_inline_retrieval_partial_failure">Some sources failed</string>
+    <plurals name="chat_inline_retrieval_result_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <string name="chat_inline_expand_all">Expand all</string>
+    <string name="chat_inline_collapse">Collapse</string>
+    <string name="chat_inline_approval_reject">Reject</string>
+    <string name="chat_inline_approval_approve">Approve</string>
+    <string name="chat_inline_approval_approve_current">Approve current</string>
+    <string name="chat_inline_approval_reject_current">Reject current</string>
+    <string name="chat_inline_approval_queue_expand">Details</string>
+    <string name="chat_inline_approval_queue_collapse">Hide</string>
+    <string name="chat_inline_approval_queue_high_risk_cd">High-risk action</string>
+</resources>

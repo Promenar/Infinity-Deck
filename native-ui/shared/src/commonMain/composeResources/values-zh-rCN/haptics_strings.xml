@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="haptics_settings_section">触感</string>
+    <string name="haptics_setting_title">触感反馈</string>
+    <string name="haptics_setting_summary">操作与回复时轻振</string>
+</resources>

@@ -1,0 +1,35 @@
+<resources>
+    <string name="kg_session_section">Chat graph</string>
+    <string name="kg_session_extraction_footer">Extracts entities and relations after each reply, using the model and budget from the document extraction settings below.</string>
+    <string name="kg_session_extraction_title">Extract knowledge graph from chats</string>
+    <string name="kg_session_extraction_desc">One extra model call per turn</string>
+    <string name="turn_graph_status_queued">Graph extraction queued</string>
+    <string name="turn_graph_status_running">Extracting graph</string>
+    <string name="turn_graph_status_done">Graph +%1$d/+%2$d</string>
+    <string name="turn_graph_status_partial">Graph +%1$d (partial)</string>
+    <string name="turn_graph_status_failed">Graph failed · Retry</string>
+    <string name="turn_graph_failed_title">Graph extraction failed</string>
+    <string name="turn_graph_title">Knowledge graph for this turn</string>
+    <string name="turn_graph_entities_title">Entities</string>
+    <string name="turn_graph_relations_title">Relations</string>
+    <string name="turn_graph_relation">%1$s → %2$s → %3$s</string>
+    <string name="turn_graph_empty">No entities or relations</string>
+    <string name="turn_graph_pending_hint">Queued for extraction</string>
+    <string name="turn_graph_partial_hint">Budget reached; partially extracted</string>
+    <string name="turn_graph_failed_hint">Reason: %1$s</string>
+    <string name="turn_graph_retry">Extract again</string>
+    <string name="turn_graph_open_graph">View in graph</string>
+    <string name="session_graph_queue_title">Background extraction</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="session_graph_queue_summary">%1$d pending · %2$d failed</string>
+    <string name="turn_graph_sheet_done">Added %1$s and %2$s</string>
+    <string name="turn_graph_sheet_partial">Added %1$s, extraction incomplete</string>
+    <plurals name="turn_graph_sheet_entities">
+        <item quantity="one">%d entity</item>
+        <item quantity="other">%d entities</item>
+    </plurals>
+    <plurals name="turn_graph_sheet_relations">
+        <item quantity="one">%d relation</item>
+        <item quantity="other">%d relations</item>
+    </plurals>
+</resources>

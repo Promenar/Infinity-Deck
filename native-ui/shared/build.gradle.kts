@@ -132,8 +132,31 @@ tasks.withType<Test>().matching { it.name == "desktopTest" }.configureEach {
 }
 
 compose.resources {
-    packageOfResClass = "com.promenar.infinity.desktop.resources"
+    publicResClass = true
+    packageOfResClass = "com.promenar.infinity.resources"
     generateResClass = always
+}
+
+/** 仅访问任务自身输出，避免执行阶段捕获构建脚本和 Project。 */
+class WriteDesktopAssetIndex : Action<Task> {
+    override fun execute(task: Task) {
+        val directory = (task as Sync).destinationDir
+        val index = directory.resolve("_asset_index.txt")
+        val entries = directory.walkTopDown().filter { it.isFile && it != index }
+            .map { it.relativeTo(directory).invariantSeparatorsPath }.sorted().toList()
+        index.writeText(entries.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+    }
+}
+
+val desktopSharedAssetRoot = layout.buildDirectory.dir("generated/desktopSharedAssets")
+val syncDesktopSharedAssets = tasks.register<Sync>("syncDesktopSharedAssets") {
+    description = "为桌面端同步 Android 资产及 JAR 内目录索引。"
+    from(layout.projectDirectory.dir("src/androidMain/assets"))
+    into(desktopSharedAssetRoot.map { it.dir("infinity-assets") })
+    doLast(WriteDesktopAssetIndex())
+}
+tasks.matching { it.name in setOf("desktopProcessResources", "desktopJar", "desktopTest") }.configureEach {
+    dependsOn(syncDesktopSharedAssets)
 }
 
 abstract class GenerateCurrentRoomSchemaContracts : DefaultTask() {
@@ -390,11 +413,22 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // 资源访问器的基类由 Compose 生成到 commonMain，词条仍只来自 desktopMain。
+            // 共享资源访问器及其基类均由 commonMain 提供，两端继承同一份依赖。
             implementation("org.jetbrains.compose.components:components-resources:1.12.2")
         }
         val jvmSharedMain by getting
         jvmSharedMain.dependencies {
+            implementation("org.jetbrains.compose.ui:ui-backhandler:1.12.2")
+            implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+            implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+            implementation("org.jetbrains.androidx.navigation:navigation-compose:2.10.0")
+            implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+            implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+            implementation("io.coil-kt.coil3:coil-svg:3.6.3")
+            implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
+            implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:0.46.0")
+            implementation("com.mikepenz:multiplatform-markdown-renderer-code:0.46.0")
+            implementation("com.materialkolor:material-color-utilities:6.1.0")
             implementation("org.jetbrains.compose.runtime:runtime:1.12.2")
             implementation("org.jetbrains.compose.foundation:foundation:1.12.2")
             implementation("org.jetbrains.compose.ui:ui:1.12.2")
@@ -429,7 +463,6 @@ kotlin {
 
             dependencies {
                 implementation(sherpaAndroidFiles)
-                implementation("org.jetbrains.compose.components:components-resources:1.12.2")
                 implementation(androidComposeBom)
                 implementation("androidx.compose.ui:ui")
                 implementation("androidx.compose.material3:material3")
@@ -438,9 +471,6 @@ kotlin {
                 implementation("androidx.compose.material:material-icons-extended")
                 implementation("androidx.activity:activity-compose:1.13.0")
                 implementation("androidx.navigationevent:navigationevent-compose:1.1.2")
-                implementation("androidx.navigation:navigation-compose:2.10.2")
-                implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-                implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
                 implementation("androidx.lifecycle:lifecycle-process:2.11.0")
                 implementation("androidx.core:core-ktx:1.12.0")
                 implementation("androidx.appcompat:appcompat:1.6.1")
@@ -449,10 +479,7 @@ kotlin {
                 implementation("io.ktor:ktor-client-android:3.6.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
                 implementation("io.coil-kt.coil3:coil:3.6.3")
-                implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-                implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
                 implementation("io.coil-kt.coil3:coil-video:3.6.3")
-                implementation("io.coil-kt.coil3:coil-svg:3.6.3")
                 val cameraXVersion = "1.7.0"
                 implementation("androidx.camera:camera-core:$cameraXVersion")
                 implementation("androidx.camera:camera-camera2:$cameraXVersion")
@@ -464,10 +491,6 @@ kotlin {
                 implementation("androidx.media3:media3-effect:$media3Version")
                 implementation("androidx.media3:media3-ui-compose-material3:$media3Version")
                 implementation("androidx.room:room-ktx:2.8.5")
-                val markdownRendererVersion = "0.46.0"
-                implementation("com.mikepenz:multiplatform-markdown-renderer-m3:$markdownRendererVersion")
-                implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:$markdownRendererVersion")
-                implementation("com.mikepenz:multiplatform-markdown-renderer-code:$markdownRendererVersion")
                 implementation("com.tom-roush:pdfbox-android:2.0.27.0")
                 implementation("com.termux.termux-app:terminal-emulator:0.118.0")
                 implementation("com.termux.termux-app:terminal-view:0.118.0")
@@ -476,24 +499,13 @@ kotlin {
 
         val desktopMain by getting {
             resources.srcDir(macNativeResourceRoot)
+            resources.srcDir(desktopSharedAssetRoot)
         }
         desktopMain.dependencies {
             implementation(sherpaDesktopFiles)
             implementation(compose.desktop.currentOs)
-            implementation("org.jetbrains.compose.components:components-resources:1.12.2")
-            implementation("org.jetbrains.compose.ui:ui-backhandler:1.12.2")
             implementation("androidx.sqlite:sqlite-bundled:2.7.1")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
-            implementation("com.materialkolor:material-color-utilities:6.1.0")
-            implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-            implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-            implementation("org.jetbrains.androidx.navigation:navigation-compose:2.10.0")
-            implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-            implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
-            implementation("io.coil-kt.coil3:coil-svg:3.6.3")
-            implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
-            implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:0.46.0")
-            implementation("com.mikepenz:multiplatform-markdown-renderer-code:0.46.0")
         }
 
         val desktopTest by getting {

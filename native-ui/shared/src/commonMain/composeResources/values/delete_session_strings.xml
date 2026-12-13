@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="delete_session_files">
+        <item quantity="one">%1$d file in this chat\'s folder</item>
+        <item quantity="other">%1$d files in this chat\'s folder</item>
+    </plurals>
+    <string name="delete_session_keep_files">Keep files</string>
+    <string name="delete_session_keep_files_to">in %1$s</string>
+    <string name="delete_session_drop_files">Delete them too</string>
+    <string name="delete_session_kept">Files saved to %1$s: %2$s</string>
+    <string name="delete_session_remove_worktree">Also remove branch workspace %1$s</string>
+    <string name="delete_session_remove_worktree_detail">Not removed if it has uncommitted changes</string>
+    <string name="delete_session_worktree_failed">Branch workspace not removed: %1$s</string>
+</resources>

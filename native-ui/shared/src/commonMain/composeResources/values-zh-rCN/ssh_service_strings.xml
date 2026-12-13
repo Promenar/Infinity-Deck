@@ -1,0 +1,5 @@
+<resources>
+    <string name="ssh_settings_entry">SSH 主机与终端</string>
+    <string name="ssh_connections_title">SSH 连接</string>
+    <string name="ssh_cleanup_warning">上传中断，服务器上留有临时文件，下次连接时会自动清理。</string>
+</resources>

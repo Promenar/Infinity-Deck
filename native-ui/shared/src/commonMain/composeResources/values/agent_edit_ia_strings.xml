@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Agent editor -->
+    <string name="agent_edit_label_color">Color</string>
+    <string name="agent_edit_section_new_session">New session defaults</string>
+    <string name="agent_edit_skills">Skills</string>
+    <plurals name="agent_edit_skills_value">
+        <item quantity="one">%d user skill enabled</item>
+        <item quantity="other">%d user skills enabled</item>
+    </plurals>
+    <string name="agent_edit_skills_desc">Uses globally enabled skills</string>
+    <string name="agent_edit_mcp">MCP servers</string>
+    <plurals name="agent_edit_mcp_value">
+        <item quantity="one">%d server</item>
+        <item quantity="other">%d servers</item>
+    </plurals>
+    <string name="agent_edit_mcp_none">None</string>
+    <string name="agent_edit_mcp_sheet_footer">Only globally enabled servers are listed</string>
+    <string name="agent_edit_mcp_empty">No servers available. Add one in Settings.</string>
+    <string name="agent_edit_mcp_unavailable">Unavailable</string>
+    <string name="agent_edit_section_knowledge_memory">Library &amp; retrieval</string>
+    <string name="agent_edit_knowledge_footer">With tools off, retrieval runs every turn and the knowledge base isn\'t mounted</string>
+    <string name="agent_edit_retrieval_mode">Retrieval</string>
+    <string name="agent_edit_retrieval_auto">Every turn</string>
+    <string name="agent_edit_retrieval_auto_desc">Searches before each reply; suits models without tools</string>
+    <string name="agent_edit_retrieval_tool">On demand</string>
+    <string name="agent_edit_retrieval_tool_desc">Agent searches only when needed; faster replies</string>
+    <string name="agent_edit_retrieval_both">Both</string>
+    <string name="agent_edit_retrieval_both_desc">Searches every turn; the agent can search again</string>
+    <string name="agent_edit_file_access">Library files</string>
+    <string name="agent_edit_file_access_off">Off</string>
+    <string name="agent_edit_file_access_off_desc">No direct file access</string>
+    <string name="agent_edit_file_access_on_request">On request</string>
+    <string name="agent_edit_file_access_on_request_desc">Asks first for read-only access</string>
+    <string name="agent_edit_file_access_always">Always mounted</string>
+    <string name="agent_edit_file_access_always_desc">Automatic read-only access</string>
+    <string name="agent_scope_footer">Sets limits for chats. More retrieval options in %1$s</string>
+    <string name="agent_scope_footer_link">Knowledge base settings</string>
+    <string name="agent_edit_scheme_shared_footer">Changes apply everywhere this preset is used</string>
+    <plurals name="agent_delete_message_sessions">
+        <item quantity="one">Closes %d chat and deletes the agent. This can\'t be undone</item>
+        <item quantity="other">Closes %d chats and deletes the agent. This can\'t be undone</item>
+    </plurals>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="knowledge_search_query_line">Agent search · Query: %1$s</string>
+    <string name="knowledge_search_path_unmounted">Knowledge base not mounted</string>
+    <string name="knowledge_search_path_snippet_only">Snippet only</string>
+    <string name="chat_approval_title_knowledge_access">Read knowledge base</string>
+    <string name="chat_approval_title_knowledge_access_rw">Read &amp; write knowledge base</string>
+    <string name="chat_approval_risk_access_grant">Access grant</string>
+    <string name="knowledge_access_label_kb">Knowledge base</string>
+    <string name="knowledge_access_label_mount">Mount at</string>
+    <plurals name="knowledge_access_documents">
+        <item quantity="one">%1$s (%2$d document)</item>
+        <item quantity="other">%1$s (%2$d documents)</item>
+    </plurals>
+    <string name="knowledge_access_already_mounted">%1$s (already mounted)</string>
+    <string name="knowledge_access_badge_read_only">Read-only</string>
+    <string name="knowledge_access_badge_read_write">Read-write</string>
+    <string name="knowledge_access_read_only">View Library docs only (transcripts editable); source files stay read-only.</string>
+    <string name="knowledge_access_read_write">Allows reading and editing Library docs (deletes still ask). Original audio stays read-only.</string>
+    <string name="knowledge_mount_read_only_tag">Knowledge base · Read-only</string>
+    <string name="knowledge_mount_read_write_tag">Knowledge base · Read-write</string>
+    <string name="knowledge_access_approve_ro">Approve read-only</string>
+    <string name="knowledge_access_approve_rw">Approve read-write</string>
+    <string name="knowledge_mount_add">Mount knowledge base</string>
+    <string name="knowledge_mount_add_desc">Read-only at %1$s, for this chat only</string>
+    <string name="knowledge_mount_add_mounted">Already mounted in this chat</string>
+    <string name="knowledge_mount_add_unavailable">Requires tools, document search and knowledge file access</string>
+    <string name="settings_execution_limits_section">Run limits</string>
+</resources>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_batch1_disabled">Disabled</string>
+    <string name="settings_batch1_rounds_50">50</string>
+    <string name="settings_batch1_scale_100">100%%</string>
+    <string name="settings_batch1_tokens_100k">100K</string>
+    <string name="settings_batch1_tokens_500k">500K</string>
+    <string name="settings_batch1_tokens_1m">1M</string>
+    <string name="settings_batch1_tokens_5m">5M</string>
+    <string name="settings_batch1_dynamic_color_summary">Match your wallpaper</string>
+    <string name="settings_batch1_dynamic_color_unavailable_summary">Android 12 or later required</string>
+    <string name="settings_batch1_text_scale_value">Text size</string>
+    <string name="settings_batch1_termux_integration_summary">Run commands through Termux</string>
+    <string name="settings_batch1_mount_read_only_summary">Mounted files are read-only</string>
+    <string name="settings_batch1_home_skills_summary">Agent tools and MCP servers</string>
+    <string name="settings_batch1_home_token_summary">Model usage and cost</string>
+    <string name="settings_batch1_ssh_summary">Saved SSH connections</string>
+    <string name="settings_batch1_ssh_forward_summary">This device only</string>
+    <string name="settings_batch1_backup_encrypt_summary">Encrypt exported backup files</string>
+    <string name="settings_batch1_backup_export_summary">Save a backup to this device</string>
+    <string name="settings_batch1_backup_import_summary">Restore from a local backup</string>
+    <string name="settings_batch1_local_engine_summary">Run GGUF models on this device</string>
+    <string name="settings_batch1_local_import_summary">Import a GGUF file</string>
+    <string name="settings_batch1_local_active_embeddings">Embeddings ready</string>
+    <string name="settings_batch1_local_active_reranker">Reranker ready</string>
+    <string name="settings_batch1_mcp_connected">Connected</string>
+    <string name="settings_batch1_mcp_disconnected">Disconnected</string>
+    <string name="settings_batch1_home_retrieval_summary">Reranking and hybrid search</string>
+    <string name="settings_batch1_home_rag_summary">Chunking, summaries and knowledge graph</string>
+    <string name="settings_batch1_ssh_untrusted_summary">Fingerprint needs review</string>
+    <string name="settings_batch1_ssh_auth_footer">Authentication: %1$s</string>
+    <string name="settings_batch1_ssh_forward_running_summary">Listening on port %1$d</string>
+    <string name="settings_batch1_color_description">Color #%1$s</string>
+</resources>

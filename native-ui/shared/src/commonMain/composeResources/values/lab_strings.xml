@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 开发者模式：关于面板连点解锁、设置首页入口与开发者页 -->
+    <plurals name="devmode_taps_remaining">
+        <item quantity="one">%1$d more tap to turn on developer mode</item>
+        <item quantity="other">%1$d more taps to turn on developer mode</item>
+    </plurals>
+    <string name="devmode_unlocked">Developer mode is on</string>
+    <string name="devmode_already_enabled">Developer mode is already on</string>
+    <string name="devmode_disabled">Developer mode is off</string>
+    <string name="devmode_section">Developer</string>
+    <string name="devmode_entry_title">Developer options</string>
+    <string name="devmode_entry_desc">Visual Lab and debugging tools</string>
+    <string name="devmode_title">Developer options</string>
+    <string name="devmode_toggle_title">Developer mode</string>
+    <string name="devmode_toggle_desc">Diagnostic logs, experiments, and developer tools.</string>
+    <string name="devmode_section_tools">Tools</string>
+    <string name="devmode_section_diagnostics">Diagnostics &amp; debug bridge</string>
+    <string name="devmode_section_mode">Mode</string>
+    <string name="devmode_trace_title">Export session trace</string>
+    <string name="devmode_trace_empty">No exportable non-system sessions yet</string>
+    <plurals name="devmode_trace_calls_count">
+        <item quantity="one">%1$d tool call</item>
+        <item quantity="other">%1$d tool calls</item>
+    </plurals>
+    <string name="devmode_trace_export_failed">Selected session has no trace data to export</string>
+    <string name="devmode_diag_pack_title">Export global diagnostics bundle</string>
+    <string name="devmode_diag_pack_seg_snapshot">Snapshot</string>
+    <string name="devmode_diag_pack_seg_size">Latest 2 MiB</string>
+    <string name="devmode_diag_pack_seg_scope">Startup, tool &amp; LLM events</string>
+    <string name="devmode_adb_bridge_title">ADB live debug bridge</string>
+    <string name="devmode_adb_bridge_desc">Connect to Android Studio or adb on your computer.</string>
+    <string name="devmode_adb_footer">Collect structured logs directly over USB without opening UI:\nadb shell dumpsys activity provider %1$s/.startup.diagnostics.DiagnosticDumpProvider --recent --since 0\nadb shell dumpsys activity provider %1$s/.startup.diagnostics.DiagnosticDumpProvider --trace latest</string>
+    <string name="devmode_trace_sheet_title">Select session trace to export</string>
+    <string name="devmode_trace_share">Share Trace JSONL</string>
+    <string name="devmode_trace_cancel">Cancel</string>
+    <string name="devmode_trace_chooser">Export session trace</string>
+    <string name="devmode_diag_chooser">Export diagnostics bundle</string>
+
+    <!-- 视觉实验室目录 -->
+    <string name="lab_title">Visual Lab</string>
+    <string name="lab_entry_desc">Open any page, state or workflow with scripted data</string>
+    <string name="lab_sandbox_note">Demo data only; your chats and files are untouched.</string>
+    <string name="lab_section_pages">Pages</string>
+    <string name="lab_section_workflows">Workflows</string>
+    <string name="lab_section_states">States</string>
+    <plurals name="lab_node_version_count">
+        <item quantity="one">%1$d version</item>
+        <item quantity="other">%1$d versions</item>
+    </plurals>
+    <string name="lab_kind_state">State</string>
+    <string name="lab_kind_workflow">Workflow</string>
+    <string name="lab_fit_inner">Inner screen</string>
+    <string name="lab_fit_outer">Cover screen</string>
+    <string name="lab_version_pending">Not wired up yet</string>
+    <string name="lab_version_missing">This version no longer exists</string>
+    <string name="lab_version_id">ID: %1$s</string>
+
+    <string name="lab_node_chat">Chats</string>
+    <string name="lab_node_conversation">Chat page</string>
+    <string name="lab_node_composer">Composer finish</string>
+    <string name="lab_v_composer_empty">Empty chat</string>
+    <string name="lab_v_composer_empty_desc">Particle wordmark with an idle composer; three composer finishes</string>
+    <string name="lab_v_composer_idle">Long chat, idle</string>
+    <string name="lab_v_composer_idle_desc">Idle composer after a long chat; three composer finishes</string>
+    <string name="lab_v_composer_streaming">Streaming</string>
+    <string name="lab_v_composer_streaming_desc">Edge glow while the answer streams; three composer finishes</string>
+    <string name="lab_v_composer_tools">Running tools</string>
+    <string name="lab_v_composer_tools_desc">Run dock shows plan progress; three composer finishes</string>
+    <string name="lab_composer_current">Current</string>
+    <string name="lab_composer_square">Square</string>
+    <string name="lab_composer_layered">Layered</string>
+    <string name="lab_node_inspector">Inspector</string>
+    <string name="lab_node_terminal">Terminal</string>
+
+    <string name="lab_v_ade_json">Add JSON output to starlog</string>
+    <string name="lab_v_ade_json_desc">Plan, two sub-agents in parallel, implement, full suite in the background, branch chat, commit</string>
+    <string name="lab_v_ops_502">Fix the 502 on web-01</string>
+    <string name="lab_v_ops_502_desc">SSH approval, find the services, root cause, approved fix, verified 200</string>
+    <string name="lab_v_issue_12">Publish issue 12</string>
+    <string name="lab_v_issue_12_desc">Plan, citations checked online, cover in the background on gpu-box, Linux build, 502 on web-01</string>
+    <string name="lab_v_cover_job">Cover from a background job</string>
+    <string name="lab_v_cover_job_desc">The cover job on gpu-box has finished and the image card is in the conversation</string>
+    <string name="lab_v_subagents">Sub-agents in parallel</string>
+    <string name="lab_v_subagents_desc">Two sub-agent cards running side by side</string>
+    <string name="lab_v_background_job">Background job running</string>
+    <string name="lab_v_background_job_desc">The full test suite in the run dock at step 3 of 6</string>
+    <string name="lab_v_branch_plan">Work plan awaiting dispatch</string>
+    <string name="lab_v_branch_plan_desc">Branch chat proposal in a new worktree with all three choices</string>
+    <string name="lab_v_git_worktrees">Git: branches and worktrees</string>
+    <string name="lab_v_git_worktrees_desc">Each worktree mapped to the chat that uses it</string>
+    <string name="lab_v_inspector_plan">Plan and background jobs</string>
+    <string name="lab_v_inspector_plan_desc">Finished steps, sub-agents and background jobs</string>
+    <string name="lab_v_files_repo">Files: repository branch card</string>
+    <string name="lab_v_files_repo_desc">starlog root; the branch card opens the Git tab</string>
+    <string name="lab_v_open_shift">Open the inspector</string>
+    <string name="lab_v_open_shift_desc">Opens from the edge strip, the chat makes room, then Files and Git</string>
+    <string name="lab_v_ops_approval">502 fix awaiting approval</string>
+    <string name="lab_v_ops_approval_desc">Root cause found; the back-up-and-restore command waits for approval</string>
+    <string name="lab_v_ops_report">502 incident report</string>
+    <string name="lab_v_ops_report_desc">Summary of the fix and verification, suited to the cover screen</string>
+    <string name="lab_v_git_commits">Git: commit history</string>
+    <string name="lab_v_git_commits_desc">The last six starlog commits; full page on the cover screen</string>
+    <string name="lab_v_ssh_web01">web-01 SSH terminal</string>
+    <string name="lab_v_ssh_web01_desc">Both services running, endpoints return 200</string>
+    <string name="lab_v_fastfetch">fastfetch</string>
+    <string name="lab_v_fastfetch_desc">Alpine logo and system information</string>
+    <string name="lab_v_apk_add">apk add fastfetch</string>
+    <string name="lab_v_apk_add_desc">Package install output line by line</string>
+
+    <string name="lab_node_browser">Browser</string>
+    <string name="lab_node_library">Storage</string>
+    <string name="lab_node_settings">Settings</string>
+
+    <string name="lab_v_queue">Queued messages</string>
+    <string name="lab_v_queue_desc">Two follow-ups written during generation, one set to steer</string>
+    <string name="lab_v_ask_user">Question card</string>
+    <string name="lab_v_ask_user_desc">Confirm the JSON shape (single choice) and fields (multiple choice)</string>
+    <string name="lab_v_secret_input">Secret input card</string>
+    <string name="lab_v_secret_input_desc">The GitHub token for the push goes straight into Git credentials</string>
+    <string name="lab_v_touch_lock">Touch lock</string>
+    <string name="lab_v_touch_lock_desc">Touch locked while the full test suite runs in the background</string>
+    <string name="lab_v_model_network">Model picker network lights</string>
+    <string name="lab_v_model_network_desc">Public and Tailscale lights; gateway models carry the Tailscale mark</string>
+    <string name="lab_v_tailnet_wait">Waiting for Tailscale</string>
+    <string name="lab_v_tailnet_wait_desc">Built-in Tailscale joins before sending to the model on gpu-box</string>
+
+    <string name="lab_v_browser_agent">Agent on a web page</string>
+    <string name="lab_v_browser_agent_desc">Clicks Re-run failed jobs on a CI page, with tabs</string>
+    <string name="lab_v_browser_takeover">You take over</string>
+    <string name="lab_v_browser_takeover_desc">The same page under your control, ready to hand back</string>
+    <string name="lab_v_browser_login">Sign-in needed</string>
+    <string name="lab_v_browser_login_desc">The password field is marked as yours to type</string>
+    <string name="lab_v_browser_issue_12">Issue 12 page</string>
+    <string name="lab_v_browser_issue_12_desc">starlog weekly issue 12, Four bright stars, with a full-width cover</string>
+
+    <string name="lab_v_library_ask">Ask the library</string>
+    <string name="lab_v_library_ask_desc">Numbered citations over document, active memory and graph hits</string>
+    <string name="lab_v_library_locate">Locate in source</string>
+    <string name="lab_v_library_locate_desc">Open the document from the answer; two highlighted hits to step through</string>
+    <string name="lab_v_recording_workbench">Recording workbench</string>
+    <string name="lab_v_recording_workbench_desc">Speaker diarization, timestamped transcript and structured notes side by side</string>
+    <string name="lab_v_recording_settings">Recording settings sheet</string>
+    <string name="lab_v_recording_settings_desc">Organization mode, output language, live draft and offline resources</string>
+
+    <string name="lab_v_production_storyboard">Production: storyboard and takes</string>
+    <string name="lab_v_production_storyboard_desc">Fog Harbor episode 1 storyboard, keyframe inputs and multi-take review</string>
+
+    <string name="lab_v_tailscale_peers">Tailscale devices and ping</string>
+    <string name="lab_v_tailscale_peers_desc">Ping gpu-box every second as it moves from a DERP relay to direct</string>
+    <string name="lab_v_provider_tailnet">Tailnet model gateway</string>
+    <string name="lab_v_provider_tailnet_desc">A provider whose API source is the tailnet, device gpu-box</string>
+    <string name="lab_v_provider_picker">Tailnet device panel</string>
+    <string name="lab_v_provider_picker_desc">gpu-box selected, offline devices last</string>
+    <string name="lab_v_local_models">On-device GGUF model slots</string>
+    <string name="lab_v_local_models_desc">Main, embedding and rerank GGUF models loaded on device</string>
+    <string name="lab_v_providers_list">Cloud and tailnet providers</string>
+    <string name="lab_v_providers_list_desc">Unified management for cloud APIs and Tailscale private gateways</string>
+
+    <!-- 版本舞台控制条 -->
+    <string name="lab_ctrl_play">Play</string>
+    <string name="lab_ctrl_pause">Pause</string>
+    <string name="lab_ctrl_restart">Replay</string>
+    <string name="lab_ctrl_speed">%1$s×</string>
+    <string name="lab_ctrl_record">Record</string>
+    <string name="lab_ctrl_record_exit">Stop recording</string>
+    <string name="lab_ctrl_state">Still version</string>
+    <string name="lab_ctrl_hint">Two-finger tap to bring back the controls</string>
+</resources>

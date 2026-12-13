@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="tailscale_peers_summary">
+        <item quantity="one">%1$d of %2$d device online</item>
+        <item quantity="other">%1$d of %2$d devices online</item>
+    </plurals>
+</resources>

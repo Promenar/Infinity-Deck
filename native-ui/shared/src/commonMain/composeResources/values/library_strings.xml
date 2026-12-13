@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 资料页（左列导航、概览、文档、对话片段与问资料）。 -->
+<resources>
+    <string name="library_ask_placeholder">Ask the library</string>
+    <string name="library_ask_hint">Search everything in plain language.</string>
+
+    <string name="library_group_views">Browse</string>
+    <string name="library_group_locations">Locations</string>
+    <string name="library_group_builtin_locations">Built-in</string>
+    <string name="library_group_app_workspaces">App workspaces</string>
+    <string name="library_group_app_workspaces_footer">Long-press an item to rename, inspect its full path, or delete it. This group hides automatically once empty.</string>
+    <string name="library_group_external_paths">External paths</string>
+    <string name="library_group_pins">Pinned</string>
+    <string name="library_group_remembered">What agents remember</string>
+    <string name="library_locations_more">More locations (%1$d)</string>
+    <string name="library_locations_less">Show fewer</string>
+
+    <string name="library_location_retained_session">Retained session</string>
+    <string name="library_location_app_workspace">App workspace</string>
+    <string name="library_location_branch_worktree">Branch worktree</string>
+    <string name="library_location_external_mount">External mount</string>
+    <string name="library_location_action_rename">Rename</string>
+    <string name="library_location_action_rename_workspace">Rename workspace</string>
+    <string name="library_location_action_details">Folder details</string>
+    <string name="library_location_action_delete_workspace">Delete workspace</string>
+    <string name="library_location_action_remove_list">Remove from list</string>
+    <string name="library_location_action_unpin">Unpin shortcut</string>
+    <string name="library_workspace_delete_title">Delete workspace?</string>
+    <string name="library_workspace_delete_message_files">Remove \"%1$s\" and permanently delete its app-internal folder and all local files (%2$d files, %3$s). This cannot be undone.</string>
+    <string name="library_workspace_delete_message_empty">Remove \"%1$s\" and delete its empty app-internal folder. This cannot be undone.</string>
+    <string name="library_workspace_delete_confirm">Delete</string>
+    <string name="library_workspace_unlink_title">Remove from locations?</string>
+    <string name="library_workspace_unlink_message">Only removes \"%1$s\" from the locations list. Original files on your device storage will not be deleted.</string>
+    <string name="library_workspace_unlink_confirm">Remove</string>
+    <string name="library_workspace_referenced_sessions_agents">Still bound by %1$d conversation(s) and %2$d agent(s). Switch their workspace first.</string>
+    <string name="library_workspace_referenced_sessions">Still bound by %1$d conversation(s). Switch their workspace first.</string>
+    <string name="library_workspace_referenced_agents">Still set as default workspace by %1$d agent(s). Change it first.</string>
+    <string name="library_notice_workspace_renamed">Workspace renamed</string>
+    <string name="library_notice_workspace_deleted">Workspace and local files deleted</string>
+    <string name="library_notice_workspace_removed">Removed from locations</string>
+    <string name="library_notice_pin_removed">Shortcut unpinned</string>
+    <string name="library_notice_workspace_action_failed">Action failed</string>
+
+    <string name="library_page_overview">Overview</string>
+    <string name="library_page_recent">Recent</string>
+    <string name="library_page_pending">Needs attention</string>
+    <string name="library_page_memory">Active memory</string>
+    <string name="library_page_fragments">Conversation snippets</string>
+    <string name="library_page_graph">Knowledge graph</string>
+    <string name="library_page_files">Files</string>
+    <string name="library_page_ask">Ask the library</string>
+    <string name="library_page_document">Document</string>
+
+    <string name="library_badge_new">New</string>
+    <string name="library_location_access_lost">Access lost</string>
+
+    <string name="library_kpi_documents">Indexed documents</string>
+    <string name="library_kpi_memories">Active memories</string>
+    <string name="library_kpi_memories_new">%1$d new</string>
+    <string name="library_kpi_graph">Graph entities</string>
+    <string name="library_kpi_graph_relations">%1$d relations</string>
+    <string name="library_kpi_fragments">Snippets</string>
+
+    <string name="library_pending_title">Needs attention</string>
+    <string name="library_pending_failed">Couldn\'t be parsed</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="library_pending_queued">Queued · #%1$d</string>
+    <string name="library_pending_queued_plain">Queued</string>
+    <string name="library_pending_indexing">Indexing</string>
+    <string name="library_pending_preparing">Preparing</string>
+    <string name="library_pending_vectorizing">Indexing</string>
+    <string name="library_pending_vectorizing_progress">Indexing %1$d / %2$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="library_pending_retrying">Retrying · %1$s</string>
+    <string name="library_pending_graph">Extracting graph</string>
+    <string name="library_pending_graph_progress">Extracting graph %1$d / %2$d</string>
+    <string name="library_pending_saving">Saving index</string>
+    <string name="library_pending_stale">Changed since indexing</string>
+    <string name="library_pending_empty">Nothing needs attention. Every document is indexed.</string>
+    <string name="library_view_all">View all</string>
+    <string name="library_action_retry">Retry</string>
+    <string name="library_action_rebuild">Rebuild</string>
+
+    <string name="library_recent_title">Recently added</string>
+    <string name="library_recent_empty">No documents yet</string>
+
+    <string name="library_add_action">Add</string>
+    <string name="library_add_import">Import files</string>
+    <string name="library_note_title">New note</string>
+    <string name="library_note_name">Name</string>
+    <string name="library_note_body">Content</string>
+    <string name="library_note_default_name">Note.md</string>
+    <string name="library_note_save">Save</string>
+
+    <string name="library_notice_retry_done">Parsing again</string>
+    <string name="library_notice_rebuild_done">Rebuilding the index</string>
+    <string name="library_notice_import_done">Imported to Knowledge docs</string>
+    <string name="library_notice_note_done">Note saved</string>
+    <string name="library_notice_clear_done">Snippets from this conversation cleared</string>
+    <string name="library_notice_retry_failed">Retry failed</string>
+    <string name="library_notice_rebuild_failed">Rebuild failed</string>
+    <string name="library_notice_import_failed">Import failed</string>
+    <string name="library_notice_note_failed">Couldn\'t save the note</string>
+    <string name="library_notice_clear_failed">Couldn\'t clear snippets</string>
+    <string name="library_notice_delete_failed">Couldn\'t delete the snippet</string>
+    <string name="library_notice_with_reason">%1$s: %2$s</string>
+
+    <string name="library_doc_edit">Edit</string>
+    <string name="library_doc_agent_view">Details</string>
+    <string name="library_doc_details">Details</string>
+    <string name="library_doc_status">Status</string>
+    <string name="library_doc_status_indexed">Indexed</string>
+    <string name="library_doc_chunks">Indexed passages</string>
+    <string name="library_doc_location">Location</string>
+    <string name="library_doc_source">Source</string>
+    <string name="library_doc_versions">Earlier versions</string>
+    <string name="library_doc_body">Content</string>
+    <string name="library_doc_extracted">Text extracted from the file</string>
+    <string name="library_doc_truncated">This document is long. Only the beginning is shown.</string>
+    <string name="library_doc_not_found">This document no longer exists</string>
+    <string name="library_doc_no_body">No readable content.</string>
+
+    <string name="library_fragments_empty">No saved snippets yet</string>
+    <string name="library_fragments_deleted_session">Deleted conversation</string>
+    <string name="library_fragments_clear">Clear all</string>
+    <string name="library_fragments_clear_title">Clear snippets from this conversation?</string>
+    <string name="library_fragments_clear_message">Agents will no longer recall these passages. The conversation itself stays.</string>
+    <string name="library_fragment_delete">Delete snippet</string>
+    <plurals name="library_fragment_count">
+        <item quantity="one">%1$d snippet</item>
+        <item quantity="other">%1$d snippets</item>
+    </plurals>
+
+    <string name="library_memory_search">Search memories</string>
+    <string name="library_memory_disabled">Active memory is off</string>
+    <string name="library_memory_enable">Turn on</string>
+    <string name="library_memory_manage_section">Memories</string>
+    <string name="library_memory_manage">Manage in Library</string>
+    <string name="library_memory_manage_desc">View, edit and delete what agents remember</string>
+    <string name="index_notification_channel">Document indexing</string>
+    <string name="index_notification_channel_description">Progress while library documents are indexed</string>
+    <string name="index_notification_title">Indexing documents</string>
+    <string name="index_notification_starting">Preparing document indexing</string>
+    <!-- wrap-check: allow non-ui: 资料库索引后台系统通知文案 -->
+    <string name="index_notification_content">%1$s · %2$d of %3$d</string>
+    <string name="index_notification_untitled">Untitled document</string>
+</resources>

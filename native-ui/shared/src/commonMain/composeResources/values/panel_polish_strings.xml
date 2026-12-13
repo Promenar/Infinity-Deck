@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 侧栏运行状态卡：计划全部完成或放弃时的步数摘要。 -->
+    <string name="run_card_steps_completed">%1$d of %2$d steps done</string>
+    <!-- 可达范围面板：生成进行中时工作区切换停用的说明条。 -->
+    <string name="agent_reach_switch_busy_hint">Reply in progress; switch after it finishes</string>
+    <string name="agent_reach_stop_generation">Stop generating</string>
+</resources>

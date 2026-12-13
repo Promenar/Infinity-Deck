@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="run_mode_linux">Linux</string>
+    <string name="run_mode_builtin">内置</string>
+    <string name="run_mode_unset">未选择</string>
+    <string name="run_mode_title">运行模式</string>
+    <string name="run_mode_chip_cd">运行模式：%1$s</string>
+    <string name="run_mode_chip_unavailable_cd">运行模式：%1$s，环境不可用</string>
+    <string name="run_mode_linux_desc">完整命令行，可安装软件包</string>
+    <string name="run_mode_builtin_desc">受限工具，不能安装软件包</string>
+    <string name="run_mode_switch_note">切换模式不会移动现有文件。</string>
+    <string name="run_mode_select_title">选择运行模式</string>
+    <string name="run_mode_unavailable_title">Linux 环境不可用</string>
+    <string name="run_mode_unavailable_body">%1$s，处理后才能执行命令</string>
+    <string name="run_mode_reason_not_installed">Linux 环境还没有安装</string>
+    <string name="run_mode_reason_interrupted">Linux 环境没有安装完成</string>
+    <string name="run_mode_reason_broken">环境文件损坏</string>
+    <string name="run_mode_reason_busy">环境正在安装或维护</string>
+    <string name="run_mode_reason_unsupported">这台设备不支持 Linux 环境</string>
+    <string name="run_mode_action_repair">修复环境</string>
+    <string name="run_mode_action_install">安装 Linux 环境</string>
+    <string name="run_mode_action_builtin">改用内置模式</string>
+    <string name="run_mode_action_later">稍后</string>
+    <string name="run_mode_working_repair">正在修复 Linux 环境…</string>
+    <string name="run_mode_working_install">正在安装 Linux 环境…</string>
+    <string name="run_mode_working_reset">正在重置 Linux 环境…</string>
+    <string name="run_mode_working_export">正在导出…</string>
+    <string name="run_mode_repair_failed_title">无法无损修复</string>
+    <string name="run_mode_repair_failed_body">重置会清空 Linux 环境及个人文件，会话文件夹保留。</string>
+    <string name="run_mode_rebuild_failed_title">Linux 环境无法重建</string>
+    <string name="run_mode_rebuild_failed_body">需要的话先导出 /root 下的项目，再改用内置模式。</string>
+    <string name="run_mode_loss_summary">将删除系统（%1$s）、主目录（%2$s）及其它目录（%3$s），会话文件夹保留。</string>
+    <plurals name="run_mode_loss_packages">
+        <item quantity="other">已安装 %1$d 个软件包</item>
+    </plurals>
+    <plurals name="run_mode_loss_unreadable">
+        <item quantity="other">%1$d 处无法读取，未计入大小</item>
+    </plurals>
+    <string name="run_mode_action_reset">重置 Linux 环境</string>
+    <string name="run_mode_action_export">导出 Linux 主目录文件…</string>
+    <string name="run_mode_export_private">导出到本会话文件夹</string>
+    <string name="run_mode_export_external">选择外部位置…</string>
+    <string name="run_mode_reset_confirm_title">重置 Linux 环境？</string>
+    <string name="run_mode_reset_confirm_message">已安装软件包和 Linux 主目录文件将被永久删除，会话文件夹保留。</string>
+    <string name="run_mode_export_done_title">导出完成</string>
+    <string name="run_mode_export_partial_title">部分文件没有导出</string>
+    <plurals name="run_mode_export_files">
+        <item quantity="other">已导出 %1$d 个文件（%2$s）到%3$s</item>
+    </plurals>
+    <string name="run_mode_export_private_location">本会话文件夹</string>
+    <string name="run_mode_export_none">没有可导出的项目</string>
+    <string name="run_mode_export_failures">没有导出：</string>
+    <string name="run_mode_export_reason_link">链接，已跳过</string>
+    <string name="run_mode_export_reason_type">不支持的类型</string>
+    <string name="run_mode_export_reason_io">读写失败</string>
+    <string name="run_mode_export_reason_changed">导出时被修改</string>
+    <string name="run_mode_export_reason_source">来源不可用</string>
+    <string name="run_mode_export_offer_title">导出 Linux 主目录中的项目？</string>
+    <string name="run_mode_export_offer_body">内置模式无法使用 Linux 主目录，可导出到本会话文件夹</string>
+    <string name="run_mode_done">完成</string>
+    <string name="run_mode_switch_failed">运行模式切换失败，请重试</string>
+    <string name="run_mode_action_failed">没有完成，请重试</string>
+    <string name="run_mode_startup_action">处理</string>
+    <string name="run_mode_folder_real_path_only">Linux 会话需通过存储路径添加。</string>
+    <string name="run_mode_folder_need_all_files">需要允许“所有文件访问”后才能添加设备文件夹</string>
+    <string name="run_mode_folder_mode_required">请先选择运行模式再添加文件夹</string>
+    <string name="run_mode_folder_saf_hidden">Linux 中不可见</string>
+    <string name="run_mode_startup_banner_title">Linux 环境不可用</string>
+    <plurals name="run_mode_startup_banner_detail">
+        <item quantity="other">%1$d 个 Linux 会话待修复</item>
+    </plurals>
+</resources>

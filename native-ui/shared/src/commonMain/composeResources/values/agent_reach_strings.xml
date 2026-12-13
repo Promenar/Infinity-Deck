@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE resources [
+    <!ENTITY brand "Infinity Deck">
+]>
+<resources>
+    <string name="agent_reach_title">Agent reach</string>
+
+    <string name="agent_reach_run_mode_linux">Linux mode</string>
+    <string name="agent_reach_run_mode_builtin">Built-in mode</string>
+    <string name="agent_reach_permission_workspace">Approve by risk</string>
+    <string name="agent_reach_permission_full_access">No approvals</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="agent_reach_workspace_storage">%1$s · %2$s</string>
+    <string name="agent_reach_workspace_unavailable">The workspace is unavailable</string>
+
+    <string name="agent_reach_section_paths">File locations</string>
+    <string name="agent_reach_paths_footer_linux">Other paths are cleared when Linux is reset</string>
+    <string name="agent_reach_paths_footer_builtin">File tools and commands share real paths in built-in mode.</string>
+    <string name="agent_reach_path_workspace">Current workspace</string>
+    <string name="agent_reach_path_workspace_desc">Commands start here by default</string>
+    <string name="agent_reach_path_session_desc">Reach it here when it isn\'t the workspace</string>
+    <string name="agent_reach_path_skills">Skills</string>
+    <string name="agent_reach_path_skills_desc">Every change asks you first</string>
+    <string name="agent_reach_mount_saf">System-granted folder</string>
+    <string name="agent_reach_mount_path">Device path</string>
+    <string name="agent_reach_mount_access_files_only">File tools only</string>
+    <string name="agent_reach_mount_access_commands">Commands can access it too</string>
+    <string name="agent_reach_mount_unavailable">Unavailable</string>
+
+    <string name="agent_reach_section_backends">Running code</string>
+    <string name="agent_reach_runner_linux">Linux commands</string>
+    <string name="agent_reach_runner_linux_scope">Run in Alpine with every path above</string>
+    <string name="agent_reach_runner_builtin">Built-in commands</string>
+    <string name="agent_reach_backend_builtin_scope">Runs with this app\'s permissions; can read and write all app data</string>
+    <string name="agent_reach_runner_sandbox">Sandboxed scripts</string>
+    <string name="agent_reach_backend_sandbox_scope">Workspace only; network access is declared per call</string>
+    <string name="agent_reach_runner_termux">Termux</string>
+    <string name="agent_reach_backend_termux_scope">Runs in Termux home; can\'t see the workspace</string>
+    <string name="agent_reach_backend_termux_scope_shared">Runs in Termux home; can open the workspace</string>
+    <string name="agent_reach_runner_ssh">SSH</string>
+    <string name="agent_reach_backend_ssh_scope">Saved hosts only</string>
+    <plurals name="agent_reach_ssh_hosts">
+        <item quantity="one">%1$d host saved</item>
+        <item quantity="other">%1$d hosts saved</item>
+    </plurals>
+    <string name="agent_reach_status_ready">Ready</string>
+    <string name="agent_reach_status_shell_only">Shell only; no built-in Python</string>
+    <string name="agent_reach_status_js_only">JavaScript only; no built-in Python</string>
+    <string name="agent_reach_status_disabled">Off</string>
+    <string name="agent_reach_status_no_hosts">No hosts saved</string>
+    <string name="agent_reach_runners_linux_omits">Commands run inside built-in Linux in this mode.</string>
+    <string name="agent_reach_runners_inactive">Off: %1$s</string>
+    <string name="agent_reach_list_separator">", "</string>
+    <string name="agent_reach_runners_settings">Settings</string>
+
+    <string name="agent_reach_section_approval">When it asks you</string>
+    <string name="agent_reach_approval_footer">Sensitive settings always ask; destructive system commands are blocked.</string>
+
+    <string name="agent_reach_section_network">Where it can connect</string>
+    <string name="agent_reach_network_public">Direct network access</string>
+    <string name="agent_reach_network_lan">LAN and this device</string>
+    <string name="agent_reach_network_configured">MCP and SSH</string>
+    <string name="agent_reach_network_configured_desc">Only the addresses and hosts you added</string>
+    <string name="agent_reach_network_details">Per-tool details</string>
+
+    <string name="agent_reach_mount_command_visible">Commands can access</string>
+    <string name="agent_reach_mount_files_only">File tools only</string>
+    <string name="agent_reach_network_direct">Direct access over HTTP or HTTPS</string>
+</resources>

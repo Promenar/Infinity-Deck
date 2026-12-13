@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- agents_write approval card -->
+    <string name="chat_approval_risk_agent_config">Config change</string>
+    <string name="agent_config_where">Agents and chats</string>
+    <string name="agent_config_title_generic">Change an agent or chat</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="agent_config_title_create_agent">New agent · %1$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="agent_config_title_update_agent">Edit agent · %1$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="agent_config_title_create_session">New chat · in %1$s</string>
+    <string name="agent_config_title_update_current_session">Edit chat · this chat</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="agent_config_title_update_session">Edit chat · %1$s</string>
+    <string name="agent_config_prompt_diff">Prompt changes</string>
+    <string name="agent_config_session_prompt_diff">Chat prompt changes</string>
+    <string name="agent_config_value_default">Default</string>
+    <string name="agent_config_value_on">On</string>
+    <string name="agent_config_value_off">Off</string>
+    <string name="agent_config_untitled_session">New chat</string>
+    <string name="agent_config_field_name">Name</string>
+    <string name="agent_config_field_description">Description</string>
+    <string name="agent_config_field_default_model">Default model</string>
+    <string name="agent_config_field_model">Model</string>
+    <string name="agent_config_field_temperature">Temperature</string>
+    <string name="agent_config_field_top_p">Top P</string>
+    <string name="agent_config_field_max_tokens">Max output</string>
+    <string name="agent_config_field_top_k">Top K</string>
+    <string name="agent_config_field_frequency_penalty">Frequency penalty</string>
+    <string name="agent_config_field_presence_penalty">Presence penalty</string>
+    <string name="agent_config_field_repetition_penalty">Repetition penalty</string>
+    <string name="agent_config_field_reasoning_effort">Reasoning effort</string>
+    <string name="agent_config_field_default_mcp">Default MCP</string>
+    <string name="agent_config_field_default_workspace">Default workspace</string>
+    <string name="agent_config_field_tools_default">Tools on by default</string>
+    <string name="agent_config_field_execution_mode">Approvals</string>
+    <string name="agent_config_field_title">Title</string>
+    <string name="agent_config_field_skills">Enabled skills</string>
+    <string name="agent_config_field_mcp">Enabled MCP</string>
+    <plurals name="agent_config_impact_agent_prompt">
+        <item quantity="one">Applies to %1$d chat next turn (can be restored).</item>
+        <item quantity="other">Applies to %1$d chats next turn (can be restored).</item>
+    </plurals>
+    <plurals name="agent_config_impact_agent_fields">
+        <item quantity="one">Applies to %1$d chat next turn.</item>
+        <item quantity="other">Applies to %1$d chats next turn.</item>
+    </plurals>
+    <string name="agent_config_impact_new_agent">Creates the agent only; approvals: “Approve by risk”</string>
+    <string name="agent_config_impact_new_session">Creates the chat only; you stay here</string>
+    <string name="agent_config_impact_current_session">This chat only, from the next turn</string>
+    <string name="agent_config_impact_other_session">That chat only, from its next turn</string>
+    <string name="agent_config_approve_once">Approve once</string>
+    <!-- Edit page: conflicts with agent tool writes -->
+    <string name="agent_edit_conflict_field">The agent also changed %1$s</string>
+    <string name="agent_edit_conflict_prompt">The agent also changed the prompt</string>
+    <string name="agent_edit_conflict_mine">Yours: %1$s</string>
+    <string name="agent_edit_conflict_theirs">Agent\'s: %1$s</string>
+    <string name="agent_edit_conflict_local_value">Your unsaved change</string>
+    <string name="agent_edit_conflict_other_setting">Other settings</string>
+    <string name="agent_edit_conflict_view_diff">View diff</string>
+    <string name="agent_edit_conflict_hide_diff">Hide diff</string>
+    <string name="agent_edit_conflict_adopt">Use theirs</string>
+    <string name="agent_edit_conflict_keep">Keep mine</string>
+    <string name="agent_edit_conflict_diff_caption">Your draft → the agent\'s version; the one you drop goes to history</string>
+    <string name="agent_edit_notice_adopted_prompt">Using the agent\'s version. Draft saved to history</string>
+    <string name="agent_edit_notice_kept_prompt">Saved your version. The agent\'s version is in history</string>
+    <string name="agent_edit_notice_adopted">Using the agent\'s change</string>
+    <string name="agent_edit_notice_kept">Saved your change</string>
+    <string name="agent_edit_notice_restored">Restored. Applies from the next turn</string>
+
+    <!-- Prompt version history -->
+    <string name="agent_prompt_history_row">Version history</string>
+    <string name="agent_prompt_history_row_empty">No versions yet</string>
+    <plurals name="agent_prompt_history_row_count">
+        <item quantity="one">%1$d version</item>
+        <item quantity="other">%1$d versions</item>
+    </plurals>
+    <string name="agent_prompt_history_title">Prompt history</string>
+    <string name="agent_prompt_history_caption">Last 20 versions</string>
+    <string name="agent_prompt_history_empty">No versions yet</string>
+    <string name="agent_prompt_history_empty_content">(Empty prompt)</string>
+    <string name="agent_prompt_history_current">Current</string>
+    <string name="agent_prompt_history_sheet_title">%1$s (%2$s)</string>
+    <plurals name="agent_prompt_history_chars">
+        <item quantity="one">%1$d char</item>
+        <item quantity="other">%1$d chars</item>
+    </plurals>
+    <string name="agent_prompt_history_source_user">Me</string>
+    <string name="agent_prompt_history_source_agent">Agent</string>
+    <string name="agent_prompt_history_source_rollback">Restore</string>
+    <string name="agent_prompt_history_is_current">Current version</string>
+    <string name="agent_prompt_history_diff_caption">Current → this version</string>
+    <string name="agent_prompt_history_close">Close</string>
+    <string name="agent_prompt_history_restore">Restore</string>
+    <string name="agent_prompt_history_restore_caption">Applies from the next turn; the current prompt stays in history</string>
+</resources>

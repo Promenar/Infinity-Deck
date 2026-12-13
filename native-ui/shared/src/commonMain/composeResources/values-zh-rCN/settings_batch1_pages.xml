@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_batch1_disabled">关闭</string>
+    <string name="settings_batch1_rounds_50">50</string>
+    <string name="settings_batch1_scale_100">100%%</string>
+    <string name="settings_batch1_tokens_100k">100K</string>
+    <string name="settings_batch1_tokens_500k">500K</string>
+    <string name="settings_batch1_tokens_1m">1M</string>
+    <string name="settings_batch1_tokens_5m">5M</string>
+    <string name="settings_batch1_dynamic_color_summary">跟随壁纸配色</string>
+    <string name="settings_batch1_dynamic_color_unavailable_summary">需要 Android 12 或更高版本</string>
+    <string name="settings_batch1_text_scale_value">文字大小</string>
+    <string name="settings_batch1_termux_integration_summary">通过 Termux 执行命令</string>
+    <string name="settings_batch1_mount_read_only_summary">禁止修改挂载文件</string>
+    <string name="settings_batch1_home_skills_summary">智能体工具与 MCP</string>
+    <string name="settings_batch1_home_token_summary">模型用量与费用</string>
+    <string name="settings_batch1_ssh_summary">保存的 SSH 连接</string>
+    <string name="settings_batch1_ssh_forward_summary">仅本机可访问</string>
+    <string name="settings_batch1_backup_encrypt_summary">加密导出备份</string>
+    <string name="settings_batch1_backup_export_summary">保存到本机文件</string>
+    <string name="settings_batch1_backup_import_summary">从本机文件恢复</string>
+    <string name="settings_batch1_local_engine_summary">在设备上运行 GGUF 模型</string>
+    <string name="settings_batch1_local_import_summary">导入 GGUF 文件</string>
+    <string name="settings_batch1_local_active_embeddings">嵌入模型就绪</string>
+    <string name="settings_batch1_local_active_reranker">重排模型就绪</string>
+    <string name="settings_batch1_mcp_connected">已连接</string>
+    <string name="settings_batch1_mcp_disconnected">未连接</string>
+    <string name="settings_batch1_home_retrieval_summary">重排、改写与混合搜索</string>
+    <string name="settings_batch1_home_rag_summary">分块、摘要与知识图谱</string>
+    <string name="settings_batch1_ssh_untrusted_summary">待确认主机指纹</string>
+    <string name="settings_batch1_ssh_auth_footer">认证方式：%1$s</string>
+    <string name="settings_batch1_ssh_forward_running_summary">监听端口 %1$d</string>
+    <string name="settings_batch1_color_description">颜色 #%1$s</string>
+</resources>

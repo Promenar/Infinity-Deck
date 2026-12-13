@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE resources [
+    <!ENTITY brand "Infinity Deck">
+]>
+<resources>
+    <!-- 设置页底部版本信息（D7） -->
+    <string name="ux2_settings_channel_sideload">Sideload</string>
+    <string name="ux2_settings_channel_play">Play</string>
+    <string name="ux2_settings_version_copy_text">&brand; %1$s\nversionCode: %2$d\nChannel: %3$s\nCommit: %4$s</string>
+    <string name="ux2_settings_version_copy_action">Copy version info</string>
+    <string name="ux2_settings_version_copied">Version info copied</string>
+    <!-- 项目仓库地址唯一定义处；更名或迁移仓库时只改这里。 -->
+    <string name="ux2_project_repository_url">https://github.com/Promenar/Infinity-Deck</string>
+    <string name="ux2_settings_github_open">View on GitHub</string>
+    <string name="settings_website_url">https://infinityware.work</string>
+    <string name="settings_website_open">Website</string>
+    <string name="settings_update_check">Check for updates</string>
+    <string name="settings_update_checking">Checking…</string>
+    <string name="settings_update_latest">Up to date</string>
+    <string name="settings_update_available">Get v%1$s</string>
+    <string name="settings_update_failed">Check failed. Retry</string>
+
+    <!-- 网络访问适用范围（D8） -->
+    <string name="ux2_network_scope_prefix">Scope: %1$s</string>
+    <string name="ux2_network_scope_builtin_only">Built-in mode only</string>
+</resources>

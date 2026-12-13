@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 资料页：文档的知识图谱状态与抽取确认 -->
+    <string name="library_graph_row">知识图谱</string>
+    <string name="library_graph_state_none">尚未抽取</string>
+    <string name="library_graph_state_extracting">抽取中</string>
+    <string name="library_graph_state_extracting_progress">抽取中 %1$d / %2$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="library_graph_state_complete">%1$d 个实体 · %2$d 条关系</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="library_graph_state_partial">已部分抽取（%1$d/%2$d）· %3$s</string>
+    <string name="library_graph_state_confirm">等待确认用量</string>
+    <string name="library_action_extract_graph">抽取图谱</string>
+    <string name="library_action_confirm_graph">确认抽取</string>
+    <string name="library_action_retry_graph">重试图谱</string>
+    <string name="library_graph_confirm_title">抽取知识图谱？</string>
+    <string name="library_graph_confirm_message">将使用 %1$s 抽取，预计约 %2$d 次模型调用。</string>
+    <string name="library_graph_confirm_model_unknown">当前图谱模型</string>
+    <string name="library_graph_confirm_start">开始抽取</string>
+    <string name="library_notice_graph_done">已开始抽取知识图谱</string>
+    <string name="library_notice_graph_failed">无法抽取知识图谱</string>
+</resources>

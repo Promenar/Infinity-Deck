@@ -305,6 +305,33 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertIn("bad_missing_cat", failing.stdout)
         self.assertIn("bad_missing_reason", failing.stdout)
 
+    def test_compose_resource_mirrors_share_existing_ratchet_only(self) -> None:
+        android = "native-ui/shared/src/androidMain/res/values-zh-rCN/feature.xml"
+        shared = "native-ui/shared/src/commonMain/composeResources/values-zh-rCN/feature.xml"
+        xml = '<resources><string name="legacy_subtitle">这是一段超过十六个汉字的存量说明。</string><plurals name="legacy_meta"><item quantity="other">%d · 项</item></plurals></resources>'
+        baseline = json.dumps({
+            "dot_format_strings": [android + ":plurals:legacy_meta"],
+            "zh_list_slot_budget": [android + ":legacy_subtitle"],
+        })
+        files = {android: xml, shared: xml,
+                 "scripts/ci/baselines/text-wrapping-ratchet.json": baseline}
+        self.assertEqual(self._run(files).returncode, 0)
+        files[shared] = xml.replace('</resources>', '<string name="new_meta">%s · 新项</string></resources>')
+        result = self._run(files)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("new_meta", result.stdout)
+        files[shared] = xml.replace('这是一段超过十六个汉字的存量说明。', '这是一段新改写并且超过十六个汉字的说明。')
+        result = self._run(files)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("legacy_subtitle", result.stdout)
+
+    def test_new_compose_resources_are_checked_without_android_mirror(self) -> None:
+        path = "native-ui/shared/src/commonMain/composeResources/values-zh-rCN/desktop_strings.xml"
+        result = self._run({path: '<resources><string name="new_subtitle">这是一段超过十六个汉字的新说明。</string><string name="new_meta">%s · 项</string></resources>'})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("new_subtitle", result.stdout)
+        self.assertIn("new_meta", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

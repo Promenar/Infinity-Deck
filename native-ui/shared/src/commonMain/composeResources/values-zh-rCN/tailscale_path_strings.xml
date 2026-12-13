@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_path_direct">直连</string>
+    <string name="tailscale_path_derp">中转</string>
+    <string name="tailscale_path_peer_relay">设备中继</string>
+    <string name="tailscale_path_idle">尚未建立连接</string>
+    <string name="tailscale_path_no_reply">无响应</string>
+    <string name="tailscale_path_lan">局域网</string>
+    <string name="tailscale_path_wan">公网</string>
+    <string name="tailscale_latency_ms">%1$s ms</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tailscale_path_direct_desc">%1$s · 点对点直连</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tailscale_path_derp_desc">中转服务器 · %1$s</string>
+    <string name="tailscale_path_peer_relay_desc">tailnet 设备中继</string>
+    <string name="tailscale_path_idle_desc">无近期流量，可 Ping 检测</string>
+    <string name="tailscale_path_no_reply_desc">对方可能已离线或被防火墙拦截</string>
+    <string name="tailscale_peer_path_title">连接路径</string>
+    <string name="tailscale_ping">Ping</string>
+    <string name="tailscale_ping_unavailable">Tailscale 未运行，无法检测</string>
+    <string name="tailscale_ping_pause">暂停</string>
+    <string name="tailscale_ping_resume">继续</string>
+    <string name="tailscale_ping_min">最低 %1$s</string>
+    <string name="tailscale_ping_avg">平均 %1$s</string>
+    <string name="tailscale_ping_loss">丢包 %1$d%%</string>
+    <string name="tailscale_ping_sent">%1$d 次</string>
+    <string name="tailscale_ping_legend_relay">中转</string>
+    <string name="tailscale_ping_legend_timeout">超时</string>
+    <string name="tailscale_ping_chart_cd">最近 %1$d 次 Ping 的延迟曲线</string>
+    <string name="tailscale_peer_copy_address">复制地址</string>
+    <string name="tailscale_peer_address_label">tailnet 地址</string>
+    <string name="tailscale_peer_open_cd">检测到 %1$s 的连接路径</string>
+    <string name="tailscale_peer_ssh_host">SSH 主机</string>
+</resources>

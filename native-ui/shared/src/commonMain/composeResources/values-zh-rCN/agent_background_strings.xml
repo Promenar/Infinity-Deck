@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE resources [<!ENTITY brand "Infinity Deck">]>
+<resources>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="system_trigger_schedule">定时任务 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="system_trigger_schedule_seq">定时任务 · %1$s · 第 %2$d 次</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="system_trigger_job_exit">后台任务结束 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="system_trigger_catch_up">补发 · %1$s</string>
+    <string name="system_trigger_expand">展开提示</string>
+    <string name="system_trigger_collapse">收起提示</string>
+    <plurals name="agent_jobs_running">
+        <item quantity="other">%1$d 个后台任务</item>
+    </plurals>
+    <plurals name="agent_schedules_count">
+        <item quantity="other">%1$d 个定时任务</item>
+    </plurals>
+    <string name="agent_schedules_next">下次 %1$s</string>
+    <string name="agent_schedules_due">等待执行</string>
+    <string name="agent_schedules_tomorrow">明天 %1$s</string>
+    <string name="agent_jobs_title">后台任务</string>
+    <string name="agent_jobs_empty">本会话还没有后台任务</string>
+    <string name="agent_jobs_limit_label">仅前台运行</string>
+    <string name="agent_jobs_limit_title">离开应用后可能暂停</string>
+    <string name="agent_jobs_stop">停止任务</string>
+    <string name="agent_jobs_open_log">查看日志</string>
+    <string name="agent_jobs_runner_shell">Shell</string>
+    <string name="agent_jobs_runner_python">Python</string>
+    <string name="agent_jobs_runner_termux">Termux</string>
+    <string name="agent_jobs_state_running">已运行 %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="agent_jobs_state_exited">退出码 %1$d · 用时 %2$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="agent_jobs_state_stopped">已停止 · 用时 %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="agent_jobs_state_timed_out">超时终止 · 用时 %1$s</string>
+    <string name="agent_jobs_state_interrupted">应用重启时中断</string>
+    <string name="agent_jobs_state_failed">启动失败</string>
+    <string name="agent_duration_hm">%1$d 小时 %2$d 分</string>
+    <string name="agent_duration_ms">%1$d 分 %2$d 秒</string>
+    <string name="agent_duration_s">%1$d 秒</string>
+    <string name="agent_schedules_title">定时任务</string>
+    <string name="agent_schedules_empty">本会话还没有定时任务</string>
+    <string name="agent_schedules_limit_label">系统择时</string>
+    <string name="agent_schedules_limit_title">后台由系统决定具体时刻</string>
+    <string name="agent_schedules_limit_body">可能延后几分钟</string>
+    <string name="agent_schedules_exact">精确</string>
+    <string name="agent_schedules_grant_exact">授权精确闹钟</string>
+    <string name="agent_schedules_enabled">已启用</string>
+    <string name="agent_schedules_paused">已暂停</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="agent_schedules_trigger_once">单次 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="agent_schedules_trigger_cron">cron · %1$s</string>
+    <plurals name="agent_schedules_every_minutes">
+        <item quantity="other">每 %1$d 分钟</item>
+    </plurals>
+    <plurals name="agent_schedules_every_hours">
+        <item quantity="other">每 %1$d 小时</item>
+    </plurals>
+    <plurals name="agent_schedules_every_days">
+        <item quantity="other">每 %1$d 天</item>
+    </plurals>
+    <string name="agent_schedules_last_completed">上次已完成</string>
+    <string name="agent_schedules_last_needs_user">等待你处理</string>
+    <string name="agent_schedules_last_skipped_busy">上次因忙碌跳过</string>
+    <string name="agent_schedules_last_skipped">上次已跳过</string>
+    <string name="agent_schedules_last_failed">上次失败</string>
+    <string name="agent_schedules_runs_of">已执行 %1$d/%2$d 次</string>
+    <string name="agent_schedules_delete_title">删除定时任务</string>
+    <string name="agent_schedules_delete_body">“%1$s”不再触发，对话记录保留</string>
+    <string name="agent_schedules_delete_confirm">删除</string>
+    <string name="chat_approval_background_run">后台运行</string>
+    <plurals name="chat_approval_background_max_hours">
+        <item quantity="other">最长 %1$d 小时</item>
+    </plurals>
+    <plurals name="chat_approval_background_max_minutes">
+        <item quantity="other">最长 %1$d 分钟</item>
+    </plurals>
+    <string name="chat_approval_background_on_exit_wake">结束后继续对话</string>
+    <string name="chat_approval_background_on_exit_notify">结束后通知</string>
+    <string name="settings_background_title">后台与定时</string>
+    <string name="settings_background_entry_subtitle">后台任务、定时任务与运行条件</string>
+    <string name="settings_background_conditions">运行条件</string>
+    <string name="settings_background_keep_alive">离开应用后继续运行</string>
+    <string name="settings_background_keep_alive_on">已开启</string>
+    <string name="settings_background_keep_alive_foreground">仅前台</string>
+    <string name="settings_background_exact">精确闹钟</string>
+    <string name="settings_background_exact_granted">已授权，按时执行</string>
+    <string name="settings_background_exact_denied">未授权，可能延后执行</string>
+    <string name="settings_background_exact_system">系统调度，可能延后</string>
+    <string name="settings_background_battery">电池优化</string>
+    <string name="settings_background_battery_unrestricted">不受限制</string>
+    <string name="settings_background_battery_restricted">受限制，可能延后</string>
+    <string name="settings_background_notifications">通知</string>
+    <string name="settings_background_notifications_on">已允许</string>
+    <string name="settings_background_notifications_off">未允许</string>
+    <string name="settings_background_jobs_footer">单会话最多 %1$d 个，全局 %2$d 个</string>
+    <string name="settings_background_jobs_empty">没有后台任务</string>
+    <string name="settings_background_schedules_footer">单会话最多 %1$d 个，全局 %2$d 个（不随备份迁移）</string>
+    <string name="settings_background_schedules_empty">没有定时任务</string>
+    <string name="settings_background_untitled_session">未命名会话</string>
+    <string name="agent_jobs_log_title">任务日志</string>
+    <string name="agent_jobs_log_loading">正在读取…</string>
+    <string name="agent_jobs_log_truncated">只显示最近的输出。</string>
+    <string name="agent_jobs_log_failed">无法读取日志</string>
+    <string name="agent_jobs_log_empty">暂无输出</string>
+    <string name="agent_jobs_log_reclaimed">详细日志已清理。</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="agent_jobs_group_running">运行中 · %1$d</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="agent_jobs_group_finished">已结束 · %1$d</string>
+    <string name="agent_jobs_clear_finished">清空记录</string>
+    <string name="agent_jobs_clear_confirm_title">清空已结束记录</string>
+    <string name="agent_jobs_clear_confirm_message">清除 %1$d 条已结束记录与日志，无法恢复。</string>
+    <string name="agent_jobs_clear_confirm_message_with_running">清除 %1$d 条已结束记录与日志，%2$d 个运行中任务不受影响。</string>
+    <string name="agent_jobs_exit_badge">退出 %1$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="system_trigger_subagent_done">子代理交回结论 · %1$s</string>
+</resources>

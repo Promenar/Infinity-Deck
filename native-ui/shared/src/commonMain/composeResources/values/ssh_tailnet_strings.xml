@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_tailnet_pick_button">Tailscale</string>
+    <string name="ssh_tailnet_pick_title">Choose from Tailscale</string>
+    <string name="ssh_tailnet_pick_count">Other devices: %1$d</string>
+    <string name="ssh_tailnet_pick_empty">No devices available</string>
+    <string name="ssh_tailnet_pick_footer">Fills in the tailnet IP; offline devices can be added</string>
+    <string name="ssh_tailnet_added_as">Added as %1$s</string>
+    <string name="ssh_tailnet_disconnected">Built-in Tailscale isn\'t connected</string>
+    <string name="ssh_tailnet_add_host">SSH</string>
+    <string name="ssh_tailnet_add_host_cd">Add %1$s as an SSH host</string>
+    <string name="ssh_idle_title">Disconnect when idle</string>
+    <string name="ssh_idle_summary">Applies only to your terminals</string>
+    <string name="ssh_idle_footer">Disconnects after this long with no input or output. Off by default.</string>
+    <string name="ssh_idle_off">Off</string>
+    <string name="ssh_idle_30m">30 minutes</string>
+    <string name="ssh_idle_2h">2 hours</string>
+</resources>

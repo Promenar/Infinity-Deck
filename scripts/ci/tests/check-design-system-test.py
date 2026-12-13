@@ -189,6 +189,21 @@ class CheckDesignSystemTest(unittest.TestCase):
                     self.assertTrue(any("LegacyButton.kt:2:" in problem and "IconButton" in problem for problem in problems))
                     self.assertTrue(any("/ui/settings/InfinityBottomSheet.kt:1:" in problem and "Dialog(...)" in problem for problem in problems))
 
+    def test_migrated_raw_dialog_allowlist_does_not_expand(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_minimal_repo(root)
+            before = set(MOD.RAW_DIALOG_ALLOWLIST)
+            for source_set in ("androidMain", "jvmSharedMain"):
+                for name in ("InfinityConfirmDialog", "NewUnlistedDialog"):
+                    path = root / f"native-ui/shared/src/{source_set}/kotlin/com/promenar/infinity/ui/common/{name}.kt"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("Dialog(onDismissRequest = {}) {}", encoding="utf-8")
+            problems = MOD.run(root)
+            self.assertEqual(len(problems), 2)
+            self.assertTrue(all("NewUnlistedDialog" in p for p in problems))
+            self.assertEqual(MOD.RAW_DIALOG_ALLOWLIST, before)
+
 
 if __name__ == "__main__":
     unittest.main()

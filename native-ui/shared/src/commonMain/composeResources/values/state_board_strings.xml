@@ -1,0 +1,32 @@
+<resources>
+    <string name="state_close">Close state panel</string>
+    <string name="state_edit">Edit %1$s</string>
+    <string name="state_remove">Remove panel</string>
+    <string name="state_remove_title">Remove state panel?</string>
+    <string name="state_remove_body">Removing its message also restores it</string>
+    <string name="state_save">Save</string>
+    <string name="state_cancel">Cancel</string>
+    <string name="state_value">Value</string>
+    <string name="state_current">Current</string>
+    <string name="state_max">Maximum</string>
+    <string name="state_item">Item %1$d</string>
+    <string name="state_add_item">Add item</string>
+    <string name="state_remove_item">Remove item %1$d</string>
+    <string name="state_board_empty_value">Empty</string>
+    <string name="state_invalid_value">Value out of range or too long</string>
+    <string name="state_save_failed">Couldn\'t save. Reopen the editor</string>
+    <string name="state_created">State panel created: %1$s</string>
+    <string name="state_defined">State panel defined: %1$s</string>
+    <string name="state_updated">State updated: %1$s</string>
+    <string name="state_read">State panel read</string>
+    <string name="state_removed">State panel removed</string>
+    <string name="state_no_changes">No changes</string>
+    <string name="state_tool_define">Define state panel</string>
+    <string name="state_tool_define_desc">Track fields for games or writing progress</string>
+    <string name="state_tool_update">Update state panel</string>
+    <string name="state_tool_update_desc">Change tracked field values</string>
+    <string name="state_tool_get">Read state panel</string>
+    <string name="state_tool_get_desc">Read tracked fields and values</string>
+    <string name="state_tool_remove">Remove state panel</string>
+    <string name="state_tool_remove_desc">Remove the current state panel</string>
+</resources>

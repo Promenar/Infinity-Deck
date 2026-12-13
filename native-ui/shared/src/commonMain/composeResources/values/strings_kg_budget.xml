@@ -1,0 +1,15 @@
+<resources>
+    <string name="kg_status_partial">Partially extracted</string>
+    <string name="kg_extraction_progress">Processed %1$s / %2$s sections</string>
+    <string name="kg_extraction_partial">Budget reached (%1$s/%2$s). Raise limit to continue</string>
+    <string name="kg_extraction_confirmation_needed">Confirm in document menu (%1$s/%2$s)</string>
+    <string name="token_usage_categories">Usage categories</string>
+    <string name="token_usage_kg">Knowledge graph extraction</string>
+    <string name="token_usage_chat">Chat</string>
+    <string name="token_usage_subagent">Subagents</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="token_category_counts">Input %1$s · Output %2$s</string>
+    <string name="kg_usage_calls">%1$d requests</string>
+    <string name="kg_usage_other_models">Other historical KG models</string>
+    <string name="kg_usage_estimated">Includes estimated usage</string>
+</resources>

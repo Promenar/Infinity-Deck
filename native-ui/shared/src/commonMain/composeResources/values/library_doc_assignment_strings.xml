@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 单篇文档的图谱合集归属 -->
+    <string name="kda_row">Collection assignment</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="kda_row_follow">Follow folder · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="kda_row_collection">Other collection · %1$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="kda_title">Collection · %1$s</string>
+    <string name="kda_desc">Existing graph moves with it</string>
+    <string name="kda_mode_follow">Follow folder</string>
+    <string name="kda_follow_desc">Currently: %1$s</string>
+    <string name="kda_mode_standalone">Own collection</string>
+    <string name="kda_standalone_desc">This document only</string>
+    <string name="kda_mode_shared">General knowledge</string>
+    <string name="kda_shared_desc">Shares one graph with general-knowledge folders</string>
+    <string name="kda_mode_collection">Other collection</string>
+    <string name="kda_join_header">Choose a collection</string>
+    <string name="kda_join_empty">No other collections yet</string>
+    <plurals name="kda_collection_docs">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+</resources>

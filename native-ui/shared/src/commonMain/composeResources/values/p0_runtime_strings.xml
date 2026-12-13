@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_message_edit_failed">The message could not be saved. Please try again.</string>
+    <string name="p0_unlimited">Unlimited</string>
+    <string name="p0_disabled">Off</string>
+    <string name="p0_runtime_limits">Long task controls</string>
+    <string name="p0_token_limit">Tokens per task</string>
+    <string name="p0_repeat_limit">Repeat limit</string>
+    <string name="p0_runtime_limits_desc">Token limit per task</string>
+    <string name="p0_reset_consent">Reset authorization</string>
+    <string name="p0_decrease_setting">Decrease %1$s</string>
+    <string name="p0_increase_setting">Increase %1$s</string>
+    <string name="p0_auto_confirm_title">Allow unlimited rounds with no approvals?</string>
+    <string name="p0_auto_confirm_body">Commands will run automatically without asking.</string>
+    <string name="p0_loop_title">Repeated tool calls detected</string>
+    <string name="p0_loop_body">It may be stuck in a loop</string>
+    <string name="p0_continue">Continue</string>
+    <string name="p0_progress">Round %1$d, %2$d calls, %3$d tokens%4$s</string>
+    <string name="p0_estimated">" (estimated)"</string>
+</resources>

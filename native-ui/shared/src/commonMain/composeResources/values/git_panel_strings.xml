@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="git_panel_title">Git changes</string>
+    <string name="git_panel_entry_cd">Open Git changes</string>
+    <string name="git_panel_refresh">Refresh</string>
+    <string name="git_panel_tab_changes">Changes</string>
+    <string name="git_panel_tab_commits">Commits</string>
+    <string name="git_panel_readonly_hint">Read-only · Ask the agent to commit or push</string>
+    <string name="git_panel_branch_detached">Detached HEAD %1$s</string>
+    <string name="git_panel_branch_unknown">Unknown branch</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="git_panel_branch_unborn">%1$s · no commits yet</string>
+    <string name="git_panel_no_changes">No changes</string>
+    <plurals name="git_panel_change_count">
+        <item quantity="one">%d change</item>
+        <item quantity="other">%d changes</item>
+    </plurals>
+    <plurals name="git_panel_change_count_truncated">
+        <item quantity="one">%d+ change</item>
+        <item quantity="other">%d+ changes</item>
+    </plurals>
+    <string name="git_panel_entry_python_unavailable">Git status unavailable on this device</string>
+    <string name="git_panel_entry_loading">Reading status…</string>
+    <string name="git_panel_entry_failed">Couldn\'t read Git status</string>
+    <string name="git_panel_group_staged">Staged</string>
+    <string name="git_panel_group_unstaged">Unstaged</string>
+    <string name="git_panel_group_untracked">Untracked</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="git_panel_group_header">%1$s · %2$d</string>
+    <plurals name="git_panel_group_truncated">
+        <item quantity="one">Only the first %1$d entry is shown</item>
+        <item quantity="other">Only the first %1$d entries are shown</item>
+    </plurals>
+    <string name="git_panel_clean">Working tree clean</string>
+    <string name="git_panel_empty_repository">Empty repository: no commits yet</string>
+    <string name="git_panel_no_commits">No commits yet</string>
+    <plurals name="git_panel_commits_truncated">
+        <item quantity="one">Showing the latest commit</item>
+        <item quantity="other">Showing the latest %1$d commits</item>
+    </plurals>
+    <string name="git_panel_change_added">Added</string>
+    <string name="git_panel_change_modified">Modified</string>
+    <string name="git_panel_change_deleted">Deleted</string>
+    <string name="git_panel_change_renamed">Renamed</string>
+    <string name="git_panel_renamed_from">Renamed from %1$s</string>
+    <plurals name="git_panel_commit_files">
+        <item quantity="one">%d file changed</item>
+        <item quantity="other">%d files changed</item>
+    </plurals>
+    <plurals name="git_panel_commit_files_truncated">
+        <item quantity="one">Only the first %1$d file is shown</item>
+        <item quantity="other">Only the first %1$d files are shown</item>
+    </plurals>
+    <string name="git_panel_commit_no_files">This commit changes no files</string>
+    <string name="git_panel_diff_staged">Staged changes</string>
+    <string name="git_panel_diff_unstaged">Unstaged changes</string>
+    <string name="git_panel_diff_untracked">Untracked · new file</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="git_panel_diff_commit">%1$s · compared with parent</string>
+    <string name="git_panel_error_python">Git status view isn\'t supported on this device</string>
+    <string name="git_panel_error_not_repository">The current workspace is not a Git repository</string>
+    <string name="git_panel_error_workspace">The session workspace is unavailable</string>
+    <string name="git_panel_error_timeout">Reading Git data timed out</string>
+    <string name="git_panel_error_unsafe_path">This path can\'t be shown safely</string>
+    <string name="git_panel_error_failed">Couldn\'t read Git data</string>
+    <string name="git_panel_tab_branches">Branches</string>
+    <string name="git_panel_synced">Up to date</string>
+    <string name="git_panel_no_upstream">No upstream</string>
+    <string name="git_panel_upstream_missing">Upstream %1$s not found locally</string>
+    <string name="git_panel_fetch_never">Never fetched</string>
+    <string name="git_panel_fetch_just_now">Fetched just now</string>
+    <plurals name="git_panel_fetch_minutes">
+        <item quantity="one">Fetched %d minute ago</item>
+        <item quantity="other">Fetched %d minutes ago</item>
+    </plurals>
+    <plurals name="git_panel_fetch_hours">
+        <item quantity="one">Fetched %d hour ago</item>
+        <item quantity="other">Fetched %d hours ago</item>
+    </plurals>
+    <plurals name="git_panel_fetch_days">
+        <item quantity="one">Fetched %d day ago</item>
+        <item quantity="other">Fetched %d days ago</item>
+    </plurals>
+    <string name="git_panel_ahead">%1$s ahead</string>
+    <string name="git_panel_behind">%1$s behind</string>
+    <string name="git_panel_tracking_unknown">Ahead/behind unknown</string>
+    <string name="git_panel_lines_binary">Binary</string>
+    <string name="git_panel_lines_a11y">%1$d lines added, %2$d lines removed</string>
+    <string name="git_panel_branch_current">Current</string>
+    <string name="git_panel_no_branches">No local branches</string>
+    <plurals name="git_panel_branches_truncated">
+        <item quantity="one">Showing the most recent %1$d branch</item>
+        <item quantity="other">Showing the most recent %1$d branches</item>
+    </plurals>
+    <plurals name="git_top_bar_changes">
+        <item quantity="one">%d change</item>
+        <item quantity="other">%d changes</item>
+    </plurals>
+    <string name="git_top_bar_cd">Open Git panel: %1$s</string>
+    <string name="git_panel_status_refreshing">Refreshing</string>
+</resources>

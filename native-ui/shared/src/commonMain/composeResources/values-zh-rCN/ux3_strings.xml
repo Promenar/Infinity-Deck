@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 外观：浮岛材质 -->
+    <string name="motion_surface_title">浮岛材质</string>
+    <string name="motion_surface_frosted">毛玻璃</string>
+    <string name="motion_surface_ambient">环境光</string>
+    <string name="motion_preview_backdrop">今天的天气简报：阴天，午后有小雨，气温约 18°C，湿度 70%%。夜间转晴，最低 12°C。</string>
+
+    <!-- 外观：空会话动画 -->
+    <string name="motion_empty_led_morph">灯珠变形</string>
+    <string name="motion_empty_led_morph_desc">点按切换形态，拖动旋转</string>
+    <!-- 设置首页：关于 -->
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="settings_about_version">%1$s（%2$d）· %3$s</string>
+    <string name="settings_about_commit">提交 %1$s</string>
+    <!-- 模型管理：规格库（模型规格目录；“同步”只指从服务商拉模型列表） -->
+    <string name="model_spec_update">更新规格库</string>
+    <string name="model_spec_updating">正在更新规格库…</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <plurals name="model_spec_version">
+        <item quantity="other">当前 %1$s 版 · %2$s 条</item>
+    </plurals>
+    <string name="model_spec_bundled">内置快照</string>
+    <string name="model_spec_version_unapplied">新版本未应用</string>
+    <string name="model_spec_updated">规格库已更新到 %1$s 版</string>
+    <string name="model_spec_up_to_date">规格库已是最新（%1$s 版）</string>
+    <string name="model_spec_failed_update">规格库更新失败</string>
+    <string name="model_spec_failed_apply">规格库应用失败</string>
+    <string name="model_spec_kept">沿用 %1$s 版</string>
+    <string name="model_spec_kept_bundled">沿用内置快照</string>
+    <string name="model_spec_kept_unknown">沿用现有版本</string>
+    <string name="model_spec_retry">重试</string>
+</resources>

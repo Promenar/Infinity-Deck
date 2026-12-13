@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="git_credentials_entry_count">
+        <item quantity="one">%1$d host saved</item>
+        <item quantity="other">%1$d hosts saved</item>
+    </plurals>
+    <string name="git_credentials_token_hint">Replaces existing token for this host; GitHub needs Contents read/write.</string>
+    <string name="git_credentials_host_label">Host</string>
+    <string name="git_credentials_username_label">User name</string>
+    <string name="git_credentials_token_label">Access token</string>
+    <string name="git_credentials_saving">Saving…</string>
+    <string name="git_credentials_saved">Saved credentials for %1$s</string>
+    <string name="git_credentials_deleted">Deleted credentials for %1$s</string>
+    <string name="git_credentials_invalid_host">Invalid host, for example github.com or git.example.com:8443</string>
+    <string name="git_credentials_invalid_username">The user name must not be empty or contain spaces or colons.</string>
+    <string name="git_credentials_invalid_token">Token can\'t contain spaces or invalid characters.</string>
+    <string name="git_credentials_load_failed">Could not read the saved credentials.</string>
+    <string name="git_credentials_save_failed">Could not save the credentials. Try again.</string>
+    <string name="git_credentials_delete_failed">Could not delete the credentials. Try again.</string>
+</resources>

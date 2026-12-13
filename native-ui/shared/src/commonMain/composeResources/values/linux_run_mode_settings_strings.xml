@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 安装引导：附加软件包 -->
+    <string name="linux_run_mode_install_base">Base: bash, curl, certificates</string>
+    <string name="linux_run_mode_package_cli_tools_title">Common CLI tools</string>
+    <string name="linux_run_mode_package_cli_tools_subtitle">file, jq, zip, GNU utils, sqlite (~%1$s)</string>
+    <string name="linux_run_mode_package_git_title">git</string>
+    <string name="linux_run_mode_package_git_subtitle">Version control (~%1$s)</string>
+    <string name="linux_run_mode_package_ripgrep_title">ripgrep (rg)</string>
+    <string name="linux_run_mode_package_ripgrep_subtitle">Fast code and text search (~%1$s)</string>
+    <string name="linux_run_mode_package_nodejs_title">Node.js (with npm)</string>
+    <string name="linux_run_mode_package_nodejs_subtitle">JavaScript runtime (~%1$s)</string>
+    <string name="linux_run_mode_package_ffmpeg_title">FFmpeg</string>
+    <string name="linux_run_mode_package_ffmpeg_subtitle">Convert and process audio/video (~%1$s)</string>
+    <string name="linux_run_mode_package_python_title">Python 3 (with pip)</string>
+    <string name="linux_run_mode_package_python_subtitle">Run Python scripts (~%1$s)</string>
+
+    <!-- 新会话默认模式 -->
+    <string name="linux_run_mode_default_title">Default mode for new sessions</string>
+    <string name="linux_run_mode_linux_title">Linux</string>
+    <string name="linux_run_mode_linux_subtitle">Full shell; install packages</string>
+    <string name="linux_run_mode_builtin_title">Built-in</string>
+    <string name="linux_run_mode_builtin_subtitle">Uses only the limited built-in tools</string>
+    <string name="linux_run_mode_default_note">Applies to new sessions only</string>
+
+    <!-- 工具页入口 -->
+    <string name="linux_run_mode_entry_ready_linux">Ready · New sessions use Linux</string>
+    <string name="linux_run_mode_entry_ready_builtin">Ready · New sessions use built-in</string>
+
+    <!-- 管理页：补装附加软件包 -->
+    <string name="linux_run_mode_optional_title">Extra packages</string>
+    <string name="linux_run_mode_optional_installed">Installed</string>
+    <string name="linux_run_mode_optional_checking">Checking…</string>
+</resources>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux2_rewrite_footnote">优化提问词，检索前多一次调用</string>
+</resources>

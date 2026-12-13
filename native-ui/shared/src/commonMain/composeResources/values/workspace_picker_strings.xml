@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE resources [
+    <!ENTITY brand "Infinity Deck">
+]>
+<resources>
+    <string name="workspace_picker_title">Choose workspace</string>
+    <string name="workspace_picker_root">Workspaces</string>
+    <string name="workspace_picker_shared_volume">Internal storage</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="workspace_picker_shared_volume_named">Volume · %1$s</string>
+    <string name="workspace_picker_shared_permission_title">Allow access to device files</string>
+    <string name="workspace_picker_grant">Allow</string>
+    <string name="workspace_picker_use_folder">Use this folder</string>
+    <string name="workspace_picker_new_project">New folder</string>
+    <string name="workspace_picker_new_folder">New folder</string>
+    <string name="workspace_picker_project_name">Folder name</string>
+    <string name="workspace_picker_folder_name">Folder name</string>
+    <string name="workspace_picker_create">Create</string>
+    <string name="workspace_picker_name_empty">Enter a name</string>
+    <string name="workspace_picker_name_invalid_project">Use letters, digits, ., _ or - (max 128)</string>
+    <string name="workspace_picker_name_invalid_folder">The name contains characters or a reserved name that is not allowed</string>
+    <string name="workspace_picker_name_reserved">This name is reserved. Choose another one</string>
+    <string name="workspace_picker_name_exists">A folder with this name already exists</string>
+    <string name="workspace_picker_projects_empty">No folders yet</string>
+    <string name="workspace_picker_folder_empty">No subfolders</string>
+    <string name="workspace_picker_load_failed">Cannot read this folder: %1$s</string>
+    <string name="workspace_picker_register_failed">Cannot use this folder: %1$s</string>
+
+    <string name="workspace_kind_private">This chat\'s folder</string>
+    <string name="workspace_kind_project">App storage</string>
+    <string name="workspace_kind_shared">Phone storage</string>
+    <string name="workspace_location_project">Shared folder / %1$s</string>
+    <string name="workspace_missing_name">Deleted workspace</string>
+    <string name="workspace_unavailable_reason">Workspace unavailable: %1$s</string>
+
+    <string name="workspace_switch_notice">Switched from “%1$s” to “%2$s”</string>
+    <string name="chat_top_workspace_cd">Workspace %1$s. Switch workspace</string>
+    <string name="workspace_picker_reach_link">Agent reach</string>
+    <string name="workspace_switch_failed">Switching failed. Try again</string>
+
+    <string name="workspace_agent_default">Default workspace</string>
+    <string name="workspace_agent_default_none">This chat\'s folder (default)</string>
+
+    <string name="workspace_kb_entry">Workspaces</string>
+    <plurals name="workspace_kb_count">
+        <item quantity="one">%1$d</item>
+        <item quantity="other">%1$d</item>
+    </plurals>
+    <string name="workspace_kb_entry_empty">None</string>
+    <string name="workspace_kb_empty">No workspaces yet</string>
+    <string name="workspace_kb_more">More actions: %1$s</string>
+    <string name="workspace_kb_rename">Change display name</string>
+    <string name="workspace_kb_display_name">Display name</string>
+    <string name="workspace_kb_delete">Remove from list</string>
+    <string name="workspace_kb_delete_title">Remove from list?</string>
+    <string name="workspace_kb_delete_message">Files in “%1$s” stay as they are.</string>
+    <string name="workspace_kb_delete_referenced">In use (chats: %1$d, agents: %2$d), so it can\'t be removed.</string>
+    <string name="workspace_kb_operation_failed">The operation failed. Try again</string>
+    <string name="workspace_kb_folder_empty">This folder is empty</string>
+    <string name="workspace_kb_import">Add to Library</string>
+    <string name="workspace_kb_imported">Added to the Library; indexing</string>
+    <string name="workspace_kb_import_failed">Could not add to the Library: %1$s</string>
+    <string name="workspace_kb_import_info">Copies the current content; later changes aren\'t synced.</string>
+    <string name="workspace_kb_preview_binary">Can\'t preview this type</string>
+    <string name="workspace_kb_preview_too_large">Text preview is limited to 256 KB.</string>
+    <string name="workspace_kb_preview_failed">Cannot preview the file: %1$s</string>
+    <string name="workspace_picker_use_named">Use %1$s</string>
+    <string name="workspace_tag_gone_on_uninstall">Deleted on uninstall</string>
+    <string name="workspace_tag_kept_on_uninstall">Kept after uninstall</string>
+    <string name="workspace_picker_private_desc">Only this chat can use it</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="workspace_picker_private_desc_linux">Only this chat can use it · %1$s in Linux</string>
+    <string name="workspace_picker_shared_folder">Shared folder</string>
+    <string name="workspace_picker_shared_folder_desc">Every chat can use it</string>
+    <string name="workspace_picker_shared_volume_desc">Every chat and other apps can access it</string>
+    <string name="workspace_tag_backed_up">Backed up</string>
+    <string name="workspace_tag_kept_on_delete">Can keep when chat is deleted</string>
+</resources>

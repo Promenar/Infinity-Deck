@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_choose_language">选择语言 · Choose language</string>
+    <string name="onboarding_step_of">第 %1$d 步，共 %2$d 步</string>
+    <string name="onboarding_back">返回上一步</string>
+    <string name="onboarding_rail_linux">Linux 环境</string>
+    <string name="onboarding_rail_provider">连接 AI</string>
+    <string name="onboarding_rail_model">选择模型</string>
+    <string name="onboarding_rail_agent">首个智能体</string>
+
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="onboarding_linux_space">可用 %1$s · 需要约 %2$s</string>
+    <string name="onboarding_linux_install">安装并继续</string>
+    <string name="onboarding_linux_skip">暂时跳过</string>
+    <string name="onboarding_linux_background_note">后台安装，稍后也可在设置中安装</string>
+    <string name="onboarding_linux_capsule_running">Linux %1$d%%</string>
+    <string name="onboarding_linux_capsule_preparing">Linux 安装中</string>
+    <string name="onboarding_linux_capsule_stopped">Linux 安装中断</string>
+    <string name="onboarding_linux_capsule_ready">Linux 已就绪</string>
+    <string name="onboarding_linux_sheet_title">Linux 环境</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="onboarding_linux_sheet_progress">%1$s · %2$d%%</string>
+    <string name="onboarding_linux_sheet_note_running">关闭面板不会中断安装</string>
+    <string name="onboarding_linux_sheet_note_stopped">重试从中断处继续</string>
+    <string name="onboarding_linux_hide">收起</string>
+    <string name="onboarding_linux_retry">从中断处重试</string>
+    <string name="onboarding_linux_skip_install">跳过 Linux</string>
+    <string name="onboarding_linux_done">完成</string>
+
+    <string name="onboarding_provider_title">连接 AI 提供商</string>
+    <string name="onboarding_provider_desc">密钥只保存在本机</string>
+    <string name="onboarding_provider_service">服务</string>
+    <string name="onboarding_provider_more">更多服务</string>
+    <string name="onboarding_provider_more_count">另有 %1$d 种，可搜索</string>
+    <string name="onboarding_provider_change">点按更换</string>
+    <string name="onboarding_provider_sheet_title">选择服务</string>
+    <string name="onboarding_provider_search">搜索服务或地址</string>
+    <string name="onboarding_provider_search_empty">没有匹配的服务</string>
+    <string name="onboarding_provider_group_popular">常用</string>
+    <string name="onboarding_provider_group_global">海外</string>
+    <string name="onboarding_provider_group_china">国内</string>
+    <string name="onboarding_provider_group_custom">自定义</string>
+    <string name="onboarding_provider_custom">其他 OpenAI 兼容服务</string>
+    <string name="onboarding_provider_custom_host">填写自己的接口地址</string>
+    <string name="onboarding_provider_local">本地推理</string>
+    <string name="onboarding_provider_local_host">在本机运行</string>
+    <string name="onboarding_provider_local_desc">使用本机已加载的主模型，无需密钥与网络</string>
+    <string name="onboarding_provider_local_action">使用本地模型</string>
+    <string name="onboarding_provider_connect">连接</string>
+    <string name="onboarding_provider_connecting">正在连接…</string>
+    <string name="onboarding_provider_reconnect">重新连接</string>
+    <string name="onboarding_provider_connected">已连接，正在获取模型列表…</string>
+    <string name="onboarding_provider_failed">%1$s：%2$s</string>
+    <string name="onboarding_provider_failed_http">%1$s（HTTP %2$d）：%3$s</string>
+    <string name="onboarding_provider_save_failed">保存失败，请重新连接</string>
+    <string name="onboarding_provider_secret_missing">请填写密钥</string>
+    <string name="onboarding_local_model_unavailable">未加载本地对话模型，请先在本地模型中加载主模型</string>
+    <string name="local_inference_release_unavailable">此版本不支持本地模型，请改用云端提供商。</string>
+
+    <string name="onboarding_model_title">选择模型</string>
+    <string name="onboarding_model_desc">之后可随时在设置中切换</string>
+    <string name="onboarding_model_loading">正在获取模型列表…</string>
+    <string name="onboarding_model_tag_chat">对话</string>
+    <string name="onboarding_model_tag_reasoning">推理</string>
+    <string name="onboarding_model_tag_unknown">待验证</string>
+    <string name="onboarding_model_tag_checking">验证中</string>
+    <string name="onboarding_model_tag_failed">未通过</string>
+    <string name="onboarding_model_hidden">已隐藏 %1$d 个非对话模型</string>
+    <string name="onboarding_model_use">使用此模型</string>
+    <string name="onboarding_model_empty">没有可用的对话模型，请刷新或重新连接</string>
+    <string name="onboarding_model_refresh">刷新列表</string>
+    <string name="onboarding_model_back_provider">返回连接提供商</string>
+    <string name="onboarding_model_probe_failed">该模型未通过验证，请换一个</string>
+
+    <string name="onboarding_agent_title">创建首个智能体</string>
+    <string name="onboarding_agent_desc">设置之后都能修改</string>
+    <string name="onboarding_agent_name">智能体名称</string>
+    <string name="onboarding_agent_default_name">我的智能体</string>
+    <string name="onboarding_agent_suggestion_research">研究助理</string>
+    <string name="onboarding_agent_suggestion_code">编程搭档</string>
+    <string name="onboarding_agent_suggestion_writing">写作伙伴</string>
+    <string name="onboarding_agent_summary_model">模型</string>
+    <string name="onboarding_agent_summary_env">运行环境</string>
+    <string name="onboarding_agent_env_linux">Linux</string>
+    <string name="onboarding_agent_env_builtin">内置环境</string>
+    <string name="onboarding_agent_env_installing">内置（Linux 安装中）</string>
+    <string name="onboarding_agent_env_stopped">内置（Linux 已中断）</string>
+    <string name="onboarding_agent_action">创建智能体</string>
+    <string name="onboarding_agent_creating">正在创建…</string>
+
+    <string name="onboarding_ready_title">准备就绪</string>
+    <string name="onboarding_ready_desc">发送第一条消息完成设置</string>
+    <string name="onboarding_ready_provider">已连接 %1$s</string>
+    <string name="onboarding_ready_model">模型 %1$s</string>
+    <string name="onboarding_ready_agent">智能体「%1$s」</string>
+    <string name="onboarding_ready_linux_installing">Linux 安装中 %1$d%%</string>
+    <string name="onboarding_ready_linux_preparing">Linux 安装中</string>
+    <string name="onboarding_ready_linux_ok">Linux 环境已就绪</string>
+    <string name="onboarding_ready_linux_skipped">未安装 Linux</string>
+    <string name="onboarding_ready_linux_stopped">Linux 安装中断</string>
+    <string name="onboarding_ready_linux_retry">重试</string>
+    <string name="onboarding_first_chat_action">开始第一次对话</string>
+    <string name="onboarding_skip_to_app">跳过，进入应用</string>
+    <string name="onboarding_action_failed">未完成，请重试</string>
+</resources>

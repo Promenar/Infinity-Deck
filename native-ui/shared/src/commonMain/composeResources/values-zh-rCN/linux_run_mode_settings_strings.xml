@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 安装引导：附加软件包 -->
+    <string name="linux_run_mode_install_base">基础：bash、curl、证书</string>
+    <string name="linux_run_mode_package_cli_tools_title">常用命令行工具</string>
+    <string name="linux_run_mode_package_cli_tools_subtitle">jq、zip 等常用工具（%1$s）</string>
+    <string name="linux_run_mode_package_git_title">git</string>
+    <string name="linux_run_mode_package_git_subtitle">版本控制（约 %1$s）</string>
+    <string name="linux_run_mode_package_ripgrep_title">ripgrep（rg）</string>
+    <string name="linux_run_mode_package_ripgrep_subtitle">快速搜索代码与文本（约 %1$s）</string>
+    <string name="linux_run_mode_package_nodejs_title">Node.js（含 npm）</string>
+    <string name="linux_run_mode_package_nodejs_subtitle">JS / npm 运行时（约 %1$s）</string>
+    <string name="linux_run_mode_package_ffmpeg_title">FFmpeg</string>
+    <string name="linux_run_mode_package_ffmpeg_subtitle">音视频转码与处理（约 %1$s）</string>
+    <string name="linux_run_mode_package_python_title">Python 3（含 pip）</string>
+    <string name="linux_run_mode_package_python_subtitle">运行 Python 脚本（约 %1$s）</string>
+
+    <!-- 新会话默认模式 -->
+    <string name="linux_run_mode_default_title">新会话默认模式</string>
+    <string name="linux_run_mode_linux_title">Linux</string>
+    <string name="linux_run_mode_linux_subtitle">完整命令行，可安装软件包</string>
+    <string name="linux_run_mode_builtin_title">内置</string>
+    <string name="linux_run_mode_builtin_subtitle">只使用受限的内置工具</string>
+    <string name="linux_run_mode_default_note">仅对新会话生效</string>
+
+    <!-- 工具页入口 -->
+    <string name="linux_run_mode_entry_ready_linux">就绪 · 新会话默认 Linux</string>
+    <string name="linux_run_mode_entry_ready_builtin">就绪 · 新会话默认内置</string>
+
+    <!-- 管理页：补装附加软件包 -->
+    <string name="linux_run_mode_optional_title">附加软件包</string>
+    <string name="linux_run_mode_optional_installed">已安装</string>
+    <string name="linux_run_mode_optional_checking">正在检查…</string>
+</resources>

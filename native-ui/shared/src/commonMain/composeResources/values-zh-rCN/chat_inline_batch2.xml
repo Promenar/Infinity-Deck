@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_inline_retrieval_knowledge_running">正在检索资料…</string>
+    <string name="chat_inline_retrieval_knowledge_completed">检索了资料</string>
+    <string name="chat_inline_retrieval_knowledge_failed">未能检索资料</string>
+    <string name="chat_inline_retrieval_web_running">正在搜索网页…</string>
+    <string name="chat_inline_retrieval_web_completed">搜索了网页</string>
+    <string name="chat_inline_retrieval_web_failed">未能搜索网页</string>
+    <string name="chat_inline_retrieval_partial_failure">部分来源未能检索</string>
+    <plurals name="chat_inline_retrieval_result_count">
+        <item quantity="other">%1$d 条结果</item>
+    </plurals>
+    <string name="chat_inline_expand_all">展开全部</string>
+    <string name="chat_inline_collapse">收起</string>
+    <string name="chat_inline_approval_reject">拒绝</string>
+    <string name="chat_inline_approval_approve">批准</string>
+    <string name="chat_inline_approval_approve_current">批准当前</string>
+    <string name="chat_inline_approval_reject_current">拒绝当前</string>
+    <string name="chat_inline_approval_queue_expand">展开详情</string>
+    <string name="chat_inline_approval_queue_collapse">收起详情</string>
+    <string name="chat_inline_approval_queue_high_risk_cd">包含高风险操作</string>
+</resources>

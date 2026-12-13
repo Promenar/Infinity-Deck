@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Linux 文件浏览 -->
+    <string name="linux_files_title">Linux 文件</string>
+    <string name="linux_files_subtitle_home">主目录 · 重置时清空</string>
+    <string name="linux_files_subtitle_root">系统根目录</string>
+    <string name="linux_files_up">上一级</string>
+    <string name="linux_files_switch_to_root">切换到整个根目录</string>
+    <string name="linux_files_switch_to_home">切换到 Linux 主目录</string>
+    <string name="linux_files_search_hint">在当前文件夹中搜索</string>
+    <string name="linux_files_open_terminal_here">在此处打开终端</string>
+    <string name="linux_files_sort_cd">排序：%1$s</string>
+    <string name="linux_files_sort_name">名称</string>
+    <string name="linux_files_sort_modified">修改时间</string>
+    <string name="linux_files_sort_size">大小</string>
+    <string name="linux_files_show_hidden">显示隐藏文件</string>
+    <string name="linux_files_state_on">已开启</string>
+    <string name="linux_files_state_off">已关闭</string>
+    <string name="linux_files_new">新建</string>
+    <string name="linux_files_new_file">新建文件</string>
+    <string name="linux_files_new_folder">新建文件夹</string>
+    <string name="linux_files_path_cd">路径：%1$s</string>
+    <plurals name="linux_files_count">
+        <item quantity="other">共 %1$d 项</item>
+    </plurals>
+    <string name="linux_files_more">更多操作</string>
+    <string name="linux_files_select_all">全选</string>
+    <string name="linux_files_chmod">修改权限</string>
+    <string name="linux_files_action_compress">压缩</string>
+    <string name="linux_files_action_terminal">在终端打开</string>
+    <string name="linux_files_meta_hidden">隐藏</string>
+    <string name="linux_files_meta_binary">二进制</string>
+    <string name="linux_files_meta_link">链接 → %1$s</string>
+    <string name="linux_files_time_just_now">刚刚</string>
+    <plurals name="linux_files_time_minutes">
+        <item quantity="other">%1$d 分钟前</item>
+    </plurals>
+    <plurals name="linux_files_time_hours">
+        <item quantity="other">%1$d 小时前</item>
+    </plurals>
+    <string name="linux_files_time_yesterday">昨天</string>
+    <plurals name="linux_files_time_days">
+        <item quantity="other">%1$d 天前</item>
+    </plurals>
+    <string name="linux_files_empty">此目录为空</string>
+    <string name="linux_files_load_failed">无法读取目录：%1$s</string>
+    <string name="linux_files_not_ready_title">Linux 环境尚未就绪</string>
+    <string name="linux_files_not_ready_message">需先安装或修复 Linux 环境</string>
+    <string name="linux_files_not_ready_installing">正在安装 Linux 环境</string>
+    <string name="linux_files_not_ready_unavailable">当前版本或设备不提供 Linux 环境。</string>
+    <string name="linux_files_open_environment">前往 Linux 环境</string>
+    <string name="linux_files_binding_notice">“%1$s”指向 %2$s，仅在命令运行时可用</string>
+    <string name="linux_files_name_label">名称</string>
+    <string name="linux_files_create">创建</string>
+    <string name="linux_files_compress_title">压缩为 .tar.gz</string>
+    <string name="linux_files_compress_hint">保存到第一项所在目录</string>
+    <string name="linux_files_chmod_owner">属主</string>
+    <string name="linux_files_chmod_group">属组</string>
+    <string name="linux_files_chmod_others">其他</string>
+    <string name="linux_files_chmod_read">读</string>
+    <string name="linux_files_chmod_write">写</string>
+    <string name="linux_files_chmod_execute">执行</string>
+    <string name="linux_files_chmod_apply">应用</string>
+    <string name="linux_files_op_created">已创建 %1$s</string>
+    <string name="linux_files_op_renamed">已重命名为 %1$s</string>
+    <string name="linux_files_op_compressed">已压缩为 %1$s</string>
+    <string name="linux_files_op_chmod">已修改 %1$s 的权限</string>
+    <string name="linux_files_error_name_invalid">名称不可用</string>
+    <string name="linux_files_error_name_exists">已存在同名项目</string>
+    <string name="linux_files_error_not_found">文件或目录已不存在</string>
+    <string name="linux_files_error_outside_rootfs">路径不在 Linux 文件中</string>
+    <string name="linux_files_error_inside_source">不能放进自身或其子目录</string>
+    <string name="linux_files_error_changed">文件已在别处被修改</string>
+    <string name="linux_files_error_not_ready">Linux 环境尚未就绪</string>
+    <string name="linux_files_error_io">读写文件失败</string>
+
+    <!-- Linux 文件详情 -->
+    <string name="linux_file_tab_content">内容</string>
+    <string name="linux_file_tab_hex">十六进制</string>
+    <string name="linux_file_tab_properties">属性</string>
+    <string name="linux_file_reload">重新加载</string>
+    <string name="linux_file_run">在终端运行</string>
+    <string name="linux_file_edit">编辑</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="linux_file_truncated">只读 · 显示前 %1$s，共 %2$s</string>
+    <string name="linux_file_binary">二进制文件</string>
+    <string name="linux_file_empty">空文件</string>
+    <string name="linux_file_load_failed">无法读取文件：%1$s</string>
+    <string name="linux_file_hex_page">第 %1$d / %2$d 页</string>
+    <string name="linux_file_hex_previous">上一页</string>
+    <string name="linux_file_hex_next">下一页</string>
+    <string name="linux_file_prop_path">路径</string>
+    <string name="linux_file_prop_type">类型</string>
+    <string name="linux_file_prop_encoding">编码</string>
+    <string name="linux_file_prop_line_ending">换行</string>
+    <string name="linux_file_prop_size">大小</string>
+    <string name="linux_file_prop_permissions">权限</string>
+    <string name="linux_file_prop_owner">属主:属组</string>
+    <string name="linux_file_prop_modified">修改时间</string>
+    <string name="linux_file_prop_link">链接目标</string>
+    <plurals name="linux_file_line_count">
+        <item quantity="other">%1$d 行</item>
+    </plurals>
+    <string name="linux_file_today">今天 %1$s</string>
+    <string name="linux_file_yesterday">昨天 %1$s</string>
+    <string name="linux_file_directory">目录</string>
+    <string name="linux_file_link">符号链接</string>
+    <string name="linux_file_special">特殊文件</string>
+    <string name="linux_file_conflict_title">文件已在别处修改</string>
+    <string name="linux_file_conflict_message">重新加载将放弃你的修改；覆盖将替换磁盘上的版本。</string>
+    <string name="linux_file_conflict_reload">重新加载</string>
+    <string name="linux_file_conflict_overwrite">覆盖</string>
+    <string name="linux_file_conflict_keep_editing">继续编辑</string>
+    <string name="linux_file_editor_placeholder">空文件，开始输入…</string>
+    <string name="linux_file_kind_shell">Shell 脚本</string>
+    <string name="linux_file_kind_python">Python 脚本</string>
+    <string name="linux_file_kind_javascript">JavaScript</string>
+    <string name="linux_file_kind_typescript">TypeScript</string>
+    <string name="linux_file_kind_c">C 源码</string>
+    <string name="linux_file_kind_cpp">C++ 源码</string>
+    <string name="linux_file_kind_go">Go 源码</string>
+    <string name="linux_file_kind_rust">Rust 源码</string>
+    <string name="linux_file_kind_java">Java 源码</string>
+    <string name="linux_file_kind_kotlin">Kotlin 源码</string>
+    <string name="linux_file_kind_ruby">Ruby 脚本</string>
+    <string name="linux_file_kind_perl">Perl 脚本</string>
+    <string name="linux_file_kind_php">PHP 脚本</string>
+    <string name="linux_file_kind_json">JSON</string>
+    <string name="linux_file_kind_yaml">YAML</string>
+    <string name="linux_file_kind_markdown">Markdown</string>
+    <string name="linux_file_kind_config">配置文件</string>
+    <string name="linux_file_kind_text">文本</string>
+    <string name="linux_file_kind_archive">压缩包</string>
+    <string name="linux_file_kind_image">图片</string>
+    <string name="linux_file_kind_binary">二进制</string>
+</resources>

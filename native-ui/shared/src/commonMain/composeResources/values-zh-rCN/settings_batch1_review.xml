@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_batch1_connection_template">连接模板</string>
+    <string name="settings_batch1_local_inference">本地推理</string>
+    <string name="settings_batch1_search_results">搜索结果</string>
+    <string name="settings_batch1_search_options">搜索选项</string>
+    <string name="settings_batch1_tool_approval">工具审批</string>
+    <string name="settings_batch1_display_style">显示风格</string>
+    <string name="settings_batch1_model_purpose">模型用途</string>
+    <string name="settings_batch1_generation_template">生成模板</string>
+    <string name="settings_batch1_network_forwarding">网络转发</string>
+    <string name="settings_batch1_backup_options">归档选项</string>
+    <string name="settings_batch1_termux_intro_footer">逐条粘贴到 Termux 执行；SSH 与文件夹可选</string>
+    <string name="settings_batch1_termux_permission_footer">没有弹出授权时，到应用详情“权限 → 其它权限”中开启。</string>
+    <string name="settings_batch1_termux_ssh_setup_footer">whoami 为用户名；密码登录需先设 passwd。</string>
+    <string name="settings_batch1_termux_ssh_host_footer">在 SSH 中添加 127.0.0.1:8022（用户名为 whoami 输出）。</string>
+    <string name="settings_batch1_termux_key_section">公钥登录</string>
+    <string name="settings_batch1_backup_local_footer">WebDAV 不自动备份</string>
+    <string name="settings_batch1_agent_skills_footer">任务匹配时加载 SKILL.md 指令与参考资料；技能包本身不执行代码。</string>
+    <string name="settings_batch1_termux_enable_diagnostic_summary">开启后可运行诊断</string>
+</resources>

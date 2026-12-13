@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE resources [
+    <!ENTITY brand "Infinity Deck">
+]>
+<resources>
+    <string name="linux_runner_name">Linux</string>
+    <string name="linux_reach_installing">Installing or maintaining</string>
+    <string name="linux_reach_broken">Environment needs repair</string>
+    <string name="linux_reach_unavailable">Unavailable on this device</string>
+    <string name="chat_approval_kind_linux_command">Linux command</string>
+    <string name="chat_approval_kind_linux_command_detail">Can access app data and network. Outside deletes are permanent.</string>
+    <string name="chat_tool_full_output">Full output</string>
+    <string name="workspace_kind_linux_home">Linux environment</string>
+    <string name="workspace_picker_linux_home">Home folder</string>
+    <string name="workspace_picker_linux_home_name">Linux home</string>
+    <string name="workspace_picker_linux_root">Linux</string>
+    <string name="workspace_picker_linux_not_ready">Install or repair the Linux environment first</string>
+    <string name="workspace_tag_not_backed_up">Not backed up</string>
+    <string name="workspace_tag_cleared_on_reset">Cleared when Linux is reset</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="workspace_picker_linux_home_desc">%1$s · Shared by all Linux chats</string>
+    <string name="workspace_picker_linux_builtin_session">Unavailable in built-in mode</string>
+</resources>

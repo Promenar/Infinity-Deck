@@ -1,0 +1,4 @@
+<resources>
+    <string name="skill_media_fetch">下载媒体</string>
+    <string name="skill_media_fetch_desc">下载网络图片、视频和音频到工作区</string>
+</resources>

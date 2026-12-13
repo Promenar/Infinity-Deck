@@ -1,0 +1,64 @@
+<resources>
+    <string name="turn_memory_status_writing">写入记忆中</string>
+    <string name="turn_memory_status_stored">已记入记忆</string>
+    <string name="turn_memory_status_failed">未记入记忆</string>
+    <string name="turn_memory_status_removed">已从记忆移除</string>
+    <string name="turn_memory_open">查看本轮记忆</string>
+    <string name="turn_memory_title">本轮记忆</string>
+    <plurals name="turn_memory_chunk_count">
+        <item quantity="other">%d 个记忆片段</item>
+    </plurals>
+    <string name="turn_memory_chunks_title">已写入的片段</string>
+    <string name="turn_memory_removed_hint">消息仍保留</string>
+    <string name="turn_memory_failed_hint">请检查嵌入模型后重试</string>
+    <string name="turn_memory_remove">从记忆中移除本轮</string>
+    <string name="turn_memory_remove_hint">不删除消息</string>
+    <string name="turn_memory_readd">重新记入记忆</string>
+    <string name="turn_memory_retry">重试</string>
+    <string name="turn_memory_remove_failed">未能从记忆中移除本轮</string>
+    <plurals name="chat_undo_delete_count">
+        <item quantity="other">已删除 %d 条消息</item>
+    </plurals>
+    <plurals name="chat_undo_delete_with_memory">
+        <item quantity="other">已删除 %d 条消息及其记忆</item>
+    </plurals>
+    <string name="chat_rag_scope_segment">范围：%1$s</string>
+    <string name="chat_rag_breakdown_memory">记忆 %1$d 条</string>
+    <string name="chat_rag_breakdown_documents">文档 %1$d 条</string>
+    <string name="chat_rag_breakdown_graph">图谱路径 %1$d 条</string>
+    <string name="chat_rag_breakdown_jit">临时抽取 %1$d 次</string>
+    <string name="rag_trace_scope_memory">对话记忆</string>
+    <string name="rag_trace_scope_graph">图谱对话证据</string>
+    <string name="rag_trace_scope_documents">文档</string>
+    <plurals name="rag_trace_reach_sessions">
+        <item quantity="other">%d 个会话</item>
+    </plurals>
+    <plurals name="rag_trace_reach_agents">
+        <item quantity="other">%d 个智能体</item>
+    </plurals>
+    <string name="rag_trace_jit">临时抽取 %1$d 次</string>
+    <string name="rag_trace_jit_model">%1$s</string>
+    <plurals name="memory_scope_reach_sessions">
+        <item quantity="other">可检索 %d 个会话</item>
+    </plurals>
+    <string name="rag_trace_headline_hit">找到 %1$d 条，采用 %2$d 条</string>
+    <string name="rag_trace_headline_empty">没有找到相关内容</string>
+    <string name="rag_trace_label_sources">来源</string>
+    <string name="rag_trace_label_scope">范围</string>
+    <string name="rag_trace_label_ranking">排序</string>
+    <string name="rag_trace_label_rerank">重排</string>
+    <string name="rag_trace_label_graph">图谱</string>
+    <string name="rag_trace_label_time">用时</string>
+    <string name="rag_trace_source_memory">记忆 %1$d 条</string>
+    <string name="rag_trace_source_documents">文档 %1$d 条</string>
+    <string name="rag_trace_ranking_vector">向量相似度</string>
+    <string name="rag_trace_ranking_hybrid">混合检索</string>
+    <string name="rag_trace_rerank_value_api">%1$s</string>
+    <string name="rag_trace_rerank_value_llm">大模型打分（%1$s）</string>
+    <string name="rag_trace_rerank_value_skipped">候选不足两条，未重排</string>
+    <string name="rag_trace_rerank_value_failed">失败，保持原有顺序</string>
+    <string name="rag_trace_rerank_value_off">未开启</string>
+    <string name="rag_trace_duration">%1$d 毫秒</string>
+    <string name="turn_memory_role_user">你</string>
+    <string name="turn_memory_role_assistant">智能体</string>
+</resources>

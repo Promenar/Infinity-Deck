@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 外观：浮岛材质 -->
+    <string name="motion_surface_title">Island material</string>
+    <string name="motion_surface_frosted">Frosted glass</string>
+    <string name="motion_surface_ambient">Ambient light</string>
+    <string name="motion_preview_backdrop">Here is a quick summary of today’s weather: cloudy with light rain this afternoon, around 18°C, humidity 70%%. Clearing tonight with a low of 12°C.</string>
+
+    <!-- 外观：空会话动画 -->
+    <string name="motion_empty_led_morph">LED morph</string>
+    <string name="motion_empty_led_morph_desc">Tap to switch shape; drag to rotate</string>
+    <!-- 设置首页：关于 -->
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="settings_about_version">%1$s (%2$d) · %3$s</string>
+    <string name="settings_about_commit">Commit %1$s</string>
+    <!-- Model management: spec library (model spec catalog; "sync" only means pulling the provider's model list) -->
+    <string name="model_spec_update">Update spec library</string>
+    <string name="model_spec_updating">Updating spec library…</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <plurals name="model_spec_version">
+        <item quantity="one">Version %1$s · %2$s record</item>
+        <item quantity="other">Version %1$s · %2$s records</item>
+    </plurals>
+    <string name="model_spec_bundled">Bundled snapshot</string>
+    <string name="model_spec_version_unapplied">New version not applied</string>
+    <string name="model_spec_updated">Spec library updated to %1$s</string>
+    <string name="model_spec_up_to_date">Spec library is up to date (%1$s)</string>
+    <string name="model_spec_failed_update">Spec library update failed</string>
+    <string name="model_spec_failed_apply">Couldn\'t apply the spec library</string>
+    <string name="model_spec_kept">Keeping %1$s</string>
+    <string name="model_spec_kept_bundled">Keeping the bundled snapshot</string>
+    <string name="model_spec_kept_unknown">Keeping the current version</string>
+    <string name="model_spec_retry">Retry</string>
+</resources>

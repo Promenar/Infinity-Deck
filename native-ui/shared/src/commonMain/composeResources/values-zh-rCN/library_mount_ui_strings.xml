@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 资料页级外部文件夹：入口与挂载面板 -->
+    <string name="library_mounts_entry">添加外部文件夹</string>
+    <string name="library_mounts_title">外部文件夹</string>
+    <string name="library_mounts_empty_hint">删除会话时保留，任何会话都能引用。</string>
+    <string name="library_mounts_attach_section">从资料引用</string>
+    <string name="library_mounts_attach_hint">沿用已有授权</string>
+    <string name="library_mounts_attach_desc">引用到本会话</string>
+    <plurals name="library_mounts_remove_references">
+        <item quantity="other">有 %1$d 个会话引用了这个文件夹。会话里的引用会保留，仍可继续使用。</item>
+    </plurals>
+</resources>

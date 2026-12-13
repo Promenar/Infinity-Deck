@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 文件面板 -->
+
+    <!-- 任务日志对话框 -->
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="job_log_title_named">Job log · %1$s</string>
+    <string name="job_log_status_live">Running · live</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="job_log_status_exited_code">Finished · exit %1$d</string>
+    <string name="job_log_status_finished">Finished</string>
+    <string name="job_log_status_stopped">Stopped</string>
+    <string name="job_log_status_timed_out">Timed out</string>
+    <string name="job_log_status_interrupted">Interrupted</string>
+    <string name="job_log_status_failed">Failed</string>
+    <string name="job_log_tail_limit">Showing the last %1$d characters</string>
+    <string name="job_log_full_output">Showing the full output</string>
+    <string name="job_log_updated_just_now">updated just now</string>
+    <plurals name="job_log_updated_seconds_ago">
+        <item quantity="one">updated %1$d second ago</item>
+        <item quantity="other">updated %1$d seconds ago</item>
+    </plurals>
+    <string name="job_log_reading_slow">Still reading…</string>
+    <string name="job_log_read_cancelled">Reading cancelled</string>
+    <string name="job_log_refresh_failed">Refresh failed. Showing last output</string>
+</resources>

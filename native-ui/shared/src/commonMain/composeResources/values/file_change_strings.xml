@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="file_diff_omitted_unchanged">
+        <item quantity="one">%1$d unchanged line not saved</item>
+        <item quantity="other">%1$d unchanged lines not saved</item>
+    </plurals>
+    <string name="file_diff_omitted_unknown">Unchanged lines not saved</string>
+    <plurals name="file_change_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="file_change_title_with_counts">%1$s %2$s</string>
+    <string name="file_change_type_created">Created</string>
+    <string name="file_change_type_modified">Modified</string>
+    <string name="file_change_type_deleted">Deleted</string>
+    <string name="file_change_type_moved">Moved</string>
+    <string name="file_change_moved_from">From %1$s</string>
+    <string name="file_change_badge_binary">Binary</string>
+    <string name="file_change_badge_large">Large file</string>
+    <string name="file_change_open_diff_action">View changes</string>
+    <string name="file_change_row_a11y">%1$s, %2$s</string>
+    <string name="file_change_reason_binary">Binary file</string>
+    <string name="file_change_reason_large">File too large; line counts only</string>
+    <string name="file_change_reason_too_complex">Too complex to compare; line counts only</string>
+    <string name="file_change_reason_size_limit">Change too large to save; line counts only</string>
+    <string name="file_change_reason_unavailable">Couldn\'t read the file; no line changes</string>
+    <string name="file_change_reason_directory">Directory</string>
+    <string name="file_change_reason_unchanged">No changes</string>
+    <string name="file_change_reason_missing">Line changes not recorded</string>
+    <string name="file_change_workspace_changes_title">Workspace changes</string>
+    <string name="file_change_workspace_changes_truncated">More changes not listed</string>
+    <string name="file_change_moved_path">%1$s → %2$s</string>
+    <plurals name="file_change_approval_delete_lines">
+        <item quantity="one">Deletes %1$d line</item>
+        <item quantity="other">Deletes %1$d lines</item>
+    </plurals>
+</resources>

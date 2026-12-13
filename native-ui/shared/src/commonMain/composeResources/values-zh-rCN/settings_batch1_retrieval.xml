@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_retrieval_management_section">检索管理</string>
+    <string name="settings_retrieval_data_section">数据管理</string>
+    <string name="settings_retrieval_graph_section">知识图谱</string>
+    <string name="settings_retrieval_graph_short">图谱抽取与参数</string>
+    <string name="settings_retrieval_template_default">默认模板</string>
+    <string name="settings_retrieval_template_custom">自定义模板</string>
+    <string name="settings_retrieval_hybrid_short">融合向量与关键词</string>
+    <string name="settings_retrieval_rewrite_short">改写查询提升召回</string>
+    <string name="settings_retrieval_rerank_managed">已开启重排序，上方数量与阈值不生效。</string>
+    <string name="settings_retrieval_rerank_batch_title">单次重排文档上限</string>
+    <string name="settings_retrieval_jit_short">图谱覆盖不足时补充</string>
+    <string name="settings_retrieval_kg_context_title">上下文 Token 上限</string>
+    <string name="settings_retrieval_kg_calls_title">文档调用上限</string>
+    <string name="settings_retrieval_kg_output_title">文档输出 Token</string>
+    <string name="settings_retrieval_kg_request_output_title">单次输出 Token</string>
+    <string name="settings_retrieval_kg_duration_title">抽取时长（秒）</string>
+    <string name="settings_retrieval_kg_confirm_title">大文档确认阈值</string>
+    <string name="settings_retrieval_kg_window_title">窗口长度（字）</string>
+    <string name="settings_retrieval_kg_concurrency_title">并发窗口数</string>
+    <string name="settings_retrieval_kg_gleaning_title">补抽轮数</string>
+    <string name="settings_retrieval_kg_budget_footer">按单个文档计算；预计调用超过确认阈值时先询问你。</string>
+    <string name="settings_retrieval_agent_actions_section">管理</string>
+    <string name="settings_retrieval_icon_sparkles">星光</string>
+    <string name="settings_retrieval_icon_code">代码</string>
+    <string name="settings_retrieval_icon_note">笔记</string>
+    <string name="settings_retrieval_icon_robot">机器人</string>
+    <string name="settings_retrieval_icon_brain">大脑</string>
+    <string name="settings_retrieval_icon_star">星星</string>
+    <string name="settings_retrieval_icon_fire">火焰</string>
+    <string name="settings_retrieval_icon_light">灯泡</string>
+    <string name="settings_retrieval_icon_bolt">闪电</string>
+    <string name="settings_retrieval_icon_target">目标</string>
+    <string name="settings_retrieval_default_prompt_footer">默认提示词：%1$s</string>
+    <string name="settings_retrieval_depth_summary">每次检索约 %1$d 条记忆、%2$d 篇文档</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_execution_budget">执行轮次与预算</string>
+    <string name="settings_local_remote">本机与远端</string>
+    <string name="settings_repeat_limit_description">相同工具和参数连续重复调用达到阈值时暂停。</string>
+    <string name="settings_reset_consent_description">下次同时开启不限轮次与免批准时需要确认。</string>
+    <string name="settings_consent_reset">已重置“不限轮次 + 免批准”的确认</string>
+    <string name="settings_percent_value">%1$d%%</string>
+    <string name="settings_ssh_hosts_count">已配置 %1$d 台主机</string>
+    <string name="settings_status_loading">正在读取状态</string>
+    <string name="settings_termux_entry">Termux 接入与诊断</string>
+    <string name="settings_termux_not_installed">未安装</string>
+    <string name="settings_termux_unsupported_version">已安装，版本待更新</string>
+    <string name="settings_termux_permission_required">已安装 · 待授权</string>
+    <string name="settings_termux_available">已安装 · 已授权</string>
+    <string name="settings_command_label">命令</string>
+    <string name="settings_copy_command">复制命令</string>
+    <string name="settings_command_copied">命令已复制</string>
+</resources>

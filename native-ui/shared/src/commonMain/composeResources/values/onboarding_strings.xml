@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_choose_language">选择语言 · Choose language</string>
+    <string name="onboarding_step_of">Step %1$d of %2$d</string>
+    <string name="onboarding_back">Back to previous step</string>
+    <string name="onboarding_rail_linux">Linux</string>
+    <string name="onboarding_rail_provider">Connect AI</string>
+    <string name="onboarding_rail_model">Model</string>
+    <string name="onboarding_rail_agent">First agent</string>
+
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="onboarding_linux_space">%1$s free · needs about %2$s</string>
+    <string name="onboarding_linux_install">Install and continue</string>
+    <string name="onboarding_linux_skip">Skip for now</string>
+    <string name="onboarding_linux_background_note">Installs in background; available later in Settings</string>
+    <string name="onboarding_linux_capsule_running">Linux %1$d%%</string>
+    <string name="onboarding_linux_capsule_preparing">Installing Linux</string>
+    <string name="onboarding_linux_capsule_stopped">Linux stopped</string>
+    <string name="onboarding_linux_capsule_ready">Linux ready</string>
+    <string name="onboarding_linux_sheet_title">Linux environment</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="onboarding_linux_sheet_progress">%1$s · %2$d%%</string>
+    <string name="onboarding_linux_sheet_note_running">Closing won\'t stop the install</string>
+    <string name="onboarding_linux_sheet_note_stopped">Retry resumes where it stopped</string>
+    <string name="onboarding_linux_hide">Hide</string>
+    <string name="onboarding_linux_retry">Retry from here</string>
+    <string name="onboarding_linux_skip_install">Skip Linux</string>
+    <string name="onboarding_linux_done">Done</string>
+
+    <string name="onboarding_provider_title">Connect an AI provider</string>
+    <string name="onboarding_provider_desc">Your key stays on this device</string>
+    <string name="onboarding_provider_service">Service</string>
+    <string name="onboarding_provider_more">More services</string>
+    <string name="onboarding_provider_more_count">%1$d more, searchable</string>
+    <string name="onboarding_provider_change">Tap to change</string>
+    <string name="onboarding_provider_sheet_title">Choose a service</string>
+    <string name="onboarding_provider_search">Search services or hosts</string>
+    <string name="onboarding_provider_search_empty">No matching services</string>
+    <string name="onboarding_provider_group_popular">Popular</string>
+    <string name="onboarding_provider_group_global">Global</string>
+    <string name="onboarding_provider_group_china">China</string>
+    <string name="onboarding_provider_group_custom">Custom</string>
+    <string name="onboarding_provider_custom">Other OpenAI-compatible</string>
+    <string name="onboarding_provider_custom_host">Use your own endpoint</string>
+    <string name="onboarding_provider_local">On-device</string>
+    <string name="onboarding_provider_local_host">Runs on this device</string>
+    <string name="onboarding_provider_local_desc">Uses the loaded on-device model; no key or network</string>
+    <string name="onboarding_provider_local_action">Use local model</string>
+    <string name="onboarding_provider_connect">Connect</string>
+    <string name="onboarding_provider_connecting">Connecting…</string>
+    <string name="onboarding_provider_reconnect">Connect again</string>
+    <string name="onboarding_provider_connected">Connected. Fetching models…</string>
+    <string name="onboarding_provider_failed">%1$s: %2$s</string>
+    <string name="onboarding_provider_failed_http">%1$s (HTTP %2$d): %3$s</string>
+    <string name="onboarding_provider_save_failed">Saving failed. Connect again</string>
+    <string name="onboarding_provider_secret_missing">Enter a key</string>
+    <string name="onboarding_local_model_unavailable">No local chat model loaded. Load a main model in Local Models first</string>
+    <string name="local_inference_release_unavailable">This version doesn\'t support local models. Choose a cloud provider.</string>
+
+    <string name="onboarding_model_title">Choose a model</string>
+    <string name="onboarding_model_desc">You can switch models anytime</string>
+    <string name="onboarding_model_loading">Fetching models…</string>
+    <string name="onboarding_model_tag_chat">Chat</string>
+    <string name="onboarding_model_tag_reasoning">Reasoning</string>
+    <string name="onboarding_model_tag_unknown">Needs check</string>
+    <string name="onboarding_model_tag_checking">Checking</string>
+    <string name="onboarding_model_tag_failed">Failed</string>
+    <string name="onboarding_model_hidden">%1$d non-chat models hidden</string>
+    <string name="onboarding_model_use">Use this model</string>
+    <string name="onboarding_model_empty">No chat models found. Refresh or reconnect</string>
+    <string name="onboarding_model_refresh">Refresh list</string>
+    <string name="onboarding_model_back_provider">Back to provider</string>
+    <string name="onboarding_model_probe_failed">This model failed the check. Pick another</string>
+
+    <string name="onboarding_agent_title">Create your first agent</string>
+    <string name="onboarding_agent_desc">You can change these later</string>
+    <string name="onboarding_agent_name">Agent name</string>
+    <string name="onboarding_agent_default_name">My Agent</string>
+    <string name="onboarding_agent_suggestion_research">Research aide</string>
+    <string name="onboarding_agent_suggestion_code">Code partner</string>
+    <string name="onboarding_agent_suggestion_writing">Writing buddy</string>
+    <string name="onboarding_agent_summary_model">Model</string>
+    <string name="onboarding_agent_summary_env">Runs in</string>
+    <string name="onboarding_agent_env_linux">Linux</string>
+    <string name="onboarding_agent_env_builtin">Built-in</string>
+    <string name="onboarding_agent_env_installing">Built-in (Linux installing)</string>
+    <string name="onboarding_agent_env_stopped">Built-in (Linux stopped)</string>
+    <string name="onboarding_agent_action">Create agent</string>
+    <string name="onboarding_agent_creating">Creating…</string>
+
+    <string name="onboarding_ready_title">You\'re all set</string>
+    <string name="onboarding_ready_desc">Send your first message to finish setup</string>
+    <string name="onboarding_ready_provider">Connected to %1$s</string>
+    <string name="onboarding_ready_model">Model %1$s</string>
+    <string name="onboarding_ready_agent">Agent “%1$s”</string>
+    <string name="onboarding_ready_linux_installing">Installing Linux %1$d%%</string>
+    <string name="onboarding_ready_linux_preparing">Installing Linux</string>
+    <string name="onboarding_ready_linux_ok">Linux environment ready</string>
+    <string name="onboarding_ready_linux_skipped">Linux not installed</string>
+    <string name="onboarding_ready_linux_stopped">Linux install stopped</string>
+    <string name="onboarding_ready_linux_retry">Retry</string>
+    <string name="onboarding_first_chat_action">Start your first chat</string>
+    <string name="onboarding_skip_to_app">Skip to app</string>
+    <string name="onboarding_action_failed">Couldn\'t complete. Try again</string>
+</resources>

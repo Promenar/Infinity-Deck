@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 对话流工具调用详情卡：计划清单、后台任务查看与通用字段展示。 -->
+<resources>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_created">创建计划 · 「%1$s」，共 %2$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_created_untitled">创建计划 · 共 %1$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_viewed">查看计划 · 第 %1$d / %2$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_viewed_done">查看计划 · %1$d 步已全部完成</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_done_started">更新计划 · 完成「%1$s」，开始「%2$s」</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_done_many_started">更新计划 · 完成 %1$d 步，开始「%2$s」</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_done">更新计划 · 完成「%1$s」</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_done_many">更新计划 · 完成 %1$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_plan_summary_started">更新计划 · 开始「%1$s」</string>
+    <string name="tool_card_plan_just_done">刚完成</string>
+    <string name="tool_card_plan_current">当前</string>
+    <string name="tool_card_plan_state_done">已完成</string>
+    <string name="tool_card_plan_state_current">进行中</string>
+    <string name="tool_card_plan_state_todo">待办</string>
+    <string name="tool_card_plan_position">第 %1$d / %2$d 步</string>
+    <string name="tool_card_plan_all_done">%1$d 步已全部完成</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_job_summary">%1$s · %2$s · %3$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="tool_card_job_summary_elapsed">%1$s · %2$s · %3$s %4$s</string>
+    <string name="tool_card_job_unnamed">后台任务</string>
+    <string name="tool_card_job_state_running">运行中</string>
+    <string name="tool_card_job_state_completed">已完成</string>
+    <string name="tool_card_job_state_exited">已退出</string>
+    <string name="tool_card_job_state_stopped">已停止</string>
+    <string name="tool_card_job_state_timed_out">已超时</string>
+    <string name="tool_card_job_state_interrupted">已中断</string>
+    <string name="tool_card_job_state_backgrounded">转入后台</string>
+    <string name="tool_card_job_state_failed">失败</string>
+    <string name="tool_card_job_state_other">%1$s</string>
+    <string name="tool_card_job_log_empty">暂无输出</string>
+    <string name="tool_card_job_log_truncated">仅日志末尾</string>
+    <string name="tool_card_run_elapsed">已运行 %1$s</string>
+    <string name="tool_card_run_duration">耗时 %1$s</string>
+    <string name="tool_card_run_exit_code">退出码 %1$s</string>
+    <string name="tool_card_run_started">开始于 %1$s</string>
+    <string name="tool_card_job_stop">停止任务</string>
+    <string name="tool_card_fields_arguments">参数</string>
+    <string name="tool_card_fields_result">结果</string>
+    <string name="tool_card_fields_expand">展开</string>
+    <string name="tool_card_fields_collapse">收起</string>
+    <string name="tool_step_full_result">完整结果</string>
+    <string name="tool_step_arguments_expand">展开参数</string>
+    <string name="tool_step_arguments_collapse">收起参数</string>
+    <string name="tool_step_image_edit_title">编辑图片</string>
+    <string name="tool_step_reference_label">参考图</string>
+    <string name="tool_step_quality_low">低质量</string>
+    <string name="tool_step_quality_medium">中等质量</string>
+    <string name="tool_step_quality_high">高质量</string>
+    <string name="tool_step_quality_xhigh">超高质量</string>
+    <string name="tool_step_quality_max">最高质量</string>
+    <string name="tool_step_background_transparent">透明背景</string>
+    <plurals name="tool_step_image_count">
+        <item quantity="other">%d 张</item>
+    </plurals>
+    <plurals name="tool_step_reference_count">
+        <item quantity="other">参考 %d 张</item>
+    </plurals>
+    <plurals name="tool_step_viewed_count">
+        <item quantity="other">已查看 %d 个</item>
+    </plurals>
+</resources>

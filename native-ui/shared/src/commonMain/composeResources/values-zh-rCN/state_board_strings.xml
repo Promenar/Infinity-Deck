@@ -1,0 +1,32 @@
+<resources>
+    <string name="state_close">关闭状态面板</string>
+    <string name="state_edit">编辑%1$s</string>
+    <string name="state_remove">移除面板</string>
+    <string name="state_remove_title">移除状态面板？</string>
+    <string name="state_remove_body">撤销所属消息时会一并恢复</string>
+    <string name="state_save">保存</string>
+    <string name="state_cancel">取消</string>
+    <string name="state_value">当前值</string>
+    <string name="state_current">当前值</string>
+    <string name="state_max">上限</string>
+    <string name="state_item">条目 %1$d</string>
+    <string name="state_add_item">添加条目</string>
+    <string name="state_remove_item">移除条目 %1$d</string>
+    <string name="state_board_empty_value">空</string>
+    <string name="state_invalid_value">数值超出范围或内容过长</string>
+    <string name="state_save_failed">保存失败，请重新打开编辑</string>
+    <string name="state_created">已创建状态面板：%1$s</string>
+    <string name="state_defined">已定义状态面板：%1$s</string>
+    <string name="state_updated">状态更新：%1$s</string>
+    <string name="state_read">已读取状态面板</string>
+    <string name="state_removed">已移除状态面板</string>
+    <string name="state_no_changes">无变化</string>
+    <string name="state_tool_define">定义状态面板</string>
+    <string name="state_tool_define_desc">跟踪游戏状态或写作进度等字段</string>
+    <string name="state_tool_update">更新状态面板</string>
+    <string name="state_tool_update_desc">批量更新字段现值</string>
+    <string name="state_tool_get">读取状态面板</string>
+    <string name="state_tool_get_desc">读取完整字段及现值</string>
+    <string name="state_tool_remove">移除状态面板</string>
+    <string name="state_tool_remove_desc">移除当前会话的状态面板</string>
+</resources>

@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 开发者模式：关于面板连点解锁、设置首页入口与开发者页 -->
+    <plurals name="devmode_taps_remaining">
+        <item quantity="other">再点 %1$d 次进入开发者模式</item>
+    </plurals>
+    <string name="devmode_unlocked">已开启开发者模式</string>
+    <string name="devmode_already_enabled">开发者模式已开启</string>
+    <string name="devmode_disabled">已关闭开发者模式</string>
+    <string name="devmode_section">开发者</string>
+    <string name="devmode_entry_title">开发者选项</string>
+    <string name="devmode_entry_desc">视觉实验室与调试工具</string>
+    <string name="devmode_title">开发者选项</string>
+    <string name="devmode_toggle_title">开发者模式</string>
+    <string name="devmode_toggle_desc">开启诊断日志与实验性工具。</string>
+    <string name="devmode_section_tools">工具</string>
+    <string name="devmode_section_diagnostics">诊断与调试桥</string>
+    <string name="devmode_section_mode">模式</string>
+    <string name="devmode_trace_title">导出会话执行轨迹</string>
+    <string name="devmode_trace_empty">暂无可导出的对话会话</string>
+    <plurals name="devmode_trace_calls_count">
+        <item quantity="other">%1$d 步工具调用</item>
+    </plurals>
+    <string name="devmode_trace_export_failed">所选会话暂无可导出的轨迹数据</string>
+    <string name="devmode_diag_pack_title">导出全局运行诊断包</string>
+    <string name="devmode_diag_pack_seg_snapshot">状态快照</string>
+    <string name="devmode_diag_pack_seg_size">最近 2 MiB</string>
+    <string name="devmode_diag_pack_seg_scope">启动与工具/LLM 事件</string>
+    <string name="devmode_adb_bridge_title">ADB 实时调试桥</string>
+    <string name="devmode_adb_bridge_desc">通过电脑上的 adb 连接调试。</string>
+    <string name="devmode_adb_footer">USB 连接后可免界面直接采集结构化日志：\nadb shell dumpsys activity provider %1$s/.startup.diagnostics.DiagnosticDumpProvider --recent --since 0\nadb shell dumpsys activity provider %1$s/.startup.diagnostics.DiagnosticDumpProvider --trace latest</string>
+    <string name="devmode_trace_sheet_title">选择要导出轨迹的测试会话</string>
+    <string name="devmode_trace_share">分享 Trace JSONL</string>
+    <string name="devmode_trace_cancel">取消</string>
+    <string name="devmode_trace_chooser">导出会话执行轨迹</string>
+    <string name="devmode_diag_chooser">导出运行诊断包</string>
+
+    <!-- 视觉实验室目录 -->
+    <string name="lab_title">视觉实验室</string>
+    <string name="lab_entry_desc">用脚本数据打开任意页面、状态与工作流</string>
+    <string name="lab_sandbox_note">仅展示演示数据，不影响真实会话与文件。</string>
+    <string name="lab_section_pages">页面</string>
+    <string name="lab_section_workflows">工作流</string>
+    <string name="lab_section_states">状态</string>
+    <plurals name="lab_node_version_count">
+        <item quantity="other">%1$d 个版本</item>
+    </plurals>
+    <string name="lab_kind_state">状态</string>
+    <string name="lab_kind_workflow">工作流</string>
+    <string name="lab_fit_inner">内屏</string>
+    <string name="lab_fit_outer">外屏</string>
+    <string name="lab_version_pending">尚未接入</string>
+    <string name="lab_version_missing">该版本已不存在</string>
+    <string name="lab_version_id">ID：%1$s</string>
+
+    <string name="lab_node_chat">对话</string>
+    <string name="lab_node_conversation">会话页</string>
+    <string name="lab_node_composer">浮岛质感</string>
+    <string name="lab_v_composer_empty">空会话</string>
+    <string name="lab_v_composer_empty_desc">粒子字标与空闲浮岛，三档浮岛可切换</string>
+    <string name="lab_v_composer_idle">长对话空闲</string>
+    <string name="lab_v_composer_idle_desc">长对话结束后的空闲浮岛，三档浮岛可切换</string>
+    <string name="lab_v_composer_streaming">流式输出</string>
+    <string name="lab_v_composer_streaming_desc">正文流式输出中的描边流光，三档浮岛可切换</string>
+    <string name="lab_v_composer_tools">执行工具</string>
+    <string name="lab_v_composer_tools_desc">运行坞显示计划进度，三档浮岛可切换</string>
+    <string name="lab_composer_current">现状</string>
+    <string name="lab_composer_square">方钮</string>
+    <string name="lab_composer_layered">分层</string>
+    <string name="lab_node_inspector">检查器</string>
+    <string name="lab_node_terminal">终端</string>
+
+    <string name="lab_v_ade_json">给 starlog 加 JSON 输出</string>
+    <string name="lab_v_ade_json_desc">计划、两个子代理并行、实现、后台完整测试、分支会话、提交</string>
+    <string name="lab_v_ops_502">web-01 502 排障</string>
+    <string name="lab_v_ops_502_desc">SSH 审批、定位服务、查明根因、批准修复、验证 200</string>
+    <string name="lab_v_issue_12">第 12 期发布</string>
+    <string name="lab_v_issue_12_desc">列计划、联网核对引用、gpu-box 后台生成封面、Linux 构建、web-01 返回 502</string>
+    <string name="lab_v_cover_job">后台任务取回封面</string>
+    <string name="lab_v_cover_job_desc">gpu-box 上的封面任务已完成，会话里出现图片卡</string>
+    <string name="lab_v_subagents">子代理并行</string>
+    <string name="lab_v_subagents_desc">两张子代理卡片同时运行</string>
+    <string name="lab_v_background_job">后台任务运行中</string>
+    <string name="lab_v_background_job_desc">完整测试套件在运行条中，第 3/6 步</string>
+    <string name="lab_v_branch_plan">工作方案待派发</string>
+    <string name="lab_v_branch_plan_desc">新建 worktree 的分支会话提议，三个按钮完整可见</string>
+    <string name="lab_v_git_worktrees">Git：分支与 worktree</string>
+    <string name="lab_v_git_worktrees_desc">各 worktree 对应到使用它的会话</string>
+    <string name="lab_v_inspector_plan">计划与后台任务</string>
+    <string name="lab_v_inspector_plan_desc">已完成步骤、子代理与后台任务</string>
+    <string name="lab_v_files_repo">文件：仓库分支卡片</string>
+    <string name="lab_v_files_repo_desc">starlog 仓库根目录，点分支卡片切到 Git 页签</string>
+    <string name="lab_v_open_shift">展开检视器</string>
+    <string name="lab_v_open_shift_desc">从边缘条展开、会话让位，再切到文件与 Git</string>
+    <string name="lab_v_ops_approval">502 修复待批准</string>
+    <string name="lab_v_ops_approval_desc">根因已查明，备份并恢复配置的命令等待批准</string>
+    <string name="lab_v_ops_report">502 排障报告</string>
+    <string name="lab_v_ops_report_desc">修复与验证的总结，适合外屏</string>
+    <string name="lab_v_git_commits">Git：提交记录</string>
+    <string name="lab_v_git_commits_desc">starlog 最近六次提交；外屏为整页</string>
+    <string name="lab_v_ssh_web01">web-01 SSH 终端</string>
+    <string name="lab_v_ssh_web01_desc">两个服务运行中，接口返回 200</string>
+    <string name="lab_v_fastfetch">fastfetch</string>
+    <string name="lab_v_fastfetch_desc">Alpine 标志与系统信息</string>
+    <string name="lab_v_apk_add">apk add fastfetch</string>
+    <string name="lab_v_apk_add_desc">安装输出逐行出现</string>
+
+    <string name="lab_node_browser">浏览器</string>
+    <string name="lab_node_library">存储空间</string>
+    <string name="lab_node_settings">设置</string>
+
+    <string name="lab_v_queue">排队消息</string>
+    <string name="lab_v_queue_desc">生成中写下的两条后续消息，一条已请求插队</string>
+    <string name="lab_v_ask_user">提问卡</string>
+    <string name="lab_v_ask_user_desc">动手前确认 JSON 形状（单选）与字段（多选）</string>
+    <string name="lab_v_secret_input">保密输入卡</string>
+    <string name="lab_v_secret_input_desc">推送需要的 GitHub 令牌直接存进 Git 凭据</string>
+    <string name="lab_v_touch_lock">触摸锁</string>
+    <string name="lab_v_touch_lock_desc">后台完整测试运行中锁定触摸</string>
+    <string name="lab_v_model_network">模型选择器网络灯</string>
+    <string name="lab_v_model_network_desc">公网灯与 Tailscale 灯，内网网关的模型带 Tailscale 标记</string>
+    <string name="lab_v_tailnet_wait">等待 Tailscale 接入</string>
+    <string name="lab_v_tailnet_wait_desc">发往 gpu-box 上的模型前，内置 Tailscale 正在接入</string>
+
+    <string name="lab_v_browser_agent">Agent 操作网页</string>
+    <string name="lab_v_browser_agent_desc">在 CI 页面点按“重跑失败的作业”，带标签栏</string>
+    <string name="lab_v_browser_takeover">用户接手</string>
+    <string name="lab_v_browser_takeover_desc">同一页面由你操作，可随时交还</string>
+    <string name="lab_v_browser_login">需要你登录</string>
+    <string name="lab_v_browser_login_desc">密码字段标出“仅你可输入”</string>
+    <string name="lab_v_browser_issue_12">第 12 期页面</string>
+    <string name="lab_v_browser_issue_12_desc">starlog 周刊第 12 期“四颗亮星”，满宽封面</string>
+
+    <string name="lab_v_library_ask">问资料</string>
+    <string name="lab_v_library_ask_desc">带编号引用的答案，文档、主动记忆与图谱命中</string>
+    <string name="lab_v_library_locate">原文定位</string>
+    <string name="lab_v_library_locate_desc">从答案打开文档，两处命中段高亮并可切换</string>
+    <string name="lab_v_recording_workbench">录音整理工作台</string>
+    <string name="lab_v_recording_workbench_desc">说话人区分、带时间戳逐字稿与结构化整理稿并排对照</string>
+    <string name="lab_v_recording_settings">录音整理设置弹层</string>
+    <string name="lab_v_recording_settings_desc">整理方式、输出语言、实时草稿与离线资源入口</string>
+
+    <string name="lab_v_production_storyboard">制作面板：分镜与候选审片</string>
+    <string name="lab_v_production_storyboard_desc">雾港第一集分镜表、关键帧引用与多候选视频审片</string>
+
+    <string name="lab_v_tailscale_peers">Tailscale 设备与 Ping</string>
+    <string name="lab_v_tailscale_peers_desc">打开 gpu-box 每秒 Ping，从 DERP 中继转为直连</string>
+    <string name="lab_v_provider_tailnet">内网模型网关</string>
+    <string name="lab_v_provider_tailnet_desc">提供商的 API 源选 Tailscale 内网，设备为 gpu-box</string>
+    <string name="lab_v_provider_picker">tailnet 设备面板</string>
+    <string name="lab_v_provider_picker_desc">选中 gpu-box，离线设备排在后面</string>
+    <string name="lab_v_local_models">本地模型三槽位</string>
+    <string name="lab_v_local_models_desc">主对话、向量嵌入与重排序 GGUF 模型在设备端加载就绪</string>
+    <string name="lab_v_providers_list">多品牌与内网提供商</string>
+    <string name="lab_v_providers_list_desc">云端模型服务与 Tailscale 私有网关统一管理</string>
+
+    <!-- 版本舞台控制条 -->
+    <string name="lab_ctrl_play">播放</string>
+    <string name="lab_ctrl_pause">暂停</string>
+    <string name="lab_ctrl_restart">重播</string>
+    <string name="lab_ctrl_speed">%1$s×</string>
+    <string name="lab_ctrl_record">录制</string>
+    <string name="lab_ctrl_record_exit">退出录制</string>
+    <string name="lab_ctrl_state">静态版本</string>
+    <string name="lab_ctrl_hint">双指轻点可再次唤出控制条</string>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="file_manager_location_library">Knowledge base</string>
+    <string name="file_manager_location_sessions">Sessions</string>
+    <string name="file_manager_location_linux">Linux</string>
+</resources>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="production_cut_notification_channel">成片导出</string>
+    <string name="production_cut_exporting">正在导出</string>
+    <string name="production_cut_cancel">取消</string>
+    <string name="production_cut_busy">已有导出任务</string>
+    <string name="production_cut_missing_project">项目不可用</string>
+    <string name="production_cut_missing_version">剪辑版本不可用</string>
+    <string name="production_cut_changed">项目已更新</string>
+    <string name="production_cut_failed">导出失败</string>
+    <string name="production_cut_interrupted">导出已中断</string>
+    <string name="production_cut_recovery_required">产物需要恢复</string>
+    <string name="production_cut_media_unavailable">媒体不可用</string>
+    <string name="production_cut_unsupported_size">输出尺寸不受支持</string>
+    <string name="production_cut_source_changed">素材时长已变化</string>
+    <string name="production_cut_invalid_output">产物校验失败</string>
+    <string name="production_cut_encoding_failed">编码失败</string>
+    <string name="production_cut_storage_full">存储空间不足</string>
+    <string name="p3_cut_version">粗剪 v%1$d</string>
+    <string name="p3_cut_codec">MP4 视频</string>
+    <string name="p3_cut_file">成片</string>
+    <string name="p3_cut_status">导出</string>
+    <string name="p3_cut_share">分享</string>
+    <string name="p3_cut_reexport">重新导出</string>
+    <string name="p3_cut_burn_subtitles">烧录字幕</string>
+    <string name="p3_cut_delete">删除版本</string>
+    <string name="production_cut_shot_position">第 %1$d/%2$d 镜</string>
+    <string name="production_cut_placeholder_playing">占位连播中</string>
+    <string name="production_cut_placeholder_preview_badge">预演占位</string>
+    <string name="production_cut_placeholder_no_frame_badge">暂无画面</string>
+    <string name="production_cut_placeholder_no_preview">暂无预演画面</string>
+    <string name="production_cut_placeholder_no_take">待选定镜头成片</string>
+    <string name="production_cut_planned_duration">计划时长 %1$s</string>
+    <string name="production_cut_placeholder_empty_hint">分镜拆分完成后可在此预览序列</string>
+</resources>

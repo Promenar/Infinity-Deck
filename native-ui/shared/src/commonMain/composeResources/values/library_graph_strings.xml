@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_graph_attention">Graph needs attention</string>
+    <string name="library_graph_error">Graph extraction failed. You can retry it separately.</string>
+    <string name="library_graph_error_parse">The graph response was invalid. You can retry extraction.</string>
+    <string name="library_graph_error_timeout">Graph extraction timed out. You can retry extraction.</string>
+    <string name="library_graph_error_provider">The graph model request failed. You can retry extraction.</string>
+    <string name="library_graph_budget_calls">Call limit reached</string>
+    <string name="library_graph_budget_output">Output limit reached</string>
+    <string name="library_graph_budget_duration">Time limit reached</string>
+</resources>

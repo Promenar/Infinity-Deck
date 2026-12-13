@@ -8,7 +8,7 @@
    确属单行省略号、无障碍描述或完整句子时，在同一行注释 `wrap-check: allow <原因>`。
 3. `OutlinedTextField` / `TextField` 必须传入带 `.forInput()` 的 `textStyle`；
    `BasicTextField` 传入的 `textStyle` 必须带 `.forInput()`。
-4. 全部字符串资源（`res/values*/*.xml` 的 `<string>` 与 `<plurals>`）中带占位符且含 "·" 的格式串，
+4. Android res 与共享 composeResources 的 `values*/*.xml` 中，`<string>` 与 `<plurals>` 带占位符且含 "·" 的格式串，
    只允许出现在永久白名单或存量棘轮基线中（只减不增）。
 5. 界面代码（`ui/` 与 `recording/`）中 `Text(..., maxLines = 1, ...)` 必须显式指定 `overflow` 或 `softWrap = false`，禁止隐性回退为 `TextOverflow.Clip` 硬腰斩。
 6. 禁止直调 `basicMarquee(`；T1 自动跑马灯统一使用 `InfinityMarqueeLine` / `InfinityMarqueeText`（保证尊重系统移除动画与手滑接管），且禁止与可编辑输入框混用。
@@ -22,6 +22,7 @@ import argparse
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
@@ -288,8 +289,9 @@ def collect_all(root: Path) -> tuple[list[str], list[tuple[str, int, str]], dict
             if ml_hits:
                 multiline_by_file[relative] = ml_hits
 
-    res_root = source_root / "androidMain/res"
-    if res_root.is_dir():
+    for res_root in (source_root / "androidMain/res", source_root / "commonMain/composeResources"):
+        if not res_root.is_dir():
+            continue
         for path in sorted(res_root.glob("values*/*.xml")):
             relative = path.relative_to(root).as_posix()
             d_hits, b_hits = scan_strings(path, relative)
@@ -297,6 +299,31 @@ def collect_all(root: Path) -> tuple[list[str], list[tuple[str, int, str]], dict
             budget_hits.extend(b_hits)
 
     return hard_problems, dot_hits, multiline_by_file, budget_hits
+
+
+def is_registered_resource_mirror(root: Path, key: str, allowed: set[str]) -> bool:
+    """镜像仅继承同名 Android 原词条的登记，新增或改写内容仍受门禁约束。"""
+    prefix = f"{SHARED_SOURCE_ROOT}/commonMain/composeResources/"
+    relative, _, entry = key.partition(":")
+    if not relative.startswith(prefix):
+        return False
+    original = relative.replace(prefix, f"{SHARED_SOURCE_ROOT}/androidMain/res/", 1)
+    if f"{original}:{entry}" not in allowed:
+        return False
+    name = entry.removeprefix("plurals:")
+
+    def content(path: Path) -> tuple | None:
+        if not path.is_file():
+            return None
+        node = next((n for n in ET.parse(path).getroot() if n.get("name") == name), None)
+        if node is None:
+            return None
+        # CMP 使用字符串承载精度参数，百分号转义不改变词条含义。
+        text = "".join(node.itertext()).replace("%%", "%")
+        text = re.sub(r"%(\d+\$)?\.\d+f", lambda m: "%" + (m[1] or "") + "s", text)
+        return node.tag, text, tuple((n.tag, n.get("quantity")) for n in node)
+    source = content(root / original)
+    return source is not None and source == content(root / relative)
 
 
 def multiline_limit(relative: str, limits: dict[str, int]) -> int:
@@ -317,7 +344,7 @@ def run(root: Path) -> list[str]:
     problems, dot_hits, multiline_by_file, budget_hits = collect_all(root)
 
     for key, line, name in dot_hits:
-        if key not in allowed_dot:
+        if key not in allowed_dot and not is_registered_resource_mirror(root, key, allowed_dot):
             rel = key.split(":", 1)[0]
             problems.append(f"{rel}:{line}: 带占位符的“·”格式串 {name}，拆成分段资源并用 InfinityMetaLine")
 
@@ -331,7 +358,7 @@ def run(root: Path) -> list[str]:
             )
 
     for key, line, name, net_len in budget_hits:
-        if key not in allowed_budget:
+        if key not in allowed_budget and not is_registered_resource_mirror(root, key, allowed_budget):
             rel = key.split(":", 1)[0]
             problems.append(
                 f"{rel}:{line}: 中文列表槽字符串 {name} 超字数预算或带句末句号（净 {net_len} 字，上限 {ZH_LIST_SLOT_MAX_NET_CHARS} 字）；"

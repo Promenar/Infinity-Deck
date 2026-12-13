@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="perm_global_memory">Global memory</string>
+    <string name="perm_global_forbid">Off</string>
+    <string name="perm_global_forbid_desc">Sessions search only their own conversation</string>
+    <string name="perm_global_allow_off">Default off</string>
+    <string name="perm_global_allow_off_desc">Each session can turn it on</string>
+    <string name="perm_global_allow_on">Default on</string>
+    <string name="perm_global_allow_on_desc">New sessions also search other sessions\' conversations</string>
+    <string name="perm_global_heading">Permission</string>
+    <string name="perm_reach_heading">Scope limit</string>
+    <string name="perm_reach_agent">This agent</string>
+    <string name="perm_reach_agent_desc">Only this agent\'s chats</string>
+    <string name="perm_reach_all">All chats</string>
+    <string name="perm_reach_all_desc">Chats from all agents</string>
+    <string name="perm_reach_value">Limit: %1$s</string>
+    <string name="perm_active_memory">Active memory</string>
+    <string name="perm_active_shared">Shared</string>
+    <string name="perm_active_shared_desc">Readable by every shared session</string>
+    <string name="perm_active_isolated">Isolated</string>
+    <string name="perm_active_isolated_desc">This chat only</string>
+    <string name="perm_active_switch_note">Saved records stay where they are</string>
+    <string name="perm_collections">Available library</string>
+    <string name="perm_collections_all">All collections</string>
+    <string name="perm_collections_all_desc">Includes collections added later</string>
+    <plurals name="perm_collections_count">
+        <item quantity="one">%1$d collection</item>
+        <item quantity="other">%1$d collections</item>
+    </plurals>
+    <string name="perm_collections_pick_heading">Allowed collections</string>
+    <string name="perm_collections_default_heading">New sessions</string>
+    <string name="perm_default_all">All allowed</string>
+    <string name="perm_default_all_desc">Search the session workspace and every allowed collection</string>
+    <string name="perm_default_none">Workspace only</string>
+    <string name="perm_default_none_desc">No collections preselected</string>
+    <string name="perm_default_value">New sessions: %1$s</string>
+    <string name="perm_collections_empty">No collections yet</string>
+    <string name="perm_session_only">This session only</string>
+    <string name="perm_global_value">%1$s</string>
+    <string name="perm_global_forbidden">The agent doesn\'t allow global memory</string>
+    <string name="perm_global_toggle_desc">Also search conversation snippets from other sessions</string>
+    <string name="perm_docs_value_all">All Library</string>
+    <string name="perm_docs_value_none">Workspace only</string>
+    <plurals name="perm_docs_value_count">
+        <item quantity="one">%1$d collection</item>
+        <item quantity="other">%1$d collections</item>
+    </plurals>
+    <string name="perm_docs_footer">Always includes this session\'s workspace</string>
+    <string name="rag_trace_scope_bound_graph">Graph</string>
+    <string name="rag_trace_graph_name">%1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="rag_trace_graph_session">Session · %1$s</string>
+</resources>

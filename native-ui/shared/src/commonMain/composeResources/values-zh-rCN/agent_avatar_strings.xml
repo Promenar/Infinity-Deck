@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_avatar_row_title">头像</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="agent_avatar_summary_symbol">符号 · %1$s</string>
+    <string name="agent_avatar_summary_generated">生成 · 渐变首字</string>
+    <string name="agent_avatar_summary_photo">照片</string>
+    <string name="agent_avatar_picker_title">头像</string>
+    <string name="agent_avatar_done">完成</string>
+    <string name="agent_avatar_tab_symbols">符号</string>
+    <string name="agent_avatar_tab_generated">生成</string>
+    <string name="agent_avatar_tab_photo">照片</string>
+    <string name="agent_avatar_search_placeholder">搜索，如 翻译、代码、猫</string>
+    <string name="agent_avatar_search_empty">没有匹配“%1$s”的符号</string>
+    <string name="agent_avatar_category_all">全部</string>
+    <string name="agent_avatar_category_popular">常用</string>
+    <string name="agent_avatar_category_general">通用</string>
+    <string name="agent_avatar_category_coding">编程</string>
+    <string name="agent_avatar_category_writing">写作</string>
+    <string name="agent_avatar_category_learning">学习</string>
+    <string name="agent_avatar_category_work">工作</string>
+    <string name="agent_avatar_category_creative">创意</string>
+    <string name="agent_avatar_category_life">生活</string>
+    <string name="agent_avatar_category_nature">自然</string>
+    <string name="agent_avatar_category_characters">角色</string>
+    <string name="agent_avatar_shuffle">换一批</string>
+    <string name="agent_avatar_generated_variant">生成头像 %1$d</string>
+    <string name="agent_avatar_photo_pick">从相册选择</string>
+    <string name="agent_avatar_photo_hint">保存在本机，随备份导出</string>
+    <string name="agent_avatar_color">颜色</string>
+    <string name="agent_avatar_color_current">当前颜色</string>
+    <string name="agent_avatar_color_indigo">靛蓝</string>
+    <string name="agent_avatar_color_blue">蓝</string>
+    <string name="agent_avatar_color_cyan">青</string>
+    <string name="agent_avatar_color_emerald">翠绿</string>
+    <string name="agent_avatar_color_lime">草绿</string>
+    <string name="agent_avatar_color_yellow">黄</string>
+    <string name="agent_avatar_color_amber">琥珀</string>
+    <string name="agent_avatar_color_orange">橙</string>
+    <string name="agent_avatar_color_rose">玫红</string>
+    <string name="agent_avatar_color_pink">粉</string>
+    <string name="agent_avatar_color_fuchsia">品红</string>
+    <string name="agent_avatar_color_violet">紫</string>
+    <string name="agent_avatar_color_slate">石板灰</string>
+</resources>

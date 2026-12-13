@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 协议类型名称 -->
+    <string name="provider_protocol_openai_chat_completions">OpenAI Chat Completions</string>
+    <string name="provider_protocol_openai_responses">OpenAI Responses</string>
+    <string name="provider_protocol_anthropic_messages">Anthropic Messages</string>
+    <string name="provider_protocol_google_vertex_ai">Google Vertex AI</string>
+    <string name="provider_protocol_google_gemini">Google Gemini API</string>
+    <string name="provider_protocol_cohere_chat">Cohere Chat</string>
+    <string name="provider_protocol_mistral_chat">Mistral Chat</string>
+    <string name="provider_protocol_deepseek">DeepSeek</string>
+    <string name="provider_protocol_generic_openai">OpenAI Compatible (Generic)</string>
+    <string name="provider_protocol_moonshot_kimi">Moonshot (Kimi)</string>
+    <string name="provider_protocol_qwen">Qwen (DashScope)</string>
+    <string name="provider_protocol_zhipu">Zhipu (GLM)</string>
+    <string name="provider_protocol_doubao">Doubao (ByteDance)</string>
+    <string name="provider_protocol_yi">01.AI (Yi)</string>
+    <string name="provider_protocol_baichuan">Baichuan</string>
+    <string name="provider_protocol_local">Local inference</string>
+
+    <!-- 引导页四段协议选择的短名称 -->
+    <string name="provider_protocol_short_generic_openai">Compatible</string>
+    <string name="provider_protocol_short_anthropic">Anthropic</string>
+    <string name="provider_protocol_short_openai_responses">Responses</string>
+    <string name="provider_protocol_short_gemini">Gemini</string>
+
+    <!-- 预设提供商名称 -->
+    <string name="provider_preset_qwen">Qwen</string>
+    <string name="provider_preset_zhipu">Zhipu GLM</string>
+    <string name="provider_preset_doubao">Doubao</string>
+    <string name="provider_preset_baichuan">Baichuan</string>
+    <string name="provider_preset_custom">Custom</string>
+    <string name="provider_preset_local">On-device</string>
+    <string name="provider_preset_bailian_coding">Bailian Coding Plan</string>
+    <string name="provider_preset_zhipu_coding">Zhipu Coding Plan</string>
+    <string name="provider_preset_kimi_coding">Kimi Coding Plan</string>
+    <string name="provider_preset_ark_coding">Ark Coding Plan</string>
+    <string name="provider_preset_minimax_token_plan">MiniMax Token Plan</string>
+
+    <!-- 预设分类与端点变体 -->
+    <string name="provider_preset_cat_subscription">Subscription &amp; Gateways</string>
+    <string name="provider_preset_cat_official">Official Cloud</string>
+    <string name="provider_preset_cat_custom">Local &amp; Custom</string>
+    <string name="provider_preset_variant_title">Endpoint &amp; Protocol</string>
+    <string name="provider_variant_openai_compat">OpenAI Compat</string>
+    <string name="provider_variant_anthropic">Anthropic</string>
+    <string name="provider_variant_coding">Coding Plan</string>
+    <string name="provider_variant_standard">Standard API</string>
+    <string name="provider_variant_cn">CN (.cn)</string>
+    <string name="provider_variant_global">International</string>
+    <string name="provider_variant_beijing">CN (Beijing)</string>
+    <string name="provider_variant_singapore">International (Singapore)</string>
+    <string name="provider_variant_cn_openai">CN OpenAI</string>
+    <string name="provider_variant_cn_anthropic">CN Anthropic</string>
+    <string name="provider_variant_intl_openai">International OpenAI</string>
+    <string name="provider_variant_intl_anthropic">International Anthropic</string>
+    <string name="provider_variant_cn_standard">CN Standard</string>
+    <string name="provider_variant_cn_coding">CN Coding</string>
+    <string name="provider_variant_intl_standard">International (Z.AI)</string>
+    <string name="provider_variant_intl_coding">International Coding (Z.AI)</string>
+</resources>

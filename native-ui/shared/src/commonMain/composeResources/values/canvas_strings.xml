@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_title">Artifacts</string>
+    <string name="canvas_version">Version %1$d</string>
+    <string name="canvas_current_version">Latest: version %1$d</string>
+    <string name="canvas_newer_version">Newer version available · preview shows the latest</string>
+    <string name="canvas_open">Open</string>
+    <string name="canvas_preview">Artifact preview</string>
+    <string name="canvas_empty_title">No artifacts yet</string>
+    <string name="canvas_copy_source">Copy HTML source</string>
+    <string name="canvas_close">Close artifact</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="canvas_follow_latest">Latest · v%1$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="canvas_history_version">v%1$d · Read-only</string>
+    <string name="canvas_history_notice">History is read-only</string>
+    <string name="canvas_loading">Loading artifact…</string>
+    <string name="canvas_load_error">Could not load artifact</string>
+    <string name="canvas_scripts_unavailable">Static preview · Update system web engine to interact</string>
+    <string name="canvas_tool_create">Create artifact</string>
+    <string name="canvas_tool_create_description">Create a versioned HTML chart, dashboard or interactive tool.</string>
+    <string name="canvas_tool_update">Update artifact</string>
+    <string name="canvas_tool_update_description">Edit an artifact</string>
+    <string name="canvas_tool_read">Read artifact</string>
+    <string name="canvas_tool_read_description">Read artifact source and version metadata.</string>
+    <string name="canvas_tool_list">List artifacts</string>
+    <string name="canvas_tool_list_description">List all artifacts in the current conversation.</string>
+</resources>

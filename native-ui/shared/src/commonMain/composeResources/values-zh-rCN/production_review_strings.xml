@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="production_review_send">发送</string>
+    <string name="production_review_send_count">发送 %1$d</string>
+    <string name="production_review_approve">批准</string>
+    <string name="production_review_reject">否决</string>
+    <string name="production_review_suggest">建议</string>
+    <string name="production_review_pending">待审</string>
+    <string name="production_review_approved">已批准</string>
+    <string name="production_review_rejected">已否决</string>
+    <string name="production_review_unsent">未发送</string>
+    <string name="production_review_approved_unsent">已批准 · 未发送</string>
+    <string name="production_review_rejected_unsent">已否决 · 未发送</string>
+    <string name="production_review_suggestion_unsent">建议 · 未发送</string>
+    <string name="production_review_queued">已排队</string>
+    <string name="production_review_approved_queued">已批准 · 已排队</string>
+    <string name="production_review_rejected_queued">已否决 · 已排队</string>
+    <string name="production_review_already_queued">上一轮排队中</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <plurals name="production_review_queued_round">
+        <item quantity="other">已排队 · 第 %1$d 轮 · %2$d 条</item>
+    </plurals>
+    <string name="production_review_reason">原因</string>
+    <string name="production_review_reject_reason">否决原因</string>
+    <string name="production_review_pending_suggestion">待发送建议</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="production_review_card_title">%1$s · 审核</string>
+    <string name="production_review_content">建议</string>
+    <string name="production_review_actions">审核</string>
+    <string name="production_review_busy">会话不可用 · 未发送</string>
+    <string name="production_review_busy_importing">文档导入中 · 未发送</string>
+    <string name="production_review_busy_approval">会话有待批准项 · 未发送</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <plurals name="production_review_sent">
+        <item quantity="other">已发送 · 第 %1$d 轮 · %2$d 条</item>
+    </plurals>
+    <string name="production_review_rounds">审核记录</string>
+    <string name="production_review_round">第 %1$d 轮</string>
+    <plurals name="production_review_round_items">
+        <item quantity="other">%d 条</item>
+    </plurals>
+
+    <string name="production_cost_section">生成统计</string>
+    <string name="production_cost_unit">生成次数</string>
+    <string name="production_cost_none">暂无生成</string>
+    <string name="production_cost_failed">失败 %1$d</string>
+    <plurals name="production_cost_times">
+        <item quantity="other">%d 次</item>
+    </plurals>
+    <plurals name="production_cost_generated">
+        <item quantity="other">生成 %d 次</item>
+    </plurals>
+
+    <string name="production_task_cancel">取消</string>
+    <string name="p2_task_canceled">已取消</string>
+
+    <string name="media_settings_templates_in_session">工作流在会话中管理</string>
+
+    <string name="comfy_template_approval_new">新建工作流</string>
+    <string name="comfy_template_approval_edit">修改工作流</string>
+    <string name="comfy_template_approval_template">工作流</string>
+    <string name="comfy_template_approval_host">主机</string>
+    <string name="comfy_template_approval_nodes">节点</string>
+    <string name="comfy_template_approval_added">新增 %1$s</string>
+    <string name="comfy_template_approval_removed">删除 %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="comfy_template_approval_model">模型 · %1$s</string>
+
+    <string name="production_review_entry">审批</string>
+    <string name="production_review_edit">修改审批</string>
+    <string name="production_review_save">保存</string>
+    <string name="production_review_approve_note">批准附注</string>
+    <string name="production_review_note_optional_approve">审批附注（选填）</string>
+    <string name="production_review_note_optional_reject">否决原因（选填）</string>
+    <string name="production_review_note_required_suggest">修改建议（必填）</string>
+    <string name="production_review_note_placeholder">输入审批意见或修改说明…</string>
+    <string name="production_review_retract_approve">撤回批准</string>
+    <string name="production_review_retract_reject">撤回否决</string>
+    <string name="production_review_retract_suggest">撤回建议</string>
+    <string name="production_review_has_unsent_suggestion">已有待发建议（切回建议可改）</string>
+    <string name="production_review_footer_staged">已暂存本轮意见，可随时调整</string>
+    <string name="production_review_footer_pending">尚未提交审批结论</string>
+    <string name="production_review_footer_suggest">可提交改进或调整建议</string>
+
+    <string name="production_script_fullscreen">全屏查看</string>
+    <string name="production_script_expand_full">展开全文</string>
+    <string name="production_script_collapse">收起正文</string>
+    <string name="production_script_char_count">共 %1$d 字</string>
+    <string name="production_script_scrollable_hint">可滚动</string>
+    <string name="production_script_loading">正在加载剧本正文…</string>
+    <string name="production_script_unavailable">无法预览正文，可点右上角查看文件</string>
+
+    <string name="production_lock_approval_where">制作项目变更</string>
+    <string name="production_lock_approval_tag">已锁定项</string>
+    <string name="production_lock_approval_title">修改已锁定制作项</string>
+    <string name="production_lock_approval_approve_btn">允许修改</string>
+    <string name="production_lock_outcome_keep_locked">批准后保持锁定</string>
+    <string name="production_lock_outcome_return_review">批准后退回待审</string>
+    <string name="production_lock_outcome_permanent_remove">永久移除</string>
+    <string name="production_lock_unlocked_summary_one">另包含 %1$d 项未锁定更新：%2$s</string>
+    <string name="production_lock_unlocked_summary_more">另包含 %1$d 项未锁定更新：%2$s</string>
+    <string name="production_lock_diff_old_empty">无</string>
+    <string name="production_lock_diff_cleared">已清空</string>
+</resources>

@@ -1,0 +1,12 @@
+<resources>
+    <plurals name="generation_concurrency_title">
+        <item quantity="one">%1$d session generating</item>
+        <item quantity="other">%1$d sessions generating</item>
+    </plurals>
+    <string name="generation_concurrency_details">Generation in progress</string>
+    <string name="generation_concurrency_queued">Queued</string>
+    <string name="generation_concurrency_untitled">Untitled chat</string>
+    <!-- wrap-check: allow non-ui: 生成并发状态系统通知文案 -->
+    <string name="generation_concurrency_line">%1$s · %2$s</string>
+    <string name="generation_concurrency_stop_all">Stop all</string>
+</resources>

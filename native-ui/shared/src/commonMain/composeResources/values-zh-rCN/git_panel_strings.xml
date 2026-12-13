@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="git_panel_title">Git 变更</string>
+    <string name="git_panel_entry_cd">打开 Git 变更面板</string>
+    <string name="git_panel_refresh">刷新</string>
+    <string name="git_panel_tab_changes">变更</string>
+    <string name="git_panel_tab_commits">提交</string>
+    <string name="git_panel_readonly_hint">只读 · 提交与推送交给智能体</string>
+    <string name="git_panel_branch_detached">游离 HEAD %1$s</string>
+    <string name="git_panel_branch_unknown">未知分支</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="git_panel_branch_unborn">%1$s · 尚无提交</string>
+    <string name="git_panel_no_changes">无改动</string>
+    <plurals name="git_panel_change_count">
+        <item quantity="other">%d 项改动</item>
+    </plurals>
+    <plurals name="git_panel_change_count_truncated">
+        <item quantity="other">%d+ 项改动</item>
+    </plurals>
+    <string name="git_panel_entry_python_unavailable">此设备暂不支持 Git 状态</string>
+    <string name="git_panel_entry_loading">正在读取状态…</string>
+    <string name="git_panel_entry_failed">无法读取 Git 状态</string>
+    <string name="git_panel_group_staged">已暂存</string>
+    <string name="git_panel_group_unstaged">未暂存</string>
+    <string name="git_panel_group_untracked">未跟踪</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="git_panel_group_header">%1$s · %2$d</string>
+    <plurals name="git_panel_group_truncated">
+        <item quantity="other">仅显示前 %1$d 项</item>
+    </plurals>
+    <string name="git_panel_clean">工作区没有改动</string>
+    <string name="git_panel_empty_repository">空仓库：尚无提交</string>
+    <string name="git_panel_no_commits">尚无提交</string>
+    <plurals name="git_panel_commits_truncated">
+        <item quantity="other">仅显示最近 %1$d 个提交</item>
+    </plurals>
+    <string name="git_panel_change_added">新增</string>
+    <string name="git_panel_change_modified">修改</string>
+    <string name="git_panel_change_deleted">删除</string>
+    <string name="git_panel_change_renamed">重命名</string>
+    <string name="git_panel_renamed_from">由 %1$s 重命名</string>
+    <plurals name="git_panel_commit_files">
+        <item quantity="other">%d 个文件有改动</item>
+    </plurals>
+    <plurals name="git_panel_commit_files_truncated">
+        <item quantity="other">仅显示前 %1$d 个文件</item>
+    </plurals>
+    <string name="git_panel_commit_no_files">该提交没有改动文件</string>
+    <string name="git_panel_diff_staged">已暂存改动</string>
+    <string name="git_panel_diff_unstaged">未暂存改动</string>
+    <string name="git_panel_diff_untracked">未跟踪 · 新文件</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="git_panel_diff_commit">%1$s · 相对父提交</string>
+    <string name="git_panel_error_python">此设备暂不支持内置 Git 状态视图</string>
+    <string name="git_panel_error_not_repository">当前工作区不是 Git 仓库</string>
+    <string name="git_panel_error_workspace">会话工作区不可用</string>
+    <string name="git_panel_error_timeout">读取 Git 信息超时</string>
+    <string name="git_panel_error_unsafe_path">该路径无法安全显示</string>
+    <string name="git_panel_error_failed">无法读取 Git 信息</string>
+    <string name="git_panel_tab_branches">分支</string>
+    <string name="git_panel_synced">已同步</string>
+    <string name="git_panel_no_upstream">未设上游</string>
+    <string name="git_panel_upstream_missing">上游 %1$s 在本地不存在</string>
+    <string name="git_panel_fetch_never">尚未抓取</string>
+    <string name="git_panel_fetch_just_now">刚刚抓取</string>
+    <plurals name="git_panel_fetch_minutes">
+        <item quantity="other">%d 分钟前抓取</item>
+    </plurals>
+    <plurals name="git_panel_fetch_hours">
+        <item quantity="other">%d 小时前抓取</item>
+    </plurals>
+    <plurals name="git_panel_fetch_days">
+        <item quantity="other">%d 天前抓取</item>
+    </plurals>
+    <string name="git_panel_ahead">领先 %1$s</string>
+    <string name="git_panel_behind">落后 %1$s</string>
+    <string name="git_panel_tracking_unknown">领先落后数未知</string>
+    <string name="git_panel_lines_binary">二进制</string>
+    <string name="git_panel_lines_a11y">新增 %1$d 行，删除 %2$d 行</string>
+    <string name="git_panel_branch_current">当前</string>
+    <string name="git_panel_no_branches">没有本地分支</string>
+    <plurals name="git_panel_branches_truncated">
+        <item quantity="other">仅显示最近 %1$d 个分支</item>
+    </plurals>
+    <plurals name="git_top_bar_changes">
+        <item quantity="other">%d 处改动</item>
+    </plurals>
+    <string name="git_top_bar_cd">打开 Git 面板：%1$s</string>
+    <string name="git_panel_status_refreshing">刷新中</string>
+</resources>

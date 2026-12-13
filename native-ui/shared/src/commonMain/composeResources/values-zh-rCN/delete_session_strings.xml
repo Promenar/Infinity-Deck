@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="delete_session_files">
+        <item quantity="other">本会话文件夹里有 %1$d 个文件</item>
+    </plurals>
+    <string name="delete_session_keep_files">保留文件</string>
+    <string name="delete_session_keep_files_to">存到%1$s</string>
+    <string name="delete_session_drop_files">一并删除</string>
+    <string name="delete_session_kept">文件已存到%1$s：%2$s</string>
+    <string name="delete_session_remove_worktree">同时移除分支工作区 %1$s</string>
+    <string name="delete_session_remove_worktree_detail">有未提交改动时不会移除</string>
+    <string name="delete_session_worktree_failed">分支工作区未能移除：%1$s</string>
+</resources>

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_title">浏览器</string>
+    <string name="browser_cd_open">打开智能体浏览器</string>
+    <string name="browser_cd_reload">刷新</string>
+    <string name="browser_address_hint">输入网址或搜索</string>
+    <string name="browser_address_cancel">取消</string>
+    <string name="browser_cd_close">关闭浏览器</string>
+    <string name="browser_cd_forward">前进</string>
+    <string name="browser_cd_back">后退</string>
+    <string name="browser_loading">正在加载…</string>
+    <string name="browser_empty_title">还没有打开网页</string>
+    <string name="browser_empty_detail">输入网址或搜索</string>
+    <string name="browser_mode_agent">智能体操作中</string>
+    <string name="browser_mode_user">你在操作</string>
+    <string name="browser_mode_user_detail">智能体已暂停</string>
+    <string name="browser_take_over">接手</string>
+    <string name="browser_hand_back">交回控制</string>
+    <string name="browser_handoff_done">完成并交回</string>
+    <string name="browser_handoff_login">需要你登录</string>
+    <string name="browser_handoff_payment">需要你填写支付信息</string>
+    <string name="browser_handoff_verification">需要你输入验证码</string>
+    <string name="browser_handoff_detail">标出字段的输入对智能体隐藏</string>
+    <string name="browser_handoff_field_badge">仅你可输入</string>
+    <string name="browser_action_open">打开 %1$s</string>
+    <string name="browser_action_snapshot">读取页面</string>
+    <string name="browser_action_click">点击「%1$s」</string>
+    <string name="browser_action_click_fallback">点击页面元素</string>
+    <string name="browser_action_type">输入「%1$s」</string>
+    <string name="browser_unsupported_title">系统 WebView 版本过低</string>
+    <string name="browser_unsupported_detail">当前版本：%1$s</string>
+    <string name="browser_unsupported_missing">无</string>
+    <string name="browser_update_webview">前往更新</string>
+    <string name="browser_step_open">打开网页</string>
+    <string name="browser_step_snapshot">读取页面</string>
+    <plurals name="browser_step_snapshot_count">
+        <item quantity="other">%1$d 个可操作元素</item>
+    </plurals>
+    <string name="browser_step_click">点击</string>
+    <string name="browser_step_type">输入</string>
+    <string name="browser_step_handoff_waiting">需要你处理</string>
+    <string name="browser_step_handoff_done">你已处理</string>
+    <string name="browser_handoff_target_login">登录页</string>
+    <string name="browser_handoff_target_payment">支付信息</string>
+    <string name="browser_handoff_target_verification">验证码</string>
+    <string name="chat_inspector_tab_browser">浏览器</string>
+    <string name="chat_inspector_browser_agent">智能体正在使用浏览器</string>
+    <string name="chat_inspector_browser_needs_you">浏览器需要你处理</string>
+    <string name="skill_browser_open">打开网页</string>
+    <string name="skill_browser_open_desc">在智能体浏览器打开网页</string>
+    <string name="skill_browser_snapshot">读取浏览器页面</string>
+    <string name="skill_browser_snapshot_desc">列出页面的可操作元素并读取正文</string>
+    <string name="skill_browser_click">在浏览器中点击</string>
+    <string name="skill_browser_click_desc">点击当前页面上的链接或按钮</string>
+    <string name="skill_browser_type">在浏览器中输入</string>
+    <string name="skill_browser_type_desc">填写文本框；密码、支付、验证码由你填写</string>
+    <plurals name="chat_step_browser_done">
+        <item quantity="other">在浏览器中操作了 %1$d 步</item>
+    </plurals>
+    <string name="chat_step_browser_running">正在操作浏览器…</string>
+    <string name="chat_step_browser_name">浏览器</string>
+</resources>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_panel_title">远程</string>
+    <string name="remote_segment_ssh">SSH</string>
+    <string name="remote_segment_git">Git 凭据</string>
+    <string name="remote_segment_tailscale">Tailscale</string>
+    <string name="remote_segment_network">网络</string>
+    <string name="remote_linux_git_hint">HTTPS 远端使用此处凭据；Linux 下暂不支持 SSH 远端</string>
+    <string name="remote_linux_network_hint">Linux 命令不受此白名单限制</string>
+    <string name="remote_more_settings">更多设置</string>
+    <string name="remote_link_linux">Linux 环境</string>
+    <string name="remote_link_termux">Termux</string>
+    <string name="remote_link_background">后台与定时</string>
+    <string name="remote_agent_section">智能体正在使用</string>
+    <string name="remote_agent_footer">只读 · 可查看输出与停止命令</string>
+    <string name="remote_agent_view_in_terminal">在终端中查看</string>
+    <string name="remote_agent_session">交互会话</string>
+    <string name="remote_agent_jobs">后台任务</string>
+    <plurals name="remote_agent_jobs_running">
+        <item quantity="other">%d 个 SSH 后台任务运行中</item>
+    </plurals>
+    <string name="remote_agent_jobs_open">打开后台任务列表</string>
+    <string name="remote_conn_section">活动连接</string>
+    <string name="remote_conn_footer">断开或退出应用前保持连接</string>
+    <string name="remote_conn_since">%1$s 起</string>
+    <string name="remote_conn_disconnect">断开 %1$s</string>
+    <string name="remote_conn_kind_terminal">终端</string>
+    <string name="remote_conn_kind_forward">端口转发</string>
+    <string name="remote_conn_kind_agent">智能体</string>
+    <string name="remote_conn_kind_job">后台命令</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="ssh_term_status_connected">已连接 · %1$s</string>
+    <string name="ssh_term_status_closed">已断开</string>
+    <string name="ssh_term_tab_mine">我的终端</string>
+    <string name="ssh_term_tab_agent">智能体</string>
+    <string name="ssh_term_tab_agent_n">智能体 %1$d</string>
+    <string name="ssh_term_tab_session">会话</string>
+    <string name="ssh_term_tab_session_n">会话 %1$d</string>
+    <string name="ssh_term_closed_banner">连接已断开</string>
+    <string name="ssh_term_running">运行中：%1$s</string>
+    <string name="ssh_term_readonly">只读 · 智能体会话</string>
+    <string name="ssh_term_stop">停止</string>
+</resources>

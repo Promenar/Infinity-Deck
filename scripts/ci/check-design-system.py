@@ -166,10 +166,14 @@ def strip_kotlin_comments(text: str) -> list[tuple[int, str]]:
 
 
 def is_allowlisted(relative: str, allowlist: set[str]) -> bool:
-    package_path = relative.split("/kotlin/", 1)[-1]
-    return relative in allowlist or any(
-        package_path == entry.split("/kotlin/", 1)[-1] for entry in allowlist
-    )
+    def package_path(value: str) -> str:
+        # 白名单按完整包路径继承，源集迁移不会增加允许的文件或控件。
+        for source_set in SHARED_SOURCE_SETS:
+            prefix = f"native-ui/shared/src/{source_set}/kotlin/"
+            if value.startswith(prefix):
+                return value.removeprefix(prefix)
+        return value
+    return package_path(relative) in {package_path(entry) for entry in allowlist}
 
 
 def check_kotlin_file(path: Path, relative: str) -> list[str]:

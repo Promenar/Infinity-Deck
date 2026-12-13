@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_approval_approve_timed">Approve, skip for 10 min</string>
+    <string name="chat_approval_approve_timed_hint">Applies to %1$s in this session</string>
+    <string name="chat_approval_more_options_cd">More ways to approve</string>
+    <string name="chat_timed_grant_skills">skill changes</string>
+    <string name="chat_timed_grant_command">commands</string>
+    <string name="chat_timed_grant_linux_rootfs">Linux system writes</string>
+    <string name="chat_timed_grant_outside_workspace">outside-workspace writes</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="chat_timed_grant_active">No approval for %1$s · %2$d min left</string>
+    <string name="chat_timed_grant_revoke">Ask for each call again</string>
+    <string name="chat_execution_mode_timed_cd">%1$s, temporary approval skip active</string>
+    <string name="chat_execution_mode_pending_cd">%1$d approvals pending. Double-tap to view, long-press to switch approval mode</string>
+    <string name="chat_execution_mode_jump_label">View pending approvals</string>
+    <string name="chat_execution_mode_menu_label">Switch approval mode</string>
+</resources>

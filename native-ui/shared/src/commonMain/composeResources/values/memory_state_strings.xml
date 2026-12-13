@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_state_section">Chat memory</string>
+    <string name="memory_state_title">Extract events and states</string>
+    <string name="memory_state_desc">One extra model call per turn</string>
+    <string name="memory_state_footer">Records events and the latest state after each reply for memory search. Needs chat memory and an embedding model.</string>
+</resources>

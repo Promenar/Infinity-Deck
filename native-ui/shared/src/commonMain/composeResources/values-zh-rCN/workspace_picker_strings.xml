@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE resources [
+    <!ENTITY brand "Infinity Deck">
+]>
+<resources>
+    <string name="workspace_picker_title">选择工作区</string>
+    <string name="workspace_picker_root">工作区</string>
+    <string name="workspace_picker_shared_volume">内部存储</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="workspace_picker_shared_volume_named">存储卷 · %1$s</string>
+    <string name="workspace_picker_shared_permission_title">允许访问设备文件</string>
+    <string name="workspace_picker_grant">授权</string>
+    <string name="workspace_picker_use_folder">使用此文件夹</string>
+    <string name="workspace_picker_new_project">新建文件夹</string>
+    <string name="workspace_picker_new_folder">新建文件夹</string>
+    <string name="workspace_picker_project_name">文件夹名称</string>
+    <string name="workspace_picker_folder_name">文件夹名称</string>
+    <string name="workspace_picker_create">创建</string>
+    <string name="workspace_picker_name_empty">请输入名称</string>
+    <string name="workspace_picker_name_invalid_project">仅支持字母、数字、.、_、-（128 字内）</string>
+    <string name="workspace_picker_name_invalid_folder">名称包含不允许的字符或保留名</string>
+    <string name="workspace_picker_name_reserved">这是保留名称，请换一个</string>
+    <string name="workspace_picker_name_exists">同名文件夹已存在</string>
+    <string name="workspace_picker_projects_empty">还没有文件夹</string>
+    <string name="workspace_picker_folder_empty">没有子文件夹</string>
+    <string name="workspace_picker_load_failed">无法读取此目录：%1$s</string>
+    <string name="workspace_picker_register_failed">无法使用此文件夹：%1$s</string>
+
+    <string name="workspace_kind_private">本会话文件夹</string>
+    <string name="workspace_kind_project">应用内存储</string>
+    <string name="workspace_kind_shared">手机存储</string>
+    <string name="workspace_location_project">共享文件夹 / %1$s</string>
+    <string name="workspace_missing_name">已删除的工作区</string>
+    <string name="workspace_unavailable_reason">工作区不可用：%1$s</string>
+
+    <string name="workspace_switch_notice">已从“%1$s”切换到“%2$s”</string>
+    <string name="chat_top_workspace_cd">工作区 %1$s，切换工作区</string>
+    <string name="workspace_picker_reach_link">可达范围</string>
+    <string name="workspace_switch_failed">切换失败，请重试</string>
+
+    <string name="workspace_agent_default">默认工作区</string>
+    <string name="workspace_agent_default_none">本会话文件夹（默认）</string>
+
+    <string name="workspace_kb_entry">工作区</string>
+    <plurals name="workspace_kb_count">
+        <item quantity="other">%1$d 个</item>
+    </plurals>
+    <string name="workspace_kb_entry_empty">无</string>
+    <string name="workspace_kb_empty">还没有工作区</string>
+    <string name="workspace_kb_more">更多操作：%1$s</string>
+    <string name="workspace_kb_rename">修改显示名称</string>
+    <string name="workspace_kb_display_name">显示名称</string>
+    <string name="workspace_kb_delete">移出列表</string>
+    <string name="workspace_kb_delete_title">移出列表？</string>
+    <string name="workspace_kb_delete_message">“%1$s”中的文件不受影响。</string>
+    <string name="workspace_kb_delete_referenced">仍有 %1$d 个会话、%2$d 个智能体在使用，无法移出。</string>
+    <string name="workspace_kb_operation_failed">操作失败，请重试</string>
+    <string name="workspace_kb_folder_empty">这个文件夹是空的</string>
+    <string name="workspace_kb_import">加入资料</string>
+    <string name="workspace_kb_imported">已加入资料，正在索引</string>
+    <string name="workspace_kb_import_failed">加入资料失败：%1$s</string>
+    <string name="workspace_kb_import_info">复制当前内容，之后的修改不会同步。</string>
+    <string name="workspace_kb_preview_binary">无法预览此类型</string>
+    <string name="workspace_kb_preview_too_large">文本预览上限为 256 KB。</string>
+    <string name="workspace_kb_preview_failed">无法预览文件：%1$s</string>
+    <string name="workspace_picker_use_named">使用 %1$s</string>
+    <string name="workspace_tag_gone_on_uninstall">卸载应用时删除</string>
+    <string name="workspace_tag_kept_on_uninstall">卸载后保留</string>
+    <string name="workspace_picker_private_desc">只有这个会话能用</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="workspace_picker_private_desc_linux">只有这个会话能用 · Linux 中为 %1$s</string>
+    <string name="workspace_picker_shared_folder">共享文件夹</string>
+    <string name="workspace_picker_shared_folder_desc">所有会话都能用</string>
+    <string name="workspace_picker_shared_volume_desc">所有会话和其它应用都能访问</string>
+    <string name="workspace_tag_backed_up">进备份</string>
+    <string name="workspace_tag_kept_on_delete">删会话时可选保留</string>
+</resources>

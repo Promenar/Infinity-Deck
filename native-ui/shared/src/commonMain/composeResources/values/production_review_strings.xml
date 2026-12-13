@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="production_review_send">Send</string>
+    <string name="production_review_send_count">Send %1$d</string>
+    <string name="production_review_approve">Approve</string>
+    <string name="production_review_reject">Reject</string>
+    <string name="production_review_suggest">Suggest</string>
+    <string name="production_review_pending">Pending</string>
+    <string name="production_review_approved">Approved</string>
+    <string name="production_review_rejected">Rejected</string>
+    <string name="production_review_unsent">Unsent</string>
+    <string name="production_review_approved_unsent">Approved · Unsent</string>
+    <string name="production_review_rejected_unsent">Rejected · Unsent</string>
+    <string name="production_review_suggestion_unsent">Suggestion · Unsent</string>
+    <string name="production_review_queued">Queued</string>
+    <string name="production_review_approved_queued">Approved · Queued</string>
+    <string name="production_review_rejected_queued">Rejected · Queued</string>
+    <string name="production_review_already_queued">Previous round queued</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <plurals name="production_review_queued_round">
+        <item quantity="one">Queued · Round %1$d · %2$d item</item>
+        <item quantity="other">Queued · Round %1$d · %2$d items</item>
+    </plurals>
+    <string name="production_review_reason">Reason</string>
+    <string name="production_review_reject_reason">Rejection reason</string>
+    <string name="production_review_pending_suggestion">Pending suggestion</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
+    <string name="production_review_card_title">%1$s · Review</string>
+    <string name="production_review_content">Suggestion</string>
+    <string name="production_review_actions">Review</string>
+    <string name="production_review_busy">Session unavailable · Not sent</string>
+    <string name="production_review_busy_importing">Importing document · Not sent</string>
+    <string name="production_review_busy_approval">Session has pending approvals · Not sent</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <plurals name="production_review_sent">
+        <item quantity="one">Sent · Round %1$d · %2$d item</item>
+        <item quantity="other">Sent · Round %1$d · %2$d items</item>
+    </plurals>
+    <string name="production_review_rounds">Review history</string>
+    <string name="production_review_round">Round %1$d</string>
+    <plurals name="production_review_round_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+
+    <string name="production_cost_section">Cost</string>
+    <string name="production_cost_unit">Generations</string>
+    <string name="production_cost_none">No generations</string>
+    <string name="production_cost_failed">Failed %1$d</string>
+    <plurals name="production_cost_times">
+        <item quantity="one">%d time</item>
+        <item quantity="other">%d times</item>
+    </plurals>
+    <plurals name="production_cost_generated">
+        <item quantity="one">Generated %d time</item>
+        <item quantity="other">Generated %d times</item>
+    </plurals>
+
+    <string name="production_task_cancel">Cancel</string>
+    <string name="p2_task_canceled">Canceled</string>
+
+    <string name="media_settings_templates_in_session">Managed in chat.</string>
+
+    <string name="comfy_template_approval_new">New workflow</string>
+    <string name="comfy_template_approval_edit">Edit workflow</string>
+    <string name="comfy_template_approval_template">Workflow</string>
+    <string name="comfy_template_approval_host">Host</string>
+    <string name="comfy_template_approval_nodes">Nodes</string>
+    <string name="comfy_template_approval_added">Added %1$s</string>
+    <string name="comfy_template_approval_removed">Removed %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="comfy_template_approval_model">Model · %1$s</string>
+
+    <string name="production_review_entry">Review</string>
+    <string name="production_review_edit">Edit review</string>
+    <string name="production_review_save">Save</string>
+    <string name="production_review_approve_note">Approval note</string>
+    <string name="production_review_note_optional_approve">Approval note (optional)</string>
+    <string name="production_review_note_optional_reject">Rejection reason (optional)</string>
+    <string name="production_review_note_required_suggest">Suggestion (required)</string>
+    <string name="production_review_note_placeholder">Enter review note or revision feedback…</string>
+    <string name="production_review_retract_approve">Retract</string>
+    <string name="production_review_retract_reject">Retract</string>
+    <string name="production_review_retract_suggest">Retract</string>
+    <string name="production_review_has_unsent_suggestion">Pending feedback saved (switch to Suggest)</string>
+    <string name="production_review_footer_staged">Staged for this round, editable anytime</string>
+    <string name="production_review_footer_pending">No review decision yet</string>
+    <string name="production_review_footer_suggest">Share improvement or revision feedback</string>
+
+    <string name="production_script_fullscreen">Full view</string>
+    <string name="production_script_expand_full">Expand</string>
+    <string name="production_script_collapse">Collapse</string>
+    <string name="production_script_char_count">%1$d chars</string>
+    <string name="production_script_scrollable_hint">Scrollable</string>
+    <string name="production_script_loading">Loading script…</string>
+    <string name="production_script_unavailable">Preview unavailable. Open file above.</string>
+
+    <string name="production_lock_approval_where">Production change</string>
+    <string name="production_lock_approval_tag">Locked items</string>
+    <string name="production_lock_approval_title">Modify locked items</string>
+    <string name="production_lock_approval_approve_btn">Allow changes</string>
+    <string name="production_lock_outcome_keep_locked">Stays locked</string>
+    <string name="production_lock_outcome_return_review">Returns to review</string>
+    <string name="production_lock_outcome_permanent_remove">Permanent removal</string>
+    <string name="production_lock_unlocked_summary_one">Also includes %1$d unlocked update: %2$s</string>
+    <string name="production_lock_unlocked_summary_more">Also includes %1$d unlocked updates: %2$s</string>
+    <string name="production_lock_diff_old_empty">None</string>
+    <string name="production_lock_diff_cleared">Cleared</string>
+</resources>

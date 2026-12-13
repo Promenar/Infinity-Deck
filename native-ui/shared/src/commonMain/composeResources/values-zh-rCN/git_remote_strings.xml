@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="git_credentials_entry_count">
+        <item quantity="other">已保存 %1$d 个主机</item>
+    </plurals>
+    <string name="git_credentials_token_hint">同主机将覆盖原令牌；GitHub 需仓库读写权限。</string>
+    <string name="git_credentials_host_label">主机</string>
+    <string name="git_credentials_username_label">用户名</string>
+    <string name="git_credentials_token_label">访问令牌</string>
+    <string name="git_credentials_saving">正在保存…</string>
+    <string name="git_credentials_saved">已保存 %1$s 的凭据</string>
+    <string name="git_credentials_deleted">已删除 %1$s 的凭据</string>
+    <string name="git_credentials_invalid_host">主机名无效，例如 github.com 或 git.example.com:8443</string>
+    <string name="git_credentials_invalid_username">用户名不能为空，也不能含空格或冒号。</string>
+    <string name="git_credentials_invalid_token">令牌不能包含空格或无效字符。</string>
+    <string name="git_credentials_load_failed">无法读取已保存的凭据。</string>
+    <string name="git_credentials_save_failed">凭据保存失败，请重试。</string>
+    <string name="git_credentials_delete_failed">凭据删除失败，请重试。</string>
+</resources>
