@@ -352,7 +352,8 @@ internal fun RichContentWebViewInternal(
             val cachedHeight = RichContentHeightCache.get(heightKey)
             mutableIntStateOf((cachedHeight ?: minHeight).coerceIn(minHeight, maxHeight))
         }
-        val sizeModifier = if (constraints.hasFixedHeight) {
+        val hasFixedHeight = constraints.hasFixedHeight
+        val sizeModifier = if (hasFixedHeight) {
             Modifier.fillMaxSize()
         } else {
             Modifier.fillMaxWidth().height(webViewHeight.dp)
@@ -369,7 +370,7 @@ internal fun RichContentWebViewInternal(
                     minHeight = minHeight,
                     maxHeight = maxHeight,
                     viewportWidthDp = widthDp.coerceAtLeast(320),
-                    fixedHeight = constraints.hasFixedHeight,
+                    fixedHeight = hasFixedHeight,
                     heightKey = heightKey,
                     workspaceMediaSource = workspaceMediaSource,
                     onHeightMeasured = { measuredKey, measured ->
