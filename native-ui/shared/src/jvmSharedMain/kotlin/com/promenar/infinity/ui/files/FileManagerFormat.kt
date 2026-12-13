@@ -1,10 +1,8 @@
 package com.promenar.infinity.ui.files
 
-import com.promenar.infinity.domain.files.FileRef
-import android.content.res.Resources
-import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Computer
@@ -14,37 +12,102 @@ import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Workspaces
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.promenar.infinity.R
-import com.promenar.infinity.domain.files.FileItem
-import com.promenar.infinity.domain.files.FileLocationKind
-import com.promenar.infinity.domain.files.FileOpCode
-import com.promenar.infinity.domain.files.FileSortKey
-import com.promenar.infinity.domain.files.FileTypeFilter
-import com.promenar.infinity.domain.files.FileKnowledge
 import com.promenar.infinity.domain.files.FileCollectionTag
 import com.promenar.infinity.domain.files.FileCollectionTagKind
 import com.promenar.infinity.domain.files.FileGraphState
+import com.promenar.infinity.domain.files.FileItem
+import com.promenar.infinity.domain.files.FileKnowledge
+import com.promenar.infinity.domain.files.FileLocationKind
+import com.promenar.infinity.domain.files.FileOpCode
+import com.promenar.infinity.domain.files.FileRef
+import com.promenar.infinity.domain.files.FileSortKey
+import com.promenar.infinity.domain.files.FileTypeFilter
 import com.promenar.infinity.domain.files.FolderCollectionKind
 import com.promenar.infinity.domain.files.FolderCollectionSummary
 import com.promenar.infinity.domain.files.KnowledgeIndexState
 import com.promenar.infinity.domain.library.PendingStage
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_kind_archive_kb
+import com.promenar.infinity.resources.explorer_notice_archive_kb_done
+import com.promenar.infinity.resources.fm_error_conflict
+import com.promenar.infinity.resources.fm_error_invalid_name
+import com.promenar.infinity.resources.fm_error_io
+import com.promenar.infinity.resources.fm_error_name_exists
+import com.promenar.infinity.resources.fm_error_no_space
+import com.promenar.infinity.resources.fm_error_not_found
+import com.promenar.infinity.resources.fm_error_permission_lost
+import com.promenar.infinity.resources.fm_error_read_only
+import com.promenar.infinity.resources.fm_error_too_large
+import com.promenar.infinity.resources.fm_error_unsupported
+import com.promenar.infinity.resources.fm_kind_compress
+import com.promenar.infinity.resources.fm_kind_copy
+import com.promenar.infinity.resources.fm_kind_create
+import com.promenar.infinity.resources.fm_kind_delete
+import com.promenar.infinity.resources.fm_kind_extract
+import com.promenar.infinity.resources.fm_kind_import
+import com.promenar.infinity.resources.fm_kind_move
+import com.promenar.infinity.resources.fm_kind_pin
+import com.promenar.infinity.resources.fm_kind_rename
+import com.promenar.infinity.resources.fm_knowledge_failed
+import com.promenar.infinity.resources.fm_knowledge_indexed
+import com.promenar.infinity.resources.fm_knowledge_indexing
+import com.promenar.infinity.resources.fm_knowledge_none
+import com.promenar.infinity.resources.fm_knowledge_queued
+import com.promenar.infinity.resources.fm_knowledge_stale
+import com.promenar.infinity.resources.fm_knowledge_unsupported
+import com.promenar.infinity.resources.fm_notice_compressed
+import com.promenar.infinity.resources.fm_notice_copied
+import com.promenar.infinity.resources.fm_notice_copied_to
+import com.promenar.infinity.resources.fm_notice_created
+import com.promenar.infinity.resources.fm_notice_extracted
+import com.promenar.infinity.resources.fm_notice_failed
+import com.promenar.infinity.resources.fm_notice_failed_some
+import com.promenar.infinity.resources.fm_notice_imported
+import com.promenar.infinity.resources.fm_notice_moved
+import com.promenar.infinity.resources.fm_notice_moved_to
+import com.promenar.infinity.resources.fm_notice_pinned
+import com.promenar.infinity.resources.fm_notice_renamed
+import com.promenar.infinity.resources.fm_sort_modified
+import com.promenar.infinity.resources.fm_sort_name
+import com.promenar.infinity.resources.fm_sort_size
+import com.promenar.infinity.resources.fm_sort_type
+import com.promenar.infinity.resources.fm_type_archive
+import com.promenar.infinity.resources.fm_type_audio
+import com.promenar.infinity.resources.fm_type_code
+import com.promenar.infinity.resources.fm_type_document
+import com.promenar.infinity.resources.fm_type_image
+import com.promenar.infinity.resources.fm_type_other
+import com.promenar.infinity.resources.fm_type_video
+import com.promenar.infinity.resources.kda_mode_standalone
+import com.promenar.infinity.resources.lrc_extracted
+import com.promenar.infinity.resources.lrc_graph_confirm
+import com.promenar.infinity.resources.lrc_graph_extracted
+import com.promenar.infinity.resources.lrc_graph_failed
+import com.promenar.infinity.resources.lrc_graph_partial
+import com.promenar.infinity.resources.lrc_kind_shared
+import com.promenar.infinity.resources.lrc_kind_work
+import com.promenar.infinity.resources.permanent_delete_success
 import com.promenar.infinity.ui.common.motion.IndexMotionPhase
 import com.promenar.infinity.ui.common.motion.IndexMotionState
 import com.promenar.infinity.ui.files.state.FileCrumb
 import com.promenar.infinity.ui.files.state.FileManagerNotice
 import com.promenar.infinity.ui.files.state.FileManagerUiState
 import com.promenar.infinity.ui.media.formatMediaSize
-import androidx.compose.runtime.staticCompositionLocalOf
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * 资源管理器的纯展示换算：文件类别、徽标文字、大小与时间、资料状态与操作结果文案。
@@ -182,32 +245,29 @@ internal fun isValidFileName(name: String): Boolean {
     return trimmed.isNotEmpty() && '/' !in trimmed && '\\' !in trimmed && trimmed != "." && trimmed != ".."
 }
 
-@StringRes
-internal fun sortKeyLabel(key: FileSortKey): Int = when (key) {
-    FileSortKey.NAME -> R.string.fm_sort_name
-    FileSortKey.MODIFIED -> R.string.fm_sort_modified
-    FileSortKey.SIZE -> R.string.fm_sort_size
-    FileSortKey.TYPE -> R.string.fm_sort_type
+internal fun sortKeyLabelResource(key: FileSortKey): StringResource = when (key) {
+    FileSortKey.NAME -> Res.string.fm_sort_name
+    FileSortKey.MODIFIED -> Res.string.fm_sort_modified
+    FileSortKey.SIZE -> Res.string.fm_sort_size
+    FileSortKey.TYPE -> Res.string.fm_sort_type
 }
 
-@StringRes
-internal fun typeFilterLabel(filter: FileTypeFilter): Int = when (filter) {
-    FileTypeFilter.DOCUMENT -> R.string.fm_type_document
-    FileTypeFilter.IMAGE -> R.string.fm_type_image
-    FileTypeFilter.AUDIO -> R.string.fm_type_audio
-    FileTypeFilter.VIDEO -> R.string.fm_type_video
-    FileTypeFilter.ARCHIVE -> R.string.fm_type_archive
-    FileTypeFilter.CODE -> R.string.fm_type_code
-    FileTypeFilter.OTHER -> R.string.fm_type_other
+internal fun typeFilterLabelResource(filter: FileTypeFilter): StringResource = when (filter) {
+    FileTypeFilter.DOCUMENT -> Res.string.fm_type_document
+    FileTypeFilter.IMAGE -> Res.string.fm_type_image
+    FileTypeFilter.AUDIO -> Res.string.fm_type_audio
+    FileTypeFilter.VIDEO -> Res.string.fm_type_video
+    FileTypeFilter.ARCHIVE -> Res.string.fm_type_archive
+    FileTypeFilter.CODE -> Res.string.fm_type_code
+    FileTypeFilter.OTHER -> Res.string.fm_type_other
 }
 
 /** 列表行只给需要用户留意的资料状态加徽标；已索引、未加入与不支持不显示。 */
-@StringRes
-internal fun knowledgeBadgeLabel(state: KnowledgeIndexState): Int? = when (state) {
-    KnowledgeIndexState.FAILED -> R.string.fm_knowledge_failed
-    KnowledgeIndexState.QUEUED -> R.string.fm_knowledge_queued
-    KnowledgeIndexState.STALE -> R.string.fm_knowledge_stale
-    KnowledgeIndexState.INDEXING -> R.string.fm_knowledge_indexing
+internal fun knowledgeBadgeLabelResource(state: KnowledgeIndexState): StringResource? = when (state) {
+    KnowledgeIndexState.FAILED -> Res.string.fm_knowledge_failed
+    KnowledgeIndexState.QUEUED -> Res.string.fm_knowledge_queued
+    KnowledgeIndexState.STALE -> Res.string.fm_knowledge_stale
+    KnowledgeIndexState.INDEXING -> Res.string.fm_knowledge_indexing
     KnowledgeIndexState.NONE, KnowledgeIndexState.INDEXED, KnowledgeIndexState.UNSUPPORTED -> null
 }
 
@@ -218,7 +278,7 @@ internal sealed interface FileRowStatus {
 }
 
 internal fun FileKnowledge.rowStatus(): FileRowStatus? {
-    if (knowledgeBadgeLabel(state) != null) return FileRowStatus.Index(state)
+    if (knowledgeBadgeLabelResource(state) != null) return FileRowStatus.Index(state)
     return when (val g = graph) {
         null, FileGraphState.NOT_EXTRACTED -> null
         else -> FileRowStatus.Graph(g)
@@ -226,30 +286,31 @@ internal fun FileKnowledge.rowStatus(): FileRowStatus? {
 }
 
 /** 图谱状态的短语；已抽取用图标表达，这里给的是它的无障碍描述。 */
-@StringRes
-internal fun graphStatusLabel(state: FileGraphState): Int? = when (state) {
-    FileGraphState.EXTRACTED -> R.string.lrc_graph_extracted
-    FileGraphState.PARTIAL -> R.string.lrc_graph_partial
-    FileGraphState.CONFIRMATION_REQUIRED -> R.string.lrc_graph_confirm
-    FileGraphState.FAILED -> R.string.lrc_graph_failed
+internal fun graphStatusLabelResource(state: FileGraphState): StringResource? = when (state) {
+    FileGraphState.EXTRACTED -> Res.string.lrc_graph_extracted
+    FileGraphState.PARTIAL -> Res.string.lrc_graph_partial
+    FileGraphState.CONFIRMATION_REQUIRED -> Res.string.lrc_graph_confirm
+    FileGraphState.FAILED -> Res.string.lrc_graph_failed
     FileGraphState.NOT_EXTRACTED -> null
 }
 
 /** 合集标签文字：独立合集与通用知识用固定名，其它合集用合集名。 */
-internal fun FileCollectionTag.label(resources: Resources): String = when (kind) {
-    FileCollectionTagKind.STANDALONE -> resources.getString(R.string.kda_mode_standalone)
-    FileCollectionTagKind.SHARED -> resources.getString(R.string.lrc_kind_shared)
+@Composable
+internal fun FileCollectionTag.labelText(): String = when (kind) {
+    FileCollectionTagKind.STANDALONE -> stringResource(Res.string.kda_mode_standalone)
+    FileCollectionTagKind.SHARED -> stringResource(Res.string.lrc_kind_shared)
     FileCollectionTagKind.COLLECTION -> title
 }
 
 /** 文件夹合集的元信息段：类型（并入上级时为上级作品名）与“已抽取 n/m”。 */
-internal fun FolderCollectionSummary.metaSegments(resources: Resources): List<String> = listOf(
+@Composable
+internal fun FolderCollectionSummary.metaSegmentTexts(): List<String> = listOf(
     when (kind) {
-        FolderCollectionKind.WORK -> resources.getString(R.string.lrc_kind_work)
-        FolderCollectionKind.SHARED -> resources.getString(R.string.lrc_kind_shared)
+        FolderCollectionKind.WORK -> stringResource(Res.string.lrc_kind_work)
+        FolderCollectionKind.SHARED -> stringResource(Res.string.lrc_kind_shared)
         FolderCollectionKind.MERGED -> title
     },
-    resources.getString(R.string.lrc_extracted, extracted, total),
+    stringResource(Res.string.lrc_extracted, extracted, total),
 )
 
 /**
@@ -272,81 +333,78 @@ internal fun FileKnowledge.indexMotionState(): IndexMotionState? {
 }
 
 /** 信息卡里的完整资料状态。 */
-@StringRes
-internal fun knowledgeStateLabel(state: KnowledgeIndexState): Int = when (state) {
-    KnowledgeIndexState.NONE -> R.string.fm_knowledge_none
-    KnowledgeIndexState.QUEUED -> R.string.fm_knowledge_queued
-    KnowledgeIndexState.INDEXING -> R.string.fm_knowledge_indexing
-    KnowledgeIndexState.INDEXED -> R.string.fm_knowledge_indexed
-    KnowledgeIndexState.FAILED -> R.string.fm_knowledge_failed
-    KnowledgeIndexState.STALE -> R.string.fm_knowledge_stale
-    KnowledgeIndexState.UNSUPPORTED -> R.string.fm_knowledge_unsupported
+internal fun knowledgeStateLabelResource(state: KnowledgeIndexState): StringResource = when (state) {
+    KnowledgeIndexState.NONE -> Res.string.fm_knowledge_none
+    KnowledgeIndexState.QUEUED -> Res.string.fm_knowledge_queued
+    KnowledgeIndexState.INDEXING -> Res.string.fm_knowledge_indexing
+    KnowledgeIndexState.INDEXED -> Res.string.fm_knowledge_indexed
+    KnowledgeIndexState.FAILED -> Res.string.fm_knowledge_failed
+    KnowledgeIndexState.STALE -> Res.string.fm_knowledge_stale
+    KnowledgeIndexState.UNSUPPORTED -> Res.string.fm_knowledge_unsupported
 }
 
-@StringRes
-internal fun opCodeReason(code: FileOpCode): Int = when (code) {
-    FileOpCode.NAME_EXISTS -> R.string.fm_error_name_exists
-    FileOpCode.INVALID_NAME -> R.string.fm_error_invalid_name
-    FileOpCode.NOT_FOUND -> R.string.fm_error_not_found
-    FileOpCode.READ_ONLY -> R.string.fm_error_read_only
-    FileOpCode.PERMISSION_LOST -> R.string.fm_error_permission_lost
-    FileOpCode.TOO_LARGE -> R.string.fm_error_too_large
-    FileOpCode.NO_SPACE -> R.string.fm_error_no_space
-    FileOpCode.UNSUPPORTED -> R.string.fm_error_unsupported
-    FileOpCode.CONFLICT -> R.string.fm_error_conflict
-    FileOpCode.IO -> R.string.fm_error_io
+internal fun opCodeReasonResource(code: FileOpCode): StringResource = when (code) {
+    FileOpCode.NAME_EXISTS -> Res.string.fm_error_name_exists
+    FileOpCode.INVALID_NAME -> Res.string.fm_error_invalid_name
+    FileOpCode.NOT_FOUND -> Res.string.fm_error_not_found
+    FileOpCode.READ_ONLY -> Res.string.fm_error_read_only
+    FileOpCode.PERMISSION_LOST -> Res.string.fm_error_permission_lost
+    FileOpCode.TOO_LARGE -> Res.string.fm_error_too_large
+    FileOpCode.NO_SPACE -> Res.string.fm_error_no_space
+    FileOpCode.UNSUPPORTED -> Res.string.fm_error_unsupported
+    FileOpCode.CONFLICT -> Res.string.fm_error_conflict
+    FileOpCode.IO -> Res.string.fm_error_io
 }
 
-@StringRes
-private fun noticeKindLabel(kind: FileManagerNotice.Kind): Int = when (kind) {
-    FileManagerNotice.Kind.CREATE -> R.string.fm_kind_create
-    FileManagerNotice.Kind.RENAME -> R.string.fm_kind_rename
-    FileManagerNotice.Kind.COPY -> R.string.fm_kind_copy
-    FileManagerNotice.Kind.MOVE -> R.string.fm_kind_move
-    FileManagerNotice.Kind.DELETE -> R.string.fm_kind_delete
-    FileManagerNotice.Kind.COMPRESS -> R.string.fm_kind_compress
-    FileManagerNotice.Kind.EXTRACT -> R.string.fm_kind_extract
-    FileManagerNotice.Kind.IMPORT -> R.string.fm_kind_import
-    FileManagerNotice.Kind.PIN -> R.string.fm_kind_pin
-    FileManagerNotice.Kind.ARCHIVE_KB -> R.string.explorer_kind_archive_kb
+private fun noticeKindLabelResource(kind: FileManagerNotice.Kind): StringResource = when (kind) {
+    FileManagerNotice.Kind.CREATE -> Res.string.fm_kind_create
+    FileManagerNotice.Kind.RENAME -> Res.string.fm_kind_rename
+    FileManagerNotice.Kind.COPY -> Res.string.fm_kind_copy
+    FileManagerNotice.Kind.MOVE -> Res.string.fm_kind_move
+    FileManagerNotice.Kind.DELETE -> Res.string.fm_kind_delete
+    FileManagerNotice.Kind.COMPRESS -> Res.string.fm_kind_compress
+    FileManagerNotice.Kind.EXTRACT -> Res.string.fm_kind_extract
+    FileManagerNotice.Kind.IMPORT -> Res.string.fm_kind_import
+    FileManagerNotice.Kind.PIN -> Res.string.fm_kind_pin
+    FileManagerNotice.Kind.ARCHIVE_KB -> Res.string.explorer_kind_archive_kb
 }
 
-/** 操作结果的 Snackbar 文案。 */
-internal fun fileNoticeText(resources: Resources, notice: FileManagerNotice): String = when (notice) {
-    is FileManagerNotice.Done -> doneText(resources, notice)
+/** 操作结果的 Snackbar 文案（跨端挂起加载，零 Android Resources 依赖）。 */
+internal suspend fun fileNoticeText(notice: FileManagerNotice): String = when (notice) {
+    is FileManagerNotice.Done -> doneText(notice)
     is FileManagerNotice.Failed -> {
-        val action = resources.getString(noticeKindLabel(notice.kind))
-        val reason = resources.getString(opCodeReason(notice.code))
+        val action = getString(noticeKindLabelResource(notice.kind))
+        val reason = getString(opCodeReasonResource(notice.code))
         if (notice.total > 1 && notice.failedCount < notice.total) {
-            resources.getString(R.string.fm_notice_failed_some, action, notice.failedCount, notice.total, reason)
+            getString(Res.string.fm_notice_failed_some, action, notice.failedCount, notice.total, reason)
         } else {
-            resources.getString(R.string.fm_notice_failed, action, reason)
+            getString(Res.string.fm_notice_failed, action, reason)
         }
     }
 }
 
-private fun doneText(resources: Resources, notice: FileManagerNotice.Done): String {
+private suspend fun doneText(notice: FileManagerNotice.Done): String {
     val n = notice.count
     val target = notice.target
     return when (notice.kind) {
-        FileManagerNotice.Kind.CREATE -> resources.getString(R.string.fm_notice_created)
-        FileManagerNotice.Kind.RENAME -> resources.getString(R.string.fm_notice_renamed)
+        FileManagerNotice.Kind.CREATE -> getString(Res.string.fm_notice_created)
+        FileManagerNotice.Kind.RENAME -> getString(Res.string.fm_notice_renamed)
         FileManagerNotice.Kind.COPY -> if (target != null) {
-            resources.getQuantityString(R.plurals.fm_notice_copied_to, n, n, target)
+            getPluralString(Res.plurals.fm_notice_copied_to, n, n, target)
         } else {
-            resources.getQuantityString(R.plurals.fm_notice_copied, n, n)
+            getPluralString(Res.plurals.fm_notice_copied, n, n)
         }
         FileManagerNotice.Kind.MOVE -> if (target != null) {
-            resources.getQuantityString(R.plurals.fm_notice_moved_to, n, n, target)
+            getPluralString(Res.plurals.fm_notice_moved_to, n, n, target)
         } else {
-            resources.getQuantityString(R.plurals.fm_notice_moved, n, n)
+            getPluralString(Res.plurals.fm_notice_moved, n, n)
         }
-        FileManagerNotice.Kind.DELETE -> resources.getQuantityString(R.plurals.permanent_delete_success, n, n)
-        FileManagerNotice.Kind.COMPRESS -> resources.getString(R.string.fm_notice_compressed)
-        FileManagerNotice.Kind.EXTRACT -> resources.getString(R.string.fm_notice_extracted)
-        FileManagerNotice.Kind.IMPORT -> resources.getQuantityString(R.plurals.fm_notice_imported, n, n)
-        FileManagerNotice.Kind.PIN -> resources.getString(R.string.fm_notice_pinned)
-        FileManagerNotice.Kind.ARCHIVE_KB -> resources.getString(R.string.explorer_notice_archive_kb_done, n)
+        FileManagerNotice.Kind.DELETE -> getPluralString(Res.plurals.permanent_delete_success, n, n)
+        FileManagerNotice.Kind.COMPRESS -> getString(Res.string.fm_notice_compressed)
+        FileManagerNotice.Kind.EXTRACT -> getString(Res.string.fm_notice_extracted)
+        FileManagerNotice.Kind.IMPORT -> getPluralString(Res.plurals.fm_notice_imported, n, n)
+        FileManagerNotice.Kind.PIN -> getString(Res.string.fm_notice_pinned)
+        FileManagerNotice.Kind.ARCHIVE_KB -> getString(Res.string.explorer_notice_archive_kb_done, n)
     }
 }
 

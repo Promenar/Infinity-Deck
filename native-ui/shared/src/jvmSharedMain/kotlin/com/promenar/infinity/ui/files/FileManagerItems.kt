@@ -1,9 +1,5 @@
 package com.promenar.infinity.ui.files
 
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.IndexingIndicator
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -12,14 +8,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.graphicsLayer
-import com.promenar.infinity.ui.theme.InfinityMotion
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import com.promenar.infinity.ui.common.infinityContextClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,6 +39,7 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -56,15 +50,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Surface
-import com.promenar.infinity.domain.files.FileCollectionTag
-import com.promenar.infinity.domain.files.FileGraphState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -73,23 +63,41 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.domain.files.FileCollectionTag
+import com.promenar.infinity.domain.files.FileGraphState
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileKnowledge
 import com.promenar.infinity.domain.files.FileSort
 import com.promenar.infinity.domain.files.FileSortKey
 import com.promenar.infinity.domain.files.KnowledgeIndexState
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.fm_deselect_item
+import com.promenar.infinity.resources.fm_item_actions
+import com.promenar.infinity.resources.fm_item_count
+import com.promenar.infinity.resources.fm_select_item
+import com.promenar.infinity.resources.fm_sort_ascending
+import com.promenar.infinity.resources.fm_sort_descending
+import com.promenar.infinity.resources.fm_sort_folders_first
+import com.promenar.infinity.resources.fm_sort_title
+import com.promenar.infinity.resources.fm_up_level
+import com.promenar.infinity.ui.common.IndexingIndicator
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.files.state.FileCrumb
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * 资源管理器的条目级部件：类型徽标、资料状态徽标、面包屑、排序按钮、列表行、网格格子与“..”上一级。
@@ -164,7 +172,7 @@ private const val FileKindToneAlpha = 0.16f
 @Composable
 internal fun KnowledgeBadge(knowledge: FileKnowledge?, modifier: Modifier = Modifier) {
     val state = knowledge?.state ?: return
-    val label = knowledgeBadgeLabel(state) ?: return
+    val label = knowledgeBadgeLabelResource(state) ?: return
     val color = knowledgeStateColor(state)
     Row(
         modifier = modifier.padding(horizontal = InfinitySpacing.XSmall),
@@ -196,7 +204,7 @@ internal fun FileStatusBadge(knowledge: FileKnowledge?, modifier: Modifier = Mod
 
 @Composable
 private fun GraphStatusBadge(state: FileGraphState, modifier: Modifier = Modifier) {
-    val label = graphStatusLabel(state) ?: return
+    val label = graphStatusLabelResource(state) ?: return
     if (state == FileGraphState.EXTRACTED) {
         Icon(
             Icons.Rounded.Hub,
@@ -220,7 +228,6 @@ private fun GraphStatusBadge(state: FileGraphState, modifier: Modifier = Modifie
 /** 文档归属与所在文件夹不同时跟在文件名后的合集标签。 */
 @Composable
 internal fun FileCollectionTagChip(tag: FileCollectionTag, modifier: Modifier = Modifier) {
-    val resources = LocalContext.current.resources
     Surface(
         modifier = modifier.widthIn(max = 132.dp),
         shape = RoundedCornerShape(6.dp),
@@ -228,7 +235,7 @@ internal fun FileCollectionTagChip(tag: FileCollectionTag, modifier: Modifier = 
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
         Text(
-            text = tag.label(resources),
+            text = tag.labelText(),
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -320,14 +327,14 @@ internal fun FileSortButton(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
-    val keyLabel = stringResource(sortKeyLabel(sort.key))
-    val directionLabel = stringResource(if (sort.ascending) R.string.fm_sort_ascending else R.string.fm_sort_descending)
+    val keyLabel = stringResource(sortKeyLabelResource(sort.key))
+    val directionLabel = stringResource(if (sort.ascending) Res.string.fm_sort_ascending else Res.string.fm_sort_descending)
     Box(modifier) {
         Row(
             modifier = Modifier
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                 .clip(InfinityShapeTokens.Medium)
-                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.fm_sort_title)) { open = true }
+                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_sort_title)) { open = true }
                 .padding(horizontal = 8.dp)
                 .semantics(mergeDescendants = true) {}
                 .testTag(UiTags.FM_SORT),
@@ -356,10 +363,10 @@ internal fun FileSortButton(
             )
         }
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            InfinityMenuHeader(stringResource(R.string.fm_sort_title))
+            InfinityMenuHeader(stringResource(Res.string.fm_sort_title))
             FileSortKey.entries.forEach { key ->
                 InfinityMenuItem(
-                    text = { Text(stringResource(sortKeyLabel(key))) },
+                    text = { Text(stringResource(sortKeyLabelResource(key))) },
                     selected = sort.key == key,
                     onClick = {
                         open = false
@@ -369,18 +376,18 @@ internal fun FileSortButton(
             }
             InfinityMenuDivider()
             InfinityMenuItem(
-                text = { Text(stringResource(R.string.fm_sort_ascending)) },
+                text = { Text(stringResource(Res.string.fm_sort_ascending)) },
                 selected = sort.ascending,
                 onClick = { if (!sort.ascending) onToggleDirection() },
             )
             InfinityMenuItem(
-                text = { Text(stringResource(R.string.fm_sort_descending)) },
+                text = { Text(stringResource(Res.string.fm_sort_descending)) },
                 selected = !sort.ascending,
                 onClick = { if (sort.ascending) onToggleDirection() },
             )
             InfinityMenuDivider()
             InfinityMenuItem(
-                text = { Text(stringResource(R.string.fm_sort_folders_first)) },
+                text = { Text(stringResource(Res.string.fm_sort_folders_first)) },
                 selected = sort.foldersFirst,
                 onClick = onToggleFoldersFirst,
             )
@@ -398,13 +405,13 @@ internal fun fileMetaSegments(item: FileItem): List<String> {
     val collection = item.knowledge?.folderCollection?.takeIf { item.isDirectory }
     if (collection != null) {
         val count = item.childCount
-        val head = if (count != null) listOf(androidx.compose.ui.res.pluralStringResource(R.plurals.fm_item_count, count, count)) else emptyList()
-        return head + collection.metaSegments(LocalContext.current.resources)
+        val head = if (count != null) listOf(pluralStringResource(Res.plurals.fm_item_count, count, count)) else emptyList()
+        return head + collection.metaSegmentTexts()
     }
     return if (item.isDirectory) {
         val count = item.childCount
         if (count != null) {
-            listOf(androidx.compose.ui.res.pluralStringResource(R.plurals.fm_item_count, count, count), time)
+            listOf(pluralStringResource(Res.plurals.fm_item_count, count, count), time)
         } else {
             listOf(time)
         }
@@ -441,7 +448,7 @@ internal fun FileRow(
         animationSpec = tween(InfinityMotion.DurationShort),
         label = "fm_row_bg",
     )
-    val toggleLabel = stringResource(if (checked) R.string.fm_deselect_item else R.string.fm_select_item, item.name)
+    val toggleLabel = stringResource(if (checked) Res.string.fm_deselect_item else Res.string.fm_select_item, item.name)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -540,7 +547,7 @@ private fun RowMenuButton(item: FileItem, enabled: Boolean, menu: @Composable Co
     Box {
         InfinityIconButton(
             icon = Icons.Rounded.MoreVert,
-            contentDescription = stringResource(R.string.fm_item_actions, item.name),
+            contentDescription = stringResource(Res.string.fm_item_actions, item.name),
             onClick = { open = true },
             enabled = enabled,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -567,7 +574,7 @@ internal fun FileUpRow(parentTitle: String, onClick: () -> Unit, modifier: Modif
             .padding(horizontal = InfinitySpacing.Small)
             .graphicsLayer { this.alpha = alpha }
             .clip(RowShape)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.fm_up_level), onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(Res.string.fm_up_level), onClick = onClick)
             .heightIn(min = InfinitySpacing.RowTwoLineHeight)
             .padding(horizontal = 4.dp)
             .testTag(UiTags.FM_UP_ROW),
@@ -585,7 +592,7 @@ internal fun FileUpRow(parentTitle: String, onClick: () -> Unit, modifier: Modif
             )
             InfinityScrollingLine(Modifier.fillMaxWidth()) {
                 InfinityMetaLine(
-                    segments = listOf(stringResource(R.string.fm_up_level), parentTitle),
+                    segments = listOf(stringResource(Res.string.fm_up_level), parentTitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -613,7 +620,7 @@ internal fun FileTile(
         animationSpec = tween(InfinityMotion.DurationShort),
         label = "fm_tile_bg",
     )
-    val toggleLabel = stringResource(if (checked) R.string.fm_deselect_item else R.string.fm_select_item, item.name)
+    val toggleLabel = stringResource(if (checked) Res.string.fm_deselect_item else Res.string.fm_select_item, item.name)
     Column(
         modifier = modifier
             .clip(TileShape)
@@ -687,7 +694,7 @@ internal fun FileUpTile(onClick: () -> Unit, modifier: Modifier = Modifier, enab
             .graphicsLayer { this.alpha = alpha }
             .clip(TileShape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.fm_up_level), onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(Res.string.fm_up_level), onClick = onClick)
             .padding(horizontal = InfinitySpacing.Small, vertical = InfinitySpacing.Medium)
             .testTag(UiTags.FM_UP_ROW),
         horizontalAlignment = Alignment.CenterHorizontally,

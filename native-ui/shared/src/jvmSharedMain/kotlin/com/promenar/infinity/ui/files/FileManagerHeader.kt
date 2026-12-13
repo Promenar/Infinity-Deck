@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.files
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -15,8 +14,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -28,9 +30,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -55,15 +56,15 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -85,33 +86,98 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileTypeFilter
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_action_archive_kb
+import com.promenar.infinity.resources.explorer_action_copy_root
+import com.promenar.infinity.resources.explorer_action_move_root
+import com.promenar.infinity.resources.fm_back
+import com.promenar.infinity.resources.fm_close
+import com.promenar.infinity.resources.fm_compress
+import com.promenar.infinity.resources.fm_copy_to
+import com.promenar.infinity.resources.fm_delete
+import com.promenar.infinity.resources.fm_details
+import com.promenar.infinity.resources.fm_extract
+import com.promenar.infinity.resources.fm_folder_details
+import com.promenar.infinity.resources.fm_free_space
+import com.promenar.infinity.resources.fm_git_changes
+import com.promenar.infinity.resources.fm_git_clean
+import com.promenar.infinity.resources.fm_git_view
+import com.promenar.infinity.resources.fm_hide_hidden
+import com.promenar.infinity.resources.fm_import
+import com.promenar.infinity.resources.fm_locations_title
+import com.promenar.infinity.resources.fm_modified_any
+import com.promenar.infinity.resources.fm_modified_day
+import com.promenar.infinity.resources.fm_modified_month
+import com.promenar.infinity.resources.fm_modified_week
+import com.promenar.infinity.resources.fm_more
+import com.promenar.infinity.resources.fm_move_to
+import com.promenar.infinity.resources.fm_new_folder
+import com.promenar.infinity.resources.fm_new_text_file
+import com.promenar.infinity.resources.fm_open
+import com.promenar.infinity.resources.fm_open_with
+import com.promenar.infinity.resources.fm_pin
+import com.promenar.infinity.resources.fm_rename
+import com.promenar.infinity.resources.fm_search
+import com.promenar.infinity.resources.fm_search_clear
+import com.promenar.infinity.resources.fm_search_close
+import com.promenar.infinity.resources.fm_search_modified
+import com.promenar.infinity.resources.fm_search_placeholder
+import com.promenar.infinity.resources.fm_search_scope_folder
+import com.promenar.infinity.resources.fm_search_scope_location
+import com.promenar.infinity.resources.fm_search_type
+import com.promenar.infinity.resources.fm_search_type_clear
+import com.promenar.infinity.resources.fm_search_type_count
+import com.promenar.infinity.resources.fm_select
+import com.promenar.infinity.resources.fm_select_all
+import com.promenar.infinity.resources.fm_selected_count
+import com.promenar.infinity.resources.fm_selection_close
+import com.promenar.infinity.resources.fm_share
+import com.promenar.infinity.resources.fm_show_hidden
+import com.promenar.infinity.resources.fm_source_external_folder
+import com.promenar.infinity.resources.fm_source_external_folder_readonly
+import com.promenar.infinity.resources.fm_source_linux_home
+import com.promenar.infinity.resources.fm_source_local_folder
+import com.promenar.infinity.resources.fm_source_local_workspace
+import com.promenar.infinity.resources.fm_source_project_workspace
+import com.promenar.infinity.resources.fm_source_retained_workspace
+import com.promenar.infinity.resources.fm_source_sftp_remote
+import com.promenar.infinity.resources.fm_source_sftp_remote_readonly
+import com.promenar.infinity.resources.fm_source_shared_storage
+import com.promenar.infinity.resources.fm_source_storage
+import com.promenar.infinity.resources.fm_source_worktree
+import com.promenar.infinity.resources.fm_switch_location
+import com.promenar.infinity.resources.fm_unpin
+import com.promenar.infinity.resources.fm_view_grid
+import com.promenar.infinity.resources.fm_view_list
+import com.promenar.infinity.resources.sheet_tool_user_skills
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
-import com.promenar.infinity.ui.common.InfinityTagScrollRow
-import androidx.compose.foundation.layout.PaddingValues
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
-import com.promenar.infinity.ui.common.InfinityPaneHeaderTitle
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityPaneHeaderTitle
+import com.promenar.infinity.ui.common.InfinityPanePresentation
+import com.promenar.infinity.ui.common.InfinityTagScrollRow
+import com.promenar.infinity.ui.common.InspectorPanelHeaderHeight
+import com.promenar.infinity.ui.common.InspectorPanelTopGap
+import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
+import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
+import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.pressFeedback
@@ -122,14 +188,17 @@ import com.promenar.infinity.ui.files.state.FileTransferMode
 import com.promenar.infinity.ui.files.state.FileViewMode
 import com.promenar.infinity.ui.hub.HubExpandButton
 import com.promenar.infinity.ui.testing.UiTags
-import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.rememberLastNonNull
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * 资源管理器页头：浏览、选择模式上下文栏与搜索三种形态，同一时刻只显示一种。
@@ -161,7 +230,7 @@ internal fun FileManagerTopBar(state: FileManagerUiState, actions: FileManagerUi
     ) { currentMode ->
         when (currentMode) {
             FileTopBarMode.SELECTION -> FileSelectionBar(state, actions, Modifier)
-            FileTopBarMode.SEARCH -> lastSearch?.let { FileSearchBar(state, it, actions, Modifier) }
+            FileTopBarMode.SEARCH -> if (lastSearch != null) FileSearchBar(state, lastSearch, actions, Modifier)
             FileTopBarMode.BROWSE -> FileBrowseBar(state, actions, Modifier)
         }
     }
@@ -175,13 +244,13 @@ internal fun FileManagerLeadingButton(leading: FileManagerLeading) {
         is FileManagerLeading.Restore -> HubExpandButton(expanded = true, onClick = leading.onRestore)
         is FileManagerLeading.Close -> InfinityIconButton(
             icon = Icons.Rounded.Close,
-            contentDescription = stringResource(R.string.fm_close),
+            contentDescription = stringResource(Res.string.fm_close),
             onClick = leading.onClose,
             modifier = Modifier.testTag(UiTags.FM_LEADING),
         )
         is FileManagerLeading.Leave -> InfinityIconButton(
             icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(R.string.fm_back),
+            contentDescription = stringResource(Res.string.fm_back),
             onClick = leading.onLeave,
             modifier = Modifier.testTag(UiTags.FM_LEADING),
         )
@@ -196,8 +265,7 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
         FileSettingsBrowseBar(state, actions, modifier)
         return
     }
-    val inInspector = com.promenar.infinity.ui.common.LocalInfinityPanePresentation.current ==
-        com.promenar.infinity.ui.common.InfinityPanePresentation.Inspector
+    val inInspector = LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector
     val hasLeading = host.leading != FileManagerLeading.None
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -205,8 +273,8 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
                 .fillMaxWidth()
                 .then(
                     if (inInspector) Modifier
-                        .padding(top = com.promenar.infinity.ui.common.InspectorPanelTopGap)
-                        .heightIn(min = com.promenar.infinity.ui.common.InspectorPanelHeaderHeight)
+                        .padding(top = InspectorPanelTopGap)
+                        .heightIn(min = InspectorPanelHeaderHeight)
                         .padding(
                             start = if (hasLeading) InfinitySpacing.XSmall else InfinitySpacing.ScreenHorizontal,
                             end = InfinitySpacing.XSmall,
@@ -235,7 +303,10 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
                 badgeInMeta = badgeInMeta,
             )
             // 仅在外屏无额外宿主页头按钮且标签可点（如知识图谱短计数）时放横向短胶囊；其余收进标题下信息行，防止窄屏挤压重叠。
-            host.folderBadge?.takeUnless { badgeInMeta }?.let { HostBadge(it) }
+            val inlineBadge = host.folderBadge?.takeUnless { badgeInMeta }
+            if (inlineBadge != null) {
+                HostBadge(inlineBadge)
+            }
             val currentLoc = state.location
             if (currentLoc?.capabilities?.supportsRootToggle == true) {
                 LinuxRootToggleControl(
@@ -247,7 +318,7 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
             host.headerActions?.invoke(this)
             InfinityIconButton(
                 icon = Icons.Rounded.Search,
-                contentDescription = stringResource(R.string.fm_search),
+                contentDescription = stringResource(Res.string.fm_search),
                 onClick = actions.controller::startSearch,
                 modifier = Modifier.testTag(UiTags.FM_SEARCH),
             )
@@ -255,7 +326,7 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
             Box {
                 InfinityIconButton(
                     icon = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.fm_more),
+                    contentDescription = stringResource(Res.string.fm_more),
                     onClick = { open = true },
                     modifier = Modifier.testTag(UiTags.FM_MORE),
                 )
@@ -265,8 +336,8 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
             }
         }
         if (inInspector) {
-            val chrome = com.promenar.infinity.ui.common.LocalFrostedChromeMaterial.current
-            androidx.compose.material3.HorizontalDivider(
+            val chrome = LocalFrostedChromeMaterial.current
+            HorizontalDivider(
                 color = chrome?.edgeDivider?.let { it.copy(alpha = it.alpha * 0.7f) }
                     ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             )
@@ -309,7 +380,7 @@ private fun FileSettingsBrowseBar(state: FileManagerUiState, actions: FileManage
         actions = {
             InfinityIconButton(
                 icon = Icons.Rounded.Search,
-                contentDescription = stringResource(R.string.fm_search),
+                contentDescription = stringResource(Res.string.fm_search),
                 onClick = controller::startSearch,
                 tint = scheme.onSurfaceVariant,
                 modifier = Modifier.testTag(UiTags.FM_SEARCH),
@@ -319,7 +390,7 @@ private fun FileSettingsBrowseBar(state: FileManagerUiState, actions: FileManage
             Box {
                 InfinityIconButton(
                     icon = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.fm_more),
+                    contentDescription = stringResource(Res.string.fm_more),
                     onClick = { open = true },
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.testTag(UiTags.FM_MORE),
@@ -353,23 +424,22 @@ internal fun FileManagerUiState.gitHeaderBranch(host: FileManagerHostSpec): Stri
 }
 
 /** 非 Git 普通文件夹在检视器双行页头第二行展示的目录来源/属性标签。 */
-@StringRes
-internal fun plainFolderSubtitleRes(location: FileLocation): Int = when (location.storageKind) {
+internal fun plainFolderSubtitleResource(location: FileLocation): StringResource = when (location.storageKind) {
     FileLocationStorageKind.EXTERNAL_MOUNT ->
-        if (location.capabilities.writable) R.string.fm_source_external_folder
-        else R.string.fm_source_external_folder_readonly
+        if (location.capabilities.writable) Res.string.fm_source_external_folder
+        else Res.string.fm_source_external_folder_readonly
     FileLocationStorageKind.SFTP_REMOTE ->
-        if (location.capabilities.writable) R.string.fm_source_sftp_remote
-        else R.string.fm_source_sftp_remote_readonly
-    FileLocationStorageKind.SHARED_STORAGE -> R.string.fm_source_shared_storage
-    FileLocationStorageKind.APP_PROJECT -> R.string.fm_source_project_workspace
-    FileLocationStorageKind.RETAINED_SESSION -> R.string.fm_source_retained_workspace
-    FileLocationStorageKind.BRANCH_WORKTREE -> R.string.fm_source_worktree
-    FileLocationStorageKind.LINUX_HOME -> R.string.fm_source_linux_home
-    FileLocationStorageKind.USER_SKILLS -> R.string.sheet_tool_user_skills
+        if (location.capabilities.writable) Res.string.fm_source_sftp_remote
+        else Res.string.fm_source_sftp_remote_readonly
+    FileLocationStorageKind.SHARED_STORAGE -> Res.string.fm_source_shared_storage
+    FileLocationStorageKind.APP_PROJECT -> Res.string.fm_source_project_workspace
+    FileLocationStorageKind.RETAINED_SESSION -> Res.string.fm_source_retained_workspace
+    FileLocationStorageKind.BRANCH_WORKTREE -> Res.string.fm_source_worktree
+    FileLocationStorageKind.LINUX_HOME -> Res.string.fm_source_linux_home
+    FileLocationStorageKind.USER_SKILLS -> Res.string.sheet_tool_user_skills
     FileLocationStorageKind.BUILTIN -> when (location.kind) {
-        FileLocationKind.KNOWLEDGE_BASE -> R.string.fm_source_storage
-        else -> R.string.fm_source_local_workspace
+        FileLocationKind.KNOWLEDGE_BASE -> Res.string.fm_source_storage
+        else -> Res.string.fm_source_local_workspace
     }
 }
 
@@ -405,9 +475,9 @@ private fun ExplorerGitMetaRow(branch: String, changes: Int?) {
             )
             Text(
                 text = if (changes > 0) {
-                    pluralStringResource(R.plurals.fm_git_changes, changes, changes)
+                    pluralStringResource(Res.plurals.fm_git_changes, changes, changes)
                 } else {
-                    stringResource(R.string.fm_git_clean)
+                    stringResource(Res.string.fm_git_clean)
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = if (changes > 0) domain.onWarningContainer else scheme.onSurfaceVariant,
@@ -424,14 +494,6 @@ private fun ExplorerGitMetaRow(branch: String, changes: Int?) {
     }
 }
 
-/**
- * 标题区统一收口为无卡片背景的轻页头：
- * - 检视器与含 Git 跳转的宿主采用与 Git/任务/状态页签一致的 B 档 56dp 大小字双行轻页头：
- *   - Git 仓库（单位置）：上行仓库名，下行「分支树 + 分支名 · 改动数 ›」，整块点按跳转 Git 页签；
- *   - Git 仓库（多位置）：上行位置名 + 主色 ▾ 切位置，下行 Git 元信息点按跳转 Git 页签；
- *   - 非 Git 普通文件夹：上行文件夹/工作区名（多位置带 ▾），下行展示目录属性/来源（避免与标题同名重复）。
- * - 非检视器普通页头保留原有单/双行与位置切换行为。
- */
 /** 决定页头小标签是收进标题下方信息行，还是以横向短胶囊放在外屏操作区前。 */
 internal fun shouldPlaceFolderBadgeInTitleMeta(
     badge: FileHeaderBadge?,
@@ -478,12 +540,13 @@ private fun FileHeaderTitle(
     val switchable = host.allowLocationSwitch && menuLocations.size > 1
     val locationTitle = state.location?.title.orEmpty()
     val freeBytes = state.location?.freeBytes
-    val plainInspectorSubtitle = if (inInspector && !hasGitHeader) {
-        state.location?.let { loc ->
-            val sourceLabel = stringResource(plainFolderSubtitleRes(loc))
-            sourceLabel.takeUnless { it == title }
-                ?: freeBytes?.let { stringResource(R.string.fm_free_space, formatFileSize(it)) }
-                ?: stringResource(R.string.fm_source_local_folder)
+    val currentLocation = state.location
+    val plainInspectorSubtitle = if (inInspector && !hasGitHeader && currentLocation != null) {
+        val sourceLabel = stringResource(plainFolderSubtitleResource(currentLocation))
+        when {
+            sourceLabel != title -> sourceLabel
+            freeBytes != null -> stringResource(Res.string.fm_free_space, formatFileSize(freeBytes))
+            else -> stringResource(Res.string.fm_source_local_folder)
         }
     } else {
         null
@@ -492,7 +555,7 @@ private fun FileHeaderTitle(
         plainInspectorSubtitle != null -> plainInspectorSubtitle
         switchable -> locationTitle
         state.path != "/" -> null
-        freeBytes != null -> stringResource(R.string.fm_free_space, formatFileSize(freeBytes))
+        freeBytes != null -> stringResource(Res.string.fm_free_space, formatFileSize(freeBytes))
         else -> null
     }
     var open by remember { mutableStateOf(false) }
@@ -517,7 +580,7 @@ private fun FileHeaderTitle(
                         .fillMaxWidth()
                         .heightIn(min = 32.dp)
                         .clip(InfinityShapeTokens.Small)
-                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.fm_switch_location)) { open = true }
+                        .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_switch_location)) { open = true }
                         .testTag(UiTags.FM_TITLE),
                 ) {
                     Text(
@@ -542,7 +605,7 @@ private fun FileHeaderTitle(
                         .fillMaxWidth()
                         .heightIn(min = 24.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.fm_git_view), onClick = onOpenGit)
+                        .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
                         .testTag(UiTags.FM_GIT_STRIP),
                 ) {
                     ExplorerGitMetaRow(gitBranch, state.location?.gitChangeCount)
@@ -557,10 +620,10 @@ private fun FileHeaderTitle(
                     .then(
                         when {
                             hasGitHeader -> Modifier
-                                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.fm_git_view), onClick = onOpenGit)
+                                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
                                 .testTag(UiTags.FM_GIT_STRIP)
                             switchable -> Modifier
-                                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.fm_switch_location)) { open = true }
+                                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_switch_location)) { open = true }
                             badgeClick != null -> Modifier
                                 .clickable(role = Role.Button, onClickLabel = badge.onClickLabel, onClick = badgeClick)
                             else -> Modifier
@@ -618,27 +681,31 @@ private fun FileHeaderTitle(
                         else -> {
                             val metaText = badge?.description ?: subtitle
                             AnimatedContent(targetState = title to metaText, transitionSpec = { InfinityMotion.fadeThrough() }, label = "fm_title") { (text, meta) ->
+                                val headerMeta: (@Composable RowScope.() -> Unit)? = if (meta != null) {
+                                    {
+                                        val badgeIcon = badge?.icon
+                                        if (badgeIcon != null) {
+                                            Icon(badgeIcon, contentDescription = null, tint = scheme.tertiary, modifier = Modifier.size(13.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                        Text(
+                                            text = meta,
+                                            color = if (switchable) scheme.primary else scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false, // wrap-check: allow 共享页头信息行固定单行横滑
+                                            modifier = Modifier.testTag(UiTags.FM_HOST_BADGE),
+                                        )
+                                        if (switchable) {
+                                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                } else {
+                                    null
+                                }
                                 InfinityPaneHeaderTitle(
                                     title = text,
                                     modifier = Modifier.fillMaxWidth(),
-                                    meta = meta?.let {
-                                        {
-                                            badge?.icon?.let { icon ->
-                                                Icon(icon, contentDescription = null, tint = scheme.tertiary, modifier = Modifier.size(13.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                            }
-                                            Text(
-                                                text = meta,
-                                                color = if (switchable) scheme.primary else scheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                softWrap = false, // wrap-check: allow 共享页头信息行固定单行横滑
-                                                modifier = Modifier.testTag(UiTags.FM_HOST_BADGE),
-                                            )
-                                            if (switchable) {
-                                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
-                                            }
-                                        }
-                                    },
+                                    meta = headerMeta,
                                 )
                             }
                         }
@@ -674,7 +741,7 @@ private fun FileHeaderTitle(
             }
         }
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            InfinityMenuHeader(host.locationSwitchHeader ?: stringResource(R.string.fm_locations_title))
+            InfinityMenuHeader(host.locationSwitchHeader ?: stringResource(Res.string.fm_locations_title))
             menuLocations.forEach { location ->
                 val selected = isQuickSwitchLocationSelected(location.id, state.location?.id)
                 InfinityMenuItem(
@@ -750,7 +817,10 @@ private fun HostBadge(badge: FileHeaderBadge) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            badge.icon?.let { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp)) }
+            val badgeIcon = badge.icon
+            if (badgeIcon != null) {
+                Icon(badgeIcon, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
+            }
             Text(
                 text = badge.text,
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
@@ -769,24 +839,25 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
     val writable = state.writable()
     // 设置次级页形态的新建在页头“＋”里，这里不再重复。
     if (writable && !actions.host.settingsPage) {
-        MenuAction(Icons.Rounded.CreateNewFolder, R.string.fm_new_folder, UiTags.FM_MENU_NEW_FOLDER) {
+        MenuAction(Icons.Rounded.CreateNewFolder, Res.string.fm_new_folder, UiTags.FM_MENU_NEW_FOLDER) {
             dismiss()
             actions.openDialog(FileManagerDialog.NewFolder)
         }
-        MenuAction(Icons.AutoMirrored.Rounded.NoteAdd, R.string.fm_new_text_file, UiTags.FM_MENU_NEW_FILE) {
+        MenuAction(Icons.AutoMirrored.Rounded.NoteAdd, Res.string.fm_new_text_file, UiTags.FM_MENU_NEW_FILE) {
             dismiss()
             actions.openDialog(FileManagerDialog.NewTextFile)
         }
-        actions.importFromDevice?.let { launch ->
-            MenuAction(Icons.Rounded.UploadFile, R.string.fm_import, UiTags.FM_MENU_IMPORT) {
+        val importAction = actions.importFromDevice
+        if (importAction != null) {
+            MenuAction(Icons.Rounded.UploadFile, Res.string.fm_import, UiTags.FM_MENU_IMPORT) {
                 dismiss()
-                launch()
+                importAction()
             }
         }
         InfinityMenuDivider()
     }
     InfinityMenuItem(
-        text = { Text(stringResource(R.string.fm_select)) },
+        text = { Text(stringResource(Res.string.fm_select)) },
         leadingIcon = { Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(MenuIconSize)) },
         enabled = state.items.isNotEmpty(),
         onClick = {
@@ -799,7 +870,7 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
     val grid = state.viewMode == FileViewMode.GRID
     MenuAction(
         if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-        if (grid) R.string.fm_view_list else R.string.fm_view_grid,
+        if (grid) Res.string.fm_view_list else Res.string.fm_view_grid,
         UiTags.FM_MENU_VIEW,
     ) {
         dismiss()
@@ -807,7 +878,7 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
     }
     MenuAction(
         if (state.showHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-        if (state.showHidden) R.string.fm_hide_hidden else R.string.fm_show_hidden,
+        if (state.showHidden) Res.string.fm_hide_hidden else Res.string.fm_show_hidden,
         UiTags.FM_MENU_HIDDEN,
     ) {
         dismiss()
@@ -816,7 +887,7 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
     InfinityMenuDivider()
     val showPinAction = shouldShowPinAction(actions.host.showPin, state)
     if (showPinAction) {
-        MenuAction(Icons.Rounded.PushPin, if (state.pinned) R.string.fm_unpin else R.string.fm_pin, UiTags.FM_MENU_PIN) {
+        MenuAction(Icons.Rounded.PushPin, if (state.pinned) Res.string.fm_unpin else Res.string.fm_pin, UiTags.FM_MENU_PIN) {
             dismiss()
             controller.togglePinCurrentFolder()
         }
@@ -826,7 +897,7 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
     if (currentLoc != null && currentLoc.id != "kb" && currentLoc.id != SESSIONS_LOCATION_ID &&
         currentLoc.capabilities.supportsArchiveToKnowledge
     ) {
-        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, R.string.explorer_action_archive_kb, "fm_menu_archive_kb") {
+        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, Res.string.explorer_action_archive_kb, "fm_menu_archive_kb") {
             dismiss()
             controller.archiveCurrentFolderToKnowledge()
         }
@@ -834,20 +905,20 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
     if (atRoot && currentLoc != null && currentLoc.id != "kb" &&
         currentLoc.id != SESSIONS_LOCATION_ID && currentLoc.id != LINUX_ROOT_LOCATION_ID
     ) {
-        MenuAction(Icons.Rounded.ContentCopy, R.string.explorer_action_copy_root, "fm_menu_copy_root") {
+        MenuAction(Icons.Rounded.ContentCopy, Res.string.explorer_action_copy_root, "fm_menu_copy_root") {
             dismiss()
             controller.openRootTransferPicker(FileTransferMode.COPY)
         }
         if (currentLoc.storageKind == FileLocationStorageKind.APP_PROJECT ||
             currentLoc.storageKind == FileLocationStorageKind.RETAINED_SESSION
         ) {
-            MenuAction(Icons.AutoMirrored.Rounded.DriveFileMove, R.string.explorer_action_move_root, "fm_menu_move_root") {
+            MenuAction(Icons.AutoMirrored.Rounded.DriveFileMove, Res.string.explorer_action_move_root, "fm_menu_move_root") {
                 dismiss()
                 controller.openRootTransferPicker(FileTransferMode.MOVE)
             }
         }
     }
-    MenuAction(Icons.Rounded.Info, R.string.fm_folder_details, UiTags.FM_MENU_FOLDER_DETAILS) {
+    MenuAction(Icons.Rounded.Info, Res.string.fm_folder_details, UiTags.FM_MENU_FOLDER_DETAILS) {
         dismiss()
         actions.openDialog(FileManagerDialog.FolderDetails)
     }
@@ -885,7 +956,7 @@ internal fun shouldShowPinAction(hostShowPin: Boolean, state: FileManagerUiState
 @Composable
 internal fun MenuAction(
     icon: ImageVector,
-    @StringRes label: Int,
+    label: StringResource,
     tag: String,
     enabled: Boolean = true,
     destructive: Boolean = false,
@@ -910,42 +981,42 @@ internal fun ColumnScope.FileItemMenu(item: FileItem, state: FileManagerUiState,
     val sessionEntry = state.location?.id == SESSIONS_LOCATION_ID
     InfinityMenuHeader(item.name)
     if (item.isDirectory) {
-        MenuAction(Icons.Rounded.FolderOpen, R.string.fm_open, UiTags.FM_ITEM_OPEN) {
+        MenuAction(Icons.Rounded.FolderOpen, Res.string.fm_open, UiTags.FM_ITEM_OPEN) {
             dismiss()
             controller.open(item)
         }
     } else {
-        MenuAction(Icons.AutoMirrored.Rounded.OpenInNew, R.string.fm_open_with, UiTags.FM_ITEM_OPEN) {
+        MenuAction(Icons.AutoMirrored.Rounded.OpenInNew, Res.string.fm_open_with, UiTags.FM_ITEM_OPEN) {
             dismiss()
             actions.openWith(item)
         }
     }
     if (writable) {
-        MenuAction(Icons.Rounded.DriveFileRenameOutline, R.string.fm_rename, UiTags.FM_ITEM_RENAME) {
+        MenuAction(Icons.Rounded.DriveFileRenameOutline, Res.string.fm_rename, UiTags.FM_ITEM_RENAME) {
             dismiss()
             actions.openDialog(FileManagerDialog.Rename(item))
         }
     }
     if (!sessionEntry) {
-        MenuAction(Icons.Rounded.ContentCopy, R.string.fm_copy_to, UiTags.FM_ITEM_COPY) {
+        MenuAction(Icons.Rounded.ContentCopy, Res.string.fm_copy_to, UiTags.FM_ITEM_COPY) {
             dismiss()
             controller.openTargetPicker(FileTransferMode.COPY, listOf(item))
         }
     }
     if (writable) {
-        MenuAction(Icons.AutoMirrored.Rounded.DriveFileMove, R.string.fm_move_to, UiTags.FM_ITEM_MOVE) {
+        MenuAction(Icons.AutoMirrored.Rounded.DriveFileMove, Res.string.fm_move_to, UiTags.FM_ITEM_MOVE) {
             dismiss()
             controller.openTargetPicker(FileTransferMode.MOVE, listOf(item))
         }
     }
     if (!sessionEntry && state.location?.capabilities?.supportsArchiveToKnowledge == true && state.location.id != "kb") {
-        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, R.string.explorer_action_archive_kb, "fm_item_archive_kb") {
+        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, Res.string.explorer_action_archive_kb, "fm_item_archive_kb") {
             dismiss()
             controller.archiveToKnowledge(listOf(item))
         }
     }
     if (!item.isDirectory) {
-        MenuAction(Icons.Rounded.Share, R.string.fm_share, UiTags.FM_ITEM_SHARE) {
+        MenuAction(Icons.Rounded.Share, Res.string.fm_share, UiTags.FM_ITEM_SHARE) {
             dismiss()
             actions.share(listOf(item))
         }
@@ -962,18 +1033,18 @@ internal fun ColumnScope.FileItemMenu(item: FileItem, state: FileManagerUiState,
         )
     }
     if (item.isZip() && writable && state.location?.capabilities?.archive != false) {
-        MenuAction(Icons.Rounded.FolderZip, R.string.fm_extract, UiTags.FM_ITEM_EXTRACT) {
+        MenuAction(Icons.Rounded.FolderZip, Res.string.fm_extract, UiTags.FM_ITEM_EXTRACT) {
             dismiss()
             controller.extract(item)
         }
     }
-    MenuAction(Icons.Rounded.Info, R.string.fm_details, UiTags.FM_ITEM_DETAILS) {
+    MenuAction(Icons.Rounded.Info, Res.string.fm_details, UiTags.FM_ITEM_DETAILS) {
         dismiss()
         actions.openDialog(FileManagerDialog.Details(listOf(item)))
     }
     if (state.deletable()) {
         InfinityMenuDivider()
-        MenuAction(Icons.Rounded.DeleteOutline, R.string.fm_delete, UiTags.FM_ITEM_DELETE, destructive = true) {
+        MenuAction(Icons.Rounded.DeleteOutline, Res.string.fm_delete, UiTags.FM_ITEM_DELETE, destructive = true) {
             dismiss()
             actions.openDialog(FileManagerDialog.Delete(listOf(item), fromSelection = false))
         }
@@ -1000,13 +1071,13 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
         CompositionLocalProvider(LocalContentColor provides scheme.onPrimaryContainer) {
             InfinityIconButton(
                 icon = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.fm_selection_close),
+                contentDescription = stringResource(Res.string.fm_selection_close),
                 onClick = controller::clearSelection,
                 tint = scheme.onPrimaryContainer,
                 modifier = Modifier.testTag(UiTags.FM_SELECTION_CLOSE),
             )
             Text(
-                text = pluralStringResource(R.plurals.fm_selected_count, state.selection.size, state.selection.size),
+                text = pluralStringResource(Res.plurals.fm_selected_count, state.selection.size, state.selection.size),
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1014,7 +1085,7 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
             )
             InfinityIconButton(
                 icon = Icons.Rounded.ContentCopy,
-                contentDescription = stringResource(R.string.fm_copy_to),
+                contentDescription = stringResource(Res.string.fm_copy_to),
                 onClick = { controller.openTargetPicker(FileTransferMode.COPY) },
                 tint = scheme.onPrimaryContainer,
                 modifier = Modifier.testTag(UiTags.FM_SELECTION_COPY),
@@ -1022,7 +1093,7 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
             if (state.writable()) {
                 InfinityIconButton(
                     icon = Icons.AutoMirrored.Rounded.DriveFileMove,
-                    contentDescription = stringResource(R.string.fm_move_to),
+                    contentDescription = stringResource(Res.string.fm_move_to),
                     onClick = { controller.openTargetPicker(FileTransferMode.MOVE) },
                     tint = scheme.onPrimaryContainer,
                     modifier = Modifier.testTag(UiTags.FM_SELECTION_MOVE),
@@ -1030,7 +1101,7 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
             }
             InfinityIconButton(
                 icon = Icons.Rounded.Share,
-                contentDescription = stringResource(R.string.fm_share),
+                contentDescription = stringResource(Res.string.fm_share),
                 onClick = { actions.share(selected.filterNot { it.isDirectory }) },
                 enabled = selected.any { !it.isDirectory },
                 tint = scheme.onPrimaryContainer,
@@ -1039,7 +1110,7 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
             if (state.deletable()) {
                 InfinityIconButton(
                     icon = Icons.Rounded.DeleteOutline,
-                    contentDescription = stringResource(R.string.fm_delete),
+                    contentDescription = stringResource(Res.string.fm_delete),
                     onClick = { actions.openDialog(FileManagerDialog.Delete(selected, fromSelection = true)) },
                     tint = scheme.onPrimaryContainer,
                     modifier = Modifier.testTag(UiTags.FM_SELECTION_DELETE),
@@ -1049,7 +1120,7 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
             Box {
                 InfinityIconButton(
                     icon = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.fm_more),
+                    contentDescription = stringResource(Res.string.fm_more),
                     onClick = { open = true },
                     tint = scheme.onPrimaryContainer,
                     modifier = Modifier.testTag(UiTags.FM_SELECTION_MORE),
@@ -1071,24 +1142,24 @@ private fun ColumnScope.SelectionMoreMenu(
 ) {
     val controller = actions.controller
     val writable = state.writable()
-    MenuAction(Icons.Rounded.SelectAll, R.string.fm_select_all, UiTags.FM_SELECTION_ALL) {
+    MenuAction(Icons.Rounded.SelectAll, Res.string.fm_select_all, UiTags.FM_SELECTION_ALL) {
         dismiss()
         controller.selectAll()
     }
     if (writable) {
-        MenuAction(Icons.Rounded.DriveFileRenameOutline, R.string.fm_rename, UiTags.FM_ITEM_RENAME, enabled = selected.size == 1) {
+        MenuAction(Icons.Rounded.DriveFileRenameOutline, Res.string.fm_rename, UiTags.FM_ITEM_RENAME, enabled = selected.size == 1) {
             dismiss()
             selected.singleOrNull()?.let { actions.openDialog(FileManagerDialog.Rename(it)) }
         }
         if (state.location?.capabilities?.archive != false) {
-            MenuAction(Icons.Rounded.FolderZip, R.string.fm_compress, UiTags.FM_SELECTION_COMPRESS) {
+            MenuAction(Icons.Rounded.FolderZip, Res.string.fm_compress, UiTags.FM_SELECTION_COMPRESS) {
                 dismiss()
                 actions.openDialog(FileManagerDialog.Compress(selected, fromSelection = true))
             }
         }
     }
     if (state.location?.capabilities?.supportsArchiveToKnowledge == true && state.location.id != "kb") {
-        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, R.string.explorer_action_archive_kb, "fm_selection_archive_kb") {
+        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, Res.string.explorer_action_archive_kb, "fm_selection_archive_kb") {
             dismiss()
             controller.archiveToKnowledge(selected)
         }
@@ -1104,7 +1175,7 @@ private fun ColumnScope.SelectionMoreMenu(
             modifier = Modifier.testTag(UiTags.fmHostAction(action.id)),
         )
     }
-    MenuAction(Icons.Rounded.Info, R.string.fm_details, UiTags.FM_ITEM_DETAILS) {
+    MenuAction(Icons.Rounded.Info, Res.string.fm_details, UiTags.FM_ITEM_DETAILS) {
         dismiss()
         actions.openDialog(FileManagerDialog.Details(selected))
     }
@@ -1128,7 +1199,7 @@ private fun FileSearchBar(state: FileManagerUiState, search: FileSearchState, ac
         ) {
             InfinityIconButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.fm_search_close),
+                contentDescription = stringResource(Res.string.fm_search_close),
                 onClick = controller::closeSearch,
                 modifier = Modifier.testTag(UiTags.FM_SEARCH_CLOSE),
             )
@@ -1149,7 +1220,7 @@ private fun FileSearchBar(state: FileManagerUiState, search: FileSearchState, ac
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(InfinitySpacing.Small))
-                    val placeholder = stringResource(R.string.fm_search_placeholder, state.location?.title.orEmpty())
+                    val placeholder = stringResource(Res.string.fm_search_placeholder, state.location?.title.orEmpty())
                     BasicTextField(
                         value = text,
                         onValueChange = { value ->
@@ -1191,7 +1262,7 @@ private fun FileSearchBar(state: FileManagerUiState, search: FileSearchState, ac
                         ) {
                             InfinityIconButton(
                                 icon = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.fm_search_clear),
+                                contentDescription = stringResource(Res.string.fm_search_clear),
                                 onClick = {
                                     text = ""
                                     controller.updateSearch { it.copy(text = "") }
@@ -1214,10 +1285,10 @@ private fun FileSearchBar(state: FileManagerUiState, search: FileSearchState, ac
 
 /** 修改时间筛选档位：不限、24 小时内、7 天内、30 天内。 */
 private val ModifiedBuckets = listOf(
-    R.string.fm_modified_any to null,
-    R.string.fm_modified_day to 1,
-    R.string.fm_modified_week to 7,
-    R.string.fm_modified_month to 30,
+    Res.string.fm_modified_any to null,
+    Res.string.fm_modified_day to 1,
+    Res.string.fm_modified_week to 7,
+    Res.string.fm_modified_month to 30,
 )
 
 @Composable
@@ -1239,7 +1310,7 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
                 onClick = { scopeOpen = true },
                 label = {
                     Text(
-                        stringResource(if (search.withinCurrentFolder) R.string.fm_search_scope_folder else R.string.fm_search_scope_location),
+                        stringResource(if (search.withinCurrentFolder) Res.string.fm_search_scope_folder else Res.string.fm_search_scope_location),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -1250,8 +1321,8 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
             )
             InfinityDropdownMenu(expanded = scopeOpen, onDismissRequest = { scopeOpen = false }) {
                 listOf(
-                    Triple(false, R.string.fm_search_scope_location, UiTags.FM_SEARCH_SCOPE_ALL),
-                    Triple(true, R.string.fm_search_scope_folder, UiTags.FM_SEARCH_SCOPE_FOLDER),
+                    Triple(false, Res.string.fm_search_scope_location, UiTags.FM_SEARCH_SCOPE_ALL),
+                    Triple(true, Res.string.fm_search_scope_folder, UiTags.FM_SEARCH_SCOPE_FOLDER),
                 ).forEach { (withinFolder, label, tag) ->
                     InfinityMenuItem(
                         text = { Text(stringResource(label)) },
@@ -1272,9 +1343,9 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
                 label = {
                     Text(
                         text = if (search.types.isEmpty()) {
-                            stringResource(R.string.fm_search_type)
+                            stringResource(Res.string.fm_search_type)
                         } else {
-                            stringResource(R.string.fm_search_type_count, search.types.size)
+                            stringResource(Res.string.fm_search_type_count, search.types.size)
                         },
                         maxLines = 1,
                         softWrap = false,
@@ -1287,7 +1358,7 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
             InfinityDropdownMenu(expanded = typeOpen, onDismissRequest = { typeOpen = false }) {
                 FileTypeFilter.entries.forEach { filter ->
                     InfinityMenuItem(
-                        text = { Text(stringResource(typeFilterLabel(filter))) },
+                        text = { Text(stringResource(typeFilterLabelResource(filter))) },
                         selected = filter in search.types,
                         onClick = {
                             controller.updateSearch {
@@ -1299,7 +1370,7 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
                 if (search.types.isNotEmpty()) {
                     InfinityMenuDivider()
                     InfinityMenuItem(
-                        text = { Text(stringResource(R.string.fm_search_type_clear)) },
+                        text = { Text(stringResource(Res.string.fm_search_type_clear)) },
                         onClick = {
                             typeOpen = false
                             controller.updateSearch { it.copy(types = emptySet()) }
@@ -1314,7 +1385,7 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
                 onClick = { timeOpen = true },
                 label = {
                     Text(
-                        text = stringResource(if (activeBucket == 0) R.string.fm_search_modified else ModifiedBuckets[activeBucket].first),
+                        text = stringResource(if (activeBucket == 0) Res.string.fm_search_modified else ModifiedBuckets[activeBucket].first),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,

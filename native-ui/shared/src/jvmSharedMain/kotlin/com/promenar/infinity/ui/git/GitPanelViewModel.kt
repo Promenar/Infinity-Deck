@@ -3,6 +3,8 @@ package com.promenar.infinity.ui.git
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.data.git.GitChangeGroup
 import com.promenar.infinity.data.git.GitChangesService
 import com.promenar.infinity.data.git.GitCommitSummary
@@ -10,6 +12,7 @@ import com.promenar.infinity.data.git.GitDiffSides
 import com.promenar.infinity.data.git.GitFileChange
 import com.promenar.infinity.data.git.GitInspectResult
 import com.promenar.infinity.data.git.GitStatusCache
+import com.promenar.infinity.domain.branch.WorktreeEntry
 import com.promenar.infinity.ui.common.diff.FileDiffModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +20,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,7 +33,7 @@ class GitPanelViewModel(
     private val sessionId: String,
     private val service: GitChangesService,
     private val diffDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val listWorktrees: (suspend (String) -> Result<List<com.promenar.infinity.domain.branch.WorktreeEntry>>)? = null,
+    private val listWorktrees: (suspend (String) -> Result<List<WorktreeEntry>>)? = null,
     private val statusCache: GitStatusCache? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(GitPanelUiState())
@@ -214,13 +216,12 @@ class GitPanelViewModel(
         fun factory(
             sessionId: String,
             service: GitChangesService,
-            listWorktrees: (suspend (String) -> Result<List<com.promenar.infinity.domain.branch.WorktreeEntry>>)? = null,
+            listWorktrees: (suspend (String) -> Result<List<WorktreeEntry>>)? = null,
             statusCache: GitStatusCache? = null,
-        ): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    GitPanelViewModel(sessionId, service, listWorktrees = listWorktrees, statusCache = statusCache) as T
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                GitPanelViewModel(sessionId, service, listWorktrees = listWorktrees, statusCache = statusCache)
             }
+        }
     }
 }

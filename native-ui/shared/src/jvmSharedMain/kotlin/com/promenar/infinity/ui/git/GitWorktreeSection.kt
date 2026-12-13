@@ -20,19 +20,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.branch.WorktreeEntry
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.git_worktree_current
+import com.promenar.infinity.resources.git_worktree_header
+import com.promenar.infinity.resources.git_worktree_main
+import com.promenar.infinity.resources.git_worktree_note
+import com.promenar.infinity.resources.git_worktree_open_cd
+import com.promenar.infinity.resources.git_worktree_unused
+import com.promenar.infinity.resources.git_worktree_used_by
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Git 页的 worktree 区块：仓库只有主目录时不显示。每行是分支名（分离头指针时显示短提交）、目录与在用的会话；
@@ -46,7 +53,7 @@ internal fun LazyListScope.worktreeSection(
     if (entries.size < 2) return
     item(key = "worktree-header", contentType = "header") {
         Text(
-            text = stringResource(R.string.git_worktree_header),
+            text = stringResource(Res.string.git_worktree_header),
             style = InfinityTypography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
@@ -63,7 +70,7 @@ internal fun LazyListScope.worktreeSection(
     }
     item(key = "worktree-note", contentType = "footer") {
         Text(
-            text = stringResource(R.string.git_worktree_note),
+            text = stringResource(Res.string.git_worktree_note),
             style = InfinityTypography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small, bottom = InfinitySpacing.Medium),
@@ -73,7 +80,7 @@ internal fun LazyListScope.worktreeSection(
 
 @Composable
 internal fun WorktreeRow(entry: WorktreeEntry, current: Boolean, onClick: (() -> Unit)?) {
-    val openLabel = stringResource(R.string.git_worktree_open_cd)
+    val openLabel = stringResource(Res.string.git_worktree_open_cd)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -89,7 +96,7 @@ internal fun WorktreeRow(entry: WorktreeEntry, current: Boolean, onClick: (() ->
             if (current) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = stringResource(R.string.git_worktree_current),
+                    contentDescription = stringResource(Res.string.git_worktree_current),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -122,8 +129,12 @@ internal fun WorktreeRow(entry: WorktreeEntry, current: Boolean, onClick: (() ->
 
 @Composable
 private fun worktreeSubtitleSegments(entry: WorktreeEntry): List<String> {
-    val place = if (entry.isMain) stringResource(R.string.git_worktree_main) else entry.path
-    val user = entry.sessionTitle?.let { stringResource(R.string.git_worktree_used_by, it) }
-        ?: stringResource(R.string.git_worktree_unused)
+    val place = if (entry.isMain) stringResource(Res.string.git_worktree_main) else entry.path
+    val sessionTitle = entry.sessionTitle
+    val user = if (sessionTitle != null) {
+        stringResource(Res.string.git_worktree_used_by, sessionTitle)
+    } else {
+        stringResource(Res.string.git_worktree_unused)
+    }
     return listOf(place, user)
 }

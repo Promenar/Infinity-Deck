@@ -1,6 +1,7 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.files
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -39,18 +39,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileOpCode
 import com.promenar.infinity.domain.files.FileOpException
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_editor_conflict
+import com.promenar.infinity.resources.explorer_editor_discard_confirm
+import com.promenar.infinity.resources.explorer_editor_discard_msg
+import com.promenar.infinity.resources.explorer_editor_discard_title
+import com.promenar.infinity.resources.explorer_editor_reload
+import com.promenar.infinity.resources.explorer_editor_save
+import com.promenar.infinity.resources.explorer_editor_saved
+import com.promenar.infinity.resources.explorer_editor_saving
+import com.promenar.infinity.resources.explorer_editor_unsaved
+import com.promenar.infinity.resources.fm_cancel
+import com.promenar.infinity.resources.fm_error_io
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
@@ -69,6 +79,8 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 全空间统一 UTF-8 页内文本编辑器：使用 SHA-256 乐观并发校验防止静默覆盖外部修改，
@@ -86,7 +98,6 @@ internal fun FileTextEditorDialog(
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val noticeController = LocalInfinityNoticeController.current
 
@@ -131,7 +142,7 @@ internal fun FileTextEditorDialog(
                     ) {
                         InfinityIconButton(
                             icon = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.fm_cancel),
+                            contentDescription = stringResource(Res.string.fm_cancel),
                             enabled = !saving,
                             onClick = ::requestClose,
                             modifier = Modifier.testTag("fm_text_editor_close"),
@@ -149,7 +160,7 @@ internal fun FileTextEditorDialog(
                                 )
                                 if (dirty) {
                                     ProductionStatusChip(
-                                        text = stringResource(R.string.explorer_editor_unsaved),
+                                        text = stringResource(Res.string.explorer_editor_unsaved),
                                         tone = ProductionTone.WARNING,
                                     )
                                 }
@@ -172,7 +183,7 @@ internal fun FileTextEditorDialog(
                             }
                         }
                         InfinityPillButton(
-                            text = stringResource(if (saving) R.string.explorer_editor_saving else R.string.explorer_editor_save),
+                            text = stringResource(if (saving) Res.string.explorer_editor_saving else Res.string.explorer_editor_save),
                             icon = Icons.Rounded.Save,
                             tone = InfinityPillTone.PRIMARY,
                             compact = true,
@@ -189,7 +200,7 @@ internal fun FileTextEditorDialog(
                                         saving = false
                                         noticeController?.show(
                                             InfinityNoticeSeverity.SUCCESS,
-                                            resources.getString(R.string.explorer_editor_saved),
+                                            getString(Res.string.explorer_editor_saved),
                                         )
                                         onSaved(saved)
                                     } catch (cancelled: CancellationException) {
@@ -198,13 +209,13 @@ internal fun FileTextEditorDialog(
                                         saving = false
                                         if (op.code == FileOpCode.CONFLICT) {
                                             conflictError = true
-                                            errorMessage = resources.getString(R.string.explorer_editor_conflict)
+                                            errorMessage = getString(Res.string.explorer_editor_conflict)
                                         } else {
-                                            errorMessage = op.message ?: resources.getString(opCodeReason(op.code))
+                                            errorMessage = op.message ?: getString(opCodeReasonResource(op.code))
                                         }
                                     } catch (error: Exception) {
                                         saving = false
-                                        errorMessage = error.message ?: resources.getString(R.string.fm_error_io)
+                                        errorMessage = error.message ?: getString(Res.string.fm_error_io)
                                     }
                                 }
                             },
@@ -253,7 +264,7 @@ internal fun FileTextEditorDialog(
                         )
                         if (conflictError) {
                             InfinityPillButton(
-                                text = stringResource(R.string.explorer_editor_reload),
+                                text = stringResource(Res.string.explorer_editor_reload),
                                 icon = Icons.Rounded.Refresh,
                                 tone = InfinityPillTone.NEUTRAL,
                                 compact = true,
@@ -273,7 +284,7 @@ internal fun FileTextEditorDialog(
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (error: Exception) {
-                                            errorMessage = error.message ?: resources.getString(R.string.fm_error_io)
+                                            errorMessage = error.message ?: getString(Res.string.fm_error_io)
                                         } finally {
                                             reloading = false
                                         }
@@ -318,10 +329,10 @@ internal fun FileTextEditorDialog(
 
     if (confirmDiscard) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.explorer_editor_discard_title),
-            message = stringResource(R.string.explorer_editor_discard_msg),
-            confirmText = stringResource(R.string.explorer_editor_discard_confirm),
-            cancelText = stringResource(R.string.fm_cancel),
+            title = stringResource(Res.string.explorer_editor_discard_title),
+            message = stringResource(Res.string.explorer_editor_discard_msg),
+            confirmText = stringResource(Res.string.explorer_editor_discard_confirm),
+            cancelText = stringResource(Res.string.fm_cancel),
             isDestructive = true,
             onConfirm = {
                 confirmDiscard = false

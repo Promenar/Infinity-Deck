@@ -3,32 +3,13 @@ package com.promenar.infinity.ui.files
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clipToBounds
-import com.promenar.infinity.domain.files.FileLocationStorageKind
-import com.promenar.infinity.ui.common.InfinityHapticEvent
-import com.promenar.infinity.ui.common.InfinityTagScrollRow
-import com.promenar.infinity.ui.common.LocalInfinityHaptics
-import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.hierarchicalTransition
-import com.promenar.infinity.ui.theme.onSelectionIndicator
-import com.promenar.infinity.ui.theme.selectionIndicator
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,36 +18,63 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileLocation
+import com.promenar.infinity.domain.files.FileLocationStorageKind
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_group_env_remote
+import com.promenar.infinity.resources.explorer_group_local_spaces
+import com.promenar.infinity.resources.fm_cancel
+import com.promenar.infinity.resources.fm_new_folder
+import com.promenar.infinity.resources.fm_target_copy_here
+import com.promenar.infinity.resources.fm_target_move_here
+import com.promenar.infinity.resources.fm_target_no_folders
+import com.promenar.infinity.resources.fm_target_title_copy
+import com.promenar.infinity.resources.fm_target_title_move
+import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityTagScrollRow
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.files.state.FileTargetPickerState
 import com.promenar.infinity.ui.files.state.FileTransferMode
 import com.promenar.infinity.ui.testing.UiTags
-import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.hierarchicalTransition
+import com.promenar.infinity.ui.theme.onSelectionIndicator
+import com.promenar.infinity.ui.theme.selectionIndicator
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * “复制到 / 移动到”目标选择：位置切换换行排列，面包屑逐级可点，下面是当前目标的子文件夹。
@@ -100,7 +108,6 @@ internal fun FileTargetPickerSheet(
 }
 
 /** 目标选择面板的内容本身，不含面板外壳；截图测试直接渲染它。 */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FileTargetPickerContent(
     picker: FileTargetPickerState,
@@ -127,7 +134,7 @@ internal fun FileTargetPickerContent(
     Column(modifier.fillMaxWidth().testTag(UiTags.FM_TARGET_SHEET)) {
         Text(
             text = pluralStringResource(
-                if (picker.mode == FileTransferMode.MOVE) R.plurals.fm_target_title_move else R.plurals.fm_target_title_copy,
+                if (picker.mode == FileTransferMode.MOVE) Res.plurals.fm_target_title_move else Res.plurals.fm_target_title_copy,
                 count,
                 count,
             ),
@@ -155,7 +162,7 @@ internal fun FileTargetPickerContent(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (localTargets.isNotEmpty()) {
                     TargetLocationGroupStrip(
-                        label = stringResource(R.string.explorer_group_local_spaces),
+                        label = stringResource(Res.string.explorer_group_local_spaces),
                         locations = localTargets,
                         selectedId = selectedId,
                         onSelect = { id -> if (id != picker.locationId) onLocation(id) },
@@ -163,7 +170,7 @@ internal fun FileTargetPickerContent(
                 }
                 if (envTargets.isNotEmpty()) {
                     TargetLocationGroupStrip(
-                        label = stringResource(R.string.explorer_group_env_remote),
+                        label = stringResource(Res.string.explorer_group_env_remote),
                         locations = envTargets,
                         selectedId = selectedId,
                         onSelect = { id -> if (id != picker.locationId) onLocation(id) },
@@ -171,7 +178,9 @@ internal fun FileTargetPickerContent(
                 }
             }
         }
-        targetLocation?.let { loc -> SpaceTruthStrip(loc, modifier = Modifier.padding(top = 4.dp)) }
+        if (targetLocation != null) {
+            SpaceTruthStrip(targetLocation, modifier = Modifier.padding(top = 4.dp))
+        }
         FileBreadcrumbs(
             crumbs = withRootCrumb(picker.crumbs, targetLocation?.title.orEmpty(), picker.path),
             onGo = go,
@@ -205,7 +214,7 @@ internal fun FileTargetPickerContent(
                     }
                     TargetListPhase.Empty -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = stringResource(R.string.fm_target_no_folders),
+                            text = stringResource(Res.string.fm_target_no_folders),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -224,19 +233,19 @@ internal fun FileTargetPickerContent(
         Spacer(Modifier.height(InfinitySpacing.Medium))
         InfinityPillRow {
             InfinityPillButton(
-                text = stringResource(R.string.fm_new_folder),
+                text = stringResource(Res.string.fm_new_folder),
                 onClick = onNewFolder,
                 enabled = writable && !picker.loading,
                 icon = Icons.Rounded.CreateNewFolder,
                 modifier = Modifier.testTag(UiTags.FM_TARGET_NEW_FOLDER),
             )
             InfinityPillButton(
-                text = stringResource(R.string.fm_cancel),
+                text = stringResource(Res.string.fm_cancel),
                 onClick = onCancel,
                 modifier = Modifier.testTag(UiTags.FM_TARGET_CANCEL),
             )
             InfinityPillButton(
-                text = stringResource(if (picker.mode == FileTransferMode.MOVE) R.string.fm_target_move_here else R.string.fm_target_copy_here),
+                text = stringResource(if (picker.mode == FileTransferMode.MOVE) Res.string.fm_target_move_here else Res.string.fm_target_copy_here),
                 onClick = {
                     haptics.perform(InfinityHapticEvent.CONFIRM)
                     onConfirm()

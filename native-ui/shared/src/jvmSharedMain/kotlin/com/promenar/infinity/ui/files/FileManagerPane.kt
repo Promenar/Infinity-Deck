@@ -1,10 +1,7 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.files
 
-import android.net.Uri
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -66,19 +63,40 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileOpException
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.fm_clipboard_empty
+import com.promenar.infinity.resources.fm_empty_folder
+import com.promenar.infinity.resources.fm_empty_sessions
+import com.promenar.infinity.resources.fm_fab
+import com.promenar.infinity.resources.fm_file_count
+import com.promenar.infinity.resources.fm_folder_count
+import com.promenar.infinity.resources.fm_git_changes
+import com.promenar.infinity.resources.fm_git_view
+import com.promenar.infinity.resources.fm_import
+import com.promenar.infinity.resources.fm_import_short
+import com.promenar.infinity.resources.fm_kind_share
+import com.promenar.infinity.resources.fm_location_unavailable
+import com.promenar.infinity.resources.fm_new_file
+import com.promenar.infinity.resources.fm_new_folder
+import com.promenar.infinity.resources.fm_no_app
+import com.promenar.infinity.resources.fm_notice_failed
+import com.promenar.infinity.resources.fm_open_with
+import com.promenar.infinity.resources.fm_paste_as_file
+import com.promenar.infinity.resources.fm_paste_default_name
+import com.promenar.infinity.resources.fm_retry
+import com.promenar.infinity.resources.fm_search_empty
+import com.promenar.infinity.resources.fm_search_hint
+import com.promenar.infinity.resources.fm_share
+import com.promenar.infinity.resources.fm_share_failed
 import com.promenar.infinity.ui.common.FolderStatusMessage
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
@@ -86,17 +104,19 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.LoadingSize
+import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.files.state.FileManagerController
 import com.promenar.infinity.ui.files.state.FileManagerUiState
 import com.promenar.infinity.ui.files.state.FileSearchState
 import com.promenar.infinity.ui.files.state.FileViewMode
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -105,8 +125,11 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * 全站统一资源管理器。组件只看自身宽度：小于 560dp 单列（点文件在组件内推入预览页），
@@ -124,7 +147,7 @@ private val FabClearance = 96.dp
 /** 列表底部留白：有悬浮按钮时让出它的位置，设置次级页形态没有悬浮按钮。 */
 private fun FileManagerHostSpec.listBottomPadding() = if (settingsPage) InfinitySpacing.XLarge else FabClearance
 
-/** 组件内部各部件共用的动作入口：控制器、宿主声明与需要 Context 的系统动作。 */
+/** 组件内部各部件共用的动作入口：控制器、宿主声明与平台系统动作。 */
 @Stable
 internal class FileManagerUiActions(
     val controller: FileManagerController,
@@ -157,8 +180,6 @@ fun FileManagerPane(
     modifier: Modifier = Modifier,
 ) {
     val state by controller.state.collectAsState()
-    val context = LocalContext.current
-    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<FileManagerDialog?>(null) }
@@ -172,25 +193,24 @@ fun FileManagerPane(
         }
     }
 
-    // 预览与截图环境没有 ActivityResultRegistry 时不注册系统选择器，“从设备导入”随之隐藏。
-    val importLauncher = if (LocalActivityResultRegistryOwner.current != null) {
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-            if (uris.isNotEmpty()) controller.importUris(uris.map(Uri::toString))
-        }
-    } else {
-        null
-    }
+    val platformBridge = rememberFileManagerPlatformBridge(onImportUris = controller::importUris)
 
-    val actions = remember(controller, host, importLauncher, context, resources, message) {
+    val actions = remember(controller, host, platformBridge, message, scope) {
         suspend fun uriOf(item: FileItem): String? = try {
             controller.shareUri(item)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: FileOpException) {
-            message(resources.getString(R.string.fm_notice_failed, resources.getString(R.string.fm_kind_share), resources.getString(opCodeReason(failure.code))))
+            message(
+                getString(
+                    Res.string.fm_notice_failed,
+                    getString(Res.string.fm_kind_share),
+                    getString(opCodeReasonResource(failure.code)),
+                ),
+            )
             null
         } catch (_: Exception) {
-            message(resources.getString(R.string.fm_share_failed))
+            message(getString(Res.string.fm_share_failed))
             null
         }
         FileManagerUiActions(
@@ -200,27 +220,37 @@ fun FileManagerPane(
             openWith = { item ->
                 scope.launch {
                     val uri = uriOf(item) ?: return@launch
-                    if (!launchOpenWith(context, uri, item.mimeType, resources.getString(R.string.fm_open_with))) {
-                        message(resources.getString(R.string.fm_no_app))
+                    val opened = platformBridge.openWith(uri, item.mimeType, getString(Res.string.fm_open_with))
+                    if (!opened) {
+                        message(getString(Res.string.fm_no_app))
                     }
                 }
             },
             share = { items ->
                 scope.launch {
-                    val uris = items.filterNot { it.isDirectory }.mapNotNull { item -> uriOf(item)?.let { it to item.mimeType } }
-                    if (uris.isNotEmpty() && !launchShare(context, uris, resources.getString(R.string.fm_share))) {
-                        message(resources.getString(R.string.fm_no_app))
+                    val uris = buildList {
+                        for (item in items) {
+                            if (!item.isDirectory) {
+                                val uri = uriOf(item)
+                                if (uri != null) add(uri to item.mimeType)
+                            }
+                        }
+                    }
+                    if (uris.isNotEmpty() && !platformBridge.share(uris, getString(Res.string.fm_share))) {
+                        message(getString(Res.string.fm_no_app))
                     }
                 }
             },
-            importFromDevice = importLauncher?.let { launcher -> { launcher.launch(arrayOf("*/*")) } },
+            importFromDevice = platformBridge.importFromDevice,
             pasteClipboard = {
-                val text = readClipboardText(context)
-                if (text.isNullOrBlank()) {
-                    message(resources.getString(R.string.fm_clipboard_empty))
-                } else {
-                    val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm", Locale.ROOT))
-                    dialog = FileManagerDialog.PasteAsFile(text, resources.getString(R.string.fm_paste_default_name, stamp))
+                scope.launch {
+                    val text = platformBridge.readClipboardText()
+                    if (text.isNullOrBlank()) {
+                        message(getString(Res.string.fm_clipboard_empty))
+                    } else {
+                        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm", Locale.ROOT))
+                        dialog = FileManagerDialog.PasteAsFile(text, getString(Res.string.fm_paste_default_name, stamp))
+                    }
                 }
             },
         )
@@ -229,7 +259,7 @@ fun FileManagerPane(
     val notice = state.notice
     LaunchedEffect(notice) {
         if (notice != null) {
-            val text = fileNoticeText(resources, notice)
+            val text = fileNoticeText(notice)
             controller.consumeNotice()
             message(text)
         }
@@ -291,7 +321,10 @@ fun FileManagerPane(
         )
     }
 
-    state.targetPicker?.let { picker -> FileTargetPickerSheet(picker, state.locations, actions) }
+    val targetPicker = state.targetPicker
+    if (targetPicker != null) {
+        FileTargetPickerSheet(targetPicker, state.locations, actions)
+    }
     FileManagerDialogHost(dialog, state, actions, onDismiss = { dialog = null })
 }
 
@@ -299,8 +332,7 @@ fun FileManagerPane(
 @Composable
 private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActions, modifier: Modifier) {
     val controller = actions.controller
-    val inInspector = com.promenar.infinity.ui.common.LocalInfinityPanePresentation.current ==
-        com.promenar.infinity.ui.common.InfinityPanePresentation.Inspector
+    val inInspector = LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector
     val showGitStrip = state.search == null && state.path == "/" &&
         state.location?.gitLabel() != null && state.gitHeaderBranch(actions.host) == null
     val lastGitState = rememberLastNonNull(state.takeIf { showGitStrip })
@@ -335,14 +367,18 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                 enter = InfinityMotion.expandIn,
                 exit = InfinityMotion.shrinkOut,
             ) {
-                lastTruthLocation?.let { SpaceTruthStrip(it) }
+                if (lastTruthLocation != null) {
+                    SpaceTruthStrip(lastTruthLocation)
+                }
             }
             AnimatedVisibility(
                 visible = showGitStrip,
                 enter = InfinityMotion.expandIn,
                 exit = InfinityMotion.shrinkOut,
             ) {
-                lastGitState?.let { GitStrip(it, actions) }
+                if (lastGitState != null) {
+                    GitStrip(lastGitState, actions)
+                }
             }
             AnimatedContent(
                 targetState = rememberSettledListing(state),
@@ -385,8 +421,8 @@ private fun FolderCountLine(state: FileManagerUiState, modifier: Modifier) {
             val files = state.items.size - folders
             InfinityMetaLine(
                 segments = listOf(
-                    pluralStringResource(R.plurals.fm_folder_count, folders, folders),
-                    pluralStringResource(R.plurals.fm_file_count, files, files),
+                    pluralStringResource(Res.plurals.fm_folder_count, folders, folders),
+                    pluralStringResource(Res.plurals.fm_file_count, files, files),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -405,6 +441,11 @@ private fun GitStrip(state: FileManagerUiState, actions: FileManagerUiActions) {
     val onOpen = actions.host.onOpenGit
     val colors = MaterialTheme.infinityDomainColors
     val changes = state.location?.gitChangeCount
+    val changeLabel = if (changes != null) {
+        pluralStringResource(Res.plurals.fm_git_changes, changes, changes)
+    } else {
+        null
+    }
     Surface(
         shape = InfinityShapeTokens.Field,
         color = colors.successContainer,
@@ -424,10 +465,7 @@ private fun GitStrip(state: FileManagerUiState, actions: FileManagerUiActions) {
             Spacer(Modifier.width(InfinitySpacing.Small))
             InfinityScrollingLine(Modifier.weight(1f)) {
                 InfinityMetaLine(
-                    segments = listOfNotNull(
-                        branch,
-                        changes?.let { pluralStringResource(R.plurals.fm_git_changes, it, it) },
-                    ),
+                    segments = listOfNotNull(branch, changeLabel),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                 )
@@ -435,7 +473,7 @@ private fun GitStrip(state: FileManagerUiState, actions: FileManagerUiActions) {
             if (onOpen != null) {
                 Spacer(Modifier.width(InfinitySpacing.Small))
                 Text(
-                    stringResource(R.string.fm_git_view),
+                    stringResource(Res.string.fm_git_view),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     softWrap = false,
@@ -479,10 +517,10 @@ private fun FileListPhaseContent(phase: FileListPhase, state: FileManagerUiState
         phase == FileListPhase.Search && search != null -> SearchResults(state, search, actions, modifier)
         phase == FileListPhase.Error && loadError != null -> Box(modifier.testTag(UiTags.FM_LOAD_ERROR)) {
             FolderStatusMessage(
-                text = stringResource(opCodeReason(loadError)),
+                text = stringResource(opCodeReasonResource(loadError)),
                 error = true,
                 icon = Icons.Rounded.ErrorOutline,
-                action = { InfinityPillButton(text = stringResource(R.string.fm_retry), onClick = controller::refresh) },
+                action = { InfinityPillButton(text = stringResource(Res.string.fm_retry), onClick = controller::refresh) },
             )
         }
         phase == FileListPhase.Loading -> Box(modifier, contentAlignment = Alignment.Center) {
@@ -544,7 +582,7 @@ private fun rememberSettledListing(state: FileManagerUiState): FileManagerUiStat
     var timedOut by remember(key) { mutableStateOf(false) }
     if (pending) {
         LaunchedEffect(key) {
-            kotlinx.coroutines.delay(ListingSettleMillis)
+            delay(ListingSettleMillis)
             timedOut = true
         }
     }
@@ -565,11 +603,13 @@ private fun FileManagerController.openItem(item: FileItem) {
 private fun FileList(state: FileManagerUiState, actions: FileManagerUiActions, modifier: Modifier) {
     val controller = actions.controller
     val highlighted = state.previewItem?.ref
+    val folderHeader = state.folderHeaderScope(actions)
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = actions.host.listBottomPadding())) {
         if (state.showUpEntry(actions.host)) {
             item(key = "..") { FileUpRow(parentTitle = state.parentFolderTitle(), onClick = controller::goUp, enabled = !state.selecting) }
         }
-        state.folderHeaderScope(actions)?.let { (header, scope) ->
+        if (folderHeader != null) {
+            val (header, scope) = folderHeader
             item(key = FOLDER_HEADER_KEY) { header(scope) }
         }
         if (state.items.isEmpty()) {
@@ -593,6 +633,7 @@ private fun FileList(state: FileManagerUiState, actions: FileManagerUiActions, m
 private fun FileGrid(state: FileManagerUiState, actions: FileManagerUiActions, modifier: Modifier) {
     val controller = actions.controller
     val highlighted = state.previewItem?.ref
+    val folderHeader = state.folderHeaderScope(actions)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 104.dp),
         modifier = modifier,
@@ -603,7 +644,8 @@ private fun FileGrid(state: FileManagerUiState, actions: FileManagerUiActions, m
         if (state.showUpEntry(actions.host)) {
             item(key = "..") { FileUpTile(onClick = controller::goUp, enabled = !state.selecting) }
         }
-        state.folderHeaderScope(actions)?.let { (header, scope) ->
+        if (folderHeader != null) {
+            val (header, scope) = folderHeader
             item(key = FOLDER_HEADER_KEY, span = { GridItemSpan(maxLineSpan) }) { header(scope) }
         }
         if (state.items.isEmpty()) {
@@ -626,12 +668,12 @@ private fun FileGrid(state: FileManagerUiState, actions: FileManagerUiActions, m
 @Composable
 private fun LocationUnavailable(modifier: Modifier) {
     val settled by produceState(initialValue = false) {
-        kotlinx.coroutines.delay(LocationSettleMillis)
+        delay(LocationSettleMillis)
         value = true
     }
     Box(modifier.testTag(UiTags.FM_LOCATION_UNAVAILABLE), contentAlignment = Alignment.Center) {
         if (settled) {
-            FolderStatusMessage(text = stringResource(R.string.fm_location_unavailable), icon = Icons.Rounded.ErrorOutline)
+            FolderStatusMessage(text = stringResource(Res.string.fm_location_unavailable), icon = Icons.Rounded.ErrorOutline)
         } else {
             InfinityLoadingIndicator()
         }
@@ -646,8 +688,9 @@ private const val LocationSettleMillis = 600L
  */
 @Composable
 private fun EmptyFolder(state: FileManagerUiState, actions: FileManagerUiActions) {
-    val text = if (state.location?.id == SESSIONS_LOCATION_ID) R.string.fm_empty_sessions else R.string.fm_empty_folder
+    val text = if (state.location?.id == SESSIONS_LOCATION_ID) Res.string.fm_empty_sessions else Res.string.fm_empty_folder
     val offerCreate = actions.host.settingsPage && !state.selecting && state.writable()
+    val importAction = actions.importFromDevice
     FolderStatusMessage(
         text = stringResource(text),
         icon = if (offerCreate) Icons.Rounded.FolderOpen else Icons.Rounded.FolderOff,
@@ -656,16 +699,16 @@ private fun EmptyFolder(state: FileManagerUiState, actions: FileManagerUiActions
             if (offerCreate) {
                 InfinityPillRow(modifier = Modifier.padding(top = InfinitySpacing.Large), reverseWhenStacked = false) {
                     InfinityPillButton(
-                        text = stringResource(R.string.fm_new_folder),
+                        text = stringResource(Res.string.fm_new_folder),
                         onClick = { actions.openDialog(FileManagerDialog.NewFolder) },
                         tone = InfinityPillTone.PRIMARY,
                         icon = Icons.Rounded.CreateNewFolder,
                         modifier = Modifier.testTag(UiTags.FM_EMPTY_NEW_FOLDER),
                     )
-                    actions.importFromDevice?.let { launch ->
+                    if (importAction != null) {
                         InfinityPillButton(
-                            text = stringResource(R.string.fm_import_short),
-                            onClick = launch,
+                            text = stringResource(Res.string.fm_import_short),
+                            onClick = importAction,
                             icon = Icons.Rounded.UploadFile,
                             modifier = Modifier.testTag(UiTags.FM_EMPTY_IMPORT),
                         )
@@ -683,13 +726,13 @@ private fun SearchResults(state: FileManagerUiState, search: FileSearchState, ac
     val locationTitle = state.location?.title.orEmpty()
     when {
         search.text.isBlank() && search.types.isEmpty() && search.modifiedAfter == null -> Box(modifier) {
-            FolderStatusMessage(text = stringResource(R.string.fm_search_hint), icon = Icons.Rounded.SearchOff)
+            FolderStatusMessage(text = stringResource(Res.string.fm_search_hint), icon = Icons.Rounded.SearchOff)
         }
         search.running && search.hits.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
             InfinityLoadingIndicator()
         }
         search.hits.isEmpty() -> Box(modifier.testTag(UiTags.FM_EMPTY)) {
-            FolderStatusMessage(text = stringResource(R.string.fm_search_empty), icon = Icons.Rounded.SearchOff)
+            FolderStatusMessage(text = stringResource(Res.string.fm_search_empty), icon = Icons.Rounded.SearchOff)
         }
         else -> Box(modifier) {
             LazyColumn(
@@ -727,7 +770,7 @@ private fun FileManagerFab(actions: FileManagerUiActions, modifier: Modifier) {
     Box(modifier) {
         InfinityFloatingActionButton(
             icon = Icons.Rounded.Add,
-            contentDescription = stringResource(R.string.fm_fab),
+            contentDescription = stringResource(Res.string.fm_fab),
             onClick = { open = true },
             primary = true,
             modifier = Modifier.size(56.dp).testTag(UiTags.FM_FAB),
@@ -745,7 +788,7 @@ internal fun FileCreateButton(actions: FileManagerUiActions) {
     Box {
         InfinityIconButton(
             icon = Icons.Rounded.Add,
-            contentDescription = stringResource(R.string.fm_fab),
+            contentDescription = stringResource(Res.string.fm_fab),
             onClick = { open = true },
             modifier = Modifier.testTag(UiTags.FM_NEW),
         )
@@ -757,21 +800,22 @@ internal fun FileCreateButton(actions: FileManagerUiActions) {
 
 @Composable
 private fun ColumnScope.FileCreateMenuItems(actions: FileManagerUiActions, dismiss: () -> Unit) {
-    MenuAction(Icons.Rounded.CreateNewFolder, R.string.fm_new_folder, UiTags.FM_FAB_NEW_FOLDER) {
+    MenuAction(Icons.Rounded.CreateNewFolder, Res.string.fm_new_folder, UiTags.FM_FAB_NEW_FOLDER) {
         dismiss()
         actions.openDialog(FileManagerDialog.NewFolder)
     }
-    MenuAction(Icons.AutoMirrored.Rounded.NoteAdd, R.string.fm_new_file, UiTags.FM_FAB_NEW_FILE) {
+    MenuAction(Icons.AutoMirrored.Rounded.NoteAdd, Res.string.fm_new_file, UiTags.FM_FAB_NEW_FILE) {
         dismiss()
         actions.openDialog(FileManagerDialog.NewTextFile)
     }
-    actions.importFromDevice?.let { launch ->
-        MenuAction(Icons.Rounded.UploadFile, R.string.fm_import, UiTags.FM_FAB_IMPORT) {
+    val importAction = actions.importFromDevice
+    if (importAction != null) {
+        MenuAction(Icons.Rounded.UploadFile, Res.string.fm_import, UiTags.FM_FAB_IMPORT) {
             dismiss()
-            launch()
+            importAction()
         }
     }
-    MenuAction(Icons.Rounded.ContentPaste, R.string.fm_paste_as_file, UiTags.FM_FAB_PASTE) {
+    MenuAction(Icons.Rounded.ContentPaste, Res.string.fm_paste_as_file, UiTags.FM_FAB_PASTE) {
         dismiss()
         actions.pasteClipboard()
     }
