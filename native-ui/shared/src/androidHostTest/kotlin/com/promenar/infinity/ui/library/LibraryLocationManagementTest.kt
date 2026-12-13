@@ -123,11 +123,10 @@ class LibraryLocationManagementTest {
 
     @Test
     fun `资料页提示统一经全局顶部悬浮通知胶囊展示且不保留页底 SnackbarHost`() {
-        val rel = "androidMain/kotlin/com/promenar/infinity/ui/library/LibraryScreen.kt"
-        val file = listOf("src/$rel", "shared/src/$rel", "native-ui/shared/src/$rel")
-            .map { java.io.File(it) }
-            .first { it.exists() }
-        val source = file.readText()
+        val source = com.promenar.infinity.util.resolveSharedSource(
+            com.promenar.infinity.util.findNativeUiRoot(),
+            "ui/library/LibraryScreen.kt",
+        ).readText()
         assertThat(source).doesNotContain("SnackbarHost(")
         val body = source.substringAfter("private fun LibraryNoticeEffect(")
         assertThat(body).contains("LocalInfinityNoticeController.current")
