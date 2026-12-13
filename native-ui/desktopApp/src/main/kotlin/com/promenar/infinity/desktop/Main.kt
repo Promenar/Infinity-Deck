@@ -10,12 +10,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.Density
@@ -29,35 +27,25 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.promenar.infinity.desktop.nativebridge.MacChromeBridge
 import com.promenar.infinity.desktop.nativebridge.MacPtyBridge
-import com.promenar.infinity.desktop.nativebridge.MacPtySession
-import com.promenar.infinity.desktop.nativebridge.MacSeatbeltTier as NativeMacSeatbeltTier
 import com.promenar.infinity.desktop.nativebridge.WkBridgeNative
-import com.promenar.infinity.desktop.service.MacSeatbeltTier
-import com.promenar.infinity.desktop.terminal.DesktopTerminalController
+import com.promenar.infinity.desktop.shell.DesktopVerificationSeedResult
+import com.promenar.infinity.desktop.shell.applyDesktopThemeMode
 import com.promenar.infinity.desktop.ui.DesktopAppRoot
 import com.promenar.infinity.desktop.ui.DesktopRootUiState
 import com.promenar.infinity.desktop.ui.DesktopWorkspace
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
-import com.promenar.infinity.ui.theme.desktopInfinityColorScheme
 import java.awt.Color as AwtColor
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
 import java.awt.EventQueue
-import java.awt.Toolkit
-import java.awt.datatransfer.DataFlavor
-import java.awt.datatransfer.StringSelection
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
 import java.nio.file.Files
 import java.util.Locale
 import kotlin.system.exitProcess
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skiko.SkiaLayer
 
@@ -65,7 +53,9 @@ internal data class DesktopLaunchOptions(
     val renderOutputDir: File? = null,
     val baseDir: File? = null,
     val ephemeral: Boolean = false,
+    val verificationFixture: Boolean = false,
     val initialWorkspace: DesktopWorkspace = DesktopWorkspace.CHAT,
+    val workspaceExplicit: Boolean = false,
     val forceLight: Boolean = false,
 )
 
@@ -76,6 +66,8 @@ internal fun parseDesktopLaunchOptions(
     var renderOutputDir: File? = null
     var baseDirPath: String? = systemProperties("infinity.desktop.baseDir")?.trim()?.takeIf { it.isNotEmpty() }
     var ephemeral = systemProperties("infinity.desktop.ephemeral")?.equals("true", ignoreCase = true) == true
+    var verificationFixture =
+        systemProperties("infinity.desktop.verificationFixture")?.equals("true", ignoreCase = true) == true
     var workspaceRaw: String? = systemProperties("infinity.desktop.workspace")?.trim()?.takeIf { it.isNotEmpty() }
     var forceLight = systemProperties("infinity.desktop.light")?.equals("true", ignoreCase = true) == true
 
@@ -105,6 +97,10 @@ internal fun parseDesktopLaunchOptions(
                 ephemeral = true
                 index += 1
             }
+            arg == "--verification-fixture" -> {
+                verificationFixture = true
+                index += 1
+            }
             arg == "--workspace" -> {
                 val value = args.getOrNull(index + 1)
                 require(!value.isNullOrBlank() && !value.startsWith("--")) {
@@ -131,12 +127,15 @@ internal fun parseDesktopLaunchOptions(
         }
     }
 
+    val workspaceExplicit = workspaceRaw != null
     val workspace = workspaceRaw?.let(::parseDesktopWorkspaceOption) ?: DesktopWorkspace.CHAT
     return DesktopLaunchOptions(
         renderOutputDir = renderOutputDir,
         baseDir = baseDirPath?.let { File(it) },
         ephemeral = ephemeral,
+        verificationFixture = verificationFixture,
         initialWorkspace = workspace,
+        workspaceExplicit = workspaceExplicit,
         forceLight = forceLight,
     )
 }
@@ -167,15 +166,16 @@ fun main(args: Array<String>) {
     WkBridgeNative.load()
     MacPtyBridge.load()
 
-    // 若指定 --ephemeral 且未显式提供 --base-dir，则自动分配隔离临时目录并在退出后清理，绝不触碰用户数据与系统钥匙串。
-    val autoEphemeralDir: File? = if (options.ephemeral && options.baseDir == null) {
+    // 若指定 --ephemeral 或 --verification-fixture 且未显式提供 --base-dir，自动分配隔离临时目录，退出后清理。
+    val useEphemeral = options.ephemeral || options.verificationFixture
+    val autoEphemeralDir: File? = if (useEphemeral && options.baseDir == null) {
         Files.createTempDirectory("infinity-desktop-ephemeral-").toFile()
     } else {
         null
     }
     val resolvedBaseDir = options.baseDir ?: autoEphemeralDir
     val paths = resolvedBaseDir?.let { DesktopAppPaths.fromBaseDir(it) } ?: DesktopAppPaths.default()
-    val graph = if (options.ephemeral) {
+    val graph = if (useEphemeral) {
         DesktopAppGraph.createEphemeral(paths)
     } else {
         DesktopAppGraph.create(paths)
@@ -183,25 +183,31 @@ fun main(args: Array<String>) {
 
     try {
         graph.use { activeGraph ->
-            if (options.forceLight) {
-                runBlocking { activeGraph.settingsStore.setDarkMode(false) }
+            val seedResult: DesktopVerificationSeedResult? = if (options.verificationFixture) {
+                DesktopVerificationSeeder.seed(activeGraph)
+            } else {
+                null
             }
-            DesktopTerminalRuntime(activeGraph.paths).use { terminalRuntime ->
-                application(exitProcessOnExit = false) {
-                    val strings = desktopShellStrings()
-                    Window(
-                        onCloseRequest = ::exitApplication,
-                        title = strings.title,
-                        state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
-                    ) {
-                        DesktopWindowContent(
-                            graph = activeGraph,
-                            strings = strings,
-                            terminalRuntime = terminalRuntime,
-                            initialWorkspace = options.initialWorkspace,
-                            close = ::exitApplication,
-                        )
-                    }
+            if (options.forceLight) {
+                applyDesktopThemeMode(activeGraph, dark = false)
+            }
+            val bypassOnboarding = options.verificationFixture || options.workspaceExplicit
+            application(exitProcessOnExit = false) {
+                val strings = desktopShellStrings()
+                Window(
+                    onCloseRequest = ::exitApplication,
+                    title = strings.title,
+                    state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
+                ) {
+                    DesktopWindowContent(
+                        graph = activeGraph,
+                        strings = strings,
+                        initialWorkspace = options.initialWorkspace,
+                        bypassOnboarding = bypassOnboarding,
+                        initialSessionId = seedResult?.primarySessionId,
+                        initialTheaterRoomId = seedResult?.primaryTheaterRoomId,
+                        close = ::exitApplication,
+                    )
                 }
             }
         }
@@ -216,17 +222,19 @@ private data class VerificationShot(
     val dark: Boolean = true,
 )
 
-private val exportedVerificationShots = listOf(
+private val seededVerificationShots = listOf(
     VerificationShot("chat-dark.png", DesktopWorkspace.CHAT, dark = true),
     VerificationShot("chat-light.png", DesktopWorkspace.CHAT, dark = false),
     VerificationShot("theater-dark.png", DesktopWorkspace.THEATER, dark = true),
+    VerificationShot("library-dark.png", DesktopWorkspace.LIBRARY, dark = true),
     VerificationShot("recording-dark.png", DesktopWorkspace.RECORDING, dark = true),
     VerificationShot("sync-dark.png", DesktopWorkspace.SYNC, dark = true),
     VerificationShot("settings-dark.png", DesktopWorkspace.SETTINGS, dark = true),
 )
 
 /**
- * 使用真实临时 Room v41 数据库与真实生产级 `DesktopAppRoot` 导出 6 张 Retina 2x (2880×1800) 验收截图。
+ * 使用真实临时 Room 数据库与真实生产级 `DesktopAppRoot` 导出 8 张 Retina 2x (2880×1800) 验收截图：
+ * `onboarding-dark.png`（纯净未播种冷启动引导页）+ 7 张真实数据主工作区视图。
  */
 @OptIn(ExperimentalComposeUiApi::class)
 fun renderDesktopPrototypes(outputDir: File) {
@@ -235,21 +243,36 @@ fun renderDesktopPrototypes(outputDir: File) {
     Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
     val stagingDir = Files.createTempDirectory("infinity-desktop-verify-").toFile()
     try {
-        DesktopVerificationSeeder.seedAndRun(stagingDir) { graph, overrides ->
-            for (shot in exportedVerificationShots) {
-                runBlocking { graph.settingsStore.setDarkMode(shot.dark) }
-                val uiState = DesktopRootUiState(workspace = shot.workspace, inspectorVisible = true)
-                val png = ImageComposeScene(width = 2880, height = 1800, density = Density(2f)) {
+        // 1. 纯净未播种冷启动实例导出真实共享初始化向导截图
+        val onboardingDir = stagingDir.resolve("onboarding")
+        DesktopAppGraph.createEphemeral(DesktopAppPaths.fromBaseDir(onboardingDir)).use { onboardingGraph ->
+            applyDesktopThemeMode(onboardingGraph, dark = true)
+            val png = renderDesktopScenePng {
+                DesktopAppRoot(
+                    graph = onboardingGraph,
+                    uiState = DesktopRootUiState(workspace = DesktopWorkspace.CHAT),
+                    onUiStateChange = {},
+                    forceOnboarding = true,
+                )
+            }
+            outputDir.resolve("onboarding-dark.png").writeBytes(png)
+        }
+
+        // 2. 写入真实演示实体，导出全部 7 张工作区生产 UI 截图
+        val seededDir = stagingDir.resolve("seeded")
+        DesktopVerificationSeeder.seedAndRun(seededDir) { graph, seed ->
+            for (shot in seededVerificationShots) {
+                applyDesktopThemeMode(graph, dark = shot.dark)
+                val uiState = DesktopRootUiState(workspace = shot.workspace)
+                val png = renderDesktopScenePng {
                     DesktopAppRoot(
                         graph = graph,
                         uiState = uiState,
                         onUiStateChange = {},
-                        fixedTime = 2.6f,
-                        verificationOverrides = overrides,
+                        bypassOnboarding = true,
+                        initialSessionId = seed.primarySessionId.takeIf { shot.workspace == DesktopWorkspace.CHAT },
+                        initialTheaterRoomId = seed.primaryTheaterRoomId.takeIf { shot.workspace == DesktopWorkspace.THEATER },
                     )
-                }.use { scene ->
-                    scene.render()
-                    scene.render().use { image -> checkNotNull(image.encodeToData(EncodedImageFormat.PNG)).use { it.bytes } }
                 }
                 outputDir.resolve(shot.filename).writeBytes(png)
             }
@@ -260,25 +283,44 @@ fun renderDesktopPrototypes(outputDir: File) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
+private fun renderDesktopScenePng(content: @Composable () -> Unit): ByteArray =
+    ImageComposeScene(width = 2880, height = 1800, density = Density(2f)) {
+        CompositionLocalProvider(LocalDesktopReduceMotion provides true) {
+            content()
+        }
+    }.use { scene ->
+        // 给 Room IO Flow 与 LaunchedEffect 充分时间推送首屏真实数据，再抓取终帧 PNG。
+        repeat(8) { frame ->
+            scene.render(frame * 16_000_000L).close()
+            Thread.sleep(40L)
+        }
+        scene.render(8 * 16_000_000L).use { image ->
+            checkNotNull(image.encodeToData(EncodedImageFormat.PNG)).use { it.bytes }
+        }
+    }
+
 @Composable
 private fun FrameWindowScope.DesktopWindowContent(
     graph: DesktopAppGraph,
     strings: DesktopShellStrings,
-    terminalRuntime: DesktopTerminalRuntime,
     initialWorkspace: DesktopWorkspace = DesktopWorkspace.CHAT,
+    bypassOnboarding: Boolean = false,
+    initialSessionId: String? = null,
+    initialTheaterRoomId: String? = null,
     close: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val settings by graph.settingsStore.state.collectAsState()
+    val desktopSettings by graph.settingsStore.state.collectAsState()
     var uiState by remember(initialWorkspace) { mutableStateOf(DesktopRootUiState(workspace = initialWorkspace)) }
     var sidebarBounds by remember { mutableStateOf(Rect.Zero) }
     var dragRegionsSpec by remember { mutableStateOf("") }
     var chromeReady by remember { mutableStateOf(false) }
     var reduceMotion by remember { mutableStateOf(MacChromeBridge.systemReduceMotion()) }
-    var terminal by remember { mutableStateOf<DesktopTerminalController?>(null) }
-    var terminalError by remember { mutableStateOf<String?>(null) }
-    var terminalTier by remember(settings.defaultSeatbeltTier) { mutableStateOf(settings.defaultSeatbeltTier) }
-    var terminalGeneration by remember { mutableIntStateOf(0) }
+    var chromeDark by remember { mutableStateOf(true) }
+    var chromeBaseColor by remember { mutableIntStateOf(0xFF0A0A0C.toInt()) }
+    var overlayActive by remember { mutableStateOf(false) }
+    var createNewChatTrigger by remember { mutableIntStateOf(0) }
+    var toggleDarkTrigger by remember { mutableIntStateOf(0) }
 
     DisposableEffect(window) {
         var attached = true
@@ -313,37 +355,22 @@ private fun FrameWindowScope.DesktopWindowContent(
         }
     }
 
-    LaunchedEffect(terminalTier, terminalGeneration) {
-        if (terminalGeneration == 0) return@LaunchedEffect
-        terminalError = null
-        try {
-            terminal = withContext(Dispatchers.IO) {
-                terminalRuntime.open(toNativeTier(terminalTier), terminalGeneration)
-            }
-        } catch (error: java.io.IOException) {
-            terminalError = error.message ?: "无法启动终端"
-        }
-    }
-
-    val themePrefs = remember(settings) { settings.toThemePreferences() }
-    val baseColor = remember(settings.darkMode, themePrefs) {
-        desktopInfinityColorScheme(settings.darkMode, themePrefs).background.toArgb()
-    }
-    LaunchedEffect(chromeReady, settings.darkMode, baseColor) {
+    LaunchedEffect(chromeReady, chromeDark, chromeBaseColor) {
         if (chromeReady) {
-            MacChromeBridge.setBaseColor(baseColor)
-            MacChromeBridge.setAppearance(if (settings.darkMode) 2 else 1)
+            MacChromeBridge.setBaseColor(chromeBaseColor)
+            MacChromeBridge.setAppearance(if (chromeDark) 2 else 1)
         }
     }
-    LaunchedEffect(chromeReady, sidebarBounds, settings.frostedSidebar) {
-        if (chromeReady && sidebarBounds.width > 0f) {
+    LaunchedEffect(chromeReady, sidebarBounds, desktopSettings.frostedSidebar) {
+        if (chromeReady) {
+            val enabled = desktopSettings.frostedSidebar && sidebarBounds.width > 0f && sidebarBounds.height > 0f
             MacChromeBridge.setMaterialRect(
                 sidebarBounds.left.toDouble(),
                 sidebarBounds.top.toDouble(),
                 sidebarBounds.width.toDouble(),
                 sidebarBounds.height.toDouble(),
                 0.0,
-                settings.frostedSidebar,
+                enabled,
             )
         }
     }
@@ -352,25 +379,31 @@ private fun FrameWindowScope.DesktopWindowContent(
             MacChromeBridge.setDragRegions(dragRegionsSpec)
         }
     }
-    SideEffect { WkBridgeNative.setOverlayActive(uiState.commandPaletteOpen) }
+    SideEffect { WkBridgeNative.setOverlayActive(overlayActive) }
 
     val chooseWorkspace: (DesktopWorkspace) -> Unit = {
         uiState = uiState.copy(workspace = it, commandPaletteOpen = false)
     }
-    val toggleInspector = { uiState = uiState.copy(inspectorVisible = !uiState.inspectorVisible) }
-    val toggleDark = {
-        scope.launch { graph.settingsStore.setDarkMode(!settings.darkMode) }
-        Unit
+    val createNewChat = {
+        createNewChatTrigger += 1
+        uiState = uiState.copy(workspace = DesktopWorkspace.CHAT, commandPaletteOpen = false)
     }
-    val toggleCommands = { uiState = uiState.copy(commandPaletteOpen = !uiState.commandPaletteOpen) }
-    val activeTerminal = terminal.takeIf { uiState.workspace == DesktopWorkspace.CHAT && uiState.inspectorVisible }
+    val openSettings = {
+        uiState = uiState.copy(workspace = DesktopWorkspace.SETTINGS, commandPaletteOpen = false)
+    }
+    val toggleDark = {
+        toggleDarkTrigger += 1
+    }
+    val toggleCommands = {
+        uiState = uiState.copy(commandPaletteOpen = !uiState.commandPaletteOpen)
+    }
 
     DesktopMenuBar(
         strings = strings,
-        terminal = activeTerminal,
         chooseWorkspace = chooseWorkspace,
+        createNewChat = createNewChat,
+        openSettings = openSettings,
         close = close,
-        toggleInspector = toggleInspector,
         toggleDark = toggleDark,
         toggleCommands = toggleCommands,
     )
@@ -379,24 +412,22 @@ private fun FrameWindowScope.DesktopWindowContent(
             graph = graph,
             uiState = uiState,
             onUiStateChange = { uiState = it },
-            terminal = terminal,
-            terminalError = terminalError,
-            onStartOrRestartTerminal = { tier ->
-                terminalTier = tier
-                terminalGeneration += 1
-            },
-            interactiveTerminal = true,
+            windowTitle = strings.title,
             nativeSidebar = chromeReady,
+            bypassOnboarding = bypassOnboarding,
+            initialSessionId = initialSessionId,
+            initialTheaterRoomId = initialTheaterRoomId,
+            createNewChatTrigger = createNewChatTrigger,
+            toggleDarkTrigger = toggleDarkTrigger,
             onSidebarBounds = { sidebarBounds = it },
             onDragRegions = { spec -> dragRegionsSpec = spec },
+            onThemeChromeChange = { dark, baseColorArgb ->
+                chromeDark = dark
+                chromeBaseColor = baseColorArgb
+            },
+            onOverlayActiveChange = { active -> overlayActive = active },
         )
     }
-}
-
-private fun toNativeTier(tier: MacSeatbeltTier): NativeMacSeatbeltTier = when (tier) {
-    MacSeatbeltTier.READ_ONLY -> NativeMacSeatbeltTier.READ_ONLY
-    MacSeatbeltTier.WORKSPACE_WRITE -> NativeMacSeatbeltTier.WORKSPACE_WRITE
-    MacSeatbeltTier.UNRESTRICTED_HOST -> NativeMacSeatbeltTier.UNRESTRICTED_HOST
 }
 
 private fun enableTransparentSkiaLayer(component: Component) {
@@ -412,14 +443,13 @@ private fun enableTransparentSkiaLayer(component: Component) {
 @Composable
 private fun FrameWindowScope.DesktopMenuBar(
     strings: DesktopShellStrings,
-    terminal: DesktopTerminalController?,
     chooseWorkspace: (DesktopWorkspace) -> Unit,
+    createNewChat: () -> Unit,
+    openSettings: () -> Unit,
     close: () -> Unit,
-    toggleInspector: () -> Unit,
     toggleDark: () -> Unit,
     toggleCommands: () -> Unit,
 ) {
-    val alive = terminal?.isAlive?.collectAsState()?.value == true
     val isChinese = Locale.getDefault().language.equals("zh", ignoreCase = true)
     // strings.workspaces 顺序保持与既有资源表兼容：[0]=对话, [1]=剧场, [2]=离线录音, [3]=多端同步, [4]=设置
     val chatLabel = strings.workspaces.getOrNull(0) ?: DesktopWorkspace.CHAT.label
@@ -428,26 +458,17 @@ private fun FrameWindowScope.DesktopMenuBar(
     val syncLabel = strings.workspaces.getOrNull(3) ?: DesktopWorkspace.SYNC.label
     val settingsLabel = strings.workspaces.getOrNull(4) ?: DesktopWorkspace.SETTINGS.label
     val libraryLabel = if (isChinese) DesktopWorkspace.LIBRARY.label else "Library"
+    val newChatLabel = if (isChinese) "新建对话" else "New Chat"
+    val preferencesLabel = if (isChinese) "偏好设置…" else "Preferences…"
 
     MenuBar {
         Menu(strings.file) {
+            Item(newChatLabel, shortcut = KeyShortcut(Key.N, meta = true), onClick = createNewChat)
+            Item(preferencesLabel, shortcut = KeyShortcut(Key.Comma, meta = true), onClick = openSettings)
+            Separator()
             Item(strings.close, shortcut = KeyShortcut(Key.W, meta = true), onClick = close)
         }
-        Menu(strings.edit) {
-            Item(strings.copy, enabled = terminal != null, shortcut = KeyShortcut(Key.C, meta = true)) {
-                terminal?.let { current ->
-                    runCatching {
-                        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(current.copyText()), null)
-                    }
-                }
-            }
-            Item(strings.paste, enabled = alive, shortcut = KeyShortcut(Key.V, meta = true)) {
-                runCatching { Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String }
-                    .getOrNull()?.let { terminal?.sendText(it) }
-            }
-        }
         Menu(strings.view) {
-            Item(strings.inspector, shortcut = KeyShortcut(Key.I, alt = true, meta = true), onClick = toggleInspector)
             Item(strings.appearance, shortcut = KeyShortcut(Key.D, shift = true, meta = true), onClick = toggleDark)
             Item(strings.commands, shortcut = KeyShortcut(Key.K, meta = true), onClick = toggleCommands)
         }
@@ -472,33 +493,5 @@ private fun FrameWindowScope.DesktopMenuBar(
                 chooseWorkspace(DesktopWorkspace.SYNC)
             }
         }
-    }
-}
-
-private class DesktopTerminalRuntime(private val paths: DesktopAppPaths) : AutoCloseable {
-    private var current: DesktopTerminalController? = null
-    private var currentTier: NativeMacSeatbeltTier? = null
-    private var currentGeneration = 0
-    private var closed = false
-
-    @Synchronized
-    fun open(tier: NativeMacSeatbeltTier, generation: Int): DesktopTerminalController {
-        check(!closed)
-        val active = current
-        if (currentTier == tier && currentGeneration == generation && active?.isAlive?.value == true) return active
-        active?.close()
-        current = null
-        val controller = DesktopTerminalController(MacPtySession.spawn(workspaceDir = paths.workspacesDir, tier = tier))
-        current = controller
-        currentTier = tier
-        currentGeneration = generation
-        return controller
-    }
-
-    @Synchronized
-    override fun close() {
-        closed = true
-        current?.close()
-        current = null
     }
 }
