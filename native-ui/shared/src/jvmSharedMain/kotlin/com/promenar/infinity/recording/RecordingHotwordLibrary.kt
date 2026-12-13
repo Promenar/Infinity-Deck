@@ -7,28 +7,52 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_close
+import com.promenar.infinity.resources.recording_dialog_hotword_enabled
+import com.promenar.infinity.resources.recording_hotword_add
+import com.promenar.infinity.resources.recording_hotword_count
+import com.promenar.infinity.resources.recording_hotword_delete
+import com.promenar.infinity.resources.recording_hotword_delete_detail
+import com.promenar.infinity.resources.recording_hotword_edit
+import com.promenar.infinity.resources.recording_hotword_empty
+import com.promenar.infinity.resources.recording_hotword_import
+import com.promenar.infinity.resources.recording_hotword_import_count
+import com.promenar.infinity.resources.recording_hotword_import_format
+import com.promenar.infinity.resources.recording_hotword_library
+import com.promenar.infinity.resources.recording_hotword_no_match
+import com.promenar.infinity.resources.recording_hotword_out_of_vocab
+import com.promenar.infinity.resources.recording_hotword_out_of_vocab_detail
+import com.promenar.infinity.resources.recording_hotword_read_as
+import com.promenar.infinity.resources.recording_hotword_search
+import com.promenar.infinity.resources.recording_hotword_spoken
+import com.promenar.infinity.resources.recording_hotword_toggle
+import com.promenar.infinity.resources.recording_hotword_written
+import com.promenar.infinity.resources.recording_save
+import com.promenar.infinity.resources.recording_ui_delete_confirm
 import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
+import org.jetbrains.compose.resources.stringResource
 
 private enum class HotwordPane { Edit, Import }
 
@@ -38,7 +62,7 @@ internal fun RecordingHotwordLibrary(controller: RecordingController, onBack: ()
     val asr by controller.asrModel.collectAsStateWithLifecycle()
     val state by controller.state.collectAsStateWithLifecycle()
     val unknown = controller::unknownHotwordCharacters.takeIf { asr == RecordingAsrModelState.Installed }
-    val failure = state.failure?.takeIf { it == R.string.recording_hotword_storage }
+    val failure = state.failure?.takeIf { it == RecordingMessage.HOTWORD_STORAGE.code }
     RecordingHotwordLibraryContent(
         entries = entries,
         ready = state.ready,
@@ -109,50 +133,68 @@ internal fun RecordingHotwordLibraryContent(
     }
 
     InfinitySettingsPageLayout(
-        title = stringResource(R.string.recording_hotword_library),
+        title = stringResource(Res.string.recording_hotword_library),
         onBack = onBack,
         topContentPadding = InfinitySpacing.Small,
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XLarge)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                    SettingsInput(query, { query = it }, label = stringResource(R.string.recording_hotword_search))
+                    SettingsInput(query, { query = it }, label = stringResource(Res.string.recording_hotword_search))
                     Text(
-                        stringResource(R.string.recording_hotword_count, entries.count { it.enabled }, entries.size),
+                        stringResource(Res.string.recording_hotword_count, entries.count { it.enabled }, entries.size),
                         style = InfinityTypography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    importResult?.let { Text(hotwordImportLabel(it), style = InfinityTypography.bodySmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                    val shownImportResult = importResult
+                    if (shownImportResult != null) {
+                        Text(
+                            hotwordImportLabel(shownImportResult),
+                            style = InfinityTypography.bodySmall,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                     if (failure != null) {
-                        Text(stringResource(failure), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                        InfinityPillButton(stringResource(R.string.recording_close), onDismissFailure, compact = true)
+                        Text(
+                            recordingMessageText(failure),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        InfinityPillButton(stringResource(Res.string.recording_close), onDismissFailure, compact = true)
                     }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                         if (ready && visible.isEmpty()) item {
                             Text(
-                                stringResource(if (query.isBlank()) R.string.recording_hotword_empty else R.string.recording_hotword_no_match),
+                                stringResource(if (query.isBlank()) Res.string.recording_hotword_empty else Res.string.recording_hotword_no_match),
                                 style = InfinityTypography.bodyMedium,
                                 modifier = Modifier.padding(vertical = InfinitySpacing.Large),
                             )
                         }
                         itemsIndexed(visible, key = { _, entry -> entry.id }) { index, entry ->
                             ProvideGroupedPress {
+                                val unknownChars = unknown?.invoke(entry.text + " " + entry.spoken).orEmpty()
+                                val readAsText = if (entry.spoken.isNotBlank()) {
+                                    stringResource(Res.string.recording_hotword_read_as, entry.spoken)
+                                } else null
+                                val outOfVocabText = if (unknownChars.isNotEmpty()) {
+                                    stringResource(Res.string.recording_hotword_out_of_vocab, unknownChars.joinToString("、"))
+                                } else null
                                 InfinitySettingsItem(
                                     title = entry.text,
-                                    subtitleSegments = listOfNotNull(
-                                        entry.spoken.takeIf(String::isNotBlank)?.let { stringResource(R.string.recording_hotword_read_as, it) },
-                                        unknown?.invoke(entry.text + " " + entry.spoken)?.takeIf { it.isNotEmpty() }?.let {
-                                            stringResource(R.string.recording_hotword_out_of_vocab, it.joinToString("、"))
-                                        },
-                                    ),
+                                    subtitleSegments = listOfNotNull(readAsText, outOfVocabText),
                                     onClick = { openEditor(entry) },
                                     enabled = !pending,
                                     selected = pane == HotwordPane.Edit && selectedId == entry.id,
                                     modifier = Modifier.bettboxListGroupItem(index, visible.size),
                                     subtitleMaxLines = 1,
                                     trailingContent = {
-                                        val label = stringResource(R.string.recording_hotword_toggle, entry.text)
-                                        InfinitySwitch(entry.enabled, { onToggle(entry.id, it) }, Modifier.semantics { contentDescription = label }, enabled = !pending)
+                                        val label = stringResource(Res.string.recording_hotword_toggle, entry.text)
+                                        InfinitySwitch(
+                                            entry.enabled,
+                                            { onToggle(entry.id, it) },
+                                            Modifier.semantics { contentDescription = label },
+                                            enabled = !pending,
+                                        )
                                     },
                                 )
                             }
@@ -160,27 +202,45 @@ internal fun RecordingHotwordLibraryContent(
                     }
                     InfinityPillRow(Modifier.fillMaxWidth()) {
                         InfinityPillButton(
-                            stringResource(R.string.recording_hotword_import),
+                            stringResource(Res.string.recording_hotword_import),
                             { importText = ""; importResult = null; error = null; pane = HotwordPane.Import },
                             enabled = ready && !pending,
                         )
                         InfinityPillButton(
-                            stringResource(R.string.recording_hotword_add), { openEditor(null) }, tone = InfinityPillTone.PRIMARY,
-                            icon = Icons.Rounded.Add, enabled = ready && !pending && entries.size < RecordingHotwordPolicy.MAX_LIBRARY,
+                            stringResource(Res.string.recording_hotword_add),
+                            { openEditor(null) },
+                            tone = InfinityPillTone.PRIMARY,
+                            icon = Icons.Rounded.Add,
+                            enabled = ready && !pending && entries.size < RecordingHotwordPolicy.MAX_LIBRARY,
                         )
                     }
                 }
             }
             val editing = pane == HotwordPane.Edit
             if (pane != null && !confirmDelete) {
-                val title = if (!editing) R.string.recording_hotword_import
-                    else if (selectedId == null) R.string.recording_hotword_add else R.string.recording_hotword_edit
-                RecordingDialog(stringResource(title), ::closePane,
+                val title = if (!editing) Res.string.recording_hotword_import
+                    else if (selectedId == null) Res.string.recording_hotword_add else Res.string.recording_hotword_edit
+                val deleteExtra: (@Composable () -> Unit)? = if (editing && selected != null) {
+                    {
+                        InfinityPillButton(
+                            stringResource(Res.string.recording_ui_delete_confirm),
+                            { focusManager.clearFocus(); confirmDelete = true },
+                            enabled = !pending,
+                            tone = InfinityPillTone.DANGER,
+                        )
+                    }
+                } else {
+                    null
+                }
+                RecordingDialog(
+                    stringResource(title),
+                    ::closePane,
                     icon = if (editing) Icons.Rounded.Description else Icons.Rounded.FileDownload,
-                    dismissEnabled = !pending, width = if (editing) 412.dp else 464.dp,
+                    dismissEnabled = !pending,
+                    width = if (editing) 412.dp else 464.dp,
                     footer = {
                         RecordingDialogActions(
-                            stringResource(if (editing) R.string.recording_save else R.string.recording_hotword_import),
+                            stringResource(if (editing) Res.string.recording_save else Res.string.recording_hotword_import),
                             onConfirm = {
                                 if (!pending) {
                                     pending = true
@@ -193,47 +253,75 @@ internal fun RecordingHotwordLibraryContent(
                                                 if (error == null) closePane()
                                             } else {
                                                 val result = onImport(text)
-                                                if (result == null) error = R.string.recording_hotword_storage
-                                                else { importResult = result; closePane() }
+                                                if (result == null) error = RecordingMessage.HOTWORD_STORAGE.code
+                                                else {
+                                                    importResult = result
+                                                    closePane()
+                                                }
                                             }
-                                        } finally { pending = false }
+                                        } finally {
+                                            pending = false
+                                        }
                                     }
                                 }
                             },
-                            dismiss = ::closePane, enabled = !pending,
+                            dismiss = ::closePane,
+                            enabled = !pending,
                             confirmEnabled = if (editing) writing.isNotBlank() else (preview?.added ?: 0) > 0,
-                            extra = if (editing && selected != null) ({
-                                InfinityPillButton(stringResource(R.string.recording_ui_delete_confirm),
-                                    { focusManager.clearFocus(); confirmDelete = true }, enabled = !pending, tone = InfinityPillTone.DANGER)
-                            }) else null,
+                            extra = deleteExtra,
                         )
                     },
                 ) {
                     if (editing) {
-                        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-                        SettingsInput(writing, { writing = it; error = null }, label = stringResource(R.string.recording_hotword_written),
-                            modifier = Modifier.focusRequester(focus))
+                        val focus = remember { FocusRequester() }
+                        val keyboard = LocalSoftwareKeyboardController.current
+                        SettingsInput(
+                            writing,
+                            { writing = it; error = null },
+                            label = stringResource(Res.string.recording_hotword_written),
+                            modifier = Modifier.focusRequester(focus),
+                        )
                         LaunchedEffect(selectedId) { focus.requestFocus(); keyboard?.show() }
-                        SettingsInput(spoken, { spoken = it; error = null }, label = stringResource(R.string.recording_hotword_spoken))
+                        SettingsInput(
+                            spoken,
+                            { spoken = it; error = null },
+                            label = stringResource(Res.string.recording_hotword_spoken),
+                        )
                         RecordingDialogGroup {
-                            RecordingDialogRow(stringResource(R.string.recording_dialog_hotword_enabled), { enabled = !enabled }, checked = enabled)
+                            RecordingDialogRow(
+                                stringResource(Res.string.recording_dialog_hotword_enabled),
+                                { enabled = !enabled },
+                                checked = enabled,
+                            )
                         }
                         HotwordVocabularyNotice(unknown?.invoke(writing + " " + spoken).orEmpty())
                     } else {
-                        SettingsInput(importText, { importText = it; error = null },
-                            label = stringResource(R.string.recording_hotword_import_format), singleLine = false, maxLines = 8)
-                        preview?.let { RecordingDialogNote(hotwordImportLabel(it)) }
+                        SettingsInput(
+                            importText,
+                            { importText = it; error = null },
+                            label = stringResource(Res.string.recording_hotword_import_format),
+                            singleLine = false,
+                            maxLines = 8,
+                        )
+                        if (preview != null) {
+                            RecordingDialogNote(hotwordImportLabel(preview))
+                        }
                     }
-                    error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                    val currentError = error
+                    if (currentError != null) {
+                        Text(
+                            recordingMessageText(currentError),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                 }
             }
             if (confirmDelete && selected != null) {
                 RecordingConfirm(
-                    title = stringResource(R.string.recording_hotword_delete),
-                    message = stringResource(R.string.recording_hotword_delete_detail, selected.text),
-                    confirm = stringResource(R.string.recording_ui_delete_confirm),
+                    title = stringResource(Res.string.recording_hotword_delete),
+                    message = stringResource(Res.string.recording_hotword_delete_detail, selected.text),
+                    confirm = stringResource(Res.string.recording_ui_delete_confirm),
                     action = { confirmDelete = false; onDelete(selected.id); closePane() },
                     dismiss = { confirmDelete = false },
                     destructive = true,
@@ -245,12 +333,12 @@ internal fun RecordingHotwordLibraryContent(
 
 @Composable
 private fun hotwordImportLabel(result: RecordingHotwordImport): String =
-    stringResource(R.string.recording_hotword_import_count, result.added, result.existing, result.invalid)
+    stringResource(Res.string.recording_hotword_import_count, result.added, result.existing, result.invalid)
 
 @Composable
 private fun HotwordVocabularyNotice(unknown: List<Char>) {
     if (unknown.isEmpty()) return
     InfinityTypographicFootnote(
-        text = stringResource(R.string.recording_hotword_out_of_vocab_detail, unknown.joinToString("、")),
+        text = stringResource(Res.string.recording_hotword_out_of_vocab_detail, unknown.joinToString("、")),
     )
 }

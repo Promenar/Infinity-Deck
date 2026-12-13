@@ -1,15 +1,18 @@
 package com.promenar.infinity.recording
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -17,26 +20,48 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_dialog_voice_update_detail
+import com.promenar.infinity.resources.recording_dialog_voice_update_title
+import com.promenar.infinity.resources.recording_save
+import com.promenar.infinity.resources.recording_speaker_all_segments
+import com.promenar.infinity.resources.recording_speaker_analysis
+import com.promenar.infinity.resources.recording_speaker_analyze_action
+import com.promenar.infinity.resources.recording_speaker_assign
+import com.promenar.infinity.resources.recording_speaker_assigned
+import com.promenar.infinity.resources.recording_speaker_default
+import com.promenar.infinity.resources.recording_speaker_matched
+import com.promenar.infinity.resources.recording_speaker_merge
+import com.promenar.infinity.resources.recording_speaker_model_missing
+import com.promenar.infinity.resources.recording_speaker_name
+import com.promenar.infinity.resources.recording_speaker_new
+import com.promenar.infinity.resources.recording_speaker_new_person
+import com.promenar.infinity.resources.recording_speaker_rename
+import com.promenar.infinity.resources.recording_speaker_save_sample
+import com.promenar.infinity.resources.recording_speaker_section
+import com.promenar.infinity.resources.recording_speaker_stats
+import com.promenar.infinity.resources.recording_speaker_this_segment
+import com.promenar.infinity.resources.recording_speaker_unmatch
+import com.promenar.infinity.resources.recording_speaker_unmatched
+import com.promenar.infinity.resources.recording_speaker_update_sample
+import com.promenar.infinity.resources.recording_voice_sample_count
+import com.promenar.infinity.resources.recording_voice_sample_failed
 import com.promenar.infinity.ui.common.*
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 private val SpeakerLightColors = listOf(0xFF3B5BD9, 0xFF9A6200, 0xFF00796B, 0xFFB0306A, 0xFF4A7C1A, 0xFF7046C8)
 private val SpeakerDarkColors = listOf(0xFF9DB7FF, 0xFFF5C26B, 0xFF6FD6C2, 0xFFF2A0C4, 0xFFB9D98A, 0xFFC9A8FF)
@@ -46,7 +71,7 @@ internal data class RecordingSpeakerSelection(val id: Int, val segmentStartMs: L
 @Composable
 internal fun RecordingSpeakerChip(speaker: RecordingSpeaker, modifier: Modifier = Modifier, touchTarget: Boolean = false, onClick: (() -> Unit)? = null) {
     val tint = recordingSpeakerTint(speaker.id)
-    val name = speaker.name.ifBlank { stringResource(R.string.recording_speaker_default, speaker.id + 1) }
+    val name = speaker.name.ifBlank { stringResource(Res.string.recording_speaker_default, speaker.id + 1) }
     Surface(modifier = modifier, shape = CircleShape, color = tint.copy(alpha = .16f)) {
         Row(
             Modifier.widthIn(max = 192.dp).heightIn(min = if (touchTarget) 48.dp else 32.dp)
@@ -79,7 +104,7 @@ internal fun RecordingSpeakerSummary(
     val speakers = session.speakers.filter { it.id in bySpeaker }
     if (speakers.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-        Text(stringResource(R.string.recording_speaker_section), style = InfinityTypography.titleSmall)
+        Text(stringResource(Res.string.recording_speaker_section), style = InfinityTypography.titleSmall)
         BettboxListGroup {
             speakers.forEach { speaker ->
                 val segments = bySpeaker[speaker.id].orEmpty()
@@ -98,7 +123,7 @@ internal fun RecordingSpeakerSummary(
                         color = recordingSpeakerTint(speaker.id),
                     )
                     Text(
-                        stringResource(R.string.recording_speaker_stats, segments.size, recordingTimestamp(duration)),
+                        stringResource(Res.string.recording_speaker_stats, segments.size, recordingTimestamp(duration)),
                         style = InfinityTypography.labelSmall,
                     )
                 }
@@ -133,9 +158,9 @@ internal fun RecordingSpeakerStatus(
         enter = InfinityMotion.expandIn,
         exit = InfinityMotion.shrinkOut,
     ) {
-        lastSlot?.let { visibleSlot ->
+        if (lastSlot != null) {
             AnimatedContent(
-                targetState = visibleSlot,
+                targetState = lastSlot,
                 transitionSpec = { InfinityMotion.fadeThrough() },
                 label = "recording_speaker_status",
             ) { slot ->
@@ -148,14 +173,14 @@ internal fun RecordingSpeakerStatus(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                     ) {
-                        Text(stringResource(R.string.recording_speaker_analysis), style = InfinityTypography.labelMedium)
+                        Text(stringResource(Res.string.recording_speaker_analysis), style = InfinityTypography.labelMedium)
                         InfinityLinearProgressIndicator(progress = { state.speakerProgress }, modifier = Modifier.weight(1f))
                         Text("${(state.speakerProgress * 100).toInt()}%", style = InfinityTypography.labelMedium)
                     }
                     SpeakerStatusSlot.ACTION -> {
                         val installed = model == RecordingAsrModelState.Installed
                         InfinityPillButton(
-                            stringResource(if (installed) R.string.recording_speaker_analyze_action else R.string.recording_speaker_model_missing),
+                            stringResource(if (installed) Res.string.recording_speaker_analyze_action else Res.string.recording_speaker_model_missing),
                             if (installed) onAnalyze else onSettings,
                             enabled = state.activeId == null && state.recognizingId == null && state.speakerAnalysisId == null,
                             compact = true,
@@ -171,8 +196,11 @@ internal fun RecordingSpeakerStatus(
 internal fun RecordingSpeakerPendingChip() {
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(shape = CircleShape, color = tint.copy(alpha = .12f)) {
-        Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(
+            Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
             Box(Modifier.size(7.dp).background(tint, CircleShape))
             Text("…", style = InfinityTypography.labelMedium, color = tint)
         }
@@ -192,7 +220,7 @@ internal fun RecordingSpeakerStrip(
     InfinityTagScrollRow(spacing = InfinitySpacing.Small) {
         session.speakers.filter { it.id in durations }.forEach { speaker ->
             val percent = (durations.getValue(speaker.id) * 100 / total).toInt()
-            val name = speaker.name.ifBlank { stringResource(R.string.recording_speaker_default, speaker.id + 1) }
+            val name = speaker.name.ifBlank { stringResource(Res.string.recording_speaker_default, speaker.id + 1) }
             RecordingSpeakerChip(speaker.copy(name = "$name  $percent%")) { onClick(RecordingSpeakerSelection(speaker.id)) }
         }
     }
@@ -208,7 +236,7 @@ internal fun RecordingSpeakerSheet(
 ) {
     val speaker = session.speakers.firstOrNull { it.id == selection.id } ?: return
     val others = session.speakers.filterNot { it.id == speaker.id }
-    val name = speaker.name.ifBlank { stringResource(R.string.recording_speaker_default, speaker.id + 1) }
+    val name = speaker.name.ifBlank { stringResource(Res.string.recording_speaker_default, speaker.id + 1) }
     val people by controller.voicePeople.collectAsStateWithLifecycle()
     val person = people.firstOrNull { it.id == speaker.personId }
     val coroutine = rememberCoroutineScope()
@@ -245,112 +273,188 @@ internal fun RecordingSpeakerSheet(
         else -> ({ failure = false; page = "main" })
     }
     val title = when (page) {
-        "rename" -> stringResource(R.string.recording_speaker_rename)
-        "save" -> stringResource(R.string.recording_speaker_save_sample)
-        "newperson" -> stringResource(R.string.recording_speaker_new_person)
-        "assign" -> stringResource(R.string.recording_speaker_assign)
-        "merge" -> stringResource(R.string.recording_speaker_merge)
-        "update" -> stringResource(R.string.recording_dialog_voice_update_title)
+        "rename" -> stringResource(Res.string.recording_speaker_rename)
+        "save" -> stringResource(Res.string.recording_speaker_save_sample)
+        "newperson" -> stringResource(Res.string.recording_speaker_new_person)
+        "assign" -> stringResource(Res.string.recording_speaker_assign)
+        "merge" -> stringResource(Res.string.recording_speaker_merge)
+        "update" -> stringResource(Res.string.recording_dialog_voice_update_title)
         else -> name
     }
     val enteringName = page in setOf("rename", "save", "newperson")
     val confirm = stringResource(when (page) {
-        "update" -> R.string.recording_speaker_update_sample
-        "save" -> R.string.recording_speaker_save_sample
-        else -> R.string.recording_save
+        "update" -> Res.string.recording_speaker_update_sample
+        "save" -> Res.string.recording_speaker_save_sample
+        else -> Res.string.recording_save
     })
-    val footer: (@Composable () -> Unit)? = if (enteringName || page == "update") ({
-        RecordingDialogActions(confirm, onConfirm = {
-            when (page) {
-                "rename" -> { controller.updateSpeaker(session.id, speaker.id, draft, speaker.personId); onClose() }
-                "update" -> if (person != null) storeSample(person, person.name)
-                else -> storeSample(null, draft)
-            }
-        }, dismiss = back ?: onClose, confirmEnabled = if (page == "update") person != null else draft.isNotBlank(),
-            enabled = !pending)
-    }) else null
-    val match = when {
-        speaker.confidence != null -> stringResource(R.string.recording_speaker_matched, (speaker.confidence * 100).toInt())
-        person != null -> stringResource(R.string.recording_speaker_assigned)
-        else -> stringResource(R.string.recording_speaker_unmatched)
+    val footer: (@Composable () -> Unit)? = if (enteringName || page == "update") {
+        {
+            RecordingDialogActions(
+                confirm,
+                onConfirm = {
+                    when (page) {
+                        "rename" -> {
+                            controller.updateSpeaker(session.id, speaker.id, draft, speaker.personId)
+                            onClose()
+                        }
+                        "update" -> if (person != null) storeSample(person, person.name)
+                        else -> storeSample(null, draft)
+                    }
+                },
+                dismiss = back ?: onClose,
+                confirmEnabled = if (page == "update") person != null else draft.isNotBlank(),
+                enabled = !pending,
+            )
+        }
+    } else {
+        null
     }
-    RecordingDialog(title, onClose, icon = Icons.Rounded.Person,
+    val match = when {
+        speaker.confidence != null -> stringResource(Res.string.recording_speaker_matched, (speaker.confidence * 100).toInt())
+        person != null -> stringResource(Res.string.recording_speaker_assigned)
+        else -> stringResource(Res.string.recording_speaker_unmatched)
+    }
+    RecordingDialog(
+        title,
+        onClose,
+        icon = Icons.Rounded.Person,
         subtitleSegments = if (page == "main") {
-            val stats = stringResource(R.string.recording_speaker_stats, segments.size,
-                recordingTimestamp(segments.sumOf { it.endMs - it.startMs }))
+            val stats = stringResource(
+                Res.string.recording_speaker_stats,
+                segments.size,
+                recordingTimestamp(segments.sumOf { it.endMs - it.startMs }),
+            )
             listOf(stats, match)
         } else null,
-        width = if (page == "main") 560.dp else 412.dp, dismissEnabled = !pending,
-        back = back, footer = footer,
+        width = if (page == "main") 560.dp else 412.dp,
+        dismissEnabled = !pending,
+        back = back,
+        footer = footer,
     ) {
         when (page) {
             "rename", "save", "newperson" -> {
                 val focus = remember { FocusRequester() }
                 val keyboard = LocalSoftwareKeyboardController.current
-                SettingsInput(draft, { draft = it.take(50); failure = false },
-                    label = stringResource(R.string.recording_speaker_name), modifier = Modifier.focusRequester(focus))
+                SettingsInput(
+                    draft,
+                    { draft = it.take(50); failure = false },
+                    label = stringResource(Res.string.recording_speaker_name),
+                    modifier = Modifier.focusRequester(focus),
+                )
                 LaunchedEffect(page) { focus.requestFocus(); keyboard?.show() }
             }
             "assign" -> RecordingDialogGroup {
                 people.forEach { target ->
-                    RecordingDialogRow(target.name, {
-                        controller.updateSpeaker(session.id, speaker.id, target.name, target.id); onClose()
-                    }, subtitle = pluralStringResource(R.plurals.recording_voice_sample_count, target.samples.size, target.samples.size),
-                        selected = target.id == speaker.personId)
+                    RecordingDialogRow(
+                        target.name,
+                        {
+                            controller.updateSpeaker(session.id, speaker.id, target.name, target.id)
+                            onClose()
+                        },
+                        subtitle = pluralStringResource(Res.plurals.recording_voice_sample_count, target.samples.size, target.samples.size),
+                        selected = target.id == speaker.personId,
+                    )
                 }
-                RecordingDialogRow(stringResource(R.string.recording_speaker_new_person), {
-                    draft = ""; page = "newperson"
-                }, icon = Icons.Rounded.Person)
+                RecordingDialogRow(
+                    stringResource(Res.string.recording_speaker_new_person),
+                    {
+                        draft = ""
+                        page = "newperson"
+                    },
+                    icon = Icons.Rounded.Person,
+                )
             }
             "merge" -> RecordingDialogGroup {
                 others.forEach { target ->
-                    val targetName = target.name.ifBlank { stringResource(R.string.recording_speaker_default, target.id + 1) }
+                    val targetName = target.name.ifBlank { stringResource(Res.string.recording_speaker_default, target.id + 1) }
                     val targetSegments = session.segments.filter { it.speakerId == target.id }
-                    RecordingDialogRow(targetName, {
-                        controller.moveSpeaker(session.id, speaker.id, target.id); onClose()
-                    }, subtitle = stringResource(R.string.recording_speaker_stats, targetSegments.size,
-                        recordingTimestamp(targetSegments.sumOf { it.endMs - it.startMs })))
+                    RecordingDialogRow(
+                        targetName,
+                        {
+                            controller.moveSpeaker(session.id, speaker.id, target.id)
+                            onClose()
+                        },
+                        subtitle = stringResource(
+                            Res.string.recording_speaker_stats,
+                            targetSegments.size,
+                            recordingTimestamp(targetSegments.sumOf { it.endMs - it.startMs }),
+                        ),
+                    )
                 }
             }
             "update" -> if (person != null) {
-                Text(stringResource(R.string.recording_dialog_voice_update_detail, person.name), style = InfinityTypography.bodyMedium)
+                Text(stringResource(Res.string.recording_dialog_voice_update_detail, person.name), style = InfinityTypography.bodyMedium)
             }
             else -> {
-                selection.segmentStartMs?.let { start ->
-                    RecordingDialogGroup(stringResource(R.string.recording_speaker_this_segment, recordingTimestamp(start))) {
-                        session.segments.firstOrNull { it.startMs == start }?.let { RecordingDialogNote(it.text) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val segmentStart = selection.segmentStartMs
+                if (segmentStart != null) {
+                    RecordingDialogGroup(stringResource(Res.string.recording_speaker_this_segment, recordingTimestamp(segmentStart))) {
+                        val segment = session.segments.firstOrNull { it.startMs == segmentStart }
+                        if (segment != null) {
+                            RecordingDialogNote(segment.text)
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             others.forEach { target ->
                                 RecordingSpeakerChip(target, Modifier.align(Alignment.CenterVertically), touchTarget = true) {
-                                    controller.moveSpeaker(session.id, speaker.id, target.id, start); onClose()
+                                    controller.moveSpeaker(session.id, speaker.id, target.id, segmentStart)
+                                    onClose()
                                 }
                             }
-                            InfinityPillButton(stringResource(R.string.recording_speaker_new), {
-                                controller.moveSpeaker(session.id, speaker.id, null, start); onClose()
-                            }, modifier = Modifier.align(Alignment.CenterVertically), compact = true)
+                            InfinityPillButton(
+                                stringResource(Res.string.recording_speaker_new),
+                                {
+                                    controller.moveSpeaker(session.id, speaker.id, null, segmentStart)
+                                    onClose()
+                                },
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                                compact = true,
+                            )
                         }
                     }
                 }
-                RecordingDialogGroup(stringResource(R.string.recording_speaker_all_segments, name, segments.size)) {
-                    RecordingDialogRow(stringResource(R.string.recording_speaker_rename), { draft = name; page = "rename" },
-                        icon = Icons.Rounded.Edit)
-                    RecordingDialogRow(stringResource(R.string.recording_speaker_assign), { page = "assign" },
-                        subtitle = person?.name ?: stringResource(R.string.recording_speaker_unmatched),
-                        icon = Icons.Rounded.Person)
-                    if (others.isNotEmpty()) RecordingDialogRow(stringResource(R.string.recording_speaker_merge), { page = "merge" },
-                        icon = Icons.Rounded.Link)
-                    if (segments.isNotEmpty()) RecordingDialogRow(
-                        stringResource(if (person == null) R.string.recording_speaker_save_sample else R.string.recording_speaker_update_sample),
-                        { if (person == null) { draft = ""; page = "save" } else page = "update" },
-                        icon = Icons.Rounded.Mic)
-                    if (person != null) RecordingDialogRow(stringResource(R.string.recording_speaker_unmatch), {
-                        controller.updateSpeaker(session.id, speaker.id, ""); onClose()
-                    }, icon = Icons.Rounded.Close)
+                RecordingDialogGroup(stringResource(Res.string.recording_speaker_all_segments, name, segments.size)) {
+                    RecordingDialogRow(
+                        stringResource(Res.string.recording_speaker_rename),
+                        { draft = name; page = "rename" },
+                        icon = Icons.Rounded.Edit,
+                    )
+                    RecordingDialogRow(
+                        stringResource(Res.string.recording_speaker_assign),
+                        { page = "assign" },
+                        subtitle = person?.name ?: stringResource(Res.string.recording_speaker_unmatched),
+                        icon = Icons.Rounded.Person,
+                    )
+                    if (others.isNotEmpty()) {
+                        RecordingDialogRow(
+                            stringResource(Res.string.recording_speaker_merge),
+                            { page = "merge" },
+                            icon = Icons.Rounded.Link,
+                        )
+                    }
+                    if (segments.isNotEmpty()) {
+                        RecordingDialogRow(
+                            stringResource(if (person == null) Res.string.recording_speaker_save_sample else Res.string.recording_speaker_update_sample),
+                            { if (person == null) { draft = ""; page = "save" } else page = "update" },
+                            icon = Icons.Rounded.Mic,
+                        )
+                    }
+                    if (person != null) {
+                        RecordingDialogRow(
+                            stringResource(Res.string.recording_speaker_unmatch),
+                            {
+                                controller.updateSpeaker(session.id, speaker.id, "")
+                                onClose()
+                            },
+                            icon = Icons.Rounded.Close,
+                        )
+                    }
                 }
             }
         }
-        if (failure) Text(stringResource(R.string.recording_voice_sample_failed), color = MaterialTheme.colorScheme.error)
+        if (failure) Text(stringResource(Res.string.recording_voice_sample_failed), color = MaterialTheme.colorScheme.error)
         if (pending) InfinityLinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
