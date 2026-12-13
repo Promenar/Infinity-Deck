@@ -1,7 +1,6 @@
 package com.promenar.infinity.desktop.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,6 +15,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,8 +44,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicNone
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,9 +52,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -82,51 +81,58 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.desktop.DesktopAppGraph
-import com.promenar.infinity.desktop.service.MacSeatbeltTier
-import com.promenar.infinity.desktop.terminal.DesktopTerminalController
+import com.promenar.infinity.desktop.shell.DesktopChatHubHost
+import com.promenar.infinity.desktop.shell.DesktopCrossDeviceSyncHost
+import com.promenar.infinity.desktop.shell.DesktopFirstChatOnboardingEffect
+import com.promenar.infinity.desktop.shell.DesktopFullPaneDestination
+import com.promenar.infinity.desktop.shell.DesktopFullPaneOverlayHost
+import com.promenar.infinity.desktop.shell.DesktopLibraryHost
+import com.promenar.infinity.desktop.shell.DesktopOnboardingHost
+import com.promenar.infinity.desktop.shell.DesktopRecordingHost
+import com.promenar.infinity.desktop.shell.DesktopSettingsHost
+import com.promenar.infinity.desktop.shell.DesktopTheaterHost
+import com.promenar.infinity.desktop.shell.ProvideDesktopAppEnvironment
+import com.promenar.infinity.desktop.shell.openDesktopLibraryMemoryRoot
+import com.promenar.infinity.desktop.shell.parseDesktopFullPaneRoute
+import com.promenar.infinity.desktop.shell.rememberDesktopCommandPaletteSnapshot
+import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
+import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
+import com.promenar.infinity.desktop.shell.toggleDesktopDarkTheme
+import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.ui.rememberMainTabsState
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
-import java.io.File
+import com.promenar.infinity.ui.theme.desktopInfinityColorScheme
 import java.util.Locale
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private const val DESKTOP_NAV_RAIL_WIDTH_DP = 76f
-private const val DESKTOP_SIDEBAR_WIDTH_DP = 272f
 private const val DESKTOP_DIVIDER_WIDTH_DP = 1f
-private const val DESKTOP_CHAT_INSPECTOR_WIDTH_DP = 364f
-private const val DESKTOP_THEATER_INSPECTOR_WIDTH_DP = 368f
-private const val DESKTOP_RECORDING_INSPECTOR_WIDTH_DP = 336f
+private const val SHARED_HUB_LIST_WIDTH_DP = 296f
+private const val SHARED_SETTINGS_LIST_WIDTH_DP = 320f
+private const val SHARED_THEATER_LIST_WIDTH_DP = 300f
 
 internal data class DesktopRootUiState(
     val workspace: DesktopWorkspace = DesktopWorkspace.CHAT,
-    val chatSidebarVisible: Boolean = true,
-    val inspectorVisible: Boolean = true,
     val commandPaletteOpen: Boolean = false,
 )
 
-internal data class DesktopVerificationOverrides(
-    val chat: DesktopChatVerificationOverlay? = null,
-    val sync: DesktopSyncVerificationOverlay? = null,
-)
-
 /**
- * 依据当前工作区与各栏折叠状态计算 macOS 原生标题栏拖动热区（`drag|noDrag`）。
+ * 依据当前工作区、冷启动引导状态与浮层状态计算 macOS 原生标题栏拖动热区（`drag|noDrag`）。
  *
- * 严格采用“仅对非交互标题空白区放行拖动”的白名单策略，避免覆盖：
- * - 左上角红绿灯（0..77pt）；
- * - 左栏操作按钮（+ 新对话 / + 新建 / 开始录音）及首条列表项；
- * - 中栏侧栏折叠钮、置顶/删除/检视器开关、试演/导演模式、录音操作组及同步操作钮；
- * - 右栏检视器分段页签与工具栏。
+ * 严格遵循“仅对非交互标题空白区放行拖动”的白名单策略：
+ * - 永久保护左上角 76dp 导航轨与红绿灯（0..77pt）；
+ * - 命令面板或整页覆盖层打开时彻底关闭拖动热区；
+ * - 精准避开各共享生产栏顶部的操作按钮集群（新建对话 / 展开折叠 / 检视器 / 导演模式 / 添加资料 / 设置操作）。
  */
 internal fun buildDesktopDragRegionsSpec(
     windowWidthDp: Float,
     workspace: DesktopWorkspace,
-    chatSidebarVisible: Boolean,
-    inspectorVisible: Boolean,
     commandPaletteOpen: Boolean,
+    onboardingOpen: Boolean = false,
+    fullPaneOverlayOpen: Boolean = false,
 ): String {
-    if (windowWidthDp <= 0f || commandPaletteOpen) return "|"
+    if (windowWidthDp <= 0f || commandPaletteOpen || fullPaneOverlayOpen) return "|"
 
     val dragRects = mutableListOf<String>()
     fun addDrag(x: Float, y: Float, width: Float, height: Float) {
@@ -136,74 +142,83 @@ internal fun buildDesktopDragRegionsSpec(
     }
 
     val railEnd = DESKTOP_NAV_RAIL_WIDTH_DP + DESKTOP_DIVIDER_WIDTH_DP // 77pt
-    val sidebarRight = railEnd + DESKTOP_SIDEBAR_WIDTH_DP // 349pt
-    val hasSidebar = workspace != DesktopWorkspace.CHAT || chatSidebarVisible
+    val noDrag = String.format(Locale.US, "0.0,0.0,%.1f,56.0", railEnd)
 
-    // 1. 左栏顶部纯标题空白区（避开右侧主操作按钮及下方紧邻控件）
-    if (hasSidebar) {
-        when (workspace) {
-            DesktopWorkspace.CHAT -> {
-                // 避开 93..125pt（侧栏局部折叠后的展开钮位置）与右侧「+ 新对话」按钮（保留 145pt 右安全区）
-                val left = 136f
-                val right = sidebarRight - 145f
-                addDrag(left, 0f, right - left, 48f)
+    if (onboardingOpen) {
+        // 首次引导页保留顶部居中非交互拖动带，避开左上角红绿灯/返回键与右侧胶囊。
+        val left = 160f
+        val right = windowWidthDp - 160f
+        addDrag(left, 0f, right - left, 44f)
+        return "${dragRects.joinToString(";")}|$noDrag"
+    }
+
+    val twoPaneWidth = windowWidthDp - railEnd >= 700f
+    when (workspace) {
+        DesktopWorkspace.CHAT -> {
+            if (twoPaneWidth) {
+                val listRight = railEnd + SHARED_HUB_LIST_WIDTH_DP
+                addDrag(railEnd + 88f, 0f, (listRight - 64f) - (railEnd + 88f), 48f)
+                val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
+                addDrag(detailLeft + 72f, 0f, (windowWidthDp - 340f) - (detailLeft + 72f), 48f)
+            } else {
+                addDrag(railEnd + 96f, 0f, (windowWidthDp - 140f) - (railEnd + 96f), 48f)
             }
-            DesktopWorkspace.THEATER -> {
-                // 避开右侧「+ 新建」按钮与 56pt 下方分段控件
-                val left = railEnd + 4f
-                val right = sidebarRight - 144f
-                addDrag(left, 0f, right - left, 48f)
+        }
+        DesktopWorkspace.THEATER -> {
+            if (twoPaneWidth) {
+                val listRight = railEnd + SHARED_THEATER_LIST_WIDTH_DP
+                addDrag(railEnd + 88f, 0f, (listRight - 88f) - (railEnd + 88f), 48f)
+                val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
+                addDrag(detailLeft + 72f, 0f, (windowWidthDp - 280f) - (detailLeft + 72f), 48f)
+            } else {
+                addDrag(railEnd + 96f, 0f, (windowWidthDp - 160f) - (railEnd + 96f), 48f)
             }
-            DesktopWorkspace.RECORDING -> {
-                // 避开右侧「开始录音 / 停止 00:00」按钮
-                val left = railEnd + 4f
-                val right = sidebarRight - 172f
-                addDrag(left, 0f, right - left, 48f)
+        }
+        DesktopWorkspace.LIBRARY -> {
+            if (twoPaneWidth) {
+                val listRight = railEnd + SHARED_HUB_LIST_WIDTH_DP
+                addDrag(railEnd + 88f, 0f, (listRight - 68f) - (railEnd + 88f), 48f)
+                val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
+                addDrag(detailLeft + 72f, 0f, (windowWidthDp - 260f) - (detailLeft + 72f), 48f)
+            } else {
+                addDrag(railEnd + 96f, 0f, (windowWidthDp - 160f) - (railEnd + 96f), 48f)
             }
-            DesktopWorkspace.LIBRARY -> {
-                // 资料左栏采用 56dp 无按钮顶栏
-                val left = railEnd + 4f
-                val right = sidebarRight - 6f
-                addDrag(left, 0f, right - left, 52f)
+        }
+        DesktopWorkspace.SETTINGS -> {
+            if (twoPaneWidth) {
+                val listRight = railEnd + SHARED_SETTINGS_LIST_WIDTH_DP
+                addDrag(railEnd + 88f, 0f, (listRight - 36f) - (railEnd + 88f), 44f)
+                val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
+                addDrag(detailLeft + 72f, 0f, (windowWidthDp - 240f) - (detailLeft + 72f), 48f)
+            } else {
+                addDrag(railEnd + 96f, 0f, (windowWidthDp - 160f) - (railEnd + 96f), 48f)
             }
-            DesktopWorkspace.SETTINGS, DesktopWorkspace.SYNC -> {
-                // 首条分类卡片自 y=50pt 起排，高度限制在 42pt 留出 8pt 安全间隙
-                val left = railEnd + 4f
-                val right = sidebarRight - 6f
-                addDrag(left, 0f, right - left, 42f)
-            }
+        }
+        DesktopWorkspace.RECORDING, DesktopWorkspace.SYNC -> {
+            addDrag(railEnd + 160f, 0f, (windowWidthDp - 320f) - (railEnd + 160f), 48f)
         }
     }
 
-    // 2. 中栏顶栏标题空白区（按工作区精确扣除左右交互按钮集群，绝不触碰右栏页签）
-    val midLeft = if (hasSidebar) sidebarRight + DESKTOP_DIVIDER_WIDTH_DP else railEnd
-    val midRight = when (workspace) {
-        DesktopWorkspace.CHAT -> if (inspectorVisible) windowWidthDp - DESKTOP_CHAT_INSPECTOR_WIDTH_DP else windowWidthDp
-        DesktopWorkspace.THEATER -> windowWidthDp - (DESKTOP_THEATER_INSPECTOR_WIDTH_DP + DESKTOP_DIVIDER_WIDTH_DP)
-        DesktopWorkspace.RECORDING -> windowWidthDp - (DESKTOP_RECORDING_INSPECTOR_WIDTH_DP + DESKTOP_DIVIDER_WIDTH_DP)
-        DesktopWorkspace.LIBRARY, DesktopWorkspace.SETTINGS, DesktopWorkspace.SYNC -> windowWidthDp
-    }
-    val (midLeftReserve, midRightReserve) = when (workspace) {
-        // 左侧留 68pt 避开侧栏折叠按钮（16..48pt）；右侧留 256pt 避开置顶/管理菜单/检视器开关
-        DesktopWorkspace.CHAT -> 68f to 256f
-        // 右侧留 256pt 避开「试演」「导演模式」按钮
-        DesktopWorkspace.THEATER -> 8f to 256f
-        // 右侧留 536pt 避开「播放 / 离线转写 / 导出文稿 / 生成纪要 / 删除」按钮组
-        DesktopWorkspace.RECORDING -> 8f to 536f
-        // 右侧留 300pt 避开资料顶栏操作按钮
-        DesktopWorkspace.LIBRARY -> 8f to 300f
-        // 右侧留 340pt 避开倒计时徽章与同步码按钮
-        DesktopWorkspace.SYNC -> 8f to 340f
-        // 右侧留 320pt 避开设置顶栏状态徽章与操作按钮
-        DesktopWorkspace.SETTINGS -> 8f to 320f
-    }
-    val midDragStart = midLeft + midLeftReserve
-    val midDragEnd = midRight - midRightReserve
-    addDrag(midDragStart, 0f, midDragEnd - midDragStart, 54f)
-
-    // 显式保留红绿灯与导航轨区域为不可拖动，作为双重安全底线
-    val noDrag = String.format(Locale.US, "0.0,0.0,%.1f,56.0", railEnd)
     return "${dragRects.joinToString(";")}|$noDrag"
+}
+
+/**
+ * 判断冷启动是否应进入真实初始化向导：
+ * - `forceOnboarding` 优先进入向导（供无头 `onboarding-dark.png` 截图验收）；
+ * - `--verification-fixture` / 显式 `--workspace` 跳转可跳过向导直达目标工作区；
+ * - 普通全新冷启动严格依据真实 [OnboardingStep] 决定。
+ */
+internal fun shouldShowDesktopOnboarding(
+    step: OnboardingStep,
+    bypassOnboarding: Boolean,
+    forceOnboarding: Boolean,
+    enteredFirstChat: Boolean,
+): Boolean {
+    if (forceOnboarding) return true
+    if (bypassOnboarding) return false
+    if (step == OnboardingStep.COMPLETED) return false
+    if (step == OnboardingStep.FIRST_CHAT && enteredFirstChat) return false
+    return true
 }
 
 @Composable
@@ -211,239 +226,348 @@ internal fun DesktopAppRoot(
     graph: DesktopAppGraph,
     uiState: DesktopRootUiState,
     onUiStateChange: (DesktopRootUiState) -> Unit,
-    terminal: DesktopTerminalController? = null,
-    terminalError: String? = null,
-    onStartOrRestartTerminal: (MacSeatbeltTier) -> Unit = {},
-    interactiveTerminal: Boolean = false,
+    windowTitle: String? = null,
     nativeSidebar: Boolean = false,
-    fixedTime: Float? = null,
-    verificationOverrides: DesktopVerificationOverrides? = null,
+    bypassOnboarding: Boolean = false,
+    forceOnboarding: Boolean = false,
+    initialSessionId: String? = null,
+    initialTheaterRoomId: String? = null,
+    createNewChatTrigger: Int = 0,
+    toggleDarkTrigger: Int = 0,
     onSidebarBounds: (Rect) -> Unit = {},
     onDragRegions: (String) -> Unit = {},
-    libraryContent: (@Composable () -> Unit)? = null,
+    onThemeChromeChange: (dark: Boolean, baseColorArgb: Int) -> Unit = { _, _ -> },
+    onOverlayActiveChange: (Boolean) -> Unit = {},
 ) {
-    val settings by graph.settingsStore.state.collectAsState()
-    val themePrefs = remember(settings) { settings.toThemePreferences() }
-    val scope = rememberCoroutineScope()
-    var noticeText by remember { mutableStateOf<String?>(null) }
+    val themeStore = rememberDesktopThemePreferenceStore(graph)
+    val themePrefs by themeStore.state.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    val isDark = resolveDesktopDarkTheme(themePrefs, systemDark)
+    val desktopSettings by graph.settingsStore.state.collectAsState()
+    val onboardingState by graph.onboardingStateStore.state.collectAsState()
 
-    LaunchedEffect(noticeText) {
-        if (noticeText != null) {
-            delay(3600)
-            noticeText = null
+    var enteredFirstChat by remember { mutableStateOf(false) }
+    val showOnboarding = shouldShowDesktopOnboarding(
+        step = onboardingState.step,
+        bypassOnboarding = bypassOnboarding,
+        forceOnboarding = forceOnboarding,
+        enteredFirstChat = enteredFirstChat,
+    )
+
+    val mainTabsState = rememberMainTabsState()
+    var fullPaneDestination by remember { mutableStateOf<DesktopFullPaneDestination?>(null) }
+    var openSessionRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var openSessionSeq by remember { mutableIntStateOf(0) }
+    var openTheaterRoomRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var openTheaterRoomSeq by remember { mutableIntStateOf(0) }
+    var openSettingsRouteRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var openSettingsRouteSeq by remember { mutableIntStateOf(0) }
+    var incomingRecordingDocId by remember { mutableStateOf<String?>(null) }
+    var incomingRecordingRev by remember { mutableIntStateOf(0) }
+    var localNewChatSeq by remember { mutableIntStateOf(0) }
+    var handledToggleDarkTrigger by remember { mutableIntStateOf(toggleDarkTrigger) }
+
+    LaunchedEffect(toggleDarkTrigger) {
+        if (toggleDarkTrigger != handledToggleDarkTrigger) {
+            handledToggleDarkTrigger = toggleDarkTrigger
+            toggleDesktopDarkTheme(themeStore, isDark)
+        }
+    }
+
+    // 同步共享主题色与深浅色至 macOS 原生窗口外观桥接。
+    val baseColorArgb = remember(isDark, themePrefs) {
+        desktopInfinityColorScheme(isDark, themePrefs).background.toArgb()
+    }
+    LaunchedEffect(isDark, baseColorArgb) {
+        onThemeChromeChange(isDark, baseColorArgb)
+    }
+
+    LaunchedEffect(uiState.commandPaletteOpen, fullPaneDestination, showOnboarding) {
+        onOverlayActiveChange(uiState.commandPaletteOpen || fullPaneDestination != null || showOnboarding)
+    }
+
+    // 首次对话成功回复后自动推进冷启动检查点至 RECORDING_SETUP。
+    DesktopFirstChatOnboardingEffect(graph)
+
+    val openChatSession: (String) -> Unit = { sessionId ->
+        fullPaneDestination = null
+        openSessionSeq += 1
+        openSessionRequest = sessionId to openSessionSeq
+        onUiStateChange(uiState.copy(workspace = DesktopWorkspace.CHAT, commandPaletteOpen = false))
+    }
+
+    val openTheaterRoom: (String) -> Unit = { roomId ->
+        fullPaneDestination = null
+        openTheaterRoomSeq += 1
+        openTheaterRoomRequest = roomId to openTheaterRoomSeq
+        onUiStateChange(uiState.copy(workspace = DesktopWorkspace.THEATER, commandPaletteOpen = false))
+    }
+
+    val openRecordingWithDoc: (String?) -> Unit = { docId ->
+        fullPaneDestination = null
+        incomingRecordingDocId = docId
+        incomingRecordingRev += 1
+        onUiStateChange(uiState.copy(workspace = DesktopWorkspace.RECORDING, commandPaletteOpen = false))
+    }
+
+    val dispatchSecondaryRoute: (String) -> Unit = { route ->
+        val fullPane = parseDesktopFullPaneRoute(route)
+        if (fullPane != null) {
+            fullPaneDestination = fullPane
+            onUiStateChange(uiState.copy(commandPaletteOpen = false))
+        } else if (route.startsWith("chat_hero/")) {
+            openChatSession(route.removePrefix("chat_hero/"))
+        } else {
+            fullPaneDestination = null
+            openSettingsRouteSeq += 1
+            openSettingsRouteRequest = route to openSettingsRouteSeq
+            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SETTINGS, commandPaletteOpen = false))
         }
     }
 
     InfinityTheme(
-        darkTheme = settings.darkMode,
+        darkTheme = isDark,
         preferences = themePrefs,
     ) {
-        val scheme = MaterialTheme.colorScheme
-        val reduce = LocalDesktopReduceMotion.current
-        val density = LocalDensity.current.density
-        var rootWidthDp by remember { mutableFloatStateOf(0f) }
-        var railBoundsDp by remember { mutableStateOf(Rect.Zero) }
-        val sidebarExpanded = uiState.workspace != DesktopWorkspace.CHAT || uiState.chatSidebarVisible
-
-        LaunchedEffect(
-            rootWidthDp,
-            uiState.workspace,
-            uiState.chatSidebarVisible,
-            uiState.inspectorVisible,
-            uiState.commandPaletteOpen,
+        ProvideDesktopAppEnvironment(
+            graph = graph,
+            themePreferenceStore = themeStore,
+            windowTitle = windowTitle,
         ) {
-            if (rootWidthDp > 0f) {
-                onDragRegions(
-                    buildDesktopDragRegionsSpec(
-                        windowWidthDp = rootWidthDp,
-                        workspace = uiState.workspace,
-                        chatSidebarVisible = uiState.chatSidebarVisible,
-                        inspectorVisible = uiState.inspectorVisible,
-                        commandPaletteOpen = uiState.commandPaletteOpen,
-                    ),
-                )
-            }
-        }
+            val scheme = MaterialTheme.colorScheme
+            val reduce = LocalDesktopReduceMotion.current
+            val density = LocalDensity.current.density
+            var rootWidthDp by remember { mutableFloatStateOf(0f) }
+            var railBoundsDp by remember { mutableStateOf(Rect.Zero) }
 
-        // 动态收缩 macOS 原生侧栏毛玻璃矩形：侧栏折叠仅覆盖 76dp 导航轨，展开覆盖 76dp + 1dp 分隔线 + 272dp 侧栏（349dp），绝不渗入中栏阅读区。
-        LaunchedEffect(railBoundsDp, sidebarExpanded) {
-            if (railBoundsDp.width > 0f && railBoundsDp.height > 0f) {
-                val materialWidth = if (sidebarExpanded) {
-                    railBoundsDp.width + DESKTOP_DIVIDER_WIDTH_DP + DESKTOP_SIDEBAR_WIDTH_DP
-                } else {
-                    railBoundsDp.width
+            LaunchedEffect(
+                rootWidthDp,
+                uiState.workspace,
+                uiState.commandPaletteOpen,
+                showOnboarding,
+                fullPaneDestination,
+            ) {
+                if (rootWidthDp > 0f) {
+                    onDragRegions(
+                        buildDesktopDragRegionsSpec(
+                            windowWidthDp = rootWidthDp,
+                            workspace = uiState.workspace,
+                            commandPaletteOpen = uiState.commandPaletteOpen,
+                            onboardingOpen = showOnboarding,
+                            fullPaneOverlayOpen = fullPaneDestination != null,
+                        ),
+                    )
                 }
-                onSidebarBounds(
-                    Rect(
-                        left = railBoundsDp.left,
-                        top = railBoundsDp.top,
-                        right = railBoundsDp.left + materialWidth,
-                        bottom = railBoundsDp.bottom,
-                    ),
-                )
             }
-        }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(if (nativeSidebar && settings.frostedSidebar) Color.Transparent else scheme.background)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && uiState.commandPaletteOpen) {
-                        onUiStateChange(uiState.copy(commandPaletteOpen = false))
-                        true
-                    } else false
+            // 原生毛玻璃仅覆盖最左侧 76dp 导航轨，不渗入共享生产栏内容底色。
+            LaunchedEffect(railBoundsDp, showOnboarding) {
+                if (showOnboarding) {
+                    onSidebarBounds(Rect.Zero)
+                } else if (railBoundsDp.width > 0f && railBoundsDp.height > 0f) {
+                    onSidebarBounds(railBoundsDp)
                 }
-                .onGloballyPositioned { coords ->
-                    val width = coords.boundsInWindow().width / density
-                    if (width > 0f && width != rootWidthDp) {
-                        rootWidthDp = width
-                    }
-                },
-        ) {
-            Row(Modifier.fillMaxSize()) {
-                // 最左侧 76dp macOS 原生毛玻璃 NavigationRail（左右各留 12pt 严格居中 52pt 三颗红绿灯）
-                DesktopNavigationRail(
-                    selectedWorkspace = uiState.workspace,
-                    darkMode = settings.darkMode,
-                    frosted = nativeSidebar && settings.frostedSidebar,
-                    onSelectWorkspace = { ws ->
-                        onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
-                    },
-                    onOpenCommands = {
-                        onUiStateChange(uiState.copy(commandPaletteOpen = true))
-                    },
-                    onToggleDark = {
-                        scope.launch { graph.settingsStore.setDarkMode(!settings.darkMode) }
-                    },
-                    modifier = Modifier
-                        .width(DESKTOP_NAV_RAIL_WIDTH_DP.dp)
-                        .fillMaxHeight()
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInWindow()
-                            val next = Rect(
-                                left = b.left / density,
-                                top = b.top / density,
-                                right = b.right / density,
-                                bottom = b.bottom / density,
-                            )
-                            if (next != railBoundsDp) {
-                                railBoundsDp = next
-                            }
-                        },
-                )
-                DesktopVerticalDivider()
+            }
 
-                // 主工作区容器
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    AnimatedContent(
-                        targetState = uiState.workspace,
-                        transitionSpec = {
-                            if (reduce) EnterTransition.None togetherWith ExitTransition.None
-                            else fadeIn(tween(140)) togetherWith fadeOut(tween(110))
-                        },
-                    ) { workspace ->
-                        when (workspace) {
-                            DesktopWorkspace.CHAT -> DesktopChatWorkspace(
-                                graph = graph,
-                                inspectorVisible = uiState.inspectorVisible,
-                                onToggleInspector = { onUiStateChange(uiState.copy(inspectorVisible = !uiState.inspectorVisible)) },
-                                onOpenCommandPalette = { onUiStateChange(uiState.copy(commandPaletteOpen = true)) },
-                                onShowNotice = { noticeText = it },
-                                terminal = terminal,
-                                terminalError = terminalError,
-                                onStartOrRestartTerminal = onStartOrRestartTerminal,
-                                interactiveTerminal = interactiveTerminal,
-                                fixedTime = fixedTime,
-                                verificationOverlay = verificationOverrides?.chat,
-                            )
-
-                            DesktopWorkspace.THEATER -> DesktopTheaterWorkspace(
-                                graph = graph,
-                                onShowNotice = { noticeText = it },
-                            )
-
-                            DesktopWorkspace.LIBRARY -> {
-                                if (libraryContent != null) {
-                                    libraryContent()
-                                } else {
-                                    DesktopLibraryRouteSlot(
-                                        graph = graph,
-                                        onOpenRecording = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.RECORDING)) },
-                                        onOpenChat = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.CHAT)) },
-                                        onOpenTheater = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.THEATER)) },
-                                        onOpenSync = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SYNC)) },
-                                        onShowNotice = { noticeText = it },
-                                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(if (nativeSidebar && desktopSettings.frostedSidebar && !showOnboarding) Color.Transparent else scheme.background)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                            when {
+                                uiState.commandPaletteOpen -> {
+                                    onUiStateChange(uiState.copy(commandPaletteOpen = false))
+                                    true
                                 }
+                                fullPaneDestination != null -> {
+                                    fullPaneDestination = null
+                                    true
+                                }
+                                else -> false
                             }
-
-                            DesktopWorkspace.RECORDING -> DesktopRecordingWorkspace(
-                                graph = graph,
-                                onShowNotice = { noticeText = it },
-                            )
-
-                            DesktopWorkspace.SYNC -> DesktopSyncWorkspace(
-                                graph = graph,
-                                onShowNotice = { noticeText = it },
-                                verificationOverlay = verificationOverrides?.sync,
-                            )
-
-                            DesktopWorkspace.SETTINGS -> DesktopSettingsWorkspace(
-                                graph = graph,
-                                onNavigateToSync = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SYNC)) },
-                                onShowNotice = { noticeText = it },
-                            )
+                        } else {
+                            false
                         }
                     }
-                }
-            }
-
-            // 全局提示胶囊（底部居中浮层）
-            AnimatedVisibility(
-                visible = noticeText != null,
-                enter = if (reduce) EnterTransition.None else fadeIn(tween(140)),
-                exit = if (reduce) ExitTransition.None else fadeOut(tween(140)),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+                    .onGloballyPositioned { coords ->
+                        val width = coords.boundsInWindow().width / density
+                        if (width > 0f && width != rootWidthDp) {
+                            rootWidthDp = width
+                        }
+                    },
             ) {
-                noticeText?.let { text ->
-                    val shape = RoundedCornerShape(14.dp)
-                    Box(
-                        modifier = Modifier
-                            .clip(shape)
-                            .background(scheme.surfaceContainerHigh)
-                            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.85f), shape)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        DesktopOneLine(text, style = MaterialTheme.typography.labelLarge)
+                if (showOnboarding) {
+                    DesktopOnboardingHost(
+                        graph = graph,
+                        onOpenFirstChat = { sessionId ->
+                            enteredFirstChat = true
+                            openChatSession(sessionId)
+                        },
+                        onCompleteToMain = {
+                            enteredFirstChat = false
+                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.CHAT, commandPaletteOpen = false))
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Row(Modifier.fillMaxSize()) {
+                        DesktopNavigationRail(
+                            selectedWorkspace = uiState.workspace,
+                            darkMode = isDark,
+                            frosted = nativeSidebar && desktopSettings.frostedSidebar,
+                            onSelectWorkspace = { ws ->
+                                fullPaneDestination = null
+                                onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
+                            },
+                            onOpenCommands = {
+                                onUiStateChange(uiState.copy(commandPaletteOpen = true))
+                            },
+                            onToggleDark = {
+                                toggleDesktopDarkTheme(themeStore, isDark)
+                            },
+                            modifier = Modifier
+                                .width(DESKTOP_NAV_RAIL_WIDTH_DP.dp)
+                                .fillMaxHeight()
+                                .onGloballyPositioned { coords ->
+                                    val b = coords.boundsInWindow()
+                                    val next = Rect(
+                                        left = b.left / density,
+                                        top = b.top / density,
+                                        right = b.right / density,
+                                        bottom = b.bottom / density,
+                                    )
+                                    if (next != railBoundsDp) {
+                                        railBoundsDp = next
+                                    }
+                                },
+                        )
+                        DesktopVerticalDivider()
+
+                        Box(Modifier.weight(1f).fillMaxHeight().background(scheme.background)) {
+                            val activeOverlay = fullPaneDestination
+                            if (activeOverlay != null) {
+                                DesktopFullPaneOverlayHost(
+                                    graph = graph,
+                                    destination = activeOverlay,
+                                    onBack = { fullPaneDestination = null },
+                                    onOpenSettingsRoute = dispatchSecondaryRoute,
+                                    onOpenSession = openChatSession,
+                                    onOpenRecording = openRecordingWithDoc,
+                                )
+                            } else {
+                                AnimatedContent(
+                                    targetState = uiState.workspace,
+                                    transitionSpec = {
+                                        if (reduce) EnterTransition.None togetherWith ExitTransition.None
+                                        else fadeIn(tween(140)) togetherWith fadeOut(tween(110))
+                                    },
+                                    label = "desktop_workspace_switch",
+                                ) { workspace ->
+                                    when (workspace) {
+                                        DesktopWorkspace.CHAT -> DesktopChatHubHost(
+                                            graph = graph,
+                                            mainTabsState = mainTabsState,
+                                            initialSessionId = initialSessionId,
+                                            openSessionRequest = openSessionRequest,
+                                            createNewChatTrigger = createNewChatTrigger + localNewChatSeq,
+                                            onOpenSettingsRoute = dispatchSecondaryRoute,
+                                            onOpenLibraryDocument = { docId, _ ->
+                                                fullPaneDestination = DesktopFullPaneDestination.LibraryDocument(docId)
+                                            },
+                                            onOpenKnowledgeGraph = { query ->
+                                                fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(
+                                                    query.takeIf { it.isNotBlank() },
+                                                )
+                                            },
+                                            onOpenRemotePage = { sessionId ->
+                                                fullPaneDestination = DesktopFullPaneDestination.RemotePage(sessionId)
+                                            },
+                                        )
+
+                                        DesktopWorkspace.THEATER -> DesktopTheaterHost(
+                                            graph = graph,
+                                            initialRoomId = initialTheaterRoomId,
+                                            selectedRoomRequest = openTheaterRoomRequest,
+                                            onOpenDefaultModels = {
+                                                dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
+                                            },
+                                        )
+
+                                        DesktopWorkspace.LIBRARY -> DesktopLibraryHost(
+                                            graph = graph,
+                                            mainTabsState = mainTabsState,
+                                            onNavigateToSecondary = dispatchSecondaryRoute,
+                                            onOpenSession = openChatSession,
+                                            onOpenRecording = openRecordingWithDoc,
+                                        )
+
+                                        DesktopWorkspace.SETTINGS -> DesktopSettingsHost(
+                                            graph = graph,
+                                            themePreferenceStore = themeStore,
+                                            mainTabsState = mainTabsState,
+                                            externalRouteRequest = openSettingsRouteRequest,
+                                            onOpenSession = openChatSession,
+                                            onOpenLibraryMemory = {
+                                                openDesktopLibraryMemoryRoot(mainTabsState)
+                                                fullPaneDestination = null
+                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
+                                            },
+                                            onOpenKnowledgeGraph = { query ->
+                                                fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(query)
+                                            },
+                                            onOpenSshTerminal = { alias ->
+                                                fullPaneDestination = DesktopFullPaneDestination.SshTerminal(alias)
+                                            },
+                                        )
+
+                                        DesktopWorkspace.RECORDING -> DesktopRecordingHost(
+                                            graph = graph,
+                                            incomingDocumentId = incomingRecordingDocId,
+                                            incomingRevision = incomingRecordingRev,
+                                            onBack = {
+                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
+                                            },
+                                            onOpenDefaultModels = {
+                                                dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
+                                            },
+                                        )
+
+                                        DesktopWorkspace.SYNC -> DesktopCrossDeviceSyncHost(
+                                            graph = graph,
+                                            onBack = {
+                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SETTINGS))
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 全局 ⌘K 命令面板（直读真实 Room 会话与剧场房间）
+                    if (uiState.commandPaletteOpen) {
+                        DesktopCommandPaletteOverlay(
+                            graph = graph,
+                            onDismiss = { onUiStateChange(uiState.copy(commandPaletteOpen = false)) },
+                            onSelectWorkspace = { ws ->
+                                fullPaneDestination = null
+                                onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
+                            },
+                            onCreateNewChat = {
+                                fullPaneDestination = null
+                                localNewChatSeq += 1
+                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.CHAT, commandPaletteOpen = false))
+                            },
+                            onSelectChatSession = openChatSession,
+                            onSelectTheaterRoom = openTheaterRoom,
+                            onToggleDark = {
+                                toggleDesktopDarkTheme(themeStore, isDark)
+                                onUiStateChange(uiState.copy(commandPaletteOpen = false))
+                            },
+                        )
                     }
                 }
-            }
-
-            // 全局 ⌘K 命令面板
-            if (uiState.commandPaletteOpen) {
-                DesktopCommandPaletteOverlay(
-                    graph = graph,
-                    onDismiss = { onUiStateChange(uiState.copy(commandPaletteOpen = false)) },
-                    onSelectWorkspace = { ws ->
-                        onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
-                    },
-                    onSelectChatSession = { sessionId ->
-                        graph.chatService.selectSession(sessionId)
-                        onUiStateChange(uiState.copy(workspace = DesktopWorkspace.CHAT, commandPaletteOpen = false))
-                    },
-                    onSelectTheaterRoom = { roomId ->
-                        scope.launch { graph.theaterService.selectRoom(roomId) }
-                        onUiStateChange(uiState.copy(workspace = DesktopWorkspace.THEATER, commandPaletteOpen = false))
-                    },
-                    onToggleDark = {
-                        scope.launch { graph.settingsStore.setDarkMode(!settings.darkMode) }
-                        onUiStateChange(uiState.copy(commandPaletteOpen = false))
-                    },
-                    onToggleInspector = {
-                        onUiStateChange(uiState.copy(inspectorVisible = !uiState.inspectorVisible, commandPaletteOpen = false))
-                    },
-                )
             }
         }
     }
@@ -472,7 +596,7 @@ private fun DesktopNavigationRail(
         DesktopBrandMark(Modifier.size(38.dp))
         Spacer(Modifier.height(4.dp))
 
-        // 严格对齐 Android MainTabScaffold.kt 四大一级主标签：对话 / 剧场 / 资料 / 设置
+        // 1:1 对齐 Android MainTabScaffold.kt 四大一级主标签：对话 / 剧场 / 资料 / 设置
         val primaryTabs = listOf(
             Triple(
                 DesktopWorkspace.CHAT,
@@ -507,7 +631,7 @@ private fun DesktopNavigationRail(
         Spacer(Modifier.weight(1f))
         DesktopHairline(Modifier.padding(horizontal = 6.dp))
 
-        // 下部快捷工具区：离线录音（⌘5）+ 命令面板（⌘K）+ 深浅外观切换
+        // 下部快捷工具槽：离线录音（⌘5）+ 命令面板（⌘K）+ 深浅外观切换（与主题设置页双向同步）
         RailItem(
             icon = if (selectedWorkspace == DesktopWorkspace.RECORDING) Icons.Rounded.Mic else Icons.Rounded.MicNone,
             label = DesktopWorkspace.RECORDING.label,
@@ -591,218 +715,36 @@ private fun RailItem(
     }
 }
 
-/**
- * 「资料 (⌘3)」默认视图：呈现本机工作区目录、Finder 浏览、真实本地资产统计，以及离线录音与跨设备同步直达入口；
- * 调用方可经 `DesktopAppRoot(..., libraryContent = ...)` 传入独立资料视图。
- */
-@Composable
-private fun DesktopLibraryRouteSlot(
-    graph: DesktopAppGraph,
-    onOpenRecording: () -> Unit,
-    onOpenChat: () -> Unit,
-    onOpenTheater: () -> Unit,
-    onOpenSync: () -> Unit,
-    onShowNotice: (String) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val settings by graph.settingsStore.state.collectAsState()
-    val sessions by graph.chatService.sessions.collectAsState()
-    val recordingState by graph.recordingService.state.collectAsState()
-    val rooms by graph.theaterService.rooms.collectAsState()
-
-    val workspaceDir = remember(settings.workspaceRootPath, graph.paths.workspacesDir) {
-        settings.workspaceRootPath.takeIf { it.isNotBlank() }?.let { File(it) } ?: graph.paths.workspacesDir
-    }
-    val openWorkspaceInFinder = {
-        if (!DesktopHostDialogs.openInFinder(workspaceDir)) {
-            onShowNotice("工作区目录：${workspaceDir.absolutePath}")
-        }
-    }
-
-    Row(Modifier.fillMaxSize()) {
-        // 1. 左栏（272dp）：真实可用的本地工作区与关联工具入口
-        Column(
-            modifier = Modifier
-                .width(DESKTOP_SIDEBAR_WIDTH_DP.dp)
-                .fillMaxHeight()
-                .background(scheme.surfaceContainerLowest.copy(alpha = if (settings.frostedSidebar) 0.72f else 1f)),
-        ) {
-            DesktopPaneHeader(title = "资料", horizontalPadding = 16.dp)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                DesktopSettingsSection(title = "本地工作区") {
-                    DesktopSettingsItem(
-                        title = "工作区概览",
-                        subtitle = "本机目录与数据统计",
-                        icon = Icons.Rounded.Storage,
-                        selected = true,
-                    )
-                    DesktopHairline()
-                    DesktopSettingsItem(
-                        title = "在 Finder 中浏览",
-                        subtitle = "打开本机工作区文件夹",
-                        icon = Icons.Rounded.FolderOpen,
-                        showChevron = true,
-                        onClick = openWorkspaceInFinder,
-                    )
-                }
-                DesktopSettingsSection(
-                    title = "关联工具",
-                    footer = "离线录音与跨设备同步均直接读写本机共享数据库。",
-                ) {
-                    DesktopSettingsItem(
-                        title = "离线录音与纪要",
-                        subtitle = "共 ${recordingState.recordings.size} 条本地录音",
-                        icon = Icons.Rounded.MicNone,
-                        showChevron = true,
-                        onClick = onOpenRecording,
-                    )
-                    DesktopHairline()
-                    DesktopSettingsItem(
-                        title = "跨设备同步资料库",
-                        subtitle = "局域网直连或离线加密归档",
-                        icon = Icons.Rounded.Sync,
-                        showChevron = true,
-                        onClick = onOpenSync,
-                    )
-                }
-            }
-        }
-        DesktopVerticalDivider()
-
-        // 2. 右侧主舞台：本机目录与真实本地资产统计
-        Column(Modifier.weight(1f).fillMaxHeight().background(scheme.background)) {
-            DesktopPaneHeader(
-                title = "工作区与本地资料",
-                subtitle = workspaceDir.absolutePath,
-                subtitleMono = true,
-                horizontalPadding = 24.dp,
-                trailing = {
-                    DesktopButton(
-                        label = "打开离线录音",
-                        icon = Icons.Rounded.MicNone,
-                        compact = true,
-                        onClick = onOpenRecording,
-                    )
-                    DesktopButton(
-                        label = "在 Finder 中打开",
-                        icon = Icons.Rounded.FolderOpen,
-                        tone = DesktopButtonTone.TONAL,
-                        compact = true,
-                        onClick = openWorkspaceInFinder,
-                    )
-                },
-            )
-
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 760.dp)
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 28.dp, vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    DesktopSettingsSection(
-                        title = "本机工作区与数据概览",
-                        footer = "所有会话、剧场、录音与工作区文件共用同一本机数据目录，可通过跨设备同步与 Android 端双向互通。",
-                    ) {
-                        DesktopKeyValueRow(
-                            label = "工作区根目录",
-                            value = workspaceDir.absolutePath,
-                            monoValue = true,
-                        )
-                        DesktopHairline()
-                        DesktopKeyValueRow(
-                            label = "本机数据目录",
-                            value = graph.paths.dataDir.absolutePath,
-                            monoValue = true,
-                        )
-                        DesktopHairline()
-                        DesktopValueRow(
-                            title = "对话会话",
-                            subtitle = "当前数据库中的全部会话记录",
-                            value = "${sessions.size} 个",
-                            icon = Icons.Rounded.ChatBubbleOutline,
-                            onClick = onOpenChat,
-                        )
-                        DesktopHairline()
-                        DesktopValueRow(
-                            title = "离线录音与纪要",
-                            subtitle = "本机音频与离线转写文稿",
-                            value = "${recordingState.recordings.size} 条",
-                            icon = Icons.Rounded.MicNone,
-                            onClick = onOpenRecording,
-                        )
-                        DesktopHairline()
-                        DesktopValueRow(
-                            title = "剧场房间",
-                            subtitle = "含角色档案、世界书与状态板",
-                            value = "${rooms.size} 间",
-                            icon = Icons.Rounded.TheaterComedy,
-                            onClick = onOpenTheater,
-                        )
-                    }
-                    DesktopSettingsSection(title = "常用操作") {
-                        DesktopSettingsItem(
-                            title = "打开本机工作区目录",
-                            subtitle = "在 Finder 中管理本地项目与参考文件",
-                            icon = Icons.Rounded.FolderOpen,
-                            showChevron = true,
-                            onClick = openWorkspaceInFinder,
-                        )
-                        DesktopHairline()
-                        DesktopSettingsItem(
-                            title = "跨设备同步资料库与备份",
-                            subtitle = "与手机同内网加密直连或导入导出离线归档",
-                            icon = Icons.Rounded.Sync,
-                            showChevron = true,
-                            onClick = onOpenSync,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun DesktopCommandPaletteOverlay(
     graph: DesktopAppGraph,
     onDismiss: () -> Unit,
     onSelectWorkspace: (DesktopWorkspace) -> Unit,
+    onCreateNewChat: () -> Unit,
     onSelectChatSession: (String) -> Unit,
     onSelectTheaterRoom: (String) -> Unit,
     onToggleDark: () -> Unit,
-    onToggleInspector: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val sessions by graph.chatService.sessions.collectAsState()
-    val rooms by graph.theaterService.rooms.collectAsState()
+    val snapshot = rememberDesktopCommandPaletteSnapshot(graph)
     var query by remember { mutableStateOf("") }
 
-    val commands = remember(query, sessions, rooms) {
+    val commands = remember(query, snapshot) {
         val base = listOf(
+            Triple("新建对话", "⌘N", onCreateNewChat),
             Triple("切换到：对话", "⌘1") { onSelectWorkspace(DesktopWorkspace.CHAT) },
             Triple("切换到：剧场", "⌘2") { onSelectWorkspace(DesktopWorkspace.THEATER) },
             Triple("切换到：资料", "⌘3") { onSelectWorkspace(DesktopWorkspace.LIBRARY) },
             Triple("切换到：设置", "⌘4") { onSelectWorkspace(DesktopWorkspace.SETTINGS) },
             Triple("切换到：离线录音", "⌘5") { onSelectWorkspace(DesktopWorkspace.RECORDING) },
-            Triple("打开：跨设备同步与备份", "设置") { onSelectWorkspace(DesktopWorkspace.SYNC) },
+            Triple("打开：跨设备同步", "同步") { onSelectWorkspace(DesktopWorkspace.SYNC) },
             Triple("切换深色黑曜石 / 浅色云白主题", "⌘⇧D", onToggleDark),
-            Triple("展开 / 收起右侧检视器", "⌘⌥I", onToggleInspector),
         )
-        val sessionCmds = sessions.take(5).map { s ->
+        val sessionCmds = snapshot.sessions.take(5).map { s ->
             Triple("会话 · ${s.title}", s.agentName) { onSelectChatSession(s.id) }
         }
-        val roomCmds = rooms.take(5).map { r ->
-            Triple("剧场房间 · ${r.title}", "${r.presentCount} 在场") { onSelectTheaterRoom(r.id) }
+        val roomCmds = snapshot.theaterRooms.take(5).map { r ->
+            Triple("剧场房间 · ${r.title}", "剧场") { onSelectTheaterRoom(r.id) }
         }
         val all = base + sessionCmds + roomCmds
         if (query.isBlank()) all else all.filter { it.first.contains(query, ignoreCase = true) }
@@ -827,7 +769,7 @@ private fun DesktopCommandPaletteOverlay(
             DesktopTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "快速跳转工作区、同步、会话或剧场房间...",
+                placeholder = "快速跳转工作区、新建对话、搜索会话或剧场房间...",
                 leadingIcon = Icons.Rounded.Search,
             )
             DesktopHairline()

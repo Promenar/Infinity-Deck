@@ -1,11 +1,19 @@
 package com.promenar.infinity.desktop
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.desktop.shell.applyDesktopThemeMode
+import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
+import com.promenar.infinity.desktop.ui.DesktopWorkspace
+import com.promenar.infinity.desktop.ui.buildDesktopDragRegionsSpec
+import com.promenar.infinity.desktop.ui.shouldShowDesktopOnboarding
+import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 
 class DesktopAppShellTest {
@@ -13,12 +21,130 @@ class DesktopAppShellTest {
     lateinit var temp: Path
 
     @Test
-    fun `无头生产验收入口导出六张完整 Retina 2x 界面帧`() {
+    fun `启动参数解析正确识别工作区、验证夹具、浅色与临时目录选项`() {
+        val defaultOpts = parseDesktopLaunchOptions(emptyArray()) { null }
+        assertThat(defaultOpts.initialWorkspace).isEqualTo(DesktopWorkspace.CHAT)
+        assertThat(defaultOpts.workspaceExplicit).isFalse()
+        assertThat(defaultOpts.verificationFixture).isFalse()
+        assertThat(defaultOpts.ephemeral).isFalse()
+        assertThat(defaultOpts.forceLight).isFalse()
+
+        val parsed = parseDesktopLaunchOptions(
+            arrayOf("--ephemeral", "--verification-fixture", "--workspace", "library", "--light", "--base-dir=/tmp/deck"),
+        ) { null }
+        assertThat(parsed.ephemeral).isTrue()
+        assertThat(parsed.verificationFixture).isTrue()
+        assertThat(parsed.initialWorkspace).isEqualTo(DesktopWorkspace.LIBRARY)
+        assertThat(parsed.workspaceExplicit).isTrue()
+        assertThat(parsed.forceLight).isTrue()
+        assertThat(parsed.baseDir?.path).isEqualTo("/tmp/deck")
+
+        assertThrows<IllegalArgumentException> {
+            parseDesktopLaunchOptions(arrayOf("--workspace", "unknown")) { null }
+        }
+    }
+
+    @Test
+    fun `标题栏拖动热区严格保护红绿灯并在命令面板或全屏覆盖层打开时彻底禁用`() {
+        val chatSpec = buildDesktopDragRegionsSpec(
+            windowWidthDp = 1440f,
+            workspace = DesktopWorkspace.CHAT,
+            commandPaletteOpen = false,
+        )
+        assertThat(chatSpec).contains("|0.0,0.0,77.0,56.0")
+        assertThat(chatSpec.substringBefore('|')).isNotEmpty()
+
+        val onboardingSpec = buildDesktopDragRegionsSpec(
+            windowWidthDp = 1440f,
+            workspace = DesktopWorkspace.CHAT,
+            commandPaletteOpen = false,
+            onboardingOpen = true,
+        )
+        assertThat(onboardingSpec).contains("|0.0,0.0,77.0,56.0")
+        assertThat(onboardingSpec.substringBefore('|')).contains("160.0,0.0,")
+
+        assertThat(
+            buildDesktopDragRegionsSpec(
+                windowWidthDp = 1440f,
+                workspace = DesktopWorkspace.SETTINGS,
+                commandPaletteOpen = true,
+            ),
+        ).isEqualTo("|")
+
+        assertThat(
+            buildDesktopDragRegionsSpec(
+                windowWidthDp = 1440f,
+                workspace = DesktopWorkspace.LIBRARY,
+                commandPaletteOpen = false,
+                fullPaneOverlayOpen = true,
+            ),
+        ).isEqualTo("|")
+    }
+
+    @Test
+    fun `冷启动初始化向导门控与主导航工作区结构对齐 Android`() {
+        assertThat(
+            shouldShowDesktopOnboarding(
+                step = OnboardingStep.LANGUAGE,
+                bypassOnboarding = false,
+                forceOnboarding = false,
+                enteredFirstChat = false,
+            ),
+        ).isTrue()
+        assertThat(
+            shouldShowDesktopOnboarding(
+                step = OnboardingStep.COMPLETED,
+                bypassOnboarding = false,
+                forceOnboarding = false,
+                enteredFirstChat = false,
+            ),
+        ).isFalse()
+        assertThat(
+            shouldShowDesktopOnboarding(
+                step = OnboardingStep.LANGUAGE,
+                bypassOnboarding = true,
+                forceOnboarding = false,
+                enteredFirstChat = false,
+            ),
+        ).isFalse()
+        assertThat(
+            shouldShowDesktopOnboarding(
+                step = OnboardingStep.COMPLETED,
+                bypassOnboarding = true,
+                forceOnboarding = true,
+                enteredFirstChat = false,
+            ),
+        ).isTrue()
+        assertThat(
+            shouldShowDesktopOnboarding(
+                step = OnboardingStep.FIRST_CHAT,
+                bypassOnboarding = false,
+                forceOnboarding = false,
+                enteredFirstChat = true,
+            ),
+        ).isFalse()
+
+        assertThat(DesktopWorkspace.entries.filter { it.isPrimaryNav }).containsExactly(
+            DesktopWorkspace.CHAT,
+            DesktopWorkspace.THEATER,
+            DesktopWorkspace.LIBRARY,
+            DesktopWorkspace.SETTINGS,
+        ).inOrder()
+    }
+
+    @Test
+    fun `无头生产验收入口导出八张完整 Retina 2x 共享界面帧`() {
         val output = temp.resolve("production-frames").toFile()
         renderDesktopPrototypes(output)
         assertThat(output.list().orEmpty().asList()).containsExactly(
-            "chat-dark.png", "chat-light.png", "theater-dark.png", "recording-dark.png",
-            "sync-dark.png", "settings-dark.png",
+            "onboarding-dark.png",
+            "chat-dark.png",
+            "chat-light.png",
+            "theater-dark.png",
+            "library-dark.png",
+            "recording-dark.png",
+            "sync-dark.png",
+            "settings-dark.png",
         )
         for (file in checkNotNull(output.listFiles())) {
             val signature = file.inputStream().use { it.readNBytes(8).map { byte -> byte.toInt() and 255 } }
@@ -34,17 +160,21 @@ class DesktopAppShellTest {
     }
 
     @Test
-    fun `关闭桌面图后可重新打开临时数据库并保留配置与数据`() = runBlocking {
+    fun `关闭桌面图后可重新打开临时数据库并保留共享主题与种子数据`() = runBlocking {
         val paths = DesktopAppPaths.fromBaseDir(temp.toFile())
-        DesktopAppGraph.createEphemeral(paths).use { graph ->
+        val seedResult = DesktopAppGraph.createEphemeral(paths).use { graph ->
             assertThat(graph.paths).isEqualTo(paths)
-            graph.settingsStore.setDarkMode(false)
-            val sessionId = graph.chatService.createSession("持久化验证", "助手")
-            assertThat(sessionId).isNotEmpty()
+            applyDesktopThemeMode(graph, dark = false)
+            val seeded = DesktopVerificationSeeder.seed(graph)
+            assertThat(seeded.primarySessionId).isNotEmpty()
+            assertThat(seeded.primaryTheaterRoomId).isNotEmpty()
             assertThat(Files.isRegularFile(paths.databaseFile.toPath())).isTrue()
+            seeded
         }
         DesktopAppGraph.createEphemeral(paths).use { reopened ->
-            assertThat(reopened.settingsStore.state.value.darkMode).isFalse()
+            val themeStore = ThemePreferenceStore(reopened.preferences.open("infinity_settings"))
+            assertThat(resolveDesktopDarkTheme(themeStore.state.value, systemDark = true)).isFalse()
+            assertThat(reopened.sessionRepository.getById(seedResult.primarySessionId)).isNotNull()
             assertThat(reopened.listCredentialsSummary()).isEmpty()
         }
     }
