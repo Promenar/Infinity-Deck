@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
+import com.promenar.infinity.platform.LegacyApplication
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
@@ -19,7 +20,9 @@ fun ResourceExplorerViewModel(
         ?: (application as InfinityApplication).workspaceRepository
     val workspaceAccess = injectedWorkspaceAccess ?: if (injectedWorkspaceRepository == null) {
         (application as? InfinityApplication)?.sessionWorkspaceResolver?.let(::ResolverWorkspaceAccess)
-    } else null
+    } else {
+        null
+    }
     return ResourceExplorerViewModel(
         workspaceRepo = workspaceRepo,
         workspaceAccess = workspaceAccess,
@@ -27,8 +30,7 @@ fun ResourceExplorerViewModel(
     )
 }
 
-/** Android 兼容 ViewModelProvider.Factory 扩展。 */
-fun ResourceExplorerViewModel.Companion.factory(application: Application): ViewModelProvider.Factory =
+internal actual fun platformResourceExplorerViewModelFactory(application: LegacyApplication): ViewModelProvider.Factory =
     object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =

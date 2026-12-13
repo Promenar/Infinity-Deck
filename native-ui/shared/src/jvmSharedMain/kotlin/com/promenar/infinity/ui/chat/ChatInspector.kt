@@ -1067,6 +1067,7 @@ internal object ChatInspectorTags {
     const val TERMINAL_CLEAR = "chat_inspector_terminal_clear"
     const val TERMINAL_COPY = "chat_inspector_terminal_copy"
     const val TERMINAL_RESTART = "chat_inspector_terminal_restart"
+    const val TERMINAL_EXITED_RESTART = "chat_inspector_terminal_exited_restart"
     fun tab(page: ChatPage) = "chat_inspector_tab_${page.token}"
     fun stripItem(page: ChatPage) = "chat_inspector_strip_${page.token}"
 }

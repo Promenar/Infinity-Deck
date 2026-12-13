@@ -18,10 +18,12 @@ import com.promenar.infinity.resources.chat_inline_retrieval_result_count
 import com.promenar.infinity.resources.chat_rag_open_details
 import com.promenar.infinity.resources.chat_step_knowledge_done
 import com.promenar.infinity.resources.chat_step_knowledge_running
+import com.promenar.infinity.ui.chat.components.KnowledgeSearchStepData
 import com.promenar.infinity.ui.chat.components.RagDetailsSheet
 import com.promenar.infinity.ui.chat.components.parseKnowledgeSearchData
+import com.promenar.infinity.ui.chat.components.stepKgPaths
+import com.promenar.infinity.ui.chat.components.stepReferences
 import com.promenar.infinity.ui.chat.components.toDetails
-import com.promenar.infinity.ui.chat.manager.skills.KnowledgeToolResult
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -30,7 +32,7 @@ import org.jetbrains.compose.resources.stringResource
 internal data class KnowledgeSearchStep(
     val callId: String,
     val running: Boolean,
-    val data: KnowledgeToolResult?,
+    val data: KnowledgeSearchStepData?,
 )
 
 /**
@@ -48,17 +50,21 @@ internal fun knowledgeSearchStep(invocation: ToolInvocationPresentation): Knowle
 /** 知识检索逐行显示“检索了知识库 · N 条结果”，点按打开检索详情（查询词、引用编号与读取路径）。 */
 @Composable
 internal fun KnowledgeSearchStepRows(steps: List<KnowledgeSearchStep>, fontSize: Int, modifier: Modifier = Modifier) {
-    var opened by remember { mutableStateOf<KnowledgeToolResult?>(null) }
+    var opened by remember { mutableStateOf<KnowledgeSearchStepData?>(null) }
     Column(modifier.fillMaxWidth().testTag(KNOWLEDGE_SEARCH_STEPS_TAG)) {
         for (step in steps) {
             key(step.callId) {
                 val data = step.data
                 CompactStepRow(
-                    segments = if (data == null) listOf(stringResource(Res.string.chat_step_knowledge_running))
-                    else listOf(
-                        pluralStringResource(Res.plurals.chat_step_knowledge_done, 1, 1),
-                        pluralStringResource(Res.plurals.chat_inline_retrieval_result_count, data.references.size, data.references.size),
-                    ),
+                    segments = if (data == null) {
+                        listOf(stringResource(Res.string.chat_step_knowledge_running))
+                    } else {
+                        val refCount = data.stepReferences().size
+                        listOf(
+                            pluralStringResource(Res.plurals.chat_step_knowledge_done, 1, 1),
+                            pluralStringResource(Res.plurals.chat_inline_retrieval_result_count, refCount, refCount),
+                        )
+                    },
                     icon = Icons.AutoMirrored.Rounded.LibraryBooks,
                     onClick = { if (data != null) opened = data },
                     fontSize = fontSize,
@@ -72,8 +78,8 @@ internal fun KnowledgeSearchStepRows(steps: List<KnowledgeSearchStep>, fontSize:
     val openedData = opened
     if (openedData != null) {
         RagDetailsSheet(
-            references = openedData.references,
-            kgPaths = openedData.kgPaths,
+            references = openedData.stepReferences(),
+            kgPaths = openedData.stepKgPaths(),
             onDismissRequest = { opened = null },
             knowledgeSearch = openedData.toDetails(),
         )

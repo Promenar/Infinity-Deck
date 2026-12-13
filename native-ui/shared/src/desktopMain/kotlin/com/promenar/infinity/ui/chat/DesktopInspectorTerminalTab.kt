@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,7 +73,12 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -86,12 +90,18 @@ private sealed interface DesktopInspectorTerminalState {
     data class Failed(val message: String?) : DesktopInspectorTerminalState
 }
 
+private class DesktopTerminalLifecycleGuard {
+    val disposed = AtomicBoolean(false)
+    val generation = AtomicLong(0L)
+}
+
 /**
  * macOS 桌面端检视器第 8 页签（Terminal）：
  * - 初始未启动时仅展示干净空态与“打开终端”按钮，不输出任何硬编码示例命令行内容；
- * - 启动后直连真实 [MacPtySession]（绑定当前会话工作区目录并通过 `MacSeatbeltProfileBuilder` 沙箱执行）
+ * - 启动后直连真实 [MacPtySession]（绑定当前会话工作区目录并通过 `MacSeatbeltProfileBuilder` 沙箱执行；
+ *   未绑定显式工作区回退至 `$HOME` 时自动降级为 [MacSeatbeltTier.READ_ONLY]，禁止放开主目录写入）
  *   以及 [DesktopTerminalController] / `DesktopTerminalBuffer` / [DesktopTerminalCanvas] / [DesktopTerminalKeys]；
- * - 支持真实交互键入、Ctrl+C 中断、清屏（Ctrl+L）、复制终端输出、重启会话与视口行列同步。
+ * - 支持真实交互键入、Ctrl+C 中断、清屏（Ctrl+L）、复制终端输出、重启会话与视口行列同步，并在销毁竞态下零泄漏回收 PTY 与子进程。
  */
 @Composable
 internal fun DesktopInspectorTerminalTab(
@@ -102,16 +112,23 @@ internal fun DesktopInspectorTerminalTab(
 ) {
     val uiActions = LocalPlatformUiActions.current
     val scope = rememberCoroutineScope()
+    val hasExplicitWorkspace = workspaceDir != null
     val resolvedDir = remember(workspaceDir?.path) {
         workspaceDir ?: File(System.getProperty("user.home"))
+    }
+    val effectiveSeatbeltTier = remember(hasExplicitWorkspace, seatbeltTier) {
+        if (hasExplicitWorkspace) seatbeltTier else MacSeatbeltTier.READ_ONLY
     }
     val dirDisplayName = remember(resolvedDir.path, workspaceLabel) {
         workspaceLabel?.takeIf { it.isNotBlank() } ?: resolvedDir.name.ifBlank { resolvedDir.path }
     }
 
-    var state by remember(resolvedDir.path) { mutableStateOf<DesktopInspectorTerminalState>(DesktopInspectorTerminalState.Idle) }
-    var launchGeneration by remember(resolvedDir.path) { mutableLongStateOf(0L) }
-    var activeController by remember(resolvedDir.path) { mutableStateOf<DesktopTerminalController?>(null) }
+    val sessionScopeKey = remember(hasExplicitWorkspace, resolvedDir.path, effectiveSeatbeltTier) {
+        "$hasExplicitWorkspace:${resolvedDir.path}:$effectiveSeatbeltTier"
+    }
+    val lifecycleGuard = remember(sessionScopeKey) { DesktopTerminalLifecycleGuard() }
+    var state by remember(sessionScopeKey) { mutableStateOf<DesktopInspectorTerminalState>(DesktopInspectorTerminalState.Idle) }
+    var activeController by remember(sessionScopeKey) { mutableStateOf<DesktopTerminalController?>(null) }
 
     fun releaseActiveController() {
         val current = activeController
@@ -122,45 +139,63 @@ internal fun DesktopInspectorTerminalTab(
     }
 
     fun startOrRestartSession() {
-        val generation = launchGeneration + 1L
-        launchGeneration = generation
+        val generation = lifecycleGuard.generation.incrementAndGet()
         releaseActiveController()
         state = DesktopInspectorTerminalState.Starting
         scope.launch {
-            val spawned = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (!resolvedDir.exists()) {
-                        resolvedDir.mkdirs()
+            var spawnedController: DesktopTerminalController? = null
+            try {
+                val spawned = withContext(Dispatchers.IO + NonCancellable) {
+                    runCatching {
+                        if (hasExplicitWorkspace && !resolvedDir.exists()) {
+                            resolvedDir.mkdirs()
+                        }
+                        val session = MacPtySession.spawn(
+                            argv = listOf("/bin/zsh", "-f"),
+                            workspaceDir = resolvedDir,
+                            cols = 80,
+                            rows = 24,
+                            tier = effectiveSeatbeltTier,
+                        )
+                        val controller = DesktopTerminalController(session = session, cols = 80, rows = 24)
+                        if (lifecycleGuard.disposed.get() || lifecycleGuard.generation.get() != generation) {
+                            runCatching { controller.close() }
+                            null
+                        } else {
+                            controller
+                        }
                     }
-                    val session = MacPtySession.spawn(
-                        argv = listOf("/bin/zsh", "-f"),
-                        workspaceDir = resolvedDir,
-                        cols = 80,
-                        rows = 24,
-                        tier = seatbeltTier,
-                    )
-                    DesktopTerminalController(session = session, cols = 80, rows = 24)
                 }
+                val ready = spawned.getOrNull()
+                spawnedController = ready
+                if (!isActive || lifecycleGuard.disposed.get() || lifecycleGuard.generation.get() != generation) {
+                    ready?.let { runCatching { it.close() } }
+                    spawnedController = null
+                    return@launch
+                }
+                spawned.fold(
+                    onSuccess = { controller ->
+                        if (controller != null) {
+                            activeController = controller
+                            spawnedController = null
+                            state = DesktopInspectorTerminalState.Running(controller)
+                        }
+                    },
+                    onFailure = { error ->
+                        state = DesktopInspectorTerminalState.Failed(error.message)
+                    },
+                )
+            } catch (cancelled: CancellationException) {
+                spawnedController?.let { runCatching { it.close() } }
+                throw cancelled
             }
-            if (launchGeneration != generation) {
-                spawned.getOrNull()?.let { stale -> runCatching { stale.close() } }
-                return@launch
-            }
-            spawned.fold(
-                onSuccess = { controller ->
-                    activeController = controller
-                    state = DesktopInspectorTerminalState.Running(controller)
-                },
-                onFailure = { error ->
-                    state = DesktopInspectorTerminalState.Failed(error.message)
-                },
-            )
         }
     }
 
-    DisposableEffect(resolvedDir.path) {
+    DisposableEffect(lifecycleGuard) {
         onDispose {
-            launchGeneration += 1L
+            lifecycleGuard.disposed.set(true)
+            lifecycleGuard.generation.incrementAndGet()
             releaseActiveController()
         }
     }
@@ -444,7 +479,7 @@ private fun DesktopTerminalActiveSession(
                     onClick = onRestart,
                     tone = InfinityPillTone.PRIMARY,
                     compact = true,
-                    modifier = Modifier.testTag(ChatInspectorTags.TERMINAL_RESTART),
+                    modifier = Modifier.testTag(ChatInspectorTags.TERMINAL_EXITED_RESTART),
                 )
             }
         }

@@ -987,15 +987,14 @@ private val ragOccurredAtFormatter: DateTimeFormatter = DateTimeFormatter.ofPatt
 /** 解析 [RagText]：复数资源按数量取文案，参数中的 [RagText] 先行本地化。 */
 @Composable
 internal fun RagText.resolve(): String {
-    val resolvedArgs = Array<Any>(args.size) { index ->
-        val item = args[index]
+    val resolvedArgs = args.map { item ->
         when {
             item is RagText -> item.resolve()
             resource == Res.string.rag_details_occurred_at && item is Long ->
                 ragOccurredAtFormatter.format(Instant.ofEpochMilli(item).atZone(ZoneId.systemDefault()))
             else -> item
         }
-    }
+    }.toTypedArray()
     val pluralRes = pluralResource
     val qty = quantity
     if (pluralRes != null && qty != null) {

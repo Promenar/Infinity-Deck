@@ -1,9 +1,11 @@
 package com.promenar.infinity.ui.chat.components
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
+import com.promenar.infinity.platform.LegacyApplication
 import com.promenar.infinity.ui.common.status.UiStatusNotice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -107,5 +109,10 @@ class ResourceExplorerViewModel(
         resolveJob?.cancel()
     }
 
-    companion object
+    companion object {
+        fun factory(application: LegacyApplication): ViewModelProvider.Factory =
+            platformResourceExplorerViewModelFactory(application)
+    }
 }
+
+internal expect fun platformResourceExplorerViewModelFactory(application: LegacyApplication): ViewModelProvider.Factory

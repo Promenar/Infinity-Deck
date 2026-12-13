@@ -1,7 +1,9 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.promenar.infinity.platform.LegacyApplication
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,5 +80,10 @@ class WorkspaceViewModel : ViewModel() {
         }?.sortedWith(compareBy({ !it.isDirectory }, { it.name })) ?: emptyList()
     }
 
-    companion object
+    companion object {
+        fun factory(application: LegacyApplication): ViewModelProvider.Factory =
+            platformWorkspaceViewModelFactory(application)
+    }
 }
+
+internal expect fun platformWorkspaceViewModelFactory(application: LegacyApplication): ViewModelProvider.Factory
