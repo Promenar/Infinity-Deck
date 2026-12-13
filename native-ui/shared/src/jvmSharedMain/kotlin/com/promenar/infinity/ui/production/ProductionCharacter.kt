@@ -49,15 +49,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.Asset
 import com.promenar.infinity.data.production.AssetKind
 import com.promenar.infinity.data.production.AssetStatus
@@ -70,12 +67,10 @@ import com.promenar.infinity.data.production.ReferenceInputMode
 import com.promenar.infinity.data.production.ReferenceSlot
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.data.production.ReviewTarget
-import com.promenar.infinity.data.production.ShotMode
 import com.promenar.infinity.data.production.effectiveReferenceInputMode
 import com.promenar.infinity.data.production.populatedReferenceViews
 import com.promenar.infinity.data.production.populatedSlots
 import com.promenar.infinity.domain.mediagen.MediaChannel
-import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFilterChip
@@ -95,6 +90,61 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.util.UUID
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_add_slot
+import com.promenar.infinity.resources.p2_add_slot_short
+import com.promenar.infinity.resources.p2_add_view
+import com.promenar.infinity.resources.p2_canon_summary_asset
+import com.promenar.infinity.resources.p2_canon_summary_character
+import com.promenar.infinity.resources.p2_concept_versions_secondary
+import com.promenar.infinity.resources.p2_field_tone
+import com.promenar.infinity.resources.p2_free_name_hint
+import com.promenar.infinity.resources.p2_look_pack_title
+import com.promenar.infinity.resources.p2_mode_active_badge
+import com.promenar.infinity.resources.p2_mode_separate_ready_badge
+import com.promenar.infinity.resources.p2_mode_separate_title
+import com.promenar.infinity.resources.p2_mode_separate_unregistered_hint
+import com.promenar.infinity.resources.p2_mode_separate_unregistered_sheet_active
+import com.promenar.infinity.resources.p2_mode_sheet_default_subtitle
+import com.promenar.infinity.resources.p2_mode_sheet_ready_badge
+import com.promenar.infinity.resources.p2_mode_sheet_tag
+import com.promenar.infinity.resources.p2_mode_sheet_title
+import com.promenar.infinity.resources.p2_mode_sheet_unregistered_hint
+import com.promenar.infinity.resources.p2_name
+import com.promenar.infinity.resources.p2_new_look
+import com.promenar.infinity.resources.p2_no_looks_hint
+import com.promenar.infinity.resources.p2_no_looks_use_version
+import com.promenar.infinity.resources.p2_no_looks_yet_title
+import com.promenar.infinity.resources.p2_no_references
+import com.promenar.infinity.resources.p2_no_slot_note
+import com.promenar.infinity.resources.p2_no_voice
+import com.promenar.infinity.resources.p2_none
+import com.promenar.infinity.resources.p2_optional_reference_slot
+import com.promenar.infinity.resources.p2_pending_image
+import com.promenar.infinity.resources.p2_reference_voice
+import com.promenar.infinity.resources.p2_remove_slot
+import com.promenar.infinity.resources.p2_remove_view
+import com.promenar.infinity.resources.p2_shot_references
+import com.promenar.infinity.resources.p2_single_concept_tag
+import com.promenar.infinity.resources.p2_single_reference_subtitle
+import com.promenar.infinity.resources.p2_single_reference_title
+import com.promenar.infinity.resources.p2_single_reference_using
+import com.promenar.infinity.resources.p2_slot_count
+import com.promenar.infinity.resources.p2_supplement
+import com.promenar.infinity.resources.p2_timbre
+import com.promenar.infinity.resources.p2_using_sheet_image
+import com.promenar.infinity.resources.p2_using_version_image
+import com.promenar.infinity.resources.p2_view_fullscreen
+import com.promenar.infinity.resources.p2_views_count
+import com.promenar.infinity.resources.p2_visual_ref_pack_title
+import com.promenar.infinity.resources.production_panel_asset_usage
+import com.promenar.infinity.resources.production_panel_save
+import com.promenar.infinity.resources.production_panel_section_user_note
+import com.promenar.infinity.resources.production_panel_section_versions
+import com.promenar.infinity.resources.production_panel_version
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 
 /**
  * 全视觉资产双模详情页：
@@ -131,7 +181,7 @@ internal fun ProductionCharacterPage(
     Column(modifier.fillMaxSize()) {
         ProductionTopBar(
             title = asset.name,
-            meta = listOf(asset.kind.label(), pluralStringResource(R.plurals.production_panel_asset_usage, locations.size, locations.size)),
+            meta = listOf(asset.kind.label(), pluralStringResource(Res.plurals.production_panel_asset_usage, locations.size, locations.size)),
             onBack = onBack,
         )
         LazyColumn(
@@ -142,7 +192,7 @@ internal fun ProductionCharacterPage(
             if (!asset.description.isNullOrBlank() || !asset.userNote.isNullOrBlank()) {
                 item("canon") {
                     CanonSummaryCard(
-                        title = stringResource(if (asset.kind == AssetKind.CHARACTER) R.string.p2_canon_summary_character else R.string.p2_canon_summary_asset),
+                        title = stringResource(if (asset.kind == AssetKind.CHARACTER) Res.string.p2_canon_summary_character else Res.string.p2_canon_summary_asset),
                         description = asset.description,
                         userNote = asset.userNote,
                     )
@@ -191,22 +241,22 @@ internal fun ProductionCharacterPage(
                     }
                 }
                 item("looks_empty_guide") {
-                    ProductionSection(stringResource(R.string.p2_look_pack_title)) {
+                    ProductionSection(stringResource(Res.string.p2_look_pack_title)) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(stringResource(R.string.p2_no_looks_yet_title), style = MaterialTheme.typography.bodyLarge)
+                                Text(stringResource(Res.string.p2_no_looks_yet_title), style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    stringResource(if (version != null) R.string.p2_no_looks_use_version else R.string.p2_no_looks_hint),
+                                    stringResource(if (version != null) Res.string.p2_no_looks_use_version else Res.string.p2_no_looks_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                 )
                             }
                             InfinityPillButton(
-                                text = stringResource(R.string.p2_new_look),
+                                text = stringResource(Res.string.p2_new_look),
                                 onClick = { newLook = true },
                                 tone = InfinityPillTone.NEUTRAL,
                                 icon = Icons.Rounded.Add,
@@ -262,10 +312,10 @@ internal fun ProductionCharacterPage(
 
     if (newLook) {
         ProductionTextDialog(
-            title = stringResource(R.string.p2_new_look),
-            label = stringResource(R.string.p2_name),
+            title = stringResource(Res.string.p2_new_look),
+            label = stringResource(Res.string.p2_name),
             initial = "",
-            confirmText = stringResource(R.string.production_panel_save),
+            confirmText = stringResource(Res.string.production_panel_save),
             maxLength = 100,
             minLines = 1,
             fieldTag = "p2_look_name",
@@ -282,10 +332,10 @@ internal fun ProductionCharacterPage(
     }
     if (newSlot && look != null) {
         ProductionTextDialog(
-            title = stringResource(R.string.p2_add_slot),
-            label = stringResource(R.string.p2_name),
+            title = stringResource(Res.string.p2_add_slot),
+            label = stringResource(Res.string.p2_name),
             initial = "",
-            confirmText = stringResource(R.string.production_panel_save),
+            confirmText = stringResource(Res.string.production_panel_save),
             maxLength = 100,
             minLines = 1,
             fieldTag = "p2_slot_name",
@@ -298,9 +348,9 @@ internal fun ProductionCharacterPage(
     }
     removeSlot?.let { slot ->
         InfinityConfirmDialog(
-            title = stringResource(R.string.p2_remove_slot),
+            title = stringResource(Res.string.p2_remove_slot),
             message = slot.displayName(),
-            confirmText = stringResource(R.string.p2_remove_slot),
+            confirmText = stringResource(Res.string.p2_remove_slot),
             onConfirm = {
                 look?.let { onRun(ProductionUserAction.RemoveReferenceSlot(asset.id, it.id, slot.id)) }
                 removeSlot = null
@@ -311,10 +361,10 @@ internal fun ProductionCharacterPage(
     }
     if (newView) {
         ProductionTextDialog(
-            title = stringResource(R.string.p2_add_view),
-            label = stringResource(R.string.p2_name),
+            title = stringResource(Res.string.p2_add_view),
+            label = stringResource(Res.string.p2_name),
             initial = "",
-            confirmText = stringResource(R.string.production_panel_save),
+            confirmText = stringResource(Res.string.production_panel_save),
             maxLength = 100,
             minLines = 1,
             fieldTag = "p2_view_name",
@@ -327,9 +377,9 @@ internal fun ProductionCharacterPage(
     }
     removeView?.let { slot ->
         InfinityConfirmDialog(
-            title = stringResource(R.string.p2_remove_view),
+            title = stringResource(Res.string.p2_remove_view),
             message = slot.displayName(),
-            confirmText = stringResource(R.string.p2_remove_view),
+            confirmText = stringResource(Res.string.p2_remove_view),
             onConfirm = {
                 onRun(ProductionUserAction.RemoveAssetView(asset.id, slot.id))
                 removeView = null
@@ -363,7 +413,7 @@ private fun CanonSummaryCard(
                 Text(text = it, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
             }
             userNote?.takeIf(String::isNotBlank)?.let {
-                NoteBlock(stringResource(R.string.production_panel_section_user_note), it)
+                NoteBlock(stringResource(Res.string.production_panel_section_user_note), it)
             }
         }
     }
@@ -407,7 +457,7 @@ private fun CharacterDualModeLookCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.p2_look_pack_title),
+                    text = stringResource(Res.string.p2_look_pack_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -429,7 +479,7 @@ private fun CharacterDualModeLookCard(
                 )
                 InfinityIconButton(
                     icon = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.p2_new_look),
+                    contentDescription = stringResource(Res.string.p2_new_look),
                     onClick = onNewLook,
                     variant = InfinityIconButtonVariant.Surface,
                     size = InfinityIconButtonSize.Compact,
@@ -440,8 +490,8 @@ private fun CharacterDualModeLookCard(
             val separateSection: @Composable () -> Unit = {
                 if (sheetPrimary) {
                     EmptyModeCollapseBar(
-                        sectionTitle = stringResource(R.string.p2_mode_separate_title),
-                        subtitle = stringResource(R.string.p2_mode_separate_unregistered_sheet_active),
+                        sectionTitle = stringResource(Res.string.p2_mode_separate_title),
+                        subtitle = stringResource(Res.string.p2_mode_separate_unregistered_sheet_active),
                         active = false,
                         showAddButton = true,
                         enabled = !busy,
@@ -449,12 +499,12 @@ private fun CharacterDualModeLookCard(
                     )
                 } else {
                     ViewsGridBlock(
-                        title = stringResource(R.string.p2_mode_separate_title),
+                        title = stringResource(Res.string.p2_mode_separate_title),
                         active = false,
-                        readyBadge = stringResource(R.string.p2_mode_separate_ready_badge),
+                        readyBadge = stringResource(Res.string.p2_mode_separate_ready_badge),
                         slots = look.slots,
                         isDefault = { it.id in ProductionRules.defaultSlotOrder },
-                        addLabel = stringResource(R.string.p2_add_slot_short),
+                        addLabel = stringResource(Res.string.p2_add_slot_short),
                         freeHint = null,
                         enabled = !busy,
                         onOpenSlot = { slot ->
@@ -496,8 +546,8 @@ private fun CharacterDualModeLookCard(
                     }
                 } else {
                     EmptyModeCollapseBar(
-                        sectionTitle = stringResource(R.string.p2_mode_sheet_title),
-                        subtitle = stringResource(R.string.p2_mode_sheet_unregistered_hint),
+                        sectionTitle = stringResource(Res.string.p2_mode_sheet_title),
+                        subtitle = stringResource(Res.string.p2_mode_sheet_unregistered_hint),
                         active = false,
                         showAddButton = false,
                         enabled = false,
@@ -538,34 +588,34 @@ private fun CharacterDualModeLookCard(
  * - 场景、道具、画风等非角色视觉资产使用「单图参考 / 概念主图」语义，避免误标为多视角整卡。
  */
 internal data class AssetSingleImageCopy(
-    val sectionTitleRes: Int,
-    val readyBadgeRes: Int,
-    val overlayTagRes: Int,
-    val defaultSubtitleRes: Int,
-    val emptyHintRes: Int,
-    val usingReferenceRes: Int,
+    val sectionTitleRes: StringResource,
+    val readyBadgeRes: StringResource,
+    val overlayTagRes: StringResource,
+    val defaultSubtitleRes: StringResource,
+    val emptyHintRes: StringResource,
+    val usingReferenceRes: StringResource,
     val isMultiViewSheet: Boolean,
 )
 
 internal fun singleImageCopyFor(kind: AssetKind): AssetSingleImageCopy =
     if (kind == AssetKind.CHARACTER) {
         AssetSingleImageCopy(
-            sectionTitleRes = R.string.p2_mode_sheet_title,
-            readyBadgeRes = R.string.p2_mode_sheet_ready_badge,
-            overlayTagRes = R.string.p2_mode_sheet_tag,
-            defaultSubtitleRes = R.string.p2_mode_sheet_default_subtitle,
-            emptyHintRes = R.string.p2_mode_sheet_unregistered_hint,
-            usingReferenceRes = R.string.p2_using_sheet_image,
+            sectionTitleRes = Res.string.p2_mode_sheet_title,
+            readyBadgeRes = Res.string.p2_mode_sheet_ready_badge,
+            overlayTagRes = Res.string.p2_mode_sheet_tag,
+            defaultSubtitleRes = Res.string.p2_mode_sheet_default_subtitle,
+            emptyHintRes = Res.string.p2_mode_sheet_unregistered_hint,
+            usingReferenceRes = Res.string.p2_using_sheet_image,
             isMultiViewSheet = true,
         )
     } else {
         AssetSingleImageCopy(
-            sectionTitleRes = R.string.p2_single_reference_title,
-            readyBadgeRes = R.string.p2_single_concept_tag,
-            overlayTagRes = R.string.p2_single_concept_tag,
-            defaultSubtitleRes = R.string.p2_single_reference_subtitle,
-            emptyHintRes = R.string.p2_single_reference_subtitle,
-            usingReferenceRes = R.string.p2_single_reference_using,
+            sectionTitleRes = Res.string.p2_single_reference_title,
+            readyBadgeRes = Res.string.p2_single_concept_tag,
+            overlayTagRes = Res.string.p2_single_concept_tag,
+            defaultSubtitleRes = Res.string.p2_single_reference_subtitle,
+            emptyHintRes = Res.string.p2_single_reference_subtitle,
+            usingReferenceRes = Res.string.p2_single_reference_using,
             isMultiViewSheet = false,
         )
     }
@@ -601,12 +651,12 @@ private fun VisualAssetDualModeCard(
     val reviewLabel = if (reviewUsesViews || version == null) {
         listOf(asset.name)
     } else {
-        listOf(asset.name, stringResource(R.string.production_panel_version, version.number))
+        listOf(asset.name, stringResource(Res.string.production_panel_version, version.number))
     }
     val fallbackChip = ProductionChipSpec(asset.status.label(), asset.status.tone())
     val headerChip = production.reviewChipSpec(reviewTarget, settled = settled) ?: fallbackChip
     val sortedVersions = remember(asset.versions) { asset.versions.sortedBy { it.number } }
-    val versionLabels = sortedVersions.map { it.number to stringResource(R.string.production_panel_version, it.number) }
+    val versionLabels = sortedVersions.map { it.number to stringResource(Res.string.production_panel_version, it.number) }
     val galleryItems = remember(asset.name, asset.referenceViews, sortedVersions, sheetPrimary) {
         buildVisualAssetGalleryItems(asset.name, asset.referenceViews, sortedVersions, sheetFirst = sheetPrimary)
     }
@@ -623,7 +673,7 @@ private fun VisualAssetDualModeCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.p2_visual_ref_pack_title),
+                    text = stringResource(Res.string.p2_visual_ref_pack_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -635,10 +685,10 @@ private fun VisualAssetDualModeCard(
             val separateSection: @Composable () -> Unit = {
                 if (sheetPrimary && asset.referenceViews.isEmpty()) {
                     EmptyModeCollapseBar(
-                        sectionTitle = stringResource(R.string.p2_mode_separate_title),
+                        sectionTitle = stringResource(Res.string.p2_mode_separate_title),
                         subtitle = stringResource(
-                            if (singleCopy.isMultiViewSheet) R.string.p2_mode_separate_unregistered_sheet_active
-                            else R.string.p2_mode_separate_unregistered_hint,
+                            if (singleCopy.isMultiViewSheet) Res.string.p2_mode_separate_unregistered_sheet_active
+                            else Res.string.p2_mode_separate_unregistered_hint,
                         ),
                         active = false,
                         showAddButton = true,
@@ -647,13 +697,13 @@ private fun VisualAssetDualModeCard(
                     )
                 } else {
                     ViewsGridBlock(
-                        title = stringResource(R.string.p2_mode_separate_title),
+                        title = stringResource(Res.string.p2_mode_separate_title),
                         active = false,
-                        readyBadge = stringResource(R.string.p2_mode_separate_ready_badge),
+                        readyBadge = stringResource(Res.string.p2_mode_separate_ready_badge),
                         slots = asset.referenceViews,
                         isDefault = { false },
-                        addLabel = stringResource(R.string.p2_add_view),
-                        freeHint = stringResource(R.string.p2_free_name_hint),
+                        addLabel = stringResource(Res.string.p2_add_view),
+                        freeHint = stringResource(Res.string.p2_free_name_hint),
                         enabled = !busy,
                         onOpenSlot = { slot ->
                             slot.path?.takeIf(String::isNotBlank)?.let { path ->
@@ -763,7 +813,7 @@ private fun VersionReviewCard(
     Surface(shape = InfinityShapeTokens.ListGroup, color = scheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.production_panel_section_versions), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                Text(stringResource(Res.string.production_panel_section_versions), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 val versionsScroll = rememberScrollState()
                 Row(
                     Modifier
@@ -780,7 +830,7 @@ private fun VersionReviewCard(
                             onClick = { onSelectVersion(item.number) },
                             label = {
                                 Text(
-                                    text = stringResource(R.string.production_panel_version, item.number),
+                                    text = stringResource(Res.string.production_panel_version, item.number),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
@@ -809,7 +859,7 @@ private fun VersionReviewCard(
             ReviewFooterBlock(
                 production = production,
                 target = target,
-                label = listOf(asset.name, stringResource(R.string.production_panel_version, version.number)),
+                label = listOf(asset.name, stringResource(Res.string.production_panel_version, version.number)),
                 settled = asset.status == AssetStatus.LOCKED && version.number == asset.currentVersion,
                 busy = busy,
                 onRun = onRun,
@@ -828,7 +878,7 @@ private fun SecondaryVersionsCard(
 ) {
     val sortedVersions = remember(asset.versions) { asset.versions.sortedBy { it.number } }
     val version = selectedVersion ?: return
-    val versionLabels = sortedVersions.map { it.number to stringResource(R.string.production_panel_version, it.number) }
+    val versionLabels = sortedVersions.map { it.number to stringResource(Res.string.production_panel_version, it.number) }
     val galleryItems = sortedVersions.map { WorkspaceImageItem(path = it.path, title = asset.name, subtitle = it.note) }
     Surface(shape = InfinityShapeTokens.Large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -837,7 +887,7 @@ private fun SecondaryVersionsCard(
                 title = asset.name,
                 subtitle = version.note?.takeIf(String::isNotBlank),
                 active = false,
-                headerOverride = stringResource(R.string.p2_concept_versions_secondary),
+                headerOverride = stringResource(Res.string.p2_concept_versions_secondary),
                 versions = versionLabels,
                 selectedVersion = version.number,
                 onSelectVersion = onSelectVersion,
@@ -929,7 +979,7 @@ private fun SheetFeaturedCard(
         if (showHeader) {
             ModeSectionHeader(
                 title = stringResource(copy.sectionTitleRes),
-                badge = stringResource(if (active) R.string.p2_mode_active_badge else copy.readyBadgeRes),
+                badge = stringResource(if (active) Res.string.p2_mode_active_badge else copy.readyBadgeRes),
                 active = active,
             )
         }
@@ -977,7 +1027,7 @@ private fun SheetFeaturedCard(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(26.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.OpenInFull, contentDescription = stringResource(R.string.p2_view_fullscreen), tint = overlayContent, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Rounded.OpenInFull, contentDescription = stringResource(Res.string.p2_view_fullscreen), tint = overlayContent, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -1028,7 +1078,7 @@ private fun SheetCompactCard(
         } else {
             ModeSectionHeader(
                 title = stringResource(copy.sectionTitleRes),
-                badge = stringResource(if (active) R.string.p2_mode_active_badge else copy.readyBadgeRes),
+                badge = stringResource(if (active) Res.string.p2_mode_active_badge else copy.readyBadgeRes),
                 active = active,
             )
         }
@@ -1060,7 +1110,7 @@ private fun SheetCompactCard(
                             modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(20.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.OpenInFull, contentDescription = stringResource(R.string.p2_view_fullscreen), tint = MaterialTheme.infinityDomainColors.overlayContent, modifier = Modifier.size(11.dp))
+                                Icon(Icons.Rounded.OpenInFull, contentDescription = stringResource(Res.string.p2_view_fullscreen), tint = MaterialTheme.infinityDomainColors.overlayContent, modifier = Modifier.size(11.dp))
                             }
                         }
                     }
@@ -1105,7 +1155,7 @@ private fun VersionChipsRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(stringResource(R.string.production_panel_section_versions), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        Text(stringResource(Res.string.production_panel_section_versions), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
         versions.forEach { (number, label) ->
             val selected = number == selectedVersion
             InfinityFilterChip(
@@ -1168,7 +1218,7 @@ private fun EmptyModeCollapseBar(
             }
             if (showAddButton) {
                 InfinityPillButton(
-                    text = stringResource(R.string.p2_supplement),
+                    text = stringResource(Res.string.p2_supplement),
                     onClick = onAdd,
                     tone = InfinityPillTone.NEUTRAL,
                     icon = Icons.Rounded.Add,
@@ -1197,7 +1247,7 @@ private fun ViewsGridBlock(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ModeSectionHeader(
             title = title,
-            badge = if (active) stringResource(R.string.p2_mode_active_badge) else readyBadge,
+            badge = if (active) stringResource(Res.string.p2_mode_active_badge) else readyBadge,
             active = active,
         )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1269,7 +1319,7 @@ private fun ViewSlotCard(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).size(22.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.OpenInFull, contentDescription = stringResource(R.string.p2_view_fullscreen), tint = MaterialTheme.infinityDomainColors.overlayContent, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Rounded.OpenInFull, contentDescription = stringResource(Res.string.p2_view_fullscreen), tint = MaterialTheme.infinityDomainColors.overlayContent, modifier = Modifier.size(12.dp))
                         }
                     }
                 } else {
@@ -1279,12 +1329,12 @@ private fun ViewSlotCard(
                     ) {
                         Icon(
                             Icons.Rounded.Image,
-                            contentDescription = stringResource(R.string.p2_pending_image),
+                            contentDescription = stringResource(Res.string.p2_pending_image),
                             tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
                             modifier = Modifier.size(22.dp),
                         )
                         Text(
-                            text = stringResource(R.string.p2_pending_image),
+                            text = stringResource(Res.string.p2_pending_image),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1294,7 +1344,7 @@ private fun ViewSlotCard(
                 }
                 if (!isDefaultSlot) {
                     val removeSpec = resolveInfinityButtonSpec(InfinityButtonVariant.Surface, enabled = enabled)
-                    val removeCd = stringResource(R.string.p2_remove_slot)
+                    val removeCd = stringResource(Res.string.p2_remove_slot)
                     val interactionSource = remember { MutableInteractionSource() }
                     Box(
                         contentAlignment = Alignment.Center,
@@ -1348,7 +1398,7 @@ private fun ViewSlotCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = slot.note?.takeIf(String::isNotBlank) ?: stringResource(R.string.p2_no_slot_note),
+                    text = slot.note?.takeIf(String::isNotBlank) ?: stringResource(Res.string.p2_no_slot_note),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1399,7 +1449,7 @@ private fun AddViewCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = hint ?: stringResource(R.string.p2_optional_reference_slot),
+                    text = hint ?: stringResource(Res.string.p2_optional_reference_slot),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
                     maxLines = 1,
@@ -1413,20 +1463,20 @@ private fun AddViewCard(
 @Composable
 private fun CharacterVoiceSection(asset: Asset) {
     val scheme = MaterialTheme.colorScheme
-    ProductionSection(stringResource(R.string.p2_reference_voice), Modifier.padding(top = 4.dp)) {
+    ProductionSection(stringResource(Res.string.p2_reference_voice), Modifier.padding(top = 4.dp)) {
         val voice = asset.referenceVoice
         if (voice?.path == null && voice?.transcript.isNullOrBlank() && voice?.voiceSetting == null && voice?.tone == null) {
-            ProductionMutedRow(stringResource(R.string.p2_no_voice))
+            ProductionMutedRow(stringResource(Res.string.p2_no_voice))
         } else {
             Column(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (voice?.path != null) {
                     ProductionMediaReference(voice.path, Modifier.fillMaxWidth(), alt = asset.name)
                     ProductionVoiceWaveform(voice.path)
                 } else {
-                    Text(stringResource(R.string.p2_no_voice), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.p2_no_voice), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
                 voice?.transcript?.takeIf(String::isNotBlank)?.let { Text("「$it」", style = MaterialTheme.typography.bodyMedium) }
-                val fields = listOfNotNull(voice?.voiceSetting?.let { R.string.p2_timbre to it }, voice?.tone?.let { R.string.p2_field_tone to it })
+                val fields = listOfNotNull(voice?.voiceSetting?.let { Res.string.p2_timbre to it }, voice?.tone?.let { Res.string.p2_field_tone to it })
                 if (fields.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = scheme.outlineVariant)
                     fields.forEach { (label, value) ->
@@ -1450,8 +1500,8 @@ private fun ShotReferencesSection(
     channelOrder: List<String>,
     onShot: (String, String) -> Unit,
 ) {
-    ProductionSection(stringResource(R.string.p2_shot_references), Modifier.padding(top = 4.dp)) {
-        if (locations.isEmpty()) ProductionMutedRow(stringResource(R.string.p2_no_references))
+    ProductionSection(stringResource(Res.string.p2_shot_references), Modifier.padding(top = 4.dp)) {
+        if (locations.isEmpty()) ProductionMutedRow(stringResource(Res.string.p2_no_references))
         locations.forEach { location ->
             val shotChannel = resolvedShotChannel(location.shot, channels, channelOrder, production.defaultVideoChannelId)
             val shotMode = production.effectiveReferenceInputMode(shotChannel)
@@ -1461,19 +1511,19 @@ private fun ShotReferencesSection(
                     val usedLook = asset.looks.firstOrNull { it.id == appearance?.lookId }
                     when {
                         usedLook != null && shotMode == ReferenceInputMode.SHEET && !usedLook.sheetPath.isNullOrBlank() ->
-                            listOf(usedLook.name, stringResource(R.string.p2_using_sheet_image)).joinToString(" · ") // wrap-check: allow 引用行尾固定单行，保留镜头标题空间
+                            listOf(usedLook.name, stringResource(Res.string.p2_using_sheet_image)).joinToString(" · ") // wrap-check: allow 引用行尾固定单行，保留镜头标题空间
                         usedLook != null ->
-                            listOf(usedLook.name, stringResource(R.string.p2_slot_count, appearance?.referenceSlotIds?.size ?: 0)).joinToString(" · ") // wrap-check: allow 引用行尾固定单行，保留镜头标题空间
-                        asset.currentPath() != null -> stringResource(R.string.p2_using_version_image)
-                        else -> stringResource(R.string.p2_none)
+                            listOf(usedLook.name, stringResource(Res.string.p2_slot_count, appearance?.referenceSlotIds?.size ?: 0)).joinToString(" · ") // wrap-check: allow 引用行尾固定单行，保留镜头标题空间
+                        asset.currentPath() != null -> stringResource(Res.string.p2_using_version_image)
+                        else -> stringResource(Res.string.p2_none)
                     }
                 }
                 shotMode == ReferenceInputMode.SEPARATE && asset.populatedReferenceViews().isNotEmpty() ->
-                    stringResource(R.string.p2_views_count, asset.populatedReferenceViews().size)
+                    stringResource(Res.string.p2_views_count, asset.populatedReferenceViews().size)
                 asset.currentPath() != null -> stringResource(singleImageCopyFor(asset.kind).usingReferenceRes)
                 asset.populatedReferenceViews().isNotEmpty() ->
-                    stringResource(R.string.p2_views_count, asset.populatedReferenceViews().size)
-                else -> stringResource(R.string.p2_none)
+                    stringResource(Res.string.p2_views_count, asset.populatedReferenceViews().size)
+                else -> stringResource(Res.string.p2_none)
             }
             ProductionRow(
                 title = location.shot.title,

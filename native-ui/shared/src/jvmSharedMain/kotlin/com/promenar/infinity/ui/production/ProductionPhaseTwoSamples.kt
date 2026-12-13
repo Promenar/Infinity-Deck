@@ -79,15 +79,17 @@ internal object ProductionPhaseTwoSamples {
         shotSourceRef = { p, location -> "${p.id}:${location.shot.code}" },
         channelLabel = { if (it == "seedance") "Seedance 2.5" else "本机 H3" },
         sendReview = { ReviewDispatch(ReviewDispatchResult.STARTED, round = 3, count = 2) },
-        cutExport = object : com.promenar.infinity.data.cut.CutExportController {
+        cutExport = object : ProductionCutExportPort {
+            private val states = kotlinx.coroutines.flow.MutableStateFlow<Map<String, ProductionCutExportState>>(
+                mapOf(production.cuts.last().id to ProductionCutExportState.Running(0.42f)),
+            )
             override suspend fun createVersion(sessionId: String, episodeId: String): CutVersion = error("预览环境")
             override suspend fun deleteVersion(sessionId: String, versionId: String) = Unit
             override suspend fun setBurnSubtitles(sessionId: String, versionId: String, burn: Boolean) = Unit
             override suspend fun export(sessionId: String, versionId: String, burnSubtitles: Boolean?) = Unit
             override suspend fun cancel(versionId: String) = Unit
-            override fun observe() = kotlinx.coroutines.flow.MutableStateFlow<Map<String, com.promenar.infinity.data.cut.CutExportState>>(
-                mapOf(production.cuts.last().id to com.promenar.infinity.data.cut.CutExportState.Running(0.42f)),
-            )
+            override val currentStates: Map<String, ProductionCutExportState> get() = states.value
+            override fun observe() = states
         },
     )
 }

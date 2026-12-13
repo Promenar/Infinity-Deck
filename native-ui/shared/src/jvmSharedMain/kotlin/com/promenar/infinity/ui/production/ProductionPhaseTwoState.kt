@@ -3,6 +3,26 @@ package com.promenar.infinity.ui.production
 import com.promenar.infinity.data.production.*
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
+import kotlinx.coroutines.flow.Flow
+
+/** 粗剪导出任务在制作面板中的跨端可观测状态。 */
+sealed interface ProductionCutExportState {
+    data object Idle : ProductionCutExportState
+    data class Running(val progress: Float? = null) : ProductionCutExportState
+    data class Succeeded(val record: CutExportRecord) : ProductionCutExportState
+    data class Failed(val reason: String, val recoveryReference: String? = null) : ProductionCutExportState
+}
+
+/** 制作面板与平台粗剪导出控制器之间的跨端薄接口；桌面端不启用本地视频剪辑时为 null。 */
+interface ProductionCutExportPort {
+    suspend fun createVersion(sessionId: String, episodeId: String): CutVersion
+    suspend fun deleteVersion(sessionId: String, versionId: String)
+    suspend fun setBurnSubtitles(sessionId: String, versionId: String, burn: Boolean)
+    suspend fun export(sessionId: String, versionId: String, burnSubtitles: Boolean? = null)
+    suspend fun cancel(versionId: String)
+    val currentStates: Map<String, ProductionCutExportState>
+    fun observe(): Flow<Map<String, ProductionCutExportState>>
+}
 
 /** 接线由宿主负责，sourceRef 按规划器实际契约提供，避免跨项目混入任务。 */
 data class ProductionPanelServices(
@@ -18,7 +38,7 @@ data class ProductionPanelServices(
     val onAddShot: ((String, String) -> Unit)? = null,
     val requestContentChange: (suspend (Long, ShotLocation, Shot) -> String?)? = null,
     val pendingRegistrations: Set<String> = emptySet(),
-    val cutExport: com.promenar.infinity.data.cut.CutExportController? = null,
+    val cutExport: ProductionCutExportPort? = null,
     /** 把本轮审核经应用级派发器发到项目绑定的会话。 */
     val sendReview: (suspend () -> com.promenar.infinity.data.production.ReviewDispatch)? = null,
     /** 打开面板时核对正在排队的审核轮次。 */

@@ -45,10 +45,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.*
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.ui.common.*
@@ -63,6 +61,112 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.media_settings_exec_chain
+import com.promenar.infinity.resources.media_settings_exec_single
+import com.promenar.infinity.resources.p2_ab_derived_take
+import com.promenar.infinity.resources.p2_ab_derived_with_spec
+import com.promenar.infinity.resources.p2_ab_source_take
+import com.promenar.infinity.resources.p2_ab_source_with_spec
+import com.promenar.infinity.resources.p2_anchor_badge
+import com.promenar.infinity.resources.p2_anchor_count
+import com.promenar.infinity.resources.p2_anchor_frame_seconds
+import com.promenar.infinity.resources.p2_cast
+import com.promenar.infinity.resources.p2_channel
+import com.promenar.infinity.resources.p2_channel_cloud_group
+import com.promenar.infinity.resources.p2_channel_comfy_group
+import com.promenar.infinity.resources.p2_channel_guide_empty
+import com.promenar.infinity.resources.p2_channel_guide_multiple
+import com.promenar.infinity.resources.p2_channel_guide_single
+import com.promenar.infinity.resources.p2_channel_mode
+import com.promenar.infinity.resources.p2_character_refs
+import com.promenar.infinity.resources.p2_composite
+import com.promenar.infinity.resources.p2_content_editable
+import com.promenar.infinity.resources.p2_content_locked
+import com.promenar.infinity.resources.p2_default
+import com.promenar.infinity.resources.p2_default_channel
+import com.promenar.infinity.resources.p2_dialogue_audio
+import com.promenar.infinity.resources.p2_dubbed
+import com.promenar.infinity.resources.p2_edit_content
+import com.promenar.infinity.resources.p2_field_camera
+import com.promenar.infinity.resources.p2_field_continuity
+import com.promenar.infinity.resources.p2_field_dialogue
+import com.promenar.infinity.resources.p2_field_duration_short
+import com.promenar.infinity.resources.p2_field_movement
+import com.promenar.infinity.resources.p2_field_performance
+import com.promenar.infinity.resources.p2_field_size
+import com.promenar.infinity.resources.p2_field_sound
+import com.promenar.infinity.resources.p2_field_transition
+import com.promenar.infinity.resources.p2_field_visual
+import com.promenar.infinity.resources.p2_format_generic
+import com.promenar.infinity.resources.p2_generation_plan
+import com.promenar.infinity.resources.p2_go_review
+import com.promenar.infinity.resources.p2_image_count
+import com.promenar.infinity.resources.p2_image_number
+import com.promenar.infinity.resources.p2_inputs_by_channel
+import com.promenar.infinity.resources.p2_look
+import com.promenar.infinity.resources.p2_media_models
+import com.promenar.infinity.resources.p2_missing_look
+import com.promenar.infinity.resources.p2_mode
+import com.promenar.infinity.resources.p2_native
+import com.promenar.infinity.resources.p2_no_channel_for_mode
+import com.promenar.infinity.resources.p2_no_channels
+import com.promenar.infinity.resources.p2_no_inputs
+import com.promenar.infinity.resources.p2_no_looks
+import com.promenar.infinity.resources.p2_none
+import com.promenar.infinity.resources.p2_overflow
+import com.promenar.infinity.resources.p2_planner_unavailable
+import com.promenar.infinity.resources.p2_preview_asset
+import com.promenar.infinity.resources.p2_prompt_edited
+import com.promenar.infinity.resources.p2_recompile
+import com.promenar.infinity.resources.p2_recompile_message
+import com.promenar.infinity.resources.p2_separate
+import com.promenar.infinity.resources.p2_shot_section
+import com.promenar.infinity.resources.p2_specs
+import com.promenar.infinity.resources.p2_specs_apply
+import com.promenar.infinity.resources.p2_specs_custom
+import com.promenar.infinity.resources.p2_specs_custom_short
+import com.promenar.infinity.resources.p2_specs_default_label
+import com.promenar.infinity.resources.p2_specs_default_short
+import com.promenar.infinity.resources.p2_specs_follow_workflow_hint
+import com.promenar.infinity.resources.p2_specs_height_short
+import com.promenar.infinity.resources.p2_specs_invalid_dimensions
+import com.promenar.infinity.resources.p2_specs_orient_landscape
+import com.promenar.infinity.resources.p2_specs_orient_portrait
+import com.promenar.infinity.resources.p2_specs_orient_square
+import com.promenar.infinity.resources.p2_specs_range_hint
+import com.promenar.infinity.resources.p2_specs_ratio_hint
+import com.promenar.infinity.resources.p2_specs_sheet_title
+import com.promenar.infinity.resources.p2_specs_swap
+import com.promenar.infinity.resources.p2_specs_width_short
+import com.promenar.infinity.resources.p2_specs_workflow_default
+import com.promenar.infinity.resources.p2_submission_prompt
+import com.promenar.infinity.resources.p2_switch_mode_to
+import com.promenar.infinity.resources.p2_tab_candidates
+import com.promenar.infinity.resources.p2_tab_storyboard
+import com.promenar.infinity.resources.p2_unlocked_scene
+import com.promenar.infinity.resources.p2_using_sheet_image_full
+import com.promenar.infinity.resources.p2_using_version_image_full
+import com.promenar.infinity.resources.p2_waiting_channel
+import com.promenar.infinity.resources.production_panel_action_failed
+import com.promenar.infinity.resources.production_panel_edit
+import com.promenar.infinity.resources.production_panel_episode_number
+import com.promenar.infinity.resources.production_panel_no_prompt
+import com.promenar.infinity.resources.production_panel_no_takes
+import com.promenar.infinity.resources.production_panel_prompt_title
+import com.promenar.infinity.resources.production_panel_save
+import com.promenar.infinity.resources.production_panel_scene_number
+import com.promenar.infinity.resources.production_panel_section_inputs
+import com.promenar.infinity.resources.production_panel_section_prompt
+import com.promenar.infinity.resources.production_panel_take_number
+import com.promenar.infinity.resources.production_review_card_title
+import com.promenar.infinity.resources.production_review_collapse
+import com.promenar.infinity.resources.production_review_entry
+import com.promenar.infinity.resources.shot_plan_no_channel
+import com.promenar.infinity.resources.shot_plan_no_channel_mode
+import com.promenar.infinity.resources.shot_plan_overflow
+import com.promenar.infinity.resources.shot_plan_unlocked
+import org.jetbrains.compose.resources.stringResource
 
 private enum class PlanningSheet { MODE, CHANNEL, LOOK }
 private enum class PlanningDialog { PROMPT, RECOMPILE, CONTENT }
@@ -178,8 +282,8 @@ internal fun ProductionShotDetail(
     var preview by remember(sessionId, episodeId, shot.code, revision, refresh, services.planner) { mutableStateOf(initialPreview) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val failed = stringResource(R.string.production_panel_action_failed)
-    val noPlanner = stringResource(R.string.p2_planner_unavailable)
+    val failed = stringResource(Res.string.production_panel_action_failed)
+    val noPlanner = stringResource(Res.string.p2_planner_unavailable)
     val working = busy || localBusy || loading
     val comfyWorkflows by produceState<List<com.promenar.infinity.domain.mediagen.ComfyWorkflowState>>(emptyList(), services.comfyRepository) {
         val repo = services.comfyRepository
@@ -218,8 +322,8 @@ internal fun ProductionShotDetail(
         ProductionTopBar(
             title = "${shot.code} ${shot.title}",
             meta = listOfNotNull(
-                stringResource(R.string.production_panel_episode_number, location.episode.number).takeIf { production.showEpisodeNumbers() },
-                stringResource(R.string.production_panel_scene_number, location.scene.number),
+                stringResource(Res.string.production_panel_episode_number, location.episode.number).takeIf { production.showEpisodeNumbers() },
+                stringResource(Res.string.production_panel_scene_number, location.scene.number),
                 shot.size?.takeIf(String::isNotBlank),
                 secondsLabel(shot.durationSeconds),
                 generatedTimes(generations.total).takeIf { generations.total > 0 && !costAlert(generations) },
@@ -236,8 +340,8 @@ internal fun ProductionShotDetail(
         )
         InfinityPanelTabs(
             tabs = listOf(
-                InfinityPanelTab(ShotDetailTab.STORYBOARD, stringResource(R.string.p2_tab_storyboard), dot = MaterialTheme.colorScheme.primary.takeIf { !location.scene.storyboardLocked }),
-                InfinityPanelTab(ShotDetailTab.CANDIDATES, stringResource(R.string.p2_tab_candidates), count = shot.takes.size.takeIf { it > 0 }?.toString()),
+                InfinityPanelTab(ShotDetailTab.STORYBOARD, stringResource(Res.string.p2_tab_storyboard), dot = MaterialTheme.colorScheme.primary.takeIf { !location.scene.storyboardLocked }),
+                InfinityPanelTab(ShotDetailTab.CANDIDATES, stringResource(Res.string.p2_tab_candidates), count = shot.takes.size.takeIf { it > 0 }?.toString()),
             ),
             selected = tab,
             onSelect = { tab = it },
@@ -284,13 +388,13 @@ internal fun ProductionShotDetail(
                                     segments = listOf(
                                         InfinitySegment(
                                             value = sourceTake.id,
-                                            label = if (sourceSpec != null) stringResource(R.string.p2_ab_source_with_spec, sourceSpec)
-                                            else stringResource(R.string.p2_ab_source_take),
+                                            label = if (sourceSpec != null) stringResource(Res.string.p2_ab_source_with_spec, sourceSpec)
+                                            else stringResource(Res.string.p2_ab_source_take),
                                         ),
                                         InfinitySegment(
                                             value = derivedTake.id,
-                                            label = if (derivedSpec != null) stringResource(R.string.p2_ab_derived_with_spec, derivedSpec)
-                                            else stringResource(R.string.p2_ab_derived_take),
+                                            label = if (derivedSpec != null) stringResource(Res.string.p2_ab_derived_with_spec, derivedSpec)
+                                            else stringResource(Res.string.p2_ab_derived_take),
                                         ),
                                     ),
                                     selected = viewing.id,
@@ -302,7 +406,7 @@ internal fun ProductionShotDetail(
                             if (viewingPlaceholder != null) ProductionPlaceholderCard(viewingPlaceholder, now, working, onRun, episodeId, shot.code)
                             else if (viewing != null) key(viewing.id) { ProductionMediaReference(viewing.path, Modifier.fillMaxWidth(), alt = shot.title) }
                             else ProductionSection(null) {
-                                ProductionMutedRow(stringResource(R.string.production_panel_no_takes))
+                                ProductionMutedRow(stringResource(Res.string.production_panel_no_takes))
                             }
                             if (shot.takes.isNotEmpty() || placeholders.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(shot.takes, key = { it.id }) { take -> TakeThumb(take, shot.takes.indexOf(take) + 1, take.id == viewing?.id, take.id == shot.selectedTakeId, services.channelLabelSegments(take.source.service).formatChannelLabel()) { viewingId = take.id } }
@@ -310,9 +414,9 @@ internal fun ProductionShotDetail(
                             }
                             if (viewing != null) {
                                 val number = shot.takes.indexOf(viewing) + 1
-                                val takeTitle = stringResource(R.string.production_panel_take_number, number)
+                                val takeTitle = stringResource(Res.string.production_panel_take_number, number)
                                 ProductionReviewCard(
-                                    title = stringResource(R.string.production_review_card_title, takeTitle),
+                                    title = stringResource(Res.string.production_review_card_title, takeTitle),
                                     production = production,
                                     target = ReviewTarget.take(episodeId, shot.code, viewing.id),
                                     label = listOf(shot.code, takeTitle),
@@ -333,13 +437,13 @@ internal fun ProductionShotDetail(
                     if (production.experimental) item("experimental") { ProductionTrialStrip() }
                     if (!location.scene.storyboardLocked && !production.experimental) item("unlocked") {
                         val sceneLabel = listOf(
-                            stringResource(R.string.production_panel_scene_number, location.scene.number),
+                            stringResource(Res.string.production_panel_scene_number, location.scene.number),
                             location.scene.heading,
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ProductionSection(null) {
                                 ProductionRow(
-                                    title = stringResource(R.string.p2_unlocked_scene),
+                                    title = stringResource(Res.string.p2_unlocked_scene),
                                     icon = Icons.Rounded.LockOpen,
                                     chip = production.reviewChipSpec(sceneReviewTarget),
                                     chevron = false,
@@ -347,7 +451,7 @@ internal fun ProductionShotDetail(
                                         Icon(
                                             imageVector = if (sceneReviewOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                             contentDescription = stringResource(
-                                                if (sceneReviewOpen) R.string.production_review_collapse else R.string.production_review_entry,
+                                                if (sceneReviewOpen) Res.string.production_review_collapse else Res.string.production_review_entry,
                                             ),
                                             tint = if (sceneReviewOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp),
@@ -373,12 +477,12 @@ internal fun ProductionShotDetail(
                     item("content") {
                         Column {
                             ProductionSectionHeader(
-                                stringResource(R.string.p2_shot_section),
-                                trailing = stringResource(if (location.scene.storyboardLocked) R.string.p2_content_locked else R.string.p2_content_editable),
+                                stringResource(Res.string.p2_shot_section),
+                                trailing = stringResource(if (location.scene.storyboardLocked) Res.string.p2_content_locked else Res.string.p2_content_editable),
                                 action = {
                                     InfinityIconButton(
                                         icon = Icons.Rounded.Edit,
-                                        contentDescription = stringResource(R.string.p2_edit_content),
+                                        contentDescription = stringResource(Res.string.p2_edit_content),
                                         onClick = { dialog = PlanningDialog.CONTENT },
                                         enabled = !working,
                                     )
@@ -389,8 +493,8 @@ internal fun ProductionShotDetail(
                     }
                     item("planning") {
                         Row(Modifier.padding(start = InfinitySpacing.RowHorizontal, top = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.p2_generation_plan), style = MaterialTheme.typography.titleSmall)
-                            if (shot.promptUserEdited) Text(stringResource(R.string.p2_prompt_edited), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(Res.string.p2_generation_plan), style = MaterialTheme.typography.titleSmall)
+                            if (shot.promptUserEdited) Text(stringResource(Res.string.p2_prompt_edited), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     if (shot.appearances.isNotEmpty()) item("characters") {
@@ -399,7 +503,7 @@ internal fun ProductionShotDetail(
                         }
                         val effectiveMode = production.effectiveReferenceInputMode(effectiveChannel)
                         Column {
-                            ProductionSectionHeader(stringResource(R.string.p2_character_refs))
+                            ProductionSectionHeader(stringResource(Res.string.p2_character_refs))
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 shot.appearances.forEach { appearance ->
                                     CharacterReferenceCard(
@@ -423,17 +527,17 @@ internal fun ProductionShotDetail(
                         val channelName = preview?.channelLabel?.takeIf(String::isNotBlank)
                             ?.split(" $InfinityMetaSeparator ") ?: shot.channelId?.let(services.channelLabelSegments)
                             ?: listOf(
-                                if (noChannel) stringResource(R.string.p2_no_channel_for_mode, shot.mode.label())
-                                else stringResource(R.string.p2_default_channel),
+                                if (noChannel) stringResource(Res.string.p2_no_channel_for_mode, shot.mode.label())
+                                else stringResource(Res.string.p2_default_channel),
                             )
-                        val defaultLabel = stringResource(R.string.p2_default)
+                        val defaultLabel = stringResource(Res.string.p2_default)
                             .takeIf { !noChannel && preview?.channelIsDefault == true && !preview?.channelLabel.isNullOrBlank() }
                         ProductionSection(
-                            stringResource(R.string.p2_channel_mode),
+                            stringResource(Res.string.p2_channel_mode),
                             modifier = Modifier.animateContentSize(InfinityMotion.contentSizeSpec()),
                         ) {
-                            ProductionRow(stringResource(R.string.p2_mode), value = shot.mode.label(), enabled = !working, onClick = { sheet = PlanningSheet.MODE })
-                            ProductionRow(stringResource(R.string.p2_channel), valueSegments = channelName + listOfNotNull(defaultLabel), enabled = !working, onClick = { sheet = PlanningSheet.CHANNEL })
+                            ProductionRow(stringResource(Res.string.p2_mode), value = shot.mode.label(), enabled = !working, onClick = { sheet = PlanningSheet.MODE })
+                            ProductionRow(stringResource(Res.string.p2_channel), valueSegments = channelName + listOfNotNull(defaultLabel), enabled = !working, onClick = { sheet = PlanningSheet.CHANNEL })
                             AnimatedVisibility(
                                 visible = noChannel && (!loading || preview != null || services.planner == null),
                                 enter = InfinityMotion.expandIn,
@@ -470,18 +574,18 @@ internal fun ProductionShotDetail(
                                     }
                                     else -> resolvedChannel?.capabilities?.resolutions?.firstOrNull()
                                 }
-                                defaultLabelText?.let { stringResource(R.string.p2_specs_default_label, it) }
+                                defaultLabelText?.let { stringResource(Res.string.p2_specs_default_label, it) }
                             } else null
                             ProductionRow(
-                                title = stringResource(R.string.p2_specs),
+                                title = stringResource(Res.string.p2_specs),
                                 subtitle = defaultSpecsHint,
                                 valueSegments = planSpecsSegments(preview, production, shot),
-                                chip = if (effectiveCustomSpecs) ProductionChipSpec(stringResource(R.string.p2_specs_custom), ProductionTone.NEUTRAL) else null,
+                                chip = if (effectiveCustomSpecs) ProductionChipSpec(stringResource(Res.string.p2_specs_custom), ProductionTone.NEUTRAL) else null,
                                 chevron = false,
                                 trailing = if (canConfigureSpecs) ({
                                     Icon(
                                         imageVector = if (specsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = stringResource(R.string.p2_specs_sheet_title),
+                                        contentDescription = stringResource(Res.string.p2_specs_sheet_title),
                                         tint = if (specsExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
                                     )
@@ -508,7 +612,7 @@ internal fun ProductionShotDetail(
                                     )
                                 }
                             }
-                            ProductionRow(stringResource(R.string.p2_preview_asset), value = shot.preview?.label() ?: stringResource(R.string.p2_none))
+                            ProductionRow(stringResource(Res.string.p2_preview_asset), value = shot.preview?.label() ?: stringResource(Res.string.p2_none))
                             shot.previewPath?.let { ProductionMediaReference(it, Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 8.dp), asLink = shot.preview == PreviewKind.TEXT_CARD) }
                         }
                     }
@@ -517,7 +621,7 @@ internal fun ProductionShotDetail(
                         val resolvedChannel = if (preview != null) preview?.channel else resolvedShotChannel(shot, channels, channelOrder, production.defaultVideoChannelId)
                         val noChannel = resolvedChannel == null
                         val packing = resolvedChannel?.takeIf { shot.mode == ShotMode.REFERENCE && (shot.appearances.isNotEmpty() || shot.locationAssetId != null || shot.propAssetIds.isNotEmpty()) }?.let {
-                            stringResource(if (production.effectiveReferenceInputMode(it) == ReferenceInputMode.SHEET) R.string.p2_composite else R.string.p2_separate)
+                            stringResource(if (production.effectiveReferenceInputMode(it) == ReferenceInputMode.SHEET) Res.string.p2_composite else Res.string.p2_separate)
                         }
                         val images = inputs.count { it.kind == InputKind.IMAGE && !it.isAnchor }
                         val anchors = inputs.count { it.isAnchor }
@@ -528,17 +632,17 @@ internal fun ProductionShotDetail(
                             modifier = Modifier.animateContentSize(InfinityMotion.contentSizeSpec()),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            val sectionTitle = stringResource(R.string.production_panel_section_inputs)
+                            val sectionTitle = stringResource(Res.string.production_panel_section_inputs)
                             ProductionSection(
                                 sectionTitle,
                                 titleSegments = listOfNotNull(
                                     sectionTitle,
                                     packing,
-                                    stringResource(R.string.p2_image_count, images).takeIf { images > 0 },
-                                    stringResource(R.string.p2_anchor_count, anchors).takeIf { anchors > 0 },
-                                    stringResource(R.string.p2_waiting_channel).takeIf { noChannel && inputs.isNotEmpty() },
+                                    stringResource(Res.string.p2_image_count, images).takeIf { images > 0 },
+                                    stringResource(Res.string.p2_anchor_count, anchors).takeIf { anchors > 0 },
+                                    stringResource(Res.string.p2_waiting_channel).takeIf { noChannel && inputs.isNotEmpty() },
                                 ),
-                                trailing = preview?.channel?.let { stringResource(R.string.p2_inputs_by_channel, preview?.channelLabel?.substringBefore(" $InfinityMetaSeparator ") ?: it.id) },
+                                trailing = preview?.channel?.let { stringResource(Res.string.p2_inputs_by_channel, preview?.channelLabel?.substringBefore(" $InfinityMetaSeparator ") ?: it.id) },
                                 modifier = Modifier.animateContentSize(InfinityMotion.contentSizeSpec()),
                             ) {
                                 AnimatedVisibility(
@@ -557,11 +661,11 @@ internal fun ProductionShotDetail(
                                     }
                                     PlannedInputRow(planned, fps = wfFps)
                                 }
-                                if (preview != null && inputs.isEmpty()) ProductionMutedRow(stringResource(R.string.p2_no_inputs))
+                                if (preview != null && inputs.isEmpty()) ProductionMutedRow(stringResource(Res.string.p2_no_inputs))
                                 if (services.planner == null) ProductionMutedRow(noPlanner)
                             }
                             val overflowText = preview?.overflow?.takeIf { it.isNotEmpty() }?.let { overflow ->
-                                stringResource(R.string.p2_overflow, overflow.joinToString("、") { it.title })
+                                stringResource(Res.string.p2_overflow, overflow.joinToString("、") { it.title })
                             }
                             val warnings = preview?.warnings.orEmpty()
                             val blockedReasons = remainingBlockedReasons(preview, location.scene.storyboardLocked, noChannel, shot.channelId)
@@ -600,12 +704,12 @@ internal fun ProductionShotDetail(
                         }
                     }
                     if (shot.dialogue.isNotEmpty()) item("dialogue-audio") {
-                        ProductionSection(stringResource(R.string.p2_dialogue_audio)) {
+                        ProductionSection(stringResource(Res.string.p2_dialogue_audio)) {
                             shot.dialogue.forEachIndexed { index, line ->
                                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     DialogueLine(production.findAsset(line.characterAssetId)?.name ?: line.characterAssetId, line.text, null, Modifier.weight(1f))
                                     InfinitySegmentedControl(
-                                        DialogueAudioSource.entries.map { InfinitySegment(it, stringResource(if (it == DialogueAudioSource.NATIVE) R.string.p2_native else R.string.p2_dubbed)) },
+                                        DialogueAudioSource.entries.map { InfinitySegment(it, stringResource(if (it == DialogueAudioSource.NATIVE) Res.string.p2_native else Res.string.p2_dubbed)) },
                                         selected = line.audioSource, enabled = !working,
                                         onSelect = { onRun(ProductionUserAction.SetDialogueSource(episodeId, shot.code, index, it)) },
                                         modifier = Modifier.width(136.dp),
@@ -616,20 +720,20 @@ internal fun ProductionShotDetail(
                     }
                     item("prompt") {
                         Column {
-                            val sectionTitle = stringResource(R.string.p2_submission_prompt)
+                            val sectionTitle = stringResource(Res.string.p2_submission_prompt)
                             ProductionSectionHeader(
                                 sectionTitle,
-                                titleSegments = listOf(sectionTitle, preview?.promptFormat?.label() ?: stringResource(R.string.p2_format_generic)),
+                                titleSegments = listOf(sectionTitle, preview?.promptFormat?.label() ?: stringResource(Res.string.p2_format_generic)),
                                 action = {
                                     InfinityIconButton(
                                         icon = Icons.Rounded.Refresh,
-                                        contentDescription = stringResource(R.string.p2_recompile),
+                                        contentDescription = stringResource(Res.string.p2_recompile),
                                         onClick = { dialog = PlanningDialog.RECOMPILE },
                                         enabled = !working && services.planner != null,
                                     )
                                     InfinityIconButton(
                                         icon = Icons.Rounded.Edit,
-                                        contentDescription = stringResource(R.string.production_panel_edit),
+                                        contentDescription = stringResource(Res.string.production_panel_edit),
                                         onClick = { dialog = PlanningDialog.PROMPT },
                                         enabled = !working,
                                     )
@@ -637,7 +741,7 @@ internal fun ProductionShotDetail(
                             )
                             Surface(shape = InfinityShapeTokens.Large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    preview?.prompt ?: shot.prompt.ifBlank { stringResource(R.string.production_panel_no_prompt) },
+                                    preview?.prompt ?: shot.prompt.ifBlank { stringResource(Res.string.production_panel_no_prompt) },
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 12.dp),
                                 )
@@ -668,14 +772,14 @@ internal fun ProductionShotDetail(
         }
     }
     when (sheet) {
-        PlanningSheet.MODE -> ProductionOptionSheet(stringResource(R.string.p2_mode), ShotMode.entries.map { it to it.label() }, shot.mode, { sheet = null }) { onRun(modeSelectionAction(location, it, channels, channelOrder)) }
+        PlanningSheet.MODE -> ProductionOptionSheet(stringResource(Res.string.p2_mode), ShotMode.entries.map { it to it.label() }, shot.mode, { sheet = null }) { onRun(modeSelectionAction(location, it, channels, channelOrder)) }
         PlanningSheet.CHANNEL -> {
             val choices = channelChoices(channels, channelOrder, shot.mode)
             val cloudChoices = choices.filterNot { it.id.startsWith("comfy:") }
             val comfyChoices = choices.filter { it.id.startsWith("comfy:") }
-            val cloudLabel = stringResource(R.string.p2_channel_cloud_group)
-            val singleLabel = stringResource(R.string.media_settings_exec_single)
-            val chainLabel = stringResource(R.string.media_settings_exec_chain)
+            val cloudLabel = stringResource(Res.string.p2_channel_cloud_group)
+            val singleLabel = stringResource(Res.string.media_settings_exec_single)
+            val chainLabel = stringResource(Res.string.media_settings_exec_chain)
             val hostNames = comfyHosts.associate { it.id to it.name }
             val workflowsByChannel = comfyWorkflows.associateBy { it.workflow.channelId }
             val options = buildList {
@@ -693,7 +797,7 @@ internal fun ProductionShotDetail(
                 val groupedComfy = comfyChoices.groupBy { ch -> workflowsByChannel[ch.id]?.workflow?.hostId ?: "comfy" }
                 groupedComfy.forEach { (hostId, hostChoices) ->
                     val hostTitle = hostNames[hostId] ?: hostId
-                    val comfyDetail = stringResource(R.string.p2_channel_comfy_group, hostTitle)
+                    val comfyDetail = stringResource(Res.string.p2_channel_comfy_group, hostTitle)
                     hostChoices.forEach { ch ->
                         val wf = workflowsByChannel[ch.id]?.workflow
                         val isChain = wf?.executionMode == com.promenar.infinity.domain.mediagen.WorkflowExecutionMode.STATEFUL_CHAIN
@@ -714,30 +818,30 @@ internal fun ProductionShotDetail(
                 }
             }
             ProductionChoiceSheet(
-                title = stringResource(R.string.p2_channel),
+                title = stringResource(Res.string.p2_channel),
                 options = options,
                 selected = shot.channelId ?: choices.firstOrNull()?.id,
                 onDismiss = { sheet = null },
-                emptyText = stringResource(R.string.p2_no_channels),
+                emptyText = stringResource(Res.string.p2_no_channels),
             ) { onRun(ProductionUserAction.SetShotPlan(episodeId, shot.code, it, shot.mode)) }
         }
         PlanningSheet.LOOK -> {
             val character = production.findAsset(lookCharacter.orEmpty())
             ProductionOptionSheet(
-                title = stringResource(R.string.p2_look),
+                title = stringResource(Res.string.p2_look),
                 options = character?.looks.orEmpty().map { it.id to it.name },
                 selected = shot.appearances.firstOrNull { it.characterAssetId == character?.id }?.lookId,
                 onDismiss = { sheet = null },
-                emptyText = stringResource(R.string.p2_no_looks),
+                emptyText = stringResource(Res.string.p2_no_looks),
             ) { id -> character?.let { onRun(ProductionUserAction.SetCharacterLook(episodeId, shot.code, it.id, id)) } }
         }
         null -> Unit
     }
     when (dialog) {
-        PlanningDialog.RECOMPILE -> InfinityConfirmDialog(stringResource(R.string.p2_recompile), stringResource(R.string.p2_recompile_message), stringResource(R.string.p2_recompile), onConfirm = {
+        PlanningDialog.RECOMPILE -> InfinityConfirmDialog(stringResource(Res.string.p2_recompile), stringResource(Res.string.p2_recompile_message), stringResource(Res.string.p2_recompile), onConfirm = {
             dialog = null; execute { services.planner?.recompilePrompt(sessionId, episodeId, shot.code); refresh++ }
         }, onCancel = { dialog = null })
-        PlanningDialog.PROMPT -> ProductionTextDialog(stringResource(R.string.production_panel_prompt_title), stringResource(R.string.production_panel_section_prompt), preview?.prompt ?: shot.prompt, stringResource(R.string.production_panel_save), PRODUCTION_PROMPT_MAX, 6, ProductionUiTags.PROMPT_FIELD, { dialog = null }, { onSubmit(ProductionUserAction.EditPrompt(episodeId, shot.code, it)) })
+        PlanningDialog.PROMPT -> ProductionTextDialog(stringResource(Res.string.production_panel_prompt_title), stringResource(Res.string.production_panel_section_prompt), preview?.prompt ?: shot.prompt, stringResource(Res.string.production_panel_save), PRODUCTION_PROMPT_MAX, 6, ProductionUiTags.PROMPT_FIELD, { dialog = null }, { onSubmit(ProductionUserAction.EditPrompt(episodeId, shot.code, it)) })
         PlanningDialog.CONTENT -> ProductionShotContentEditor(location, production, revision, services, onSubmit) { dialog = null }
         null -> Unit
     }
@@ -759,23 +863,23 @@ private fun ShotFieldGrid(shot: Shot, production: Production) {
         fun text(label: String, value: String?) {
             value?.takeIf(String::isNotBlank)?.let { field(label) { Text(it, style = MaterialTheme.typography.bodyMedium) } }
         }
-        text(stringResource(R.string.p2_field_size), shot.size)
-        text(stringResource(R.string.p2_field_camera), shot.camera)
-        text(stringResource(R.string.p2_field_movement), shot.cameraMovement)
-        text(stringResource(R.string.p2_field_duration_short), secondsLabel(shot.durationSeconds))
-        text(stringResource(R.string.p2_field_visual), shot.visual)
-        text(stringResource(R.string.p2_field_performance), shot.performance)
+        text(stringResource(Res.string.p2_field_size), shot.size)
+        text(stringResource(Res.string.p2_field_camera), shot.camera)
+        text(stringResource(Res.string.p2_field_movement), shot.cameraMovement)
+        text(stringResource(Res.string.p2_field_duration_short), secondsLabel(shot.durationSeconds))
+        text(stringResource(Res.string.p2_field_visual), shot.visual)
+        text(stringResource(Res.string.p2_field_performance), shot.performance)
         shot.dialogue.forEachIndexed { index, line ->
-            field(if (index == 0) stringResource(R.string.p2_field_dialogue) else "") {
+            field(if (index == 0) stringResource(Res.string.p2_field_dialogue) else "") {
                 DialogueLine(production.findAsset(line.characterAssetId)?.name ?: line.characterAssetId, line.text, line.tone, textStyle = MaterialTheme.typography.bodyMedium)
             }
         }
-        text(stringResource(R.string.p2_field_sound), shot.sound)
-        text(stringResource(R.string.p2_field_transition), shot.transition)
-        text(stringResource(R.string.p2_field_continuity), shot.continuity)
+        text(stringResource(Res.string.p2_field_sound), shot.sound)
+        text(stringResource(Res.string.p2_field_transition), shot.transition)
+        text(stringResource(Res.string.p2_field_continuity), shot.continuity)
         val cast = shot.appearances.map { production.findAsset(it.characterAssetId)?.name ?: it.characterAssetId } +
             listOfNotNull(shot.locationAssetId?.let { production.findAsset(it)?.name }) + shot.propAssetIds.map { production.findAsset(it)?.name ?: it }
-        if (cast.isNotEmpty()) field(stringResource(R.string.p2_cast)) {
+        if (cast.isNotEmpty()) field(stringResource(Res.string.p2_cast)) {
             val castScroll = androidx.compose.foundation.rememberScrollState()
             Row(
                 Modifier.horizontalFadingEdges(castScroll).horizontalScroll(castScroll),
@@ -827,7 +931,7 @@ private fun CharacterReferenceCard(
                     modifier = Modifier.weight(1f),
                 )
                 ProductionStatusChip(
-                    stringResource(if (hasVersion) R.string.p2_using_version_image_full else R.string.p2_missing_look),
+                    stringResource(if (hasVersion) Res.string.p2_using_version_image_full else Res.string.p2_missing_look),
                     if (hasVersion) ProductionTone.NEUTRAL else ProductionTone.WARNING,
                 )
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
@@ -850,7 +954,7 @@ private fun CharacterReferenceCard(
                         )
                     }
                     InfinityButton(
-                        text = look?.name ?: stringResource(R.string.p2_missing_look),
+                        text = look?.name ?: stringResource(Res.string.p2_missing_look),
                         onClick = onLook,
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,
@@ -861,7 +965,7 @@ private fun CharacterReferenceCard(
                 if (look != null) {
                     if (inputMode == ReferenceInputMode.SHEET && !look.sheetPath.isNullOrBlank()) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ProductionStatusChip(stringResource(R.string.p2_using_sheet_image_full), ProductionTone.INFO)
+                            ProductionStatusChip(stringResource(Res.string.p2_using_sheet_image_full), ProductionTone.INFO)
                         }
                     } else {
                         val slotsScroll = androidx.compose.foundation.rememberScrollState()
@@ -904,14 +1008,14 @@ private fun ChannelMismatchGuideCard(
     val domain = MaterialTheme.infinityDomainColors
     val videoChannels = remember(channels) { channels.filter { it.group == MediaGroup.VIDEO }.distinctBy { it.id } }
     val message = when (videoChannels.size) {
-        0 -> stringResource(R.string.p2_channel_guide_empty)
+        0 -> stringResource(Res.string.p2_channel_guide_empty)
         1 -> {
             val only = videoChannels.single()
             val modes = only.capabilities.modes.mapNotNull { it.toShotMode() }.distinct()
             val modesLabel = modes.map { it.label() }.joinToString(" / ").ifBlank { "-" }
-            stringResource(R.string.p2_channel_guide_single, services.channelLabelSegments(only.id).formatChannelLabel(), modesLabel, shot.mode.label())
+            stringResource(Res.string.p2_channel_guide_single, services.channelLabelSegments(only.id).formatChannelLabel(), modesLabel, shot.mode.label())
         }
-        else -> stringResource(R.string.p2_channel_guide_multiple, videoChannels.size, shot.mode.label())
+        else -> stringResource(Res.string.p2_channel_guide_multiple, videoChannels.size, shot.mode.label())
     }
     val alternativeMode = videoChannels.asSequence()
         .flatMap { it.capabilities.modes.asSequence() }
@@ -935,14 +1039,14 @@ private fun ChannelMismatchGuideCard(
                 Text(message, style = MaterialTheme.typography.bodySmall, color = domain.onInfoContainer, modifier = Modifier.weight(1f))
                 when {
                     openModels != null -> InfinityPillButton(
-                        stringResource(R.string.p2_media_models),
+                        stringResource(Res.string.p2_media_models),
                         onClick = openModels,
                         tone = InfinityPillTone.PRIMARY,
                         enabled = enabled,
                         compact = true,
                     )
                     alternativeMode != null -> InfinityPillButton(
-                        stringResource(R.string.p2_switch_mode_to, alternativeMode.label()),
+                        stringResource(Res.string.p2_switch_mode_to, alternativeMode.label()),
                         onClick = { onSwitchMode(alternativeMode) },
                         tone = InfinityPillTone.NEUTRAL,
                         enabled = enabled,
@@ -962,10 +1066,10 @@ private fun ChannelMismatchGuideCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     openModels?.let {
-                        InfinityPillButton(stringResource(R.string.p2_media_models), onClick = it, tone = InfinityPillTone.PRIMARY, enabled = enabled, compact = true)
+                        InfinityPillButton(stringResource(Res.string.p2_media_models), onClick = it, tone = InfinityPillTone.PRIMARY, enabled = enabled, compact = true)
                     }
                     alternativeMode?.let { mode ->
-                        InfinityPillButton(stringResource(R.string.p2_switch_mode_to, mode.label()), onClick = { onSwitchMode(mode) }, tone = InfinityPillTone.NEUTRAL, enabled = enabled, compact = true)
+                        InfinityPillButton(stringResource(Res.string.p2_switch_mode_to, mode.label()), onClick = { onSwitchMode(mode) }, tone = InfinityPillTone.NEUTRAL, enabled = enabled, compact = true)
                     }
                 }
             }
@@ -1054,7 +1158,7 @@ private fun ReviewWarningBanner(warning: String, onReview: () -> Unit) {
         ) {
             Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp), tint = domain.onWarningContainer)
             Text(warning, style = MaterialTheme.typography.bodySmall, color = domain.onWarningContainer, modifier = Modifier.weight(1f))
-            InfinityPillButton(stringResource(R.string.p2_go_review), onClick = onReview, tone = InfinityPillTone.NEUTRAL, compact = true)
+            InfinityPillButton(stringResource(Res.string.p2_go_review), onClick = onReview, tone = InfinityPillTone.NEUTRAL, compact = true)
         }
     }
 }
@@ -1076,10 +1180,10 @@ private fun remainingBlockedReasons(
     explicitChannelId: String?,
 ): List<String> {
     val raw = preview?.blockedReason ?: return emptyList()
-    val unlockedText = stringResource(R.string.shot_plan_unlocked, "")
-    val noChannelModeText = stringResource(R.string.shot_plan_no_channel_mode, "")
-    val explicitNoChannelPrefix = explicitChannelId?.let { stringResource(R.string.shot_plan_no_channel, it) }
-    val overflowPrefix = stringResource(R.string.shot_plan_overflow, "")
+    val unlockedText = stringResource(Res.string.shot_plan_unlocked, "")
+    val noChannelModeText = stringResource(Res.string.shot_plan_no_channel_mode)
+    val explicitNoChannelPrefix = explicitChannelId?.let { stringResource(Res.string.shot_plan_no_channel, it) }
+    val overflowPrefix = stringResource(Res.string.shot_plan_overflow, "")
     return raw.lineSequence().map(String::trim).filter(String::isNotBlank).filterNot { line ->
         (!sceneLocked && unlockedText.isNotBlank() && line.startsWith(unlockedText.trim())) ||
             (noChannel && line == noChannelModeText.trim()) ||
@@ -1132,12 +1236,12 @@ internal fun ShotSpecsInlineEditor(
                     mutableStateOf((shot.specHeight ?: defaultH)?.toString().orEmpty())
                 }
                 var validationError by remember { mutableStateOf<String?>(null) }
-                val invalidDimensionsMsg = stringResource(R.string.p2_specs_invalid_dimensions)
+                val invalidDimensionsMsg = stringResource(Res.string.p2_specs_invalid_dimensions)
 
                 InfinitySegmentedControl(
                     segments = listOf(
-                        InfinitySegment(false, stringResource(R.string.p2_specs_workflow_default)),
-                        InfinitySegment(true, stringResource(R.string.p2_specs_custom_short)),
+                        InfinitySegment(false, stringResource(Res.string.p2_specs_workflow_default)),
+                        InfinitySegment(true, stringResource(Res.string.p2_specs_custom_short)),
                     ),
                     selected = customMode,
                     enabled = enabled,
@@ -1159,7 +1263,7 @@ internal fun ShotSpecsInlineEditor(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         InlinePixelSlot(
-                            label = stringResource(R.string.p2_specs_width_short),
+                            label = stringResource(Res.string.p2_specs_width_short),
                             value = widthText,
                             enabled = enabled,
                             onValueChange = { widthText = it.filter(Char::isDigit).take(4); validationError = null },
@@ -1167,7 +1271,7 @@ internal fun ShotSpecsInlineEditor(
                         )
                         Text("×", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
                         InlinePixelSlot(
-                            label = stringResource(R.string.p2_specs_height_short),
+                            label = stringResource(Res.string.p2_specs_height_short),
                             value = heightText,
                             enabled = enabled,
                             onValueChange = { heightText = it.filter(Char::isDigit).take(4); validationError = null },
@@ -1175,7 +1279,7 @@ internal fun ShotSpecsInlineEditor(
                         )
                         InfinityIconButton(
                             icon = Icons.Rounded.SwapHoriz,
-                            contentDescription = stringResource(R.string.p2_specs_swap),
+                            contentDescription = stringResource(Res.string.p2_specs_swap),
                             onClick = {
                                 val oldW = widthText
                                 widthText = heightText
@@ -1200,14 +1304,14 @@ internal fun ShotSpecsInlineEditor(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = ratioLabel?.let { stringResource(R.string.p2_specs_ratio_hint, it) }
-                                ?: stringResource(R.string.p2_specs_range_hint),
+                            text = ratioLabel?.let { stringResource(Res.string.p2_specs_ratio_hint, it) }
+                                ?: stringResource(Res.string.p2_specs_range_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
                         InfinityPillButton(
-                            text = stringResource(R.string.p2_specs_apply),
+                            text = stringResource(Res.string.p2_specs_apply),
                             onClick = {
                                 val w = widthText.toIntOrNull()
                                 val h = heightText.toIntOrNull()
@@ -1229,7 +1333,7 @@ internal fun ShotSpecsInlineEditor(
                             add("${defaultW}×${defaultH}")
                             add(formatGenericRatioLabel(defaultW, defaultH))
                         }
-                        add(stringResource(R.string.p2_specs_follow_workflow_hint))
+                        add(stringResource(Res.string.p2_specs_follow_workflow_hint))
                     }
                     InfinityMetaLine(
                         segments = defaultSegments,
@@ -1239,7 +1343,7 @@ internal fun ShotSpecsInlineEditor(
                 }
             } else {
                 val resolutions = channel.capabilities.resolutions.distinct()
-                val options: List<Pair<String?, String>> = listOf(null to stringResource(R.string.p2_specs_default_short)) +
+                val options: List<Pair<String?, String>> = listOf(null to stringResource(Res.string.p2_specs_default_short)) +
                     resolutions.map { it to it }
                 val useEqualRow = options.size <= 4
                 if (useEqualRow) {
@@ -1362,9 +1466,9 @@ private fun formatGenericRatioLabel(width: Int, height: Int): String {
     val base = known.firstOrNull { abs(ratio - it.first) < 0.04 }?.second
         ?: "${((ratio * 100.0).roundToInt() / 100.0)}:1"
     val orientRes = when {
-        width > height -> R.string.p2_specs_orient_landscape
-        height > width -> R.string.p2_specs_orient_portrait
-        else -> R.string.p2_specs_orient_square
+        width > height -> Res.string.p2_specs_orient_landscape
+        height > width -> Res.string.p2_specs_orient_portrait
+        else -> Res.string.p2_specs_orient_square
     }
     return "$base ${stringResource(orientRes)}"
 }
@@ -1411,7 +1515,7 @@ internal fun PlannedInputRow(input: PlannedInput, fps: Double? = null) {
                         ) {
                             Icon(Icons.Rounded.PushPin, contentDescription = null, tint = domain.onInfoContainer, modifier = Modifier.size(11.dp))
                             Text(
-                                text = stringResource(R.string.p2_anchor_badge),
+                                text = stringResource(Res.string.p2_anchor_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = domain.onInfoContainer,
@@ -1421,7 +1525,7 @@ internal fun PlannedInputRow(input: PlannedInput, fps: Double? = null) {
                 } else {
                     input.number?.let { num ->
                         Text(
-                            text = stringResource(R.string.p2_image_number, num),
+                            text = stringResource(Res.string.p2_image_number, num),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -1431,7 +1535,7 @@ internal fun PlannedInputRow(input: PlannedInput, fps: Double? = null) {
             val anchorTiming = if (input.isAnchor && input.atSeconds != null) {
                 val secs = formatShotSeconds(input.atSeconds)
                 val frame = fps?.let { kotlin.math.round(input.atSeconds * it).toInt().coerceAtLeast(0) }
-                if (frame != null) stringResource(R.string.p2_anchor_frame_seconds, frame, secs) else input.detail
+                if (frame != null) stringResource(Res.string.p2_anchor_frame_seconds, frame, secs) else input.detail
             } else input.detail
             if (anchorTiming.isNotBlank()) {
                 Text(

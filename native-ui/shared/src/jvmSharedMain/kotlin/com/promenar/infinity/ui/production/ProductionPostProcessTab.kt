@@ -20,12 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.Episode
 import com.promenar.infinity.data.production.Production
 import com.promenar.infinity.data.production.Scene
@@ -38,6 +36,21 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_post_compare_review
+import com.promenar.infinity.resources.p2_post_derived_prefix
+import com.promenar.infinity.resources.p2_post_empty
+import com.promenar.infinity.resources.p2_post_filter_all
+import com.promenar.infinity.resources.p2_post_filter_locked
+import com.promenar.infinity.resources.p2_post_filter_pending
+import com.promenar.infinity.resources.p2_post_filter_review
+import com.promenar.infinity.resources.p2_post_source_prefix
+import com.promenar.infinity.resources.p2_post_status_locked
+import com.promenar.infinity.resources.p2_post_status_pending
+import com.promenar.infinity.resources.p2_post_status_review
+import com.promenar.infinity.resources.p2_post_view_result
+import com.promenar.infinity.resources.p2_scene_shots_duration
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 方案 A 动态「后处理」页签（匹配已确认 v1.3 原型）：
@@ -82,10 +95,10 @@ internal fun ProductionPostProcessTab(
         item("filter") {
             InfinitySegmentedControl(
                 segments = listOf(
-                    InfinitySegment(PostProcessFilter.ALL, "${stringResource(R.string.p2_post_filter_all)} ${allRows.size}"),
-                    InfinitySegment(PostProcessFilter.PENDING, "${stringResource(R.string.p2_post_filter_pending)} $pendingCount"),
-                    InfinitySegment(PostProcessFilter.REVIEW, "${stringResource(R.string.p2_post_filter_review)} $reviewCount"),
-                    InfinitySegment(PostProcessFilter.LOCKED, "${stringResource(R.string.p2_post_filter_locked)} $lockedCount"),
+                    InfinitySegment(PostProcessFilter.ALL, "${stringResource(Res.string.p2_post_filter_all)} ${allRows.size}"),
+                    InfinitySegment(PostProcessFilter.PENDING, "${stringResource(Res.string.p2_post_filter_pending)} $pendingCount"),
+                    InfinitySegment(PostProcessFilter.REVIEW, "${stringResource(Res.string.p2_post_filter_review)} $reviewCount"),
+                    InfinitySegment(PostProcessFilter.LOCKED, "${stringResource(Res.string.p2_post_filter_locked)} $lockedCount"),
                 ),
                 selected = filter,
                 onSelect = onFilter,
@@ -95,7 +108,7 @@ internal fun ProductionPostProcessTab(
         if (groups.isEmpty()) {
             item("empty") {
                 ProductionSection(null) {
-                    ProductionMutedRow(stringResource(R.string.p2_post_empty))
+                    ProductionMutedRow(stringResource(Res.string.p2_post_empty))
                 }
             }
         }
@@ -108,7 +121,7 @@ internal fun ProductionPostProcessTab(
                         meta = listOfNotNull(
                             episode.takeIf { multiEpisode }?.let { episodeName(it).joinToString(" ") },
                             stringResource(
-                                R.string.p2_scene_shots_duration,
+                                Res.string.p2_scene_shots_duration,
                                 items.size,
                                 formatShotSeconds(items.sumOf { it.location.shot.durationSeconds }),
                             ),
@@ -144,20 +157,20 @@ private fun PostProcessShotItemCard(
     val scheme = MaterialTheme.colorScheme
     val shot = row.location.shot
     val chip = when (row.status) {
-        PostProcessShotStatus.PENDING -> ProductionChipSpec(stringResource(R.string.p2_post_status_pending), ProductionTone.NEUTRAL)
-        PostProcessShotStatus.REVIEW -> ProductionChipSpec(stringResource(R.string.p2_post_status_review), ProductionTone.WARNING)
-        PostProcessShotStatus.LOCKED -> ProductionChipSpec(stringResource(R.string.p2_post_status_locked), ProductionTone.SUCCESS)
+        PostProcessShotStatus.PENDING -> ProductionChipSpec(stringResource(Res.string.p2_post_status_pending), ProductionTone.NEUTRAL)
+        PostProcessShotStatus.REVIEW -> ProductionChipSpec(stringResource(Res.string.p2_post_status_review), ProductionTone.WARNING)
+        PostProcessShotStatus.LOCKED -> ProductionChipSpec(stringResource(Res.string.p2_post_status_locked), ProductionTone.SUCCESS)
     }
     val sourceSegments = row.sourceTake?.let { take ->
         takeSpecSegments(
-            prefix = stringResource(R.string.p2_post_source_prefix, shot.takeNumber(take)),
+            prefix = stringResource(Res.string.p2_post_source_prefix, shot.takeNumber(take)),
             take = take,
             fallbackDuration = shot.durationSeconds,
         )
     }.orEmpty()
     val derivedSegments = row.derivedTake?.let { take ->
         takeSpecSegments(
-            prefix = stringResource(R.string.p2_post_derived_prefix, shot.takeNumber(take)),
+            prefix = stringResource(Res.string.p2_post_derived_prefix, shot.takeNumber(take)),
             take = take,
             operation = take.derivedFrom?.operation?.takeIf(String::isNotBlank),
         )
@@ -237,7 +250,7 @@ private fun PostProcessShotItemCard(
                     }
                     if (row.derivedTake != null) {
                         InfinityPillButton(
-                            text = stringResource(if (row.status == PostProcessShotStatus.REVIEW) R.string.p2_post_compare_review else R.string.p2_post_view_result),
+                            text = stringResource(if (row.status == PostProcessShotStatus.REVIEW) Res.string.p2_post_compare_review else Res.string.p2_post_view_result),
                             onClick = onOpenShot,
                             tone = if (row.status == PostProcessShotStatus.REVIEW) InfinityPillTone.PRIMARY else InfinityPillTone.NEUTRAL,
                             icon = Icons.Rounded.RateReview,
