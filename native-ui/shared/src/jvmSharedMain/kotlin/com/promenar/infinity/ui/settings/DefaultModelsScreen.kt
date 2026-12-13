@@ -20,14 +20,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.R
+import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.remote.ModelTimeoutKind
 import com.promenar.infinity.data.remote.ModelTimeoutSettings
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cd_clear
+import com.promenar.infinity.resources.common_model_picker_title
+import com.promenar.infinity.resources.settings_default_cloud_image
+import com.promenar.infinity.resources.settings_default_cloud_music
+import com.promenar.infinity.resources.settings_default_cloud_speech
+import com.promenar.infinity.resources.settings_default_cloud_video
+import com.promenar.infinity.resources.settings_default_media_footer
+import com.promenar.infinity.resources.settings_default_media_section
+import com.promenar.infinity.resources.settings_default_models
+import com.promenar.infinity.resources.settings_default_text_section
+import com.promenar.infinity.resources.settings_model_embedding
+import com.promenar.infinity.resources.settings_model_image
+import com.promenar.infinity.resources.settings_model_quick_description
+import com.promenar.infinity.resources.settings_model_rerank
+import com.promenar.infinity.resources.settings_model_summary
+import com.promenar.infinity.resources.settings_model_timeout_footer
+import com.promenar.infinity.resources.settings_model_timeout_llm
+import com.promenar.infinity.resources.settings_model_timeout_section
+import com.promenar.infinity.resources.settings_model_timeout_unit
+import com.promenar.infinity.resources.settings_not_set
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityNumericSetting
@@ -39,29 +57,29 @@ import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import com.promenar.infinity.ui.common.providerDisplayName
 import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 enum class DefaultModelRole(
     val type: String,
     val filter: String,
-    val labelRes: Int,
+    val labelRes: StringResource,
 ) {
-    SUMMARY("summary", "chat", R.string.settings_model_summary),
-    EMBEDDING("embedding", "embedding", R.string.settings_model_embedding),
-    RERANK("rerank", "rerank", R.string.settings_model_rerank),
-    IMAGE("image", "cloud_image", R.string.settings_default_cloud_image),
-    VIDEO("video", "cloud_video", R.string.settings_default_cloud_video),
-    SPEECH("speech", "cloud_speech", R.string.settings_default_cloud_speech),
-    MUSIC("music", "cloud_music", R.string.settings_default_cloud_music),
+    SUMMARY("summary", "chat", Res.string.settings_model_summary),
+    EMBEDDING("embedding", "embedding", Res.string.settings_model_embedding),
+    RERANK("rerank", "rerank", Res.string.settings_model_rerank),
+    IMAGE("image", "cloud_image", Res.string.settings_default_cloud_image),
+    VIDEO("video", "cloud_video", Res.string.settings_default_cloud_video),
+    SPEECH("speech", "cloud_speech", Res.string.settings_default_cloud_speech),
+    MUSIC("music", "cloud_music", Res.string.settings_default_cloud_music),
 }
 
 @Composable
 fun DefaultModelsScreen(
+    viewModel: ProviderSettingsViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToMediaModels: (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
-    val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(context.applicationContext as android.app.Application))
-
     val allModels by viewModel.providerModels.collectAsState()
     val summaryModelId by viewModel.summaryModelId.collectAsState()
     val embeddingModelId by viewModel.embeddingModelId.collectAsState()
@@ -72,6 +90,39 @@ fun DefaultModelsScreen(
     val musicModelId by viewModel.musicModelId.collectAsState()
     val timeouts by viewModel.modelTimeouts.collectAsState()
 
+    DefaultModelsScreenHost(
+        allModels = allModels,
+        summaryModelId = summaryModelId,
+        embeddingModelId = embeddingModelId,
+        rerankModelId = rerankModelId,
+        imageModelId = imageModelId,
+        videoModelId = videoModelId,
+        speechModelId = speechModelId,
+        musicModelId = musicModelId,
+        timeouts = timeouts,
+        onNavigateBack = onNavigateBack,
+        onSetPresetModel = viewModel::setPresetModel,
+        onSetModelTimeout = viewModel::setModelTimeout,
+        onNavigateToMediaModels = onNavigateToMediaModels,
+    )
+}
+
+@Composable
+internal fun DefaultModelsScreenHost(
+    allModels: List<ModelInfo>,
+    summaryModelId: String,
+    embeddingModelId: String,
+    rerankModelId: String,
+    imageModelId: String,
+    videoModelId: String,
+    speechModelId: String,
+    musicModelId: String,
+    timeouts: ModelTimeoutSettings,
+    onNavigateBack: () -> Unit,
+    onSetPresetModel: (String, String) -> Unit,
+    onSetModelTimeout: (ModelTimeoutKind, Int) -> Unit,
+    onNavigateToMediaModels: (() -> Unit)? = null,
+) {
     var activePickerRole by remember { mutableStateOf<DefaultModelRole?>(null) }
 
     val resolver = ModelCatalogRuntime.resolver
@@ -121,20 +172,21 @@ fun DefaultModelsScreen(
         )
     }
 
-    val actions = remember(viewModel, onNavigateBack) {
+    val actions = remember(onNavigateBack, onSetPresetModel, onSetModelTimeout) {
         DefaultModelsScreenActions(
             onNavigateBack = onNavigateBack,
             onShowModelPicker = { role ->
                 activePickerRole = role
             },
-            onClearModel = { role -> viewModel.setPresetModel(role.type, "") },
-            onTimeoutChange = viewModel::setModelTimeout,
+            onClearModel = { role -> onSetPresetModel(role.type, "") },
+            onTimeoutChange = onSetModelTimeout,
         )
     }
 
     DefaultModelsScreenContent(
         state = state,
         actions = actions,
+        onMediaModels = onNavigateToMediaModels,
     )
 
     if (activePickerRole != null) {
@@ -157,9 +209,9 @@ fun DefaultModelsScreen(
             models = modelItems,
             onDismiss = { activePickerRole = null },
             onSelect = { id, _ ->
-                viewModel.setPresetModel(role.type, id)
+                onSetPresetModel(role.type, id)
                 activePickerRole = null
-            }
+            },
         )
     }
 }
@@ -201,14 +253,14 @@ internal fun DefaultModelsScreenContent(
     onMediaModels: (() -> Unit)? = null,
 ) {
     InfinitySettingsPageLayout(
-        title = stringResource(R.string.settings_default_models),
+        title = stringResource(Res.string.settings_default_models),
         onBack = actions.onNavigateBack,
     ) { contentPadding ->
         LazyColumn(contentPadding = contentPadding) {
             item("models") {
                 InfinitySettingsSection(
-                    title = stringResource(R.string.settings_default_text_section),
-                    footer = stringResource(R.string.settings_model_quick_description),
+                    title = stringResource(Res.string.settings_default_text_section),
+                    footer = stringResource(Res.string.settings_model_quick_description),
                     footerModifier = Modifier.testTag("default_model_quick_description"),
                 ) {
                     listOf(DefaultModelRole.SUMMARY, DefaultModelRole.EMBEDDING, DefaultModelRole.RERANK).forEach { role ->
@@ -230,8 +282,8 @@ internal fun DefaultModelsScreenContent(
             }
             item("cloud-media-models") {
                 InfinitySettingsSection(
-                    title = stringResource(R.string.settings_default_media_section),
-                    footer = stringResource(R.string.settings_default_media_footer),
+                    title = stringResource(Res.string.settings_default_media_section),
+                    footer = stringResource(Res.string.settings_default_media_footer),
                 ) {
                     listOf(DefaultModelRole.IMAGE, DefaultModelRole.VIDEO, DefaultModelRole.SPEECH, DefaultModelRole.MUSIC).forEach { role ->
                         val (selectedModelName, providerName) = when (role) {
@@ -264,10 +316,10 @@ private fun ModelTimeoutSection(
     timeouts: ModelTimeoutSettings,
     onTimeoutChange: (ModelTimeoutKind, Int) -> Unit,
 ) {
-    val unit = stringResource(R.string.settings_model_timeout_unit)
+    val unit = stringResource(Res.string.settings_model_timeout_unit)
     InfinitySettingsSection(
-        title = stringResource(R.string.settings_model_timeout_section),
-        footer = stringResource(R.string.settings_model_timeout_footer),
+        title = stringResource(Res.string.settings_model_timeout_section),
+        footer = stringResource(Res.string.settings_model_timeout_footer),
     ) {
         ModelTimeoutKind.entries.forEach { kind ->
             val spec = remember(kind, unit) { modelTimeoutSpec(kind, unit) }
@@ -282,12 +334,12 @@ private fun ModelTimeoutSection(
     }
 }
 
-private val ModelTimeoutKind.labelRes: Int
+private val ModelTimeoutKind.labelRes: StringResource
     get() = when (this) {
-        ModelTimeoutKind.LLM -> R.string.settings_model_timeout_llm
-        ModelTimeoutKind.IMAGE -> R.string.settings_model_image
-        ModelTimeoutKind.EMBEDDING -> R.string.settings_model_embedding
-        ModelTimeoutKind.RERANK -> R.string.settings_model_rerank
+        ModelTimeoutKind.LLM -> Res.string.settings_model_timeout_llm
+        ModelTimeoutKind.IMAGE -> Res.string.settings_model_image
+        ModelTimeoutKind.EMBEDDING -> Res.string.settings_model_embedding
+        ModelTimeoutKind.RERANK -> Res.string.settings_model_rerank
     }
 
 private fun DefaultModelRole.vectorIcon() = when (this) {
@@ -308,10 +360,10 @@ internal fun DefaultModelSettingItem(
     onClearModel: () -> Unit,
     providerName: String? = null,
 ) {
-    val selectModelLabel = stringResource(R.string.common_model_picker_title)
-    val clearLabel = stringResource(R.string.common_cd_clear)
+    val selectModelLabel = stringResource(Res.string.common_model_picker_title)
+    val clearLabel = stringResource(Res.string.common_cd_clear)
     val subtitleText = when {
-        selectedModelName.isEmpty() -> stringResource(R.string.settings_not_set)
+        selectedModelName.isEmpty() -> stringResource(Res.string.settings_not_set)
         !providerName.isNullOrBlank() -> "$selectedModelName · ${providerDisplayName(providerName, protocol = null)}" // wrap-check: allow 单行模型与提供商短语副标题
         else -> selectedModelName
     }

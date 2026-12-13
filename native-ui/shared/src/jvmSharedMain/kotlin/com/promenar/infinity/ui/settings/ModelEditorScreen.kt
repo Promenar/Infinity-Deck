@@ -1,9 +1,5 @@
 package com.promenar.infinity.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,18 +38,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -61,21 +56,104 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.CloudMediaPreset
 import com.promenar.infinity.data.model.MediaModelSettings
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.model.cloudMediaPresetsFor
 import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.model.matchCloudMediaPreset
 import com.promenar.infinity.data.model.mediaPresetSettings
+import com.promenar.infinity.data.model.resolveRemoteModelPricing
 import com.promenar.infinity.data.model.withRecordedUserEdits
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.domain.mediagen.MediaGroup
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.platform.NoopPlatformUiActions
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.generation_failure_auth
+import com.promenar.infinity.resources.generation_failure_invalid_request
+import com.promenar.infinity.resources.generation_failure_network
+import com.promenar.infinity.resources.generation_failure_quota
+import com.promenar.infinity.resources.generation_failure_rate_limit
+import com.promenar.infinity.resources.generation_failure_rate_limit_retry
+import com.promenar.infinity.resources.generation_failure_server
+import com.promenar.infinity.resources.generation_failure_timeout
+import com.promenar.infinity.resources.generation_failure_unknown
+import com.promenar.infinity.resources.media_preset_gemini_2_5_flash_tts
+import com.promenar.infinity.resources.media_preset_gemini_2_5_pro_tts
+import com.promenar.infinity.resources.media_preset_gemini_3_8_flash_lite_tts
+import com.promenar.infinity.resources.media_preset_gemini_3_8_flash_tts
+import com.promenar.infinity.resources.media_preset_gemini_lyria_3_5
+import com.promenar.infinity.resources.media_preset_gemini_lyria_3_clip
+import com.promenar.infinity.resources.media_preset_gemini_lyria_3_pro
+import com.promenar.infinity.resources.media_preset_minimax_h3
+import com.promenar.infinity.resources.media_preset_minimax_h3_highspeed
+import com.promenar.infinity.resources.media_preset_minimax_h3_lite
+import com.promenar.infinity.resources.media_preset_minimax_h3_max
+import com.promenar.infinity.resources.media_preset_minimax_hailuo_02
+import com.promenar.infinity.resources.media_preset_minimax_s2v_01
+import com.promenar.infinity.resources.media_preset_minimax_speech_2_8_hd
+import com.promenar.infinity.resources.media_preset_minimax_speech_2_8_turbo
+import com.promenar.infinity.resources.media_preset_openai_gpt_4o_mini_tts
+import com.promenar.infinity.resources.media_preset_seedance_1_0_pro
+import com.promenar.infinity.resources.media_preset_seedance_1_0_pro_fast
+import com.promenar.infinity.resources.media_preset_seedance_2_0
+import com.promenar.infinity.resources.media_preset_seedance_2_0_fast
+import com.promenar.infinity.resources.media_preset_seedance_2_5
+import com.promenar.infinity.resources.media_settings_title
+import com.promenar.infinity.resources.model_editor_capabilities_none
+import com.promenar.infinity.resources.model_editor_capabilities_tap_hint
+import com.promenar.infinity.resources.model_editor_copy_id
+import com.promenar.infinity.resources.model_editor_delete
+import com.promenar.infinity.resources.model_editor_group_cloud_media
+import com.promenar.infinity.resources.model_editor_group_specs
+import com.promenar.infinity.resources.model_editor_id_copied
+import com.promenar.infinity.resources.model_editor_list_separator
+import com.promenar.infinity.resources.model_editor_media_preset
+import com.promenar.infinity.resources.model_editor_media_preset_footer
+import com.promenar.infinity.resources.model_editor_media_preset_none
+import com.promenar.infinity.resources.model_editor_media_preset_sheet_title
+import com.promenar.infinity.resources.model_editor_media_settings_image_subtitle
+import com.promenar.infinity.resources.model_editor_media_settings_item
+import com.promenar.infinity.resources.model_editor_media_settings_music_subtitle
+import com.promenar.infinity.resources.model_editor_media_settings_speech_subtitle
+import com.promenar.infinity.resources.model_editor_media_settings_video_subtitle
+import com.promenar.infinity.resources.model_editor_media_test_action
+import com.promenar.infinity.resources.model_editor_media_test_running
+import com.promenar.infinity.resources.model_editor_media_test_success
+import com.promenar.infinity.resources.model_editor_pricing_cache_read
+import com.promenar.infinity.resources.model_editor_pricing_customize
+import com.promenar.infinity.resources.model_editor_pricing_footer
+import com.promenar.infinity.resources.model_editor_pricing_input
+import com.promenar.infinity.resources.model_editor_pricing_output
+import com.promenar.infinity.resources.model_editor_pricing_section
+import com.promenar.infinity.resources.model_editor_pricing_source_row
+import com.promenar.infinity.resources.model_editor_specs_footer_merged
+import com.promenar.infinity.resources.model_editor_test_action
+import com.promenar.infinity.resources.model_editor_test_running
+import com.promenar.infinity.resources.model_spec_context_label
+import com.promenar.infinity.resources.model_spec_input_label
+import com.promenar.infinity.resources.model_spec_unknown
+import com.promenar.infinity.resources.provider_models_editor_capabilities
+import com.promenar.infinity.resources.provider_models_editor_output_limit
+import com.promenar.infinity.resources.provider_models_editor_title
+import com.promenar.infinity.resources.provider_models_editor_type
+import com.promenar.infinity.resources.provider_models_editor_user_overrides
+import com.promenar.infinity.resources.provider_models_field_display_name
+import com.promenar.infinity.resources.provider_models_field_model_id
+import com.promenar.infinity.resources.provider_models_placeholder_model_id
+import com.promenar.infinity.resources.provider_models_test_success
+import com.promenar.infinity.resources.settings_btn_cancel
+import com.promenar.infinity.resources.shared_btn_delete
+import com.promenar.infinity.resources.token_pricing_reset_done
+import com.promenar.infinity.resources.token_pricing_saved
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -103,8 +181,10 @@ import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 模型编辑整页（与模型列表同屏切换）：顶栏一键测速、品牌身份头卡、自适应规格与时间线、
@@ -125,9 +205,11 @@ internal fun ModelEditorScreen(
     onToggle: (() -> Unit)? = null,
     onOpenMediaSettings: (() -> Unit)? = null,
     onSetMediaSettings: ((MediaModelSettings?) -> Unit)? = null,
-    onSetCustomPricing: ((com.promenar.infinity.data.model.ModelPricing?) -> Unit)? = null,
+    onSetCustomPricing: ((ModelPricing?) -> Unit)? = null,
 ) {
-    val context = LocalContext.current
+    val platformUiActions = LocalPlatformUiActions.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     val noticeHost = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
 
@@ -208,18 +290,18 @@ internal fun ModelEditorScreen(
     }
     val heroSubtitle = model.canonicalModelId?.takeIf { it.isNotBlank() }
         ?: editRemoteModelId.ifBlank { model.id.substringAfter("::", model.id) }
-    val copyIdLabel = stringResource(R.string.model_editor_copy_id)
-    val copiedTemplate = stringResource(R.string.model_editor_id_copied, heroSubtitle)
+    val copyIdLabel = stringResource(Res.string.model_editor_copy_id)
+    val copiedTemplate = stringResource(Res.string.model_editor_id_copied, heroSubtitle)
 
     InfinitySettingsPageLayout(
-        title = stringResource(R.string.provider_models_editor_title),
+        title = stringResource(Res.string.provider_models_editor_title),
         modifier = modifier.testTag(UiTags.providerModelsEditorSheet(model.id)),
         headerFrosted = true,
         header = {
             TopAppBar(
                 title = {
                     InfinityHeaderTitle(
-                        text = stringResource(R.string.provider_models_editor_title),
+                        text = stringResource(Res.string.provider_models_editor_title),
                         style = MaterialTheme.typography.titleLarge,
                     )
                 },
@@ -251,9 +333,9 @@ internal fun ModelEditorScreen(
                         Text(
                             text = stringResource(
                                 when {
-                                    isTesting -> R.string.settings_btn_cancel
-                                    isMediaModel -> R.string.model_editor_media_test_action
-                                    else -> R.string.model_editor_test_action
+                                    isTesting -> Res.string.settings_btn_cancel
+                                    isMediaModel -> Res.string.model_editor_media_test_action
+                                    else -> Res.string.model_editor_test_action
                                 },
                             ),
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
@@ -339,8 +421,11 @@ internal fun ModelEditorScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable(role = Role.Button, onClickLabel = copyIdLabel) {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        clipboard?.setPrimaryClip(ClipData.newPlainText(copyIdLabel, heroSubtitle))
+                                        if (platformUiActions !== NoopPlatformUiActions) {
+                                            platformUiActions.copyToClipboard(heroSubtitle)
+                                        } else {
+                                            clipboard.setText(AnnotatedString(heroSubtitle))
+                                        }
                                         noticeHost?.show(InfinityNoticeSeverity.INFO, copiedTemplate)
                                     }
                                     .infinityPointerHand()
@@ -374,23 +459,23 @@ internal fun ModelEditorScreen(
                     }
                     InfinityGroupDivider(startInset = 16.dp)
                     InfinityFieldRow(
-                        label = stringResource(R.string.provider_models_field_display_name),
+                        label = stringResource(Res.string.provider_models_field_display_name),
                         value = editName,
                         onValueChange = { editName = it },
                         fieldModifier = Modifier.testTag(UiTags.providerModelsNameField(model.id)),
                     )
                     InfinityGroupDivider(startInset = 16.dp)
                     InfinityFieldRow(
-                        label = stringResource(R.string.provider_models_field_model_id),
+                        label = stringResource(Res.string.provider_models_field_model_id),
                         value = editRemoteModelId,
                         onValueChange = { editRemoteModelId = it },
-                        placeholder = stringResource(R.string.provider_models_placeholder_model_id),
+                        placeholder = stringResource(Res.string.provider_models_placeholder_model_id),
                         monospace = true,
                     )
                 }
             }
             item("specs") {
-                val unknown = stringResource(R.string.model_spec_unknown)
+                val unknown = stringResource(Res.string.model_spec_unknown)
                 fun tokenCell(field: ModelSpecField, label: String, tokens: Int, onClick: (() -> Unit)?) = ModelSpecCell(
                     field = field,
                     label = label,
@@ -404,14 +489,14 @@ internal fun ModelEditorScreen(
                     add(
                         tokenCell(
                             ModelSpecField.Context,
-                            stringResource(R.string.model_spec_context_label),
+                            stringResource(Res.string.model_spec_context_label),
                             contextTokens,
                         ) { editingLimit = ModelSpecField.Context },
                     )
                     add(
                         tokenCell(
                             ModelSpecField.Output,
-                            stringResource(R.string.provider_models_editor_output_limit),
+                            stringResource(Res.string.provider_models_editor_output_limit),
                             editOutput,
                         ) { editingLimit = ModelSpecField.Output },
                     )
@@ -419,7 +504,7 @@ internal fun ModelEditorScreen(
                         add(
                             tokenCell(
                                 ModelSpecField.Input,
-                                stringResource(R.string.model_spec_input_label),
+                                stringResource(Res.string.model_spec_input_label),
                                 model.inputTokens,
                                 null,
                             ),
@@ -427,8 +512,8 @@ internal fun ModelEditorScreen(
                     }
                 }
                 InfinitySettingsSection(
-                    title = stringResource(R.string.model_editor_group_specs),
-                    footer = stringResource(R.string.model_editor_specs_footer_merged),
+                    title = stringResource(Res.string.model_editor_group_specs),
+                    footer = stringResource(Res.string.model_editor_specs_footer_merged),
                     typographicFooter = true,
                 ) {
                     ModelSpecGrid(primaryCells)
@@ -443,11 +528,11 @@ internal fun ModelEditorScreen(
             if (onSetCustomPricing != null) {
                 item("pricing") {
                     val resolvedPricing = remember(model.id, model.remoteModelId, model.sourceProviderId, model.providerOwnedBy, model.customPricing) {
-                        com.promenar.infinity.data.model.resolveRemoteModelPricing(
+                        resolveRemoteModelPricing(
                             remoteModelId = model.remoteModelId,
                             customPricing = model.customPricing,
                         ) {
-                            com.promenar.infinity.data.model.catalog.ModelCatalogRuntime.resolver.resolve(
+                            ModelCatalogRuntime.resolver.resolve(
                                 remoteModelId = model.remoteModelId,
                                 sourceProviderId = model.sourceProviderId,
                                 ownedBy = model.providerOwnedBy,
@@ -456,8 +541,8 @@ internal fun ModelEditorScreen(
                     }
                     val pricing = resolvedPricing?.pricing
                     InfinitySettingsSection(
-                        title = stringResource(R.string.model_editor_pricing_section),
-                        footer = stringResource(R.string.model_editor_pricing_footer),
+                        title = stringResource(Res.string.model_editor_pricing_section),
+                        footer = stringResource(Res.string.model_editor_pricing_footer),
                         typographicFooter = true,
                     ) {
                         Row(
@@ -467,9 +552,9 @@ internal fun ModelEditorScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             listOf(
-                                stringResource(R.string.model_editor_pricing_input) to formatUsdPerMillion(pricing?.inputPerMillion),
-                                stringResource(R.string.model_editor_pricing_output) to formatUsdPerMillion(pricing?.outputPerMillion),
-                                stringResource(R.string.model_editor_pricing_cache_read) to formatUsdPerMillion(pricing?.cacheReadPerMillion),
+                                stringResource(Res.string.model_editor_pricing_input) to formatUsdPerMillion(pricing?.inputPerMillion),
+                                stringResource(Res.string.model_editor_pricing_output) to formatUsdPerMillion(pricing?.outputPerMillion),
+                                stringResource(Res.string.model_editor_pricing_cache_read) to formatUsdPerMillion(pricing?.cacheReadPerMillion),
                             ).forEach { (label, value) ->
                                 Column(
                                     modifier = Modifier.weight(1f),
@@ -504,7 +589,7 @@ internal fun ModelEditorScreen(
                         ) {
                             Text(
                                 text = stringResource(
-                                    R.string.model_editor_pricing_source_row,
+                                    Res.string.model_editor_pricing_source_row,
                                     pricingSourceLabel(resolvedPricing?.source),
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
@@ -514,7 +599,7 @@ internal fun ModelEditorScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             InfinityButton(
-                                text = stringResource(R.string.model_editor_pricing_customize),
+                                text = stringResource(Res.string.model_editor_pricing_customize),
                                 onClick = { showPricingEditor = true },
                                 variant = InfinityButtonVariant.Surface,
                                 size = InfinityButtonSize.Compact,
@@ -526,7 +611,7 @@ internal fun ModelEditorScreen(
             }
             item("type") {
                 InfinitySettingsSection(
-                    title = stringResource(R.string.provider_models_editor_type),
+                    title = stringResource(Res.string.provider_models_editor_type),
                     typographicFooter = true,
                 ) {
                     FlowRow(
@@ -606,14 +691,14 @@ internal fun ModelEditorScreen(
                             MediaGroup.IMAGE -> Icons.Rounded.Image
                         }
                         val currentPresetLabel = matchedCloudPreset?.let { stringResource(cloudMediaPresetLabelRes(it)) }
-                            ?: stringResource(R.string.model_editor_media_preset_none)
+                            ?: stringResource(Res.string.model_editor_media_preset_none)
                         InfinitySettingsSection(
-                            title = stringResource(R.string.model_editor_group_cloud_media),
-                            footer = stringResource(R.string.model_editor_media_preset_footer),
+                            title = stringResource(Res.string.model_editor_group_cloud_media),
+                            footer = stringResource(Res.string.model_editor_media_preset_footer),
                             typographicFooter = true,
                         ) {
                             InfinitySettingsItem(
-                                title = stringResource(R.string.model_editor_media_preset),
+                                title = stringResource(Res.string.model_editor_media_preset),
                                 subtitle = currentPresetLabel,
                                 icon = presetIcon,
                                 showChevron = onSetMediaSettings != null,
@@ -623,13 +708,13 @@ internal fun ModelEditorScreen(
                             if (onOpenMediaSettings != null && effectiveMedia != null) {
                                 InfinityGroupDivider()
                                 InfinitySettingsItem(
-                                    title = stringResource(R.string.model_editor_media_settings_item),
+                                    title = stringResource(Res.string.model_editor_media_settings_item),
                                     subtitle = stringResource(
                                         when (mediaPresetGroup) {
-                                            MediaGroup.VIDEO -> R.string.model_editor_media_settings_video_subtitle
-                                            MediaGroup.SPEECH -> R.string.model_editor_media_settings_speech_subtitle
-                                            MediaGroup.MUSIC -> R.string.model_editor_media_settings_music_subtitle
-                                            MediaGroup.IMAGE -> R.string.model_editor_media_settings_image_subtitle
+                                            MediaGroup.VIDEO -> Res.string.model_editor_media_settings_video_subtitle
+                                            MediaGroup.SPEECH -> Res.string.model_editor_media_settings_speech_subtitle
+                                            MediaGroup.MUSIC -> Res.string.model_editor_media_settings_music_subtitle
+                                            MediaGroup.IMAGE -> Res.string.model_editor_media_settings_image_subtitle
                                         },
                                     ),
                                     icon = Icons.Rounded.Tune,
@@ -640,12 +725,12 @@ internal fun ModelEditorScreen(
                         }
                     } else if (onOpenMediaSettings != null && effectiveMedia != null) {
                         InfinitySettingsSection(
-                            title = stringResource(R.string.media_settings_title),
+                            title = stringResource(Res.string.media_settings_title),
                             typographicFooter = true,
                         ) {
                             InfinitySettingsItem(
-                                title = stringResource(R.string.model_editor_media_settings_item),
-                                subtitle = stringResource(R.string.model_editor_media_settings_image_subtitle),
+                                title = stringResource(Res.string.model_editor_media_settings_item),
+                                subtitle = stringResource(Res.string.model_editor_media_settings_image_subtitle),
                                 icon = Icons.Rounded.Image,
                                 showChevron = true,
                                 onClick = onOpenMediaSettings,
@@ -658,10 +743,10 @@ internal fun ModelEditorScreen(
                 val activeLower = activeCaps.mapTo(mutableSetOf()) { it.lowercase() }
                 val selectedSpecs = ModelCapabilitySpecs.filter { it.key in activeLower }
                 val capabilityChoices = modelCapabilityChoices(model.id)
-                val capabilitiesTitle = stringResource(R.string.provider_models_editor_capabilities)
+                val capabilitiesTitle = stringResource(Res.string.provider_models_editor_capabilities)
                 InfinitySettingsSection(
                     title = capabilitiesTitle,
-                    trailingHeader = stringResource(R.string.model_editor_capabilities_tap_hint, selectedSpecs.size),
+                    trailingHeader = stringResource(Res.string.model_editor_capabilities_tap_hint, selectedSpecs.size),
                     typographicFooter = true,
                 ) {
                     Row(
@@ -676,7 +761,7 @@ internal fun ModelEditorScreen(
                     ) {
                         if (selectedSpecs.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.model_editor_capabilities_none),
+                                text = stringResource(Res.string.model_editor_capabilities_none),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
@@ -738,7 +823,7 @@ internal fun ModelEditorScreen(
             }
             item("delete") {
                 InfinityButton(
-                    text = stringResource(R.string.model_editor_delete),
+                    text = stringResource(Res.string.model_editor_delete),
                     onClick = { showDeleteConfirmation = true },
                     variant = InfinityButtonVariant.DestructiveSurface,
                     size = InfinityButtonSize.Large,
@@ -754,7 +839,7 @@ internal fun ModelEditorScreen(
 
     ModelTokenLimitSheet(
         show = editingLimit == ModelSpecField.Context,
-        title = stringResource(R.string.model_spec_context_label),
+        title = stringResource(Res.string.model_spec_context_label),
         value = contextTokens,
         quickValues = ContextQuickValues,
         onValueChange = { editContext = it.toString() },
@@ -763,7 +848,7 @@ internal fun ModelEditorScreen(
     )
     ModelTokenLimitSheet(
         show = editingLimit == ModelSpecField.Output,
-        title = stringResource(R.string.provider_models_editor_output_limit),
+        title = stringResource(Res.string.provider_models_editor_output_limit),
         value = editOutput,
         quickValues = OutputQuickValues,
         onValueChange = { editOutput = it },
@@ -781,7 +866,7 @@ internal fun ModelEditorScreen(
         val presetChoices = listOf(
             InfinityChoice<CloudMediaPreset?>(
                 value = null,
-                label = stringResource(R.string.model_editor_media_preset_none),
+                label = stringResource(Res.string.model_editor_media_preset_none),
                 icon = Icons.Rounded.NotInterested,
                 tag = UiTags.providerModelsMediaPresetOption("none"),
             ),
@@ -795,7 +880,7 @@ internal fun ModelEditorScreen(
         }
         InfinitySingleChoiceSheet(
             show = showMediaPresetPicker,
-            title = stringResource(R.string.model_editor_media_preset_sheet_title),
+            title = stringResource(Res.string.model_editor_media_preset_sheet_title),
             choices = presetChoices,
             selected = matchedCloudPreset,
             onSelect = { preset ->
@@ -807,19 +892,19 @@ internal fun ModelEditorScreen(
 
     if (showPricingEditor && onSetCustomPricing != null) {
         val resolvedPricing = remember(model.id, model.remoteModelId, model.sourceProviderId, model.providerOwnedBy, model.customPricing) {
-            com.promenar.infinity.data.model.resolveRemoteModelPricing(
+            resolveRemoteModelPricing(
                 remoteModelId = model.remoteModelId,
                 customPricing = model.customPricing,
             ) {
-                com.promenar.infinity.data.model.catalog.ModelCatalogRuntime.resolver.resolve(
+                ModelCatalogRuntime.resolver.resolve(
                     remoteModelId = model.remoteModelId,
                     sourceProviderId = model.sourceProviderId,
                     ownedBy = model.providerOwnedBy,
                 ).pricing
             }
         }
-        val savedMsg = stringResource(R.string.token_pricing_saved)
-        val resetMsg = stringResource(R.string.token_pricing_reset_done)
+        val savedMsg = stringResource(Res.string.token_pricing_saved)
+        val resetMsg = stringResource(Res.string.token_pricing_reset_done)
         ModelPricingEditorSheet(
             modelName = editName.ifBlank { heroSubtitle },
             brandModelId = model.canonicalModelId ?: editRemoteModelId,
@@ -843,9 +928,9 @@ internal fun ModelEditorScreen(
         InfinityConfirmDialog(
             onDismissRequest = { showDeleteConfirmation = false },
             modifier = Modifier.testTag(UiTags.providerModelsEditorDeleteConfirmDialog(model.id)),
-            title = stringResource(R.string.model_editor_delete),
+            title = stringResource(Res.string.model_editor_delete),
             message = model.name,
-            confirmText = stringResource(R.string.shared_btn_delete),
+            confirmText = stringResource(Res.string.shared_btn_delete),
             confirmButtonModifier = Modifier.testTag(
                 UiTags.providerModelsEditorDeleteConfirmButton(model.id),
             ),
@@ -864,68 +949,67 @@ internal fun ModelEditorScreen(
 private fun modelIdentityFooter(model: ModelInfo): String? {
     val edited = model.userEditedFields
     val editedLabels = listOfNotNull(
-        if ("remoteModelId" in edited) stringResource(R.string.provider_models_field_model_id) else null,
-        if ("name" in edited) stringResource(R.string.provider_models_field_display_name) else null,
-        if ("type" in edited) stringResource(R.string.provider_models_editor_type) else null,
-        if ("capabilities" in edited) stringResource(R.string.provider_models_editor_capabilities) else null,
-        if ("contextLength" in edited) stringResource(R.string.model_spec_context_label) else null,
-        if ("maxOutputTokens" in edited) stringResource(R.string.provider_models_editor_output_limit) else null,
-        if ("pricing" in edited) stringResource(R.string.model_editor_pricing_section) else null,
+        if ("remoteModelId" in edited) stringResource(Res.string.provider_models_field_model_id) else null,
+        if ("name" in edited) stringResource(Res.string.provider_models_field_display_name) else null,
+        if ("type" in edited) stringResource(Res.string.provider_models_editor_type) else null,
+        if ("capabilities" in edited) stringResource(Res.string.provider_models_editor_capabilities) else null,
+        if ("contextLength" in edited) stringResource(Res.string.model_spec_context_label) else null,
+        if ("maxOutputTokens" in edited) stringResource(Res.string.provider_models_editor_output_limit) else null,
+        if ("pricing" in edited) stringResource(Res.string.model_editor_pricing_section) else null,
     )
     return editedLabels.takeIf { it.isNotEmpty() }?.let {
-        stringResource(R.string.provider_models_editor_user_overrides, it.joinToString(stringResource(R.string.model_editor_list_separator)))
+        stringResource(Res.string.provider_models_editor_user_overrides, it.joinToString(stringResource(Res.string.model_editor_list_separator)))
     }
 }
 
-@StringRes
-internal fun cloudMediaPresetLabelRes(preset: CloudMediaPreset): Int = when (preset) {
-    CloudMediaPreset.SEEDANCE_2_5 -> R.string.media_preset_seedance_2_5
-    CloudMediaPreset.SEEDANCE_2_0 -> R.string.media_preset_seedance_2_0
-    CloudMediaPreset.SEEDANCE_2_0_FAST -> R.string.media_preset_seedance_2_0_fast
-    CloudMediaPreset.SEEDANCE_1_0_PRO -> R.string.media_preset_seedance_1_0_pro
-    CloudMediaPreset.SEEDANCE_1_0_PRO_FAST -> R.string.media_preset_seedance_1_0_pro_fast
-    CloudMediaPreset.MINIMAX_H3 -> R.string.media_preset_minimax_h3
-    CloudMediaPreset.MINIMAX_H3_HIGHSPEED -> R.string.media_preset_minimax_h3_highspeed
-    CloudMediaPreset.MINIMAX_H3_LITE -> R.string.media_preset_minimax_h3_lite
-    CloudMediaPreset.MINIMAX_H3_MAX -> R.string.media_preset_minimax_h3_max
-    CloudMediaPreset.MINIMAX_HAILUO_02 -> R.string.media_preset_minimax_hailuo_02
-    CloudMediaPreset.MINIMAX_S2V_01 -> R.string.media_preset_minimax_s2v_01
-    CloudMediaPreset.GEMINI_3_8_FLASH_TTS -> R.string.media_preset_gemini_3_8_flash_tts
-    CloudMediaPreset.GEMINI_3_8_FLASH_LITE_TTS -> R.string.media_preset_gemini_3_8_flash_lite_tts
-    CloudMediaPreset.GEMINI_2_5_FLASH_TTS -> R.string.media_preset_gemini_2_5_flash_tts
-    CloudMediaPreset.GEMINI_2_5_PRO_TTS -> R.string.media_preset_gemini_2_5_pro_tts
-    CloudMediaPreset.MINIMAX_SPEECH_2_8_HD -> R.string.media_preset_minimax_speech_2_8_hd
-    CloudMediaPreset.MINIMAX_SPEECH_2_8_TURBO -> R.string.media_preset_minimax_speech_2_8_turbo
-    CloudMediaPreset.OPENAI_GPT_4O_MINI_TTS -> R.string.media_preset_openai_gpt_4o_mini_tts
-    CloudMediaPreset.GEMINI_LYRIA_3_5 -> R.string.media_preset_gemini_lyria_3_5
-    CloudMediaPreset.GEMINI_LYRIA_3_PRO -> R.string.media_preset_gemini_lyria_3_pro
-    CloudMediaPreset.GEMINI_LYRIA_3_CLIP -> R.string.media_preset_gemini_lyria_3_clip
+internal fun cloudMediaPresetLabelRes(preset: CloudMediaPreset): StringResource = when (preset) {
+    CloudMediaPreset.SEEDANCE_2_5 -> Res.string.media_preset_seedance_2_5
+    CloudMediaPreset.SEEDANCE_2_0 -> Res.string.media_preset_seedance_2_0
+    CloudMediaPreset.SEEDANCE_2_0_FAST -> Res.string.media_preset_seedance_2_0_fast
+    CloudMediaPreset.SEEDANCE_1_0_PRO -> Res.string.media_preset_seedance_1_0_pro
+    CloudMediaPreset.SEEDANCE_1_0_PRO_FAST -> Res.string.media_preset_seedance_1_0_pro_fast
+    CloudMediaPreset.MINIMAX_H3 -> Res.string.media_preset_minimax_h3
+    CloudMediaPreset.MINIMAX_H3_HIGHSPEED -> Res.string.media_preset_minimax_h3_highspeed
+    CloudMediaPreset.MINIMAX_H3_LITE -> Res.string.media_preset_minimax_h3_lite
+    CloudMediaPreset.MINIMAX_H3_MAX -> Res.string.media_preset_minimax_h3_max
+    CloudMediaPreset.MINIMAX_HAILUO_02 -> Res.string.media_preset_minimax_hailuo_02
+    CloudMediaPreset.MINIMAX_S2V_01 -> Res.string.media_preset_minimax_s2v_01
+    CloudMediaPreset.GEMINI_3_8_FLASH_TTS -> Res.string.media_preset_gemini_3_8_flash_tts
+    CloudMediaPreset.GEMINI_3_8_FLASH_LITE_TTS -> Res.string.media_preset_gemini_3_8_flash_lite_tts
+    CloudMediaPreset.GEMINI_2_5_FLASH_TTS -> Res.string.media_preset_gemini_2_5_flash_tts
+    CloudMediaPreset.GEMINI_2_5_PRO_TTS -> Res.string.media_preset_gemini_2_5_pro_tts
+    CloudMediaPreset.MINIMAX_SPEECH_2_8_HD -> Res.string.media_preset_minimax_speech_2_8_hd
+    CloudMediaPreset.MINIMAX_SPEECH_2_8_TURBO -> Res.string.media_preset_minimax_speech_2_8_turbo
+    CloudMediaPreset.OPENAI_GPT_4O_MINI_TTS -> Res.string.media_preset_openai_gpt_4o_mini_tts
+    CloudMediaPreset.GEMINI_LYRIA_3_5 -> Res.string.media_preset_gemini_lyria_3_5
+    CloudMediaPreset.GEMINI_LYRIA_3_PRO -> Res.string.media_preset_gemini_lyria_3_pro
+    CloudMediaPreset.GEMINI_LYRIA_3_CLIP -> Res.string.media_preset_gemini_lyria_3_clip
 }
 
 @Composable
 private fun modelTestStatus(testState: ModelTestState, isMediaModel: Boolean): String? = when (testState) {
     ModelTestState.Idle -> null
     ModelTestState.Testing -> stringResource(
-        if (isMediaModel) R.string.model_editor_media_test_running else R.string.model_editor_test_running,
+        if (isMediaModel) Res.string.model_editor_media_test_running else Res.string.model_editor_test_running,
     )
     is ModelTestState.Success -> stringResource(
         if (testState.isMediaVerify || isMediaModel) {
-            R.string.model_editor_media_test_success
+            Res.string.model_editor_media_test_success
         } else {
-            R.string.provider_models_test_success
+            Res.string.provider_models_test_success
         },
         "${testState.latencyMs}ms",
     )
     is ModelTestState.Error -> when (testState.code) {
-        GenerationFailureCode.NETWORK -> stringResource(R.string.generation_failure_network)
-        GenerationFailureCode.AUTH -> stringResource(R.string.generation_failure_auth)
+        GenerationFailureCode.NETWORK -> stringResource(Res.string.generation_failure_network)
+        GenerationFailureCode.AUTH -> stringResource(Res.string.generation_failure_auth)
         GenerationFailureCode.RATE_LIMIT -> testState.retryAfterSeconds?.takeIf { it > 0 }?.let {
-            stringResource(R.string.generation_failure_rate_limit_retry, it)
-        } ?: stringResource(R.string.generation_failure_rate_limit)
-        GenerationFailureCode.QUOTA -> stringResource(R.string.generation_failure_quota)
-        GenerationFailureCode.TIMEOUT -> stringResource(R.string.generation_failure_timeout)
-        GenerationFailureCode.INVALID_REQUEST -> stringResource(R.string.generation_failure_invalid_request)
-        GenerationFailureCode.SERVER -> stringResource(R.string.generation_failure_server)
-        else -> stringResource(R.string.generation_failure_unknown)
+            stringResource(Res.string.generation_failure_rate_limit_retry, it)
+        } ?: stringResource(Res.string.generation_failure_rate_limit)
+        GenerationFailureCode.QUOTA -> stringResource(Res.string.generation_failure_quota)
+        GenerationFailureCode.TIMEOUT -> stringResource(Res.string.generation_failure_timeout)
+        GenerationFailureCode.INVALID_REQUEST -> stringResource(Res.string.generation_failure_invalid_request)
+        GenerationFailureCode.SERVER -> stringResource(Res.string.generation_failure_server)
+        else -> stringResource(Res.string.generation_failure_unknown)
     }
 }

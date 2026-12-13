@@ -25,9 +25,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
-import com.promenar.infinity.ui.common.InfinityButtonVariant
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -37,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,14 +42,28 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.model_spec_cutoff_label
+import com.promenar.infinity.resources.model_spec_done
+import com.promenar.infinity.resources.model_spec_edit_action
+import com.promenar.infinity.resources.model_spec_release_label
+import com.promenar.infinity.resources.model_spec_source_catalog
+import com.promenar.infinity.resources.model_spec_source_inferred
+import com.promenar.infinity.resources.model_spec_source_manual
+import com.promenar.infinity.resources.model_spec_source_provider
+import com.promenar.infinity.resources.model_spec_unknown
 import com.promenar.infinity.ui.common.InfinityBottomSheet
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityFieldRow
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 规格格子的一格。[onClick] 为空时只读。 */
 @Immutable
@@ -96,7 +106,7 @@ private fun ModelSpecGridCell(cell: ModelSpecCell, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val sourceLabel = cell.source?.let { stringResource(modelSpecSourceLabel(it)) }
     val description = listOfNotNull(cell.label, cell.exactValue ?: cell.shortValue, sourceLabel).joinToString("，")
-    val editLabel = stringResource(R.string.model_spec_edit_action, cell.label)
+    val editLabel = stringResource(Res.string.model_spec_edit_action, cell.label)
     Column(
         modifier = modifier
             .heightIn(min = 88.dp)
@@ -167,9 +177,9 @@ internal fun ModelSpecTimelineRow(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val unknown = stringResource(R.string.model_spec_unknown)
-    val cutoffLabel = stringResource(R.string.model_spec_cutoff_label)
-    val releaseLabel = stringResource(R.string.model_spec_release_label)
+    val unknown = stringResource(Res.string.model_spec_unknown)
+    val cutoffLabel = stringResource(Res.string.model_spec_cutoff_label)
+    val releaseLabel = stringResource(Res.string.model_spec_release_label)
     val cutoffText = knowledgeCutoff?.takeIf { it.isNotBlank() } ?: unknown
     val releaseText = releaseDate?.takeIf { it.isNotBlank() } ?: unknown
     Row(
@@ -257,11 +267,11 @@ private fun ModelSpecSourceChip(label: String, manual: Boolean) {
     )
 }
 
-internal fun modelSpecSourceLabel(source: ModelSpecSource): Int = when (source) {
-    ModelSpecSource.Catalog -> R.string.model_spec_source_catalog
-    ModelSpecSource.Provider -> R.string.model_spec_source_provider
-    ModelSpecSource.Manual -> R.string.model_spec_source_manual
-    ModelSpecSource.Inferred -> R.string.model_spec_source_inferred
+internal fun modelSpecSourceLabel(source: ModelSpecSource): StringResource = when (source) {
+    ModelSpecSource.Catalog -> Res.string.model_spec_source_catalog
+    ModelSpecSource.Provider -> Res.string.model_spec_source_provider
+    ModelSpecSource.Manual -> Res.string.model_spec_source_manual
+    ModelSpecSource.Inferred -> Res.string.model_spec_source_inferred
 }
 
 /**
@@ -306,7 +316,7 @@ internal fun ModelTokenLimitSheet(
                 modifier = Modifier.padding(top = InfinitySpacing.Small),
             )
             InfinityButton(
-                text = stringResource(R.string.model_spec_done),
+                text = stringResource(Res.string.model_spec_done),
                 onClick = onDismiss,
                 variant = InfinityButtonVariant.Primary,
                 size = InfinityButtonSize.Large,

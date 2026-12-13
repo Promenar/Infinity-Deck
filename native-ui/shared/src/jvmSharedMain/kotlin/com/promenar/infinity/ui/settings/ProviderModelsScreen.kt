@@ -1,7 +1,5 @@
 package com.promenar.infinity.ui.settings
 
-import com.promenar.infinity.ui.common.providerDisplayName
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -33,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -69,16 +68,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.PredictiveBackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -91,15 +90,57 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
+import com.promenar.infinity.data.model.MediaModelSettings
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.model.catalog.CatalogUpdateStatus
 import com.promenar.infinity.data.model.catalog.ResolvedModelMetadata
 import com.promenar.infinity.data.model.toLegacyType
-import com.promenar.infinity.data.tailnet.TailnetEndpoints
-import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_cd_options
+import com.promenar.infinity.resources.generation_failure_invalid_request
+import com.promenar.infinity.resources.model_editor_list_separator
+import com.promenar.infinity.resources.model_spec_retry
+import com.promenar.infinity.resources.model_spec_update
+import com.promenar.infinity.resources.model_spec_updating
+import com.promenar.infinity.resources.provider_models_add
+import com.promenar.infinity.resources.provider_models_add_auto_name
+import com.promenar.infinity.resources.provider_models_add_catalog_ctx
+import com.promenar.infinity.resources.provider_models_add_catalog_cutoff
+import com.promenar.infinity.resources.provider_models_add_catalog_matched
+import com.promenar.infinity.resources.provider_models_add_catalog_out
+import com.promenar.infinity.resources.provider_models_add_catalog_release
+import com.promenar.infinity.resources.provider_models_add_custom
+import com.promenar.infinity.resources.provider_models_add_manually
+import com.promenar.infinity.resources.provider_models_add_submit_label
+import com.promenar.infinity.resources.provider_models_capabilities_description
+import com.promenar.infinity.resources.provider_models_context_description
+import com.promenar.infinity.resources.provider_models_delete_all
+import com.promenar.infinity.resources.provider_models_delete_all_message
+import com.promenar.infinity.resources.provider_models_delete_all_title
+import com.promenar.infinity.resources.provider_models_disable_all
+import com.promenar.infinity.resources.provider_models_edit_provider
+import com.promenar.infinity.resources.provider_models_enabled_count
+import com.promenar.infinity.resources.provider_models_field_display_name
+import com.promenar.infinity.resources.provider_models_field_model_id
+import com.promenar.infinity.resources.provider_models_filter_all
+import com.promenar.infinity.resources.provider_models_filter_empty
+import com.promenar.infinity.resources.provider_models_filter_enabled
+import com.promenar.infinity.resources.provider_models_filter_type_count
+import com.promenar.infinity.resources.provider_models_last_sync
+import com.promenar.infinity.resources.provider_models_loading
+import com.promenar.infinity.resources.provider_models_never_synced
+import com.promenar.infinity.resources.provider_models_placeholder_model_id
+import com.promenar.infinity.resources.provider_models_placeholder_optional
+import com.promenar.infinity.resources.provider_models_retry
+import com.promenar.infinity.resources.provider_models_search
+import com.promenar.infinity.resources.provider_models_search_empty
+import com.promenar.infinity.resources.provider_models_spec_version_inline
+import com.promenar.infinity.resources.provider_models_sync_action
+import com.promenar.infinity.resources.provider_models_sync_failed
+import com.promenar.infinity.resources.provider_models_sync_no_models
+import com.promenar.infinity.resources.provider_models_syncing
+import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -110,6 +151,7 @@ import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFieldRow
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
@@ -138,16 +180,18 @@ import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.brandAccentColor
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityHorizontalWheelScroll
+import com.promenar.infinity.ui.common.providerDisplayName
 import com.promenar.infinity.ui.common.status.NoticeSeverity
 import com.promenar.infinity.ui.common.status.UiStatusNotice
 import com.promenar.infinity.ui.common.verticalFadingEdges
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 internal data class ProviderModelsScreenState(
     val providerName: String,
@@ -156,7 +200,7 @@ internal data class ProviderModelsScreenState(
     val syncNotice: UiStatusNotice?,
     val models: List<ModelInfo>,
     val modelTestStates: Map<String, ModelTestState>,
-    val catalogStatus: com.promenar.infinity.data.model.catalog.CatalogUpdateStatus? = null,
+    val catalogStatus: CatalogUpdateStatus? = null,
     /** 上次成功同步模型的时间；从未同步为 null。 */
     val lastSyncAtMillis: Long? = null,
     /** 用于顶栏品牌图标按主机精确解析与中转网关回退。 */
@@ -178,34 +222,36 @@ internal data class ProviderModelsScreenActions(
     val onRefreshCatalog: () -> Unit = {},
     val onEditProvider: () -> Unit = {},
     val onOpenMediaModel: ((String) -> Unit)? = null,
-    val onSetMediaSettings: ((String, com.promenar.infinity.data.model.MediaModelSettings?) -> Unit)? = null,
-    val onSetCustomPricing: ((String, com.promenar.infinity.data.model.ModelPricing?) -> Unit)? = null,
+    val onSetMediaSettings: ((String, MediaModelSettings?) -> Unit)? = null,
+    val onSetCustomPricing: ((String, ModelPricing?) -> Unit)? = null,
     val onPreviewCatalogMatch: (String) -> ResolvedModelMetadata? = { null },
 )
 
+/** 跨端提供商模型目录主入口：绑定 [ProviderSettingsViewModel]，供桌面端与独立宿主复用。 */
 @Composable
 fun ProviderModelsScreen(
+    viewModel: ProviderSettingsViewModel,
+    providerId: String,
     providerName: String = "",
-    providerId: String = "",
     onNavigateBack: () -> Unit,
-    onNavigateToSecondary: (String) -> Unit = {},
+    onEditProvider: () -> Unit = {},
+    onOpenMediaModel: ((String) -> Unit)? = null,
+    isTailnetProvider: Boolean = false,
 ) {
-    val context = LocalContext.current
-    val app = context.applicationContext as InfinityApplication
-    val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
     val models by viewModel.providerModels.collectAsState()
     val modelTestStates by viewModel.modelTestStates.collectAsState()
     val providers by viewModel.providers.collectAsState()
-    val isFetching by viewModel.isFetchingModels.collectAsState()
-    val syncNotice by viewModel.modelSyncNotice.collectAsState()
     val catalogStatus by viewModel.modelCatalogStatus.collectAsState()
     val providerStatuses by viewModel.providerStatuses.collectAsState()
-    val tailnetState by app.tailnetManager.state.collectAsStateWithLifecycle()
+
+    val scope = rememberCoroutineScope()
+    val syncGate = remember(providerId) { ModelSyncGate() }
+    var isFetching by remember(providerId) { mutableStateOf(false) }
+    var syncNotice by remember(providerId) { mutableStateOf<UiStatusNotice?>(null) }
 
     val provider = remember(providers, providerId) {
         providers.find { it.id == providerId }
     }
-    // 提供商在别处（编辑页的“删除提供商”）被删掉后，模型页不再有归属，自动返回。
     var providerSeen by remember(providerId) { mutableStateOf(false) }
     LaunchedEffect(provider != null) {
         if (provider != null) {
@@ -216,11 +262,6 @@ fun ProviderModelsScreen(
     }
     val effectiveTitle = provider?.let { providerDisplayName(it.name, it.protocolType) }
         ?: providerDisplayName(providerName, protocol = null)
-    val isTailnetProvider = remember(provider?.baseUrl, tailnetState) {
-        provider != null && TailnetEndpoints.isTailnetEndpoint(provider.baseUrl, tailnetState)
-    }
-
-    // 归属只依据稳定 providerId，禁止用可重名的展示名称猜测。
     val scopedModels = remember(models, providerId) {
         models.filter { it.providerId == providerId }
     }
@@ -239,7 +280,42 @@ fun ProviderModelsScreen(
     )
 
     val actions = ProviderModelsScreenActions(
-        onRefresh = { viewModel.refreshProviderModels(providerId) },
+        onRefresh = {
+            if (syncGate.tryAcquire()) {
+                isFetching = true
+                syncNotice = ModelSyncNotice.loading()
+                scope.launch {
+                    try {
+                        syncNotice = when (val result = viewModel.syncProviderModels(providerId)) {
+                            ProviderModelSyncOutcome.ProviderNotFound -> ModelSyncNotice.providerNotFound()
+                            ProviderModelSyncOutcome.NoModels -> ModelSyncNotice.noModelsFound()
+                            is ProviderModelSyncOutcome.Synced -> {
+                                val base = if (result.added > 0 || result.updated > 0) {
+                                    ModelSyncNotice.synced(result.added, result.updated)
+                                } else {
+                                    ModelSyncNotice.upToDate()
+                                }
+                                if (result.usedFallback) {
+                                    base.copy(
+                                        severity = NoticeSeverity.Warning,
+                                        technical = "built_in_model_fallback_used",
+                                    )
+                                } else {
+                                    base
+                                }
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        syncNotice = ModelSyncNotice.syncFailed(error.message)
+                    } finally {
+                        isFetching = false
+                        syncGate.release()
+                    }
+                }
+            }
+        },
         onAdd = { id, name -> viewModel.addCustomModel(providerId, id, name) },
         onDisableAll = { viewModel.disableAllModels(providerId) },
         onDeleteAll = { viewModel.deleteAllModels(providerId) },
@@ -248,10 +324,10 @@ fun ProviderModelsScreen(
         onTest = { modelId -> viewModel.testModel(modelId) },
         onCancelTest = { modelId -> viewModel.cancelModelTest(modelId) },
         onDelete = { modelId -> viewModel.deleteModel(modelId) },
-        onClearNotice = { viewModel.clearSyncNotice() },
+        onClearNotice = { syncNotice = null },
         onRefreshCatalog = { viewModel.refreshModelCatalog() },
-        onEditProvider = { onNavigateToSecondary(NavDestinations.providerForm(providerId)) },
-        onOpenMediaModel = { onNavigateToSecondary(MediaSettingsRoutes.model(it)) },
+        onEditProvider = onEditProvider,
+        onOpenMediaModel = onOpenMediaModel,
         onSetMediaSettings = { modelId, settings -> viewModel.setMediaModelSettings(modelId, settings) },
         onSetCustomPricing = { modelId, pricing -> viewModel.setCustomModelPricing(modelId, pricing) },
         onPreviewCatalogMatch = { remoteId -> viewModel.previewModelCatalogMatch(providerId, remoteId) },
@@ -268,6 +344,7 @@ fun ProviderModelsScreen(
  * 模型列表与模型编辑页同屏切换（沿 X 轴共享切换）：编辑页打开时系统返回与预测性返回先关闭编辑页；
  * 同步移除了正在编辑的模型时自动退出编辑。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun ProviderModelsScreenContent(
     state: ProviderModelsScreenState,
@@ -410,9 +487,9 @@ internal fun ProviderModelsScreenContent(
         InfinityConfirmDialog(
             onDismissRequest = { showDeleteAllDialog = false },
             modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_DELETE_ALL_CONFIRM_DIALOG),
-            title = stringResource(R.string.provider_models_delete_all_title),
-            message = stringResource(R.string.provider_models_delete_all_message),
-            confirmText = stringResource(R.string.shared_btn_delete),
+            title = stringResource(Res.string.provider_models_delete_all_title),
+            message = stringResource(Res.string.provider_models_delete_all_message),
+            confirmText = stringResource(Res.string.shared_btn_delete),
             confirmButtonModifier = Modifier.testTag(UiTags.PROVIDER_MODELS_DELETE_ALL_CONFIRM_BUTTON),
             isDestructive = true,
             onConfirm = {
@@ -449,7 +526,7 @@ private fun ProviderModelsListPage(
     onSelectFilter: (ProviderModelFilter) -> Unit,
     searchQuery: String,
     onSearchQuery: (String) -> Unit,
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    listState: LazyListState,
     onNavigateBack: () -> Unit,
     onAdd: () -> Unit,
     onDeleteAll: () -> Unit,
@@ -493,7 +570,7 @@ private fun ProviderModelsListPage(
             InfinitySearchBar(
                 value = searchQuery,
                 onValueChange = onSearchQuery,
-                placeholder = stringResource(R.string.provider_models_search),
+                placeholder = stringResource(Res.string.provider_models_search),
                 borderless = true,
                 modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_SEARCH_FIELD),
             )
@@ -541,7 +618,7 @@ private fun ProviderModelsListPage(
             // 同步反馈：据 severity 着色，据 code+args 经 stringResource 双语格式化；列表已表达的状态不重复提示。
             val globalNotice = LocalInfinityNoticeController.current
             val effectiveSyncNotice = visibleSyncNotice(state.syncNotice, reducedState)
-            val syncFallback = stringResource(R.string.provider_models_sync_failed)
+            val syncFallback = stringResource(Res.string.provider_models_sync_failed)
             val syncNoticeMessage = effectiveSyncNotice?.formatSyncMessage(unknownFallback = syncFallback)
             LaunchedEffect(effectiveSyncNotice, globalNotice) {
                 val active = effectiveSyncNotice ?: return@LaunchedEffect
@@ -582,10 +659,10 @@ private fun ProviderModelsListPage(
                     ProviderModelsListState.Error -> item("error") {
                         Box(Modifier.animateItem()) {
                             ProviderModelsListMessage(
-                                message = stringResource(R.string.provider_models_sync_failed),
+                                message = stringResource(Res.string.provider_models_sync_failed),
                                 tag = UiTags.PROVIDER_MODELS_STATE_ERROR,
                                 assertive = true,
-                                primaryLabel = stringResource(R.string.provider_models_retry),
+                                primaryLabel = stringResource(Res.string.provider_models_retry),
                                 onPrimary = actions.onRefresh,
                                 onAdd = onAdd,
                             )
@@ -595,9 +672,9 @@ private fun ProviderModelsListPage(
                     ProviderModelsListState.Empty -> item("empty") {
                         Box(Modifier.animateItem()) {
                             ProviderModelsListMessage(
-                                message = stringResource(R.string.provider_models_sync_no_models),
+                                message = stringResource(Res.string.provider_models_sync_no_models),
                                 tag = UiTags.PROVIDER_MODELS_STATE_EMPTY,
-                                primaryLabel = stringResource(R.string.provider_models_sync_action),
+                                primaryLabel = stringResource(Res.string.provider_models_sync_action),
                                 onPrimary = actions.onRefresh,
                                 onAdd = onAdd,
                             )
@@ -608,9 +685,9 @@ private fun ProviderModelsListPage(
                         Box(Modifier.animateItem()) {
                             ProviderModelsListMessage(
                                 message = if (searchQuery.isNotBlank()) {
-                                    stringResource(R.string.provider_models_search_empty, searchQuery)
+                                    stringResource(Res.string.provider_models_search_empty, searchQuery)
                                 } else {
-                                    stringResource(R.string.provider_models_filter_empty)
+                                    stringResource(Res.string.provider_models_filter_empty)
                                 },
                                 tag = UiTags.PROVIDER_MODELS_STATE_SEARCH_EMPTY,
                             )
@@ -660,10 +737,10 @@ private fun ProviderModelsFilterRow(
         options.forEach { option ->
             val isSelected = option.filter == active
             val label = when (val f = option.filter) {
-                ProviderModelFilter.All -> stringResource(R.string.provider_models_filter_all, option.count)
-                ProviderModelFilter.Enabled -> stringResource(R.string.provider_models_filter_enabled, option.count)
+                ProviderModelFilter.All -> stringResource(Res.string.provider_models_filter_all, option.count)
+                ProviderModelFilter.Enabled -> stringResource(Res.string.provider_models_filter_enabled, option.count)
                 is ProviderModelFilter.Type -> stringResource(
-                    R.string.provider_models_filter_type_count,
+                    Res.string.provider_models_filter_type_count,
                     stringResource(modelTypeLabelRes(f.typeKey)),
                     option.count,
                 )
@@ -710,7 +787,7 @@ private fun ProviderModelsAddSheet(
         modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_ADD_SHEET),
     ) {
         Text(
-            text = stringResource(R.string.provider_models_add_custom),
+            text = stringResource(Res.string.provider_models_add_custom),
             style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -748,27 +825,27 @@ internal fun AddCustomModelForm(
         item("fields-group") {
             BettboxListGroup(Modifier.fillMaxWidth()) {
                 InfinityFieldRow(
-                    label = stringResource(R.string.provider_models_field_model_id),
+                    label = stringResource(Res.string.provider_models_field_model_id),
                     value = modelId,
                     onValueChange = {
                         modelId = it
                         submissionFailed = false
                     },
-                    placeholder = stringResource(R.string.provider_models_placeholder_model_id),
+                    placeholder = stringResource(Res.string.provider_models_placeholder_model_id),
                     monospace = true,
                     fieldModifier = Modifier.testTag(UiTags.PROVIDER_MODELS_ADD_ID_FIELD),
                 )
                 InfinityGroupDivider(startInset = 16.dp)
                 InfinityFieldRow(
-                    label = stringResource(R.string.provider_models_field_display_name),
+                    label = stringResource(Res.string.provider_models_field_display_name),
                     value = modelName,
                     onValueChange = {
                         modelName = it
                         submissionFailed = false
                     },
                     placeholder = matchedCatalog?.let {
-                        stringResource(R.string.provider_models_add_auto_name, it.displayName)
-                    } ?: stringResource(R.string.provider_models_placeholder_optional),
+                        stringResource(Res.string.provider_models_add_auto_name, it.displayName)
+                    } ?: stringResource(Res.string.provider_models_placeholder_optional),
                     fieldModifier = Modifier.testTag(UiTags.PROVIDER_MODELS_ADD_NAME_FIELD),
                 )
             }
@@ -784,15 +861,15 @@ internal fun AddCustomModelForm(
                     val summaryParts = listOfNotNull(
                         typeText,
                         match.contextTokens?.takeIf { it > 0 }?.let {
-                            stringResource(R.string.provider_models_add_catalog_ctx, formatTokenShort(it))
+                            stringResource(Res.string.provider_models_add_catalog_ctx, formatTokenShort(it))
                         },
                         match.outputTokens?.takeIf { it > 0 }?.let {
-                            stringResource(R.string.provider_models_add_catalog_out, formatTokenShort(it))
+                            stringResource(Res.string.provider_models_add_catalog_out, formatTokenShort(it))
                         },
                         match.knowledgeCutoff?.takeIf { it.isNotBlank() }?.let {
-                            stringResource(R.string.provider_models_add_catalog_cutoff, it)
+                            stringResource(Res.string.provider_models_add_catalog_cutoff, it)
                         } ?: match.releaseDate?.takeIf { it.isNotBlank() }?.let {
-                            stringResource(R.string.provider_models_add_catalog_release, it)
+                            stringResource(Res.string.provider_models_add_catalog_release, it)
                         },
                     )
                     Surface(
@@ -817,7 +894,7 @@ internal fun AddCustomModelForm(
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = stringResource(R.string.provider_models_add_catalog_matched, match.displayName),
+                                    text = stringResource(Res.string.provider_models_add_catalog_matched, match.displayName),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = scheme.onSurface,
                                     maxLines = 1,
@@ -838,7 +915,7 @@ internal fun AddCustomModelForm(
         }
         if (submissionFailed) {
             item("submission-error") {
-                val failureMessage = stringResource(R.string.generation_failure_invalid_request)
+                val failureMessage = stringResource(Res.string.generation_failure_invalid_request)
                 Text(
                     text = failureMessage,
                     style = MaterialTheme.typography.bodyMedium,
@@ -852,7 +929,7 @@ internal fun AddCustomModelForm(
         }
         item("submit") {
             InfinityButton(
-                text = stringResource(R.string.provider_models_add_submit_label),
+                text = stringResource(Res.string.provider_models_add_submit_label),
                 onClick = {
                     if (modelId.isNotBlank()) {
                         if (onSubmit(modelId, modelName)) {
@@ -886,7 +963,7 @@ internal fun ProviderModelsTopActions(
     var overflowExpanded by remember { mutableStateOf(false) }
     InfinityIconButton(
         icon = Icons.Rounded.Add,
-        contentDescription = stringResource(R.string.provider_models_add),
+        contentDescription = stringResource(Res.string.provider_models_add),
         onClick = onAdd,
         variant = InfinityIconButtonVariant.Ghost,
         modifier = Modifier.size(48.dp).testTag(UiTags.PROVIDER_MODELS_ACTION_ADD),
@@ -894,7 +971,7 @@ internal fun ProviderModelsTopActions(
     Box {
         InfinityIconButton(
             icon = Icons.Rounded.MoreVert,
-            contentDescription = stringResource(R.string.chat_cd_options),
+            contentDescription = stringResource(Res.string.chat_cd_options),
             onClick = { overflowExpanded = true },
             variant = InfinityIconButtonVariant.Ghost,
             modifier = Modifier.size(48.dp).testTag(UiTags.PROVIDER_MODELS_ACTION_OVERFLOW),
@@ -905,7 +982,7 @@ internal fun ProviderModelsTopActions(
         ) {
             InfinityMenuItem(
                 leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                text = { Text(stringResource(R.string.provider_models_edit_provider)) },
+                text = { Text(stringResource(Res.string.provider_models_edit_provider)) },
                 onClick = {
                     overflowExpanded = false
                     onEditProvider()
@@ -914,7 +991,7 @@ internal fun ProviderModelsTopActions(
             )
             InfinityMenuItem(
                 leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                text = { Text(stringResource(R.string.provider_models_disable_all)) },
+                text = { Text(stringResource(Res.string.provider_models_disable_all)) },
                 onClick = {
                     overflowExpanded = false
                     onDisableAll()
@@ -928,7 +1005,7 @@ internal fun ProviderModelsTopActions(
             InfinityMenuDivider()
             InfinityMenuItem(
                 leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                text = { Text(stringResource(R.string.provider_models_delete_all)) },
+                text = { Text(stringResource(Res.string.provider_models_delete_all)) },
                 onClick = {
                     overflowExpanded = false
                     onDeleteAll()
@@ -947,7 +1024,7 @@ internal fun ProviderModelsTopActions(
 @Composable
 internal fun ModelSpecLibraryMenuItem(specLibrary: SpecLibraryUi, onUpdate: () -> Unit) {
     val updating = specLibrary.updating
-    val title = stringResource(if (updating) R.string.model_spec_updating else R.string.model_spec_update)
+    val title = stringResource(if (updating) Res.string.model_spec_updating else Res.string.model_spec_update)
     val version = specLibraryVersionText(specLibrary.current)
     InfinityMenuItem(
         leadingIcon = {
@@ -968,7 +1045,7 @@ internal fun ModelSpecLibraryMenuItem(specLibrary: SpecLibraryUi, onUpdate: () -
             }
         },
         onClick = { if (!updating) onUpdate() },
-        haptic = if (updating) null else com.promenar.infinity.ui.common.InfinityHapticEvent.SELECTION,
+        haptic = if (updating) null else InfinityHapticEvent.SELECTION,
         modifier = Modifier
             .semantics { if (updating) stateDescription = title }
             .testTag(UiTags.PROVIDER_MODELS_ACTION_SPEC_LIBRARY),
@@ -986,9 +1063,9 @@ internal fun ProviderModelsSyncBar(
     specVersionLabel: String? = null,
 ) {
     val now = rememberMinuteClock()
-    val enabledText = stringResource(R.string.provider_models_enabled_count, enabledCount, totalCount)
+    val enabledText = stringResource(Res.string.provider_models_enabled_count, enabledCount, totalCount)
     val headlineText = if (!specVersionLabel.isNullOrBlank()) {
-        val specPart = stringResource(R.string.provider_models_spec_version_inline, specVersionLabel)
+        val specPart = stringResource(Res.string.provider_models_spec_version_inline, specVersionLabel)
         "$enabledText · $specPart" // wrap-check: allow 单行省略汇总，含短日期与计数
     } else {
         enabledText
@@ -1010,8 +1087,8 @@ internal fun ProviderModelsSyncBar(
             )
             Text(
                 text = lastSyncAtMillis?.let {
-                    stringResource(R.string.provider_models_last_sync, relativeTimeLabel(it, now))
-                } ?: stringResource(R.string.provider_models_never_synced),
+                    stringResource(Res.string.provider_models_last_sync, relativeTimeLabel(it, now))
+                } ?: stringResource(Res.string.provider_models_never_synced),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1047,7 +1124,7 @@ internal fun ProviderModelsSyncBar(
             }
             Spacer(Modifier.width(5.dp))
             Text(
-                stringResource(if (isFetching) R.string.provider_models_syncing else R.string.provider_models_sync_action),
+                stringResource(if (isFetching) Res.string.provider_models_syncing else Res.string.provider_models_sync_action),
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                 maxLines = 1,
                 softWrap = false,
@@ -1077,8 +1154,8 @@ internal fun ProviderModelsModelRow(
         ""
     } else {
         stringResource(
-            R.string.provider_models_capabilities_description,
-            badges.joinToString(stringResource(R.string.model_editor_list_separator)) { it.label },
+            Res.string.provider_models_capabilities_description,
+            badges.joinToString(stringResource(Res.string.model_editor_list_separator)) { it.label },
         )
     }
     val contextShort = formatTokenShort(model.contextLength)
@@ -1138,7 +1215,7 @@ internal fun ProviderModelsModelRow(
                         contextLabel = contextShort.ifEmpty { null },
                         capabilitiesDescription = capabilitiesDescription,
                         contextDescription = contextShort.takeIf { it.isNotEmpty() }?.let {
-                            stringResource(R.string.provider_models_context_description, it)
+                            stringResource(Res.string.provider_models_context_description, it)
                         },
                         typeContainerColor = typeBg,
                         typeContentColor = typeFg,
@@ -1194,7 +1271,7 @@ internal fun ModelSpecLibraryFailureNotice(
         }
         InfinityIconButton(
             icon = Icons.Rounded.Refresh,
-            contentDescription = stringResource(R.string.model_spec_retry),
+            contentDescription = stringResource(Res.string.model_spec_retry),
             onClick = onRetry,
             variant = InfinityIconButtonVariant.Ghost,
             tint = scheme.onSurfaceVariant,
@@ -1211,7 +1288,7 @@ internal fun ModelSyncNoticeBanner(
     onDismiss: () -> Unit,
 ) {
     val message = notice.formatSyncMessage(
-        unknownFallback = stringResource(R.string.provider_models_sync_failed),
+        unknownFallback = stringResource(Res.string.provider_models_sync_failed),
     )
     InfinityStatusStrip(
         kind = notice.severity.statusKind(),
@@ -1226,7 +1303,7 @@ internal fun ModelSyncNoticeBanner(
 /** 加载中：五行骨架代替单行“加载中”，读屏播报一次正在同步。 */
 @Composable
 private fun ProviderModelsSkeleton() {
-    val loading = stringResource(R.string.provider_models_loading)
+    val loading = stringResource(Res.string.provider_models_loading)
     val transition = rememberInfiniteTransition(label = "provider_models_skeleton")
     val alpha by transition.animateFloat(
         initialValue = 0.45f,
@@ -1309,7 +1386,7 @@ private fun ProviderModelsListMessage(
 @Composable
 private fun ProviderModelsAddManuallyButton(onClick: () -> Unit) {
     InfinityPillButton(
-        text = stringResource(R.string.provider_models_add_manually),
+        text = stringResource(Res.string.provider_models_add_manually),
         onClick = onClick,
         modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_EMPTY_ADD),
     )
@@ -1339,11 +1416,11 @@ private fun NoticeSeverity.statusKind(): InfinityStatusKind = when (this) {
  */
 @Composable
 private fun UiStatusNotice.formatSyncMessage(unknownFallback: String): String {
-    val template = ModelSyncNotice.template(this) ?: return unknownFallback
+    val template = ModelSyncNotice.resourceTemplate(this) ?: return unknownFallback
     return if (template.args.isEmpty()) {
-        stringResource(template.resourceId)
+        stringResource(template.resource)
     } else {
-        stringResource(template.resourceId, *template.args.toTypedArray())
+        stringResource(template.resource, *template.args.toTypedArray())
     }
 }
 

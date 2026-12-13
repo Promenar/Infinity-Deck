@@ -1,38 +1,33 @@
 package com.promenar.infinity.ui.settings
 
-import com.promenar.infinity.ui.theme.InfinityMotion
-import android.content.res.Resources
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -45,135 +40,271 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.data.local.inference.SlotState
+import com.promenar.infinity.data.model.CredentialUpdate
+import com.promenar.infinity.data.model.ProviderSummary
+import com.promenar.infinity.data.model.SessionHeaderPolicy
+import com.promenar.infinity.data.proxy.BuiltInProxyUnavailableException
+import com.promenar.infinity.data.remote.UnifiedProviderConfig
+import com.promenar.infinity.data.remote.oauth.OpenRouterCallbackResult
+import com.promenar.infinity.data.remote.oauth.OpenRouterExchangeResult
+import com.promenar.infinity.data.remote.oauth.OpenRouterLoopbackServer
+import com.promenar.infinity.data.remote.oauth.OpenRouterOAuth
+import com.promenar.infinity.data.remote.protocol.ProtocolType
+import com.promenar.infinity.data.remote.protocol.ProviderEndpointOperation
+import com.promenar.infinity.data.remote.protocol.ProviderEndpointResolver
+import com.promenar.infinity.data.remote.protocol.ProviderEndpointTarget
+import com.promenar.infinity.data.remote.protocol.VERTEX_DEFAULT_LOCATION
+import com.promenar.infinity.data.remote.protocol.iconResource
+import com.promenar.infinity.data.remote.protocol.labelResource
+import com.promenar.infinity.data.remote.provider.ProviderConnectionProbe
+import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure
+import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeResult
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.common_cd_failed
+import com.promenar.infinity.resources.common_cd_success
+import com.promenar.infinity.resources.ic_provider_anthropic
+import com.promenar.infinity.resources.ic_provider_baichuan
+import com.promenar.infinity.resources.ic_provider_custom
+import com.promenar.infinity.resources.ic_provider_deepseek
+import com.promenar.infinity.resources.ic_provider_doubao
+import com.promenar.infinity.resources.ic_provider_gemini
+import com.promenar.infinity.resources.ic_provider_kimi
+import com.promenar.infinity.resources.ic_provider_local
+import com.promenar.infinity.resources.ic_provider_minimax
+import com.promenar.infinity.resources.ic_provider_mistral
+import com.promenar.infinity.resources.ic_provider_openai
+import com.promenar.infinity.resources.ic_provider_opencode
+import com.promenar.infinity.resources.ic_provider_openrouter
+import com.promenar.infinity.resources.ic_provider_qwen
+import com.promenar.infinity.resources.ic_provider_siliconflow
+import com.promenar.infinity.resources.ic_provider_xai
+import com.promenar.infinity.resources.ic_provider_zhipu
+import com.promenar.infinity.resources.local_inference_release_unavailable
+import com.promenar.infinity.resources.local_models_title
+import com.promenar.infinity.resources.oauth_openrouter_btn_reopen
+import com.promenar.infinity.resources.oauth_openrouter_btn_retry
+import com.promenar.infinity.resources.oauth_openrouter_btn_signin
+import com.promenar.infinity.resources.oauth_openrouter_card_subtitle
+import com.promenar.infinity.resources.oauth_openrouter_card_title
+import com.promenar.infinity.resources.oauth_openrouter_err_browser
+import com.promenar.infinity.resources.oauth_openrouter_err_network_desc_form
+import com.promenar.infinity.resources.oauth_openrouter_err_network_title
+import com.promenar.infinity.resources.oauth_openrouter_err_rejected
+import com.promenar.infinity.resources.oauth_openrouter_err_state
+import com.promenar.infinity.resources.oauth_openrouter_exchanging_title
+import com.promenar.infinity.resources.oauth_openrouter_proxy_action
+import com.promenar.infinity.resources.oauth_openrouter_success_filled
+import com.promenar.infinity.resources.oauth_openrouter_waiting_desc
+import com.promenar.infinity.resources.oauth_openrouter_waiting_title
+import com.promenar.infinity.resources.provider_form_btn_save
+import com.promenar.infinity.resources.provider_form_btn_test
+import com.promenar.infinity.resources.provider_form_connection_ok
+import com.promenar.infinity.resources.provider_form_connection_unavailable
+import com.promenar.infinity.resources.provider_form_console_helper_label
+import com.promenar.infinity.resources.provider_form_credential_kind_changed
+import com.promenar.infinity.resources.provider_form_credentials_footer
+import com.promenar.infinity.resources.provider_form_delete
+import com.promenar.infinity.resources.provider_form_get_key_console
+import com.promenar.infinity.resources.provider_form_group_credentials
+import com.promenar.infinity.resources.provider_form_group_interface
+import com.promenar.infinity.resources.provider_form_group_provider
+import com.promenar.infinity.resources.provider_form_http_url_required
+import com.promenar.infinity.resources.provider_form_label_api_key
+import com.promenar.infinity.resources.provider_form_label_name
+import com.promenar.infinity.resources.provider_form_label_sa
+import com.promenar.infinity.resources.provider_form_label_url
+import com.promenar.infinity.resources.provider_form_legacy_migration_required
+import com.promenar.infinity.resources.provider_form_manual_key_hint
+import com.promenar.infinity.resources.provider_form_paste_json
+import com.promenar.infinity.resources.provider_form_placeholder_api_key
+import com.promenar.infinity.resources.provider_form_placeholder_name
+import com.promenar.infinity.resources.provider_form_placeholder_url
+import com.promenar.infinity.resources.provider_form_preset_title
+import com.promenar.infinity.resources.provider_form_protocol_type
+import com.promenar.infinity.resources.provider_form_protocol_unsupported
+import com.promenar.infinity.resources.provider_form_save_failed
+import com.promenar.infinity.resources.provider_form_saving
+import com.promenar.infinity.resources.provider_form_test_failed_auth
+import com.promenar.infinity.resources.provider_form_test_failed_credentials
+import com.promenar.infinity.resources.provider_form_test_failed_endpoint
+import com.promenar.infinity.resources.provider_form_test_failed_missing
+import com.promenar.infinity.resources.provider_form_test_failed_network
+import com.promenar.infinity.resources.provider_form_test_failed_proxy_unavailable
+import com.promenar.infinity.resources.provider_form_test_failed_response
+import com.promenar.infinity.resources.provider_form_testing
+import com.promenar.infinity.resources.provider_form_title_add
+import com.promenar.infinity.resources.provider_form_title_edit
+import com.promenar.infinity.resources.provider_preset_ark_coding
+import com.promenar.infinity.resources.provider_preset_ark_media
+import com.promenar.infinity.resources.provider_preset_baichuan
+import com.promenar.infinity.resources.provider_preset_bailian_coding
+import com.promenar.infinity.resources.provider_preset_cat_custom
+import com.promenar.infinity.resources.provider_preset_cat_official
+import com.promenar.infinity.resources.provider_preset_cat_subscription
+import com.promenar.infinity.resources.provider_preset_custom
+import com.promenar.infinity.resources.provider_preset_kimi_coding
+import com.promenar.infinity.resources.provider_preset_local
+import com.promenar.infinity.resources.provider_preset_minimax_token_plan
+import com.promenar.infinity.resources.provider_preset_modelscope
+import com.promenar.infinity.resources.provider_preset_qwen
+import com.promenar.infinity.resources.provider_preset_region_china
+import com.promenar.infinity.resources.provider_preset_region_custom_local
+import com.promenar.infinity.resources.provider_preset_region_global
+import com.promenar.infinity.resources.provider_preset_region_oauth
+import com.promenar.infinity.resources.provider_preset_search_placeholder
+import com.promenar.infinity.resources.provider_preset_siliconflow
+import com.promenar.infinity.resources.provider_preset_variant_title
+import com.promenar.infinity.resources.provider_preset_variants_count
+import com.promenar.infinity.resources.provider_preset_zhipu
+import com.promenar.infinity.resources.provider_preset_zhipu_coding
+import com.promenar.infinity.resources.provider_variant_anthropic
+import com.promenar.infinity.resources.provider_variant_beijing
+import com.promenar.infinity.resources.provider_variant_cn
+import com.promenar.infinity.resources.provider_variant_cn_anthropic
+import com.promenar.infinity.resources.provider_variant_cn_coding
+import com.promenar.infinity.resources.provider_variant_cn_openai
+import com.promenar.infinity.resources.provider_variant_cn_standard
+import com.promenar.infinity.resources.provider_variant_coding
+import com.promenar.infinity.resources.provider_variant_global
+import com.promenar.infinity.resources.provider_variant_intl_anthropic
+import com.promenar.infinity.resources.provider_variant_intl_coding
+import com.promenar.infinity.resources.provider_variant_intl_openai
+import com.promenar.infinity.resources.provider_variant_intl_standard
+import com.promenar.infinity.resources.provider_variant_openai_compat
+import com.promenar.infinity.resources.provider_variant_singapore
+import com.promenar.infinity.resources.provider_variant_standard
+import com.promenar.infinity.resources.settings_batch1_local_inference
+import com.promenar.infinity.resources.settings_btn_delete
+import com.promenar.infinity.resources.settings_delete_provider_message
+import com.promenar.infinity.resources.settings_delete_provider_title
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.InfinitySearchBar
-import com.promenar.infinity.ui.common.infinityPointerHand
-import com.promenar.infinity.ui.common.isDefaultProviderName
-import com.promenar.infinity.ui.common.label
 import com.promenar.infinity.ui.common.InfinityFieldRow
 import com.promenar.infinity.ui.common.InfinityGroupDivider
-import com.promenar.infinity.ui.common.UnavailableReasons
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
-import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityOptionItem
+import com.promenar.infinity.ui.common.InfinityOptionSectionHeader
 import com.promenar.infinity.ui.common.InfinityPillRow
-import com.promenar.infinity.ui.common.InfinityStatusStrip
-import com.promenar.infinity.ui.testing.UiTags
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
-import com.promenar.infinity.data.local.inference.SlotState
-import com.promenar.infinity.data.model.CredentialUpdate
-import com.promenar.infinity.data.model.ProviderSummary
-import com.promenar.infinity.data.proxy.BuiltInProxyUnavailableException
-import com.promenar.infinity.data.remote.UnifiedProviderConfig
-import com.promenar.infinity.data.remote.provider.ProviderConnectionProbe
-import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeResult
-import com.promenar.infinity.data.remote.protocol.ProviderEndpointOperation
-import com.promenar.infinity.data.remote.protocol.ProviderEndpointResolver
-import com.promenar.infinity.data.remote.protocol.ProviderEndpointTarget
-import com.promenar.infinity.data.remote.protocol.ProtocolType
-import com.promenar.infinity.data.remote.protocol.iconRes
-import com.promenar.infinity.data.remote.protocol.labelRes
-import com.promenar.infinity.data.remote.protocol.VERTEX_DEFAULT_LOCATION
+import com.promenar.infinity.ui.common.InfinityPopoverSpec
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySearchBar
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityValueRow
-import com.promenar.infinity.ui.common.InfinityBottomSheet
-import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.ModelBrandResolver
+import com.promenar.infinity.ui.common.OpenRouterOAuthCallbackOutcome
+import com.promenar.infinity.ui.common.OpenRouterOAuthExchangeOutcome
+import com.promenar.infinity.ui.common.OpenRouterOAuthFailureKind
+import com.promenar.infinity.ui.common.OpenRouterOAuthLoopbackHandle
+import com.promenar.infinity.ui.common.OpenRouterOAuthPkce
+import com.promenar.infinity.ui.common.OpenRouterOAuthStateMachine
+import com.promenar.infinity.ui.common.OpenRouterOAuthUiState
+import com.promenar.infinity.ui.common.ProviderPresetBadgeChip
+import com.promenar.infinity.ui.common.ProviderPresetBadgeChipTone
 import com.promenar.infinity.ui.common.SecretField
+import com.promenar.infinity.ui.common.UnavailableReasons
+import com.promenar.infinity.ui.common.brandAccentColor
+import com.promenar.infinity.ui.common.cleartextUrlHelp
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.infinityPopoverAnchor
+import com.promenar.infinity.ui.common.isDefaultProviderName
+import com.promenar.infinity.ui.common.isMulticolorBrandDrawable
+import com.promenar.infinity.ui.common.label
+import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
+import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import java.net.URI
+import java.net.URISyntaxException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.promenar.infinity.ui.common.InfinityNoticeSeverity
-import com.promenar.infinity.ui.common.InfinityOptionIconBadge
-import com.promenar.infinity.ui.common.InfinityOptionItem
-import com.promenar.infinity.ui.common.InfinityOptionSectionHeader
-import com.promenar.infinity.ui.common.InfinityPopoverSpec
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
-import com.promenar.infinity.ui.common.LocalInfinityNoticeController
-import com.promenar.infinity.ui.common.ModelBrandResolver
-import com.promenar.infinity.ui.common.OpenRouterOAuthFailureKind
-import com.promenar.infinity.ui.common.OpenRouterOAuthUiState
-import com.promenar.infinity.ui.common.ProviderPresetBadgeChip
-import com.promenar.infinity.ui.common.brandAccentColor
-import com.promenar.infinity.ui.common.isMulticolorBrandDrawable
-import com.promenar.infinity.ui.common.infinityPopoverAnchor
-import com.promenar.infinity.ui.common.openExternalBrowserUrl
-import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
-import com.promenar.infinity.ui.common.rememberOpenRouterOAuthController
-import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 预设分组：主流官方云、订阅与聚合网关、本地与自定义。 */
-enum class ProviderPresetCategory(@param:StringRes val titleRes: Int) {
-    OFFICIAL_CLOUD(R.string.provider_preset_cat_official),
-    SUBSCRIPTION_GATEWAY(R.string.provider_preset_cat_subscription),
-    LOCAL_CUSTOM(R.string.provider_preset_cat_custom),
+enum class ProviderPresetCategory(val titleRes: StringResource) {
+    OFFICIAL_CLOUD(Res.string.provider_preset_cat_official),
+    SUBSCRIPTION_GATEWAY(Res.string.provider_preset_cat_subscription),
+    LOCAL_CUSTOM(Res.string.provider_preset_cat_custom),
 }
 
 /** 明确中立的地域/授权能力分组（供设置与新手引导下拉预设弹层共用）。 */
-enum class ProviderPresetRegion(@param:StringRes val titleRes: Int) {
-    OAUTH_ONE_CLICK(R.string.provider_preset_region_oauth),
-    CHINA(R.string.provider_preset_region_china),
-    GLOBAL(R.string.provider_preset_region_global),
-    CUSTOM_LOCAL(R.string.provider_preset_region_custom_local),
+enum class ProviderPresetRegion(val titleRes: StringResource) {
+    OAUTH_ONE_CLICK(Res.string.provider_preset_region_oauth),
+    CHINA(Res.string.provider_preset_region_china),
+    GLOBAL(Res.string.provider_preset_region_global),
+    CUSTOM_LOCAL(Res.string.provider_preset_region_custom_local),
 }
 
 enum class ProviderBadgeTone { PRIMARY, SUCCESS, NEUTRAL }
 
 /** 紧跟提供商名称的紧凑权益小徽章（一键登录 / 免费额度 / 含免费模型 / 每日免费 / 新客试用等）。 */
-enum class ProviderPresetBadge(@param:StringRes val labelRes: Int, val tone: ProviderBadgeTone) {
-    ONE_CLICK_OAUTH(R.string.provider_badge_one_click, ProviderBadgeTone.PRIMARY),
-    FREE_MODELS(R.string.provider_badge_free_models, ProviderBadgeTone.SUCCESS),
-    FREE_TIER(R.string.provider_badge_free_tier, ProviderBadgeTone.SUCCESS),
-    FREE_DAILY(R.string.provider_badge_free_daily, ProviderBadgeTone.SUCCESS),
-    NEW_USER_TRIAL(R.string.provider_badge_free_trial, ProviderBadgeTone.SUCCESS),
-    STARTER_CREDIT(R.string.provider_badge_starter_credit, ProviderBadgeTone.SUCCESS),
-    DIRECT_PAYG(R.string.provider_badge_payg, ProviderBadgeTone.NEUTRAL),
+expect enum class ProviderPresetBadge {
+    ONE_CLICK_OAUTH,
+    FREE_MODELS,
+    FREE_TIER,
+    FREE_DAILY,
+    NEW_USER_TRIAL,
+    STARTER_CREDIT,
+    DIRECT_PAYG;
+
+    val labelResource: StringResource
+    val tone: ProviderBadgeTone
 }
 
 /** 同一平台下的端点地域或协议变体（如 OpenAI Compat vs Anthropic Messages）。 */
@@ -181,7 +312,7 @@ data class ProviderPresetVariant(
     val label: String,
     val protocolType: ProtocolType,
     val baseUrl: String,
-    @param:StringRes val labelRes: Int? = null,
+    val labelRes: StringResource? = null,
 )
 
 @Composable
@@ -192,9 +323,9 @@ data class ProviderPreset(
     val name: String,
     val protocolType: ProtocolType,
     val defaultBaseUrl: String,
-    val iconRes: Int? = null,
+    val iconRes: DrawableResource? = null,
     /** 需要翻译的预设名；为空时品牌名 [name] 直接显示。 */
-    @param:StringRes val labelRes: Int? = null,
+    val labelRes: StringResource? = null,
     val category: ProviderPresetCategory = ProviderPresetCategory.OFFICIAL_CLOUD,
     val variants: List<ProviderPresetVariant> = emptyList(),
     val region: ProviderPresetRegion = ProviderPresetRegion.GLOBAL,
@@ -203,8 +334,6 @@ data class ProviderPreset(
     val supportsOAuth: Boolean = false,
     val needsProxyInChinaMainland: Boolean = false,
 )
-
-fun ProviderPreset.label(resources: Resources): String = labelRes?.let(resources::getString) ?: name
 
 @Composable
 fun ProviderPreset.label(): String = labelRes?.let { stringResource(it) } ?: name
@@ -236,16 +365,14 @@ internal data class ProviderFormUiState(
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
     val sessionHeadersEnabled: Boolean = false,
-    val sessionHeaderName: String = com.promenar.infinity.data.model.SessionHeaderPolicy.DEFAULT_NAME,
+    val sessionHeaderName: String = SessionHeaderPolicy.DEFAULT_NAME,
     val sessionHeaderNameValid: Boolean = true,
-    /** 云端提供商的 API 源（公网或 Tailscale 内网）；本地推理为 null。 */
-    val apiSource: ProviderApiSourceState? = null,
-    val tailnetInfo: ProviderTailnetInfo = ProviderTailnetInfo(),
     val useBuiltInProxy: Boolean = false,
-    val builtInProxyInfo: ProviderBuiltInProxyInfo = ProviderBuiltInProxyInfo(),
     val openRouterOAuthState: OpenRouterOAuthUiState = OpenRouterOAuthUiState.Idle,
     /** “删除提供商”行：已保存的提供商可删，内置默认灰显并说明原因，新建时不出现。 */
     val deleteEntry: UnavailableReasons.ProviderDeleteEntry = UnavailableReasons.ProviderDeleteEntry.HIDDEN,
+    /** Android 兼容扩展数据载荷（由 Android 薄壳填充，桌面端始终为 null）。 */
+    val platformApiSourceExt: Any? = null,
 )
 
 internal data class ProviderFormActions(
@@ -265,17 +392,15 @@ internal data class ProviderFormActions(
     val onSessionHeadersEnabled: (Boolean) -> Unit = {},
     val onSessionHeaderName: (String) -> Unit = {},
     val onLocalPrimaryAction: () -> Unit = {},
-    val onApiSourceSelected: (ProviderApiSource) -> Unit = {},
-    val onUseBuiltInProxyChange: (Boolean) -> Unit = {},
-    val onTailnetPeerSelected: (com.promenar.infinity.data.tailnet.TailnetPeer) -> Unit = {},
-    val onOpenTailscaleSettings: () -> Unit = {},
     val onOpenBuiltInProxySettings: () -> Unit = {},
     val onStartOpenRouterOAuth: () -> Unit = {},
     val onRetryOpenRouterOAuth: () -> Unit = {},
     val onReopenOpenRouterOAuth: () -> Unit = {},
     val onCancelOpenRouterOAuth: () -> Unit = {},
-    val onOpenConsoleKeyUrl: (String) -> Unit = {},
+    val onOpenConsoleKeyUrl: ((String) -> Unit)? = null,
     val onDelete: () -> Unit = {},
+    /** Android 兼容动作载荷（由 Android 薄壳填充，桌面端始终为 null）。 */
+    val platformActionExt: Any? = null,
 )
 
 internal suspend fun persistVerifiedProviderConnection(
@@ -315,7 +440,7 @@ val PROVIDER_PRESETS = listOf(
         name = "OpenAI",
         protocolType = ProtocolType.OpenAI_ChatCompletions,
         defaultBaseUrl = "https://api.openai.com",
-        iconRes = R.drawable.ic_provider_openai,
+        iconRes = Res.drawable.ic_provider_openai,
         region = ProviderPresetRegion.GLOBAL,
         consoleKeyUrl = "https://platform.openai.com/api-keys",
         needsProxyInChinaMainland = true,
@@ -324,7 +449,7 @@ val PROVIDER_PRESETS = listOf(
         name = "DeepSeek",
         protocolType = ProtocolType.DeepSeek,
         defaultBaseUrl = "https://api.deepseek.com",
-        iconRes = R.drawable.ic_provider_deepseek,
+        iconRes = Res.drawable.ic_provider_deepseek,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.DIRECT_PAYG),
         consoleKeyUrl = "https://platform.deepseek.com/api_keys",
@@ -333,7 +458,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Anthropic",
         protocolType = ProtocolType.Anthropic_Messages,
         defaultBaseUrl = "https://api.anthropic.com",
-        iconRes = R.drawable.ic_provider_anthropic,
+        iconRes = Res.drawable.ic_provider_anthropic,
         region = ProviderPresetRegion.GLOBAL,
         consoleKeyUrl = "https://console.anthropic.com/settings/keys",
         needsProxyInChinaMainland = true,
@@ -342,7 +467,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Gemini",
         protocolType = ProtocolType.Google_Gemini,
         defaultBaseUrl = "https://generativelanguage.googleapis.com",
-        iconRes = R.drawable.ic_provider_gemini,
+        iconRes = Res.drawable.ic_provider_gemini,
         region = ProviderPresetRegion.GLOBAL,
         badges = listOf(ProviderPresetBadge.FREE_TIER),
         consoleKeyUrl = "https://aistudio.google.com/apikey",
@@ -352,7 +477,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Vertex AI",
         protocolType = ProtocolType.Google_VertexAI,
         defaultBaseUrl = "https://us-central1-aiplatform.googleapis.com",
-        iconRes = R.drawable.ic_provider_gemini,
+        iconRes = Res.drawable.ic_provider_gemini,
         region = ProviderPresetRegion.GLOBAL,
         needsProxyInChinaMainland = true,
     ),
@@ -360,50 +485,50 @@ val PROVIDER_PRESETS = listOf(
         name = "Kimi",
         protocolType = ProtocolType.Moonshot_Kimi,
         defaultBaseUrl = "https://api.moonshot.cn",
-        iconRes = R.drawable.ic_provider_kimi,
+        iconRes = Res.drawable.ic_provider_kimi,
         region = ProviderPresetRegion.CHINA,
         consoleKeyUrl = "https://platform.moonshot.cn/console/api-keys",
         variants = listOf(
-            ProviderPresetVariant("CN (.cn)", ProtocolType.Moonshot_Kimi, "https://api.moonshot.cn", R.string.provider_variant_cn),
-            ProviderPresetVariant("International (.ai)", ProtocolType.Generic_OpenAI_Compat, "https://api.moonshot.ai/v1", R.string.provider_variant_global),
+            ProviderPresetVariant("CN (.cn)", ProtocolType.Moonshot_Kimi, "https://api.moonshot.cn", Res.string.provider_variant_cn),
+            ProviderPresetVariant("International (.ai)", ProtocolType.Generic_OpenAI_Compat, "https://api.moonshot.ai/v1", Res.string.provider_variant_global),
         ),
     ),
     ProviderPreset(
         name = "通义千问",
         protocolType = ProtocolType.Qwen_DashScope,
         defaultBaseUrl = "https://dashscope.aliyuncs.com/compatible-mode",
-        iconRes = R.drawable.ic_provider_qwen,
-        labelRes = R.string.provider_preset_qwen,
+        iconRes = Res.drawable.ic_provider_qwen,
+        labelRes = Res.string.provider_preset_qwen,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.NEW_USER_TRIAL),
         consoleKeyUrl = "https://bailian.console.aliyun.com/?apiKey=1",
         variants = listOf(
-            ProviderPresetVariant("Beijing", ProtocolType.Qwen_DashScope, "https://dashscope.aliyuncs.com/compatible-mode", R.string.provider_variant_beijing),
-            ProviderPresetVariant("Singapore", ProtocolType.Qwen_DashScope, "https://dashscope-intl.aliyuncs.com/compatible-mode", R.string.provider_variant_singapore),
+            ProviderPresetVariant("Beijing", ProtocolType.Qwen_DashScope, "https://dashscope.aliyuncs.com/compatible-mode", Res.string.provider_variant_beijing),
+            ProviderPresetVariant("Singapore", ProtocolType.Qwen_DashScope, "https://dashscope-intl.aliyuncs.com/compatible-mode", Res.string.provider_variant_singapore),
         ),
     ),
     ProviderPreset(
         name = "智谱",
         protocolType = ProtocolType.Zhipu_GLM,
         defaultBaseUrl = "https://open.bigmodel.cn/api/paas",
-        iconRes = R.drawable.ic_provider_zhipu,
-        labelRes = R.string.provider_preset_zhipu,
+        iconRes = Res.drawable.ic_provider_zhipu,
+        labelRes = Res.string.provider_preset_zhipu,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.NEW_USER_TRIAL),
         consoleKeyUrl = "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys",
         variants = listOf(
-            ProviderPresetVariant("CN Standard", ProtocolType.Zhipu_GLM, "https://open.bigmodel.cn/api/paas", R.string.provider_variant_cn_standard),
-            ProviderPresetVariant("CN Coding", ProtocolType.Generic_OpenAI_Compat, "https://open.bigmodel.cn/api/coding/paas/v4", R.string.provider_variant_cn_coding),
-            ProviderPresetVariant("International (Z.AI)", ProtocolType.Generic_OpenAI_Compat, "https://api.z.ai/api/paas/v4", R.string.provider_variant_intl_standard),
-            ProviderPresetVariant("International Coding (Z.AI)", ProtocolType.Generic_OpenAI_Compat, "https://api.z.ai/api/coding/paas/v4", R.string.provider_variant_intl_coding),
+            ProviderPresetVariant("CN Standard", ProtocolType.Zhipu_GLM, "https://open.bigmodel.cn/api/paas", Res.string.provider_variant_cn_standard),
+            ProviderPresetVariant("CN Coding", ProtocolType.Generic_OpenAI_Compat, "https://open.bigmodel.cn/api/coding/paas/v4", Res.string.provider_variant_cn_coding),
+            ProviderPresetVariant("International (Z.AI)", ProtocolType.Generic_OpenAI_Compat, "https://api.z.ai/api/paas/v4", Res.string.provider_variant_intl_standard),
+            ProviderPresetVariant("International Coding (Z.AI)", ProtocolType.Generic_OpenAI_Compat, "https://api.z.ai/api/coding/paas/v4", Res.string.provider_variant_intl_coding),
         ),
     ),
     ProviderPreset(
         name = "豆包",
         protocolType = ProtocolType.Doubao_ByteDance,
         defaultBaseUrl = "https://ark.cn-beijing.volces.com/api",
-        iconRes = R.drawable.ic_provider_doubao,
-        labelRes = R.string.provider_preset_ark_media,
+        iconRes = Res.drawable.ic_provider_doubao,
+        labelRes = Res.string.provider_preset_ark_media,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.NEW_USER_TRIAL),
         consoleKeyUrl = "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
@@ -412,21 +537,21 @@ val PROVIDER_PRESETS = listOf(
         name = "MiniMax",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://api.minimax.cn/v1",
-        iconRes = R.drawable.ic_provider_minimax,
+        iconRes = Res.drawable.ic_provider_minimax,
         region = ProviderPresetRegion.CHINA,
         consoleKeyUrl = "https://platform.minimaxi.com/user-center/basic-information/interface-key",
         variants = listOf(
-            ProviderPresetVariant("CN OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.minimax.cn/v1", R.string.provider_variant_cn_openai),
-            ProviderPresetVariant("CN Anthropic", ProtocolType.Anthropic_Messages, "https://api.minimax.cn/anthropic", R.string.provider_variant_cn_anthropic),
-            ProviderPresetVariant("International OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.minimax.io/v1", R.string.provider_variant_intl_openai),
-            ProviderPresetVariant("International Anthropic", ProtocolType.Anthropic_Messages, "https://api.minimax.io/anthropic", R.string.provider_variant_intl_anthropic),
+            ProviderPresetVariant("CN OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.minimax.cn/v1", Res.string.provider_variant_cn_openai),
+            ProviderPresetVariant("CN Anthropic", ProtocolType.Anthropic_Messages, "https://api.minimax.cn/anthropic", Res.string.provider_variant_cn_anthropic),
+            ProviderPresetVariant("International OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.minimax.io/v1", Res.string.provider_variant_intl_openai),
+            ProviderPresetVariant("International Anthropic", ProtocolType.Anthropic_Messages, "https://api.minimax.io/anthropic", Res.string.provider_variant_intl_anthropic),
         ),
     ),
     ProviderPreset(
         name = "xAI",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://api.x.ai/v1",
-        iconRes = R.drawable.ic_provider_xai,
+        iconRes = Res.drawable.ic_provider_xai,
         region = ProviderPresetRegion.GLOBAL,
         consoleKeyUrl = "https://console.x.ai/",
         needsProxyInChinaMainland = true,
@@ -435,15 +560,15 @@ val PROVIDER_PRESETS = listOf(
         name = "百川",
         protocolType = ProtocolType.Baichuan,
         defaultBaseUrl = "https://api.baichuan-ai.com",
-        iconRes = R.drawable.ic_provider_baichuan,
-        labelRes = R.string.provider_preset_baichuan,
+        iconRes = Res.drawable.ic_provider_baichuan,
+        labelRes = Res.string.provider_preset_baichuan,
         region = ProviderPresetRegion.CHINA,
     ),
     ProviderPreset(
         name = "Mistral",
         protocolType = ProtocolType.Mistral_Chat,
         defaultBaseUrl = "https://api.mistral.ai",
-        iconRes = R.drawable.ic_provider_mistral,
+        iconRes = Res.drawable.ic_provider_mistral,
         region = ProviderPresetRegion.GLOBAL,
         consoleKeyUrl = "https://console.mistral.ai/api-keys",
         needsProxyInChinaMainland = true,
@@ -453,102 +578,102 @@ val PROVIDER_PRESETS = listOf(
         name = "OpenCode Go",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://opencode.ai/zen/go/v1",
-        iconRes = R.drawable.ic_provider_opencode,
+        iconRes = Res.drawable.ic_provider_opencode,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.GLOBAL,
         needsProxyInChinaMainland = true,
         variants = listOf(
-            ProviderPresetVariant("OpenAI Compat", ProtocolType.Generic_OpenAI_Compat, "https://opencode.ai/zen/go/v1", R.string.provider_variant_openai_compat),
-            ProviderPresetVariant("Anthropic", ProtocolType.Anthropic_Messages, "https://opencode.ai/zen/go", R.string.provider_variant_anthropic),
+            ProviderPresetVariant("OpenAI Compat", ProtocolType.Generic_OpenAI_Compat, "https://opencode.ai/zen/go/v1", Res.string.provider_variant_openai_compat),
+            ProviderPresetVariant("Anthropic", ProtocolType.Anthropic_Messages, "https://opencode.ai/zen/go", Res.string.provider_variant_anthropic),
         ),
     ),
     ProviderPreset(
         name = "OpenCode Zen",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://opencode.ai/zen/v1",
-        iconRes = R.drawable.ic_provider_opencode,
+        iconRes = Res.drawable.ic_provider_opencode,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.GLOBAL,
         needsProxyInChinaMainland = true,
         variants = listOf(
-            ProviderPresetVariant("OpenAI Compat", ProtocolType.Generic_OpenAI_Compat, "https://opencode.ai/zen/v1", R.string.provider_variant_openai_compat),
-            ProviderPresetVariant("Anthropic", ProtocolType.Anthropic_Messages, "https://opencode.ai/zen", R.string.provider_variant_anthropic),
+            ProviderPresetVariant("OpenAI Compat", ProtocolType.Generic_OpenAI_Compat, "https://opencode.ai/zen/v1", Res.string.provider_variant_openai_compat),
+            ProviderPresetVariant("Anthropic", ProtocolType.Anthropic_Messages, "https://opencode.ai/zen", Res.string.provider_variant_anthropic),
         ),
     ),
     ProviderPreset(
         name = "百炼 Coding Plan",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://coding.dashscope.aliyuncs.com/v1",
-        iconRes = R.drawable.ic_provider_qwen,
-        labelRes = R.string.provider_preset_bailian_coding,
+        iconRes = Res.drawable.ic_provider_qwen,
+        labelRes = Res.string.provider_preset_bailian_coding,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
         variants = listOf(
-            ProviderPresetVariant("OpenAI Compat", ProtocolType.Generic_OpenAI_Compat, "https://coding.dashscope.aliyuncs.com/v1", R.string.provider_variant_openai_compat),
-            ProviderPresetVariant("Anthropic", ProtocolType.Anthropic_Messages, "https://coding.dashscope.aliyuncs.com/apps/anthropic", R.string.provider_variant_anthropic),
+            ProviderPresetVariant("OpenAI Compat", ProtocolType.Generic_OpenAI_Compat, "https://coding.dashscope.aliyuncs.com/v1", Res.string.provider_variant_openai_compat),
+            ProviderPresetVariant("Anthropic", ProtocolType.Anthropic_Messages, "https://coding.dashscope.aliyuncs.com/apps/anthropic", Res.string.provider_variant_anthropic),
         ),
     ),
     ProviderPreset(
         name = "智谱 Coding Plan",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://open.bigmodel.cn/api/coding/paas/v4",
-        iconRes = R.drawable.ic_provider_zhipu,
-        labelRes = R.string.provider_preset_zhipu_coding,
+        iconRes = Res.drawable.ic_provider_zhipu,
+        labelRes = Res.string.provider_preset_zhipu_coding,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
         variants = listOf(
-            ProviderPresetVariant("CN OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://open.bigmodel.cn/api/coding/paas/v4", R.string.provider_variant_cn_openai),
-            ProviderPresetVariant("CN Anthropic", ProtocolType.Anthropic_Messages, "https://open.bigmodel.cn/api/anthropic", R.string.provider_variant_cn_anthropic),
-            ProviderPresetVariant("International OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.z.ai/api/coding/paas/v4", R.string.provider_variant_intl_openai),
-            ProviderPresetVariant("International Anthropic", ProtocolType.Anthropic_Messages, "https://api.z.ai/api/anthropic", R.string.provider_variant_intl_anthropic),
+            ProviderPresetVariant("CN OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://open.bigmodel.cn/api/coding/paas/v4", Res.string.provider_variant_cn_openai),
+            ProviderPresetVariant("CN Anthropic", ProtocolType.Anthropic_Messages, "https://open.bigmodel.cn/api/anthropic", Res.string.provider_variant_cn_anthropic),
+            ProviderPresetVariant("International OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.z.ai/api/coding/paas/v4", Res.string.provider_variant_intl_openai),
+            ProviderPresetVariant("International Anthropic", ProtocolType.Anthropic_Messages, "https://api.z.ai/api/anthropic", Res.string.provider_variant_intl_anthropic),
         ),
     ),
     ProviderPreset(
         name = "MiniMax Token Plan",
         protocolType = ProtocolType.Anthropic_Messages,
         defaultBaseUrl = "https://api.minimax.cn/anthropic",
-        iconRes = R.drawable.ic_provider_minimax,
-        labelRes = R.string.provider_preset_minimax_token_plan,
+        iconRes = Res.drawable.ic_provider_minimax,
+        labelRes = Res.string.provider_preset_minimax_token_plan,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
         variants = listOf(
-            ProviderPresetVariant("CN Anthropic", ProtocolType.Anthropic_Messages, "https://api.minimax.cn/anthropic", R.string.provider_variant_cn_anthropic),
-            ProviderPresetVariant("CN OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.minimax.cn/v1", R.string.provider_variant_cn_openai),
-            ProviderPresetVariant("International Anthropic", ProtocolType.Anthropic_Messages, "https://api.minimax.io/anthropic", R.string.provider_variant_intl_anthropic),
-            ProviderPresetVariant("International OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.minimax.io/v1", R.string.provider_variant_intl_openai),
+            ProviderPresetVariant("CN Anthropic", ProtocolType.Anthropic_Messages, "https://api.minimax.cn/anthropic", Res.string.provider_variant_cn_anthropic),
+            ProviderPresetVariant("CN OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.minimax.cn/v1", Res.string.provider_variant_cn_openai),
+            ProviderPresetVariant("International Anthropic", ProtocolType.Anthropic_Messages, "https://api.minimax.io/anthropic", Res.string.provider_variant_intl_anthropic),
+            ProviderPresetVariant("International OpenAI", ProtocolType.Generic_OpenAI_Compat, "https://api.minimax.io/v1", Res.string.provider_variant_intl_openai),
         ),
     ),
     ProviderPreset(
         name = "Kimi Coding Plan",
         protocolType = ProtocolType.Anthropic_Messages,
         defaultBaseUrl = "https://api.kimi.com/coding",
-        iconRes = R.drawable.ic_provider_kimi,
-        labelRes = R.string.provider_preset_kimi_coding,
+        iconRes = Res.drawable.ic_provider_kimi,
+        labelRes = Res.string.provider_preset_kimi_coding,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
         variants = listOf(
-            ProviderPresetVariant("Anthropic", ProtocolType.Anthropic_Messages, "https://api.kimi.com/coding", R.string.provider_variant_anthropic),
-            ProviderPresetVariant("OpenAI Compat", ProtocolType.Generic_OpenAI_Compat, "https://api.kimi.com/coding/v1", R.string.provider_variant_openai_compat),
+            ProviderPresetVariant("Anthropic", ProtocolType.Anthropic_Messages, "https://api.kimi.com/coding", Res.string.provider_variant_anthropic),
+            ProviderPresetVariant("OpenAI Compat", ProtocolType.Generic_OpenAI_Compat, "https://api.kimi.com/coding/v1", Res.string.provider_variant_openai_compat),
         ),
     ),
     ProviderPreset(
         name = "方舟 Coding Plan",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://ark.cn-beijing.volces.com/api/coding/v3",
-        iconRes = R.drawable.ic_provider_doubao,
-        labelRes = R.string.provider_preset_ark_coding,
+        iconRes = Res.drawable.ic_provider_doubao,
+        labelRes = Res.string.provider_preset_ark_coding,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
         variants = listOf(
-            ProviderPresetVariant("Coding Plan", ProtocolType.Generic_OpenAI_Compat, "https://ark.cn-beijing.volces.com/api/coding/v3", R.string.provider_variant_coding),
-            ProviderPresetVariant("Standard API", ProtocolType.Doubao_ByteDance, "https://ark.cn-beijing.volces.com/api", R.string.provider_variant_standard),
+            ProviderPresetVariant("Coding Plan", ProtocolType.Generic_OpenAI_Compat, "https://ark.cn-beijing.volces.com/api/coding/v3", Res.string.provider_variant_coding),
+            ProviderPresetVariant("Standard API", ProtocolType.Doubao_ByteDance, "https://ark.cn-beijing.volces.com/api", Res.string.provider_variant_standard),
         ),
     ),
     ProviderPreset(
         name = "OpenRouter",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://openrouter.ai/api/v1",
-        iconRes = R.drawable.ic_provider_openrouter,
+        iconRes = Res.drawable.ic_provider_openrouter,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.OAUTH_ONE_CLICK,
         badges = listOf(ProviderPresetBadge.ONE_CLICK_OAUTH, ProviderPresetBadge.FREE_MODELS),
@@ -560,41 +685,41 @@ val PROVIDER_PRESETS = listOf(
         name = "SiliconFlow",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://api.siliconflow.cn/v1",
-        iconRes = R.drawable.ic_provider_siliconflow,
-        labelRes = R.string.provider_preset_siliconflow,
+        iconRes = Res.drawable.ic_provider_siliconflow,
+        labelRes = Res.string.provider_preset_siliconflow,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.STARTER_CREDIT, ProviderPresetBadge.FREE_MODELS),
         consoleKeyUrl = "https://cloud.siliconflow.cn/account/ak",
         variants = listOf(
-            ProviderPresetVariant("CN (.cn)", ProtocolType.Generic_OpenAI_Compat, "https://api.siliconflow.cn/v1", R.string.provider_variant_cn),
-            ProviderPresetVariant("International", ProtocolType.Generic_OpenAI_Compat, "https://api.siliconflow.com/v1", R.string.provider_variant_global),
+            ProviderPresetVariant("CN (.cn)", ProtocolType.Generic_OpenAI_Compat, "https://api.siliconflow.cn/v1", Res.string.provider_variant_cn),
+            ProviderPresetVariant("International", ProtocolType.Generic_OpenAI_Compat, "https://api.siliconflow.com/v1", Res.string.provider_variant_global),
         ),
     ),
     ProviderPreset(
         name = "ModelScope",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://api-inference.modelscope.cn/v1",
-        iconRes = R.drawable.ic_provider_qwen,
-        labelRes = R.string.provider_preset_modelscope,
+        iconRes = Res.drawable.ic_provider_qwen,
+        labelRes = Res.string.provider_preset_modelscope,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.FREE_DAILY),
         consoleKeyUrl = "https://modelscope.cn/my/myaccesstoken",
     ),
     // 本地与自定义
-    ProviderPreset("Local", ProtocolType.Local, "", R.drawable.ic_provider_local, R.string.provider_preset_local, ProviderPresetCategory.LOCAL_CUSTOM, region = ProviderPresetRegion.CUSTOM_LOCAL),
-    ProviderPreset("Custom", ProtocolType.Generic_OpenAI_Compat, "", R.drawable.ic_provider_custom, R.string.provider_preset_custom, ProviderPresetCategory.LOCAL_CUSTOM, region = ProviderPresetRegion.CUSTOM_LOCAL),
+    ProviderPreset("Local", ProtocolType.Local, "", Res.drawable.ic_provider_local, Res.string.provider_preset_local, ProviderPresetCategory.LOCAL_CUSTOM, region = ProviderPresetRegion.CUSTOM_LOCAL),
+    ProviderPreset("Custom", ProtocolType.Generic_OpenAI_Compat, "", Res.drawable.ic_provider_custom, Res.string.provider_preset_custom, ProviderPresetCategory.LOCAL_CUSTOM, region = ProviderPresetRegion.CUSTOM_LOCAL),
 )
 
 /** 通用协议按主机与路径精准匹配预设，保留自定义提供商的协议选择入口。 */
 internal fun matchProviderPreset(presets: List<ProviderPreset>, protocol: ProtocolType, baseUrl: String): ProviderPreset? {
-    fun parseUri(value: String): java.net.URI? = try {
+    fun parseUri(value: String): URI? = try {
         val trimmed = value.trim()
-        if (trimmed.isEmpty()) null else java.net.URI(trimmed)
+        if (trimmed.isEmpty()) null else URI(trimmed)
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: java.net.URISyntaxException) {
+    } catch (_: URISyntaxException) {
         null
     }
 
@@ -661,29 +786,32 @@ internal val CUSTOM_PROTOCOL_OPTIONS = listOf(
 
 internal const val PROVIDER_FORM_LIST_TAG = "provider_form_list"
 
+/** 跨端提供商新增/编辑页主入口：直接绑定 [ProviderSettingsViewModel]，桌面端隐藏 Tailscale/BuiltInProxy。 */
 @Composable
 fun ProviderFormScreen(
+    viewModel: ProviderSettingsViewModel,
     providerId: String? = null,
     onNavigateBack: () -> Unit,
-    onOpenTailscaleSettings: () -> Unit = {},
-    onOpenBuiltInProxySettings: () -> Unit = {},
     onNavigateToModels: () -> Unit = {},
     onNavigateToLocalModels: () -> Unit = {},
+    localInferenceAvailable: Boolean = LocalPlatformCapabilities.current.supportsLocalGgufInference,
     onSave: suspend (ProtocolType, String, CredentialUpdate, String, String?, Boolean) -> String = { _, _, _, _, _, _ -> "" },
+    apiSourceSection: (@Composable () -> Unit)? = null,
+    tailnetPeerSection: (@Composable () -> Unit)? = null,
+    addressHintSection: (@Composable () -> Unit)? = null,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val resources = androidx.compose.ui.platform.LocalResources.current
-    val app = context.applicationContext as InfinityApplication
-    val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
-    val availableProviderPresets = remember(app.localInferenceRuntimeGate.isAvailable) {
-        if (app.localInferenceRuntimeGate.isAvailable) {
+    val platformUiActions = LocalPlatformUiActions.current
+    val availableProviderPresets = remember(localInferenceAvailable) {
+        if (localInferenceAvailable) {
             PROVIDER_PRESETS
         } else {
             PROVIDER_PRESETS.filterNot { it.protocolType is ProtocolType.Local }
         }
     }
+    val presetLabels = availableProviderPresets.associateWith { it.label() }
+
     var sessionHeadersEnabled by remember { mutableStateOf(false) }
-    var sessionHeaderName by remember { mutableStateOf(com.promenar.infinity.data.model.SessionHeaderPolicy.DEFAULT_NAME) }
+    var sessionHeaderName by remember { mutableStateOf(SessionHeaderPolicy.DEFAULT_NAME) }
     var name by remember { mutableStateOf("") }
     var selectedPreset by remember { mutableStateOf(availableProviderPresets.first()) }
     var presetMenuExpanded by remember { mutableStateOf(false) }
@@ -702,27 +830,65 @@ fun ProviderFormScreen(
     var connectionTestFailureMessage by remember { mutableStateOf<String?>(null) }
     var legacyUnsupportedProtocol by remember { mutableStateOf<ProtocolType?>(null) }
     var recoveringUnknownProtocol by remember { mutableStateOf(false) }
-    // API 源不保存：未手动切换时跟随地址自动识别。
-    var manualApiSource by remember { mutableStateOf<ProviderApiSource?>(null) }
-    var useBuiltInProxy by remember { mutableStateOf(false) }
-    // 新建提供商时测试结果在保存拿到 ID 后再记录；编辑时记录载入时的连接参数，用于判断保存是否改了连接。
     var lastProbeResult by remember { mutableStateOf<ProviderConnectionProbeResult?>(null) }
     var loadedConnection by remember { mutableStateOf<Triple<ProtocolType, String, Boolean>?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    val tailnetState by app.tailnetManager.state.collectAsStateWithLifecycle()
-    val proxyState by app.builtInProxyManager.state.collectAsStateWithLifecycle()
+
     val noticeController = LocalInfinityNoticeController.current
-    val oauthFilledMsg = stringResource(R.string.oauth_openrouter_success_filled)
-    val openRouterOAuth = rememberOpenRouterOAuthController { apiKey ->
+    val oauthFilledMsg = stringResource(Res.string.oauth_openrouter_success_filled)
+    val scope = rememberCoroutineScope()
+    val latestOAuthCallback by rememberUpdatedState<(String) -> Unit> { apiKey ->
         secretInput = apiKey
         credentialUpdate = CredentialUpdate.Replace(apiKey)
         connectionTestState = ProviderConnectionTestState.Idle
         connectionTestFailureMessage = null
-        if (proxyState.running) useBuiltInProxy = true
         noticeController?.show(severity = InfinityNoticeSeverity.SUCCESS, message = oauthFilledMsg)
     }
+    val openRouterOAuth = remember(scope, platformUiActions) {
+        OpenRouterOAuthStateMachine(
+            scope = scope,
+            onApiKeyReceived = { latestOAuthCallback(it) },
+            openBrowser = { url -> platformUiActions.openExternalUrl(url) },
+            bindLoopback = {
+                val server = OpenRouterLoopbackServer.bind()
+                object : OpenRouterOAuthLoopbackHandle {
+                    override val callbackUrl: String get() = server.callbackUrl
+                    override suspend fun awaitCallback(expectedState: String): OpenRouterOAuthCallbackOutcome =
+                        when (val result = server.awaitAuthorizationCode(expectedState = expectedState)) {
+                            is OpenRouterCallbackResult.Authorized -> OpenRouterOAuthCallbackOutcome.Authorized(result.code)
+                            OpenRouterCallbackResult.StateMismatch -> OpenRouterOAuthCallbackOutcome.StateMismatch
+                            OpenRouterCallbackResult.TimedOut, is OpenRouterCallbackResult.Failed ->
+                                OpenRouterOAuthCallbackOutcome.Rejected
+                            OpenRouterCallbackResult.Cancelled -> OpenRouterOAuthCallbackOutcome.Cancelled
+                        }
+                    override fun close() = server.close()
+                }
+            },
+            generatePkce = {
+                val pair = OpenRouterOAuth.generatePkcePair()
+                OpenRouterOAuthPkce(pair.codeVerifier, pair.codeChallenge, pair.state)
+            },
+            buildAuthUrl = { callbackUrl, codeChallenge, state ->
+                OpenRouterOAuth.buildAuthorizationUrl(
+                    callbackUrl = callbackUrl,
+                    codeChallenge = codeChallenge,
+                    state = state,
+                )
+            },
+            exchangeCode = { code, codeVerifier ->
+                when (val result = OpenRouterOAuth.exchangeAuthorizationCodeWithRetry(code, codeVerifier)) {
+                    is OpenRouterExchangeResult.Success -> OpenRouterOAuthExchangeOutcome.Success(result.apiKey)
+                    is OpenRouterExchangeResult.NetworkOrBlocked -> OpenRouterOAuthExchangeOutcome.NetworkOrBlocked
+                    is OpenRouterExchangeResult.Rejected, OpenRouterExchangeResult.InvalidResponse ->
+                        OpenRouterOAuthExchangeOutcome.Rejected
+                }
+            },
+        )
+    }
+    DisposableEffect(openRouterOAuth) {
+        onDispose { openRouterOAuth.cancel() }
+    }
     val connectionProbe = ProviderConnectionProbe.processScoped
-    val scope = rememberCoroutineScope()
 
     LaunchedEffect(providerId) {
         if (providerId != null) {
@@ -732,10 +898,9 @@ fun ProviderFormScreen(
             val config = viewModel.getProviderSummary(providerId)
             if (config != null) {
                 unavailableLocalConfiguration =
-                    config.protocolType is ProtocolType.Local && !app.localInferenceRuntimeGate.isAvailable
+                    config.protocolType is ProtocolType.Local && !localInferenceAvailable
                 name = config.name.takeUnless(::isDefaultProviderName).orEmpty()
                 baseUrl = config.baseUrl
-                useBuiltInProxy = config.useBuiltInProxy
                 hasCredential = config.hasApiKey || config.hasVertexCredentials
                 originalUsesVertex = config.hasVertexCredentials
                 legacyUnsupportedProtocol = config.protocolType.takeIf(::isRetiredProviderProtocol)
@@ -746,14 +911,14 @@ fun ProviderFormScreen(
                         name = config.protocolType.persistedId,
                         protocolType = config.protocolType,
                         defaultBaseUrl = config.baseUrl,
-                        iconRes = config.protocolType.iconRes,
-                        labelRes = config.protocolType.labelRes,
+                        iconRes = config.protocolType.iconResource,
+                        labelRes = config.protocolType.labelResource,
                     )
                     else -> availableProviderPresets.last()
                 }
                 if (selectedPreset.name == "Custom") {
                     localProtocol = config.protocolType.takeUnless {
-                        it is ProtocolType.Local && !app.localInferenceRuntimeGate.isAvailable
+                        it is ProtocolType.Local && !localInferenceAvailable
                     } ?: ProtocolType.Generic_OpenAI_Compat
                     variantProtocol = null
                 } else if (config.protocolType != selectedPreset.protocolType) {
@@ -761,7 +926,7 @@ fun ProviderFormScreen(
                 } else {
                     variantProtocol = null
                 }
-                loadedConnection = Triple(config.protocolType, config.baseUrl, config.useBuiltInProxy)
+                loadedConnection = Triple(config.protocolType, config.baseUrl, false)
             } else {
                 viewModel.getUnsupportedProviderSummary(providerId)?.let { unsupported ->
                     recoveringUnknownProtocol = true
@@ -793,37 +958,21 @@ fun ProviderFormScreen(
         credentialUpdate = credentialUpdate,
     )
     val selectedUsesVertex = effectiveProtocol is ProtocolType.Google_VertexAI
-    val apiSource = if (effectiveProtocol is ProtocolType.Local) null
-        else providerApiSourceState(baseUrl, manualApiSource, tailnetState)
-    val showsTailnet = apiSource?.selected == ProviderApiSource.TAILNET
-    val effectiveUseBuiltInProxy = useBuiltInProxy && apiSource?.selected == ProviderApiSource.PUBLIC
-    val activeProxyNodeName = proxyState.activeNode?.let { id -> proxyState.nodes.firstOrNull { it.id == id }?.name }
-    LaunchedEffect(showsTailnet, tailnetState.phase) {
-        // 设备列表在设置页之外不会主动刷新；切到 Tailscale 内网时取一次最新节点。
-        if (showsTailnet && tailnetState.phase == com.promenar.infinity.data.tailnet.TailnetPhase.RUNNING) {
-            // 刷新失败只是沿用旧列表；离开页面时的取消必须继续向上传递。
-            try {
-                app.tailnetManager.refresh()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-            }
-        }
-    }
     val credentialKindMismatch = hasCredential && credentialUpdate is CredentialUpdate.Preserve &&
         originalUsesVertex != null && originalUsesVertex != selectedUsesVertex
-
     val sessionHeaderNameValid = (!sessionHeadersEnabled && sessionHeaderName.isEmpty()) ||
-        com.promenar.infinity.data.model.SessionHeaderPolicy.isValidName(sessionHeaderName)
-    val saveWithSessionHeaders: suspend (ProtocolType, String, CredentialUpdate, String, String?) -> String = { protocol, url, credential, model, providerName ->
-        check(sessionHeaderNameValid) { "会话请求头名称无效" }
-        val savedEnabled = sessionHeadersEnabled
-        val savedName = sessionHeaderName
-        val savedProxy = effectiveUseBuiltInProxy
-        val savedId = onSave(protocol, url, credential, model, providerName, savedProxy)
-        viewModel.saveProviderSessionHeaders(savedId, savedEnabled, savedName)
-        savedId
-    }
+        SessionHeaderPolicy.isValidName(sessionHeaderName)
+
+    val saveWithSessionHeaders: suspend (ProtocolType, String, CredentialUpdate, String, String?) -> String =
+        { protocol, url, credential, model, providerName ->
+            check(sessionHeaderNameValid) { "会话请求头名称无效" }
+            val savedEnabled = sessionHeadersEnabled
+            val savedName = sessionHeaderName
+            val savedId = onSave(protocol, url, credential, model, providerName, false)
+            viewModel.saveProviderSessionHeaders(savedId, savedEnabled, savedName)
+            savedId
+        }
+
     val launchSave: () -> Unit = {
         if (!isSaving && connectionTestState != ProviderConnectionTestState.Testing &&
             endpointValid && !protocolUnsupported && !legacyMigrationBlocked && !credentialKindMismatch && sessionHeaderNameValid
@@ -833,7 +982,7 @@ fun ProviderFormScreen(
             scope.launch {
                 try {
                     val testedCurrentInput = connectionTestState != ProviderConnectionTestState.Idle
-                    val connectionChanged = loadedConnection != Triple(effectiveProtocol, baseUrl, effectiveUseBuiltInProxy) ||
+                    val connectionChanged = loadedConnection != Triple(effectiveProtocol, baseUrl, false) ||
                         credentialUpdate !is CredentialUpdate.Preserve
                     val savedId = saveWithSessionHeaders(
                         effectiveProtocol,
@@ -845,7 +994,6 @@ fun ProviderFormScreen(
                     if (providerId == null && testedCurrentInput) {
                         lastProbeResult?.let { viewModel.recordProviderConnectionTest(savedId, it) }
                     } else if (providerId != null && !testedCurrentInput && connectionChanged) {
-                        // 连接参数已变而没有重新测试：旧的测试结果不再代表当前配置。
                         viewModel.clearProviderConnectionTest(savedId)
                     }
                     if (providerId != null) {
@@ -871,6 +1019,7 @@ fun ProviderFormScreen(
             connectionTestState = ProviderConnectionTestState.Testing
             connectionTestFailureMessage = null
             scope.launch {
+                val proxyUnavailableMsg = getString(Res.string.provider_form_test_failed_proxy_unavailable)
                 val probeResult = withContext(Dispatchers.IO) {
                     try {
                         if (effectiveProtocol is ProtocolType.Local) {
@@ -888,17 +1037,19 @@ fun ProviderFormScreen(
                             }
                             try {
                                 val credential = transient.concatToString()
-                                connectionProbe.probe(UnifiedProviderConfig(
-                                    protocolType = effectiveProtocol,
-                                    baseUrl = baseUrl,
-                                    apiKey = if (selectedUsesVertex) "" else credential,
-                                    defaultModel = "",
-                                    serviceAccountJson = if (selectedUsesVertex) credential else "",
-                                    projectId = "",
-                                    location = VERTEX_DEFAULT_LOCATION,
-                                    useBuiltInProxy = effectiveUseBuiltInProxy,
-                                    providerId = providerId,
-                                ))
+                                connectionProbe.probe(
+                                    UnifiedProviderConfig(
+                                        protocolType = effectiveProtocol,
+                                        baseUrl = baseUrl,
+                                        apiKey = if (selectedUsesVertex) "" else credential,
+                                        defaultModel = "",
+                                        serviceAccountJson = if (selectedUsesVertex) credential else "",
+                                        projectId = "",
+                                        location = VERTEX_DEFAULT_LOCATION,
+                                        useBuiltInProxy = false,
+                                        providerId = providerId,
+                                    ),
+                                )
                             } finally {
                                 transient.fill('\u0000')
                             }
@@ -907,12 +1058,12 @@ fun ProviderFormScreen(
                         throw cancelled
                     } catch (_: BuiltInProxyUnavailableException) {
                         ProviderConnectionProbeResult.Failure(
-                            com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE,
-                            detail = resources.getString(R.string.provider_form_test_failed_proxy_unavailable),
+                            ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE,
+                            detail = proxyUnavailableMsg,
                         )
                     } catch (_: Exception) {
                         ProviderConnectionProbeResult.Failure(
-                            com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE,
+                            ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE,
                         )
                     }
                 }
@@ -929,22 +1080,18 @@ fun ProviderFormScreen(
                     }
                     is ProviderConnectionProbeResult.Failure -> {
                         val reasonText = probeResult.detail?.takeIf {
-                            probeResult.reason == com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE
-                        } ?: when (probeResult.reason) {
-                            com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.AUTHENTICATION_REJECTED ->
-                                resources.getString(R.string.provider_form_test_failed_auth)
-                            com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE ->
-                                resources.getString(R.string.provider_form_test_failed_network)
-                            com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.ENDPOINT_INVALID ->
-                                resources.getString(R.string.provider_form_test_failed_endpoint)
-                            com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.CREDENTIALS_INVALID ->
-                                resources.getString(R.string.provider_form_test_failed_credentials)
-                            com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.CREDENTIALS_MISSING ->
-                                resources.getString(R.string.provider_form_test_failed_missing)
-                            com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure.RESPONSE_INVALID ->
-                                resources.getString(R.string.provider_form_test_failed_response)
-                        }
-                        val prefix = resources.getString(R.string.common_cd_failed)
+                            probeResult.reason == ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE
+                        } ?: getString(
+                            when (probeResult.reason) {
+                                ProviderConnectionProbeFailure.AUTHENTICATION_REJECTED -> Res.string.provider_form_test_failed_auth
+                                ProviderConnectionProbeFailure.NETWORK_UNAVAILABLE -> Res.string.provider_form_test_failed_network
+                                ProviderConnectionProbeFailure.ENDPOINT_INVALID -> Res.string.provider_form_test_failed_endpoint
+                                ProviderConnectionProbeFailure.CREDENTIALS_INVALID -> Res.string.provider_form_test_failed_credentials
+                                ProviderConnectionProbeFailure.CREDENTIALS_MISSING -> Res.string.provider_form_test_failed_missing
+                                ProviderConnectionProbeFailure.RESPONSE_INVALID -> Res.string.provider_form_test_failed_response
+                            },
+                        )
+                        val prefix = getString(Res.string.common_cd_failed)
                         connectionTestFailureMessage = if (probeResult.statusCode != null) {
                             "$prefix (HTTP ${probeResult.statusCode})：$reasonText"
                         } else {
@@ -1014,15 +1161,15 @@ fun ProviderFormScreen(
         val host = routeGlobalNotice ?: return@LaunchedEffect
         if (previous == currentNoticeKey) return@LaunchedEffect
         val terminalNotice: Pair<InfinityStatusKind, String>? = when {
-            saveFailed -> InfinityStatusKind.Error to resources.getString(R.string.provider_form_save_failed)
+            saveFailed -> InfinityStatusKind.Error to getString(Res.string.provider_form_save_failed)
             else -> when (connectionTestState) {
                 ProviderConnectionTestState.Idle, ProviderConnectionTestState.Testing -> null
                 ProviderConnectionTestState.Success ->
-                    InfinityStatusKind.Success to resources.getString(R.string.provider_form_connection_ok)
+                    InfinityStatusKind.Success to getString(Res.string.provider_form_connection_ok)
                 ProviderConnectionTestState.Unavailable ->
-                    InfinityStatusKind.Info to resources.getString(R.string.provider_form_connection_unavailable)
+                    InfinityStatusKind.Info to getString(Res.string.provider_form_connection_unavailable)
                 ProviderConnectionTestState.Error -> InfinityStatusKind.Error to
-                    (connectionTestFailureMessage ?: resources.getString(R.string.common_cd_failed))
+                    (connectionTestFailureMessage ?: getString(Res.string.common_cd_failed))
             }
         }
         val (kind, message) = terminalNotice ?: return@LaunchedEffect
@@ -1057,18 +1204,6 @@ fun ProviderFormScreen(
             sessionHeadersEnabled = sessionHeadersEnabled,
             sessionHeaderName = sessionHeaderName,
             sessionHeaderNameValid = sessionHeaderNameValid,
-            apiSource = apiSource,
-            tailnetInfo = ProviderTailnetInfo(
-                selfName = tailnetState.summary?.selfName,
-                tailnetName = tailnetState.summary?.tailnetName,
-                peers = tailnetState.peers,
-            ),
-            useBuiltInProxy = useBuiltInProxy,
-            builtInProxyInfo = ProviderBuiltInProxyInfo(
-                available = app.builtInProxyManager.available,
-                running = proxyState.running,
-                activeNodeName = activeProxyNodeName,
-            ),
             openRouterOAuthState = openRouterOAuth.uiState,
             deleteEntry = UnavailableReasons.providerDeleteEntry(providerId),
         ),
@@ -1080,10 +1215,9 @@ fun ProviderFormScreen(
                 variantProtocol = null
                 openRouterOAuth.cancel()
                 if (preset.name != "Custom" && preset.name != "Local") {
-                    name = preset.label(resources)
+                    name = presetLabels[preset] ?: preset.name
                     baseUrl = preset.defaultBaseUrl
                 }
-                manualApiSource = null
                 presetMenuExpanded = false
                 connectionTestState = ProviderConnectionTestState.Idle
                 connectionTestFailureMessage = null
@@ -1091,7 +1225,6 @@ fun ProviderFormScreen(
             onVariantSelected = { variant ->
                 variantProtocol = variant.protocolType
                 baseUrl = variant.baseUrl
-                manualApiSource = null
                 connectionTestState = ProviderConnectionTestState.Idle
                 connectionTestFailureMessage = null
             },
@@ -1134,34 +1267,23 @@ fun ProviderFormScreen(
             onSessionHeadersEnabled = { sessionHeadersEnabled = it },
             onSessionHeaderName = { sessionHeaderName = it },
             onLocalPrimaryAction = launchLocalPrimary,
-            onApiSourceSelected = { manualApiSource = it },
-            onUseBuiltInProxyChange = {
-                useBuiltInProxy = it
-                connectionTestState = ProviderConnectionTestState.Idle
-                connectionTestFailureMessage = null
-            },
-            onTailnetPeerSelected = { peer ->
-                com.promenar.infinity.data.tailnet.TailnetEndpoints.addressForPeer(peer, baseUrl)?.let { address ->
-                    baseUrl = address
-                    connectionTestState = ProviderConnectionTestState.Idle
-                    connectionTestFailureMessage = null
-                }
-            },
-            onOpenTailscaleSettings = onOpenTailscaleSettings,
-            onOpenBuiltInProxySettings = onOpenBuiltInProxySettings,
             onStartOpenRouterOAuth = openRouterOAuth::start,
             onRetryOpenRouterOAuth = openRouterOAuth::retry,
             onReopenOpenRouterOAuth = openRouterOAuth::reopenBrowser,
             onCancelOpenRouterOAuth = openRouterOAuth::cancel,
-            onOpenConsoleKeyUrl = { url -> openExternalBrowserUrl(context, url) },
+            onOpenConsoleKeyUrl = { url -> platformUiActions.openExternalUrl(url) },
             onDelete = { showDeleteConfirm = true },
         ),
+        apiSourceSection = apiSourceSection,
+        tailnetPeerSection = tailnetPeerSection,
+        addressHintSection = addressHintSection,
     )
+
     if (showDeleteConfirm && providerId != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.settings_delete_provider_title),
-            message = stringResource(R.string.settings_delete_provider_message),
-            confirmText = stringResource(R.string.settings_btn_delete),
+            title = stringResource(Res.string.settings_delete_provider_title),
+            message = stringResource(Res.string.settings_delete_provider_message),
+            confirmText = stringResource(Res.string.settings_btn_delete),
             onConfirm = {
                 showDeleteConfirm = false
                 viewModel.deleteProvider(providerId)
@@ -1174,6 +1296,28 @@ fun ProviderFormScreen(
     }
 }
 
+/** 平台默认的接口来源区（Android 在未显式传 slot 时兼容渲染公网/Tailscale 与内置代理；桌面端为空）。 */
+@Composable
+internal expect fun DefaultProviderFormApiSourceSection(
+    state: ProviderFormUiState,
+    actions: ProviderFormActions,
+)
+
+/** 平台默认的 Tailnet 设备选择区（Android 兼容渲染；桌面端为空）。 */
+@Composable
+internal expect fun DefaultProviderFormTailnetPeerSection(
+    state: ProviderFormUiState,
+    actions: ProviderFormActions,
+    initialPeerPickerOpen: Boolean,
+)
+
+/** 平台默认的地址路径提示区（Android 兼容渲染；桌面端为空）。 */
+@Composable
+internal expect fun DefaultProviderFormAddressHintSection(
+    state: ProviderFormUiState,
+    actions: ProviderFormActions,
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ProviderFormContent(
@@ -1182,17 +1326,22 @@ internal fun ProviderFormContent(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     initialPeerPickerOpen: Boolean = false,
+    apiSourceSection: (@Composable () -> Unit)? = null,
+    tailnetPeerSection: (@Composable () -> Unit)? = null,
+    addressHintSection: (@Composable () -> Unit)? = null,
 ) {
     val title = when {
         state.isEditing && state.name.isNotBlank() -> state.name
-        state.isEditing -> stringResource(R.string.provider_form_title_edit)
-        else -> stringResource(R.string.provider_form_title_add)
+        state.isEditing -> stringResource(Res.string.provider_form_title_edit)
+        else -> stringResource(Res.string.provider_form_title_add)
     }
     InfinitySettingsPageLayout(
         title = title,
         onBack = actions.onBack,
         modifier = modifier,
     ) { contentPadding ->
+        val density = LocalDensity.current
+        val imeVisible = WindowInsets.ime.getBottom(density) > 0
         // 键盘弹出时只让出键盘高出导航栏的部分：底部按钮栏自带导航栏内边距，整段 imePadding 会把导航栏算两次。
         Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars))) {
             LazyColumn(
@@ -1203,17 +1352,17 @@ internal fun ProviderFormContent(
             ) {
                 if (state.unavailableLocalConfiguration) {
                     animatedFormItem("local-unavailable") {
-                        ProviderFormNotice(stringResource(R.string.local_inference_release_unavailable))
+                        ProviderFormNotice(stringResource(Res.string.local_inference_release_unavailable))
                     }
                 }
                 if (state.legacyMigrationBlocked) {
                     animatedFormItem("legacy-migration") {
-                        ProviderFormNotice(stringResource(R.string.provider_form_legacy_migration_required))
+                        ProviderFormNotice(stringResource(Res.string.provider_form_legacy_migration_required))
                     }
                 }
                 // 提供商：预设、自定义协议与显示名称。
                 animatedFormItem("preset") {
-                    InfinitySettingsSection(title = stringResource(R.string.provider_form_group_provider)) {
+                    InfinitySettingsSection(title = stringResource(Res.string.provider_form_group_provider)) {
                         ProviderPresetSelector(state = state, actions = actions)
                         if (state.selectedPreset.name == "Custom") {
                             InfinityGroupDivider()
@@ -1222,10 +1371,10 @@ internal fun ProviderFormContent(
                         if (!state.isLocal) {
                             InfinityGroupDivider()
                             InfinityFieldRow(
-                                label = stringResource(R.string.provider_form_label_name),
+                                label = stringResource(Res.string.provider_form_label_name),
                                 value = state.name,
                                 onValueChange = actions.onNameChange,
-                                placeholder = stringResource(R.string.provider_form_placeholder_name),
+                                placeholder = stringResource(Res.string.provider_form_placeholder_name),
                             )
                         }
                     }
@@ -1236,7 +1385,14 @@ internal fun ProviderFormContent(
                     }
                 } else {
                     animatedFormItem("interface-section") {
-                        ProviderInterfaceSection(state = state, actions = actions, initialPeerPickerOpen = initialPeerPickerOpen)
+                        ProviderInterfaceSection(
+                            state = state,
+                            actions = actions,
+                            initialPeerPickerOpen = initialPeerPickerOpen,
+                            apiSourceSection = apiSourceSection,
+                            tailnetPeerSection = tailnetPeerSection,
+                            addressHintSection = addressHintSection,
+                        )
                     }
                     animatedFormItem("cloud-section") {
                         CloudProviderSection(state = state, actions = actions)
@@ -1253,7 +1409,7 @@ internal fun ProviderFormContent(
                 if (state.deleteEntry != UnavailableReasons.ProviderDeleteEntry.HIDDEN) {
                     animatedFormItem("delete") {
                         InfinityButton(
-                            text = stringResource(R.string.provider_form_delete),
+                            text = stringResource(Res.string.provider_form_delete),
                             onClick = actions.onDelete,
                             variant = InfinityButtonVariant.DestructiveSurface,
                             size = InfinityButtonSize.Large,
@@ -1280,8 +1436,10 @@ internal fun ProviderFormContent(
                             top = 10.dp,
                             end = InfinitySpacing.ScreenHorizontal,
                             // 键盘弹出时按钮贴近键盘，只留小间距；收起后保持原有手势区留白。
-                            bottom = contentPadding.calculateBottomPadding() -
-                                if (WindowInsets.isImeVisible) ProviderFormActionsImeTrim else 0.dp,
+                            bottom = (
+                                contentPadding.calculateBottomPadding() -
+                                    if (imeVisible) ProviderFormActionsImeTrim else 0.dp
+                                ).coerceAtLeast(0.dp),
                         ),
                     )
                 }
@@ -1301,10 +1459,27 @@ private fun LazyListScope.animatedFormItem(key: String, content: @Composable () 
 private val ProviderProtocolPopoverWidth = 360.dp
 
 @Composable
+private fun ProviderPresetBadgePill(
+    badge: ProviderPresetBadge,
+    modifier: Modifier = Modifier,
+) {
+    val tone = when (badge.tone) {
+        ProviderBadgeTone.PRIMARY -> ProviderPresetBadgeChipTone.PRIMARY
+        ProviderBadgeTone.SUCCESS -> ProviderPresetBadgeChipTone.SUCCESS
+        ProviderBadgeTone.NEUTRAL -> ProviderPresetBadgeChipTone.NEUTRAL
+    }
+    ProviderPresetBadgeChip(
+        label = stringResource(badge.labelResource),
+        tone = tone,
+        modifier = modifier,
+    )
+}
+
+@Composable
 private fun ProviderProtocolSelector(state: ProviderFormUiState, actions: ProviderFormActions) {
     val anchor = rememberInfinityPopoverAnchor()
     InfinityValueRow(
-        title = stringResource(R.string.provider_form_protocol_type),
+        title = stringResource(Res.string.provider_form_protocol_type),
         value = state.localProtocol.label(),
         onClick = { if (!anchor.consumeRecentDismiss()) actions.onProtocolMenuExpandedChange(true) },
         modifier = Modifier.infinityPopoverAnchor(anchor).testTag("provider_protocol_picker"),
@@ -1312,17 +1487,17 @@ private fun ProviderProtocolSelector(state: ProviderFormUiState, actions: Provid
     InfinityBottomSheet(
         show = state.protocolMenuExpanded,
         scrollContent = true,
-        title = stringResource(R.string.provider_form_protocol_type),
+        title = stringResource(Res.string.provider_form_protocol_type),
         onDismiss = { actions.onProtocolMenuExpandedChange(false) },
         popover = InfinityPopoverSpec(anchor, width = ProviderProtocolPopoverWidth),
     ) {
         CUSTOM_PROTOCOL_OPTIONS.forEach { protocol ->
             val selected = protocol == state.localProtocol
-            val (drawableRes, fallbackIcon, brandKey) = when (protocol) {
-                ProtocolType.Generic_OpenAI_Compat -> Triple(R.drawable.ic_provider_openai, null, "openai")
+            val (drawable, fallbackIcon, brandKey) = when (protocol) {
+                ProtocolType.Generic_OpenAI_Compat -> Triple(Res.drawable.ic_provider_openai, null, "openai")
                 ProtocolType.OpenAI_Responses -> Triple(null, Icons.Rounded.Hub, "openai")
-                ProtocolType.Anthropic_Messages -> Triple(R.drawable.ic_provider_anthropic, null, "anthropic")
-                ProtocolType.Google_Gemini -> Triple(R.drawable.ic_provider_gemini, null, "google")
+                ProtocolType.Anthropic_Messages -> Triple(Res.drawable.ic_provider_anthropic, null, "anthropic")
+                ProtocolType.Google_Gemini -> Triple(Res.drawable.ic_provider_gemini, null, "google")
                 else -> Triple(null, Icons.Rounded.Psychology, null)
             }
             InfinityOptionItem(
@@ -1330,7 +1505,7 @@ private fun ProviderProtocolSelector(state: ProviderFormUiState, actions: Provid
                 subtitle = protocol.defaultPath.takeIf(String::isNotEmpty),
                 subtitleIsIdentifier = true,
                 icon = fallbackIcon,
-                drawableRes = drawableRes,
+                drawable = drawable,
                 accentColor = brandAccentColor(brandKey),
                 selected = selected,
                 onClick = {
@@ -1347,11 +1522,11 @@ private fun ProviderProtocolSelector(state: ProviderFormUiState, actions: Provid
 @Composable
 private fun ProviderPresetSelector(state: ProviderFormUiState, actions: ProviderFormActions) {
     val anchor = rememberInfinityPopoverAnchor()
-    val resources = androidx.compose.ui.platform.LocalResources.current
-    val title = stringResource(R.string.provider_form_preset_title)
+    val title = stringResource(Res.string.provider_form_preset_title)
     val selectedLabel = state.selectedPreset.label()
     val hostOnly = providerHostLabel(state.selectedPreset.defaultBaseUrl).takeIf { it.isNotEmpty() }
     var presetQuery by remember(state.presetMenuExpanded) { mutableStateOf("") }
+    val presetLabels = state.availablePresets.associateWith { it.label() }
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
@@ -1390,7 +1565,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                     overflow = TextOverflow.Ellipsis,
                 )
                 state.selectedPreset.badges.forEach { badge ->
-                    ProviderPresetBadgeChip(badge)
+                    ProviderPresetBadgePill(badge)
                 }
             }
             if (hostOnly != null) {
@@ -1399,7 +1574,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1421,7 +1596,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
         InfinitySearchBar(
             value = presetQuery,
             onValueChange = { presetQuery = it },
-            placeholder = stringResource(R.string.provider_preset_search_placeholder),
+            placeholder = stringResource(Res.string.provider_preset_search_placeholder),
             borderless = true,
             modifier = Modifier
                 .padding(bottom = 10.dp)
@@ -1439,7 +1614,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                 preset.region == region && (
                     trimmedQuery.isEmpty() ||
                         preset.name.contains(trimmedQuery, ignoreCase = true) ||
-                        preset.label(resources).contains(trimmedQuery, ignoreCase = true) ||
+                        presetLabels[preset].orEmpty().contains(trimmedQuery, ignoreCase = true) ||
                         preset.defaultBaseUrl.contains(trimmedQuery, ignoreCase = true)
                     )
             }
@@ -1456,7 +1631,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                         val itemHost = providerHostLabel(preset.defaultBaseUrl).takeIf { it.isNotEmpty() }
                         val subtitle = when {
                             itemHost != null && preset.variants.size > 1 -> {
-                                val countLabel = stringResource(R.string.provider_preset_variants_count, preset.variants.size)
+                                val countLabel = stringResource(Res.string.provider_preset_variants_count, preset.variants.size)
                                 "$itemHost · $countLabel" // wrap-check: allow 预设主机与变体数摘要
                             }
                             itemHost != null -> itemHost
@@ -1486,7 +1661,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                                 ) {
                                     InfinityScrollingLine(modifier = Modifier.weight(1f, fill = false)) {
                                         Text(
-                                            text = preset.label(),
+                                            text = presetLabels[preset] ?: preset.name,
                                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                                             color = scheme.onSurface,
                                             maxLines = 1,
@@ -1494,7 +1669,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                                         )
                                     }
                                     preset.badges.forEach { badge ->
-                                        ProviderPresetBadgeChip(badge)
+                                        ProviderPresetBadgePill(badge)
                                     }
                                 }
                                 if (subtitle != null) {
@@ -1569,14 +1744,16 @@ internal fun ProviderPresetIcon(preset: ProviderPreset, selected: Boolean, tileS
     }
 }
 
-/** 接口：公网 / Tailscale 内网分段与状态行、预设端点变体快切、tailnet 设备、接口地址与地址提示；仅内网时显示脚注。 */
+/** 接口：可选平台 API 源（公网 / Tailscale / 内置代理）、预设端点变体快切、可选设备行、接口地址与可选地址提示。 */
 @Composable
 private fun ProviderInterfaceSection(
     state: ProviderFormUiState,
     actions: ProviderFormActions,
     initialPeerPickerOpen: Boolean,
+    apiSourceSection: (@Composable () -> Unit)?,
+    tailnetPeerSection: (@Composable () -> Unit)?,
+    addressHintSection: (@Composable () -> Unit)?,
 ) {
-    val tailnet = state.apiSource?.selected == ProviderApiSource.TAILNET
     val variants = state.selectedPreset.variants
     val effectiveProtocol = when {
         state.selectedPreset.name == "Custom" -> state.localProtocol
@@ -1584,20 +1761,13 @@ private fun ProviderInterfaceSection(
         else -> state.selectedPreset.protocolType
     }
     InfinitySettingsSection(
-        title = stringResource(R.string.provider_form_group_interface),
+        title = stringResource(Res.string.provider_form_group_interface),
     ) {
-        state.apiSource?.let { source ->
-            ProviderApiSourceRows(
-                source = source,
-                tailnet = state.tailnetInfo,
-                onSourceSelected = actions.onApiSourceSelected,
-                onOpenTailscaleSettings = actions.onOpenTailscaleSettings,
-                useBuiltInProxy = state.useBuiltInProxy,
-                builtInProxy = state.builtInProxyInfo,
-                onUseBuiltInProxyChange = actions.onUseBuiltInProxyChange,
-                onOpenBuiltInProxySettings = actions.onOpenBuiltInProxySettings,
-            )
+        if (apiSourceSection != null) {
+            apiSourceSection()
             InfinityGroupDivider()
+        } else {
+            DefaultProviderFormApiSourceSection(state = state, actions = actions)
         }
         if (variants.size > 1) {
             val activeVariant = variants.firstOrNull { variant ->
@@ -1611,7 +1781,7 @@ private fun ProviderInterfaceSection(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.provider_preset_variant_title),
+                    text = stringResource(Res.string.provider_preset_variant_title),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1638,36 +1808,40 @@ private fun ProviderInterfaceSection(
             }
             InfinityGroupDivider()
         }
-        // 选 Tailscale 内网时先选设备，接口地址随之填好。
-        if (tailnet && selectableTailnetPeers(state.tailnetInfo.peers).isNotEmpty()) {
-            TailnetPeerPicker(
-                peers = state.tailnetInfo.peers,
-                baseUrl = state.baseUrl,
-                onPeerSelected = actions.onTailnetPeerSelected,
-                initialOpen = initialPeerPickerOpen,
-            )
+        if (tailnetPeerSection != null) {
+            tailnetPeerSection()
             InfinityGroupDivider()
+        } else {
+            DefaultProviderFormTailnetPeerSection(
+                state = state,
+                actions = actions,
+                initialPeerPickerOpen = initialPeerPickerOpen,
+            )
         }
         InfinityFieldRow(
-            label = stringResource(R.string.provider_form_label_url),
+            label = stringResource(Res.string.provider_form_label_url),
             value = state.baseUrl,
             onValueChange = actions.onBaseUrlChange,
-            placeholder = stringResource(R.string.provider_form_placeholder_url),
+            placeholder = stringResource(Res.string.provider_form_placeholder_url),
             monospace = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            help = com.promenar.infinity.ui.common.cleartextUrlHelp(state.baseUrl),
+            help = cleartextUrlHelp(state.baseUrl),
             error = if (!state.endpointValid) {
                 stringResource(
                     when {
-                        state.protocolUnsupported -> R.string.provider_form_protocol_unsupported
-                        else -> R.string.provider_form_http_url_required
+                        state.protocolUnsupported -> Res.string.provider_form_protocol_unsupported
+                        else -> Res.string.provider_form_http_url_required
                     },
                 )
             } else {
                 null
             },
         )
-        ProviderAddressHint(hint = state.apiSource?.hint, onSourceSelected = actions.onApiSourceSelected)
+        if (addressHintSection != null) {
+            addressHintSection()
+        } else {
+            DefaultProviderFormAddressHintSection(state = state, actions = actions)
+        }
     }
 }
 
@@ -1675,11 +1849,12 @@ private fun ProviderInterfaceSection(
 @Composable
 private fun CloudProviderSection(state: ProviderFormUiState, actions: ProviderFormActions) {
     val scheme = MaterialTheme.colorScheme
+    val platformUiActions = LocalPlatformUiActions.current
     val supportsOAuth = state.selectedPreset.supportsOAuth
     val consoleUrl = state.selectedPreset.consoleKeyUrl?.takeUnless { state.usesVertexCredential }
     InfinitySettingsSection(
-        title = stringResource(R.string.provider_form_group_credentials),
-        footer = stringResource(R.string.provider_form_credentials_footer),
+        title = stringResource(Res.string.provider_form_group_credentials),
+        footer = stringResource(Res.string.provider_form_credentials_footer),
         typographicFooter = true,
     ) {
         if (supportsOAuth) {
@@ -1703,16 +1878,23 @@ private fun CloudProviderSection(state: ProviderFormUiState, actions: ProviderFo
             ) {
                 Text(
                     text = stringResource(
-                        if (supportsOAuth) R.string.provider_form_manual_key_hint
-                        else R.string.provider_form_console_helper_label,
+                        if (supportsOAuth) Res.string.provider_form_manual_key_hint
+                        else Res.string.provider_form_console_helper_label,
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 InfinityButton(
-                    text = stringResource(R.string.provider_form_get_key_console),
-                    onClick = { actions.onOpenConsoleKeyUrl(consoleUrl) },
+                    text = stringResource(Res.string.provider_form_get_key_console),
+                    onClick = {
+                        val handler = actions.onOpenConsoleKeyUrl
+                        if (handler != null) {
+                            handler(consoleUrl)
+                        } else {
+                            platformUiActions.openExternalUrl(consoleUrl)
+                        }
+                    },
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
                     trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -1733,19 +1915,19 @@ private fun CloudProviderSection(state: ProviderFormUiState, actions: ProviderFo
             },
             placeholder = stringResource(
                 if (state.usesVertexCredential) {
-                    R.string.provider_form_paste_json
+                    Res.string.provider_form_paste_json
                 } else {
-                    R.string.provider_form_placeholder_api_key
+                    Res.string.provider_form_placeholder_api_key
                 },
             ),
             label = stringResource(
                 if (state.usesVertexCredential) {
-                    R.string.provider_form_label_sa
+                    Res.string.provider_form_label_sa
                 } else {
-                    R.string.provider_form_label_api_key
+                    Res.string.provider_form_label_api_key
                 },
             ),
-            supportingText = if (state.credentialKindMismatch) stringResource(R.string.provider_form_credential_kind_changed) else null,
+            supportingText = if (state.credentialKindMismatch) stringResource(Res.string.provider_form_credential_kind_changed) else null,
             isError = state.credentialKindMismatch,
             frameless = true,
         )
@@ -1763,6 +1945,7 @@ private fun ProviderFormOpenRouterOAuthBanner(
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
+    val supportsBuiltInProxy = LocalPlatformCapabilities.current.supportsBuiltInProxy
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1788,18 +1971,18 @@ private fun ProviderFormOpenRouterOAuthBanner(
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = stringResource(R.string.oauth_openrouter_card_title),
+                            text = stringResource(Res.string.oauth_openrouter_card_title),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.oauth_openrouter_card_subtitle),
+                            text = stringResource(Res.string.oauth_openrouter_card_subtitle),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                             color = scheme.onSurfaceVariant,
                         )
                     }
                     InfinityButton(
-                        text = stringResource(R.string.oauth_openrouter_btn_signin),
+                        text = stringResource(Res.string.oauth_openrouter_btn_signin),
                         onClick = onStart,
                         variant = InfinityButtonVariant.AccentSurface,
                         size = InfinityButtonSize.Compact,
@@ -1827,14 +2010,14 @@ private fun ProviderFormOpenRouterOAuthBanner(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = stringResource(
-                                    if (exchanging) R.string.oauth_openrouter_exchanging_title
-                                    else R.string.oauth_openrouter_waiting_title,
+                                    if (exchanging) Res.string.oauth_openrouter_exchanging_title
+                                    else Res.string.oauth_openrouter_waiting_title,
                                 ),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.onSurface,
                             )
                             Text(
-                                text = stringResource(R.string.oauth_openrouter_waiting_desc),
+                                text = stringResource(Res.string.oauth_openrouter_waiting_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -1843,14 +2026,14 @@ private fun ProviderFormOpenRouterOAuthBanner(
                     if (!exchanging) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             InfinityButton(
-                                text = stringResource(R.string.common_cancel),
+                                text = stringResource(Res.string.common_cancel),
                                 onClick = onCancel,
                                 variant = InfinityButtonVariant.Outline,
                                 size = InfinityButtonSize.Compact,
                                 modifier = Modifier.weight(1f),
                             )
                             InfinityButton(
-                                text = stringResource(R.string.oauth_openrouter_btn_reopen),
+                                text = stringResource(Res.string.oauth_openrouter_btn_reopen),
                                 onClick = onReopen,
                                 variant = InfinityButtonVariant.Surface,
                                 size = InfinityButtonSize.Compact,
@@ -1866,10 +2049,10 @@ private fun ProviderFormOpenRouterOAuthBanner(
                 val tint = if (isNetwork) domain.warning else scheme.error
                 val titleText = stringResource(
                     when (oauthState.kind) {
-                        OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED -> R.string.oauth_openrouter_err_network_title
-                        OpenRouterOAuthFailureKind.REJECTED -> R.string.oauth_openrouter_err_rejected
-                        OpenRouterOAuthFailureKind.STATE_MISMATCH -> R.string.oauth_openrouter_err_state
-                        OpenRouterOAuthFailureKind.BROWSER_UNAVAILABLE -> R.string.oauth_openrouter_err_browser
+                        OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED -> Res.string.oauth_openrouter_err_network_title
+                        OpenRouterOAuthFailureKind.REJECTED -> Res.string.oauth_openrouter_err_rejected
+                        OpenRouterOAuthFailureKind.STATE_MISMATCH -> Res.string.oauth_openrouter_err_state
+                        OpenRouterOAuthFailureKind.BROWSER_UNAVAILABLE -> Res.string.oauth_openrouter_err_browser
                     },
                 )
                 if (!isNetwork) {
@@ -1896,7 +2079,7 @@ private fun ProviderFormOpenRouterOAuthBanner(
                             modifier = Modifier.weight(1f),
                         )
                         InfinityButton(
-                            text = stringResource(R.string.oauth_openrouter_btn_retry),
+                            text = stringResource(Res.string.oauth_openrouter_btn_retry),
                             onClick = onRetry,
                             variant = InfinityButtonVariant.AccentSurface,
                             size = InfinityButtonSize.Compact,
@@ -1932,20 +2115,22 @@ private fun ProviderFormOpenRouterOAuthBanner(
                             )
                         }
                         Text(
-                            text = stringResource(R.string.oauth_openrouter_err_network_desc_form),
+                            text = stringResource(Res.string.oauth_openrouter_err_network_desc_form),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (supportsBuiltInProxy) {
+                                InfinityButton(
+                                    text = stringResource(Res.string.oauth_openrouter_proxy_action),
+                                    onClick = onOpenBuiltInProxy,
+                                    variant = InfinityButtonVariant.Outline,
+                                    size = InfinityButtonSize.Compact,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             InfinityButton(
-                                text = stringResource(R.string.oauth_openrouter_proxy_action),
-                                onClick = onOpenBuiltInProxy,
-                                variant = InfinityButtonVariant.Outline,
-                                size = InfinityButtonSize.Compact,
-                                modifier = Modifier.weight(1f),
-                            )
-                            InfinityButton(
-                                text = stringResource(R.string.oauth_openrouter_btn_retry),
+                                text = stringResource(Res.string.oauth_openrouter_btn_retry),
                                 onClick = onRetry,
                                 variant = InfinityButtonVariant.AccentSurface,
                                 size = InfinityButtonSize.Compact,
@@ -1973,22 +2158,22 @@ private fun ProviderFormActionsSection(
     val testing = state.connectionTestState == ProviderConnectionTestState.Testing
     val connectionStatusDescription = when (state.connectionTestState) {
         ProviderConnectionTestState.Idle -> null
-        ProviderConnectionTestState.Testing -> stringResource(R.string.provider_form_testing)
-        ProviderConnectionTestState.Success -> stringResource(R.string.common_cd_success)
-        ProviderConnectionTestState.Unavailable -> stringResource(R.string.provider_form_connection_unavailable)
-        ProviderConnectionTestState.Error -> stringResource(R.string.common_cd_failed)
+        ProviderConnectionTestState.Testing -> stringResource(Res.string.provider_form_testing)
+        ProviderConnectionTestState.Success -> stringResource(Res.string.common_cd_success)
+        ProviderConnectionTestState.Unavailable -> stringResource(Res.string.provider_form_connection_unavailable)
+        ProviderConnectionTestState.Error -> stringResource(Res.string.common_cd_failed)
     }
     val globalNotice = LocalInfinityNoticeController.current
     val strip: Pair<InfinityStatusKind, String>? = when {
-        state.saveFailed -> InfinityStatusKind.Error to stringResource(R.string.provider_form_save_failed)
+        state.saveFailed -> InfinityStatusKind.Error to stringResource(Res.string.provider_form_save_failed)
         else -> when (state.connectionTestState) {
             ProviderConnectionTestState.Idle -> null
-            ProviderConnectionTestState.Testing -> InfinityStatusKind.Info to stringResource(R.string.provider_form_testing)
-            ProviderConnectionTestState.Success -> InfinityStatusKind.Success to stringResource(R.string.provider_form_connection_ok)
+            ProviderConnectionTestState.Testing -> InfinityStatusKind.Info to stringResource(Res.string.provider_form_testing)
+            ProviderConnectionTestState.Success -> InfinityStatusKind.Success to stringResource(Res.string.provider_form_connection_ok)
             ProviderConnectionTestState.Unavailable ->
-                InfinityStatusKind.Info to stringResource(R.string.provider_form_connection_unavailable)
+                InfinityStatusKind.Info to stringResource(Res.string.provider_form_connection_unavailable)
             ProviderConnectionTestState.Error -> InfinityStatusKind.Error to
-                (state.connectionTestFailureMessage ?: stringResource(R.string.common_cd_failed))
+                (state.connectionTestFailureMessage ?: stringResource(Res.string.common_cd_failed))
         }
     }
     // 进行中状态由“测试”按钮自带加载圈承担；终态结果与保存失败在路由层发往全局悬浮胶囊，纯内容区仅在无全局胶囊时回退显示状态条。
@@ -2005,7 +2190,7 @@ private fun ProviderFormActionsSection(
                 }
             }
         }
-        // 文字单行；窄屏大字号并排放不下时整组竖排，保存在上；去除旧软盘图标，改用⚡测试 + ✓保存。
+        // 文字单行；窄屏大字号并排放不下时整组竖排，保存在上；改用闪电测试图标与勾选保存图标。
         InfinityPillRow(modifier = Modifier.fillMaxWidth(), spacing = 10.dp) {
             InfinityButton(
                 onClick = actions.onTestConnection,
@@ -2031,7 +2216,7 @@ private fun ProviderFormActionsSection(
                 }
                 Text(
                     text = stringResource(
-                        if (testing) R.string.provider_form_testing else R.string.provider_form_btn_test,
+                        if (testing) Res.string.provider_form_testing else Res.string.provider_form_btn_test,
                     ),
                     modifier = Modifier.padding(start = 6.dp),
                     maxLines = 1,
@@ -2058,7 +2243,7 @@ private fun ProviderFormActionsSection(
                 }
                 Text(
                     text = stringResource(
-                        if (state.isSaving) R.string.provider_form_saving else R.string.provider_form_btn_save,
+                        if (state.isSaving) Res.string.provider_form_saving else Res.string.provider_form_btn_save,
                     ),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.padding(start = 6.dp),
@@ -2083,14 +2268,14 @@ private fun ProviderFormNotice(message: String) {
 @Composable
 private fun LocalProviderSection(state: ProviderFormUiState, actions: ProviderFormActions) {
     InfinitySettingsSection(
-        title = stringResource(R.string.settings_batch1_local_inference),
+        title = stringResource(Res.string.settings_batch1_local_inference),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             InfinityButton(
-                text = stringResource(R.string.local_models_title),
+                text = stringResource(Res.string.local_models_title),
                 onClick = actions.onLocalPrimaryAction,
                 variant = InfinityButtonVariant.Primary,
                 size = InfinityButtonSize.Large,
@@ -2102,7 +2287,7 @@ private fun LocalProviderSection(state: ProviderFormUiState, actions: ProviderFo
 }
 
 internal fun isHttpProviderEndpoint(value: String): Boolean = runCatching {
-    val uri = java.net.URI(value)
+    val uri = URI(value)
     (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) && !uri.host.isNullOrBlank()
 }.getOrDefault(false)
 

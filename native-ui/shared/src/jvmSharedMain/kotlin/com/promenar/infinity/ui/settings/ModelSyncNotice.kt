@@ -1,14 +1,26 @@
 package com.promenar.infinity.ui.settings
 
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.provider_models_sync_failed
+import com.promenar.infinity.resources.provider_models_sync_no_models
+import com.promenar.infinity.resources.provider_models_sync_provider_not_found
+import com.promenar.infinity.resources.provider_models_sync_up_to_date
+import com.promenar.infinity.resources.provider_models_synced
+import com.promenar.infinity.resources.shared_loading
 import com.promenar.infinity.ui.common.status.NoticeSeverity
-import com.promenar.infinity.ui.common.status.ResolvedStatus
 import com.promenar.infinity.ui.common.status.UiStatusNotice
 import java.util.concurrent.atomic.AtomicBoolean
+import org.jetbrains.compose.resources.StringResource
+
+/** 跨端同步提示模板：展示层据 [resource] 与 [args] 还原本地化文案。 */
+data class ResolvedSyncNotice(
+    val resource: StringResource,
+    val args: List<Any> = emptyList(),
+)
 
 /**
  * Provider 模型同步的结构化状态码（F-2）。稳定、不随 locale 变化。
- * 展示文案由 [template] 映射到 stringResource，UI 据 [UiStatusNotice.severity] 着色。
+ * 展示文案由 [resourceTemplate] 映射到 Compose Multiplatform stringResource，UI 据 [UiStatusNotice.severity] 着色。
  */
 object ModelSyncNotice {
     const val CODE_LOADING = "provider_models.loading"
@@ -51,22 +63,22 @@ object ModelSyncNotice {
     )
 
     /**
-     * 纯函数：将 [notice] 映射到展示用的 string resource 模板。
+     * 纯函数：将 [notice] 映射到跨端展示用的 StringResource 模板。
      * 未知 code 返回 null，调用方须显示安全通用文案，不得泄漏 code/裸串。
      */
-    fun template(notice: UiStatusNotice): ResolvedStatus? = when (notice.code) {
-        CODE_LOADING -> ResolvedStatus(R.string.shared_loading)
-        CODE_PROVIDER_NOT_FOUND -> ResolvedStatus(R.string.provider_models_sync_provider_not_found)
-        CODE_SYNCED -> ResolvedStatus(
-            R.string.provider_models_synced,
+    fun resourceTemplate(notice: UiStatusNotice): ResolvedSyncNotice? = when (notice.code) {
+        CODE_LOADING -> ResolvedSyncNotice(Res.string.shared_loading)
+        CODE_PROVIDER_NOT_FOUND -> ResolvedSyncNotice(Res.string.provider_models_sync_provider_not_found)
+        CODE_SYNCED -> ResolvedSyncNotice(
+            Res.string.provider_models_synced,
             listOf(
                 notice.formatArgs.getOrElse(0) { 0 },
                 notice.formatArgs.getOrElse(1) { 0 },
             ),
         )
-        CODE_UP_TO_DATE -> ResolvedStatus(R.string.provider_models_sync_up_to_date)
-        CODE_NO_MODELS_FOUND -> ResolvedStatus(R.string.provider_models_sync_no_models)
-        CODE_SYNC_FAILED -> ResolvedStatus(R.string.provider_models_sync_failed)
+        CODE_UP_TO_DATE -> ResolvedSyncNotice(Res.string.provider_models_sync_up_to_date)
+        CODE_NO_MODELS_FOUND -> ResolvedSyncNotice(Res.string.provider_models_sync_no_models)
+        CODE_SYNC_FAILED -> ResolvedSyncNotice(Res.string.provider_models_sync_failed)
         else -> null
     }
 }

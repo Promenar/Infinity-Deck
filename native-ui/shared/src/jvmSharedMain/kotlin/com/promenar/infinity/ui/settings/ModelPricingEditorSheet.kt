@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,15 +25,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelPricing
 import com.promenar.infinity.data.model.ModelPricingSource
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.model_editor_pricing_source_row
+import com.promenar.infinity.resources.shared_btn_save
+import com.promenar.infinity.resources.token_pricing_action_reset
+import com.promenar.infinity.resources.token_pricing_error_invalid
+import com.promenar.infinity.resources.token_pricing_error_required
+import com.promenar.infinity.resources.token_pricing_field_cache_read
+import com.promenar.infinity.resources.token_pricing_field_cache_write
+import com.promenar.infinity.resources.token_pricing_field_input
+import com.promenar.infinity.resources.token_pricing_field_output
+import com.promenar.infinity.resources.token_pricing_placeholder_cache
+import com.promenar.infinity.resources.token_pricing_placeholder_input
+import com.promenar.infinity.resources.token_pricing_placeholder_output
+import com.promenar.infinity.resources.token_pricing_source_catalog
+import com.promenar.infinity.resources.token_pricing_source_custom
+import com.promenar.infinity.resources.token_pricing_source_none
+import com.promenar.infinity.resources.token_pricing_source_static
+import com.promenar.infinity.resources.token_pricing_unit_short
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -48,6 +64,7 @@ import com.promenar.infinity.ui.common.ModelBrandTile
 import com.promenar.infinity.ui.theme.InfinitySans
 import java.math.BigDecimal
 import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun UsageMicroTag(
@@ -79,10 +96,10 @@ internal fun UsageMicroTag(
 @Composable
 internal fun pricingSourceLabel(source: ModelPricingSource?): String = stringResource(
     when (source) {
-        ModelPricingSource.USER_CUSTOM -> R.string.token_pricing_source_custom
-        ModelPricingSource.CATALOG -> R.string.token_pricing_source_catalog
-        ModelPricingSource.STATIC_FALLBACK -> R.string.token_pricing_source_static
-        null -> R.string.token_pricing_source_none
+        ModelPricingSource.USER_CUSTOM -> Res.string.token_pricing_source_custom
+        ModelPricingSource.CATALOG -> Res.string.token_pricing_source_catalog
+        ModelPricingSource.STATIC_FALLBACK -> Res.string.token_pricing_source_static
+        null -> Res.string.token_pricing_source_none
     },
 )
 
@@ -155,8 +172,8 @@ internal fun ModelPricingEditorSheet(
     )
     val decimalKeyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal)
     val sourceSegments = listOf(
-        stringResource(R.string.model_editor_pricing_source_row, pricingSourceLabel(pricingSource)),
-        stringResource(R.string.token_pricing_unit_short),
+        stringResource(Res.string.model_editor_pricing_source_row, pricingSourceLabel(pricingSource)),
+        stringResource(Res.string.token_pricing_unit_short),
     )
 
     InfinityModalSheet(
@@ -213,11 +230,11 @@ internal fun ModelPricingEditorSheet(
 
             InfinitySettingsGroup {
                 InfinityFieldRow(
-                    label = stringResource(R.string.token_pricing_field_input),
+                    label = stringResource(Res.string.token_pricing_field_input),
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = stringResource(R.string.token_pricing_placeholder_input),
-                    error = if (submitted && !inputOk) stringResource(R.string.token_pricing_error_required) else null,
+                    placeholder = stringResource(Res.string.token_pricing_placeholder_input),
+                    error = if (submitted && !inputOk) stringResource(Res.string.token_pricing_error_required) else null,
                     monospace = true,
                     keyboardOptions = decimalKeyboard,
                     labelStyle = fieldLabelStyle,
@@ -226,11 +243,11 @@ internal fun ModelPricingEditorSheet(
                 )
                 InfinityGroupDivider(startInset = 16.dp)
                 InfinityFieldRow(
-                    label = stringResource(R.string.token_pricing_field_output),
+                    label = stringResource(Res.string.token_pricing_field_output),
                     value = outputText,
                     onValueChange = { outputText = it },
-                    placeholder = stringResource(R.string.token_pricing_placeholder_output),
-                    error = if (submitted && !outputOk) stringResource(R.string.token_pricing_error_required) else null,
+                    placeholder = stringResource(Res.string.token_pricing_placeholder_output),
+                    error = if (submitted && !outputOk) stringResource(Res.string.token_pricing_error_required) else null,
                     monospace = true,
                     keyboardOptions = decimalKeyboard,
                     labelStyle = fieldLabelStyle,
@@ -239,11 +256,11 @@ internal fun ModelPricingEditorSheet(
                 )
                 InfinityGroupDivider(startInset = 16.dp)
                 InfinityFieldRow(
-                    label = stringResource(R.string.token_pricing_field_cache_read),
+                    label = stringResource(Res.string.token_pricing_field_cache_read),
                     value = cacheReadText,
                     onValueChange = { cacheReadText = it },
-                    placeholder = stringResource(R.string.token_pricing_placeholder_cache),
-                    error = if (submitted && !cacheReadOk) stringResource(R.string.token_pricing_error_invalid) else null,
+                    placeholder = stringResource(Res.string.token_pricing_placeholder_cache),
+                    error = if (submitted && !cacheReadOk) stringResource(Res.string.token_pricing_error_invalid) else null,
                     monospace = true,
                     keyboardOptions = decimalKeyboard,
                     labelStyle = fieldLabelStyle,
@@ -252,11 +269,11 @@ internal fun ModelPricingEditorSheet(
                 )
                 InfinityGroupDivider(startInset = 16.dp)
                 InfinityFieldRow(
-                    label = stringResource(R.string.token_pricing_field_cache_write),
+                    label = stringResource(Res.string.token_pricing_field_cache_write),
                     value = cacheWriteText,
                     onValueChange = { cacheWriteText = it },
-                    placeholder = stringResource(R.string.token_pricing_placeholder_cache),
-                    error = if (submitted && !cacheWriteOk) stringResource(R.string.token_pricing_error_invalid) else null,
+                    placeholder = stringResource(Res.string.token_pricing_placeholder_cache),
+                    error = if (submitted && !cacheWriteOk) stringResource(Res.string.token_pricing_error_invalid) else null,
                     monospace = true,
                     keyboardOptions = decimalKeyboard,
                     labelStyle = fieldLabelStyle,
@@ -274,7 +291,7 @@ internal fun ModelPricingEditorSheet(
             ) {
                 if (hasCustomOverride) {
                     InfinityButton(
-                        text = stringResource(R.string.token_pricing_action_reset),
+                        text = stringResource(Res.string.token_pricing_action_reset),
                         onClick = { onSave(null) },
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,
@@ -285,13 +302,13 @@ internal fun ModelPricingEditorSheet(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     InfinityButton(
-                        text = stringResource(R.string.common_cancel),
+                        text = stringResource(Res.string.common_cancel),
                         onClick = onDismiss,
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,
                     )
                     InfinityButton(
-                        text = stringResource(R.string.shared_btn_save),
+                        text = stringResource(Res.string.shared_btn_save),
                         onClick = {
                             submitted = true
                             if (inputOk && outputOk && cacheReadOk && cacheWriteOk && inputVal != null && outputVal != null) {
