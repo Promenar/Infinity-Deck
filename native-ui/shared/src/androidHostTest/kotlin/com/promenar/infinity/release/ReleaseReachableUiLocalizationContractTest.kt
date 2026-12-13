@@ -10,6 +10,7 @@ class ReleaseReachableUiLocalizationContractTest {
 
     private val sourcePaths = listOf(
         "ui/chat/ResourceExplorerSheet.kt",
+        "ui/chat/ResourceExplorerSheetAndroid.kt",
         "ui/common/FolderBreadcrumbs.kt",
         "ui/common/FolderEntriesList.kt",
         "ui/chat/components/FileTextPreviewPanel.kt",
@@ -23,8 +24,11 @@ class ReleaseReachableUiLocalizationContractTest {
         "ui/chat/components/RagDetailsSheet.kt",
         "ui/chat/components/RagDetailsSheetAndroid.kt",
         "ui/chat/SessionSettingsSheet.kt",
+        "ui/chat/SessionSettingsSheetAndroid.kt",
         "ui/chat/PipelineBubble.kt",
+        "ui/chat/PipelineBubbleAndroid.kt",
         "ui/chat/ChatInlineComponents.kt",
+        "ui/chat/ChatInlineComponentsAndroid.kt",
         "ui/common/MarkdownText.kt",
         "ui/common/MarkdownTextAndroid.kt",
         "ui/common/AgentAvatar.kt",
@@ -125,15 +129,15 @@ class ReleaseReachableUiLocalizationContractTest {
 
         assertThat(inline).doesNotContain("1.2s")
         assertThat(inline).doesNotContain("Mock for now")
-        assertThat(pipeline).contains("stringResource(R.string.chat_action_copy)")
-        assertThat(pipeline).contains("stringResource(R.string.chat_action_regenerate)")
-        assertThat(pipeline).contains("stringResource(R.string.chat_action_delete)")
+        assertThat(pipeline).contains("stringResource(Res.string.chat_action_copy)")
+        assertThat(pipeline).contains("stringResource(Res.string.chat_action_regenerate)")
+        assertThat(pipeline).contains("stringResource(Res.string.chat_action_delete)")
         assertThat(avatar).contains("Role.Button")
         assertThat(avatar).contains("Res.string.agent_avatar_edit")
         assertThat(avatar).contains("onClickLabel = avatarDescription")
         assertThat(inline).contains("ragInlineSummary(")
-        assertThat(inline).contains("R.string.chat_inline_retrieval_knowledge_completed")
-        assertThat(inline).contains("R.string.chat_inline_retrieval_knowledge_failed")
+        assertThat(inline).contains("Res.string.chat_inline_retrieval_knowledge_completed")
+        assertThat(inline).contains("Res.string.chat_inline_retrieval_knowledge_failed")
         for (folder in listOf("values", "values-zh-rCN")) {
             val resources = resource("$folder/chat_inline_batch2.xml")
             listOf("chat_inline_retrieval_knowledge_running", "chat_inline_retrieval_knowledge_completed",

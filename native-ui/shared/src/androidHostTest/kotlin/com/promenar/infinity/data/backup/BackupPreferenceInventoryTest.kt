@@ -52,11 +52,11 @@ class BackupPreferenceInventoryTest {
         "ui/chat/manager/WebSearchProviderDesktop.kt#prefs" to "infinity_search",
         "ui/rag/RagViewModel.kt#prefs" to "rag_settings",
         "ui/rag/RagViewModel.kt#settingsPrefs" to "infinity_settings",
-        "ui/chat/ChatScreen.kt#notificationPermissionPrefs" to
+        "ui/chat/ChatRouteAndroid.kt#permissionPrefs" to
             "generation_notification_permission",
-        "ui/chat/ChatRoute.kt#permissionPrefs" to
+        "ui/chat/ChatViewModelAndroid.kt#prefs" to
             "generation_notification_permission",
-        "ui/chat/ChatViewModel.kt#prefs" to "infinity_settings",
+        "ui/story/DesktopTheaterEntry.kt#settingsPreferences" to "infinity_settings",
         "ui/chat/ChatInspector.kt#currentStore" to "infinity_ui_state",
         "data/generation/DefaultChatGenerationRuntime.kt#settings" to "infinity_settings",
         "data/generation/DefaultChatGenerationRuntime.kt#preferences" to "infinity_settings",

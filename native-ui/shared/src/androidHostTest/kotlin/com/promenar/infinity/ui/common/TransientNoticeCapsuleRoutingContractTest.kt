@@ -109,17 +109,20 @@ class TransientNoticeCapsuleRoutingContractTest {
         assertThat(chatScreen).contains("latestGlobalNotice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, quoteSourceMissing)")
 
         val chatRoute = readSource("chat/ChatRoute.kt")
+        val chatRouteAndroid = readSource("chat/ChatRouteAndroid.kt")
         assertThat(chatRoute).contains("chatViewModel.secretInputNoticeEvents.collect")
         assertThat(chatRoute).contains("chatViewModel.asyncInteractiveNotices.collect")
         assertThat(chatRoute).contains("chatViewModel.dismissCompressionResult()")
-        assertThat(chatRoute).contains("showNotice(InfinityNoticeSeverity.ERROR, runModeSwitchFailed, null, null, null)")
+        assertThat(chatRoute).contains("showNotice(InfinityNoticeSeverity.ERROR, errorMessage, null, null, null)")
+        assertThat(chatRouteAndroid).contains("showError(runModeSwitchFailed)")
 
         val inlineComponents = readSource("chat/ChatInlineComponents.kt")
         assertThat(inlineComponents).contains("task.status == PostProcessStatus.DONE || task.status == PostProcessStatus.ERROR")
 
         val sessionSettings = readSource("chat/SessionSettingsSheet.kt")
+        val sessionSettingsAndroid = readSource("chat/SessionSettingsSheetAndroid.kt")
         assertThat(sessionSettings).contains("InfinityNoticeHost(")
-        assertThat(sessionSettings).contains("localNotice?.show(InfinityNoticeSeverity.ERROR, text)")
+        assertThat(sessionSettingsAndroid).contains("localNotice?.show(InfinityNoticeSeverity.ERROR, text)")
 
         val externalFolders = readSource("chat/components/ExternalFoldersPanel.kt")
         assertThat(externalFolders).contains("InfinityNoticeHost(")

@@ -1,7 +1,8 @@
 package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class ChatAutoFollowPolicyTest {
@@ -139,13 +140,9 @@ class ChatAutoFollowPolicyTest {
 
     @Test
     fun `剧场与智能体会话均采用方向感知停稳判定且被动恢复跟随不触发立即弹回`() {
-        val mainRoot = listOf(
-            File("shared/src/androidMain/kotlin"),
-            File("src/androidMain/kotlin"),
-            File("native-ui/shared/src/androidMain/kotlin"),
-        ).first { it.isDirectory }
-        val theater = File(mainRoot, "com/promenar/infinity/ui/story/TheaterStageScreen.kt").readText()
-        val chat = File(mainRoot, "com/promenar/infinity/ui/chat/ChatScreen.kt").readText()
+        val nativeUiRoot = findNativeUiRoot()
+        val theater = resolveSharedSource(nativeUiRoot, "ui/story/TheaterStageScreen.kt").readText()
+        val chat = resolveSharedSource(nativeUiRoot, "ui/chat/ChatScreen.kt").readText()
 
         assertThat(theater).contains("ChatAutoFollowPolicy.afterScrollSettled(")
         assertThat(theater).doesNotContain("LaunchedEffect(roomScrollKey, initialSettled, autoFollowEnabled, tailItemIndex)")

@@ -23,7 +23,9 @@ class ReleaseLocalInferenceSurfaceContractTest {
         val releaseBuildType = buildScript.substringAfter("        release {")
         val navGraph = source("navigation/NavGraphAndroid.kt")
         val chatViewModel = source("ui/chat/ChatViewModel.kt")
-        val sessionSettings = source("ui/chat/SessionSettingsSheet.kt")
+        val chatViewModelAndroid = source("ui/chat/ChatViewModelAndroid.kt")
+        val sessionSettings = source("ui/chat/SessionSettingsSheet.kt") + "\n" +
+            source("ui/chat/SessionSettingsSheetAndroid.kt")
 
         assertThat(settings).contains("BuildConfig.LOCAL_INFERENCE_AVAILABLE")
         assertThat(providerForm).contains("availableProviderPresets")
@@ -45,7 +47,8 @@ class ReleaseLocalInferenceSurfaceContractTest {
         assertThat(buildScript).contains("BuildConfigField(\"boolean\", \"true\", null)")
         assertThat(navGraph).contains("if (BuildConfig.LOCAL_INFERENCE_AVAILABLE)")
         assertThat(chatViewModel).contains("ProviderResolutionError.LOCAL_INFERENCE_UNAVAILABLE")
-        assertThat(chatViewModel).contains("R.string.local_inference_release_unavailable")
+        assertThat(chatViewModel).contains("Res.string.local_inference_release_unavailable")
+        assertThat(chatViewModelAndroid).contains("R.string.local_inference_release_unavailable")
         assertThat(sessionSettings).contains("filterLocalInferenceModels")
     }
 

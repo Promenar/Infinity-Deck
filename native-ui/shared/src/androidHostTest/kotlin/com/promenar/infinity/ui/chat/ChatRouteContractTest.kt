@@ -9,6 +9,8 @@ class ChatRouteContractTest {
     private val nativeUiRoot = findNativeUiRoot()
     private val chatSource = resolveSharedSource(nativeUiRoot, "ui/chat/ChatScreen.kt")
     private val routeSource = resolveSharedSource(nativeUiRoot, "ui/chat/ChatRoute.kt")
+    private val routeAndroidSource = resolveSharedSource(nativeUiRoot, "ui/chat/ChatRouteAndroid.kt")
+    private val keepScreenOnAndroidSource = resolveSharedSource(nativeUiRoot, "platform/PlatformUiEffectsAndroid.kt")
     private val navSource = resolveSharedSource(nativeUiRoot, "navigation/NavGraphAndroid.kt")
     private val navDestinationsSource = resolveSharedSource(nativeUiRoot, "navigation/NavGraph.kt")
     private val pipelineSource = resolveSharedSource(nativeUiRoot, "ui/chat/PipelineBubble.kt")
@@ -16,10 +18,14 @@ class ChatRouteContractTest {
     @Test
     fun `route owns injected dependencies and content does not resolve application or view model`() {
         val source = routeSource.readText()
+        val androidSource = routeAndroidSource.readText()
         val content = chatSource.readText().substringAfter("fun ChatScreenContent(")
 
-        assertThat(source).contains("data class ChatRouteDependencies")
-        assertThat(source).contains("fun ChatRoute(")
+        assertThat(androidSource).contains("data class ChatRouteDependencies")
+        assertThat(androidSource).contains("fun ChatRoute(")
+        assertThat(androidSource).contains("SharedChatRoute(")
+        assertThat(source).contains("class ChatRouteHost(")
+        assertThat(source).contains("fun SharedChatRoute(")
         assertThat(content).doesNotContain("viewModel(")
         assertThat(content).doesNotContain("InfinityApplication")
         assertThat(content).doesNotContain("rememberLauncherForActivityResult")
@@ -50,28 +56,34 @@ class ChatRouteContractTest {
     @Test
     fun `文档选择与消息分支通过 route 显式接线`() {
         val route = routeSource.readText()
+        val routeAndroid = routeAndroidSource.readText()
         val screen = chatSource.readText()
         val pipeline = pipelineSource.readText()
 
-        assertThat(route).contains("ActivityResultContracts.OpenMultipleDocuments()")
-        assertThat(route).contains("chatViewModel.importFullContextDocuments(uris)")
+        assertThat(routeAndroid).contains("ActivityResultContracts.OpenMultipleDocuments()")
+        assertThat(route).contains("host.rememberDocumentPicker")
+        assertThat(route).contains("chatViewModel.importFullContextDocuments(pickedUris)")
         assertThat(route).contains("onBranchMessage = { messageId ->")
         assertThat(screen).contains("ChatComposerAttachments(")
         assertThat(screen).contains("onRemoveDocument = actions.onRemoveDocument")
         assertThat(screen).contains("onPickDocument = actions.onPickDocuments")
         assertThat(pipeline).contains("MessageDocumentSummary(message.userDocuments.orEmpty())")
-        assertThat(pipeline).contains("stringResource(R.string.chat_action_branch)")
+        assertThat(pipeline).contains("stringResource(Res.string.chat_action_branch)")
     }
 
     @Test
     fun `route离开时释放常亮标志且权限流程可跨重建`() {
-        val source = routeSource.readText()
+        val route = routeSource.readText()
+        val routeAndroid = routeAndroidSource.readText()
+        val keepScreenOnAndroid = keepScreenOnAndroidSource.readText()
 
-        assertThat(source).contains("DisposableEffect(activity)")
-        assertThat(source).contains("activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)")
-        assertThat(source).contains("permissionInFlightTaskId by rememberSaveable")
-        assertThat(source).contains("NotificationPermissionDisposition.WAIT_FOR_SYSTEM_RESULT")
-        assertThat(source).contains("notificationPermissionResultTaskId(")
+        assertThat(route).contains("PlatformKeepScreenOnEffect(uiState.isGenerating)")
+        assertThat(keepScreenOnAndroid).contains("DisposableEffect(view, enabled)")
+        assertThat(keepScreenOnAndroid).contains("view.keepScreenOn = enabled")
+        assertThat(keepScreenOnAndroid).contains("onDispose { view.keepScreenOn = previous }")
+        assertThat(routeAndroid).contains("permissionInFlightTaskId by rememberSaveable")
+        assertThat(routeAndroid).contains("NotificationPermissionDisposition.WAIT_FOR_SYSTEM_RESULT")
+        assertThat(routeAndroid).contains("notificationPermissionResultTaskId(")
     }
 
     @Test
@@ -91,14 +103,16 @@ class ChatRouteContractTest {
     @Test
     fun `route统一构造显示名 map 并注入 screen state`() {
         val route = routeSource.readText()
+        val routeAndroid = routeAndroidSource.readText()
         val screen = chatSource.readText()
         val mapConstruction = route
             .substringAfter("val modelDisplayNames = remember(")
             .substringBefore("val snackbarHostState")
 
         assertThat(route).contains(
-            "ProviderManager.getInstance().providerModels.collectAsStateWithLifecycle()",
+            "host.providerManager.providerModels.collectAsStateWithLifecycle()",
         )
+        assertThat(routeAndroid).contains("providerManager = ProviderManager.getInstance()")
         assertThat(mapConstruction).contains(
             "providerModels, uiState.session?.modelId, uiState.messages",
         )

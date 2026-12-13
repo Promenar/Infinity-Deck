@@ -2,12 +2,8 @@ package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.extension
-import kotlin.io.path.invariantSeparatorsPathString
-import kotlin.io.path.isRegularFile
-import kotlin.io.path.relativeTo
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.sharedPackageRoots
 import org.junit.Test
 
 /**
@@ -15,7 +11,7 @@ import org.junit.Test
  * 按钮组放不下时整组竖排。流式换行只保留给数量固定且只在极窄屏才换行的状态徽标、色条图例与对齐网格。
  */
 class TagWrapContractTest {
-    private val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
+    private val uiSourceRoots = sharedPackageRoots(findNativeUiRoot(), "ui")
 
     /** 允许保留流式换行的文件：每处只有 1–4 个固定徽标或图例，或是固定列数的对齐网格。 */
     private val allowedFlowRowFiles = setOf(
@@ -50,10 +46,11 @@ class TagWrapContractTest {
 
     @Test
     fun `流式换行只出现在约定保留的固定徽标处`() {
-        val offenders = Files.walk(sourceRoot).use { paths ->
-            paths.filter { it.isRegularFile() && it.extension == "kt" }
-                .filter { Files.readAllBytes(it).toString(Charsets.UTF_8).contains("FlowRow(") }
-                .map { it.relativeTo(sourceRoot).invariantSeparatorsPathString }
+        val offenders = uiSourceRoots.flatMap { sourceRoot ->
+            sourceRoot.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .filter { it.readText(Charsets.UTF_8).contains("FlowRow(") }
+                .map { it.relativeTo(sourceRoot).invariantSeparatorsPath }
                 .filter { it !in allowedFlowRowFiles }
                 .toList()
         }
@@ -62,10 +59,11 @@ class TagWrapContractTest {
 
     @Test
     fun `已移除放不下就换行的选项标签组件`() {
-        val users = Files.walk(sourceRoot).use { paths ->
-            paths.filter { it.isRegularFile() && it.extension == "kt" }
-                .filter { Files.readAllBytes(it).toString(Charsets.UTF_8).contains("InfinityChoiceChips") }
-                .map { it.relativeTo(sourceRoot).invariantSeparatorsPathString }
+        val users = uiSourceRoots.flatMap { sourceRoot ->
+            sourceRoot.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .filter { it.readText(Charsets.UTF_8).contains("InfinityChoiceChips") }
+                .map { it.relativeTo(sourceRoot).invariantSeparatorsPath }
                 .toList()
         }
         assertThat(users).isEmpty()

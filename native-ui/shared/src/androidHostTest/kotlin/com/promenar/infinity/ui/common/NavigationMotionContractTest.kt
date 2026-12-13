@@ -182,6 +182,7 @@ class NavigationMotionContractTest {
         assertThat(source("chat/PipelineBubble.kt")).doesNotContain("replyRunStats")
         val chat = source("chat/ChatScreen.kt")
         assertThat(chat).doesNotContain("R.string.p0_progress")
+        assertThat(chat).doesNotContain("Res.string.p0_progress")
         assertThat(chat).doesNotContain("ChatGenerationProgressBar")
         assertThat(chat).doesNotContain("GenerationActivityRow(")
         assertThat(chat).doesNotContain("TaskFloatingPanel(")

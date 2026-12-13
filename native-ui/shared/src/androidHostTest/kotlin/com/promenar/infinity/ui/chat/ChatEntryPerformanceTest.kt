@@ -9,6 +9,8 @@ import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.model.TaskStep
 import com.promenar.infinity.data.state.StateBoard
 import com.promenar.infinity.data.state.StateBoardSnapshot
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Test
 
@@ -188,17 +190,15 @@ class ChatEntryPerformanceTest {
 
     @Test
     fun `会话进入消除首帧staticCompositionLocal重置且基线配置文件完整声明核心热点`() {
-        val moduleRoot = java.io.File(System.getProperty("user.dir") ?: ".").let { root ->
-            if (root.resolve("src/main").isDirectory) root else root.resolve("app")
-        }
-        val sharedChatSource = moduleRoot.resolveSibling("shared")
-            .resolve("src/androidMain/kotlin/com/promenar/infinity/ui/chat")
-        val route = sharedChatSource.resolve("ChatRoute.kt").readText()
-        val screen = sharedChatSource.resolve("ChatScreen.kt").readText()
-        val baselineProfile = moduleRoot.resolve("src/main/baseline-prof.txt")
+        val nativeUiRoot = findNativeUiRoot()
+        val route = resolveSharedSource(nativeUiRoot, "ui/chat/ChatRoute.kt").readText()
+        val routeAndroid = resolveSharedSource(nativeUiRoot, "ui/chat/ChatRouteAndroid.kt").readText()
+        val screen = resolveSharedSource(nativeUiRoot, "ui/chat/ChatScreen.kt").readText()
+        val baselineProfile = nativeUiRoot.resolve("app/src/main/baseline-prof.txt")
 
         assertThat(route).doesNotContain("mutableStateOf(com.promenar.infinity.background.schedule.canScheduleExact(context))")
-        assertThat(route).contains("ChatExactAlarmCache.initial()")
+        assertThat(routeAndroid).doesNotContain("mutableStateOf(com.promenar.infinity.background.schedule.canScheduleExact(context))")
+        assertThat(routeAndroid).contains("ChatExactAlarmCache.initial()")
         assertThat(route).contains("val chatBrowserAccess = remember(browserState, openBrowserFromLocal)")
         assertThat(route).contains("val imageAnnotationLauncher: ((String) -> Unit)? = remember(imageAnnotationAvailable)")
 

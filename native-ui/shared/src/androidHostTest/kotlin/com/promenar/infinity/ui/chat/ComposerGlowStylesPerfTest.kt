@@ -16,7 +16,8 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ui.common.motion.GenerationMotion
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.MotionPalette
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import kotlin.math.hypot
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -242,17 +243,18 @@ class ComposerGlowStylesPerfTest {
 
     @Test
     fun `灯珠与浮岛流光核心源码彻底移除 android graphics Path CPU 软光栅`() {
-        val projectRoot = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
-            .first { File(it, "shared/src/androidMain/kotlin/com/promenar/infinity/ui").isDirectory }
+        val nativeUiRoot = findNativeUiRoot()
         val targets = listOf(
-            "shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/motion/LedPainter.kt",
-            "shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/EmptyChatStyles.kt",
-            "shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/ComposerGlowStyles.kt",
+            "ui/common/motion/LedPainter.kt",
+            "ui/chat/EmptyChatStyles.kt",
+            "ui/chat/ComposerGlowStyles.kt",
+            "ui/chat/ComposerGlowStylesAndroid.kt",
+            "ui/chat/ComposerGlowStylesDesktop.kt",
         )
         val pathImport = Regex("""import\s+android\.graphics\.Path\b""")
         val pathDraw = Regex("""\.drawPath\s*\(""")
         for (rel in targets) {
-            val content = File(projectRoot, rel).readText()
+            val content = resolveSharedSource(nativeUiRoot, rel).readText()
             assertThat(pathImport.containsMatchIn(content)).isFalse()
             assertThat(pathDraw.containsMatchIn(content)).isFalse()
         }

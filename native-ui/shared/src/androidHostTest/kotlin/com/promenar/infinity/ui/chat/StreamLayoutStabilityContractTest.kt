@@ -1,8 +1,8 @@
 package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /**
@@ -10,10 +10,10 @@ import org.junit.Test
  * 流末尾状态位常驻固定高度，整轮结束时过程以动画收起。
  */
 class StreamLayoutStabilityContractTest {
-    private val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
+    private val nativeUiRoot = findNativeUiRoot()
 
     private fun source(relativePath: String): String =
-        Files.readAllBytes(sourceRoot.resolve(relativePath)).toString(Charsets.UTF_8)
+        resolveSharedSource(nativeUiRoot, "ui/$relativePath").readText(Charsets.UTF_8)
 
     private val pipeline by lazy { source("chat/PipelineBubble.kt") }
 
