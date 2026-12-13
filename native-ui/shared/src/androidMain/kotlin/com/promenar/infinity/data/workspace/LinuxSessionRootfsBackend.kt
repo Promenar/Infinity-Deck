@@ -155,3 +155,7 @@ class LinuxSessionRootfsBackend private constructor(files: LinuxFileSystem, priv
     private fun fail(code: String, message: String): Nothing = throw ExternalFolderException(code, message)
     companion object { private const val MAX_BYTES = 64L * 1024 * 1024 }
 }
+
+
+internal actual fun platformLinuxSessionRootfsBackend(files: LinuxFileSystem): ExternalFolderBackend =
+    LinuxSessionRootfsBackend(files)

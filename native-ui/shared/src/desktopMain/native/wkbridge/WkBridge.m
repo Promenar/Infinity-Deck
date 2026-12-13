@@ -3,6 +3,7 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <PDFKit/PDFKit.h>
 #include <jni.h>
 #include <math.h>
 #include <stdint.h>
@@ -58,6 +59,7 @@ static BOOL gOverlayActive = NO;
 
 @interface WkHost : NSObject <WKScriptMessageHandler, WKNavigationDelegate>
 @property(nonatomic) jlong handle;
+@property(nonatomic) NSInteger navigationMode;
 @property(nonatomic) jobject listener;
 @property(nonatomic, strong) WkFlippedView *clip;
 @property(nonatomic, strong) WKWebView *web;
@@ -106,6 +108,20 @@ static void emit(WkHost *h, NSString *kind, NSString *payload) {
     }
     emit(self, @"message", s);
 }
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
+ decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+    NSURL *url = action.request.URL;
+    NSString *scheme = url.scheme.lowercaseString;
+    BOOL web = ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"])
+        && url.host.length > 0 && url.user == nil && url.password == nil;
+    BOOL export = [url.absoluteString isEqualToString:@"about:blank"];
+    BOOL permitted = self.navigationMode == 0 || (self.navigationMode == 1 ? web : export);
+    decide(permitted ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+    if (!permitted && action.targetFrame.isMainFrame) {
+        emit(self, @"error", @"导航地址不受支持");
+    }
+}
+
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     emit(self, @"loaded", webView.title ?: @"");
 }
@@ -284,6 +300,84 @@ JNIEXPORT void JNICALL JFN(loadHtml)(JNIEnv *env, jclass cls, jlong handle, jstr
             WkHost *h = hostFor(handle);
             [h.web loadHTMLString:s baseURL:nil];
         });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(loadWebUrl)(JNIEnv *env, jclass cls, jlong handle, jstring input) {
+    @autoreleasepool {
+        NSString *text = toNs(env, input);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            WkHost *h = hostFor(handle);
+            NSURL *url = [NSURL URLWithString:text];
+            if (!url) { emit(h, @"error", @"网址格式无效"); return; }
+            h.navigationMode = 1;
+            [h.web loadRequest:[NSURLRequest requestWithURL:url]];
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(loadExportHtml)(JNIEnv *env, jclass cls, jlong handle, jstring html) {
+    @autoreleasepool {
+        NSString *text = toNs(env, html);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            WkHost *h = hostFor(handle);
+            h.navigationMode = 2;
+            [h.web loadHTMLString:text baseURL:nil];
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(pdf)(JNIEnv *env, jclass cls, jlong handle, jint reqId,
+                              jdouble x, jdouble y, jdouble width, jdouble height) {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            WkHost *h = hostFor(handle);
+            WKPDFConfiguration *configuration = [WKPDFConfiguration new];
+            configuration.rect = CGRectMake(x, y, width, height);
+            [h.web createPDFWithConfiguration:configuration completionHandler:^(NSData *data, NSError *error) {
+                if (error || !data.length || data.length > 32 * 1024 * 1024) {
+                    emit(h, [NSString stringWithFormat:@"pdfError:%d", reqId], error.localizedDescription ?: @"PDF 输出无效");
+                } else {
+                    emit(h, [NSString stringWithFormat:@"pdf:%d", reqId], [data base64EncodedStringWithOptions:0]);
+                }
+            }];
+        });
+    }
+}
+
+JNIEXPORT jstring JNICALL JFN(extractPdfText)(JNIEnv *env, jclass cls, jstring input, jint maximum) {
+    @autoreleasepool {
+        PDFDocument *document = [[PDFDocument alloc] initWithURL:[NSURL fileURLWithPath:toNs(env, input)]];
+        if (!document || document.isLocked || maximum <= 0) return NULL;
+        NSMutableString *output = [NSMutableString string];
+        for (NSUInteger index = 0; index < document.pageCount; index++) {
+            @autoreleasepool {
+                NSString *text = [document pageAtIndex:index].string ?: @"";
+                if (output.length + text.length + 1 > (NSUInteger)maximum) return NULL;
+                if (index > 0) [output appendString:@"\n"];
+                [output appendString:text];
+            }
+        }
+        return toJava(env, output);
+    }
+}
+
+JNIEXPORT jboolean JNICALL JFN(joinPdfPages)(JNIEnv *env, jclass cls, jobjectArray paths, jstring target) {
+    @autoreleasepool {
+        PDFDocument *output = [PDFDocument new];
+        jsize length = (*env)->GetArrayLength(env, paths);
+        for (jsize index = 0; index < length; index++) {
+            jstring path = (*env)->GetObjectArrayElement(env, paths, index);
+            NSURL *url = [NSURL fileURLWithPath:toNs(env, path)];
+            (*env)->DeleteLocalRef(env, path);
+            PDFDocument *part = [[PDFDocument alloc] initWithURL:url];
+            if (!part || part.pageCount == 0) return JNI_FALSE;
+            for (NSUInteger page = 0; page < part.pageCount; page++) {
+                [output insertPage:[part pageAtIndex:page] atIndex:output.pageCount];
+            }
+        }
+        return output.pageCount > 0 && [output writeToURL:[NSURL fileURLWithPath:toNs(env, target)]]
+            ? JNI_TRUE : JNI_FALSE;
     }
 }
 

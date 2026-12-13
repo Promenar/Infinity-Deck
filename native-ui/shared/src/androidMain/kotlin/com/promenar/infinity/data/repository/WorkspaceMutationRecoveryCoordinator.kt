@@ -1,7 +1,6 @@
 package com.promenar.infinity.data.repository
 
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationEntity
-import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayload
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadCodec
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadResult
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationStage
@@ -271,6 +270,6 @@ class WorkspaceMutationRecoveryCoordinator(
     private fun conflict(message: String): Nothing = throw WorkspaceMutationRecoveryException(message)
 
     companion object {
-        const val STAGING_DIRECTORY = ".infinity_session_deletions"
+        const val STAGING_DIRECTORY = com.promenar.infinity.data.session.SESSION_DELETION_STAGING_DIRECTORY
     }
 }

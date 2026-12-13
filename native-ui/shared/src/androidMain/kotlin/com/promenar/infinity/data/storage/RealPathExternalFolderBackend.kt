@@ -20,7 +20,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
-import java.io.Closeable
 import java.io.File
 import java.io.FileDescriptor
 import java.io.IOException
@@ -1124,36 +1123,6 @@ internal object ExternalFolderLegacyTemporaries {
     }
 }
 
-/** 常规操作保持目录绑定；FUSE 的 EXDEV 路径重试必须另行核验路径与句柄身份。 */
-internal interface RealPathFileSystem {
-    val supportsPathRename: Boolean get() = false
-    fun openFileSystemRoot(): BoundRealPathDirectory
-    fun statAbsolute(path: Path): RealPathFileState? = throw UnsupportedOperationException()
-    fun moveAbsolute(source: Path, target: Path): Unit = throw UnsupportedOperationException()
-}
-internal interface BoundRealPathDirectory : Closeable {
-    val readTimestampsMayDrift: Boolean get() = false
-    fun state(): RealPathFileState
-    fun availableBytes(): Long
-    fun stat(name: String): RealPathFileState?
-    fun names(): List<String>
-    fun openDirectory(name: String): BoundRealPathDirectory
-    fun openRead(name: String): BoundRealPathRead
-    fun createFile(name: String): BoundRealPathWrite
-    fun createDirectory(name: String)
-    fun atomicReplace(source: String, target: String)
-    fun moveNew(source: String, targetDirectory: BoundRealPathDirectory, target: String)
-    fun moveReplacing(source: String, targetDirectory: BoundRealPathDirectory, target: String)
-    fun linkNew(source: String, target: String): Boolean
-    fun deleteFile(name: String)
-    fun deleteDirectory(name: String)
-}
-internal interface BoundRealPathRead : Closeable { val input: InputStream; fun state(): RealPathFileState }
-internal interface BoundRealPathWrite : Closeable { val output: OutputStream; fun state(): RealPathFileState; fun sync() }
-internal data class RealPathFileState(val isDirectory: Boolean, val isRegularFile: Boolean, val isSymbolicLink: Boolean,
-    val size: Long, val lastModified: Long, val objectId: String, val revision: String, val contentVersion: String = "$lastModified:$size",
-    val modifiedTime: String = lastModified.toString(), val changedTime: String = revision, val linkCount: Long = 1)
-
 /** 从系统根逐段打开目录，全部子操作固定在持有的目录 fd，避免中间目录交换后逃逸。 */
 internal object AndroidRealPathFileSystem : RealPathFileSystem {
     // 已核验 Android NDK 的 Linux UAPI：O_PATH=010000000，遍历父目录不要求列举权限。
@@ -1265,3 +1234,18 @@ internal object AndroidRealPathFileSystem : RealPathFileSystem {
             "${stat.st_mtim.tv_sec}:${stat.st_mtim.tv_nsec}", "${stat.st_ctim.tv_sec}:${stat.st_ctim.tv_nsec}", stat.st_nlink)
     }
 }
+
+internal actual fun defaultRealPathFileSystem(): RealPathFileSystem = AndroidRealPathFileSystem
+
+internal actual fun platformExternalFolderBackend(
+    root: File,
+    fileSystem: RealPathFileSystem,
+    available: () -> Boolean,
+    migrateTemporariesOnAccess: Boolean,
+): ExternalFolderBackend = RealPathExternalFolderBackend(root, emptySet(), available, fileSystem, migrateTemporariesOnAccess = migrateTemporariesOnAccess)
+
+internal actual fun isPlatformRealPathAlreadyExists(failure: Throwable): Boolean =
+    failure is ErrnoException && failure.errno == OsConstants.EEXIST
+
+internal actual fun isPlatformRealPathMissing(failure: Throwable): Boolean =
+    failure is ErrnoException && failure.errno == OsConstants.ENOENT

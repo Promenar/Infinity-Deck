@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- macOS 与 Android 共享工作区文件、Git 检查、会话导出、画布、Artifact、非视频制作与媒体队列后端。桌面应用图接入本地目录、PDFKit 和 WKWebView。
+
 - **macOS 移植 M4 首版完整桌面应用与 Apple Silicon `.dmg` 闭环**：
   - 在 `:shared/desktopMain` 完整落地 9 个桌面端业务服务与控制器（`DesktopSettingsStore`、`DesktopProviderStore`、`DesktopUsageStore`、`DesktopLlmRouter`、`DesktopChatService`、`DesktopTheaterService`、`DesktopRecordingService`、`DesktopEncryptedBackupReader`、`DesktopSyncService`）并装配进 `DesktopAppGraph`，打通 Room v41 持久化、macOS 系统钥匙串凭据隔离、Seatbelt 三档审批沙盒、多协议流式 LLM/用量监控、剧场全量能力（含 v0.117 全部 8 项）、离线录音/Sherpa-ONNX v2.0.1 `arm64`/热词与声纹库以及 TLS 1.3 局域网扫码直连同步与 v3 `.idbk` 加密互导；新增端到端服务测试套件 `DesktopM4ServicesTest`（`:shared:desktopTest` 扩至 11 套件 66 项全绿），并修复剧场 `rollDice` 暗骰席位绑定与快照并发投影竞态。
   - 在 `:desktopApp` 以正式生产级五工作区桌面界面（`DesktopAppRoot` + `DesktopDesignPrimitives` + `对话 / 剧场 / 录音 / 同步 / 设置` 五工作区 + `⌘K` 全局命令面板 + 真实 Room v41 无头验收渲染器）完整替换 M3 占位骨架：1:1 对齐已确认原型 `macos-desktop-v1` 与 `DESIGN_SYSTEM.md`（68dp 原生毛玻璃导航轨、深色黑曜石纯黑与浅色云白 11 色 HCT 主题、与 Android 共用 `HaloShaders.kt` 的 SkSL 流光浮岛与 LED 点阵示波器、剧场「房间 / 角色 / 设定」三级架构与「状态[状态|判定|存档] / 演员[4×2 换装] / 图谱[双向态度矩阵+实体图谱] / 设置」常驻四页签检视器、离线 16 kHz 波形与 Sherpa 模型检查、纯白静区 ZXing 二维码与 6 位安全核对码）。

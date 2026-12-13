@@ -39,16 +39,6 @@ private object NoOpWorkspaceDeleteBarrierLease : WorkspaceDeleteBarrierLease {
     override suspend fun abort() = Unit
 }
 
-enum class WorkspaceLifecycleErrorCode {
-    CREATION_ROLLBACK_NOT_AUTHORIZED,
-    TARGET_COLLISION,
-}
-
-class WorkspaceLifecycleException(
-    val code: WorkspaceLifecycleErrorCode,
-    val safeMessage: String,
-) : IllegalStateException(safeMessage)
-
 class WorkspaceRepository(
     private val dao: FileEntryDao,
     private val seqDao: WorkspaceSeqDao,

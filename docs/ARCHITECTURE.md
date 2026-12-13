@@ -6,6 +6,12 @@
 ## 核心架构
 本项目是一个基于 Kotlin/Jetpack Compose 的原生 AI 助手应用，采用了典型的 MVVM 架构。
 
+### macOS 与 Android 的 JVM 共享后端
+
+`jvmSharedMain` 承载会话工作区解析、文件操作、资源登记、Git 检查、会话导出、浏览器协议、画布、Artifact、非视频制作及媒体任务队列。Android 通过平台适配保持 SAF 授权、Room 事务、WebView 导出、Media3 编码及前台服务。桌面应用图复用同一仓储和队列，使用注册目录与本地挂载、PDFKit 文本提取、WKWebView 网页和导出，以及 ImageIO 和 Java Sound 媒体元数据。
+
+桌面 Git 检查使用宿主 `PATH` 中的 Python 3 和该解释器的 Dulwich 库。Git 检查脚本随桌面资源分发，输出走只读 Seatbelt 进程的标准输出。桌面浏览器提供会话隔离的离屏页面，敏感字段交由可交互的浏览器窗口处理。Android Linux 文件根、SAF 元数据、Media3 视频处理及 ComfyUI 本地认证代理由 Android 装配。
+
 ### 模块依赖关系
 ```mermaid
 graph TD

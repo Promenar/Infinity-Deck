@@ -145,26 +145,7 @@ class FullContextDocumentReader(
     private class DocumentTooLargeException : IOException()
 
     companion object {
-        const val DEFAULT_MAX_DOCUMENT_BYTES = 1024L * 1024L
+        const val DEFAULT_MAX_DOCUMENT_BYTES = MAX_CONTEXT_DOCUMENT_BYTES
         private val SUPPORTED_MIME_TYPES = setOf("text/plain", "text/markdown")
     }
-}
-
-sealed interface DocumentReadResult {
-    data class Success(val attachment: MessageDocumentAttachment) : DocumentReadResult
-    data class Rejected(val reason: DocumentReadRejectReason) : DocumentReadResult
-}
-
-enum class DocumentReadRejectReason {
-    UnsupportedDocument,
-    EmptyDocument,
-    DocumentTooLarge,
-    BinaryContent,
-    InvalidTextEncoding,
-    ReadFailed,
-}
-
-object DocumentTokenEstimator {
-    fun estimate(content: String): Int =
-        ConservativeContextTokenEstimator.estimate(content)
 }

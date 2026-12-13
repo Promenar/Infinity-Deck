@@ -9,7 +9,7 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 /** 应用独立维护 gh 配置；不读取或修改 Linux 用户的默认配置目录。调用方使用 IO 线程。 */
 object LinuxGhConfig {
     const val GUEST_DIRECTORY = "/run/infinity/gh"
-    const val GUEST_SOCKET = "$GUEST_DIRECTORY/gh.sock"
+    const val GUEST_SOCKET = com.promenar.infinity.data.git.remote.GITHUB_GUEST_SOCKET
     const val GUEST_CONFIG = "$GUEST_DIRECTORY/config"
     private const val CONTENT = "http_unix_socket: $GUEST_SOCKET\ngit_protocol: https\n"
 
