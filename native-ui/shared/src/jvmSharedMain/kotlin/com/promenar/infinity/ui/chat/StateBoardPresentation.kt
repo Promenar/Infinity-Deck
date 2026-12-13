@@ -1,10 +1,31 @@
 package com.promenar.infinity.ui.chat
 
-import androidx.annotation.StringRes
-import com.promenar.infinity.R
+import androidx.compose.runtime.Composable
+import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateChange
 import com.promenar.infinity.data.state.StateField
-import kotlinx.serialization.json.*
+import com.promenar.infinity.data.state.StateOperation
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.state_created
+import com.promenar.infinity.resources.state_defined
+import com.promenar.infinity.resources.state_no_changes
+import com.promenar.infinity.resources.state_read
+import com.promenar.infinity.resources.state_removed
+import com.promenar.infinity.resources.state_updated
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 internal data class StateInventoryItem(
     val name: String,
@@ -92,20 +113,24 @@ internal fun StateField.progress(): Float = when (type) {
     else -> 0f
 }
 
-internal data class StateToolSummary(@param:StringRes val resource: Int, val detail: String? = null)
+internal data class StateToolSummary(val resource: StringResource, val detail: String? = null)
 
-internal fun stateToolSummary(invocation: ToolInvocationPresentation): StateToolSummary? {
-    if (invocation.name !in setOf("state_define", "state_update", "state_get", "state_remove") || invocation.failed || !invocation.complete) return null
-    val result = invocation.results.lastOrNull { it.type == "tool_result" } ?: return null
-    val data = runCatching { Json.parseToJsonElement(result.content.orEmpty()).jsonObject }.getOrNull() ?: return null
-    return when (invocation.name) {
+internal fun stateToolSummary(
+    toolName: String?,
+    failed: Boolean,
+    complete: Boolean,
+    resultContent: String?,
+): StateToolSummary? {
+    if (toolName !in setOf("state_define", "state_update", "state_get", "state_remove") || failed || !complete) return null
+    val data = runCatching { Json.parseToJsonElement(resultContent.orEmpty()).jsonObject }.getOrNull() ?: return null
+    return when (toolName) {
         "state_define" -> StateToolSummary(
-            if (data["created"]?.jsonPrimitive?.booleanOrNull == true) R.string.state_created else R.string.state_defined,
+            if (data["created"]?.jsonPrimitive?.booleanOrNull == true) Res.string.state_created else Res.string.state_defined,
             (data["board"] as? JsonObject)?.get("title")?.jsonPrimitive?.content.orEmpty().take(80),
         )
         "state_update" -> {
             val changes = runCatching { Json.decodeFromJsonElement<List<StateChange>>(data.getValue("changes")) }.getOrNull() ?: return null
-            StateToolSummary(R.string.state_updated, changes.joinToString("，") { change ->
+            StateToolSummary(Res.string.state_updated, changes.joinToString("，") { change ->
                 val before = change.before
                 val after = change.after
                 val values = if (before is JsonArray && after is JsonArray) {
@@ -116,12 +141,12 @@ internal fun stateToolSummary(invocation: ToolInvocationPresentation): StateTool
                 "${change.label} ${values.take(80)}"
             }.take(240).takeIf { it.isNotEmpty() })
         }
-        "state_remove" -> StateToolSummary(R.string.state_removed)
-        else -> StateToolSummary(R.string.state_read)
+        "state_remove" -> StateToolSummary(Res.string.state_removed)
+        else -> StateToolSummary(Res.string.state_read)
     }
 }
 
-internal fun stateFieldEdit(field: StateField, text: String, max: String, items: List<String>): com.promenar.infinity.data.state.StateOperation {
+internal fun stateFieldEdit(field: StateField, text: String, max: String, items: List<String>): StateOperation {
     fun number(raw: String): JsonElement = Json.parseToJsonElement(raw.trim())
     val value = when (field.type) {
         "text" -> JsonPrimitive(text)
@@ -129,14 +154,14 @@ internal fun stateFieldEdit(field: StateField, text: String, max: String, items:
         "meter" -> buildJsonObject { put("current", number(text)); put("max", number(max)) }
         else -> JsonArray(items.map(::JsonPrimitive))
     }
-    com.promenar.infinity.data.state.StateBoardEngine.validateValue(field.type, value)
-    return com.promenar.infinity.data.state.StateOperation(field.key, "set", value)
+    StateBoardEngine.validateValue(field.type, value)
+    return StateOperation(field.key, "set", value)
 }
 
 internal fun stateInventoryFieldEdit(
     field: StateField,
     items: List<StateInventoryItem>,
-): com.promenar.infinity.data.state.StateOperation {
+): StateOperation {
     val encoded = JsonArray(items.map { item ->
         val qty = Json.parseToJsonElement(item.qty.trim())
         buildJsonObject {
@@ -145,8 +170,8 @@ internal fun stateInventoryFieldEdit(
             item.note.trim().takeIf(String::isNotEmpty)?.let { put("note", it) }
         }
     })
-    com.promenar.infinity.data.state.StateBoardEngine.validateValue(field.type, encoded)
-    return com.promenar.infinity.data.state.StateOperation(field.key, "set", encoded)
+    StateBoardEngine.validateValue(field.type, encoded)
+    return StateOperation(field.key, "set", encoded)
 }
 
 internal fun stateClockFieldEdit(
@@ -156,7 +181,7 @@ internal fun stateClockFieldEdit(
     status: String,
     deadline: String,
     onTrigger: String,
-): com.promenar.infinity.data.state.StateOperation {
+): StateOperation {
     val encoded = buildJsonObject {
         put("current", Json.parseToJsonElement(current.trim()))
         put("max", Json.parseToJsonElement(max.trim()))
@@ -164,13 +189,13 @@ internal fun stateClockFieldEdit(
         deadline.trim().takeIf(String::isNotEmpty)?.let { put("deadline", it) }
         onTrigger.trim().takeIf(String::isNotEmpty)?.let { put("on_trigger", it) }
     }
-    com.promenar.infinity.data.state.StateBoardEngine.validateValue(field.type, encoded)
-    return com.promenar.infinity.data.state.StateOperation(field.key, "set", encoded)
+    StateBoardEngine.validateValue(field.type, encoded)
+    return StateOperation(field.key, "set", encoded)
 }
 
-@androidx.compose.runtime.Composable
+@Composable
 internal fun stateToolSummaryText(summary: StateToolSummary): String = when (summary.resource) {
-    R.string.state_created, R.string.state_defined -> androidx.compose.ui.res.stringResource(summary.resource, summary.detail.orEmpty())
-    R.string.state_updated -> androidx.compose.ui.res.stringResource(summary.resource, summary.detail ?: androidx.compose.ui.res.stringResource(R.string.state_no_changes))
-    else -> androidx.compose.ui.res.stringResource(summary.resource)
+    Res.string.state_created, Res.string.state_defined -> stringResource(summary.resource, summary.detail.orEmpty())
+    Res.string.state_updated -> stringResource(summary.resource, summary.detail ?: stringResource(Res.string.state_no_changes))
+    else -> stringResource(summary.resource)
 }

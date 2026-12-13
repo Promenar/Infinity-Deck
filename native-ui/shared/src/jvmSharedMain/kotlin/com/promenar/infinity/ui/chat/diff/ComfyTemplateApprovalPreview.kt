@@ -1,7 +1,5 @@
 package com.promenar.infinity.ui.chat.diff
 
-import com.promenar.infinity.data.mediagen.comfy.ComfyConfigurationCodec
-import com.promenar.infinity.data.mediagen.comfy.ComfyRepository
 import com.promenar.infinity.domain.mediagen.ComfyModelSlot
 import com.promenar.infinity.domain.mediagen.ComfyTemplate
 import com.promenar.infinity.domain.mediagen.SlotKind
@@ -20,12 +18,15 @@ interface ComfyTemplatePreviewSources {
 }
 
 /** 从已核对审批摘要的工具参数读取同 id 现值，说明来自审批卡的会话调用说明。 */
-class ComfyTemplatePreviewLoader(private val sources: ComfyTemplatePreviewSources) {
+class ComfyTemplatePreviewLoader(
+    private val sources: ComfyTemplatePreviewSources,
+    private val decodeTemplate: (JsonObject) -> ComfyTemplate = ::decodeComfyTemplateJson,
+) {
     suspend fun load(args: JsonObject, reason: String): ApprovalDiffPreview.ComfyTemplate? = try {
         val raw = args["template"] as? JsonObject
         if (raw == null || args.keys != setOf("template") || raw.toString().toByteArray().size > 1024 * 1024) null
         else {
-            val requested = ComfyConfigurationCodec.decodeTemplate(raw)
+            val requested = decodeTemplate(raw)
             val hostName = sources.hostName(requested.hostId)
             if (hostName == null) null
             else {
@@ -142,7 +143,4 @@ object ComfyTemplatePreviewBuilder {
     }
 }
 
-internal class AppComfyTemplatePreviewSources(private val repository: ComfyRepository) : ComfyTemplatePreviewSources {
-    override suspend fun template(id: String): ComfyTemplate? = repository.templates().firstOrNull { it.template.id == id }?.template
-    override suspend fun hostName(id: String): String? = repository.hosts().firstOrNull { it.id == id }?.name
-}
+internal expect fun decodeComfyTemplateJson(raw: JsonObject): ComfyTemplate

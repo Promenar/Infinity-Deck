@@ -7,18 +7,6 @@ import com.promenar.infinity.ui.chat.TaskPanelUiState
 /** 运行坞左侧状态点：运行中脉动、等待审批琥珀色、暂停为空心环、完成为对勾。 */
 internal enum class RunDockTone { RUNNING, WAITING, PAUSED, DONE, IDLE }
 
-/** 运行坞主文案的来源；具体文字在界面层按资源取得。 */
-internal sealed interface RunDockLabel {
-    data class Step(val title: String) : RunDockLabel
-    data object Running : RunDockLabel
-    data object WaitingApproval : RunDockLabel
-    data object WaitingAnswer : RunDockLabel
-    data object PlanCompleted : RunDockLabel
-    data class Paused(val step: String) : RunDockLabel
-    data object BackgroundOnly : RunDockLabel
-    data class Board(val title: String) : RunDockLabel
-}
-
 /** 点按运行坞整行时的首选页：只有状态面板或只有后台任务时直接打开那一页，其余按详情面板默认页。 */
 internal fun runDockDefaultTab(label: RunDockLabel): RunDetailTab? = when (label) {
     is RunDockLabel.Board -> RunDetailTab.STATE

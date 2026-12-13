@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,30 +28,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ProviderListItem
 import com.promenar.infinity.data.model.params.ModelParameterProfile
 import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.model.params.ReasoningSupport
 import com.promenar.infinity.data.model.params.resolveModelParameterProfile
-import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_state_selected
+import com.promenar.infinity.resources.reasoning_effort_deepest
+import com.promenar.infinity.resources.reasoning_effort_default_short
+import com.promenar.infinity.resources.reasoning_effort_fastest
+import com.promenar.infinity.resources.reasoning_effort_high
+import com.promenar.infinity.resources.reasoning_effort_low
+import com.promenar.infinity.resources.reasoning_effort_max
+import com.promenar.infinity.resources.reasoning_effort_medium
+import com.promenar.infinity.resources.reasoning_effort_minimal
+import com.promenar.infinity.resources.reasoning_effort_model_default
+import com.promenar.infinity.resources.reasoning_effort_model_default_state
+import com.promenar.infinity.resources.reasoning_effort_none
+import com.promenar.infinity.resources.reasoning_effort_on
+import com.promenar.infinity.resources.reasoning_effort_title
+import com.promenar.infinity.resources.reasoning_effort_xhigh
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.common.InfinityMenuItem
+import org.jetbrains.compose.resources.stringResource
 
 /** 输入区推理强度控件的数据：模型支持的档位，以及会话（或助手）保存的档位。 */
 @Immutable
@@ -123,13 +140,13 @@ internal fun sessionModelParameterProfile(
 @Composable
 internal fun reasoningEffortLabel(effort: ReasoningEffort): String = stringResource(
     when (effort) {
-        ReasoningEffort.NONE -> R.string.reasoning_effort_none
-        ReasoningEffort.MINIMAL -> R.string.reasoning_effort_minimal
-        ReasoningEffort.LOW -> R.string.reasoning_effort_low
-        ReasoningEffort.MEDIUM -> R.string.reasoning_effort_medium
-        ReasoningEffort.HIGH -> R.string.reasoning_effort_high
-        ReasoningEffort.XHIGH -> R.string.reasoning_effort_xhigh
-        ReasoningEffort.MAX -> R.string.reasoning_effort_max
+        ReasoningEffort.NONE -> Res.string.reasoning_effort_none
+        ReasoningEffort.MINIMAL -> Res.string.reasoning_effort_minimal
+        ReasoningEffort.LOW -> Res.string.reasoning_effort_low
+        ReasoningEffort.MEDIUM -> Res.string.reasoning_effort_medium
+        ReasoningEffort.HIGH -> Res.string.reasoning_effort_high
+        ReasoningEffort.XHIGH -> Res.string.reasoning_effort_xhigh
+        ReasoningEffort.MAX -> Res.string.reasoning_effort_max
     },
 )
 
@@ -154,8 +171,8 @@ internal fun ChatReasoningChip(
     var expanded by remember { mutableStateOf(false) }
     val support = control.support
     val label = when {
-        support.isToggleOnly -> stringResource(if (control.isThinking) R.string.reasoning_effort_on else R.string.reasoning_effort_none)
-        else -> control.shown?.let { reasoningEffortLabel(it) } ?: stringResource(R.string.reasoning_effort_default_short)
+        support.isToggleOnly -> stringResource(if (control.isThinking) Res.string.reasoning_effort_on else Res.string.reasoning_effort_none)
+        else -> control.shown?.let { reasoningEffortLabel(it) } ?: stringResource(Res.string.reasoning_effort_default_short)
     }
     val accent = control.isCustomized
     val contentColor = when {
@@ -163,8 +180,8 @@ internal fun ChatReasoningChip(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val fill = if (accent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f).compositeOver(containerColor) else containerColor
-    val chipDescription = stringResource(R.string.reasoning_effort_title)
-    val chipState = if (accent) label else stringResource(R.string.reasoning_effort_model_default_state, label)
+    val chipDescription = stringResource(Res.string.reasoning_effort_title)
+    val chipState = if (accent) label else stringResource(Res.string.reasoning_effort_model_default_state, label)
     // 40dp 外层只撑触控区，按压反馈画在 32dp 胶囊里。
     val interaction = remember { MutableInteractionSource() }
     Box(modifier) {
@@ -189,7 +206,8 @@ internal fun ChatReasoningChip(
             Row(
                 modifier = Modifier
                     .height(ComposerChipHeight)
-                    .composerChip(interaction, fill, outlined = false)
+                    .pressFeedback(interaction, rememberComposerChipShape())
+                    .background(fill)
                     // 紧凑时左右各 8dp，与 16dp 灯泡正好拼成 32dp 圆。
                     .padding(horizontal = if (compact) 8.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -228,14 +246,14 @@ internal fun ReasoningMenuContent(control: ChatReasoningControl, onSelect: (Reas
     val support = control.support
     val selected = control.effective
     Text(
-        text = stringResource(R.string.reasoning_effort_title),
+        text = stringResource(Res.string.reasoning_effort_title),
         style = InfinityTypography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
     )
     val defaultLabel = support.defaultEffort?.let { reasoningEffortLabel(it) }
     ReasoningMenuItem(
-        title = stringResource(R.string.reasoning_effort_model_default),
+        title = stringResource(Res.string.reasoning_effort_model_default),
         detail = defaultLabel,
         checked = selected == null,
         tag = "reasoning_option_default",
@@ -246,8 +264,8 @@ internal fun ReasoningMenuContent(control: ChatReasoningControl, onSelect: (Reas
         ReasoningMenuItem(
             title = reasoningEffortLabel(effort),
             detail = when (index) {
-                0 -> stringResource(R.string.reasoning_effort_fastest)
-                support.levels.lastIndex -> stringResource(R.string.reasoning_effort_deepest)
+                0 -> stringResource(Res.string.reasoning_effort_fastest)
+                support.levels.lastIndex -> stringResource(Res.string.reasoning_effort_deepest)
                 else -> null
             },
             checked = selected == effort,
@@ -269,7 +287,7 @@ internal fun ReasoningMenuContent(control: ChatReasoningControl, onSelect: (Reas
 
 @Composable
 private fun ReasoningMenuItem(title: String, detail: String?, checked: Boolean, tag: String, onClick: () -> Unit) {
-    val selectedState = stringResource(R.string.common_state_selected)
+    val selectedState = stringResource(Res.string.common_state_selected)
     val detailStyle = MaterialTheme.typography.bodySmall
     // 推理档位有无说明、选中与否统一对齐到相同行高，尾部预留 20dp 固定勾位。
     val itemMinHeight = with(LocalDensity.current) {
@@ -319,3 +337,6 @@ private fun ReasoningMenuItem(title: String, detail: String?, checked: Boolean, 
             .testTag(tag),
     )
 }
+
+@Composable
+internal expect fun rememberComposerChipShape(): Shape

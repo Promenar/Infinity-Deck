@@ -1,9 +1,13 @@
 package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ExecutionStep
 import com.promenar.infinity.data.state.*
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.state_created
+import com.promenar.infinity.resources.state_read
+import com.promenar.infinity.resources.state_removed
+import com.promenar.infinity.resources.state_updated
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -28,13 +32,13 @@ class StateBoardPresentationTest {
     ))
     @Test fun `时间线摘要显示前后值及列表变化`() {
         val summary = stateToolSummary(invocation("state_update", """{"changes":[{"key":"hp","label":"生命值","before":80,"after":65},{"key":"bag","label":"背包","before":[],"after":["火把"]}]}"""))!!
-        assertThat(summary.resource).isEqualTo(R.string.state_updated)
+        assertThat(summary.resource).isEqualTo(Res.string.state_updated)
         assertThat(summary.detail).isEqualTo("生命值 80→65，背包 +火把")
     }
     @Test fun `定义读取移除与错误摘要不伪报成功`() {
-        assertThat(stateToolSummary(invocation("state_define", """{"created":true,"board":{"title":"冒险"}}"""))!!.resource).isEqualTo(R.string.state_created)
-        assertThat(stateToolSummary(invocation("state_get", "{}"))!!.resource).isEqualTo(R.string.state_read)
-        assertThat(stateToolSummary(invocation("state_remove", "{}"))!!.resource).isEqualTo(R.string.state_removed)
+        assertThat(stateToolSummary(invocation("state_define", """{"created":true,"board":{"title":"冒险"}}"""))!!.resource).isEqualTo(Res.string.state_created)
+        assertThat(stateToolSummary(invocation("state_get", "{}"))!!.resource).isEqualTo(Res.string.state_read)
+        assertThat(stateToolSummary(invocation("state_remove", "{}"))!!.resource).isEqualTo(Res.string.state_removed)
         assertThat(stateToolSummary(invocation("state_update", "bad"))).isNull()
         assertThat(stateToolSummary(invocation("state_update", "{}", failed = true))).isNull()
     }

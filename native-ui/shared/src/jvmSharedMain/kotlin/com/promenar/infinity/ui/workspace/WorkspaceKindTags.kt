@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.workspace
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -21,39 +20,48 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.knowledge_mount_read_only_tag
+import com.promenar.infinity.resources.knowledge_mount_read_write_tag
+import com.promenar.infinity.resources.workspace_tag_backed_up
+import com.promenar.infinity.resources.workspace_tag_cleared_on_reset
+import com.promenar.infinity.resources.workspace_tag_gone_on_uninstall
+import com.promenar.infinity.resources.workspace_tag_kept_on_delete
+import com.promenar.infinity.resources.workspace_tag_kept_on_uninstall
+import com.promenar.infinity.resources.workspace_tag_not_backed_up
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 只有“会被清掉”的情况用提醒色，其余一律中性。 */
 enum class WorkspaceTagTone { NEUTRAL, CAUTION }
 
-data class WorkspaceTag(@StringRes val label: Int, val tone: WorkspaceTagTone)
+data class WorkspaceTag(val label: StringResource, val tone: WorkspaceTagTone)
 
 /** 每类工作区固定两条标签，依次回答“进不进备份”和“什么时候会消失”。 */
 fun workspaceKindTags(kind: String?): List<WorkspaceTag> = when (kind) {
     WorkspaceEntity.KIND_PROJECT -> listOf(
-        WorkspaceTag(R.string.workspace_tag_not_backed_up, WorkspaceTagTone.NEUTRAL),
-        WorkspaceTag(R.string.workspace_tag_gone_on_uninstall, WorkspaceTagTone.CAUTION),
+        WorkspaceTag(Res.string.workspace_tag_not_backed_up, WorkspaceTagTone.NEUTRAL),
+        WorkspaceTag(Res.string.workspace_tag_gone_on_uninstall, WorkspaceTagTone.CAUTION),
     )
     WorkspaceEntity.KIND_SHARED -> listOf(
-        WorkspaceTag(R.string.workspace_tag_not_backed_up, WorkspaceTagTone.NEUTRAL),
-        WorkspaceTag(R.string.workspace_tag_kept_on_uninstall, WorkspaceTagTone.NEUTRAL),
+        WorkspaceTag(Res.string.workspace_tag_not_backed_up, WorkspaceTagTone.NEUTRAL),
+        WorkspaceTag(Res.string.workspace_tag_kept_on_uninstall, WorkspaceTagTone.NEUTRAL),
     )
     WorkspaceEntity.KIND_LINUX_HOME -> listOf(
-        WorkspaceTag(R.string.workspace_tag_not_backed_up, WorkspaceTagTone.NEUTRAL),
-        WorkspaceTag(R.string.workspace_tag_cleared_on_reset, WorkspaceTagTone.CAUTION),
+        WorkspaceTag(Res.string.workspace_tag_not_backed_up, WorkspaceTagTone.NEUTRAL),
+        WorkspaceTag(Res.string.workspace_tag_cleared_on_reset, WorkspaceTagTone.CAUTION),
     )
     else -> listOf(
-        WorkspaceTag(R.string.workspace_tag_backed_up, WorkspaceTagTone.NEUTRAL),
-        WorkspaceTag(R.string.workspace_tag_kept_on_delete, WorkspaceTagTone.NEUTRAL),
+        WorkspaceTag(Res.string.workspace_tag_backed_up, WorkspaceTagTone.NEUTRAL),
+        WorkspaceTag(Res.string.workspace_tag_kept_on_delete, WorkspaceTagTone.NEUTRAL),
     )
 }
 
@@ -110,7 +118,7 @@ fun KnowledgeReadOnlyTag(modifier: Modifier = Modifier) {
     val domain = MaterialTheme.infinityDomainColors
     KnowledgeMountTag(
         icon = Icons.Rounded.Lock,
-        label = stringResource(R.string.knowledge_mount_read_only_tag),
+        label = stringResource(Res.string.knowledge_mount_read_only_tag),
         container = domain.infoContainer,
         content = domain.onInfoContainer,
         modifier = modifier.testTag(KNOWLEDGE_READ_ONLY_TAG),
@@ -123,7 +131,7 @@ fun KnowledgeReadWriteTag(modifier: Modifier = Modifier) {
     val domain = MaterialTheme.infinityDomainColors
     KnowledgeMountTag(
         icon = Icons.Rounded.EditNote,
-        label = stringResource(R.string.knowledge_mount_read_write_tag),
+        label = stringResource(Res.string.knowledge_mount_read_write_tag),
         container = domain.warningContainer,
         content = domain.onWarningContainer,
         modifier = modifier.testTag(KNOWLEDGE_READ_WRITE_TAG),

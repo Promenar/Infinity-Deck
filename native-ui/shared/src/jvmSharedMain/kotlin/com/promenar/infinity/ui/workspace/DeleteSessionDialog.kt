@@ -1,8 +1,5 @@
 package com.promenar.infinity.ui.workspace
 
-import android.content.Context
-import android.text.format.Formatter
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,22 +26,37 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
-import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
-import com.promenar.infinity.domain.workspace.PrivateWorkspaceSummary
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_dialog_delete_session_msg
+import com.promenar.infinity.resources.chat_dialog_delete_session_title
+import com.promenar.infinity.resources.delete_session_files
+import com.promenar.infinity.resources.delete_session_option_archive_kb_meta_1
+import com.promenar.infinity.resources.delete_session_option_archive_kb_meta_2
+import com.promenar.infinity.resources.delete_session_option_archive_kb_title
+import com.promenar.infinity.resources.delete_session_option_drop_meta_1
+import com.promenar.infinity.resources.delete_session_option_drop_meta_2
+import com.promenar.infinity.resources.delete_session_option_drop_title
+import com.promenar.infinity.resources.delete_session_option_promote_project_meta_1
+import com.promenar.infinity.resources.delete_session_option_promote_project_meta_2
+import com.promenar.infinity.resources.delete_session_option_promote_project_title
+import com.promenar.infinity.resources.delete_session_remove_worktree
+import com.promenar.infinity.resources.delete_session_remove_worktree_detail
+import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.ui.common.InfinityChoiceOptionCard
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityConfirmDialogCard
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.CancellationException
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** 会话专用空间的现有文件规模（跨端视图摘要，解耦尚未上浮的 domain.workspace.PrivateWorkspaceSummary）。 */
+data class DeleteSessionFileSummary(val fileCount: Int, val totalBytes: Long)
 
 /**
  * 删除会话确认框。会话私有空间里有文件时提供清晰三选一：
@@ -54,13 +66,13 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun DeleteSessionDialog(
     sessionId: String,
-    loadSummary: (suspend (String) -> PrivateWorkspaceSummary?)?,
+    loadSummary: (suspend (String) -> DeleteSessionFileSummary?)?,
     onConfirm: (retentionMode: SessionFileRetentionMode, removeWorktree: Boolean) -> Unit,
     onCancel: () -> Unit,
     /** 分支会话绑定的 worktree 分支名；有绑定时对话框询问是否一并移除。 */
     loadWorktreeBranch: (suspend (String) -> String?)? = null,
 ) {
-    var summary by remember(sessionId) { mutableStateOf<PrivateWorkspaceSummary?>(null) }
+    var summary by remember(sessionId) { mutableStateOf<DeleteSessionFileSummary?>(null) }
     var worktreeBranch by remember(sessionId) { mutableStateOf<String?>(null) }
     var retentionMode by rememberSaveable(sessionId) { mutableStateOf(SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE) }
     var removeWorktree by rememberSaveable(sessionId) { mutableStateOf(false) }
@@ -82,12 +94,11 @@ fun DeleteSessionDialog(
             null
         }
     }
-    val context = LocalContext.current
     InfinityConfirmDialog(
-        title = stringResource(R.string.chat_dialog_delete_session_title),
-        message = if (summary == null) stringResource(R.string.chat_dialog_delete_session_msg) else "",
-        messageSegments = deleteSessionSummarySegments(context, summary),
-        confirmText = stringResource(R.string.shared_btn_delete),
+        title = stringResource(Res.string.chat_dialog_delete_session_title),
+        message = if (summary == null) stringResource(Res.string.chat_dialog_delete_session_msg) else "",
+        messageSegments = deleteSessionSummarySegments(summary),
+        confirmText = stringResource(Res.string.shared_btn_delete),
         onConfirm = { onConfirm(retentionMode, removeWorktree && worktreeBranch != null) },
         onCancel = onCancel,
         isDestructive = true,
@@ -104,58 +115,9 @@ fun DeleteSessionDialog(
     }
 }
 
-/** 读取会话已绑定的 worktree 分支名；没有绑定时为 null，对话框不显示移除选项。 */
-fun worktreeBranchLoader(app: com.promenar.infinity.InfinityApplication): suspend (String) -> String? = { id ->
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        app.database.sessionDao().getById(id)?.takeIf { it.worktreeDirectory != null }?.worktreeBranch
-    }
-}
-
-/** 删除分支会话前移除它的 worktree：Git 拒绝（例如有未提交改动）时只提示原因，会话照常删除。 */
-suspend fun removeBranchWorktree(context: Context, controls: com.promenar.infinity.domain.branch.BranchControls, sessionId: String) {
-    controls.removeWorktree(sessionId).onFailure { failure ->
-        Toast.makeText(context, context.getString(R.string.delete_session_worktree_failed, failure.message.orEmpty()), Toast.LENGTH_LONG).show()
-    }
-}
-
-/** 保留了文件时提示归档或转正位置；会话页删除后会立即返回，因此用 Toast 而不是页内提示。 */
-fun announceKeptFiles(context: Context, result: SessionDeletionResult) {
-    val kept = result as? SessionDeletionResult.DeletedKeepingFiles ?: return
-    val text = if (kept.archivePath != null) {
-        context.getString(R.string.delete_session_archived_kb, kept.displayName)
-    } else {
-        context.getString(R.string.delete_session_promoted_project, kept.displayName)
-    }
-    Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-}
-
-/** 兼容旧调用与既有截图基线签名。 */
 @Composable
 internal fun DeleteSessionDialogContent(
-    summary: PrivateWorkspaceSummary?,
-    keep: Boolean,
-    onKeepChange: (Boolean) -> Unit,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-    worktreeBranch: String? = null,
-    removeWorktree: Boolean = false,
-    onRemoveWorktreeChange: (Boolean) -> Unit = {},
-) {
-    DeleteSessionDialogContent(
-        summary = summary,
-        retentionMode = if (keep) SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE else SessionFileRetentionMode.DELETE,
-        onRetentionModeChange = { mode -> onKeepChange(mode != SessionFileRetentionMode.DELETE) },
-        onConfirm = onConfirm,
-        onCancel = onCancel,
-        worktreeBranch = worktreeBranch,
-        removeWorktree = removeWorktree,
-        onRemoveWorktreeChange = onRemoveWorktreeChange,
-    )
-}
-
-@Composable
-internal fun DeleteSessionDialogContent(
-    summary: PrivateWorkspaceSummary?,
+    summary: DeleteSessionFileSummary?,
     retentionMode: SessionFileRetentionMode,
     onRetentionModeChange: (SessionFileRetentionMode) -> Unit,
     onConfirm: () -> Unit,
@@ -165,12 +127,11 @@ internal fun DeleteSessionDialogContent(
     removeWorktree: Boolean = false,
     onRemoveWorktreeChange: (Boolean) -> Unit = {},
 ) {
-    val context = LocalContext.current
     InfinityConfirmDialogCard(
-        title = stringResource(R.string.chat_dialog_delete_session_title),
-        message = if (summary == null) stringResource(R.string.chat_dialog_delete_session_msg) else "",
-        messageSegments = deleteSessionSummarySegments(context, summary),
-        confirmText = stringResource(R.string.shared_btn_delete),
+        title = stringResource(Res.string.chat_dialog_delete_session_title),
+        message = if (summary == null) stringResource(Res.string.chat_dialog_delete_session_msg) else "",
+        messageSegments = deleteSessionSummarySegments(summary),
+        confirmText = stringResource(Res.string.shared_btn_delete),
         onConfirm = onConfirm,
         onCancel = onCancel,
         isDestructive = true,
@@ -188,19 +149,21 @@ internal fun DeleteSessionDialogContent(
 }
 
 @Composable
+internal expect fun formatDeleteSessionFileSize(bytes: Long): String
+
+@Composable
 private fun deleteSessionSummarySegments(
-    context: Context,
-    summary: PrivateWorkspaceSummary?,
+    summary: DeleteSessionFileSummary?,
 ): List<String>? = summary?.let {
     listOf(
-        pluralStringResource(R.plurals.delete_session_files, it.fileCount, it.fileCount),
-        Formatter.formatShortFileSize(context, it.totalBytes),
+        pluralStringResource(Res.plurals.delete_session_files, it.fileCount, it.fileCount),
+        formatDeleteSessionFileSize(it.totalBytes),
     )
 }
 
 @Composable
 private fun DeleteSessionDialogBody(
-    summary: PrivateWorkspaceSummary?,
+    summary: DeleteSessionFileSummary?,
     retentionMode: SessionFileRetentionMode,
     onRetentionModeChange: (SessionFileRetentionMode) -> Unit,
     worktreeBranch: String?,
@@ -217,10 +180,10 @@ private fun DeleteSessionDialogBody(
             InfinityChoiceOptionCard(
                 selected = retentionMode == SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE,
                 icon = Icons.AutoMirrored.Rounded.LibraryBooks,
-                title = stringResource(R.string.delete_session_option_archive_kb_title),
+                title = stringResource(Res.string.delete_session_option_archive_kb_title),
                 subtitleSegments = listOf(
-                    stringResource(R.string.delete_session_option_archive_kb_meta_1),
-                    stringResource(R.string.delete_session_option_archive_kb_meta_2),
+                    stringResource(Res.string.delete_session_option_archive_kb_meta_1),
+                    stringResource(Res.string.delete_session_option_archive_kb_meta_2),
                 ),
                 destructive = false,
                 onClick = { onRetentionModeChange(SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE) },
@@ -229,10 +192,10 @@ private fun DeleteSessionDialogBody(
             InfinityChoiceOptionCard(
                 selected = retentionMode == SessionFileRetentionMode.PROMOTE_TO_PROJECT,
                 icon = Icons.Rounded.FolderSpecial,
-                title = stringResource(R.string.delete_session_option_promote_project_title),
+                title = stringResource(Res.string.delete_session_option_promote_project_title),
                 subtitleSegments = listOf(
-                    stringResource(R.string.delete_session_option_promote_project_meta_1),
-                    stringResource(R.string.delete_session_option_promote_project_meta_2),
+                    stringResource(Res.string.delete_session_option_promote_project_meta_1),
+                    stringResource(Res.string.delete_session_option_promote_project_meta_2),
                 ),
                 destructive = false,
                 onClick = { onRetentionModeChange(SessionFileRetentionMode.PROMOTE_TO_PROJECT) },
@@ -241,10 +204,10 @@ private fun DeleteSessionDialogBody(
             InfinityChoiceOptionCard(
                 selected = retentionMode == SessionFileRetentionMode.DELETE,
                 icon = Icons.Rounded.DeleteOutline,
-                title = stringResource(R.string.delete_session_option_drop_title),
+                title = stringResource(Res.string.delete_session_option_drop_title),
                 subtitleSegments = listOf(
-                    stringResource(R.string.delete_session_option_drop_meta_1),
-                    stringResource(R.string.delete_session_option_drop_meta_2),
+                    stringResource(Res.string.delete_session_option_drop_meta_1),
+                    stringResource(Res.string.delete_session_option_drop_meta_2),
                 ),
                 destructive = true,
                 onClick = { onRetentionModeChange(SessionFileRetentionMode.DELETE) },
@@ -264,9 +227,9 @@ private fun DeleteSessionDialogBody(
             Checkbox(checked = removeWorktree, onCheckedChange = null)
             Spacer(Modifier.size(InfinitySpacing.Small))
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.delete_session_remove_worktree, worktreeBranch), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(Res.string.delete_session_remove_worktree, worktreeBranch), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    stringResource(R.string.delete_session_remove_worktree_detail),
+                    stringResource(Res.string.delete_session_remove_worktree_detail),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

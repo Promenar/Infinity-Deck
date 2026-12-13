@@ -1,13 +1,12 @@
 package com.promenar.infinity.ui.chat.diff
 
-import com.promenar.infinity.data.repository.WorkspaceFileTooLargeException
+import com.promenar.infinity.data.repository.WorkspaceContentTooLargeException
 import com.promenar.infinity.data.storage.ExternalMountPaths
 import com.promenar.infinity.data.workspace.SessionPrivateWorkspacePaths
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
 import com.promenar.infinity.domain.storage.ExternalFolderException
 import com.promenar.infinity.domain.storage.ExternalWorkspaceAccess
 import com.promenar.infinity.infra.util.Sha256Utils
-import com.promenar.infinity.ui.chat.manager.skills.PrivateWorkspaceTransferBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,14 +23,14 @@ fun interface PrivateWorkspaceReader {
         consume(read(workspace, rootUuid, path, maxBytes).inputStream())
 
     companion object {
-        val Default = object : PrivateWorkspaceReader {
-            override suspend fun read(workspace: IWorkspaceRepository, rootUuid: String, path: String, maxBytes: Long) =
-                PrivateWorkspaceTransferBackend(workspace, rootUuid).read(path, maxBytes)
-            override suspend fun <T> readStream(workspace: IWorkspaceRepository, rootUuid: String, path: String, maxBytes: Long, consume: suspend (java.io.InputStream) -> T): T =
-                PrivateWorkspaceTransferBackend(workspace, rootUuid).readStream(path, maxBytes, consume)
-        }
+        val Default: PrivateWorkspaceReader
+            get() = defaultPrivateWorkspaceReader
     }
 }
+
+internal expect val defaultPrivateWorkspaceReader: PrivateWorkspaceReader
+
+internal expect fun isWorkspaceFileTooLargeException(failure: Throwable): Boolean
 
 /**
  * 按工具面向模型的虚拟路径读取文件内容快照，只读、不改变工作区状态。
@@ -73,10 +72,10 @@ class WorkspaceSnapshotReader(
             throw cancelled
         } catch (failure: ExternalFolderException) {
             CapturedSnapshot(if (failure.code == "TOO_LARGE") FileSnapshot.TooLarge else FileSnapshot.Unavailable)
-        } catch (_: WorkspaceFileTooLargeException) {
+        } catch (_: WorkspaceContentTooLargeException) {
             CapturedSnapshot(FileSnapshot.TooLarge)
-        } catch (_: Exception) {
-            CapturedSnapshot(FileSnapshot.Unavailable)
+        } catch (failure: Exception) {
+            CapturedSnapshot(if (isWorkspaceFileTooLargeException(failure)) FileSnapshot.TooLarge else FileSnapshot.Unavailable)
         }
     }
 

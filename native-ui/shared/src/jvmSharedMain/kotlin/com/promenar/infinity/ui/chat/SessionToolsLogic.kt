@@ -4,9 +4,7 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.SessionOptions
 import com.promenar.infinity.data.model.catalog.ModelCapability
 import com.promenar.infinity.data.model.catalog.SupportState
-import com.promenar.infinity.data.skills.SkillStatus
 import com.promenar.infinity.ui.common.toModelSelectionUiModel
-import com.promenar.infinity.ui.skills.SkillCatalogUiState
 
 /** 工具关闭后本会话还剩什么：只保留 Web 搜索，或不调用任何工具（S2 页脚）。 */
 internal enum class ToolsOffState { WebSearchOnly, NoTools }
@@ -33,11 +31,18 @@ internal data class SessionSkillsSummary(
 )
 
 /** 首次扫描完成前返回 null，摘要行暂不显示。 */
-internal fun sessionSkillsSummary(state: SkillCatalogUiState): SessionSkillsSummary? {
-    val snapshot = state.snapshot ?: return if (state.loading) null else SessionSkillsSummary(0, null, null)
+internal fun sessionSkillsSummary(
+    loading: Boolean,
+    hasSnapshot: Boolean,
+    enabledUserSkills: Int,
+    projectAvailable: Boolean,
+    projectSkillsCount: Int,
+    workspaceName: String?,
+): SessionSkillsSummary? {
+    if (!hasSnapshot) return if (loading) null else SessionSkillsSummary(0, null, null)
     return SessionSkillsSummary(
-        enabledUserSkills = snapshot.user.count { it.status == SkillStatus.ENABLED },
-        projectSkills = if (state.projectAvailable) snapshot.project.size else null,
-        workspaceName = snapshot.workspace?.root?.name?.takeIf { state.projectAvailable },
+        enabledUserSkills = enabledUserSkills,
+        projectSkills = if (projectAvailable) projectSkillsCount else null,
+        workspaceName = workspaceName?.takeIf { projectAvailable },
     )
 }
