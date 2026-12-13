@@ -18,6 +18,11 @@ object WkBridgeNative {
     @JvmStatic external fun destroy(handle: Long)
     @JvmStatic external fun setBounds(handle: Long, x: Double, y: Double, w: Double, height: Double)
     @JvmStatic external fun loadHtml(handle: Long, html: String)
+    @JvmStatic external fun loadWebUrl(handle: Long, url: String)
+    @JvmStatic external fun loadExportHtml(handle: Long, html: String)
+    @JvmStatic external fun pdf(handle: Long, reqId: Int, x: Double, y: Double, w: Double, h: Double)
+    @JvmStatic external fun extractPdfText(path: String, maxChars: Int): String?
+    @JvmStatic external fun joinPdfPages(paths: Array<String>, output: String): Boolean
     @JvmStatic external fun loadFile(handle: Long, path: String, readDir: String)
     @JvmStatic external fun eval(handle: Long, reqId: Int, js: String)
     @JvmStatic external fun snapshot(handle: Long, reqId: Int, x: Double, y: Double, w: Double, h: Double)
@@ -38,6 +43,7 @@ class WkOffscreenClient private constructor(width: Int, height: Int) : AutoClose
     private val events = Channel<Pair<String, String>>(64)
     private val eventReader = Mutex()
     private val evals = ConcurrentHashMap<Int, CompletableDeferred<String>>()
+    private val pdfs = ConcurrentHashMap<Int, CompletableDeferred<String>>()
     private val shots = ConcurrentHashMap<Int, CompletableDeferred<Snapshot>>()
     private val ids = AtomicInteger()
     private var closed = false
@@ -49,6 +55,8 @@ class WkOffscreenClient private constructor(width: Int, height: Int) : AutoClose
                 "created" -> ready.complete(Unit)
                 "eval" -> evals.remove(kind.requestId())?.complete(payload)
                 "evalError" -> evals.remove(kind.requestId())?.completeExceptionally(IOException(payload))
+                "pdf" -> pdfs.remove(kind.requestId())?.complete(payload)
+                "pdfError" -> pdfs.remove(kind.requestId())?.completeExceptionally(IOException(payload))
                 "snapshotError" -> shots.remove(kind.requestId())?.completeExceptionally(IOException(payload))
                 "terminated" -> failPending(IOException("WebKit 内容进程已终止"))
                 else -> events.trySend(kind to payload)
@@ -65,6 +73,15 @@ class WkOffscreenClient private constructor(width: Int, height: Int) : AutoClose
     }
 
     fun loadHtml(html: String) = useHandle { WkBridgeNative.loadHtml(it, html) }
+
+    internal fun loadWebUrl(url: String) = useHandle { WkBridgeNative.loadWebUrl(it, url) }
+
+    internal fun loadExportHtml(html: String) = useHandle { WkBridgeNative.loadExportHtml(it, html) }
+
+    internal suspend fun pdf(x: Double, y: Double, width: Double, height: Double): ByteArray {
+        val encoded = request(pdfs) { id -> WkBridgeNative.pdf(handle, id, x, y, width, height) }
+        return java.util.Base64.getDecoder().decode(encoded)
+    }
 
     fun loadFile(file: File, readDir: File = file.absoluteFile.parentFile) {
         val root = readDir.toPath().toRealPath()
@@ -124,6 +141,8 @@ class WkOffscreenClient private constructor(width: Int, height: Int) : AutoClose
             shots.values.forEach { it.completeExceptionally(error) }
             evals.clear()
             shots.clear()
+            pdfs.values.forEach { it.completeExceptionally(error) }
+            pdfs.clear()
         }
     }
 

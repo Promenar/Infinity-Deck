@@ -13,8 +13,6 @@ import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.*
 
 /**
@@ -235,42 +233,4 @@ private val moderationParameterTypes = setOf("invalid_request_error", "validatio
 private val moderationSafetyError = Regex("""(?i)\b(?:moderation_blocked|[\w]*safety[\w]*|content[ _-](?:filter|policy)[\w-]*)\b""")
 private val moderationParameterError = Regex(
     """(?i)(?:(?:unknown|unrecognized|unsupported|unexpected|invalid)\s+(?:parameter|field)\s*:?\s*['"`]?moderation['"`]?|['"`]?moderation['"`]?\s*(?::|is)\s*(?:an?\s+)?(?:unknown|unrecognized|unsupported|unexpected|invalid)\s+(?:parameter|field|value))[.!]?"""
-)
-
-/**
- * 单张生成图像的数据。
- * @param url           图像 URL（response_format="url" 时）
- * @param b64Json       Base64 编码图像（response_format="b64_json" 时）
- * @param revisedPrompt 模型改写后的提示词（部分模型支持，如 DALL-E 3）
- */
-@Serializable
-data class GeneratedImage(
-    val url: String? = null,
-    val b64Json: String? = null,
-    val revisedPrompt: String? = null
-)
-
-/**
- * 图像生成结果。
- */
-@Serializable
-data class ImageGenResult(
-    val images: List<GeneratedImage>,
-    val created: Long? = null,
-    val size: String? = null,
-    val quality: String? = null,
-    val background: String? = null,
-    val outputFormat: String? = null,
-    val usage: ImageGenUsage? = null,
-)
-
-data class ImageGenInput(val bytes: ByteArray, val mimeType: String, val fileName: String)
-
-@Serializable
-data class ImageGenUsage(
-    @SerialName("input_tokens") val inputTokens: Long? = null,
-    @SerialName("output_tokens") val outputTokens: Long? = null,
-    @SerialName("total_tokens") val totalTokens: Long? = null,
-    @SerialName("input_tokens_details") val inputTokensDetails: JsonObject? = null,
-    @SerialName("output_tokens_details") val outputTokensDetails: JsonObject? = null,
 )

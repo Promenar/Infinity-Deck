@@ -65,7 +65,7 @@ class ExternalFolderManager(
     private val sftpHostExists: (suspend (String) -> Boolean)? = null,
     private val sftpProbe: (suspend (String, String) -> SftpRemoteProbeResult)? = null,
     private val sftpBrowse: (suspend (String, String) -> List<SftpRemoteDirEntry>)? = null,
-) : ExternalWorkspaceAccess {
+) : ExternalWorkspaceAccess, com.promenar.infinity.data.files.ResourceRegistryMounts {
     /** 兼容已有的尾随后端替身回调。 */
     constructor(
         context: Context,
@@ -326,7 +326,7 @@ class ExternalFolderManager(
     }
 
     /** 使用已登记的工作区作为独立附加挂载，仍经原工作区解析和权限校验。 */
-    internal suspend fun attachRegisteredWorkspace(
+    override suspend fun attachRegisteredWorkspace(
         sessionId: String, workspaceId: String, alias: String, readOnly: Boolean,
         persist: suspend (ExternalMountEntity) -> Unit,
     ): ExternalMount = withContext(Dispatchers.IO) { mutex.withLock {
@@ -1228,5 +1228,3 @@ private class KnowledgeBaseManagedBackend(
 private fun ExternalMountEntity.model() = ExternalMount(id, alias, sourceType, sourceId, scopeKey, createdAt, unavailableReason,
     readOnly = readOnly || sourceType == ExternalMountPaths.KNOWLEDGE_BASE_SOURCE)
 private fun ExternalMount.entity() = ExternalMountEntity(id, alias, sourceType, sourceId, sessionId, readOnly, createdAt, unavailableReason)
-
-internal fun externalSnapshotMime(name: String): String = com.promenar.infinity.share.core.AndroidSafImportRequestFactory.resolveMime(null, name)

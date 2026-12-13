@@ -1,5 +1,38 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.artifact.FileSessionArtifacts
+import com.promenar.infinity.data.browser.DesktopWorkspaceBrowser
+import com.promenar.infinity.data.canvas.CanvasStore
+import com.promenar.infinity.data.canvas.FileCanvasStore
+import com.promenar.infinity.data.document.DesktopDocumentReader
+import com.promenar.infinity.data.export.DefaultSessionExporter
+import com.promenar.infinity.data.export.DesktopExportSnapshotRenderer
+import com.promenar.infinity.data.git.DefaultGitStatusCache
+import com.promenar.infinity.data.git.DesktopGitInspection
+import com.promenar.infinity.data.git.GitChangesService
+import com.promenar.infinity.data.git.GitInspector
+import com.promenar.infinity.data.git.SessionGitWorkspaceLocator
+import com.promenar.infinity.data.media.DesktopMediaMetadataReader
+import com.promenar.infinity.data.media.download.WorkspaceMediaDownloader
+import com.promenar.infinity.data.mediagen.ProductionMediaRuntime
+import com.promenar.infinity.data.mediagen.comfy.ComfyModule
+import com.promenar.infinity.data.mediagen.queue.MediaGenerationModule
+import com.promenar.infinity.data.mediagen.queue.loadMediaQueueMessages
+import com.promenar.infinity.data.production.WorkspaceChainMediaOps
+import com.promenar.infinity.data.production.loadShotPlanningMessages
+import com.promenar.infinity.data.repository.ProductionRepository
+import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
+import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
+import com.promenar.infinity.data.workspace.DesktopWorkspaceFiles
+import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
+import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
+import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
+import com.promenar.infinity.platform.DesktopPlatformAssets
+import java.io.File
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
+
 import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.branch.BranchPlanLedger
 import com.promenar.infinity.data.branch.BranchSessionService
@@ -115,6 +148,64 @@ class DesktopAppGraph private constructor(
     val presetAgents get() = PresetAgents.defaults
     private val sessionExecutionGate = SessionExecutionGate()
     val fileOperationRepository = FileOperationRepository(database.fileEntryDao(), database.fileVersionDao(), executionGate = sessionExecutionGate)
+    private val workspaceServicesScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val workspaceAssets = DesktopPlatformAssets()
+    private val workspaceProjects = paths.dataDir.resolve("projects")
+    val sessionWorkspaceResolver = SessionWorkspaceResolver(database.sessionDao(), database.workspaceDao(),
+        workspaceProjects, DesktopWorkspaceAccess)
+    val workspaceDirectoryBrowser = WorkspaceDirectoryBrowser(workspaceProjects, DesktopWorkspaceAccess, database.workspaceDao())
+
+    /** 调用方传入用户选定的目录；后端访问时逐段核验身份。 */
+    fun desktopExternalFolderBackend(root: File): DesktopExternalFolderBackend = DesktopExternalFolderBackend(root)
+
+    private val workspaceFiles = DesktopWorkspaceFiles(database, sessionWorkspaceResolver, paths.cachesDir)
+    val canvasStore: CanvasStore = FileCanvasStore(paths.dataDir.resolve("canvas"), workspaceFiles = workspaceFiles)
+    val sessionArtifacts = FileSessionArtifacts(paths.dataDir.resolve("session-artifacts"), canvasStore, workspaceFiles)
+    val workspaceBrowser = DesktopWorkspaceBrowser(workspaceAssets)
+    val documentReader = DesktopDocumentReader()
+    val productionRepository = ProductionRepository(database, workspaceFiles)
+    val sessionExporter = DefaultSessionExporter(paths.cachesDir, workspaceAssets, DesktopExportSnapshotRenderer,
+        messageRepository, sessionRepository, workspaceFiles, agentName = { agentRepository.getById(it)?.name })
+
+    private val gitDirectory = paths.cachesDir.resolve("git-inspect")
+    private val gitRunner = DesktopGitInspection(workspaceAssets, seatbeltExecutor, gitDirectory)
+    private val gitInspector = GitInspector(gitRunner, gitRunner, { gitDirectory })
+    private val gitLocator = SessionGitWorkspaceLocator(
+        sessionWorkspaceResolver::resolve,
+        privateRoot = { id -> requireNotNull(database.sessionDao().getById(id)?.workspacePath) { "会话缺少工作区目录" } },
+    )
+    val gitChangesService = GitChangesService(gitLocator::locate, gitInspector)
+    val gitStatusCache = DefaultGitStatusCache(gitLocator::locate, gitChangesService::statusTarget, workspaceServicesScope)
+
+    private val mediaLock = Mutex()
+    private val workspaceHttp = OkHttpClient()
+    private val workspaceMediaDownloader = WorkspaceMediaDownloader(workspaceHttp, MediaFetchUrlPolicy { false }, { false })
+    val comfyModule by lazy {
+        ComfyModule(platformServices.preferences.open("infinity_settings"), secretStore, workspaceHttp,
+            workspaceFiles, workspaceFiles, paths.dataDir, paths.cachesDir)
+    }
+    private var productionRuntime: ProductionMediaRuntime? = null
+    private var mediaQueue: MediaGenerationModule? = null
+
+    suspend fun productionMediaRuntime(): ProductionMediaRuntime = mediaLock.withLock {
+        check(!closed.get()) { "桌面应用图已关闭" }
+        productionRuntime?.let { return@withLock it }
+        val queueMessages = loadMediaQueueMessages()
+        ProductionMediaRuntime(
+            database, providerManager, workspaceFiles, productionRepository, workspaceFiles, workspaceFiles,
+            workspaceMediaDownloader, comfyModule, paths.cachesDir,
+            WorkspaceChainMediaOps(paths.cachesDir, workspaceFiles, workspaceFiles, DesktopMediaMetadataReader),
+            loadShotPlanningMessages(), getQueue = { mediaQueue?.queue },
+            installQueue = { registry, bindings, concurrency, available ->
+                mediaQueue = MediaGenerationModule(database, registry, bindings, concurrency, available, queueMessages)
+            },
+            resumeQueue = { mediaQueue?.resume() },
+        ).also { runtime ->
+            runtime.install()
+            productionRuntime = runtime
+        }
+    }
+
     val composerQueueStore: ComposerQueueStore = FileComposerQueueStore(
         root = paths.dataDir.resolve("composer-queue"),
         openImage = { source ->
@@ -198,6 +289,11 @@ class DesktopAppGraph private constructor(
             closing { recordingService.shutdown() }
             closing { syncService.shutdown() }
             closing { branchScope.coroutineContext[Job]?.cancelAndJoin() }
+            closing { workspaceServicesScope.coroutineContext[Job]?.cancelAndJoin() }
+            closing { workspaceBrowser.shutdown() }
+            closing { mediaLock.withLock { productionRuntime?.shutdown(); mediaQueue?.shutdown() } }
+            closing { productionRepository.shutdown() }
+            closing { workspaceHttp.dispatcher.cancelAll(); workspaceHttp.connectionPool.evictAll() }
             closing { chatService.shutdown() }
             closing { theaterService.shutdown() }
             closing { usageStore.close() }

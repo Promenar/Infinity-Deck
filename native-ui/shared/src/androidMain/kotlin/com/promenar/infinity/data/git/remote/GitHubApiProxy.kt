@@ -10,9 +10,6 @@ import java.io.IOException
 import java.nio.file.Files
 
 /** 监听端点可替换，HTTP 转发与 nonce 校验不依赖 Unix socket。 */
-interface GitHubApiEndpoint : AutoCloseable {
-    fun start()
-}
 
 internal interface GitHubProxyListener : Closeable {
     fun accept(): GitHubProxyConnection

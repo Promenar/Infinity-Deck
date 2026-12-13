@@ -27,11 +27,6 @@ fun interface GenerationRunnerFactory {
     fun create(request: GenerationRequest, taskId: String): GenerationRunner
 }
 
-/** 排队时尚未运行的任务也需要结清已写入的消息和发送租约。 */
-internal interface QueuedGenerationCancellation {
-    suspend fun cancelBeforeStart(request: GenerationRequest)
-}
-
 class DefaultGenerationCoordinator(
     private val applicationScope: CoroutineScope,
     private val runnerFactory: GenerationRunnerFactory,

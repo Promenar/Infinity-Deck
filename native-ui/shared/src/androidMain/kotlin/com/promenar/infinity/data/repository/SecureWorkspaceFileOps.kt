@@ -90,9 +90,6 @@ data class WorkspaceNodeIdentity(
 data class WorkspaceStreamWriteResult(val sizeBytes: Long, val sha256: String)
 data class TombstoneRecoveryReport(val attentionTokens: List<String> = emptyList())
 
-class WorkspaceFileTooLargeException(val limitBytes: Long) : java.io.IOException(
-    "工作区文件超过上限: $limitBytes bytes"
-)
 
 interface WorkspaceFileRollback {
     fun commit()

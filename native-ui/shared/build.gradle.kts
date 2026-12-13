@@ -97,7 +97,7 @@ val buildMacChromeDylib = tasks.register<CompileMacNativeDylib>("buildMacChromeD
 val buildWkBridgeDylib = tasks.register<CompileMacNativeDylib>("buildWkBridgeDylib") {
     sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/wkbridge/WkBridge.m"))
     libraryName.set("wkbridge")
-    frameworks.set(listOf("Cocoa", "WebKit", "QuartzCore"))
+    frameworks.set(listOf("Cocoa", "WebKit", "QuartzCore", "PDFKit"))
     extraFlags.set(listOf("-fobjc-arc"))
     outputFile.set(macNativeDirectory.map { it.file("libwkbridge.dylib") })
 }
@@ -152,6 +152,10 @@ val desktopSharedAssetRoot = layout.buildDirectory.dir("generated/desktopSharedA
 val syncDesktopSharedAssets = tasks.register<Sync>("syncDesktopSharedAssets") {
     description = "为桌面端同步 Android 资产及 JAR 内目录索引。"
     from(layout.projectDirectory.dir("src/androidMain/assets"))
+    from(layout.projectDirectory.dir("../app/python/site")) {
+        include("infinity_git.py", "infinity_git_numstat.py")
+        into("git-inspect")
+    }
     into(desktopSharedAssetRoot.map { it.dir("infinity-assets") })
     doLast(WriteDesktopAssetIndex())
 }

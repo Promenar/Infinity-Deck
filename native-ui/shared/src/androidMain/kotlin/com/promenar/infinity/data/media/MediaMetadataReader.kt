@@ -9,11 +9,9 @@ import com.promenar.infinity.domain.media.MediaSource
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 
-internal data class MediaMetadata(val width: Int? = null, val height: Int? = null, val durationMs: Long? = null)
-
 /** 仅取图片边界与音视频元数据；不解码整张图片或提取视频帧。 */
-internal class MediaMetadataReader(private val context: Context) {
-    fun read(kind: MediaKind, source: MediaSource, open: () -> InputStream): MediaMetadata = try {
+internal class MediaMetadataReader(private val context: Context) : WorkspaceMediaMetadataReader {
+    override fun read(kind: MediaKind, source: MediaSource, open: () -> InputStream): MediaMetadata = try {
         when (kind) {
             MediaKind.IMAGE -> {
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }

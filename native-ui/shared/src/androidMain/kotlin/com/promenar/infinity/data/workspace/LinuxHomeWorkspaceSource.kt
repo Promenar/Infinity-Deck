@@ -13,19 +13,17 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.ByteBuffer
 import java.util.UUID
 
-enum class LinuxHomeAvailability { UNSUPPORTED, NOT_READY, READY }
-
 /** Linux 目录来源不创建环境；登记绑定环境代次，重置后旧会话需要重新选择工作区。调用方在 IO 线程访问。 */
-class LinuxHomeWorkspaceSource internal constructor(private val runtime: LinuxRuntime, private val access: com.promenar.infinity.data.linux.LinuxFileIo) {
+class LinuxHomeWorkspaceSource internal constructor(private val runtime: LinuxRuntime, private val access: com.promenar.infinity.data.linux.LinuxFileIo) : LinuxWorkspaceDirectories {
     constructor(runtime: LinuxRuntime) : this(runtime, com.promenar.infinity.data.linux.LinuxFileIo(true))
     internal val files by lazy { com.promenar.infinity.data.linux.LinuxFileSystemImpl(runtime) }
-    fun availability(): LinuxHomeAvailability = when {
+    override fun availability(): LinuxHomeAvailability = when {
         runtime.state.value is LinuxRuntimeState.Unavailable -> LinuxHomeAvailability.UNSUPPORTED
         runCatching { root() }.isSuccess -> LinuxHomeAvailability.READY
         else -> LinuxHomeAvailability.NOT_READY
     }
 
-    fun root(location: String? = null): File = checkedRoot(location, requireReady = true)
+    override fun root(location: String?): File = checkedRoot(location, requireReady = true)
 
     /** 损坏环境仍可导出可读目录，但不能省略环境身份或路径校验。 */
     internal fun exportRoot(location: String): File = checkedRoot(location, requireReady = false)
@@ -44,7 +42,7 @@ class LinuxHomeWorkspaceSource internal constructor(private val runtime: LinuxRu
         return checkedDirectory(anchored, parsed.directory)
     }
 
-    @Synchronized @JvmOverloads fun location(directory: String = "/root"): String {
+    @Synchronized override fun location(directory: String): String {
         directory(directory)
         val home = root()
         val marker = identityMarker(home)
@@ -62,13 +60,13 @@ class LinuxHomeWorkspaceSource internal constructor(private val runtime: LinuxRu
         return "$directory#${identity(home).substringAfter('#')}"
     }
 
-    internal fun directory(directory: String): File {
+    override fun directory(directory: String): File {
         LinuxWorkspaceLocation.requireDirectory(directory)
         val home = root()
         return checkedDirectory(home.parentFile!!, directory)
     }
 
-    internal fun children(directory: String): List<WorkspaceFolder> {
+    override fun children(directory: String): List<WorkspaceFolder> {
         val parent = directory(directory).toPath()
         return access.children(parent).mapNotNull { child ->
             val name = child.fileName.toString()
@@ -78,7 +76,7 @@ class LinuxHomeWorkspaceSource internal constructor(private val runtime: LinuxRu
         }.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
     }
 
-    internal fun createDirectory(parent: String, name: String): CreateFolderResult {
+    override fun createDirectory(parent: String, name: String): CreateFolderResult {
         val guest = "$parent/$name"
         LinuxWorkspaceLocation.requireDirectory(guest)
         val target = directory(parent).toPath().resolve(name)
@@ -89,6 +87,11 @@ class LinuxHomeWorkspaceSource internal constructor(private val runtime: LinuxRu
             CreateFolderResult.Created(WorkspaceFolder(name, File(guest)))
         } catch (_: FileAlreadyExistsException) { CreateFolderResult.Rejected(FolderNameError.EXISTS) }
     }
+
+    override fun backend(location: String, expected: File) =
+        com.promenar.infinity.data.storage.LinuxHomeExternalFolderBackend(files, LinuxWorkspaceLocation.requireLocation(location).directory) {
+            runCatching { root(location) == expected }.getOrDefault(false)
+        }
 
     private fun checkedDirectory(rootfs: File, directory: String): File {
         var current = rootfs.toPath()

@@ -1,5 +1,8 @@
 package com.promenar.infinity.data.files
 
+import androidx.sqlite.SQLiteStatement
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import kotlinx.coroutines.runBlocking
 import androidx.sqlite.SQLiteConnection
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.local.db.execSql
@@ -16,7 +19,18 @@ internal object ResourceRegistryBackfill {
         val name: String, val created: Long, val unavailable: Boolean,
     )
 
-    fun run(sql: SQLiteConnection, projectsRoot: File? = null) {
+    fun run(sql: SQLiteConnection, projectsRoot: File? = null) = runBlocking {
+        run(object : ResourceRegistrySql {
+            override suspend fun execSql(sqlText: String, vararg args: Any?) = sql.execSql(sqlText, *args)
+            override suspend fun <T> queryList(sqlText: String, row: (SQLiteStatement) -> T) =
+                sql.queryList(sqlText, mapper = row)
+        }, projectsRoot)
+    }
+
+    suspend fun run(database: InfinityDatabase, projectsRoot: File?) =
+        run(platformResourceRegistrySql(database), projectsRoot)
+
+    private suspend fun run(sql: ResourceRegistrySql, projectsRoot: File? = null) {
         val workspaces = sql.queryList("""SELECT id, kind, location, display_name, created_at FROM workspaces
                 WHERE kind IN ('shared', 'project', 'linux_home') ORDER BY created_at, id""") { row ->
             Source("workspaces", row.getText(0), row.getText(1), row.getText(2), row.getText(3), row.getLong(4), false)
@@ -127,7 +141,7 @@ internal object ResourceRegistryBackfill {
         WHERE resource_legacy_refs.canonical_scheme != excluded.canonical_scheme
             OR resource_legacy_refs.canonical_resource_id != excluded.canonical_resource_id"""
 
-    private fun syncBindings(sql: SQLiteConnection, select: String) {
+    private suspend fun syncBindings(sql: ResourceRegistrySql, select: String) {
         sql.execSql("""INSERT INTO session_resource_bindings
             (session_id, slot, canonical_scheme, canonical_resource_id, role, access_mode, alias, created_at, grant_epoch)
             SELECT projected.*, 0 FROM ($select) projected WHERE 1
