@@ -50,6 +50,7 @@
 
 本节为长期固化纪律，所有会话与压缩续跑均须严格遵守：
 
+- **多代理与 Swarm 主控串行把控构建验证**：多代理或 Swarm 协作实行职责分离——主控独占需求确认与原型对齐、总体架构与施工拆解、代码/分支/工作树合并，以及全部本地 `./gradlew`（编译、单测、Lint、打包）、`validate-screenshots-parallel.py`、Compose Preview 渲染、`Nexara-release` 签名构建、真机/模拟器 ADB 端到端验收与发版部署；子代理（含外部 CLI / Sol 施工节点）仅负责功能探索、代码施工、编写配套局部单元测试源码及不触发编译与设备占用的纯文本级静态自查，严禁自行执行编译、跑测、渲染、打包或设备验证。
 - **默认仅侧载（禁止擅自跑 Play）**：当前未在 Google Play 正式发版，日常开发、L1/L2 回归与真机签名出包一律只跑 `sideload` 渠道；除非用户当轮显式要求，或改动触及 `src/play/`、`src/testPlay/`、双渠道清单/权限分流逻辑或准备正式 Play 上架，否则禁止执行 `:app:testPlay*`、`:app:assemblePlay*` 或 `build-signed-local.py --play`。
 - **常开构建缓存与配置缓存**：`native-ui/gradle.properties` 已固定开启 `org.gradle.caching=true`、`org.gradle.parallel=true`、`org.gradle.configuration-cache=true` 与 `org.gradle.configuration-cache.parallel=true`；严禁在命令中添加 `--no-daemon`、`--no-parallel`、`--no-build-cache` 或 `--no-configuration-cache`（排查缓存损坏除外）。新增或修改 `build.gradle.kts` 任务与 Provider 时，禁止在 `.map {}` / `provider {}` 中捕获顶层脚本属性、`project` 或 `gradle` 对象，确保配置缓存持续命中。
 - **多核多进程并行执行测试与截图**：
@@ -84,4 +85,4 @@
   4. **治理闭环**：同步 `.agent/registry.md` 的最新公开发行版、Actions 运行号与官网部署链接，按 HLG 追加交接记录并在 `.agent/` 提交推送。完整构建与发布细节见 [docs/distribution-builds.md](docs/distribution-builds.md)。
 
 ---
-*规范更新于 2026-12-10。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*
+*规范更新于 2026-12-13。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*
