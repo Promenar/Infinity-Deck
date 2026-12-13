@@ -1,8 +1,8 @@
 package com.promenar.infinity.data.backup
 
+import androidx.room.useWriterConnection
 import com.promenar.infinity.data.local.db.InfinityDatabase
-import com.promenar.infinity.data.local.db.executeBoundSql
-import com.promenar.infinity.data.local.db.withReadSql
+import com.promenar.infinity.data.local.db.bindBackupSqlArguments
 
 internal actual suspend fun InfinityDatabase.insertBackupRow(
     table: String,
@@ -12,9 +12,16 @@ internal actual suspend fun InfinityDatabase.insertBackupRow(
     val columns = values.keys.joinToString(", ") { "`$it`" }
     val parameters = values.keys.joinToString(", ") { "?" }
     val insert = if (ignoreConflicts) "INSERT OR IGNORE" else "INSERT"
-    executeBoundSql("$insert INTO `$table` ($columns) VALUES ($parameters)", values.values.toTypedArray())
-    // 恢复调用方持有 Room 写事务，此处与上一条语句使用同一个连接。
-    return !ignoreConflicts || withReadSql("SELECT changes()") { it.step() && it.getInt(0) == 1 }
+    val args = values.values.toTypedArray()
+    return useWriterConnection { connection ->
+        connection.usePrepared("$insert INTO `$table` ($columns) VALUES ($parameters)") { statement ->
+            statement.bindBackupSqlArguments(args)
+            statement.step()
+        }
+        if (!ignoreConflicts) true else connection.usePrepared("SELECT changes()") { statement ->
+            statement.step() && statement.getInt(0) == 1
+        }
+    }
 }
 
 internal actual fun platformProxyBackupValidator(): ((ByteArray) -> Unit)? = null

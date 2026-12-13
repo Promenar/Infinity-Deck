@@ -5,6 +5,7 @@ import com.promenar.infinity.background.schedule.ScheduledTaskCallbacks
 import com.promenar.infinity.data.backup.BackupRuntime
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.backup.DefaultBackupPackageCodec
+import com.promenar.infinity.data.backup.DesktopRestoreFileOps
 import com.promenar.infinity.data.backup.DesktopRestoreJournalAuthenticator
 import com.promenar.infinity.data.backup.DesktopStreamingPendingRestoreFile
 import com.promenar.infinity.data.backup.DesktopTransactionalBackupPreferenceStore
@@ -132,11 +133,15 @@ internal class DesktopWave4SysSyncRuntime private constructor(
         database = database,
         preferences = DesktopTransactionalBackupPreferenceStore(preferences, paths),
         secrets = DesktopTransactionalBackupSecretStore(secrets, preferences, restoreBase.resolve("secret-staging")),
-        trustedSourceBases = appBackupSourceBases(paths.filesDir) + paths.workspacesDir.toPath(),
+        trustedSourceBases = buildSet {
+            addAll(appBackupSourceBases(paths.filesDir.apply { Files.createDirectories(toPath()) }))
+            add(paths.workspacesDir.apply { Files.createDirectories(toPath()) }.toPath())
+        },
         trustedRestoreBase = restoreBase.toPath(),
         appVersion = AppBuildInfo.versionName,
         configurationRevision = ProviderConfigurationRevision::current,
         journalAuthenticator = DesktopRestoreJournalAuthenticator(secrets),
+        restoreFileOperations = DesktopRestoreFileOps,
         userSkillsRoot = fileSkillCatalog.userRoot.toPath(),
         avatarRoot = paths.filesDir.resolve("avatars").toPath(),
         embeddingSpaceKey = embeddingSpaceKey,

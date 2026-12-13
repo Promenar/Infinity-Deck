@@ -14,7 +14,7 @@ internal actual suspend fun <R> InfinityDatabase.withReadSql(
     block: (DatabaseReadRows) -> R,
 ): R = useReaderConnection { connection ->
     connection.usePrepared(sql) { statement ->
-        statement.bindArguments(args)
+        statement.bindBackupSqlArguments(args)
         block(DesktopReadRows(statement))
     }
 }
@@ -22,13 +22,13 @@ internal actual suspend fun <R> InfinityDatabase.withReadSql(
 internal actual suspend fun InfinityDatabase.executeBoundSql(sql: String, args: Array<out Any?>) {
     useWriterConnection { connection ->
         connection.usePrepared(sql) { statement ->
-            statement.bindArguments(args)
+            statement.bindBackupSqlArguments(args)
             statement.step()
         }
     }
 }
 
-private fun SQLiteStatement.bindArguments(args: Array<out Any?>) {
+internal fun SQLiteStatement.bindBackupSqlArguments(args: Array<out Any?>) {
     args.forEachIndexed { offset, value ->
         val index = offset + 1
         when (value) {

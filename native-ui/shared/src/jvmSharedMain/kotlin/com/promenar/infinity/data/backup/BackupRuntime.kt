@@ -84,10 +84,10 @@ class BackupRuntime internal constructor(
                 _restoreNotApplied.value = false
                 try {
                     // 活跃同步或导出可能仍持有临时文件，此处只恢复持久事务。
-                    recoverAll(cleanStartupFiles = false)
+                    val rollbackCause = recoverAll(cleanStartupFiles = false)
                     if (_restoreNotApplied.value) {
                         _state.value = BackupStartupState.Ready
-                        throw BackupValidationException("备份恢复已回滚")
+                        throw BackupValidationException("备份恢复已回滚", rollbackCause)
                     }
                     reload()
                     _failureSummary.value = null
@@ -103,34 +103,34 @@ class BackupRuntime internal constructor(
         }
     }
 
-    private suspend fun recoverAll(cleanStartupFiles: Boolean = true) {
+    private suspend fun recoverAll(cleanStartupFiles: Boolean = true): Exception? {
         if (cleanStartupFiles) cacheDirectory?.let(BackupStreams::cleanCache)
         if (cleanStartupFiles) syncTempDirectory?.let { root ->
             runCatching { com.promenar.infinity.data.sync.engine.SyncTransferFiles.cleanOrphans(root) }
         }
         // journal 始终优先；它可能是 pending 对应 restore 在上次崩溃后留下的事务。
         dataSource.recoverInterruptedRestore()
-        val store = pendingStore ?: return
+        val store = pendingStore ?: return null
         val packageCodec = codec ?: throw BackupValidationException("恢复编解码器不可用")
-        val pending = store.readForStartup() ?: return
+        val pending = store.readForStartup() ?: return null
         pending.use { payload ->
             val txId = payload.metadata.txId
             if (payload.metadata.phase != PendingRestorePhase.STAGED) {
                 store.clear(txId)
-                return
+                return null
             }
             if (dataSource.hasCompletedRestore(txId)) {
                 val summary = dataSource.completedRestoreSummary(txId)
                 if (summary != null) {
                     _restoreResult.value = BackupRestoreResult(summary.skills, summary)
                     store.clear(txId)
-                    return
+                    return null
                 }
                 decodePayload(packageCodec, payload).use {
                     _restoreResult.value = BackupRestoreResult(it.manifest.skills?.summary, it.restoreSummary)
                 }
                 store.clear(txId)
-                return
+                return null
             }
             val result = try {
                 val validated = decodePayload(packageCodec, payload)
@@ -141,13 +141,14 @@ class BackupRuntime internal constructor(
                 com.promenar.infinity.utils.InfinityLogger.logError("BackupRuntimeRestoreNotApplied", error)
                 store.clear(txId)
                 _restoreNotApplied.value = true
-                return
+                return error
             }
             if (!dataSource.hasCompletedRestore(txId)) {
                 throw BackupValidationException("恢复完成回执缺失，待恢复记录已保留")
             }
             _restoreResult.value = result
             store.clear(txId)
+            return null
         }
     }
 
