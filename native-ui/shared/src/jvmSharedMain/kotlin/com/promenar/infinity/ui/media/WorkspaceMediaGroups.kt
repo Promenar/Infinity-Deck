@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,17 +47,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaRef
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.media_action_next
+import com.promenar.infinity.resources.media_action_previous
+import com.promenar.infinity.resources.media_action_view
+import com.promenar.infinity.resources.media_carousel_page
+import com.promenar.infinity.resources.media_cd_audio
+import com.promenar.infinity.resources.media_cd_file
+import com.promenar.infinity.resources.media_cd_image
+import com.promenar.infinity.resources.media_cd_video
+import com.promenar.infinity.resources.media_gallery_more
+import com.promenar.infinity.resources.media_loading
+import com.promenar.infinity.resources.media_unavailable_title
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.MarkdownMediaReference
-import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /** 矩阵最多显示的格子数；更多的项以“+N”叠加在最后一格。 */
 internal const val MEDIA_GALLERY_MAX_CELLS = 4
@@ -122,8 +133,9 @@ internal fun WorkspaceMediaGallery(items: List<MarkdownMediaReference>, modifier
             }
         }
     }
-    viewerStart?.let { start ->
-        WorkspaceImageGroupViewer(items = mediaGroupImageItems(items), startIndex = start, onDismiss = { viewerStart = null })
+    val activeViewerStart = viewerStart
+    if (activeViewerStart != null) {
+        WorkspaceImageGroupViewer(items = mediaGroupImageItems(items), startIndex = activeViewerStart, onDismiss = { viewerStart = null })
     }
 }
 
@@ -150,7 +162,7 @@ private fun GalleryCell(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(R.string.media_gallery_more, overflow),
+                    text = stringResource(Res.string.media_gallery_more, overflow),
                     style = InfinityTypography.titleLarge.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.infinityDomainColors.overlayContent,
                     maxLines = 1,
@@ -215,8 +227,9 @@ internal fun WorkspaceMediaCarousel(items: List<MarkdownMediaReference>, modifie
             modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
-    viewerStart?.let { start ->
-        WorkspaceImageGroupViewer(items = mediaGroupImageItems(items), startIndex = start, onDismiss = { viewerStart = null })
+    val activeViewerStart = viewerStart
+    if (activeViewerStart != null) {
+        WorkspaceImageGroupViewer(items = mediaGroupImageItems(items), startIndex = activeViewerStart, onDismiss = { viewerStart = null })
     }
 }
 
@@ -239,7 +252,7 @@ internal fun BoxScope.MediaPagerControls(
     if (index > 0) {
         InfinityIconButton(
             icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-            contentDescription = stringResource(R.string.media_action_previous),
+            contentDescription = stringResource(Res.string.media_action_previous),
             onClick = onPrevious,
             size = InfinityIconButtonSize.Compact,
             tint = overlayTint,
@@ -249,7 +262,7 @@ internal fun BoxScope.MediaPagerControls(
     if (index < count - 1) {
         InfinityIconButton(
             icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = stringResource(R.string.media_action_next),
+            contentDescription = stringResource(Res.string.media_action_next),
             onClick = onNext,
             size = InfinityIconButtonSize.Compact,
             tint = overlayTint,
@@ -257,7 +270,7 @@ internal fun BoxScope.MediaPagerControls(
         )
     }
     Text(
-        text = stringResource(R.string.media_carousel_page, index + 1, count),
+        text = stringResource(Res.string.media_carousel_page, index + 1, count),
         style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
         color = MaterialTheme.infinityDomainColors.overlayContent,
         maxLines = 1,
@@ -287,7 +300,7 @@ private fun MediaGroupCell(
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val environment = LocalWorkspaceMedia.current
-    val resolved = environment?.let { rememberWorkspaceMediaResolution(it, reference.path) }
+    val resolved = if (environment != null) rememberWorkspaceMediaResolution(environment, reference.path) else null
     val loading = environment != null && resolved == null
     val available = resolved?.available
     val model = if (environment != null && available != null) {
@@ -298,13 +311,13 @@ private fun MediaGroupCell(
     var showViewer by remember(reference.path) { mutableStateOf(false) }
     val name = reference.label ?: mediaDisplayName(reference.path)
     val description = when (available?.ref?.kind) {
-        MediaKind.IMAGE -> stringResource(R.string.media_cd_image, name)
-        MediaKind.VIDEO -> stringResource(R.string.media_cd_video, name)
-        MediaKind.AUDIO -> stringResource(R.string.media_cd_audio, name)
-        MediaKind.FILE -> stringResource(R.string.media_cd_file, name)
-        null -> stringResource(if (loading) R.string.media_loading else R.string.media_unavailable_title)
+        MediaKind.IMAGE -> stringResource(Res.string.media_cd_image, name)
+        MediaKind.VIDEO -> stringResource(Res.string.media_cd_video, name)
+        MediaKind.AUDIO -> stringResource(Res.string.media_cd_audio, name)
+        MediaKind.FILE -> stringResource(Res.string.media_cd_file, name)
+        null -> stringResource(if (loading) Res.string.media_loading else Res.string.media_unavailable_title)
     }
-    val viewLabel = stringResource(R.string.media_action_view)
+    val viewLabel = stringResource(Res.string.media_action_view)
     val clickModifier = if (available != null && model != null) {
         Modifier.clickable(role = Role.Image, onClickLabel = viewLabel) {
             if (available.ref.kind == MediaKind.IMAGE) onOpenImage() else showViewer = true

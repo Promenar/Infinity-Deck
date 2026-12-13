@@ -28,22 +28,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import com.promenar.infinity.ui.common.InfinityIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.doc_viewer_back
+import com.promenar.infinity.resources.doc_viewer_close
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.stringResource
 
 /** 宽度达到此值时改为正文加侧栏；折叠屏内屏与平板都在此之上。 */
 val DocumentViewerWideWidth: Dp = 600.dp
@@ -144,7 +146,10 @@ fun DocumentViewerScaffold(
                 ) {
                     Column(Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = panel.content)
-                        panel.footer?.let { footer -> Column(Modifier.padding(top = InfinitySpacing.Medium)) { footer() } }
+                        val panelFooter = panel.footer
+                        if (panelFooter != null) {
+                            Column(Modifier.padding(top = InfinitySpacing.Medium)) { panelFooter() }
+                        }
                     }
                 }
             }
@@ -169,7 +174,7 @@ private fun DocumentViewerTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InfinityIconButton(onClick = onClose, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(DocumentViewerTags.CLOSE)) {
-            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.doc_viewer_close))
+            Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.doc_viewer_close))
         }
         Column(Modifier.weight(1f).padding(horizontal = InfinitySpacing.Small)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -210,7 +215,7 @@ private fun DocumentViewerSidePane(
                 modifier = Modifier.fillMaxWidth().padding(start = InfinitySpacing.XSmall, end = InfinitySpacing.Medium, top = InfinitySpacing.Small),
             ) {
                 InfinityIconButton(onClick = panel.onBack, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.doc_viewer_back))
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(Res.string.doc_viewer_back))
                 }
                 Text(panel.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -223,8 +228,9 @@ private fun DocumentViewerSidePane(
                     .then(panel.testTag?.let { Modifier.testTag(it) } ?: Modifier),
                 content = panel.content,
             )
-            panel.footer?.let { footer ->
-                Column(Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Medium)) { footer() }
+            val panelFooter = panel.footer
+            if (panelFooter != null) {
+                Column(Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Medium)) { panelFooter() }
             }
             return@Column
         }
@@ -232,7 +238,9 @@ private fun DocumentViewerSidePane(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = InfinitySpacing.Large),
             verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
         ) {
-            details?.let { Column(Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal), content = it) }
+            if (details != null) {
+                Column(Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal), content = details)
+            }
             val ordered = actions.sortedByDescending { it.tone == InfinityPillTone.PRIMARY } + secondaryActions
             if (ordered.isNotEmpty()) {
                 Column(

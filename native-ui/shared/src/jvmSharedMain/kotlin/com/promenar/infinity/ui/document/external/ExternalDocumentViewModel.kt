@@ -10,12 +10,9 @@ import com.promenar.infinity.data.document.external.ExternalDocumentInput
 import com.promenar.infinity.data.document.external.ExternalDocumentResult
 import com.promenar.infinity.data.document.external.ExternalDocumentSender
 import com.promenar.infinity.data.document.external.ExternalDocumentStore
-import com.promenar.infinity.data.document.external.ExternalLibrarySaveResult
 import com.promenar.infinity.data.document.external.ExternalSendMode
 import com.promenar.infinity.data.document.external.ExternalSendPolicy
 import com.promenar.infinity.data.document.external.ExternalSendResult
-import com.promenar.infinity.share.core.ShareKnowledgeFolder
-import com.promenar.infinity.share.core.ShareSessionChoice
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -31,14 +28,43 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 跨端存储空间文件夹模型；Android 端直接映射为 `ShareKnowledgeFolder`。 */
+expect class ExternalDocumentFolder(
+    uuid: String,
+    name: String,
+    path: String,
+) {
+    val uuid: String
+    val name: String
+    val path: String
+}
+
+/** 跨端目标会话选项模型；Android 端直接映射为 `ShareSessionChoice`。 */
+expect class ExternalDocumentSessionChoice(
+    sessionId: String,
+    title: String,
+    updatedAt: Long,
+) {
+    val sessionId: String
+    val title: String
+    val updatedAt: Long
+}
+
+/** 外部文档存入存储空间的结果（跨端模型）。 */
+sealed interface ExternalDocumentLibrarySaveResult {
+    /** [path] 为存储空间内路径，例如 /工作/周报.md。 */
+    data class Saved(val documentId: String, val name: String, val path: String) : ExternalDocumentLibrarySaveResult
+    data class Failed(val reason: String? = null) : ExternalDocumentLibrarySaveResult
+}
+
 data class ExternalAgentChoice(val id: String, val name: String)
 
 /** 查看器需要的存储空间、会话与助手数据。 */
 interface ExternalDocumentTargets {
     suspend fun knowledgeRootUuid(): String
-    suspend fun folders(parentUuid: String): List<ShareKnowledgeFolder>
+    suspend fun folders(parentUuid: String): List<ExternalDocumentFolder>
     suspend fun folderExists(uuid: String): Boolean
-    suspend fun sessions(): List<ShareSessionChoice>
+    suspend fun sessions(): List<ExternalDocumentSessionChoice>
     suspend fun agents(): List<ExternalAgentChoice>
     /** 以该助手新建会话并返回其 id；失败时返回 null。 */
     suspend fun createSession(agentId: String): String?
@@ -46,8 +72,8 @@ interface ExternalDocumentTargets {
 
 /** 记住上次存入的文件夹层级（自根向下）。 */
 interface ExternalFolderMemory {
-    fun load(): List<ShareKnowledgeFolder>
-    fun save(trail: List<ShareKnowledgeFolder>)
+    fun load(): List<ExternalDocumentFolder>
+    fun save(trail: List<ExternalDocumentFolder>)
 }
 
 data class ExternalDocumentView(
@@ -63,8 +89,8 @@ data class ExternalSavedLocation(val documentId: String, val folderPath: String)
 
 sealed interface ExternalDocumentPanel {
     data class Folder(
-        val trail: List<ShareKnowledgeFolder>,
-        val folders: List<ShareKnowledgeFolder> = emptyList(),
+        val trail: List<ExternalDocumentFolder>,
+        val folders: List<ExternalDocumentFolder> = emptyList(),
         val loading: Boolean = true,
         val failed: Boolean = false,
     ) : ExternalDocumentPanel
@@ -72,7 +98,7 @@ sealed interface ExternalDocumentPanel {
     data class Send(
         val mode: ExternalSendMode,
         val attachmentAllowed: Boolean,
-        val sessions: List<ShareSessionChoice> = emptyList(),
+        val sessions: List<ExternalDocumentSessionChoice> = emptyList(),
         val agents: List<ExternalAgentChoice> = emptyList(),
         /** 正在为“新建会话”选择助手。 */
         val pickingAgent: Boolean = false,
@@ -112,7 +138,7 @@ sealed interface ExternalDocumentEvent {
  */
 class ExternalDocumentViewModel(
     private val store: ExternalDocumentStore,
-    private val librarySave: suspend (ExternalDocument, String, String) -> ExternalLibrarySaveResult,
+    private val librarySave: suspend (ExternalDocument, String, String) -> ExternalDocumentLibrarySaveResult,
     private val sender: ExternalDocumentSender,
     private val targets: ExternalDocumentTargets,
     private val folderMemory: ExternalFolderMemory,
@@ -171,7 +197,7 @@ class ExternalDocumentViewModel(
         }
     }
 
-    fun enterFolder(folder: ShareKnowledgeFolder) {
+    fun enterFolder(folder: ExternalDocumentFolder) {
         val panel = _state.value.panel as? ExternalDocumentPanel.Folder ?: return
         launchAction { loadFolder(panel.trail + folder) }
     }
@@ -194,16 +220,16 @@ class ExternalDocumentViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                ExternalLibrarySaveResult.Failed(null)
+                ExternalDocumentLibrarySaveResult.Failed(null)
             }
             when (result) {
-                is ExternalLibrarySaveResult.Saved -> {
+                is ExternalDocumentLibrarySaveResult.Saved -> {
                     folderMemory.save(panel.trail)
                     val folderPath = panel.trail.lastOrNull()?.path ?: "/"
                     _state.update { it.copy(busy = false, panel = null, saved = ExternalSavedLocation(result.documentId, folderPath)) }
                     eventChannel.trySend(ExternalDocumentEvent.Notice(ExternalDocumentNotice.Saved(folderPath)))
                 }
-                is ExternalLibrarySaveResult.Failed -> {
+                is ExternalDocumentLibrarySaveResult.Failed -> {
                     _state.update { it.copy(busy = false) }
                     eventChannel.trySend(ExternalDocumentEvent.Notice(ExternalDocumentNotice.SaveFailed))
                 }
@@ -323,7 +349,8 @@ class ExternalDocumentViewModel(
                 val document = result.document
                 current = document
                 savedState[KEY_DOCUMENT_ID] = document.id
-                val chunks = document.text?.let { text -> withContext(compute) { MarkdownChunks.split(text) } }
+                val text = document.text
+                val chunks = if (text != null) withContext(compute) { MarkdownChunks.split(text) } else null
                 _state.value = ExternalDocumentUiState(
                     visible = true,
                     document = ExternalDocumentView(
@@ -342,7 +369,7 @@ class ExternalDocumentViewModel(
         }
     }
 
-    private suspend fun loadFolder(trail: List<ShareKnowledgeFolder>) {
+    private suspend fun loadFolder(trail: List<ExternalDocumentFolder>) {
         _state.update { it.copy(panel = ExternalDocumentPanel.Folder(trail)) }
         val loaded = try {
             val parent = trail.lastOrNull()?.uuid ?: targets.knowledgeRootUuid()
@@ -388,7 +415,10 @@ class ExternalDocumentViewModel(
 
     private fun discardCurrent() {
         // 未主动关闭的暂存副本（例如进程被回收）由保留期清理。
-        current?.let { document -> viewModelScope.launch(io) { store.discard(document.id) } }
+        val document = current
+        if (document != null) {
+            viewModelScope.launch(io) { store.discard(document.id) }
+        }
         current = null
         savedState.remove<String>(KEY_DOCUMENT_ID)
     }

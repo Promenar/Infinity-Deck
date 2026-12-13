@@ -1,14 +1,22 @@
 package com.promenar.infinity.ui.media
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.promenar.infinity.domain.media.MediaResolution
+import com.promenar.infinity.domain.media.MediaUnavailableReason
 import com.promenar.infinity.domain.media.WorkspaceMediaResolver
+import com.promenar.infinity.ui.common.LocalLabSandbox
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -32,12 +40,15 @@ class WorkspaceMediaEnvironment(
 
 val LocalWorkspaceMedia = staticCompositionLocalOf<WorkspaceMediaEnvironment?> { null }
 
+/** 跨端会话媒体解析器注入点；桌面端由主壳提供，Android 端未显式提供时自动回落至应用级解析器。 */
+val LocalSessionWorkspaceMediaResolver = staticCompositionLocalOf<WorkspaceMediaResolver?> { null }
+
 /**
  * 视觉实验室为演示会话登记的内存媒体解析器。会话页的媒体环境与图片取数器按会话 id 优先使用它；
  * 真实会话从不登记，仍走应用的工作区解析器。
  */
 object LabWorkspaceMediaResolvers {
-    private val resolvers = java.util.concurrent.ConcurrentHashMap<String, WorkspaceMediaResolver>()
+    private val resolvers = ConcurrentHashMap<String, WorkspaceMediaResolver>()
 
     fun register(sessionId: String, resolver: WorkspaceMediaResolver) {
         resolvers[sessionId] = resolver
@@ -102,7 +113,7 @@ fun rememberWorkspaceMediaResolution(
 ): ResolvedWorkspaceMedia? {
     // 引用相等策略：始终持有解析器最近一次返回的对象（open 按对象身份绑定会话与来源）。
     var state by remember(environment.sessionId, path, environment.cache) {
-        mutableStateOf(environment.cache.get(environment.sessionId, path), androidx.compose.runtime.referentialEqualityPolicy())
+        mutableStateOf(environment.cache.get(environment.sessionId, path), referentialEqualityPolicy())
     }
     LaunchedEffect(environment.sessionId, path, environment.resolver, environment.cache) {
         if (!environment.cache.needsResolve(environment.sessionId, path)) {
@@ -114,11 +125,11 @@ fun rememberWorkspaceMediaResolution(
                 resolvedWithIdentity(environment.resolver.resolve(environment.sessionId, path))
             }
         }.getOrElse { error ->
-            if (error is kotlinx.coroutines.CancellationException) throw error
+            if (error is CancellationException) throw error
             ResolvedWorkspaceMedia(
-                com.promenar.infinity.domain.media.MediaResolution.Unavailable(
+                MediaResolution.Unavailable(
                     path,
-                    com.promenar.infinity.domain.media.MediaUnavailableReason.UNREADABLE,
+                    MediaUnavailableReason.UNREADABLE,
                 ),
                 null,
             )
@@ -129,8 +140,16 @@ fun rememberWorkspaceMediaResolution(
     return state
 }
 
+internal interface PlatformSessionMediaHost {
+    val resolver: WorkspaceMediaResolver
+    fun cleanupShareCache()
+}
+
+@Composable
+internal expect fun rememberPlatformSessionMediaHost(sandboxed: Boolean): PlatformSessionMediaHost?
+
 /** 进程内是否已清理过分享缓存；首次进入会话时清理一次，替代启动时清理。 */
-private val shareCacheCleaned = java.util.concurrent.atomic.AtomicBoolean(false)
+private val shareCacheCleaned = AtomicBoolean(false)
 
 /**
  * 会话界面的媒体环境：[sessionId] 为空或应用未提供解析器（预览、截图）时返回 null。
@@ -141,26 +160,27 @@ fun rememberSessionWorkspaceMedia(
     sessionId: String?,
     onLocate: (String) -> Unit,
 ): WorkspaceMediaEnvironment? {
-    val context = androidx.compose.ui.platform.LocalContext.current
     // 实验室沙箱里不解析真实工作区，也不动进程里正在播放的媒体与分享缓存。
-    val sandboxed = com.promenar.infinity.ui.common.LocalLabSandbox.current
-    val application = (context.applicationContext as? com.promenar.infinity.InfinityApplication)?.takeUnless { sandboxed }
-    val currentOnLocate by androidx.compose.runtime.rememberUpdatedState(onLocate)
+    val sandboxed = LocalLabSandbox.current
+    val host = rememberPlatformSessionMediaHost(sandboxed)
+    val injectedResolver = LocalSessionWorkspaceMediaResolver.current?.takeUnless { sandboxed }
+    val currentOnLocate by rememberUpdatedState(onLocate)
     val stableOnLocate = remember { { path: String -> currentOnLocate(path) } }
     LaunchedEffect(sessionId) { if (!sandboxed) MediaPlaybackCoordinator.Shared.pauseAll() }
-    LaunchedEffect(application) {
-        if (application != null && shareCacheCleaned.compareAndSet(false, true)) {
-            withContext(Dispatchers.IO) { runCatching { MediaFileActions.cleanupShareCache(application) } }
+    LaunchedEffect(host) {
+        if (host != null && shareCacheCleaned.compareAndSet(false, true)) {
+            withContext(Dispatchers.IO) { runCatching { host.cleanupShareCache() } }
         }
     }
-    return remember(sessionId, application, sandboxed) {
+    return remember(sessionId, host, injectedResolver, sandboxed) {
         // 沙箱内只使用实验室为演示会话登记的解析器，没有登记时不解析媒体。
         val labResolver = if (sandboxed && sessionId != null) LabWorkspaceMediaResolvers.forSession(sessionId) else null
+        val activeResolver = injectedResolver ?: host?.resolver
         when {
             sessionId == null -> null
             labResolver != null -> WorkspaceMediaEnvironment(sessionId, labResolver)
-            application == null -> null
-            else -> WorkspaceMediaEnvironment(sessionId, application.workspaceMediaResolver, onLocate = stableOnLocate)
+            activeResolver == null -> null
+            else -> WorkspaceMediaEnvironment(sessionId, activeResolver, onLocate = stableOnLocate)
         }
     }
 }

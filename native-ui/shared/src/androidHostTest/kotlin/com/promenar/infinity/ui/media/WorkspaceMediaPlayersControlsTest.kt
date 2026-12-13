@@ -18,9 +18,12 @@ class WorkspaceMediaPlayersControlsTest {
 
     @Test
     fun `内联叠层控件使用BoxWithConstraints自适应单双行且保留叠层文字配色`() {
-        val path = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/media/WorkspaceMediaPlayers.kt").let {
-            if (Files.exists(it)) it else Path.of("src/androidMain/kotlin/com/promenar/infinity/ui/media/WorkspaceMediaPlayers.kt")
-        }
+        val path = listOf(
+            Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/media/WorkspaceMediaPlayersAndroid.kt"),
+            Path.of("src/androidMain/kotlin/com/promenar/infinity/ui/media/WorkspaceMediaPlayersAndroid.kt"),
+            Path.of("shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/media/WorkspaceMediaPlayers.kt"),
+            Path.of("src/jvmSharedMain/kotlin/com/promenar/infinity/ui/media/WorkspaceMediaPlayers.kt"),
+        ).first(Files::exists)
         val source = Files.readString(path)
         assertThat(source).contains("BoxWithConstraints(modifier = modifier.fillMaxWidth())")
         assertThat(source).contains("useSingleRowCompactOverlayControls(maxWidth.value)")

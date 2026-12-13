@@ -1,32 +1,21 @@
 package com.promenar.infinity.ui.workspace
 
-import com.promenar.infinity.ui.common.InfinityHeaderTitle
-import com.promenar.infinity.ui.common.InfinitySheetHeight
-import android.text.format.Formatter
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
@@ -43,40 +32,63 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.workspace.WorkspaceDeleteResult
 import com.promenar.infinity.data.workspace.WorkspaceLibrary
 import com.promenar.infinity.domain.storage.ExternalFolderEntry
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_btn_confirm
+import com.promenar.infinity.resources.workspace_kb_count
+import com.promenar.infinity.resources.workspace_kb_delete
+import com.promenar.infinity.resources.workspace_kb_delete_message
+import com.promenar.infinity.resources.workspace_kb_delete_referenced
+import com.promenar.infinity.resources.workspace_kb_delete_title
+import com.promenar.infinity.resources.workspace_kb_display_name
+import com.promenar.infinity.resources.workspace_kb_empty
+import com.promenar.infinity.resources.workspace_kb_entry
+import com.promenar.infinity.resources.workspace_kb_entry_empty
+import com.promenar.infinity.resources.workspace_kb_folder_empty
+import com.promenar.infinity.resources.workspace_kb_import
+import com.promenar.infinity.resources.workspace_kb_import_failed
+import com.promenar.infinity.resources.workspace_kb_import_info
+import com.promenar.infinity.resources.workspace_kb_imported
+import com.promenar.infinity.resources.workspace_kb_more
+import com.promenar.infinity.resources.workspace_kb_operation_failed
+import com.promenar.infinity.resources.workspace_kb_preview_binary
+import com.promenar.infinity.resources.workspace_kb_preview_failed
+import com.promenar.infinity.resources.workspace_kb_preview_too_large
+import com.promenar.infinity.resources.workspace_kb_rename
+import com.promenar.infinity.resources.workspace_unavailable_reason
 import com.promenar.infinity.ui.chat.components.ExternalTextPreview
 import com.promenar.infinity.ui.chat.components.FileTextPreviewPanel
 import com.promenar.infinity.ui.chat.components.decodeExternalTextPreview
 import com.promenar.infinity.ui.common.FolderBreadcrumbsBar
 import com.promenar.infinity.ui.common.FolderCrumb
 import com.promenar.infinity.ui.common.FolderEntriesList
-import com.promenar.infinity.ui.common.InfinityNavigationHeader
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityNavigationHeader
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.ProvideGroupedPress
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.hierarchicalTransition
 import kotlinx.coroutines.CancellationException
@@ -84,12 +96,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.promenar.infinity.ui.common.InfinityMenuItem
-import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.ProvideGroupedPress
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 private const val TEXT_PREVIEW_BYTES = 256 * 1024
+
+/** 跨端工作区登记库注入点；桌面端由主壳提供，Android 端未显式提供时自动回落至应用级实例。 */
+val LocalKnowledgeWorkspaceLibrary = staticCompositionLocalOf<WorkspaceLibrary?> { null }
+
+@Composable
+internal expect fun rememberDefaultKnowledgeWorkspaceLibrary(): WorkspaceLibrary?
+
+@Composable
+internal expect fun formatKnowledgeWorkspaceFileSize(bytes: Long): String
 
 /** 知识库文件页根目录下的“工作区”分组入口；点开后列出已登记的自选工作区。 */
 @Composable
@@ -100,11 +120,11 @@ fun KnowledgeWorkspacesEntry(count: Int, onClick: () -> Unit, modifier: Modifier
             .let { if (grouped) it else it.bettboxListGroup() }
             .testTag("knowledge_workspaces_entry")
             .clickable(role = Role.Button, onClick = onClick),
-        headlineContent = { Text(stringResource(R.string.workspace_kb_entry)) },
+        headlineContent = { Text(stringResource(Res.string.workspace_kb_entry)) },
         supportingContent = {
             Text(
-                if (count == 0) stringResource(R.string.workspace_kb_entry_empty)
-                else pluralStringResource(R.plurals.workspace_kb_count, count, count),
+                if (count == 0) stringResource(Res.string.workspace_kb_entry_empty)
+                else pluralStringResource(Res.plurals.workspace_kb_count, count, count),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -122,10 +142,10 @@ fun KnowledgeWorkspacesGroup(
     modifier: Modifier = Modifier,
     // true 时只渲染行本身，由调用方放进共享分组面。
     grouped: Boolean = false,
+    library: WorkspaceLibrary? = null,
 ) {
-    val app = LocalContext.current.applicationContext as? InfinityApplication ?: return
-    val library = app.workspaceLibrary
-    val workspacesFlow = remember(library) { runCatching { library.observe() }.getOrElse { flowOf(emptyList()) } }
+    val activeLibrary = library ?: LocalKnowledgeWorkspaceLibrary.current ?: rememberDefaultKnowledgeWorkspaceLibrary() ?: return
+    val workspacesFlow = remember(activeLibrary) { runCatching { activeLibrary.observe() }.getOrElse { flowOf(emptyList()) } }
     val workspaces by workspacesFlow.collectAsState(initial = emptyList())
     var open by remember { mutableStateOf(false) }
     KnowledgeWorkspacesEntry(count = workspaces.size, onClick = { open = true }, modifier = modifier, grouped = grouped)
@@ -133,7 +153,7 @@ fun KnowledgeWorkspacesGroup(
         show = open,
         onDismiss = { open = false },
         workspaces = workspaces,
-        library = library,
+        library = activeLibrary,
         knowledgeRootUuid = knowledgeRootUuid,
         onImported = onImported,
     )
@@ -159,6 +179,7 @@ private fun pathDepth(path: String): Int = path.split('/').count(String::isNotEm
 internal fun parentWorkspacePath(path: String): String? =
     if (pathDepth(path) == 0) null else path.trimEnd('/').substringBeforeLast('/').ifEmpty { "/" }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun KnowledgeWorkspacesSheet(
     show: Boolean,
@@ -174,13 +195,12 @@ private fun KnowledgeWorkspacesSheet(
     var notice by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<WorkspaceEntity?>(null) }
     var deleting by remember { mutableStateOf<WorkspaceEntity?>(null) }
-    val operationFailed = stringResource(R.string.workspace_kb_operation_failed)
-    val resources = LocalResources.current
+    val operationFailed = stringResource(Res.string.workspace_kb_operation_failed)
 
     InfinityBottomSheet(
         show = true,
         onDismiss = onDismiss,
-        title = stringResource(R.string.workspace_kb_entry),
+        title = stringResource(Res.string.workspace_kb_entry),
         height = InfinitySheetHeight.Large,
         dragGesturesEnabled = false,
     ) {
@@ -205,47 +225,50 @@ private fun KnowledgeWorkspacesSheet(
             },
             transitionSpec = { hierarchicalTransition { it.depth } },
             label = "knowledge_workspace_page",
-        ) { current -> when (current) {
-            KnowledgeWorkspacePage.List -> KnowledgeWorkspaceListContent(
-                workspaces = workspaces,
-                notice = notice,
-                onOpen = { notice = null; page = KnowledgeWorkspacePage.Browse(it, "/") },
-                onRename = { notice = null; renaming = it },
-                onDelete = { notice = null; deleting = it },
-            )
-            is KnowledgeWorkspacePage.Browse -> KnowledgeWorkspaceBrowser(
-                library = library,
-                workspace = current.workspace,
-                path = current.path,
-                onNavigate = { page = current.copy(path = it) },
-                onBackToList = { page = KnowledgeWorkspacePage.List },
-                onOpenFile = { page = KnowledgeWorkspacePage.File(current.workspace, current.path, it) },
-            )
-            is KnowledgeWorkspacePage.File -> KnowledgeWorkspaceFile(
-                library = library,
-                workspace = current.workspace,
-                entry = current.entry,
-                knowledgeRootUuid = knowledgeRootUuid,
-                onImported = onImported,
-                onBack = { page = KnowledgeWorkspacePage.Browse(current.workspace, current.directory) },
-            )
-        } }
+        ) { current ->
+            when (current) {
+                KnowledgeWorkspacePage.List -> KnowledgeWorkspaceListContent(
+                    workspaces = workspaces,
+                    notice = notice,
+                    onOpen = { notice = null; page = KnowledgeWorkspacePage.Browse(it, "/") },
+                    onRename = { notice = null; renaming = it },
+                    onDelete = { notice = null; deleting = it },
+                )
+                is KnowledgeWorkspacePage.Browse -> KnowledgeWorkspaceBrowser(
+                    library = library,
+                    workspace = current.workspace,
+                    path = current.path,
+                    onNavigate = { page = current.copy(path = it) },
+                    onBackToList = { page = KnowledgeWorkspacePage.List },
+                    onOpenFile = { page = KnowledgeWorkspacePage.File(current.workspace, current.path, it) },
+                )
+                is KnowledgeWorkspacePage.File -> KnowledgeWorkspaceFile(
+                    library = library,
+                    workspace = current.workspace,
+                    entry = current.entry,
+                    knowledgeRootUuid = knowledgeRootUuid,
+                    onImported = onImported,
+                    onBack = { page = KnowledgeWorkspacePage.Browse(current.workspace, current.directory) },
+                )
+            }
+        }
     }
 
-    renaming?.let { target ->
-        var error by remember(target.id) { mutableStateOf<String?>(null) }
+    val renameTarget = renaming
+    if (renameTarget != null) {
+        var error by remember(renameTarget.id) { mutableStateOf<String?>(null) }
         WorkspaceNameDialog(
-            title = stringResource(R.string.workspace_kb_rename),
-            label = stringResource(R.string.workspace_kb_display_name),
-            confirmLabel = stringResource(R.string.common_btn_confirm),
-            initialValue = target.displayName,
+            title = stringResource(Res.string.workspace_kb_rename),
+            label = stringResource(Res.string.workspace_kb_display_name),
+            confirmLabel = stringResource(Res.string.common_btn_confirm),
+            initialValue = renameTarget.displayName,
             error = error,
             onValueChange = { error = null },
             onDismiss = { renaming = null },
             onConfirm = { name ->
                 scope.launch {
                     try {
-                        library.rename(target.id, name)
+                        library.rename(renameTarget.id, name)
                         renaming = null
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -256,19 +279,22 @@ private fun KnowledgeWorkspacesSheet(
             },
         )
     }
-    deleting?.let { target ->
+    val deleteTarget = deleting
+    if (deleteTarget != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.workspace_kb_delete_title),
-            message = stringResource(R.string.workspace_kb_delete_message, target.displayName),
-            confirmText = stringResource(R.string.workspace_kb_delete),
+            title = stringResource(Res.string.workspace_kb_delete_title),
+            message = stringResource(Res.string.workspace_kb_delete_message, deleteTarget.displayName),
+            confirmText = stringResource(Res.string.workspace_kb_delete),
             onConfirm = {
                 deleting = null
                 scope.launch {
                     notice = try {
-                        when (val result = library.delete(target.id)) {
+                        when (val result = library.delete(deleteTarget.id)) {
                             WorkspaceDeleteResult.Deleted, WorkspaceDeleteResult.Missing -> null
-                            is WorkspaceDeleteResult.Referenced -> resources.getString(
-                                R.string.workspace_kb_delete_referenced, result.sessions, result.agents,
+                            is WorkspaceDeleteResult.Referenced -> getString(
+                                Res.string.workspace_kb_delete_referenced,
+                                result.sessions,
+                                result.agents,
                             )
                         }
                     } catch (cancelled: CancellationException) {
@@ -295,9 +321,9 @@ fun KnowledgeWorkspaceListContent(
     onRename: (WorkspaceEntity) -> Unit = {},
     onDelete: (WorkspaceEntity) -> Unit = {},
 ) = Column(modifier.fillMaxSize()) {
-    notice?.let {
+    if (notice != null) {
         Text(
-            it,
+            notice,
             style = MaterialTheme.typography.bodySmall.forReading(),
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(top = InfinitySpacing.Small).testTag("knowledge_workspaces_notice"),
@@ -305,7 +331,7 @@ fun KnowledgeWorkspaceListContent(
     }
     if (workspaces.isEmpty()) {
         Text(
-            stringResource(R.string.workspace_kb_empty),
+            stringResource(Res.string.workspace_kb_empty),
             style = MaterialTheme.typography.bodyMedium.forReading(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = InfinitySpacing.Large),
@@ -353,18 +379,18 @@ fun KnowledgeWorkspaceListContent(
                         Box {
                             InfinityIconButton(
                                 icon = Icons.Rounded.MoreVert,
-                                contentDescription = stringResource(R.string.workspace_kb_more, workspace.displayName),
+                                contentDescription = stringResource(Res.string.workspace_kb_more, workspace.displayName),
                                 onClick = { menu = true },
                                 modifier = Modifier.testTag("knowledge_workspace_menu_${workspace.id}"),
                             )
                             InfinityDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 InfinityMenuItem(
-                                    text = { Text(stringResource(R.string.workspace_kb_rename)) },
+                                    text = { Text(stringResource(Res.string.workspace_kb_rename)) },
                                     leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) },
                                     onClick = { menu = false; onRename(workspace) },
                                 )
                                 InfinityMenuItem(
-                                    text = { Text(stringResource(R.string.workspace_kb_delete), color = MaterialTheme.colorScheme.error) },
+                                    text = { Text(stringResource(Res.string.workspace_kb_delete), color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = { menu = false; onDelete(workspace) },
                                 )
@@ -434,6 +460,7 @@ fun KnowledgeWorkspaceBrowserContent(
 ) = Column(modifier.fillMaxSize()) {
     val segments = path.split('/').filter(String::isNotEmpty)
     val crumbs = segments.mapIndexed { index, name -> FolderCrumb("/" + segments.take(index + 1).joinToString("/"), name) }
+    val errorText = if (error != null) stringResource(Res.string.workspace_unavailable_reason, error) else null
     FolderBreadcrumbsBar(
         folderStack = crumbs,
         rootTitle = workspace.displayName,
@@ -447,8 +474,8 @@ fun KnowledgeWorkspaceBrowserContent(
         depth = crumbs.size,
         entries = entries,
         loading = loading,
-        error = error?.let { stringResource(R.string.workspace_unavailable_reason, it) },
-        emptyText = stringResource(R.string.workspace_kb_folder_empty),
+        error = errorText,
+        emptyText = stringResource(Res.string.workspace_kb_folder_empty),
         onEntryClick = { entry -> if (entry.isDirectory) onNavigate(entry.path) else onOpenFile(entry) },
         onRetry = onRetry,
         listTag = "knowledge_workspace_browser",
@@ -528,7 +555,7 @@ internal fun KnowledgeWorkspaceFileContent(
     onBack: () -> Unit = {},
     onImport: () -> Unit = {},
 ) = Column(modifier.fillMaxSize()) {
-    val context = LocalContext.current
+    val formattedSize = formatKnowledgeWorkspaceFileSize(entry.size)
     InfinityNavigationHeader(
         title = entry.name,
         onBack = onBack.takeUnless { busy },
@@ -536,7 +563,7 @@ internal fun KnowledgeWorkspaceFileContent(
         supporting = {
             // 路径单行，停在末尾露出文件名与大小。
             InfinityHeaderTitle(
-                text = "${entry.path} · ${Formatter.formatShortFileSize(context, entry.size)}", // wrap-check: allow 单行末端对齐标题
+                text = "${entry.path} · $formattedSize", // wrap-check: allow 单行末端对齐标题
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 alignEnd = true,
@@ -545,7 +572,7 @@ internal fun KnowledgeWorkspaceFileContent(
         },
     )
     InfinityButton(
-        text = stringResource(R.string.workspace_kb_import),
+        text = stringResource(Res.string.workspace_kb_import),
         onClick = onImport,
         variant = InfinityButtonVariant.Primary,
         enabled = canImport && !busy,
@@ -553,7 +580,7 @@ internal fun KnowledgeWorkspaceFileContent(
             .heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag("knowledge_workspace_import"),
     )
     Text(
-        stringResource(R.string.workspace_kb_import_info),
+        stringResource(Res.string.workspace_kb_import_info),
         style = MaterialTheme.typography.bodySmall.forReading(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = InfinitySpacing.XSmall),
@@ -568,13 +595,13 @@ internal fun KnowledgeWorkspaceFileContent(
     ) { current ->
         when (current) {
             KnowledgeImportNotice.Imported -> Text(
-                stringResource(R.string.workspace_kb_imported),
+                stringResource(Res.string.workspace_kb_imported),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = InfinitySpacing.Small).testTag("knowledge_workspace_import_notice"),
             )
             is KnowledgeImportNotice.Failed -> Text(
-                stringResource(R.string.workspace_kb_import_failed, current.reason),
+                stringResource(Res.string.workspace_kb_import_failed, current.reason),
                 style = MaterialTheme.typography.bodySmall.forReading(),
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = InfinitySpacing.Small).testTag("knowledge_workspace_import_notice"),
@@ -584,9 +611,9 @@ internal fun KnowledgeWorkspaceFileContent(
     }
     FileTextPreviewPanel(
         preview = preview,
-        failedText = stringResource(R.string.workspace_kb_preview_failed, previewError.orEmpty()),
-        binaryText = stringResource(R.string.workspace_kb_preview_binary),
-        tooLargeText = stringResource(R.string.workspace_kb_preview_too_large),
+        failedText = stringResource(Res.string.workspace_kb_preview_failed, previewError.orEmpty()),
+        binaryText = stringResource(Res.string.workspace_kb_preview_binary),
+        tooLargeText = stringResource(Res.string.workspace_kb_preview_too_large),
         previewTag = "knowledge_workspace_preview",
         modifier = Modifier.weight(1f).padding(top = InfinitySpacing.Medium),
     )

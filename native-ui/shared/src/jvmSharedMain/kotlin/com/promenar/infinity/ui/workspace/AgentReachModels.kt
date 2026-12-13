@@ -1,20 +1,34 @@
 package com.promenar.infinity.ui.workspace
 
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
-import com.promenar.infinity.data.workspace.LinuxWorkspaceLocation
-import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.data.storage.ExternalMountPaths
 import com.promenar.infinity.data.storage.isKnowledgeBaseSource
-import com.promenar.infinity.data.termux.TermuxAvailability
-import com.promenar.infinity.domain.model.ExecutionMode
-import com.promenar.infinity.domain.network.AgentNetworkSnapshot
-import com.promenar.infinity.domain.storage.ExternalMount
-import com.promenar.infinity.ui.settings.TermuxEntryStatus
-import com.promenar.infinity.ui.settings.termuxEntryStatus
+import com.promenar.infinity.data.workspace.LinuxWorkspaceLocation
+import com.promenar.infinity.data.workspace.SessionPrivateWorkspacePaths
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.linux.LinuxUnavailableReason
-import com.promenar.infinity.domain.tool.LinuxExecRouting
+import com.promenar.infinity.domain.model.ExecutionMode
+import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.network.AgentNetworkSnapshot
+import com.promenar.infinity.domain.storage.ExternalMount
+
+/** 跨端 Termux 可用性模型；Android 端直接映射为 `TermuxAvailability`。 */
+internal expect class ReachTermuxAvailability(
+    installed: Boolean,
+    versionName: String?,
+    permissionGranted: Boolean,
+) {
+    val installed: Boolean
+    val versionName: String?
+    val permissionGranted: Boolean
+}
+
+internal expect fun defaultReachLinuxState(): LinuxRuntimeState
+
+internal expect fun defaultReachLinuxAgentEnabled(): Boolean
+
+/** 安装、版本与权限的判定沿用工具设置页入口的同一规则（桌面端无 Termux）。 */
+internal expect fun termuxReachStatus(enabled: Boolean, availability: ReachTermuxAvailability?): ReachBackendStatus
 
 /**
  * “智能体可达范围”面板的展示数据：当前会话的智能体此刻能碰到的工作区、文件位置、执行方式、审批与网络。
@@ -69,7 +83,12 @@ internal enum class ReachBackendStatus {
 }
 
 /** [count] 只用于 SSH 的已登记主机数。 */
-internal data class ReachBackend(val kind: ReachBackendKind, val status: ReachBackendStatus, val count: Int? = null, val destination: String? = null)
+internal data class ReachBackend(
+    val kind: ReachBackendKind,
+    val status: ReachBackendStatus,
+    val count: Int? = null,
+    val destination: String? = null,
+)
 
 internal fun linuxReachStatus(state: LinuxRuntimeState, agentEnabled: Boolean): ReachBackendStatus = when (state) {
     is LinuxRuntimeState.Unavailable ->
@@ -159,8 +178,7 @@ internal fun linuxWorkspacePath(workspace: SessionWorkspaceUi): String =
         ?: "/workspace"
 
 private const val LINUX_SESSION_PATH = "/home/session"
-private const val BUILTIN_SESSION_PATH =
-    "files/" + com.promenar.infinity.data.workspace.SessionPrivateWorkspacePaths.DIRECTORY_NAME
+private const val BUILTIN_SESSION_PATH = "files/" + SessionPrivateWorkspacePaths.DIRECTORY_NAME
 
 /** “运行代码”一节：[shown] 逐项展开，[inactive] 合成一行“未启用”。 */
 internal data class ReachRunners(
@@ -195,23 +213,13 @@ private val OPTIONAL_RUNNERS = setOf(ReachBackendKind.TERMUX, ReachBackendKind.S
 internal fun reachMounts(mounts: List<ExternalMount>): List<ReachMount> =
     mounts.filterNot { it.alias == ExternalMountPaths.SKILLS_ALIAS }.map(ExternalMount::toReach).sortedBy { it.alias }
 
-/** 安装、版本与权限的判定沿用工具设置页入口的同一规则。 */
-internal fun termuxReachStatus(enabled: Boolean, availability: TermuxAvailability?): ReachBackendStatus =
-    if (!enabled) ReachBackendStatus.DISABLED else when (termuxEntryStatus(availability)) {
-        TermuxEntryStatus.Loading -> ReachBackendStatus.LOADING
-        TermuxEntryStatus.NotInstalled -> ReachBackendStatus.NOT_INSTALLED
-        TermuxEntryStatus.UnsupportedVersion -> ReachBackendStatus.UNSUPPORTED_VERSION
-        TermuxEntryStatus.PermissionRequired -> ReachBackendStatus.PERMISSION_REQUIRED
-        TermuxEntryStatus.Available -> ReachBackendStatus.READY
-    }
-
 internal fun reachBackends(
     pythonAvailable: Boolean,
     termuxEnabled: Boolean,
-    termuxAvailability: TermuxAvailability?,
+    termuxAvailability: ReachTermuxAvailability?,
     sshHostCount: Int?,
-    linuxState: LinuxRuntimeState = LinuxExecRouting.state,
-    linuxAgentEnabled: Boolean = LinuxExecRouting.agentEnabled,
+    linuxState: LinuxRuntimeState = defaultReachLinuxState(),
+    linuxAgentEnabled: Boolean = defaultReachLinuxAgentEnabled(),
 ): List<ReachBackend> = listOf(
     ReachBackend(ReachBackendKind.BUILTIN, if (pythonAvailable) ReachBackendStatus.READY else ReachBackendStatus.SHELL_ONLY),
     ReachBackend(ReachBackendKind.SANDBOX, if (pythonAvailable) ReachBackendStatus.READY else ReachBackendStatus.JS_ONLY),

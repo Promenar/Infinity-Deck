@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.workspace
 
-import android.app.Application
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
@@ -44,10 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,27 +52,103 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.model.ExecutionMode
 import com.promenar.infinity.domain.model.ExecutionModeCodec
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.network.AgentNetworkSnapshot
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_reach_approval_footer
+import com.promenar.infinity.resources.agent_reach_backend_builtin_scope
+import com.promenar.infinity.resources.agent_reach_backend_sandbox_scope
+import com.promenar.infinity.resources.agent_reach_backend_ssh_scope
+import com.promenar.infinity.resources.agent_reach_backend_termux_scope
+import com.promenar.infinity.resources.agent_reach_backend_termux_scope_shared
+import com.promenar.infinity.resources.agent_reach_list_separator
+import com.promenar.infinity.resources.agent_reach_mount_access_commands
+import com.promenar.infinity.resources.agent_reach_mount_access_files_only
+import com.promenar.infinity.resources.agent_reach_mount_path
+import com.promenar.infinity.resources.agent_reach_mount_saf
+import com.promenar.infinity.resources.agent_reach_mount_unavailable
+import com.promenar.infinity.resources.agent_reach_network_configured
+import com.promenar.infinity.resources.agent_reach_network_configured_desc
+import com.promenar.infinity.resources.agent_reach_network_details
+import com.promenar.infinity.resources.agent_reach_network_direct
+import com.promenar.infinity.resources.agent_reach_network_lan
+import com.promenar.infinity.resources.agent_reach_network_public
+import com.promenar.infinity.resources.agent_reach_path_session_desc
+import com.promenar.infinity.resources.agent_reach_path_skills
+import com.promenar.infinity.resources.agent_reach_path_skills_desc
+import com.promenar.infinity.resources.agent_reach_path_workspace
+import com.promenar.infinity.resources.agent_reach_path_workspace_desc
+import com.promenar.infinity.resources.agent_reach_paths_footer_builtin
+import com.promenar.infinity.resources.agent_reach_paths_footer_linux
+import com.promenar.infinity.resources.agent_reach_permission_full_access
+import com.promenar.infinity.resources.agent_reach_permission_workspace
+import com.promenar.infinity.resources.agent_reach_run_mode_builtin
+import com.promenar.infinity.resources.agent_reach_run_mode_linux
+import com.promenar.infinity.resources.agent_reach_runner_builtin
+import com.promenar.infinity.resources.agent_reach_runner_linux
+import com.promenar.infinity.resources.agent_reach_runner_linux_scope
+import com.promenar.infinity.resources.agent_reach_runner_sandbox
+import com.promenar.infinity.resources.agent_reach_runner_ssh
+import com.promenar.infinity.resources.agent_reach_runner_termux
+import com.promenar.infinity.resources.agent_reach_runners_inactive
+import com.promenar.infinity.resources.agent_reach_runners_linux_omits
+import com.promenar.infinity.resources.agent_reach_runners_settings
+import com.promenar.infinity.resources.agent_reach_section_approval
+import com.promenar.infinity.resources.agent_reach_section_backends
+import com.promenar.infinity.resources.agent_reach_section_network
+import com.promenar.infinity.resources.agent_reach_section_paths
+import com.promenar.infinity.resources.agent_reach_ssh_hosts
+import com.promenar.infinity.resources.agent_reach_status_disabled
+import com.promenar.infinity.resources.agent_reach_status_js_only
+import com.promenar.infinity.resources.agent_reach_status_no_hosts
+import com.promenar.infinity.resources.agent_reach_status_ready
+import com.promenar.infinity.resources.agent_reach_status_shell_only
+import com.promenar.infinity.resources.agent_reach_title
+import com.promenar.infinity.resources.agent_reach_workspace_storage
+import com.promenar.infinity.resources.agent_reach_workspace_unavailable
+import com.promenar.infinity.resources.common_mode_full_access
+import com.promenar.infinity.resources.common_mode_full_access_desc
+import com.promenar.infinity.resources.common_mode_workspace
+import com.promenar.infinity.resources.common_mode_workspace_desc
+import com.promenar.infinity.resources.linux_reach_broken
+import com.promenar.infinity.resources.linux_reach_installing
+import com.promenar.infinity.resources.linux_reach_unavailable
+import com.promenar.infinity.resources.network_tailnet_disabled
+import com.promenar.infinity.resources.network_tailnet_missing
+import com.promenar.infinity.resources.network_tailnet_offline
+import com.promenar.infinity.resources.network_tailnet_running
+import com.promenar.infinity.resources.network_tailnet_title
+import com.promenar.infinity.resources.network_target_public
+import com.promenar.infinity.resources.permanent_delete_command_footer
+import com.promenar.infinity.resources.settings_status_loading
+import com.promenar.infinity.resources.settings_termux_not_installed
+import com.promenar.infinity.resources.settings_termux_permission_required
+import com.promenar.infinity.resources.settings_termux_unsupported_version
+import com.promenar.infinity.resources.ux2_unavailable_linux_environment_channel
+import com.promenar.infinity.resources.workspace_missing_name
+import com.promenar.infinity.resources.workspace_tag_backed_up
+import com.promenar.infinity.resources.workspace_tag_not_backed_up
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
-import com.promenar.infinity.ui.settings.NetworkAccessRows
-import com.promenar.infinity.ui.settings.NetworkRunMode
-import com.promenar.infinity.ui.settings.tailnetSummarySegments
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
-import com.promenar.infinity.ui.common.InfinityMetaLine
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 internal data class AgentReachActions(
     /** 所在页面无法跳转设置时为 null，Tailscale 行只显示状态。 */
@@ -87,9 +159,21 @@ internal data class AgentReachActions(
     val onOpenToolSettings: (() -> Unit)? = null,
 )
 
+@Composable
+internal expect fun rememberPlatformAgentReachViewModelFactory(sessionId: String): ViewModelProvider.Factory?
+
+@Composable
+internal expect fun rememberPlatformOpenLinuxAction(): (() -> Unit)?
+
+internal expect fun platformHasDefaultNetworkAccessTable(): Boolean
+
+@Composable
+internal expect fun PlatformDefaultNetworkAccessTable(network: AgentNetworkSnapshot, mode: SessionRunMode)
+
 /**
  * 会话的“智能体可达范围”面板，从工作区选择器顶部的链接打开；[executionMode] 为会话保存的执行模式原值。
  * [workspaceKey] 变化（切换了工作区）时重新解析工作区。
+ * [networkAccessSlot] 用于解耦 Wave 4 网络访问总表；未传入时 Android 走默认网络明细实现，桌面端按槽位展开。
  */
 @Composable
 internal fun AgentReachSheet(
@@ -98,20 +182,23 @@ internal fun AgentReachSheet(
     onDismiss: () -> Unit,
     onOpenTailscaleSettings: (() -> Unit)? = null,
     workspaceKey: Any? = null,
+    networkAccessSlot: (@Composable () -> Unit)? = null,
 ) {
-    val application = LocalContext.current.applicationContext as Application
+    val injectedFactory = LocalAgentReachViewModelFactory.current?.invoke(sessionId)
+    val factory = injectedFactory ?: rememberPlatformAgentReachViewModelFactory(sessionId) ?: return
     val viewModel: AgentReachViewModel = viewModel(
         key = "agent-reach-$sessionId",
-        factory = AgentReachViewModel.factory(application, sessionId),
+        factory = factory,
     )
     LaunchedEffect(viewModel, workspaceKey) { viewModel.refresh() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val runMode by viewModel.runMode.collectAsStateWithLifecycle()
-    val linuxNavigation = com.promenar.infinity.ui.linux.LocalLinuxNavigation.current
+    val supportsLinux = LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
+    val openLinux = if (supportsLinux) rememberPlatformOpenLinuxAction() else null
     InfinityBottomSheet(
         show = true,
         onDismiss = onDismiss,
-        title = stringResource(R.string.agent_reach_title),
+        title = stringResource(Res.string.agent_reach_title),
         height = InfinitySheetHeight.Large,
     ) {
         AgentReachContent(
@@ -119,8 +206,9 @@ internal fun AgentReachSheet(
             runMode = runMode,
             actions = AgentReachActions(
                 onOpenTailscale = onOpenTailscaleSettings?.let { open -> { onDismiss(); open() } },
-                onOpenLinux = linuxNavigation?.let { navigation -> { onDismiss(); navigation.openEnvironment() } },
+                onOpenLinux = openLinux?.let { open -> { onDismiss(); open() } },
             ),
+            networkAccessSlot = networkAccessSlot,
         )
     }
 }
@@ -138,8 +226,11 @@ internal fun AgentReachContent(
     runMode: SessionRunMode? = null,
     /** “各工具明细”的初始展开状态；截图预览用来检查总表。 */
     networkDetailsExpanded: Boolean = false,
+    /** 可选的网络访问明细槽位；为空时在支持默认明细的平台展示默认明细。 */
+    networkAccessSlot: (@Composable () -> Unit)? = null,
 ) {
-    val mode = reachRunMode(runMode, state.backends)
+    val supportsLinux = LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
+    val mode = if (supportsLinux) reachRunMode(runMode, state.backends) else SessionRunMode.BUILTIN
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -152,13 +243,8 @@ internal fun AgentReachContent(
         PathSection(state, mode)
         RunnerSection(state, mode, actions)
         ApprovalSection(state)
-        NetworkSection(state, actions, mode, networkDetailsExpanded)
+        NetworkSection(state, actions, mode, networkDetailsExpanded, networkAccessSlot)
     }
-}
-
-internal fun SessionRunMode.toNetworkRunMode(): NetworkRunMode = when (this) {
-    SessionRunMode.LINUX -> NetworkRunMode.LINUX
-    SessionRunMode.BUILTIN -> NetworkRunMode.BUILTIN
 }
 
 /** 摘要卡：运行模式与权限模式两个小标签，下面是当前工作区、存放位置与是否进备份。切换在工作区选择器中进行。 */
@@ -178,14 +264,14 @@ private fun SummaryCard(state: AgentReachState, mode: SessionRunMode) {
                 verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
             ) {
                 ReachPill(
-                    stringResource(if (mode == SessionRunMode.LINUX) R.string.agent_reach_run_mode_linux else R.string.agent_reach_run_mode_builtin),
+                    stringResource(if (mode == SessionRunMode.LINUX) Res.string.agent_reach_run_mode_linux else Res.string.agent_reach_run_mode_builtin),
                     Modifier.testTag("agent_reach_run_mode"),
                 )
                 ReachPill(
                     stringResource(
                         when (state.executionMode) {
-                            ExecutionMode.WORKSPACE -> R.string.agent_reach_permission_workspace
-                            ExecutionMode.FULL_ACCESS -> R.string.agent_reach_permission_full_access
+                            ExecutionMode.WORKSPACE -> Res.string.agent_reach_permission_workspace
+                            ExecutionMode.FULL_ACCESS -> Res.string.agent_reach_permission_full_access
                         },
                     ),
                 )
@@ -198,7 +284,7 @@ private fun SummaryCard(state: AgentReachState, mode: SessionRunMode) {
                                 SessionWorkspaceUi.Loading -> "…"
                                 SessionWorkspaceUi.Private -> privateWorkspaceLabel()
                                 is SessionWorkspaceUi.Directory -> workspace.name
-                                is SessionWorkspaceUi.Unavailable -> workspace.name ?: stringResource(R.string.workspace_missing_name)
+                                is SessionWorkspaceUi.Unavailable -> workspace.name ?: stringResource(Res.string.workspace_missing_name)
                             },
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -207,15 +293,14 @@ private fun SummaryCard(state: AgentReachState, mode: SessionRunMode) {
                         )
                     }
                     val traits = workspace.traits
-                    val subtitle = when (workspace) {
-                        is SessionWorkspaceUi.Unavailable -> workspace.reason.ifBlank { stringResource(R.string.agent_reach_workspace_unavailable) }
-                        else -> traits?.let {
-                            stringResource(
-                                R.string.agent_reach_workspace_storage,
-                                workspaceStorageLabel((workspace as? SessionWorkspaceUi.Directory)?.kind),
-                                stringResource(if (it.backedUp) R.string.workspace_tag_backed_up else R.string.workspace_tag_not_backed_up),
-                            )
-                        }
+                    val subtitle = when {
+                        workspace is SessionWorkspaceUi.Unavailable -> workspace.reason.ifBlank { stringResource(Res.string.agent_reach_workspace_unavailable) }
+                        traits != null -> stringResource(
+                            Res.string.agent_reach_workspace_storage,
+                            workspaceStorageLabel((workspace as? SessionWorkspaceUi.Directory)?.kind),
+                            stringResource(if (traits.backedUp) Res.string.workspace_tag_backed_up else Res.string.workspace_tag_not_backed_up),
+                        )
+                        else -> null
                     }
                     if (subtitle != null) {
                         Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
@@ -364,7 +449,7 @@ private fun ReachRow(
 
 /** 格式串中的参数用等宽字体显示。 */
 @Composable
-private fun monospaceArgument(template: Int, argument: String): AnnotatedString {
+private fun monospaceArgument(template: StringResource, argument: String): AnnotatedString {
     val text = stringResource(template, argument)
     val start = text.indexOf(argument)
     return buildAnnotatedString {
@@ -375,23 +460,24 @@ private fun monospaceArgument(template: Int, argument: String): AnnotatedString 
 
 @Composable
 private fun PathSection(state: AgentReachState, mode: SessionRunMode) {
-    val linux = mode == SessionRunMode.LINUX
+    val linux = mode == SessionRunMode.LINUX && LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
+    val effectiveMode = if (linux) SessionRunMode.LINUX else SessionRunMode.BUILTIN
     InfinitySettingsSection(
-        title = stringResource(R.string.agent_reach_section_paths),
-        linkedFooter = if (linux) AnnotatedString(stringResource(R.string.agent_reach_paths_footer_linux))
-        else monospaceArgument(R.string.agent_reach_paths_footer_builtin, "\$INFINITY_WORKSPACE"),
+        title = stringResource(Res.string.agent_reach_section_paths),
+        linkedFooter = if (linux) AnnotatedString(stringResource(Res.string.agent_reach_paths_footer_linux))
+        else monospaceArgument(Res.string.agent_reach_paths_footer_builtin, "\$INFINITY_WORKSPACE"),
     ) {
-        reachPaths(mode, state.workspace, state.mounts).forEach { entry ->
+        reachPaths(effectiveMode, state.workspace, state.mounts).forEach { entry ->
             when (entry.kind) {
                 ReachPathKind.WORKSPACE -> ReachRow(
-                    title = stringResource(R.string.agent_reach_path_workspace),
-                    subtitle = stringResource(R.string.agent_reach_path_workspace_desc),
+                    title = stringResource(Res.string.agent_reach_path_workspace),
+                    subtitle = stringResource(Res.string.agent_reach_path_workspace_desc),
                     path = entry.path,
                     modifier = Modifier.testTag("agent_reach_path_workspace"),
                 )
                 ReachPathKind.SESSION -> ReachRow(
                     title = privateWorkspaceLabel(),
-                    subtitle = stringResource(R.string.agent_reach_path_session_desc),
+                    subtitle = stringResource(Res.string.agent_reach_path_session_desc),
                     path = entry.path,
                     modifier = Modifier.testTag("agent_reach_path_session"),
                 )
@@ -399,9 +485,9 @@ private fun PathSection(state: AgentReachState, mode: SessionRunMode) {
                     val mount = checkNotNull(entry.mount)
                     val attributes = listOfNotNull(
                         if (mount.knowledgeBase) null
-                        else stringResource(if (mount.source == ReachMountSource.PATH) R.string.agent_reach_mount_path else R.string.agent_reach_mount_saf),
-                        stringResource(if (mount.commandAccessible) R.string.agent_reach_mount_access_commands else R.string.agent_reach_mount_access_files_only),
-                        if (mount.unavailable) stringResource(R.string.agent_reach_mount_unavailable) else null,
+                        else stringResource(if (mount.source == ReachMountSource.PATH) Res.string.agent_reach_mount_path else Res.string.agent_reach_mount_saf),
+                        stringResource(if (mount.commandAccessible) Res.string.agent_reach_mount_access_commands else Res.string.agent_reach_mount_access_files_only),
+                        if (mount.unavailable) stringResource(Res.string.agent_reach_mount_unavailable) else null,
                     )
                     ReachRow(
                         title = mount.alias,
@@ -415,8 +501,8 @@ private fun PathSection(state: AgentReachState, mode: SessionRunMode) {
                     )
                 }
                 ReachPathKind.SKILLS -> ReachRow(
-                    title = stringResource(R.string.agent_reach_path_skills),
-                    subtitle = stringResource(R.string.agent_reach_path_skills_desc),
+                    title = stringResource(Res.string.agent_reach_path_skills),
+                    subtitle = stringResource(Res.string.agent_reach_path_skills_desc),
                     path = entry.path,
                     modifier = Modifier.testTag("agent_reach_path_skills"),
                 )
@@ -427,29 +513,37 @@ private fun PathSection(state: AgentReachState, mode: SessionRunMode) {
 
 @Composable
 private fun RunnerSection(state: AgentReachState, mode: SessionRunMode, actions: AgentReachActions) {
-    val runners = reachRunners(mode, state.backends)
+    val capabilities = LocalPlatformCapabilities.current
+    val visibleBackends = state.backends.filter { backend ->
+        when (backend.kind) {
+            ReachBackendKind.LINUX -> capabilities.supportsLocalLinuxRuntime
+            ReachBackendKind.TERMUX -> !capabilities.isDesktop
+            else -> true
+        }
+    }
+    val runners = reachRunners(mode, visibleBackends)
     val traits = state.workspace.traits
     InfinitySettingsSection(
-        title = stringResource(R.string.agent_reach_section_backends),
-        footer = stringResource(R.string.permanent_delete_command_footer),
+        title = stringResource(Res.string.agent_reach_section_backends),
+        footer = stringResource(Res.string.permanent_delete_command_footer),
     ) {
         runners.shown.forEach { backend ->
             val ready = backend.status == ReachBackendStatus.READY
             val (icon, title) = when (backend.kind) {
-                ReachBackendKind.LINUX -> Icons.Rounded.Terminal to R.string.agent_reach_runner_linux
-                ReachBackendKind.BUILTIN -> Icons.Rounded.Terminal to R.string.agent_reach_runner_builtin
-                ReachBackendKind.SANDBOX -> Icons.Rounded.Code to R.string.agent_reach_runner_sandbox
-                ReachBackendKind.TERMUX -> Icons.Rounded.PhoneAndroid to R.string.agent_reach_runner_termux
-                ReachBackendKind.SSH -> Icons.Rounded.Dns to R.string.agent_reach_runner_ssh
+                ReachBackendKind.LINUX -> Icons.Rounded.Terminal to Res.string.agent_reach_runner_linux
+                ReachBackendKind.BUILTIN -> Icons.Rounded.Terminal to Res.string.agent_reach_runner_builtin
+                ReachBackendKind.SANDBOX -> Icons.Rounded.Code to Res.string.agent_reach_runner_sandbox
+                ReachBackendKind.TERMUX -> Icons.Rounded.PhoneAndroid to Res.string.agent_reach_runner_termux
+                ReachBackendKind.SSH -> Icons.Rounded.Dns to Res.string.agent_reach_runner_ssh
             }
             val scope = when (backend.kind) {
-                ReachBackendKind.LINUX -> stringResource(R.string.agent_reach_runner_linux_scope)
-                ReachBackendKind.BUILTIN -> stringResource(R.string.agent_reach_backend_builtin_scope)
-                ReachBackendKind.SANDBOX -> stringResource(R.string.agent_reach_backend_sandbox_scope)
+                ReachBackendKind.LINUX -> stringResource(Res.string.agent_reach_runner_linux_scope)
+                ReachBackendKind.BUILTIN -> stringResource(Res.string.agent_reach_backend_builtin_scope)
+                ReachBackendKind.SANDBOX -> stringResource(Res.string.agent_reach_backend_sandbox_scope)
                 ReachBackendKind.TERMUX -> stringResource(
-                    if (traits?.termuxVisible == true) R.string.agent_reach_backend_termux_scope_shared else R.string.agent_reach_backend_termux_scope,
+                    if (traits?.termuxVisible == true) Res.string.agent_reach_backend_termux_scope_shared else Res.string.agent_reach_backend_termux_scope,
                 )
-                ReachBackendKind.SSH -> stringResource(R.string.agent_reach_backend_ssh_scope)
+                ReachBackendKind.SSH -> stringResource(Res.string.agent_reach_backend_ssh_scope)
             }
             // 可用时说明作用范围；缺 Python 或带计数时与状态合成单行分段元数据；其它不可用状态只说状态。
             val subtitleSegments = when {
@@ -464,7 +558,9 @@ private fun RunnerSection(state: AgentReachState, mode: SessionRunMode, actions:
                 else -> backendStatusText(backend)
             }
             // Linux 的安装、修复与开关都在环境页完成，行本身就是去处理的入口。
-            val openLinux = actions.onOpenLinux.takeIf { backend.kind == ReachBackendKind.LINUX && !backend.status.isUnavailable() }
+            val openLinux = actions.onOpenLinux.takeIf {
+                capabilities.supportsLocalLinuxRuntime && backend.kind == ReachBackendKind.LINUX && !backend.status.isUnavailable()
+            }
             ReachRow(
                 title = stringResource(title),
                 subtitle = subtitle,
@@ -476,16 +572,22 @@ private fun RunnerSection(state: AgentReachState, mode: SessionRunMode, actions:
             )
         }
         if (runners.linuxOmitsBuiltins) {
-            ReachNoteRow(stringResource(R.string.agent_reach_runners_linux_omits), Modifier.testTag("agent_reach_runners_linux_omits"))
+            ReachNoteRow(stringResource(Res.string.agent_reach_runners_linux_omits), Modifier.testTag("agent_reach_runners_linux_omits"))
         }
         if (runners.inactive.isNotEmpty()) {
             val names = runners.inactive.map { kind ->
-                stringResource(if (kind == ReachBackendKind.TERMUX) R.string.agent_reach_runner_termux else R.string.agent_reach_runner_ssh)
+                stringResource(if (kind == ReachBackendKind.TERMUX) Res.string.agent_reach_runner_termux else Res.string.agent_reach_runner_ssh)
+            }
+            val openSettings = actions.onOpenToolSettings
+            val settingsAction = if (openSettings != null) {
+                stringResource(Res.string.agent_reach_runners_settings) to openSettings
+            } else {
+                null
             }
             ReachNoteRow(
-                text = stringResource(R.string.agent_reach_runners_inactive, names.joinToString(stringResource(R.string.agent_reach_list_separator))),
+                text = stringResource(Res.string.agent_reach_runners_inactive, names.joinToString(stringResource(Res.string.agent_reach_list_separator))),
                 modifier = Modifier.testTag("agent_reach_runners_inactive"),
-                action = actions.onOpenToolSettings?.let { open -> stringResource(R.string.agent_reach_runners_settings) to open },
+                action = settingsAction,
             )
         }
     }
@@ -521,20 +623,20 @@ private fun ReachNoteRow(text: String, modifier: Modifier = Modifier, action: Pa
 @Composable
 private fun backendStatusText(backend: ReachBackend): String = when (backend.status) {
     ReachBackendStatus.READY -> if (backend.kind == ReachBackendKind.SSH && backend.count != null) {
-        pluralStringResource(R.plurals.agent_reach_ssh_hosts, backend.count, backend.count)
-    } else stringResource(R.string.agent_reach_status_ready)
-    ReachBackendStatus.SHELL_ONLY -> stringResource(R.string.agent_reach_status_shell_only)
-    ReachBackendStatus.JS_ONLY -> stringResource(R.string.agent_reach_status_js_only)
-    ReachBackendStatus.DISABLED -> stringResource(R.string.agent_reach_status_disabled)
-    ReachBackendStatus.NOT_INSTALLED -> stringResource(R.string.settings_termux_not_installed)
-    ReachBackendStatus.PERMISSION_REQUIRED -> stringResource(R.string.settings_termux_permission_required)
-    ReachBackendStatus.UNSUPPORTED_VERSION -> stringResource(R.string.settings_termux_unsupported_version)
-    ReachBackendStatus.NO_HOSTS -> stringResource(R.string.agent_reach_status_no_hosts)
-    ReachBackendStatus.LOADING -> stringResource(R.string.settings_status_loading)
-    ReachBackendStatus.INSTALLING -> stringResource(R.string.linux_reach_installing)
-    ReachBackendStatus.BROKEN -> stringResource(R.string.linux_reach_broken)
-    ReachBackendStatus.UNAVAILABLE -> stringResource(R.string.linux_reach_unavailable)
-    ReachBackendStatus.CHANNEL_UNAVAILABLE -> stringResource(R.string.ux2_unavailable_linux_environment_channel)
+        pluralStringResource(Res.plurals.agent_reach_ssh_hosts, backend.count, backend.count)
+    } else stringResource(Res.string.agent_reach_status_ready)
+    ReachBackendStatus.SHELL_ONLY -> stringResource(Res.string.agent_reach_status_shell_only)
+    ReachBackendStatus.JS_ONLY -> stringResource(Res.string.agent_reach_status_js_only)
+    ReachBackendStatus.DISABLED -> stringResource(Res.string.agent_reach_status_disabled)
+    ReachBackendStatus.NOT_INSTALLED -> stringResource(Res.string.settings_termux_not_installed)
+    ReachBackendStatus.PERMISSION_REQUIRED -> stringResource(Res.string.settings_termux_permission_required)
+    ReachBackendStatus.UNSUPPORTED_VERSION -> stringResource(Res.string.settings_termux_unsupported_version)
+    ReachBackendStatus.NO_HOSTS -> stringResource(Res.string.agent_reach_status_no_hosts)
+    ReachBackendStatus.LOADING -> stringResource(Res.string.settings_status_loading)
+    ReachBackendStatus.INSTALLING -> stringResource(Res.string.linux_reach_installing)
+    ReachBackendStatus.BROKEN -> stringResource(Res.string.linux_reach_broken)
+    ReachBackendStatus.UNAVAILABLE -> stringResource(Res.string.linux_reach_unavailable)
+    ReachBackendStatus.CHANNEL_UNAVAILABLE -> stringResource(Res.string.ux2_unavailable_linux_environment_channel)
 }
 
 private fun ReachBackendStatus.isUnavailable(): Boolean =
@@ -543,20 +645,20 @@ private fun ReachBackendStatus.isUnavailable(): Boolean =
 @Composable
 private fun ApprovalSection(state: AgentReachState) {
     InfinitySettingsSection(
-        title = stringResource(R.string.agent_reach_section_approval),
-        footer = stringResource(R.string.agent_reach_approval_footer),
+        title = stringResource(Res.string.agent_reach_section_approval),
+        footer = stringResource(Res.string.agent_reach_approval_footer),
     ) {
         InfinitySettingsRowLayout(
             title = stringResource(
                 when (state.executionMode) {
-                    ExecutionMode.WORKSPACE -> R.string.common_mode_workspace
-                    ExecutionMode.FULL_ACCESS -> R.string.common_mode_full_access
+                    ExecutionMode.WORKSPACE -> Res.string.common_mode_workspace
+                    ExecutionMode.FULL_ACCESS -> Res.string.common_mode_full_access
                 },
             ),
             subtitle = stringResource(
                 when (state.executionMode) {
-                    ExecutionMode.WORKSPACE -> R.string.common_mode_workspace_desc
-                    ExecutionMode.FULL_ACCESS -> R.string.common_mode_full_access_desc
+                    ExecutionMode.WORKSPACE -> Res.string.common_mode_workspace_desc
+                    ExecutionMode.FULL_ACCESS -> Res.string.common_mode_full_access_desc
                 },
             ),
             icon = Icons.Rounded.VerifiedUser,
@@ -565,58 +667,87 @@ private fun ApprovalSection(state: AgentReachState) {
     }
 }
 
+@Composable
+private fun reachTailnetSummarySegments(snapshot: AgentNetworkSnapshot): List<String> {
+    val phase = stringResource(
+        when {
+            !snapshot.tailnetAvailable -> Res.string.network_tailnet_missing
+            !snapshot.tailnetEnabled -> Res.string.network_tailnet_disabled
+            !snapshot.tailnetRunning -> Res.string.network_tailnet_offline
+            else -> Res.string.network_tailnet_running
+        },
+    )
+    return listOf(phase)
+}
+
 /** 按目标分四行说明能连到哪里；原来的工具 × 目标总表收进默认折叠的“各工具明细”。 */
 @Composable
-private fun NetworkSection(state: AgentReachState, actions: AgentReachActions, mode: SessionRunMode, detailsInitiallyExpanded: Boolean) {
-    InfinitySettingsSection(title = stringResource(R.string.agent_reach_section_network)) {
+private fun NetworkSection(
+    state: AgentReachState,
+    actions: AgentReachActions,
+    mode: SessionRunMode,
+    detailsInitiallyExpanded: Boolean,
+    networkAccessSlot: (@Composable () -> Unit)?,
+) {
+    val capabilities = LocalPlatformCapabilities.current
+    InfinitySettingsSection(title = stringResource(Res.string.agent_reach_section_network)) {
         val network = state.network
         if (network == null) {
-            InfinitySettingsRowLayout(title = stringResource(R.string.settings_status_loading))
+            InfinitySettingsRowLayout(title = stringResource(Res.string.settings_status_loading))
             return@InfinitySettingsSection
         }
         ReachRow(
-            title = stringResource(R.string.network_target_public),
-            subtitle = stringResource(R.string.agent_reach_network_public),
+            title = stringResource(Res.string.network_target_public),
+            subtitle = stringResource(Res.string.agent_reach_network_public),
             modifier = Modifier.testTag("agent_reach_network_public"),
         )
         ReachRow(
-            title = stringResource(R.string.agent_reach_network_lan),
-            subtitle = stringResource(R.string.agent_reach_network_direct),
+            title = stringResource(Res.string.agent_reach_network_lan),
+            subtitle = stringResource(Res.string.agent_reach_network_direct),
             modifier = Modifier.testTag("agent_reach_network_lan"),
         )
+        if (capabilities.supportsBuiltInTailscale || network.tailnetAvailable) {
+            ReachRow(
+                title = stringResource(Res.string.network_tailnet_title),
+                subtitle = null,
+                subtitleSegments = reachTailnetSummarySegments(network),
+                onClick = actions.onOpenTailscale,
+                modifier = Modifier.testTag("agent_reach_network_tailnet"),
+            )
+        }
         ReachRow(
-            title = stringResource(R.string.network_tailnet_title),
-            subtitle = null,
-            subtitleSegments = tailnetSummarySegments(network),
-            onClick = actions.onOpenTailscale,
-            modifier = Modifier.testTag("agent_reach_network_tailnet"),
-        )
-        ReachRow(
-            title = stringResource(R.string.agent_reach_network_configured),
-            subtitle = stringResource(R.string.agent_reach_network_configured_desc),
+            title = stringResource(Res.string.agent_reach_network_configured),
+            subtitle = stringResource(Res.string.agent_reach_network_configured_desc),
             modifier = Modifier.testTag("agent_reach_network_configured"),
         )
-        var expanded by rememberSaveable { mutableStateOf(detailsInitiallyExpanded) }
-        val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "agent_reach_network_details")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button) { expanded = !expanded }
-                .heightIn(min = InfinitySpacing.RowSingleLineHeight)
-                .padding(horizontal = InfinitySpacing.RowHorizontal)
-                .testTag("agent_reach_network_details"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.agent_reach_network_details),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp).rotate(rotation), MaterialTheme.colorScheme.primary)
-        }
-        AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-            NetworkAccessRows(network, runMode = mode.toNetworkRunMode())
+        val hasDetails = networkAccessSlot != null || platformHasDefaultNetworkAccessTable()
+        if (hasDetails) {
+            var expanded by rememberSaveable { mutableStateOf(detailsInitiallyExpanded) }
+            val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "agent_reach_network_details")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .heightIn(min = InfinitySpacing.RowSingleLineHeight)
+                    .padding(horizontal = InfinitySpacing.RowHorizontal)
+                    .testTag("agent_reach_network_details"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(Res.string.agent_reach_network_details),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp).rotate(rotation), MaterialTheme.colorScheme.primary)
+            }
+            AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
+                if (networkAccessSlot != null) {
+                    networkAccessSlot()
+                } else {
+                    PlatformDefaultNetworkAccessTable(network = network, mode = mode)
+                }
+            }
         }
     }
 }
