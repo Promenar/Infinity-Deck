@@ -51,8 +51,7 @@ private fun readComfyUriNameAndBytes(context: Context, uri: Uri): Pair<String, B
             if (idx >= 0) c.getString(idx)?.takeIf { it.isNotBlank() }?.let { name = it }
         }
     }
-    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    val bytes = context.contentResolver.openInputStream(uri)?.use { readBoundedComfyScriptBytes(it) }
         ?: throw IllegalArgumentException("无法读取所选文件内容")
-    require(bytes.size <= MAX_COMFY_SCRIPT_BYTES) { "文件大小超过 2 MiB 上限" }
     return name to bytes
 }

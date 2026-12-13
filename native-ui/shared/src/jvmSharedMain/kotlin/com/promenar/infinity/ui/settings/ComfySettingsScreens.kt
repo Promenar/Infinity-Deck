@@ -144,11 +144,33 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
 internal const val MAX_COMFY_SCRIPT_BYTES: Int = 2 * 1024 * 1024
+
+/** 有界流式读取 Comfy 提交器/配套文件字节，避免无界 readBytes 触发 TOCTOU 或堆 OOM。 */
+internal fun readBoundedComfyScriptBytes(
+    input: InputStream,
+    maxBytes: Int = MAX_COMFY_SCRIPT_BYTES,
+): ByteArray {
+    val buffer = ByteArray(8192)
+    val output = ByteArrayOutputStream()
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) {
+            throw IllegalArgumentException("文件大小超过 2 MiB 上限")
+        }
+        output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
+}
 
 internal data class PickedComfyScriptFile(
     val displayName: String,

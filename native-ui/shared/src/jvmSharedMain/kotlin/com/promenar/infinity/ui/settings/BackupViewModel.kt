@@ -853,6 +853,7 @@ class BackupViewModel internal constructor(
             webDavRevision = webDavRevision,
             restoreOperationId = operationId,
         ) { token ->
+            var appliedInProcess = false
             try {
                 val staged = stage(operationId, owned)
                 synchronized(operationLock) { if (isCurrentLocked(token, webDavRevision)) _uiState.update { it.copy(restoreSummary = staged.summary) } }
@@ -866,6 +867,7 @@ class BackupViewModel internal constructor(
                         val applier = inProcessRestoreApplier
                         if (applier != null) {
                             applyPendingRestoreInProcess(operationId, applier)
+                            appliedInProcess = true
                         } else {
                             requestAuthorizedRestart(operationId)
                         }
@@ -879,7 +881,7 @@ class BackupViewModel internal constructor(
                     }
                 }
             } finally {
-                if (!isRestartAuthorized(operationId)) {
+                if (!appliedInProcess && !isRestartAuthorized(operationId)) {
                     withContext(NonCancellable) {
                         try {
                             operations.discardPendingRestore(operationId)
