@@ -1,30 +1,24 @@
 package com.promenar.infinity.ui.settings
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.promenar.infinity.ui.common.pressFeedback
-import com.promenar.infinity.ui.theme.InfinityLightColorScheme
-import com.promenar.infinity.ui.theme.InfinityDarkColorScheme
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityPureWhite
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
@@ -38,9 +32,11 @@ import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,80 +44,143 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
-import com.promenar.infinity.ui.common.LocalInfinityHaptics
-import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
-import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.InfinityNumericSetting
-import com.promenar.infinity.ui.common.InfinitySettingsItem
-import com.promenar.infinity.ui.common.InfinityValueRow
+import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.haptics_setting_summary
+import com.promenar.infinity.resources.haptics_setting_title
+import com.promenar.infinity.resources.haptics_settings_section
+import com.promenar.infinity.resources.motion_section_title
+import com.promenar.infinity.resources.settings_batch1_color_description
+import com.promenar.infinity.resources.settings_batch1_display_style
+import com.promenar.infinity.resources.settings_batch1_dynamic_color_summary
+import com.promenar.infinity.resources.settings_batch1_dynamic_color_unavailable_summary
+import com.promenar.infinity.resources.settings_batch1_text_scale_value
+import com.promenar.infinity.resources.settings_theme_dark
+import com.promenar.infinity.resources.settings_theme_light
+import com.promenar.infinity.resources.settings_theme_system
+import com.promenar.infinity.resources.theme_accent_color
+import com.promenar.infinity.resources.theme_custom_color
+import com.promenar.infinity.resources.theme_dark_mode
+import com.promenar.infinity.resources.theme_dynamic_color
+import com.promenar.infinity.resources.theme_mode
+import com.promenar.infinity.resources.theme_pure_black
+import com.promenar.infinity.resources.theme_scheme_bright
+import com.promenar.infinity.resources.theme_scheme_bright_desc
+import com.promenar.infinity.resources.theme_scheme_fidelity
+import com.promenar.infinity.resources.theme_scheme_fidelity_desc
+import com.promenar.infinity.resources.theme_scheme_style
+import com.promenar.infinity.resources.theme_scheme_style_dynamic_note
+import com.promenar.infinity.resources.theme_scheme_tonal_spot
+import com.promenar.infinity.resources.theme_scheme_tonal_spot_desc
+import com.promenar.infinity.resources.theme_text
+import com.promenar.infinity.resources.theme_text_scale
+import com.promenar.infinity.resources.theme_text_scale_desc
+import com.promenar.infinity.resources.theme_title
+import com.promenar.infinity.resources.touch_lock_setting_footer
+import com.promenar.infinity.resources.touch_lock_setting_title
+import com.promenar.infinity.resources.touch_lock_unlock_hold
+import com.promenar.infinity.resources.touch_lock_unlock_hold_desc
+import com.promenar.infinity.resources.touch_lock_unlock_slide
+import com.promenar.infinity.resources.touch_lock_unlock_slide_desc
+import com.promenar.infinity.resources.turn_collapse_setting_summary
+import com.promenar.infinity.resources.turn_collapse_setting_title
+import com.promenar.infinity.resources.turn_collapse_settings_section
+import com.promenar.infinity.resources.wallpaper_entry_active_badge
+import com.promenar.infinity.resources.wallpaper_title
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityNumericSetting
 import com.promenar.infinity.ui.common.InfinityOptionItem
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
-import com.promenar.infinity.ui.common.infinityPopoverAnchor
-import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
+import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
+import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityValueRow
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.UnavailableReasons
-import com.promenar.infinity.ui.theme.InfinityColorSource
-import com.promenar.infinity.ui.theme.InfinityPresetColors
-import com.promenar.infinity.ui.theme.InfinityThemeMode
+import com.promenar.infinity.ui.common.infinityPopoverAnchor
+import com.promenar.infinity.ui.common.pressFeedback
+import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
+import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.EmptyChatStyle
 import com.promenar.infinity.ui.theme.GenerationIndicatorStyle
+import com.promenar.infinity.ui.theme.InfinityColorSource
+import com.promenar.infinity.ui.theme.InfinityDarkColorScheme
+import com.promenar.infinity.ui.theme.InfinityLightColorScheme
+import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
+import com.promenar.infinity.ui.theme.InfinityPresetColors
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySchemeStyle
-import kotlin.math.roundToInt
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinityThemeMode
+import com.promenar.infinity.ui.theme.ThemePreferenceStore
+import com.promenar.infinity.ui.theme.TouchLockUnlock
+import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
+import com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer
+import com.promenar.infinity.ui.wallpaper.LocalWallpaperAssetStore
+import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun ThemeScreen(
+    store: ThemePreferenceStore,
     onNavigateBack: () -> Unit,
     onOpenWallpaper: () -> Unit = {},
+    wallpaperAssetStore: WallpaperAssetStore? = null,
+    dynamicColorAvailable: Boolean = LocalPlatformCapabilities.current.supportsSystemDynamicColor,
 ) {
-    val context = LocalContext.current.applicationContext as InfinityApplication
     val viewModel: ThemeViewModel = viewModel(
-        factory = ThemeViewModel.provideFactory(context.themePreferenceStore),
+        factory = ThemeViewModel.provideFactory(
+            store = store,
+            dynamicColorAvailable = dynamicColorAvailable,
+            wallpaperAssetStore = wallpaperAssetStore,
+        ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val effectiveWallpaperStore = wallpaperAssetStore ?: LocalWallpaperAssetStore.current
 
-    ThemeScreenContent(
-        state = state,
-        onModeSelect = viewModel::setThemeMode,
-        onColorSourceSelect = viewModel::setColorSource,
-        onNavigateBack = onNavigateBack,
-        onOpenWallpaper = onOpenWallpaper,
-        onPrimaryColorSelect = viewModel::setPrimaryColor,
-        onPureBlackChange = viewModel::setPureBlack,
-        onTextScaleEnabledChange = viewModel::setTextScaleEnabled,
-        onTextScaleChange = viewModel::setTextScale,
-        onCollapseFinishedTurnsChange = viewModel::setCollapseFinishedTurns,
-        onHapticsChange = viewModel::setHapticsEnabled,
-        onTouchLockUnlockChange = viewModel::setTouchLockUnlock,
-        onCustomColorApply = viewModel::applyCustomColor,
-        onSchemeStyleSelect = viewModel::setSchemeStyle,
-        onComposerGlowSelect = viewModel::setComposerGlowStyle,
-        onIndicatorSelect = viewModel::setGenerationIndicatorStyle,
-        onTheaterComposerGlowSelect = viewModel::setTheaterComposerGlowStyle,
-        onTheaterIndicatorSelect = viewModel::setTheaterGenerationIndicatorStyle,
-        onEmptyChatSelect = viewModel::setEmptyChatStyle,
-        onRunDockScopeChange = viewModel::setRunDockScope,
-        onScopeDigitsChange = viewModel::setScopeDigits,
-        onComposerSurfaceSelect = viewModel::setComposerSurfaceStyle,
-        onGlassLightInfiltrationChange = viewModel::setGlassLightInfiltration,
-    )
+    CompositionLocalProvider(LocalWallpaperAssetStore provides effectiveWallpaperStore) {
+        ThemeScreenContent(
+            state = state,
+            onModeSelect = viewModel::setThemeMode,
+            onColorSourceSelect = viewModel::setColorSource,
+            onNavigateBack = onNavigateBack,
+            onOpenWallpaper = onOpenWallpaper,
+            onPrimaryColorSelect = viewModel::setPrimaryColor,
+            onPureBlackChange = viewModel::setPureBlack,
+            onTextScaleEnabledChange = viewModel::setTextScaleEnabled,
+            onTextScaleChange = viewModel::setTextScale,
+            onCollapseFinishedTurnsChange = viewModel::setCollapseFinishedTurns,
+            onHapticsChange = viewModel::setHapticsEnabled,
+            onTouchLockUnlockChange = viewModel::setTouchLockUnlock,
+            onCustomColorApply = viewModel::applyCustomColor,
+            onSchemeStyleSelect = viewModel::setSchemeStyle,
+            onComposerGlowSelect = viewModel::setComposerGlowStyle,
+            onIndicatorSelect = viewModel::setGenerationIndicatorStyle,
+            onTheaterComposerGlowSelect = viewModel::setTheaterComposerGlowStyle,
+            onTheaterIndicatorSelect = viewModel::setTheaterGenerationIndicatorStyle,
+            onEmptyChatSelect = viewModel::setEmptyChatStyle,
+            onRunDockScopeChange = viewModel::setRunDockScope,
+            onScopeDigitsChange = viewModel::setScopeDigits,
+            onComposerSurfaceSelect = viewModel::setComposerSurfaceStyle,
+            onGlassLightInfiltrationChange = viewModel::setGlassLightInfiltration,
+        )
+    }
 }
 
 @Composable
@@ -137,7 +196,7 @@ fun ThemeScreenContent(
     onTextScaleChange: (Float) -> Unit = {},
     onCollapseFinishedTurnsChange: (Boolean) -> Unit = {},
     onHapticsChange: (Boolean) -> Unit = {},
-    onTouchLockUnlockChange: (com.promenar.infinity.ui.theme.TouchLockUnlock) -> Unit = {},
+    onTouchLockUnlockChange: (TouchLockUnlock) -> Unit = {},
     onCustomColorApply: (Int) -> Unit = {},
     onSchemeStyleSelect: (InfinitySchemeStyle) -> Unit = {},
     onComposerGlowSelect: (ComposerGlowStyle) -> Unit = {},
@@ -147,20 +206,23 @@ fun ThemeScreenContent(
     onEmptyChatSelect: (EmptyChatStyle) -> Unit = {},
     onRunDockScopeChange: (Boolean) -> Unit = {},
     onScopeDigitsChange: (Boolean) -> Unit = {},
-    onComposerSurfaceSelect: (com.promenar.infinity.ui.theme.ComposerSurfaceStyle) -> Unit = {},
+    onComposerSurfaceSelect: (ComposerSurfaceStyle) -> Unit = {},
     onGlassLightInfiltrationChange: (Boolean) -> Unit = {},
 ) {
+    val capabilities = LocalPlatformCapabilities.current
+    val showDynamicColorOption = !capabilities.isDesktop || capabilities.supportsSystemDynamicColor
     val preferences = state.preferences
-    val dynamicColorChecked = state.dynamicColorAvailable &&
+    val dynamicColorChecked = showDynamicColorOption &&
+        state.dynamicColorAvailable &&
         preferences.colorSource == InfinityColorSource.DYNAMIC
 
     InfinitySettingsPageLayout(
-        title = stringResource(R.string.theme_title),
+        title = stringResource(Res.string.theme_title),
         onBack = onNavigateBack,
     ) { contentPadding ->
         LazyColumn(modifier = Modifier.fillMaxWidth(), contentPadding = contentPadding) {
             item("mode") {
-                InfinitySettingsSection(title = stringResource(R.string.settings_batch1_display_style)) {
+                InfinitySettingsSection(title = stringResource(Res.string.settings_batch1_display_style)) {
                     ThemeModeSelector(
                         selectedMode = preferences.mode,
                         onModeSelect = onModeSelect,
@@ -174,7 +236,7 @@ fun ThemeScreenContent(
 
             item("color") {
                 InfinitySettingsSection(
-                    title = stringResource(R.string.theme_accent_color),
+                    title = stringResource(Res.string.theme_accent_color),
                 ) {
                     ColorPaletteRow(
                         selectedColor = preferences.primaryColor,
@@ -188,27 +250,29 @@ fun ThemeScreenContent(
                         enabled = !dynamicColorChecked,
                         onSelect = onSchemeStyleSelect,
                     )
-                    SettingsToggle(
-                        title = stringResource(R.string.theme_dynamic_color),
-                        description = stringResource(
-                            if (state.dynamicColorAvailable) R.string.settings_batch1_dynamic_color_summary
-                            else R.string.settings_batch1_dynamic_color_unavailable_summary,
-                        ),
-                        checked = dynamicColorChecked,
-                        enabled = state.dynamicColorAvailable,
-                        onCheckedChange = { enabled ->
-                            onColorSourceSelect(
-                                if (enabled) InfinityColorSource.DYNAMIC else InfinityColorSource.INFINITY,
-                            )
-                        },
-                        modifier = Modifier.testTag("theme_dynamic_color_switch"),
-                    )
+                    if (showDynamicColorOption) {
+                        SettingsToggle(
+                            title = stringResource(Res.string.theme_dynamic_color),
+                            description = stringResource(
+                                if (state.dynamicColorAvailable) Res.string.settings_batch1_dynamic_color_summary
+                                else Res.string.settings_batch1_dynamic_color_unavailable_summary,
+                            ),
+                            checked = dynamicColorChecked,
+                            enabled = state.dynamicColorAvailable,
+                            onCheckedChange = { enabled ->
+                                onColorSourceSelect(
+                                    if (enabled) InfinityColorSource.DYNAMIC else InfinityColorSource.INFINITY,
+                                )
+                            },
+                            modifier = Modifier.testTag("theme_dynamic_color_switch"),
+                        )
+                    }
                 }
             }
 
             item("motion") {
                 InfinitySettingsSection(
-                    title = stringResource(R.string.motion_section_title),
+                    title = stringResource(Res.string.motion_section_title),
                 ) {
                     MotionStyleRows(
                         motion = preferences.motion,
@@ -226,12 +290,12 @@ fun ThemeScreenContent(
             }
 
             item("pure-black") {
-                val pureBlackReason = UnavailableReasons.pureBlack(preferences.mode)
+                val pureBlackReason = UnavailableReasons.pureBlackResource(preferences.mode)
                 InfinitySettingsSection(
-                    title = stringResource(R.string.theme_dark_mode),
+                    title = stringResource(Res.string.theme_dark_mode),
                 ) {
                     SettingsToggle(
-                        title = stringResource(R.string.theme_pure_black),
+                        title = stringResource(Res.string.theme_pure_black),
                         description = pureBlackReason?.let { stringResource(it) },
                         checked = preferences.pureBlack,
                         onCheckedChange = onPureBlackChange,
@@ -242,32 +306,32 @@ fun ThemeScreenContent(
 
             item("text-scale") {
                 InfinitySettingsSection(
-                    title = stringResource(R.string.theme_text),
+                    title = stringResource(Res.string.theme_text),
                 ) {
                     SettingsToggle(
-                        title = stringResource(R.string.theme_text_scale),
+                        title = stringResource(Res.string.theme_text_scale),
                         checked = preferences.textScaleEnabled,
                         onCheckedChange = onTextScaleEnabledChange,
                     )
-                    val textScaleReason = UnavailableReasons.textScaleValue(preferences.textScaleEnabled)
+                    val textScaleReason = UnavailableReasons.textScaleValueResource(preferences.textScaleEnabled)
                     InfinityNumericSetting(
-                        title = stringResource(R.string.settings_batch1_text_scale_value),
+                        title = stringResource(Res.string.settings_batch1_text_scale_value),
                         value = (preferences.textScale * 100).roundToInt(),
                         spec = InterfaceTextScaleSpec,
                         subtitle = textScaleReason?.let { stringResource(it) },
                         enabled = textScaleReason == null,
-                        description = stringResource(R.string.theme_text_scale_desc),
+                        description = stringResource(Res.string.theme_text_scale_desc),
                         onValueChange = { onTextScaleChange((it / 100.0).toFloat()) },
                     )
                 }
             }
             item("chat") {
                 InfinitySettingsSection(
-                    title = stringResource(R.string.turn_collapse_settings_section),
+                    title = stringResource(Res.string.turn_collapse_settings_section),
                 ) {
                     SettingsToggle(
-                        title = stringResource(R.string.turn_collapse_setting_title),
-                        description = stringResource(R.string.turn_collapse_setting_summary),
+                        title = stringResource(Res.string.turn_collapse_setting_title),
+                        description = stringResource(Res.string.turn_collapse_setting_summary),
                         checked = preferences.collapseFinishedTurns,
                         onCheckedChange = onCollapseFinishedTurnsChange,
                         modifier = Modifier.testTag("theme_collapse_finished_turns_switch"),
@@ -276,27 +340,29 @@ fun ThemeScreenContent(
             }
             item("touch-lock") {
                 InfinitySettingsSection(
-                    title = stringResource(R.string.touch_lock_setting_title),
-                    footer = stringResource(R.string.touch_lock_setting_footer),
+                    title = stringResource(Res.string.touch_lock_setting_title),
+                    footer = stringResource(Res.string.touch_lock_setting_footer),
                 ) {
                     TouchLockUnlockSelector(preferences.touchLockUnlock, onTouchLockUnlockChange)
                 }
             }
-            item("haptics") {
-                InfinitySettingsSection(
-                    title = stringResource(R.string.haptics_settings_section),
-                ) {
-                    val haptics = LocalInfinityHaptics.current
-                    SettingsToggle(
-                        title = stringResource(R.string.haptics_setting_title),
-                        description = stringResource(R.string.haptics_setting_summary),
-                        checked = preferences.hapticsEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled) haptics.confirmEnabled()
-                            onHapticsChange(enabled)
-                        },
-                        modifier = Modifier.testTag("theme_haptics_switch"),
-                    )
+            if (capabilities.supportsHaptics) {
+                item("haptics") {
+                    InfinitySettingsSection(
+                        title = stringResource(Res.string.haptics_settings_section),
+                    ) {
+                        val haptics = LocalInfinityHaptics.current
+                        SettingsToggle(
+                            title = stringResource(Res.string.haptics_setting_title),
+                            description = stringResource(Res.string.haptics_setting_summary),
+                            checked = preferences.hapticsEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled) haptics.confirmEnabled()
+                                onHapticsChange(enabled)
+                            },
+                            modifier = Modifier.testTag("theme_haptics_switch"),
+                        )
+                    }
                 }
             }
             item("bottom-space") { Spacer(modifier = Modifier.height(24.dp)) }
@@ -312,18 +378,23 @@ private fun ThemeModeSelector(
     var showModes by remember { mutableStateOf(false) }
     val modesAnchor = rememberInfinityPopoverAnchor()
     val modes = listOf(
-        Triple(InfinityThemeMode.SYSTEM, Icons.Rounded.BrightnessAuto, R.string.settings_theme_system),
-        Triple(InfinityThemeMode.LIGHT, Icons.Rounded.LightMode, R.string.settings_theme_light),
-        Triple(InfinityThemeMode.DARK, Icons.Rounded.DarkMode, R.string.settings_theme_dark),
+        Triple(InfinityThemeMode.SYSTEM, Icons.Rounded.BrightnessAuto, Res.string.settings_theme_system),
+        Triple(InfinityThemeMode.LIGHT, Icons.Rounded.LightMode, Res.string.settings_theme_light),
+        Triple(InfinityThemeMode.DARK, Icons.Rounded.DarkMode, Res.string.settings_theme_dark),
     )
     InfinityValueRow(
-        title = stringResource(R.string.theme_mode),
+        title = stringResource(Res.string.theme_mode),
         value = stringResource(modes.first { it.first == selectedMode }.third),
         modifier = Modifier.infinityPopoverAnchor(modesAnchor).testTag("theme_mode_picker"),
         onClick = { if (!modesAnchor.consumeRecentDismiss()) showModes = true },
     )
-    InfinityBottomSheet(show = showModes, title = stringResource(R.string.theme_mode),
-        onDismiss = { showModes = false }, scrollContent = true, popover = InfinityPopoverSpec(modesAnchor)) {
+    InfinityBottomSheet(
+        show = showModes,
+        title = stringResource(Res.string.theme_mode),
+        onDismiss = { showModes = false },
+        scrollContent = true,
+        popover = InfinityPopoverSpec(modesAnchor),
+    ) {
         modes.forEach { (mode, icon, titleRes) ->
             val selected = selectedMode == mode
             InfinityOptionItem(
@@ -340,7 +411,7 @@ private fun ThemeModeSelector(
 /** 外观设置中的「聊天壁纸」缩略图入口行：实时反映当前壁纸预览与开关状态。 */
 @Composable
 private fun ThemeWallpaperEntryRow(
-    config: com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig,
+    config: ChatWallpaperConfig,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -367,7 +438,7 @@ private fun ThemeWallpaperEntryRow(
             contentAlignment = Alignment.Center,
         ) {
             if (config.isActive) {
-                com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer(
+                ChatWallpaperLayer(
                     config = config.copy(blurDp = 0, dimFraction = (config.clampedDimFraction * 0.65f).coerceAtMost(0.45f)),
                     dark = dark,
                     modifier = Modifier.fillMaxSize(),
@@ -386,11 +457,11 @@ private fun ThemeWallpaperEntryRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = stringResource(R.string.wallpaper_title),
+                text = stringResource(Res.string.wallpaper_title),
                 style = MaterialTheme.typography.bodyLarge,
                 color = scheme.onSurface,
             )
-            com.promenar.infinity.ui.common.InfinityMetaLine(
+            InfinityMetaLine(
                 segments = config.summarySegments(),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
@@ -403,7 +474,7 @@ private fun ThemeWallpaperEntryRow(
                 color = scheme.primaryContainer.copy(alpha = if (dark) 0.45f else 0.72f),
             ) {
                 Text(
-                    text = stringResource(R.string.wallpaper_entry_active_badge),
+                    text = stringResource(Res.string.wallpaper_entry_active_badge),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (dark) scheme.primary else scheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -422,12 +493,12 @@ private fun ThemeWallpaperEntryRow(
 /** 触摸锁的解锁方式：长按或滑动，以单选列表直接展示两种说明。 */
 @Composable
 private fun TouchLockUnlockSelector(
-    selected: com.promenar.infinity.ui.theme.TouchLockUnlock,
-    onSelect: (com.promenar.infinity.ui.theme.TouchLockUnlock) -> Unit,
+    selected: TouchLockUnlock,
+    onSelect: (TouchLockUnlock) -> Unit,
 ) {
     val options = listOf(
-        Triple(com.promenar.infinity.ui.theme.TouchLockUnlock.HOLD, R.string.touch_lock_unlock_hold, R.string.touch_lock_unlock_hold_desc),
-        Triple(com.promenar.infinity.ui.theme.TouchLockUnlock.SLIDE, R.string.touch_lock_unlock_slide, R.string.touch_lock_unlock_slide_desc),
+        Triple(TouchLockUnlock.HOLD, Res.string.touch_lock_unlock_hold, Res.string.touch_lock_unlock_hold_desc),
+        Triple(TouchLockUnlock.SLIDE, Res.string.touch_lock_unlock_slide, Res.string.touch_lock_unlock_slide_desc),
     )
     options.forEach { (option, titleRes, descriptionRes) ->
         val isSelected = selected == option
@@ -438,12 +509,12 @@ private fun TouchLockUnlockSelector(
             modifier = Modifier.testTag("theme_touch_lock_${option.name.lowercase()}"),
             role = Role.RadioButton,
             selected = isSelected,
-            trailingContent = { androidx.compose.material3.RadioButton(selected = isSelected, onClick = null) },
+            trailingContent = { RadioButton(selected = isSelected, onClick = null) },
         )
     }
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColorPaletteRow(
     selectedColor: Long?,
@@ -461,7 +532,7 @@ private fun ColorPaletteRow(
     // 内置配色、预设与自定义共 13 个色块，每行 5 个；末行用空位补齐，色块上下对齐。
     val columns = 5
     val swatches = InfinityPresetColors.size + 2
-    androidx.compose.foundation.layout.FlowRow(
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceAround,
         maxItemsInEachRow = columns,
@@ -500,20 +571,26 @@ private fun ColorPaletteRow(
 /** 自定义色块：未选自定义色时画一圈色相环，选中后显示该颜色并打勾。 */
 @Composable
 private fun CustomColorChoice(color: Color?, onClick: () -> Unit) {
-    val label = stringResource(R.string.theme_custom_color)
+    val label = stringResource(Res.string.theme_custom_color)
     val haptics = LocalInfinityHaptics.current
     val rainbow = remember { (0..6).map { Color.hsv(it * 60f % 360f, 0.85f, 1f) } }
     // 48dp 外盒撑触控区，按压反馈画在 34dp 圆内。
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier.size(48.dp).semantics { contentDescription = label }
-            .selectable(selected = color != null, interactionSource = interaction, indication = null, role = Role.Button, onClick = { haptics.select(false); onClick() })
+            .selectable(
+                selected = color != null,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = { haptics.select(false); onClick() },
+            )
             .testTag("theme_custom_color"),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier.size(34.dp).pressFeedback(interaction, CircleShape)
-                .background(if (color != null) androidx.compose.ui.graphics.SolidColor(color) else androidx.compose.ui.graphics.Brush.sweepGradient(rainbow))
+                .background(if (color != null) SolidColor(color) else Brush.sweepGradient(rainbow))
                 .then(if (color != null) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
@@ -534,20 +611,25 @@ private fun SchemeStyleSelector(selected: InfinitySchemeStyle, enabled: Boolean,
     var show by remember { mutableStateOf(false) }
     val anchor = rememberInfinityPopoverAnchor()
     val options = listOf(
-        Triple(InfinitySchemeStyle.TONAL_SPOT, R.string.theme_scheme_tonal_spot, R.string.theme_scheme_tonal_spot_desc),
-        Triple(InfinitySchemeStyle.FIDELITY, R.string.theme_scheme_fidelity, R.string.theme_scheme_fidelity_desc),
-        Triple(InfinitySchemeStyle.BRIGHT, R.string.theme_scheme_bright, R.string.theme_scheme_bright_desc),
+        Triple(InfinitySchemeStyle.TONAL_SPOT, Res.string.theme_scheme_tonal_spot, Res.string.theme_scheme_tonal_spot_desc),
+        Triple(InfinitySchemeStyle.FIDELITY, Res.string.theme_scheme_fidelity, Res.string.theme_scheme_fidelity_desc),
+        Triple(InfinitySchemeStyle.BRIGHT, Res.string.theme_scheme_bright, Res.string.theme_scheme_bright_desc),
     )
     InfinityValueRow(
-        title = stringResource(R.string.theme_scheme_style),
+        title = stringResource(Res.string.theme_scheme_style),
         value = stringResource(options.first { it.first == selected }.second),
-        subtitle = if (enabled) null else stringResource(R.string.theme_scheme_style_dynamic_note),
+        subtitle = if (enabled) null else stringResource(Res.string.theme_scheme_style_dynamic_note),
         enabled = enabled,
         modifier = Modifier.infinityPopoverAnchor(anchor).testTag("theme_scheme_style_picker"),
         onClick = { if (!anchor.consumeRecentDismiss()) show = true },
     )
-    InfinityBottomSheet(show = show, title = stringResource(R.string.theme_scheme_style),
-        onDismiss = { show = false }, scrollContent = true, popover = InfinityPopoverSpec(anchor)) {
+    InfinityBottomSheet(
+        show = show,
+        title = stringResource(Res.string.theme_scheme_style),
+        onDismiss = { show = false },
+        scrollContent = true,
+        popover = InfinityPopoverSpec(anchor),
+    ) {
         options.forEach { (style, titleRes, descriptionRes) ->
             val isSelected = selected == style
             val styleIcon = when (style) {
@@ -569,12 +651,18 @@ private fun SchemeStyleSelector(selected: InfinitySchemeStyle, enabled: Boolean,
 
 @Composable
 private fun ColorChoice(color: Color, selected: Boolean, onClick: () -> Unit) {
-    val colorLabel = stringResource(R.string.settings_batch1_color_description, "%06X".format(color.toArgb() and 0xFFFFFF))
+    val colorLabel = stringResource(Res.string.settings_batch1_color_description, "%06X".format(color.toArgb() and 0xFFFFFF))
     val haptics = LocalInfinityHaptics.current
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier.size(48.dp).semantics { contentDescription = colorLabel }
-            .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = { haptics.select(selected); onClick() }),
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = { haptics.select(selected); onClick() },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(

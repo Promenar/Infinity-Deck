@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -20,14 +20,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
+import com.promenar.infinity.platform.platformBlurEffect
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityWallpaperAbyssEnd
 import com.promenar.infinity.ui.theme.InfinityWallpaperAbyssMid
@@ -57,9 +59,16 @@ import com.promenar.infinity.ui.theme.InfinityWallpaperTopoContour
 import com.promenar.infinity.ui.theme.InfinityWallpaperTopoEnd
 import com.promenar.infinity.ui.theme.InfinityWallpaperTopoMid
 import com.promenar.infinity.ui.theme.InfinityWallpaperTopoStart
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.sin
+
+/** 跨平台自定义壁纸资源仓储注入点；桌面端由根层或壁纸页提供，Android 未显式注入时回退应用单例。 */
+val LocalWallpaperAssetStore = staticCompositionLocalOf<WallpaperAssetStore?> { null }
+
+@Composable
+internal expect fun rememberPlatformWallpaperAssetStore(): WallpaperAssetStore?
 
 /** 判断容器是否属于折叠屏展开内屏或宽画幅，用于自动选用对应构图参数。 */
 internal fun isWideWallpaperViewport(widthDp: Float, heightDp: Float): Boolean =
@@ -80,10 +89,13 @@ fun ChatWallpaperLayer(
     applyScrim: Boolean = true,
     customImageFileOverride: File? = null,
     framingOverride: WallpaperFraming? = null,
+    wallpaperAssetStore: WallpaperAssetStore? = null,
 ) {
     if (!config.isActive) return
     val blurDp = config.clampedBlurDp
     val dim = config.clampedDimFraction
+    val reduceMotion = LocalDesktopReduceMotion.current
+    val crossfadeEnabled = rememberAnimationsEnabled() && !reduceMotion
 
     BoxWithConstraints(modifier = modifier.clipToBounds().clearAndSetSemantics {}) {
         val wideViewport = isWideWallpaperViewport(maxWidth.value, maxHeight.value)
@@ -93,7 +105,7 @@ fun ChatWallpaperLayer(
             WallpaperSource.None -> Unit
 
             is WallpaperSource.Preset -> {
-                val blurMod = if (blurDp > 0) Modifier.blur(blurDp.dp) else Modifier
+                val blurMod = if (blurDp > 0) Modifier.platformBlurEffect(blurDp.dp) else Modifier
                 ProceduralWallpaperPresetArtwork(
                     preset = source.id,
                     modifier = Modifier.fillMaxSize().then(blurMod),
@@ -101,8 +113,9 @@ fun ChatWallpaperLayer(
             }
 
             is WallpaperSource.Image -> {
-                val context = LocalContext.current
+                val platformContext = LocalPlatformContext.current
                 val inspection = LocalInspectionMode.current
+                val assetStore = wallpaperAssetStore ?: rememberPlatformWallpaperAssetStore()
                 val resolvedFile by produceState<File?>(
                     initialValue = customImageFileOverride,
                     key1 = source.fileName,
@@ -111,19 +124,18 @@ fun ChatWallpaperLayer(
                 ) {
                     if (customImageFileOverride != null) {
                         value = customImageFileOverride
-                    } else if (!inspection) {
-                        val app = context.applicationContext as? InfinityApplication
+                    } else if (!inspection && assetStore != null) {
                         // 未完成烘焙前先回退原图，消除切图时的黑屏闪动。
-                        value = app?.wallpaperAssetStore?.resolveOriginalFile(source.fileName)
-                        val baked = app?.wallpaperAssetStore?.resolveDisplayFile(source.fileName, blurDp)
+                        value = assetStore.resolveOriginalFile(source.fileName)
+                        val baked = assetStore.resolveDisplayFile(source.fileName, blurDp)
                         if (baked != null) value = baked
                     }
                 }
                 if (resolvedFile != null) {
                     AsyncImage(
-                        model = ImageRequest.Builder(context)
+                        model = ImageRequest.Builder(platformContext)
                             .data(resolvedFile)
-                            .crossfade(180)
+                            .crossfade(crossfadeEnabled)
                             .build(),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,

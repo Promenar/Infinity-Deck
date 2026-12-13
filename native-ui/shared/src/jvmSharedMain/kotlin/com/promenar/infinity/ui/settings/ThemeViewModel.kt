@@ -1,13 +1,23 @@
 package com.promenar.infinity.ui.settings
 
-import android.os.Build
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
+import com.promenar.infinity.platform.defaultPlatformCapabilities
+import com.promenar.infinity.ui.theme.ComposerGlowStyle
+import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
+import com.promenar.infinity.ui.theme.EmptyChatStyle
+import com.promenar.infinity.ui.theme.GenerationIndicatorStyle
 import com.promenar.infinity.ui.theme.InfinityColorSource
+import com.promenar.infinity.ui.theme.InfinitySchemeStyle
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
+import com.promenar.infinity.ui.theme.TouchLockUnlock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,19 +26,20 @@ import kotlinx.coroutines.flow.onEach
 
 data class ThemeUiState(
     val preferences: InfinityThemePreferences = InfinityThemePreferences(),
-    val dynamicColorAvailable: Boolean = false
+    val dynamicColorAvailable: Boolean = false,
 )
 
 class ThemeViewModel(
     private val store: ThemePreferenceStore,
-    val dynamicColorAvailable: Boolean = Build.VERSION.SDK_INT >= 31
+    val dynamicColorAvailable: Boolean = defaultPlatformCapabilities().supportsSystemDynamicColor,
+    val wallpaperAssetStore: WallpaperAssetStore? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         ThemeUiState(
             preferences = store.state.value,
-            dynamicColorAvailable = dynamicColorAvailable
-        )
+            dynamicColorAvailable = dynamicColorAvailable,
+        ),
     )
     val uiState: StateFlow<ThemeUiState> = _uiState.asStateFlow()
 
@@ -57,30 +68,30 @@ class ThemeViewModel(
     /** 应用自定义取色：作为种子色写入，并记进最近使用。 */
     fun applyCustomColor(argb: Int) {
         store.rememberCustomColor(argb)
-        setPrimaryColor(androidx.compose.ui.graphics.Color(argb).value.toLong())
+        setPrimaryColor(Color(argb).value.toLong())
     }
 
-    fun setSchemeStyle(style: com.promenar.infinity.ui.theme.InfinitySchemeStyle) {
+    fun setSchemeStyle(style: InfinitySchemeStyle) {
         store.setSchemeStyle(style)
     }
 
-    fun setComposerGlowStyle(style: com.promenar.infinity.ui.theme.ComposerGlowStyle) {
+    fun setComposerGlowStyle(style: ComposerGlowStyle) {
         store.setComposerGlowStyle(style)
     }
 
-    fun setGenerationIndicatorStyle(style: com.promenar.infinity.ui.theme.GenerationIndicatorStyle) {
+    fun setGenerationIndicatorStyle(style: GenerationIndicatorStyle) {
         store.setGenerationIndicatorStyle(style)
     }
 
-    fun setTheaterComposerGlowStyle(style: com.promenar.infinity.ui.theme.ComposerGlowStyle?) {
+    fun setTheaterComposerGlowStyle(style: ComposerGlowStyle?) {
         store.setTheaterComposerGlowStyle(style)
     }
 
-    fun setTheaterGenerationIndicatorStyle(style: com.promenar.infinity.ui.theme.GenerationIndicatorStyle?) {
+    fun setTheaterGenerationIndicatorStyle(style: GenerationIndicatorStyle?) {
         store.setTheaterGenerationIndicatorStyle(style)
     }
 
-    fun setEmptyChatStyle(style: com.promenar.infinity.ui.theme.EmptyChatStyle) {
+    fun setEmptyChatStyle(style: EmptyChatStyle) {
         store.setEmptyChatStyle(style)
     }
 
@@ -92,7 +103,7 @@ class ThemeViewModel(
         store.setScopeDigits(enabled)
     }
 
-    fun setComposerSurfaceStyle(style: com.promenar.infinity.ui.theme.ComposerSurfaceStyle) {
+    fun setComposerSurfaceStyle(style: ComposerSurfaceStyle) {
         store.setComposerSurfaceStyle(style)
     }
 
@@ -132,17 +143,17 @@ class ThemeViewModel(
         store.setStreamingHapticsEnabled(enabled)
     }
 
-    fun setTouchLockUnlock(unlock: com.promenar.infinity.ui.theme.TouchLockUnlock) {
+    fun setTouchLockUnlock(unlock: TouchLockUnlock) {
         store.setTouchLockUnlock(unlock)
     }
 
     companion object {
-        fun provideFactory(store: ThemePreferenceStore): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return ThemeViewModel(store) as T
-                }
-            }
+        fun provideFactory(
+            store: ThemePreferenceStore,
+            dynamicColorAvailable: Boolean = defaultPlatformCapabilities().supportsSystemDynamicColor,
+            wallpaperAssetStore: WallpaperAssetStore? = null,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { ThemeViewModel(store, dynamicColorAvailable, wallpaperAssetStore) }
+        }
     }
 }
