@@ -3,6 +3,7 @@ package com.promenar.infinity.desktop
 import com.promenar.infinity.data.local.SessionHeaderIdentityStore
 import com.promenar.infinity.data.local.SessionHeaderPreferences
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.manager.ProviderConfigurationRevision
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.queue.MediaUsageRepository
 import com.promenar.infinity.data.model.catalog.BundledModelCatalog
@@ -38,16 +39,18 @@ class DesktopPlatformServices internal constructor(
     appPaths: DesktopAppPaths,
     database: InfinityDatabase,
     secretStore: SecretStore,
+    val paths: DesktopPlatformPaths = DesktopPlatformPaths(appPaths),
+    val assets: DesktopPlatformAssets = DesktopPlatformAssets(),
+    val preferences: DesktopKeyValueStoreFactory = DesktopKeyValueStoreFactory(paths.prefsDir),
+    installGlobalTimeouts: Boolean = true,
 ) : AutoCloseable {
-    val paths = DesktopPlatformPaths(appPaths)
-    val assets = DesktopPlatformAssets()
-    val preferences = DesktopKeyValueStoreFactory(paths.prefsDir)
     private val settings = preferences.open(LocaleStore.PREFERENCES_NAME)
 
     val localeStore = LocaleStore(settings)
-    val localeController by lazy { DesktopPlatformLocaleController(settings) }
+    private val locale = lazy { DesktopPlatformLocaleController(settings) }
+    val localeController get() = locale.value
     val developerModeStore = DeveloperModeStore(settings)
-    val avatarStore = AvatarStore(paths.avatarsDir)
+    val avatarStore = AvatarStore(avatarDirectory(paths))
     val wallpaperAssetStore = WallpaperAssetStore(paths, DesktopWallpaperImageCodec)
     val diagnosticsExporter = DesktopDiagnosticsExporter(database)
 
@@ -65,7 +68,7 @@ class DesktopPlatformServices internal constructor(
     init {
         // 协议层的长连接在发起请求时读取最新超时设置。
         val timeouts = providerManager.modelTimeouts
-        ModelRequestTimeouts.install { timeouts.value }
+        if (installGlobalTimeouts) ModelRequestTimeouts.install { timeouts.value }
         runBlocking(Dispatchers.IO) { modelCatalogUpdater.loadCached() }
     }
 
@@ -110,5 +113,21 @@ class DesktopPlatformServices internal constructor(
         usageAggregator = { usageMonitorAggregator },
     )
 
+    internal suspend fun reloadAfterRestore() {
+        modelCatalogUpdater.loadCached()
+        ProviderConfigurationRevision.publishMutation {
+            providerManager.refreshAll()
+            providerManager.refreshCatalogMetadata()
+        }
+        if (locale.isInitialized()) localeController.applyLanguage(localeStore.read())
+        developerModeStore.setEnabled(settings.getBoolean(DeveloperModeStore.KEY_ENABLED, false))
+        developerModeStore.setAdbBridgeEnabled(settings.getBoolean(DeveloperModeStore.KEY_ADB_BRIDGE_ENABLED, true))
+    }
+
     override fun close() = providerManager.close()
+
+    internal companion object {
+        // v3 恢复独立替换头像和立绘根目录，两个事务不能共享旧桌面立绘目录。
+        fun avatarDirectory(paths: DesktopPlatformPaths) = paths.filesDir.resolve("avatars")
+    }
 }

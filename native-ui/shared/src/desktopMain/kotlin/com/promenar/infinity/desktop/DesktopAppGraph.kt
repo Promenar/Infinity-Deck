@@ -1,9 +1,15 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.artifact.FileSessionArtifacts
+import com.promenar.infinity.data.backup.BackupStartupState
+import com.promenar.infinity.data.branch.BranchPlanLedger
+import com.promenar.infinity.data.branch.BranchSessionService
 import com.promenar.infinity.data.browser.DesktopWorkspaceBrowser
 import com.promenar.infinity.data.canvas.CanvasStore
 import com.promenar.infinity.data.canvas.FileCanvasStore
+import com.promenar.infinity.data.chat.queue.ComposerQueueStore
+import com.promenar.infinity.data.chat.queue.FileComposerQueueStore
 import com.promenar.infinity.data.document.DesktopDocumentReader
 import com.promenar.infinity.data.export.DefaultSessionExporter
 import com.promenar.infinity.data.export.DesktopExportSnapshotRenderer
@@ -12,6 +18,14 @@ import com.promenar.infinity.data.git.DesktopGitInspection
 import com.promenar.infinity.data.git.GitChangesService
 import com.promenar.infinity.data.git.GitInspector
 import com.promenar.infinity.data.git.SessionGitWorkspaceLocator
+import com.promenar.infinity.data.git.remote.SecretGitCredentialStore
+import com.promenar.infinity.data.keychain.DefaultKeychainRepository
+import com.promenar.infinity.data.local.db.DesktopDatabaseFactory
+import com.promenar.infinity.data.local.db.DesktopDatabaseHandle
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.entity.FileEntry
+import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.media.DesktopMediaMetadataReader
 import com.promenar.infinity.data.media.download.WorkspaceMediaDownloader
 import com.promenar.infinity.data.mediagen.ProductionMediaRuntime
@@ -20,72 +34,77 @@ import com.promenar.infinity.data.mediagen.queue.MediaGenerationModule
 import com.promenar.infinity.data.mediagen.queue.loadMediaQueueMessages
 import com.promenar.infinity.data.production.WorkspaceChainMediaOps
 import com.promenar.infinity.data.production.loadShotPlanningMessages
-import com.promenar.infinity.data.repository.ProductionRepository
-import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
-import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
-import com.promenar.infinity.data.workspace.DesktopWorkspaceFiles
-import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
-import com.promenar.infinity.data.workspace.SessionWorkspace
-import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
-import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
-import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
-import com.promenar.infinity.platform.DesktopPlatformAssets
-import java.io.File
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import okhttp3.OkHttpClient
-
-import com.promenar.infinity.data.agent.PresetAgents
-import com.promenar.infinity.data.branch.BranchPlanLedger
-import com.promenar.infinity.data.branch.BranchSessionService
-import com.promenar.infinity.data.chat.queue.ComposerQueueStore
-import com.promenar.infinity.data.chat.queue.FileComposerQueueStore
-import com.promenar.infinity.data.git.remote.SecretGitCredentialStore
-import com.promenar.infinity.data.keychain.DefaultKeychainRepository
-import com.promenar.infinity.data.local.db.DesktopDatabaseFactory
-import com.promenar.infinity.data.local.db.DesktopDatabaseHandle
-import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.rag.DocumentReferenceExtractor
+import com.promenar.infinity.data.rag.FileIndexEvent
+import com.promenar.infinity.data.rag.FileIndexEventSink
+import com.promenar.infinity.data.remote.ProviderRequestRouter
+import com.promenar.infinity.data.remote.ProviderResolution
+import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
 import com.promenar.infinity.data.repository.FileOperationRepository
 import com.promenar.infinity.data.repository.MessageRepository
 import com.promenar.infinity.data.repository.ParameterSchemeRepository
+import com.promenar.infinity.data.repository.PersistentFileIdentity
+import com.promenar.infinity.data.repository.ProductionRepository
 import com.promenar.infinity.data.repository.SessionRepository
-import com.promenar.infinity.data.repository.SkillRepository
 import com.promenar.infinity.data.repository.StateBoardRepository
-import com.promenar.infinity.data.session.BranchSessionUseCase
-import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.promenar.infinity.data.session.BranchSessionUseCase
+import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.data.ssh.RoomSshHostStore
+import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.orchestration.StoryLlmGateway
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.sync.transport.DesktopSyncLanProvider
+import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
+import com.promenar.infinity.data.workspace.DesktopWorkspaceFiles
+import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
+import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
+import com.promenar.infinity.desktop.service.*
+import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
+import com.promenar.infinity.domain.repository.WriteResult
+import com.promenar.infinity.domain.trigger.SystemTurnDispatcher
+import com.promenar.infinity.domain.trigger.SystemTurnRequest
+import com.promenar.infinity.infra.util.Sha256Utils
+import com.promenar.infinity.platform.DesktopKeyValueStoreFactory
+import com.promenar.infinity.platform.DesktopPlatformAssets
+import com.promenar.infinity.platform.DesktopPlatformPaths
+import com.promenar.infinity.recording.LOCAL_RECORDING_MIME
+import com.promenar.infinity.recording.RecordingDocument
+import com.promenar.infinity.recording.RecordingLibraryBackend
 import com.promenar.infinity.recording.RecordingStore
 import com.promenar.infinity.utils.InfinityLogger
-import com.promenar.infinity.ui.chat.ChatStore
+import io.ktor.client.HttpClient
+import java.io.File
 import java.net.URI
+import java.nio.file.Files
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import com.promenar.infinity.desktop.service.*
-import com.promenar.infinity.data.remote.protocol.LlmProtocol
-import com.promenar.infinity.data.story.orchestration.StoryLlmGateway
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.OkHttpClient
 
 data class DesktopCredentialSummary(
     val id: String,
@@ -101,33 +120,39 @@ class DesktopAppGraph private constructor(
     internal val secretStore: SecretStore,
     protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)?,
     storyLlmGateway: StoryLlmGateway?,
-    private val s2Router: com.promenar.infinity.data.remote.ProviderRequestRouter?,
+    val platformPaths: DesktopPlatformPaths,
+    val preferences: DesktopKeyValueStoreFactory,
+    val platformAssets: DesktopPlatformAssets,
+    internal val wave4SysSync: DesktopWave4SysSyncRuntime,
+    internal val syncLanProvider: DesktopSyncLanProvider,
+    private val installGlobalTimeouts: Boolean,
+    s2Router: ProviderRequestRouter?,
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
+    private val resumeRestoredIndex = AtomicBoolean(false)
     internal val database: InfinityDatabase = databaseHandle.database
     internal val sshHostStore = RoomSshHostStore(database.sshHostDao(), secretStore, database.keychainDao())
     internal val keychainRepository = DefaultKeychainRepository(
         database.keychainDao(), database.sshHostDao(), sshHostStore, secretStore,
         SecretGitCredentialStore(secretStore), flowOf(emptyList()),
     )
+    internal val storyPortraitStore = StoryPortraitStore(paths.portraitsDir)
     internal val storyCatalogRepository = StoryCatalogRepository(
-        database, paths.portraitsDir.resolve("avatars"), StoryPortraitStore(paths.portraitsDir),
+        database, paths.portraitsDir.resolve("avatars"), storyPortraitStore,
     )
     internal val storyRoomManager = StoryRoomManager(database, storyCatalogRepository)
     internal val storyAccessPolicy = StoryAccessPolicy(database)
     internal val storyRunStore = StoryRunStore(database, storyAccessPolicy, System::currentTimeMillis)
     internal val storySnapshotService = StoryRoomSnapshotService(database, access = storyAccessPolicy)
-    internal val syncLanProvider = DesktopSyncLanProvider()
     internal val seatbeltExecutor = MacSeatbeltExecutor()
     internal val recordingStore = RecordingStore(paths.recordingsDir)
 
-    private val wave1Services = lazy { DesktopPlatformServices(paths, database, secretStore) }
-    private val wave1Lock = Any()
-    val platformServices: DesktopPlatformServices
-        get() = synchronized(wave1Lock) {
-            check(!closed.get()) { "桌面应用图已关闭" }
-            wave1Services.value
-        }
+    private lateinit var platformRuntime: DesktopPlatformServices
+    val wave1 get() = platformRuntime
+    val platformServices get() = wave1
+    val providerRepository get() = wave1.providerRepository
+    private val providerRouterOverride = s2Router
+    internal val providerRouter get() = providerRouterOverride ?: wave1.providerRequestRouter
     val providerManager get() = platformServices.providerManager
     val onboardingStateStore get() = platformServices.onboardingStateStore
     val modelCatalogUpdater get() = platformServices.modelCatalogUpdater
@@ -146,13 +171,30 @@ class DesktopAppGraph private constructor(
     val parameterSchemeRepository = ParameterSchemeRepository(database.parameterSchemeDao())
     val sessionRepository = SessionRepository(database.sessionDao(), database.messageDao(), database = database)
     val messageRepository = MessageRepository(database.messageDao())
-    val skillRepository = SkillRepository(database.skillDao())
+    val skillRepository get() = wave4SysSync.skillRepository
     val stateBoardRepository = StateBoardRepository(database)
     val presetAgents get() = PresetAgents.defaults
     private val sessionExecutionGate = SessionExecutionGate()
-    val fileOperationRepository = FileOperationRepository(database.fileEntryDao(), database.fileVersionDao(), executionGate = sessionExecutionGate)
+    private val libraryRootLock = Mutex()
+    internal val indexEvents = FileIndexEventSink { event ->
+        wave4SysSync.requireWritable()
+        val eligible = when (event) {
+            is FileIndexEvent.Changed -> database.fileEntryDao()
+                .getActiveByUuid(event.workspaceRootUuid, event.fileUuid)?.let { DocumentReferenceExtractor.supports(it) } == true
+            is FileIndexEvent.Deleted -> true
+        }
+        if (eligible) wave3.pendingDocumentIndexCoordinator.publish(event)
+    }
+    internal val indexedWorkspace = DesktopS2WorkspaceRepository(
+        database, ::ensurePrivateRoot, indexEvents,
+        deleteIndexedEntries = { root, files -> wave3.deleteWorkspaceEntries(root, files) },
+        requireWritable = wave4SysSync::requireWritable,
+    )
+    val fileOperationRepository = FileOperationRepository(
+        database.fileEntryDao(), database.fileVersionDao(),
+        indexEventSink = indexEvents, executionGate = sessionExecutionGate,
+    )
     private val workspaceServicesScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val workspaceAssets = DesktopPlatformAssets()
     private val workspaceProjects = paths.dataDir.resolve("projects")
     val sessionWorkspaceResolver = SessionWorkspaceResolver(database.sessionDao(), database.workspaceDao(),
         workspaceProjects, DesktopWorkspaceAccess, resolveSharedPrivateRoot = { source ->
@@ -166,14 +208,14 @@ class DesktopAppGraph private constructor(
     internal val s2WorkspaceFiles = DesktopWorkspaceFiles(database, sessionWorkspaceResolver, paths.cachesDir, ::resolveS2Workspace)
     val canvasStore: CanvasStore = FileCanvasStore(paths.dataDir.resolve("canvas"), workspaceFiles = s2WorkspaceFiles)
     val sessionArtifacts = FileSessionArtifacts(paths.dataDir.resolve("session-artifacts"), canvasStore, s2WorkspaceFiles)
-    val workspaceBrowser = DesktopWorkspaceBrowser(workspaceAssets)
+    val workspaceBrowser = DesktopWorkspaceBrowser(platformAssets)
     val documentReader = DesktopDocumentReader()
     val productionRepository = ProductionRepository(database, s2WorkspaceFiles)
-    val sessionExporter = DefaultSessionExporter(paths.cachesDir, workspaceAssets, DesktopExportSnapshotRenderer,
+    val sessionExporter = DefaultSessionExporter(paths.cachesDir, platformAssets, DesktopExportSnapshotRenderer,
         messageRepository, sessionRepository, s2WorkspaceFiles, agentName = { agentRepository.getById(it)?.name })
 
     private val gitDirectory = paths.cachesDir.resolve("git-inspect")
-    private val gitRunner = DesktopGitInspection(workspaceAssets, seatbeltExecutor, gitDirectory)
+    private val gitRunner = DesktopGitInspection(platformAssets, seatbeltExecutor, gitDirectory)
     private val gitInspector = GitInspector(gitRunner, gitRunner, { gitDirectory })
     private val gitLocator = SessionGitWorkspaceLocator(
         sessionWorkspaceResolver::resolve,
@@ -242,15 +284,24 @@ class DesktopAppGraph private constructor(
     }
 
     private val branchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val s2RuntimeLock = Any()
-    private val s2Runtime = lazy {
-        DesktopWave2S2Runtime(this, sessionExecutionGate, s2Router ?: platformServices.providerRequestRouter, workspaceHttp)
-    }
-    val wave2S2: DesktopWave2S2Runtime
-        get() = synchronized(s2RuntimeLock) {
-            check(!closed.get()) { "桌面应用图已关闭" }
-            s2Runtime.value
-        }
+    private lateinit var ragRuntime: DesktopWave3RagLibraryRuntime
+    private lateinit var storyRecordingRuntime: DesktopWave4StoryAndRecordingRuntime
+    private lateinit var generationRuntime: DesktopWave2S2Runtime
+    val wave2S2 get() = generationRuntime
+    val wave2 get() = generationRuntime
+    val wave3 get() = ragRuntime
+    val ragLibrary get() = wave3
+    internal val wave4StoryRecording get() = storyRecordingRuntime
+    internal val theaterRuntime get() = wave4StoryRecording.theater
+    internal val recordingRuntime get() = wave4StoryRecording.recording
+    val backupRuntime get() = wave4SysSync.backupRuntime
+    val backupRepository get() = wave4SysSync.backupRepository
+    val syncSessionController get() = wave4SysSync.syncSessionController
+    val scheduledTaskController get() = wave4SysSync.scheduledTaskController
+    val skillCatalog get() = wave4SysSync.skillCatalog
+    val skillCatalogPort get() = wave4SysSync.skillCatalogPort
+    val mcpSkillRegistry get() = wave2S2.mcpSkillRegistry
+    val mcpConnectionSettings get() = wave4SysSync.mcpConnectionSettings
     val generationCoordinator get() = wave2S2.generationCoordinator
     val sessionManager get() = wave2S2.sessionManager
     val messageManager get() = wave2S2.messageManager
@@ -288,8 +339,133 @@ class DesktopAppGraph private constructor(
         beforeRestore = {
             check(!recordingService.state.value.isRecording && recordingService.state.value.busyRecordingId == null) { "请先结束录音或转写" }
             check(chatService.sessions.value.none { it.isGenerating } && theaterService.rooms.value.none { it.isGenerating } &&
-                synchronized(s2RuntimeLock) { !s2Runtime.isInitialized() || s2Runtime.value.generationCoordinator.active.value == null }) { "请先结束聊天与剧场生成" }
+                (!::generationRuntime.isInitialized || generationCoordinator.active.value == null)) { "请先结束聊天与剧场生成" }
         }, afterRestore = { recordingService.refresh() })
+
+    private fun currentEmbeddingSpaceKey() = if (::ragRuntime.isInitialized) wave3.embeddingSpaceKey() else null
+
+    private suspend fun assemble(embeddingHttp: HttpClient?) {
+        platformRuntime = DesktopPlatformServices(
+            paths, database, secretStore, platformPaths, platformAssets, preferences, installGlobalTimeouts,
+        )
+        ragRuntime = DesktopWave3RagLibraryRuntime.create(
+            database, platformPaths, preferences, providerManager, providerRouter, sessionExecutionGate,
+            ensureLibraryRoot = ::ensureLibraryRoot,
+            visibleMounts = { id -> wave2S2.visibleMounts(id) },
+            liveSession = { id -> if (::generationRuntime.isInitialized) wave2S2.store.getSession(id) else null },
+            httpClient = embeddingHttp,
+        )
+        storyRecordingRuntime = DesktopWave4StoryAndRecordingRuntime.open(
+            platformPaths, preferences, platformAssets,
+            recordingFactory = {
+                DesktopRecordingRuntime(
+                    platformPaths, preferences, platformAssets, libraryBackend = recordingLibraryBackend(),
+                    cloudRoute = {
+                        providerManager.summaryModelId.value.takeIf(String::isNotBlank)?.let { id ->
+                            (providerRouter.resolve(id) as? ProviderResolution.Success)?.value
+                        }
+                    },
+                    cloudProtocol = { providerRouter.createProtocol(it, "recording") },
+                )
+            },
+        )
+        generationRuntime = DesktopWave2S2Runtime(this, sessionExecutionGate, providerRouter, workspaceHttp)
+        wave4SysSync.startSchedules()
+    }
+
+    internal suspend fun ensureLibraryRoot(): FileEntry = libraryRootLock.withLock {
+        val dao = database.sessionDao()
+        val existing = dao.getById(LIBRARY_SESSION)
+        if (existing == null) {
+            wave4SysSync.requireWritable()
+            val now = System.currentTimeMillis()
+            dao.insert(SessionEntity(LIBRARY_SESSION, SYSTEM_AGENT, "资料库", createdAt = now, updatedAt = now))
+        } else {
+            check(existing.agentId == SYSTEM_AGENT && existing.workspaceId == null) { "资料库会话身份无效" }
+        }
+        ensurePrivateRoot(LIBRARY_SESSION)
+    }
+
+    internal suspend fun ensurePrivateRoot(sessionId: String): FileEntry = withContext(Dispatchers.IO) {
+        sessionExecutionGate.withNewSessionAdmission(sessionId) {
+            val dao = database.fileEntryDao()
+            val row = checkNotNull(database.sessionDao().getById(sessionId)) { "会话不存在" }
+            val existing = row.workspaceRootUuid?.let { dao.getActiveByUuid(it, it) }
+            if (existing == null) wave4SysSync.requireWritable()
+            val root = if (existing != null) DesktopWorkspaceAccess.root(existing.physicalRootPath)
+            else if (row.workspacePath != null && row.workspaceId == null) DesktopWorkspaceAccess.root(row.workspacePath)
+            else paths.workspacesDir.resolve(Sha256Utils.hash(sessionId)).let {
+                Files.createDirectories(it.toPath())
+                DesktopWorkspaceAccess.root(it.path)
+            }
+            if (existing != null) {
+                check(File(existing.physicalRootPath).canonicalFile == root) { "会话目录已变化" }
+                return@withNewSessionAdmission existing
+            }
+            val id = UUID.randomUUID().toString()
+            val now = System.currentTimeMillis()
+            dao.ensureSessionRoot(FileEntry(
+                uuid = id, workspaceRootUuid = id, parentUuid = null, name = root.name,
+                hash = PersistentFileIdentity.read(root.toPath()), isDirectory = true,
+                physicalRootPath = root.path, materializedPath = "/", createdAt = now, updatedAt = now,
+            ), sessionId)
+        }
+    }
+
+    private fun recordingLibraryBackend() = object : RecordingLibraryBackend {
+        private suspend fun root(): FileEntry {
+            backupRuntime.state.first { it == BackupStartupState.Ready }
+            return ensureLibraryRoot()
+        }
+
+        override suspend fun find(id: String): RecordingDocument? {
+            val root = root()
+            return indexedWorkspace.getByUuid(root.uuid, id)?.let { RecordingDocument(it.materializedPath, it.hash) }
+        }
+
+        override suspend fun create(id: String, filename: String, content: ByteArray): RecordingDocument {
+            val root = root()
+            val entry = indexedWorkspace.createFileInWorkspaceStreaming(
+                root.uuid, id, filename, LOCAL_RECORDING_MIME, root.uuid, "/$filename", content.size.toLong(),
+            ) { it.write(content) }
+            return RecordingDocument(entry.materializedPath, entry.hash)
+        }
+
+        override suspend fun update(id: String, base: RecordingDocument, content: String): RecordingDocument {
+            val root = root()
+            wave4SysSync.requireWritable()
+            val write = fileOperationRepository.writeFileAtomicExact(root.uuid, id, content, LIBRARY_SESSION, base.hash)
+            check(write is WriteResult.Success) { "资料文档版本冲突" }
+            return RecordingDocument(base.path, write.newHash)
+        }
+
+        override suspend fun confirm(id: String) = indexedWorkspace.confirmCreatedEntry(root().uuid, id)
+    }
+
+    private suspend fun beforeRestore() {
+        check(!closed.get()) { "桌面应用图已关闭" }
+        check(chatService.sessions.value.none { it.isGenerating } && theaterService.rooms.value.none { it.isGenerating } &&
+            generationCoordinator.active.value == null && generationCoordinator.sessions.value.keys.none(generationCoordinator::isSessionBusy)) { "请先结束聊天与剧场生成" }
+        check(!recordingService.state.value.isRecording && recordingService.state.value.busyRecordingId == null) { "请先结束录音或转写" }
+        check(backgroundJobManager.observe(null).first().all { it.state.isTerminal }) { "请先结束后台任务" }
+        val indexing = wave3.vectorizationQueue.state.value
+        check(!indexing.isProcessing && indexing.activeTaskIds.isEmpty()) { "请先等待资料索引结束" }
+        wave4StoryRecording.pauseRecordingForRestore()
+    }
+
+    private suspend fun afterRestore() {
+        wave1.reloadAfterRestore()
+        providerStore.reload()
+        wave2S2.reloadAfterRestore()
+        wave4StoryRecording.reloadRecording()
+        recordingService.refresh()
+        resumeRestoredIndex.set(true)
+    }
+
+    private suspend fun onRestoreSettled() {
+        wave4StoryRecording.reloadRecordingIfPaused()
+        if (resumeRestoredIndex.getAndSet(false)) wave3.resumeAfterRestore()
+    }
 
     // 仅返回脱敏后的元数据摘要，绝不向 UI 暴露明文凭据。
     suspend fun listCredentialsSummary(): List<DesktopCredentialSummary> = withContext(Dispatchers.IO) {
@@ -324,32 +500,40 @@ class DesktopAppGraph private constructor(
     }
 
     // 数据库句柄负责按序关闭 Room、文件锁和进程内路径占用。
+    @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         runBlocking(Dispatchers.IO) {
-            var failure: Throwable? = null
-            suspend fun closing(action: suspend () -> Unit) {
-                try { action() } catch (error: Throwable) { if (failure == null) failure = error else failure?.addSuppressed(error) }
-            }
-            closing { recordingService.shutdown() }
-            closing { syncService.shutdown() }
-            closing { branchScope.coroutineContext[Job]?.cancelAndJoin() }
-            closing { workspaceServicesScope.coroutineContext[Job]?.cancelAndJoin() }
-            closing { synchronized(s2RuntimeLock) { if (s2Runtime.isInitialized()) s2Runtime.value else null }?.shutdown() }
-            closing { workspaceBrowser.shutdown() }
-            closing { mediaLock.withLock { productionRuntime?.shutdown(); mediaQueue?.shutdown() } }
-            closing { productionRepository.shutdown() }
-            closing { workspaceHttp.dispatcher.cancelAll(); workspaceHttp.connectionPool.evictAll() }
-            closing { chatService.shutdown() }
-            closing { theaterService.shutdown() }
-            closing { usageStore.close() }
-            closing {
-                synchronized(wave1Lock) {
-                    if (wave1Services.isInitialized()) wave1Services.value.close()
-                }
-            }
-            closing { databaseHandle.close() }
-            failure?.let { throw it }
+            closeDesktopResources(
+                { wave4SysSync.stopWork() },
+                { syncService.shutdown() },
+                { branchScope.coroutineContext[Job]?.cancelAndJoin() },
+                { chatService.shutdown() },
+                { theaterService.shutdown() },
+                { if (::generationRuntime.isInitialized) generationRuntime.stopWork() },
+                { workspaceServicesScope.coroutineContext[Job]?.cancelAndJoin() },
+                { if (::ragRuntime.isInitialized) ragRuntime.stopWork() },
+                { if (::storyRecordingRuntime.isInitialized) storyRecordingRuntime.shutdown() },
+                { recordingService.shutdown() },
+                { workspaceBrowser.shutdown() },
+                {
+                    mediaLock.withLock {
+                        closeDesktopResources({ productionRuntime?.shutdown() }, { mediaQueue?.shutdown() })
+                    }
+                },
+                { productionRepository.shutdown() },
+                { if (::generationRuntime.isInitialized) generationRuntime.closeNetwork() },
+                { if (::ragRuntime.isInitialized) ragRuntime.closeNetwork() },
+                { wave4SysSync.closeNetwork() },
+                {
+                    workspaceHttp.dispatcher.cancelAll()
+                    workspaceHttp.connectionPool.evictAll()
+                    workspaceHttp.dispatcher.executorService.shutdown()
+                },
+                { usageStore.close() },
+                { if (::platformRuntime.isInitialized) platformRuntime.close() },
+                { databaseHandle.close() },
+            )
         }
     }
 
@@ -361,7 +545,7 @@ class DesktopAppGraph private constructor(
         /** 仅供无头验收与临时沙箱使用：使用内存 SecretStore，避免污染本机系统钥匙串。 */
         fun createEphemeral(
             paths: DesktopAppPaths,
-        ): DesktopAppGraph = create(paths, InMemoryEphemeralSecretStore())
+        ): DesktopAppGraph = createEphemeral(paths, router = null)
 
         internal fun create(
             paths: DesktopAppPaths = DesktopAppPaths.default(),
@@ -369,15 +553,75 @@ class DesktopAppGraph private constructor(
             queryDispatcher: CoroutineDispatcher = Dispatchers.IO,
             protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)? = null,
             storyLlmGateway: StoryLlmGateway? = null,
-            s2Router: com.promenar.infinity.data.remote.ProviderRequestRouter? = null,
+            s2Router: ProviderRequestRouter? = null,
+        ): DesktopAppGraph = open(paths, secretStore, queryDispatcher, protocolFactory, storyLlmGateway, s2Router)
+
+        internal fun createEphemeral(
+            paths: DesktopAppPaths,
+            router: ProviderRequestRouter?,
+            embeddingHttp: HttpClient? = null,
+            clock: () -> Long = System::currentTimeMillis,
+        ): DesktopAppGraph = open(
+            paths, InMemoryEphemeralSecretStore(), s2Router = router, embeddingHttp = embeddingHttp,
+            clock = clock, ephemeral = true,
+        )
+
+        private const val LIBRARY_SESSION = "__infinity_rag_workspace__"
+        private const val SYSTEM_AGENT = "__system__"
+
+        private fun open(
+            paths: DesktopAppPaths,
+            secretStore: SecretStore,
+            queryDispatcher: CoroutineDispatcher = Dispatchers.IO,
+            protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)? = null,
+            storyLlmGateway: StoryLlmGateway? = null,
+            s2Router: ProviderRequestRouter? = null,
+            embeddingHttp: HttpClient? = null,
+            clock: () -> Long = System::currentTimeMillis,
+            ephemeral: Boolean = secretStore is InMemoryEphemeralSecretStore,
         ): DesktopAppGraph {
             paths.ensureCreated()
-            InfinityLogger.init(paths.logsDir)
             val handle = DesktopDatabaseFactory.open(paths.databaseFile, queryDispatcher)
+            var graph: DesktopAppGraph? = null
+            var systems: DesktopWave4SysSyncRuntime? = null
             try {
-                return DesktopAppGraph(paths, handle, secretStore, protocolFactory, storyLlmGateway, s2Router)
+                if (!ephemeral) InfinityLogger.init(paths.logsDir)
+                val platformPaths = DesktopPlatformPaths(paths)
+                val preferences = DesktopKeyValueStoreFactory(platformPaths.prefsDir)
+                val assets = DesktopPlatformAssets()
+                val lan = DesktopSyncLanProvider()
+                return runBlocking(Dispatchers.IO) {
+                    val sys = DesktopWave4SysSyncRuntime.open(
+                        platformPaths, handle.database, secretStore,
+                        dispatcher = object : SystemTurnDispatcher {
+                            override suspend fun request(request: SystemTurnRequest) =
+                                checkNotNull(graph).wave2S2.systemTurnDispatcher.request(request)
+                        },
+                        preferences = preferences, assets = assets, clock = clock, lan = lan,
+                        embeddingSpaceKey = { graph?.currentEmbeddingSpaceKey() },
+                        avatarRoot = DesktopPlatformServices.avatarDirectory(platformPaths), includePetAuthoring = false,
+                        portraitRoot = paths.portraitsDir,
+                        startSchedules = false,
+                        beforeRestore = { checkNotNull(graph).beforeRestore() },
+                        afterRestore = { checkNotNull(graph).afterRestore() },
+                        onRestoreSettled = { checkNotNull(graph).onRestoreSettled() },
+                    ).also { systems = it }
+                    sys.backupRuntime.requireWriterGate()
+                    DesktopAppGraph(
+                        paths, handle, secretStore, protocolFactory, storyLlmGateway,
+                        platformPaths, preferences, assets, sys, lan, !ephemeral, s2Router,
+                    ).also {
+                        graph = it
+                        it.assemble(embeddingHttp)
+                    }
+                }
             } catch (failure: Throwable) {
-                runCatching { handle.close() }.onFailure(failure::addSuppressed)
+                if (graph != null) {
+                    runCatching { graph?.close() }.onFailure(failure::addSuppressed)
+                } else {
+                    runCatching { runBlocking(Dispatchers.IO + NonCancellable) { systems?.shutdown() } }.onFailure(failure::addSuppressed)
+                    runCatching { handle.close() }.onFailure(failure::addSuppressed)
+                }
                 throw failure
             }
         }
