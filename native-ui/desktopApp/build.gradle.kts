@@ -26,6 +26,8 @@ dependencies {
     implementation("org.jetbrains.compose.material3:material3:1.9.0")
     implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
     testImplementation("com.google.truth:truth:1.2.0")
@@ -70,8 +72,9 @@ compose.desktop.application {
     nativeDistributions {
         targetFormats(TargetFormat.Dmg)
         packageName = "Infinity Deck"
-        packageVersion = "0.117.0"
-        modules("java.logging", "java.naming", "java.net.http", "java.management", "java.security.jgss", "java.sql", "jdk.crypto.ec", "jdk.unsupported")
+        // Apple jpackage 要求 CFBundleShortVersionString 首段整数 >= 1，因此 macOS 首版采用 1.0.117 对应 v0.117 内核线。
+        packageVersion = "1.0.117"
+        modules("java.logging", "java.naming", "java.net.http", "java.management", "java.security.jgss", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.unsupported")
         macOS {
             bundleID = "com.promenar.infinity.desktop"
             // CMP 自行写入 LSMinimumSystemVersion，保持生成的 plist 只有一个对应键。

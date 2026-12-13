@@ -14,7 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- **macOS 移植 M3 桌面应用骨架、原生桥与自绘终端（原型待确认）**：
+- **macOS 移植 M4 首版完整桌面应用与 Apple Silicon `.dmg` 闭环**：
+  - 在 `:shared/desktopMain` 完整落地 9 个桌面端业务服务与控制器（`DesktopSettingsStore`、`DesktopProviderStore`、`DesktopUsageStore`、`DesktopLlmRouter`、`DesktopChatService`、`DesktopTheaterService`、`DesktopRecordingService`、`DesktopEncryptedBackupReader`、`DesktopSyncService`）并装配进 `DesktopAppGraph`，打通 Room v41 持久化、macOS 系统钥匙串凭据隔离、Seatbelt 三档审批沙盒、多协议流式 LLM/用量监控、剧场全量能力（含 v0.117 全部 8 项）、离线录音/Sherpa-ONNX v2.0.1 `arm64`/热词与声纹库以及 TLS 1.3 局域网扫码直连同步与 v3 `.idbk` 加密互导；新增端到端服务测试套件 `DesktopM4ServicesTest`（`:shared:desktopTest` 扩至 11 套件 66 项全绿），并修复剧场 `rollDice` 暗骰席位绑定与快照并发投影竞态。
+  - 在 `:desktopApp` 以正式生产级五工作区桌面界面（`DesktopAppRoot` + `DesktopDesignPrimitives` + `对话 / 剧场 / 录音 / 同步 / 设置` 五工作区 + `⌘K` 全局命令面板 + 真实 Room v41 无头验收渲染器）完整替换 M3 占位骨架：1:1 对齐已确认原型 `macos-desktop-v1` 与 `DESIGN_SYSTEM.md`（68dp 原生毛玻璃导航轨、深色黑曜石纯黑与浅色云白 11 色 HCT 主题、与 Android 共用 `HaloShaders.kt` 的 SkSL 流光浮岛与 LED 点阵示波器、剧场「房间 / 角色 / 设定」三级架构与「状态[状态|判定|存档] / 演员[4×2 换装] / 图谱[双向态度矩阵+实体图谱] / 设置」常驻四页签检视器、离线 16 kHz 波形与 Sherpa 模型检查、纯白静区 ZXing 二维码与 6 位安全核对码）。
+  - 产出并端到端挂载实测 Apple Silicon 原生 `.dmg` 安装包（`Infinity Deck-1.0.117.dmg`，Mach-O `arm64` 可执行体、校验 `Info.plist` / 3 个 `.dylib` / Sherpa `arm64` 依赖并由包内可执行体成功渲染 6 张 Retina 2x 生产帧）；Android 侧载全量门禁（静态检查、12,327 项共享单测、侧载单测、91 类 994 张截图基线与 Lint）零退化通过。
+- **macOS 移植 M3 桌面应用骨架、原生桥与自绘终端**：
   - 新增 `:desktopApp` 模块（CMP `1.12.2`、macOS 13+ / Apple Silicon `arm64` DMG 打包配置与 `NSMicrophoneUsageDescription`），接入 `DesktopAppGraph`、系统菜单栏快捷键与无头 Retina 2x 原型样张导出入口（`--render-prototypes`）。
   - 在 `:shared` 落地桌面端 `InfinityTheme`、`com.materialkolor:material-color-utilities:6.1.0` HCT 种子色板（`SPEC_2021` 与 Android 位级对齐）、`JetBrains Mono NL` / `infinity_avatar_symbols` 字体资源与中英双语 `composeResources`。
   - 落地三大配置缓存安全的 macOS 原生 JNI 桥自动构建与封装（`libmacchrome.dylib` 窗口毛玻璃/红绿灯/拖动区、`libwkbridge.dylib` 模式 B `WKWebView`/离屏快照/`kmpJsBridge`、`libmacpty.dylib` POSIX PTY + Seatbelt 沙盒会话）以及纯 Kotlin VT100/xterm-256color/TrueColor 自绘终端引擎与 `DesktopTerminalCanvas`；新增 4 个测试套件（`:shared:desktopTest` 扩至 10 套件 58 项、`:desktopApp:test` 2 项），Android 侧载全量门禁保持零退化。

@@ -219,6 +219,29 @@ class DesktopRecordingService internal constructor(
         mutex.withLock { val people = voices.read(); require(people.any { it.id == id }) { "声纹不存在" }; voices.write(people.map { if (it.id == id) it.copy(name = name) else it }) }; refresh()
     }
     suspend fun deleteSpeakerVoiceprint(id: String) = withContext(Dispatchers.IO) { mutex.withLock { voices.write(voices.read().filterNot { it.id == id }) }; refresh() }
+    suspend fun importSampleRecording(title: String, durationMs: Long, lines: List<Pair<Long, String>>, summary: String): String = withContext(Dispatchers.IO) {
+        val bytes = (durationMs.coerceAtLeast(1_000L) * 32L)
+        val segments = lines.mapIndexed { idx, (startMs, text) ->
+            RecordingSegment(startMs, startMs + 24_000L, text, speakerId = (idx % 2) + 1)
+        }
+        val session = store.newSession(title).copy(
+            phase = RecordingPhase.Finished,
+            audioBytes = bytes,
+            segments = segments,
+            speakers = if (segments.isEmpty()) emptyList() else listOf(RecordingSpeaker(1, "主讲人"), RecordingSpeaker(2, "工程评审")),
+            organized = summary,
+            organizedThrough = segments.size,
+        )
+        val audioFile = store.audio(session.id)
+        audioFile.parentFile?.mkdirs()
+        RandomAccessFile(audioFile, "rw").use { raf ->
+            raf.setLength(44 + 3200)
+            updateRecordingWavHeader(raf, 3200)
+        }
+        store.write(session)
+        refresh()
+        session.id
+    }
     suspend fun addSpeakerVoiceprint(recordingId: String, startMs: Long, endMs: Long, name: String): String = withContext(Dispatchers.IO) {
         val session = requireSession(recordingId)
         require(startMs >= 0 && endMs <= session.durationMs) { "声纹范围超出音频" }

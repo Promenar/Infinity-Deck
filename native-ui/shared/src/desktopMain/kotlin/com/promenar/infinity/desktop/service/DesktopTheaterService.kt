@@ -239,7 +239,7 @@ class DesktopTheaterService internal constructor(
     }
     private suspend fun project(snapshot: StoryRoomSnapshot, live: StoryOrchestratorLiveState): DesktopTheaterRoomDetail {
         val viewer = if (snapshot.room.perspectiveMode == "DIRECTOR") StoryReader.Director else StoryReader.Player
-        val edges = relations.read(access.openScope(snapshot.room.sessionId, viewer, StoryReader.Player))
+        val edges = snapshot.relations
         fun card(id: String, owner: String?, partition: StoryProjectedPartition) = DesktopTheaterStateCard(id, owner, partition.title,
             partition.fields.map { DesktopTheaterStateField(it.id, it.key, it.label, it.type, it.value, visibility = visibilityName(owner, it.acl), unit = it.unit) },
             partition.hiddenFieldCount)

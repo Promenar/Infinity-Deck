@@ -37,6 +37,12 @@ python3 scripts/ci/validate-screenshots-parallel.py
 cd native-ui
 ./gradlew :app:lintSideloadDebug
 ./gradlew :app:assembleSideloadDebug
+
+# 5. macOS Apple Silicon 桌面端运行、无头渲染核对与 DMG 打包（native-ui 目录）
+cd native-ui
+./gradlew :desktopApp:run
+./gradlew :desktopApp:run --args="--render-prototypes /tmp/infinity-desktop-shots"
+./gradlew :desktopApp:packageDmg -Pcompose.desktop.packaging.checkJdkVendor=false
 ```
 
 仅当改动触及 Play 专属代码、权限分流或准备 Play 上架时，补跑 `:app:testPlayDebugUnitTest`、`:app:assemblePlayDebug` 与 `python3 scripts/ci/check-distribution-manifests.py`。

@@ -5,7 +5,11 @@ import com.promenar.infinity.data.keychain.DefaultKeychainRepository
 import com.promenar.infinity.data.local.db.DesktopDatabaseFactory
 import com.promenar.infinity.data.local.db.DesktopDatabaseHandle
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.promenar.infinity.data.ssh.RoomSshHostStore
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
@@ -129,6 +133,11 @@ class DesktopAppGraph private constructor(
             paths: DesktopAppPaths = DesktopAppPaths.default(),
         ): DesktopAppGraph = create(paths, MacKeychainSecretStore(indexFile = paths.dataDir.resolve("secret-index.json")))
 
+        /** 仅供无头验收与临时沙箱使用：使用内存 SecretStore，避免污染本机系统钥匙串。 */
+        fun createEphemeral(
+            paths: DesktopAppPaths,
+        ): DesktopAppGraph = create(paths, InMemoryEphemeralSecretStore())
+
         internal fun create(
             paths: DesktopAppPaths = DesktopAppPaths.default(),
             secretStore: SecretStore,
@@ -146,5 +155,29 @@ class DesktopAppGraph private constructor(
                 throw failure
             }
         }
+    }
+}
+
+private class InMemoryEphemeralSecretStore : SecretStore {
+    private val map = LinkedHashMap<SecretId, ByteArray>()
+    private val listeners = mutableListOf<(SecretId) -> Unit>()
+    private val rev = MutableStateFlow(0L)
+    override val changes: StateFlow<Long> = rev.asStateFlow()
+    override fun get(id: SecretId): ByteArray? = synchronized(map) { map[id]?.copyOf() }
+    override fun put(id: SecretId, value: ByteArray) {
+        synchronized(map) { map[id] = value.copyOf() }
+        rev.value++
+        listeners.forEach { it(id) }
+    }
+    override fun remove(id: SecretId) {
+        synchronized(map) { map.remove(id)?.fill(0) }
+        rev.value++
+        listeners.forEach { it(id) }
+    }
+    override fun contains(id: SecretId): Boolean = synchronized(map) { id in map }
+    override fun ids(): Set<SecretId> = synchronized(map) { map.keys.toSet() }
+    override fun observeChanges(listener: (SecretId) -> Unit): AutoCloseable {
+        listeners += listener
+        return AutoCloseable { listeners -= listener }
     }
 }
