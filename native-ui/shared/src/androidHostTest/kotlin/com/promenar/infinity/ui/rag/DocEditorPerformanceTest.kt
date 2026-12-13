@@ -1,6 +1,8 @@
 package com.promenar.infinity.ui.rag
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
@@ -252,13 +254,8 @@ class DocEditorPerformanceTest {
         assertThat(controller.snapshot.value.content).isEqualTo("base")
     }
 
-    private fun sourceFile(): File {
-        val root = File(System.getProperty("user.dir") ?: ".")
-        return sequenceOf(
-            root.resolve("shared/src/androidMain/kotlin/com/promenar/infinity/ui/rag/DocEditorScreen.kt"),
-            root.resolve("native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/rag/DocEditorScreen.kt"),
-        ).first { it.isFile }
-    }
+    private fun sourceFile(): File =
+        resolveSharedSource(findNativeUiRoot(), "ui/rag/DocEditorScreen.kt")
 
     private fun buildLengthBoundaryContent(targetLength: Int): String = buildString(targetLength) {
         val unit = "x".repeat(63) + '\n'
@@ -266,11 +263,6 @@ class DocEditorPerformanceTest {
         append("x".repeat(targetLength - length))
     }
 
-    private fun resourceFile(path: String): File {
-        val root = File(System.getProperty("user.dir") ?: ".")
-        return sequenceOf(
-            root.resolve("shared/src/androidMain/res/$path"),
-            root.resolve("native-ui/shared/src/androidMain/res/$path"),
-        ).first { it.isFile }
-    }
+    private fun resourceFile(path: String): File =
+        findNativeUiRoot().resolve("shared/src/commonMain/composeResources/$path")
 }

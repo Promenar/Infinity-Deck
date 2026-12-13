@@ -30,6 +30,8 @@ import com.promenar.infinity.share.core.ShareRejectReason
 import com.promenar.infinity.share.core.SharedFileImporter
 import com.promenar.infinity.ui.common.status.NoticeSeverity
 import com.promenar.infinity.ui.common.KgStatus
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -577,17 +579,15 @@ class RagViewModelTest {
 
     @Test
     fun `RAG configuration UI and debug screen do not expose unused embedding or no-op cleanup controls`() {
-        val configScreen = java.nio.file.Files.readAllBytes(
-            java.nio.file.Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/rag/KnowledgeDebugSettingsScreen.kt"),
-        ).toString(Charsets.UTF_8)
-        val debugScreen = java.nio.file.Files.readAllBytes(
-            java.nio.file.Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/rag/RagDebugScreen.kt"),
-        ).toString(Charsets.UTF_8)
+        val nativeUiRoot = findNativeUiRoot()
+        val configScreen = resolveSharedSource(nativeUiRoot, "ui/rag/KnowledgeDebugSettingsScreen.kt").readText()
+        val debugScreen = resolveSharedSource(nativeUiRoot, "ui/rag/RagDebugScreen.kt").readText()
 
         assertThat(configScreen).doesNotContain("rag_global_embed_dimension_slider")
         assertThat(configScreen).doesNotContain("rag_global_embed_tokens_slider")
         assertThat(debugScreen).doesNotContain(".clickable { }")
         assertThat(debugScreen).doesNotContain("R.string.rag_debug_cleanup")
+        assertThat(debugScreen).doesNotContain("Res.string.rag_debug_cleanup")
     }
 
     @Test

@@ -8,9 +8,11 @@ import com.promenar.infinity.startup.startupDiagnosticTools
 import com.promenar.infinity.ui.chat.manager.SystemPromptSections
 import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
 import com.promenar.infinity.ui.chat.manager.skills.*
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
+import com.promenar.infinity.util.sharedPackageRoots
 import io.mockk.mockk
 import io.mockk.mockkClass
-import java.io.File
 import org.junit.Test
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
@@ -21,8 +23,9 @@ import com.promenar.infinity.domain.tool.ToolExecutionTargets
 
 /** 从应用注册入口构造真实工具定义；所有依赖均为假对象，不执行工具或访问网络。 */
 class RuntimeGuideToolContractTest {
-    private val source = runtimeGuideMainDirectory().resolve("kotlin/com/promenar/infinity")
-    private val guide = runtimeGuideMainDirectory().resolve("assets/builtin_skills/infinity-deck/SKILL.md")
+    private val nativeUiRoot = findNativeUiRoot()
+    private val sourceRoots = sharedPackageRoots(nativeUiRoot)
+    private val guide = nativeUiRoot.resolve("shared/src/androidMain/assets/builtin_skills/infinity-deck/SKILL.md")
 
     @Test fun `历史用户附件重看说明同时存在于系统媒体段和运行指南`() {
         val media = SystemPromptSections.toolGuidance(setOf("view_media", "read_file"), generic = false)
@@ -33,13 +36,15 @@ class RuntimeGuideToolContractTest {
     }
 
     private fun tools(): List<SkillDefinition> {
-        val app = source.resolve("InfinityApplication.kt").readText()
+        val app = resolveSharedSource(nativeUiRoot, "InfinityApplication.kt").readText()
         val registrations = app.substringAfter("val presetSkillRegistry:").substringBefore("val userSkillRegistry:")
         val constructors = Regex("register\\((?:mounted\\()?([\\w.]*[A-Z]\\w*)\\s*[({]")
             .findAll(registrations).map { it.groupValues[1].substringAfterLast('.') }.toList()
         assertThat(constructors.size).isEqualTo(Regex("\\bregister\\(").findAll(registrations).count())
         val static = constructors.filterNot { it == "SessionSubagentSkill" }.map { name ->
-            val file = source.walkTopDown().first { it.extension == "kt" && Regex("\\bclass $name\\b").containsMatchIn(it.readText()) }
+            val file = sourceRoots.asSequence()
+                .flatMap { it.walkTopDown() }
+                .first { it.isFile && it.extension == "kt" && Regex("\\bclass $name\\b").containsMatchIn(it.readText()) }
             val pkg = file.readLines().first { it.startsWith("package ") }.removePrefix("package ")
             val type = Class.forName("$pkg.$name")
             val constructor = type.constructors.filterNot { it.isSynthetic }.minBy { it.parameterCount }

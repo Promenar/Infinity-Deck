@@ -1,20 +1,18 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /**
  * 管理页共享原语与页面骨架的结构合同。
  */
 class Md3ConvergencePrimitivesContractTest {
-    private val projectRoot = File(System.getProperty("user.dir") ?: ".").let { root ->
-        if (root.resolve("src/androidMain").isDirectory) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun sourceFile(name: String) = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/common/$name.kt",
-    )
+    private fun sourceFile(name: String) =
+        resolveSharedSource(nativeUiRoot, "ui/common/$name.kt")
 
     @Test
     fun `missing InfinitySettingsSection should be added for sectionized settings lists`() {

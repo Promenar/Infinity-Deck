@@ -5,16 +5,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 class InfinityBottomSheetContractTest {
 
-    private val moduleRoot: Path = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
-        if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
     @Test
     fun `未指定高度策略时按内容高度显示`() {
@@ -45,7 +43,7 @@ class InfinityBottomSheetContractTest {
         assertThat(infinityNarrowSheetContentHeight(windowHeightDp = 200.dp, bottomInsetDp = 48.dp)).isEqualTo(160.dp)
 
         // 契约守卫：ModalBottomSheet(...) 外层 modifier 绝不能携带 fillMaxHeight / heightIn。
-        val source = Files.readString(moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityBottomSheet.kt"))
+        val source = resolveSharedSource(nativeUiRoot, "ui/common/InfinityBottomSheet.kt").readText()
         val modalCall = source.substringAfter("ModalBottomSheet(").substringBefore("sheetState = sheetState")
         assertThat(modalCall).doesNotContain("fillMaxHeight(")
         assertThat(modalCall).doesNotContain("heightIn(")
@@ -54,13 +52,13 @@ class InfinityBottomSheetContractTest {
 
     @Test
     fun `宽窗口居中弹窗支持自定义最大宽度且制作选项弹层收窄至440dp`() {
-        val sheetSource = Files.readString(moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityBottomSheet.kt"))
+        val sheetSource = resolveSharedSource(nativeUiRoot, "ui/common/InfinityBottomSheet.kt").readText()
         assertThat(sheetSource.split("centeredMaxWidth: Dp = 640.dp").size - 1).isEqualTo(3)
         assertThat(sheetSource).contains(".widthIn(max = centeredMaxWidth)")
         assertThat(sheetSource).doesNotContain(".widthIn(max = 640.dp)")
         assertThat(sheetSource).contains("centeredMaxWidth = centeredMaxWidth,")
 
-        val productionDesign = Files.readString(moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/production/ProductionDesign.kt"))
+        val productionDesign = resolveSharedSource(nativeUiRoot, "ui/production/ProductionDesign.kt").readText()
         val choiceSheetBody = productionDesign.substringAfter("internal fun <T> ProductionChoiceSheet(")
         assertThat(choiceSheetBody).contains("centeredMaxWidth = 440.dp")
     }
@@ -86,7 +84,7 @@ class InfinityBottomSheetContractTest {
         assertThat((shortHeight + 16.dp + 32.dp + 44.dp).value).isWithin(0.05f).of(400f)
 
         // 契约守卫：必须显式收口为仅静态底部 inset，切断 consumeWindowInsets(top = offset) 的锚点重算环路。
-        val source = Files.readString(moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityBottomSheet.kt"))
+        val source = resolveSharedSource(nativeUiRoot, "ui/common/InfinityBottomSheet.kt").readText()
         assertThat(source).contains("contentWindowInsets = { BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Bottom) }")
     }
 

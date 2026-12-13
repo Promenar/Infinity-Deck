@@ -2,8 +2,8 @@ package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.model.ExecutionStep
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class CanvasInvocationTest {
@@ -30,8 +30,8 @@ class CanvasInvocationTest {
     }
 
     @Test fun `生成中画布卡锚定在产生它的步骤下方，结束后汇总为本轮产物`() {
-        val ui = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
-        fun source(path: String) = Files.readAllBytes(ui.resolve(path)).toString(Charsets.UTF_8)
+        val nativeUiRoot = findNativeUiRoot()
+        fun source(path: String) = resolveSharedSource(nativeUiRoot, "ui/$path").readText()
         val bubble = source("chat/PipelineBubble.kt")
         assertThat(bubble).contains("if (isGenerating) CanvasInvocationCards(step.steps, inline = true)")
         assertThat(bubble).contains("if (!isGenerating) CanvasInvocationCards(\n            allSteps")
@@ -39,7 +39,7 @@ class CanvasInvocationTest {
         assertThat(source("canvas/CanvasThumbnail.kt")).contains("internal val CanvasThumbnailVirtualWidth = 400.dp")
         val card = source("canvas/CanvasComponents.kt")
         assertThat(card).contains("ScaledCanvasThumbnail(Modifier.fillMaxSize()) {\n                    CanvasWebView(")
-        assertThat(source("chat/CanvasInvocationCards.kt")).contains("R.string.canvas_turn_artifacts")
+        assertThat(source("chat/CanvasInvocationCards.kt")).contains("Res.string.canvas_turn_artifacts")
     }
 
     private fun invocation(name: String, content: String, failed: Boolean = false) = ToolInvocationPresentation(listOf(

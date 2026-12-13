@@ -1,17 +1,16 @@
 package com.promenar.infinity.ui.settings
 
 import com.google.common.truth.Truth.assertWithMessage
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /** 设置页的短单选在宽窗口贴着所在行弹出；编辑表单与组合选择仍为居中对话框。 */
 class SettingsPopoverContractTest {
-    private val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun source(relativePath: String): String = Files.readAllBytes(
-        sourceRoot.resolve(relativePath),
-    ).toString(Charsets.UTF_8)
+    private fun source(relativePath: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/$relativePath").readText()
 
     @Test
     fun `短单选面板带锚点并在点外部关闭后不被同一次点按重新打开`() {

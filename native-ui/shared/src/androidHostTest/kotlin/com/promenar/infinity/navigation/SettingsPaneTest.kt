@@ -2,8 +2,8 @@ package com.promenar.infinity.navigation
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ui.settings.settingsTwoPaneAvailable
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class SettingsPaneTest {
@@ -171,10 +171,7 @@ class SettingsPaneTest {
     @Test
     fun `折叠重建界面后仍记得刚才是双列，右列层级改为整页而不是清空`() {
         // 开合屏不在 configChanges 中，Activity 会重建；“上一刻是否双列”必须跨重建保存。
-        val tabs = String(
-            Files.readAllBytes(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/MainTabScaffold.kt")),
-            Charsets.UTF_8,
-        )
+        val tabs = resolveSharedSource(findNativeUiRoot(), "ui/MainTabScaffold.kt").readText()
         assertThat(tabs).contains("var wasTwoPane by rememberSaveable { mutableStateOf(settingsTwoPane) }")
     }
 }

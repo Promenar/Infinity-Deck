@@ -1,18 +1,13 @@
 package com.promenar.infinity.ui.rag.components
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 
 class IndexingProgressBarStateTest {
     private val source by lazy {
-        String(
-            Files.readAllBytes(
-                Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/rag/components/IndexingProgressBar.kt"),
-            ),
-            Charsets.UTF_8,
-        )
+        resolveSharedSource(findNativeUiRoot(), "ui/rag/components/IndexingProgressBar.kt").readText()
     }
 
     @Test

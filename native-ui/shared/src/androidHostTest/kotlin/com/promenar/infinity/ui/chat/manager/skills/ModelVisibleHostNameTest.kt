@@ -1,7 +1,9 @@
 package com.promenar.infinity.ui.chat.manager.skills
 
 import com.google.common.truth.Truth.assertWithMessage
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
+import com.promenar.infinity.util.sharedPackageRoots
 import org.junit.Test
 
 /**
@@ -11,13 +13,13 @@ import org.junit.Test
 class ModelVisibleHostNameTest {
     @Test
     fun `系统提示词与工具描述的字符串字面量不出现应用名称`() {
-        // Gradle 单元测试的工作目录可能是模块或仓库根，按候选路径定位主源码。
-        val sourceRoot = listOf("src/androidMain/kotlin", "shared/src/androidMain/kotlin", "native-ui/shared/src/androidMain/kotlin")
-            .map(::File).firstOrNull { it.resolve("com/promenar/infinity").isDirectory }
-        assertWithMessage("未找到 app 主源码目录：${File("").absolutePath}").that(sourceRoot).isNotNull()
-        val manager = sourceRoot!!.resolve("com/promenar/infinity/ui/chat/manager")
-        val files = manager.resolve("skills").listFiles { file -> file.extension == "kt" }!!.toList() +
-            manager.resolve("SystemPromptSections.kt")
+        val nativeUiRoot = findNativeUiRoot()
+        val skillFiles = sharedPackageRoots(nativeUiRoot, "ui/chat/manager/skills")
+            .flatMap { dir -> dir.listFiles { file -> file.extension == "kt" }?.toList().orEmpty() }
+        val files = skillFiles + listOf(
+            resolveSharedSource(nativeUiRoot, "ui/chat/manager/SystemPromptSections.kt"),
+            resolveSharedSource(nativeUiRoot, "ui/chat/manager/SystemPromptSectionsAndroid.kt"),
+        )
         // 防止目录变动后空跑通过。
         assertWithMessage("扫描到的源码文件数").that(files.size).isAtLeast(10)
 

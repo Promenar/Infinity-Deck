@@ -1,11 +1,12 @@
 package com.promenar.infinity.ui.settings
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 
 class SettingsToolsDataVisualContractTest {
+    private val nativeUiRoot = findNativeUiRoot()
     @Test
     fun `工具与数据深层页统一使用设置骨架`() {
         listOf(
@@ -38,7 +39,6 @@ class SettingsToolsDataVisualContractTest {
         assertThat(models).doesNotContain("local_models_engine_status")
     }
 
-    private fun source(fileName: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/$fileName"),
-    ).toString(Charsets.UTF_8)
+    private fun source(fileName: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/settings/$fileName").readText()
 }

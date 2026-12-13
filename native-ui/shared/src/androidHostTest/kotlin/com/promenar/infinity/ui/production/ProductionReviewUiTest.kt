@@ -12,11 +12,14 @@ import com.promenar.infinity.data.production.ReviewTarget
 import com.promenar.infinity.data.production.Scene
 import com.promenar.infinity.data.production.Season
 import com.promenar.infinity.data.production.Shot
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
-import java.nio.file.Files
-import java.nio.file.Path
 
 class ProductionReviewUiTest {
+    private val nativeUiRoot = findNativeUiRoot()
+    private fun productionSource(name: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/production/$name").readText()
     private val take = ReviewTarget.take("S1E01", "SC01-01", "t1")
     private val scene = ReviewTarget.scene("S1E01", "SC01")
     private val shot = ReviewTarget.shot("S1E01", "SC01-01")
@@ -97,9 +100,6 @@ class ProductionReviewUiTest {
     }
 
     @Test fun `审批状态徽章全界面遵循一物一标合并态与固定锚点约定`() {
-        fun productionSource(name: String): String = Files.readString(
-            Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/production/$name"),
-        )
         val reviewUi = productionSource("ProductionReviewUi.kt")
         assertThat(reviewUi).contains("val spec = production.reviewChipSpec(target, settled) ?: return")
         assertThat(reviewUi).contains("internal fun ProductionReviewCard(")
@@ -129,13 +129,10 @@ class ProductionReviewUiTest {
     }
 
     @Test fun `全站统一单入口审批框与移除冗余提示契约成立`() {
-        fun productionSource(name: String): String = Files.readString(
-            Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/production/$name"),
-        )
         val reviewUi = productionSource("ProductionReviewUi.kt")
         assertThat(reviewUi).contains("ProductionUnifiedReviewDialog(")
         assertThat(reviewUi).contains("ProductionUiTags.REVIEW_ENTRY")
-        assertThat(reviewUi).contains("R.string.production_review_approve_note")
+        assertThat(reviewUi).contains("Res.string.production_review_approve_note")
         assertThat(reviewUi).doesNotContain("ProductionReviewSheet")
         assertThat(reviewUi).doesNotContain("ProductionReviewIconButton")
 
@@ -148,9 +145,6 @@ class ProductionReviewUiTest {
     }
 
     @Test fun `剪辑占位监视器语义化与剧本展开态限高嵌套滚动契约成立`() {
-        fun productionSource(name: String): String = Files.readString(
-            Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/production/$name"),
-        )
         val cutPlayer = productionSource("ProductionCutPlayer.kt")
         assertThat(cutPlayer).contains("R.string.production_cut_shot_position")
         assertThat(cutPlayer).contains("R.string.production_cut_placeholder_no_preview")
@@ -166,6 +160,7 @@ class ProductionReviewUiTest {
         assertThat(cutPage).contains("UnifiedCutMonitorCard(")
         assertThat(cutPage).contains("InfinitySplitPillButton(")
         assertThat(cutPage).doesNotContain("ProductionCommand(stringResource(R.string.p2_next_clip))")
+        assertThat(cutPage).doesNotContain("ProductionCommand(stringResource(Res.string.p2_next_clip))")
         assertThat(cutPage).doesNotContain("ProductionActionRow(")
 
         val viewport = productionSource("ProductionPrevisViewport.kt")
@@ -258,17 +253,11 @@ class ProductionReviewUiTest {
     }
 
     @Test fun `审批入口全面内联化且不再由操作栏触发全屏弹窗并保留输入框底部描边安全留白`() {
-        fun productionSource(name: String): String {
-            val path = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/production/$name").let {
-                if (Files.exists(it)) it else Path.of("src/androidMain/kotlin/com/promenar/infinity/ui/production/$name")
-            }
-            return Files.readString(path)
-        }
         val reviewUi = productionSource("ProductionReviewUi.kt")
         assertThat(reviewUi).contains("internal fun ProductionInlineReviewSlot(")
         assertThat(reviewUi).contains("rememberAnimationsEnabled() && !LocalInspectionMode.current")
-        assertThat(reviewUi).contains("R.string.production_review_quick_approve")
-        assertThat(reviewUi).contains("R.string.production_review_collapse")
+        assertThat(reviewUi).contains("Res.string.production_review_quick_approve")
+        assertThat(reviewUi).contains("Res.string.production_review_collapse")
 
         val actionsBody = reviewUi
             .substringAfter("internal fun ProductionReviewActions(")

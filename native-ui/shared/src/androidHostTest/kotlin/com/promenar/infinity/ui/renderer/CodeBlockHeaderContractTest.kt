@@ -1,36 +1,23 @@
 package com.promenar.infinity.ui.renderer
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 
 class CodeBlockHeaderContractTest {
-    private val moduleRoot: Path = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
-        if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
     private val source: String by lazy {
-        String(
-            Files.readAllBytes(
-                moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/renderer/CodeBlockHeader.kt"),
-            ),
-            Charsets.UTF_8,
-        )
+        resolveSharedSource(nativeUiRoot, "ui/renderer/CodeBlockHeader.kt").readText()
     }
 
     private val english: String by lazy {
-        String(
-            Files.readAllBytes(moduleRoot.resolve("src/androidMain/res/values/strings.xml")),
-            Charsets.UTF_8,
-        )
+        nativeUiRoot.resolve("shared/src/commonMain/composeResources/values/strings.xml").readText()
     }
 
     private val chinese: String by lazy {
-        String(
-            Files.readAllBytes(moduleRoot.resolve("src/androidMain/res/values-zh-rCN/strings.xml")),
-            Charsets.UTF_8,
-        )
+        nativeUiRoot.resolve("shared/src/commonMain/composeResources/values-zh-rCN/strings.xml").readText()
     }
 
     @Test
@@ -56,7 +43,7 @@ class CodeBlockHeaderContractTest {
         ).forEach { name ->
             assertThat(english).contains("name=\"$name\"")
             assertThat(chinese).contains("name=\"$name\"")
-            assertThat(source).contains("R.${if (name == "code_block_description") "plurals" else "string"}.$name")
+            assertThat(source).contains("Res.${if (name == "code_block_description") "plurals" else "string"}.$name")
         }
 
         listOf(

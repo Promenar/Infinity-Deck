@@ -2,8 +2,8 @@ package com.promenar.infinity.ui.common
 
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /** 选中页签滚入视野：只在越出视野时滚动，并与视野边缘留出行首尾留白。 */
@@ -114,9 +114,7 @@ class InfinityPanelTabsScrollTest {
 
     @Test
     fun `面板页签使用绘制阶段滚动状态渲染三十二像素渐隐边避免首帧硬裁切`() {
-        val relative = "src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityPanelTabs.kt"
-        val file = Path.of("shared").resolve(relative).takeIf { Files.exists(it) } ?: Path.of(relative)
-        val source = Files.readString(file)
+        val source = resolveSharedSource(findNativeUiRoot(), "ui/common/InfinityPanelTabs.kt").readText()
         assertThat(source).contains("PanelTabFadeWidth = 32.dp")
         assertThat(source).contains("state = scrollState")
         assertThat(source).doesNotContain("end = scrollState.canScrollForward")

@@ -1,25 +1,17 @@
 package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class ChatRouteContractTest {
-    private val projectRoot = File(System.getProperty("user.dir") ?: ".").let { root ->
-        if (root.resolve("src/androidMain").isDirectory) root else root.resolve("shared")
-    }
-    private val chatSource = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/chat/ChatScreen.kt",
-    )
-    private val routeSource = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/chat/ChatRoute.kt",
-    )
-    private val navSource = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/navigation/NavGraph.kt",
-    )
-    private val pipelineSource = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/chat/PipelineBubble.kt",
-    )
+    private val nativeUiRoot = findNativeUiRoot()
+    private val chatSource = resolveSharedSource(nativeUiRoot, "ui/chat/ChatScreen.kt")
+    private val routeSource = resolveSharedSource(nativeUiRoot, "ui/chat/ChatRoute.kt")
+    private val navSource = resolveSharedSource(nativeUiRoot, "navigation/NavGraphAndroid.kt")
+    private val navDestinationsSource = resolveSharedSource(nativeUiRoot, "navigation/NavGraph.kt")
+    private val pipelineSource = resolveSharedSource(nativeUiRoot, "ui/chat/PipelineBubble.kt")
 
     @Test
     fun `route owns injected dependencies and content does not resolve application or view model`() {
@@ -36,9 +28,7 @@ class ChatRouteContractTest {
 
     @Test
     fun `session settings receives the route view model instance`() {
-        val source = projectRoot.resolve(
-            "src/androidMain/kotlin/com/promenar/infinity/ui/chat/SessionSettingsSheet.kt",
-        ).readText()
+        val source = resolveSharedSource(nativeUiRoot, "ui/chat/SessionSettingsSheet.kt").readText()
 
         assertThat(source).contains("chatViewModel: ChatViewModel")
         assertThat(source.substringAfter("fun SessionSettingsSheet(")).doesNotContain(
@@ -54,6 +44,7 @@ class ChatRouteContractTest {
         assertThat(source).contains("chatDestination(")
         assertThat(source).contains("onNavigateToSession")
         assertThat(source).doesNotContain("ChatDestinationRegistry")
+        assertThat(navDestinationsSource.readText()).doesNotContain("ChatDestinationRegistry")
     }
 
     @Test

@@ -1,8 +1,8 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /**
@@ -10,11 +10,10 @@ import org.junit.Test
  * 零页面高度侵入，且在无宿主预览/独立弹窗窗口中保留安全兜底。
  */
 class TransientNoticeCapsuleRoutingContractTest {
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun readSource(relative: String): String = String(
-        Files.readAllBytes(Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/$relative")),
-        Charsets.UTF_8,
-    )
+    private fun readSource(relative: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/$relative").readText()
 
     @Test
     fun `模型管理页同步反馈与规格库完成提示均接入全局悬浮胶囊且保留空列表错误态`() {
@@ -22,7 +21,7 @@ class TransientNoticeCapsuleRoutingContractTest {
         val content = source.substringAfter("internal fun ProviderModelsScreenContent(")
             .substringBefore("private fun ProviderModelsListPage(")
         val listPage = source.substringAfter("private fun ProviderModelsListPage(")
-            .substringBefore("private fun ProviderModelsTopActions(")
+            .substringBefore("internal fun ProviderModelsTopActions(")
 
         assertThat(content).contains("val globalNotice = LocalInfinityNoticeController.current")
         assertThat(content).contains("globalNotice.show(InfinityNoticeSeverity.SUCCESS, message)")
@@ -62,8 +61,8 @@ class TransientNoticeCapsuleRoutingContractTest {
     @Test
     fun `空制作面板与 Linux 文件页一次性提示均接入顶部悬浮胶囊且目录选择弹窗内保留内联兜底`() {
         val production = readSource("production/ProductionPanel.kt")
-            .substringAfter("internal fun ProductionPanelEmpty(")
-            .substringBefore("private fun ProductionAttachCandidateRow(")
+            .substringAfter("fun ProductionPanelEmpty(")
+            .substringBefore("internal sealed interface ProductionPage")
         assertThat(production).contains("val globalNotice = LocalInfinityNoticeController.current")
         assertThat(production).contains("host.show(InfinityNoticeSeverity.ERROR, active)")
         assertThat(production).contains("if (globalNotice == null && !error.isNullOrBlank())")

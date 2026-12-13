@@ -2,21 +2,19 @@ package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ui.common.panelTabScrollTarget
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import java.nio.file.Files
-import java.nio.file.Path
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Test
 import org.w3c.dom.Element
 
 /** 检视器底栏横滑页签、选中自动定位与短标题资源长度防回归测试。 */
 class InspectorScrollableTabsTest {
-    private fun sharedPath(relative: String): Path {
-        val fromModuleRoot = Path.of("shared").resolve(relative)
-        return if (Files.exists(fromModuleRoot)) fromModuleRoot else Path.of(relative)
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
     private fun loadStrings(valuesDir: String): Map<String, String> {
-        val dir = sharedPath("src/androidMain/res/$valuesDir")
+        val dir = nativeUiRoot.resolve("shared/src/commonMain/composeResources/$valuesDir").toPath()
         val factory = DocumentBuilderFactory.newInstance()
         val result = linkedMapOf<String, String>()
         Files.list(dir).use { stream ->
@@ -65,12 +63,12 @@ class InspectorScrollableTabsTest {
     }
 
     @Test fun `底栏全部 8 个页签均有映射，且中英文短标题受长度门禁约束`() {
-        val hubUi = Files.readString(sharedPath("src/androidMain/kotlin/com/promenar/infinity/ui/chat/ChatPanelHubUi.kt"))
+        val hubUi = resolveSharedSource(nativeUiRoot, "ui/chat/ChatPanelHubUi.kt").readText()
         val block = hubUi
-            .substringAfter("internal fun ChatPage.inspectorTabLabelRes(): Int = when (this) {")
+            .substringAfter("internal fun ChatPage.inspectorTabLabelResource(): StringResource = when (this) {")
             .substringBefore("\n}")
 
-        val mapped = Regex("""ChatPage\.(\w+)\s*->\s*R\.string\.([a-z0-9_]+)""")
+        val mapped = Regex("""ChatPage\.(\w+)\s*->\s*Res\.string\.([a-z0-9_]+)""")
             .findAll(block)
             .associate { it.groupValues[1] to it.groupValues[2] }
 
@@ -113,7 +111,8 @@ class InspectorScrollableTabsTest {
     }
 
     @Test fun `检视器源码已移除三点收纳并接入横滑渐隐与动画减弱支持`() {
-        val inspector = Files.readString(sharedPath("src/androidMain/kotlin/com/promenar/infinity/ui/chat/ChatInspector.kt"))
+        val inspector = resolveSharedSource(nativeUiRoot, "ui/chat/ChatInspector.kt").readText() + "\n" +
+            resolveSharedSource(nativeUiRoot, "ui/chat/ChatInspectorAndroid.kt").readText()
         assertThat(inspector).doesNotContain("InspectorOverflowTabs")
         assertThat(inspector).doesNotContain("inspectorTabFit")
         assertThat(inspector).doesNotContain("ChatInspectorTags.MORE")
@@ -124,7 +123,7 @@ class InspectorScrollableTabsTest {
         assertThat(inspector).contains("LocalInspectionMode.current")
         assertThat(inspector).contains("inspectorTabLabel()")
         assertThat(inspector).contains("softWrap = false")
-        assertThat(inspector).contains("R.string.chat_inspector_badge_send")
+        assertThat(inspector).contains("Res.string.chat_inspector_badge_send")
     }
 
     @Test fun `检视器底栏选中制作页签或存在待发送项时并列内联双角标其余保持图标角标`() {

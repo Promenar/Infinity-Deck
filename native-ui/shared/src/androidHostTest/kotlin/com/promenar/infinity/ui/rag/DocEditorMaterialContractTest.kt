@@ -1,31 +1,19 @@
 package com.promenar.infinity.ui.rag
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 
 class DocEditorMaterialContractTest {
-    private val moduleRoot: Path = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
-        if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
     private val screenSource: String by lazy {
-        String(
-            Files.readAllBytes(
-                moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/rag/DocEditorScreen.kt"),
-            ),
-            Charsets.UTF_8,
-        )
+        resolveSharedSource(nativeUiRoot, "ui/rag/DocEditorScreen.kt").readText()
     }
 
     private val tagSource: String by lazy {
-        String(
-            Files.readAllBytes(
-                moduleRoot.resolve("src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt"),
-            ),
-            Charsets.UTF_8,
-        )
+        resolveSharedSource(nativeUiRoot, "ui/testing/UiTags.kt").readText()
     }
 
     @Test

@@ -56,7 +56,7 @@ class SecureSecretUiContractTest {
     @Test
     fun `provider form uses typed credential mutation and never loads full config into compose state`() {
         val form = source("ui/settings/ProviderFormScreen.kt")
-        val nav = source("navigation/NavGraph.kt")
+        val nav = source("navigation/NavGraph.kt") + "\n" + source("navigation/NavGraphAndroid.kt")
 
         assertThat(form).contains("CredentialUpdate.Preserve")
         assertThat(form).contains("CredentialUpdate.Replace")
@@ -118,10 +118,12 @@ class SecureSecretUiContractTest {
     @Test
     fun `provider route owns effects while pure content owns only render state and callbacks`() {
         val form = source("ui/settings/ProviderFormScreen.kt")
+        val route = form.substringBefore("fun ProviderFormContent(") + "\n" +
+            source("ui/settings/ProviderFormScreenAndroid.kt")
         val content = form.substringAfter("fun ProviderFormContent(")
 
-        assertThat(form.substringBefore("fun ProviderFormContent(")).contains("InfinityApplication")
-        assertThat(form.substringBefore("fun ProviderFormContent(")).contains("SettingsViewModel")
+        assertThat(route).contains("InfinityApplication")
+        assertThat(route).contains("SettingsViewModel")
         assertThat(content).doesNotContain("InfinityApplication")
         assertThat(content).doesNotContain("SettingsViewModel")
         assertThat(content).doesNotContain("LocalContext")
@@ -164,6 +166,7 @@ class SecureSecretUiContractTest {
     @Test
     fun `secret reveal is transient clearable and never saveable`() {
         val field = source("ui/common/SecretField.kt")
+        val androidInput = source("ui/common/SecretTextInputAndroid.kt")
 
         assertThat(field).contains("CharArray?")
         assertThat(field).contains("DisposableEffect")
@@ -184,7 +187,8 @@ class SecureSecretUiContractTest {
         // 任何密码变体都会被输入法与 ColorOS 强制切到禁用剪贴板的安全键盘，密钥无法粘贴。
         assertThat(field).contains("keyboardOptions = SecretKeyboardOptions")
         assertThat(field).doesNotContain("InputType.TYPE_TEXT_VARIATION_")
-        assertThat(field).contains("IME_FLAG_NO_PERSONALIZED_LEARNING")
+        assertThat(androidInput).doesNotContain("InputType.TYPE_TEXT_VARIATION_")
+        assertThat(androidInput).contains("IME_FLAG_NO_PERSONALIZED_LEARNING")
         assertThat(field).contains("autoCorrectEnabled = false")
         assertThat(field).contains("readOnly = hasStoredSecret && value.isEmpty()")
         assertThat(field).doesNotContain(".focusable()")

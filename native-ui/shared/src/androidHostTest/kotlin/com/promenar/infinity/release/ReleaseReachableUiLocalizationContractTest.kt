@@ -1,11 +1,12 @@
 package com.promenar.infinity.release
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class ReleaseReachableUiLocalizationContractTest {
+    private val nativeUiRoot = findNativeUiRoot()
 
     private val sourcePaths = listOf(
         "ui/chat/ResourceExplorerSheet.kt",
@@ -18,16 +19,22 @@ class ReleaseReachableUiLocalizationContractTest {
         "ui/chat/components/StateBoardPanel.kt",
         "ui/chat/EmptyChatWordmark.kt",
         "ui/chat/components/ExternalFoldersPanel.kt",
+        "ui/chat/components/ExternalFoldersPanelAndroid.kt",
         "ui/chat/components/RagDetailsSheet.kt",
+        "ui/chat/components/RagDetailsSheetAndroid.kt",
         "ui/chat/SessionSettingsSheet.kt",
         "ui/chat/PipelineBubble.kt",
         "ui/chat/ChatInlineComponents.kt",
         "ui/common/MarkdownText.kt",
+        "ui/common/MarkdownTextAndroid.kt",
         "ui/common/AgentAvatar.kt",
         "ui/rag/KnowledgeDebugSettingsScreen.kt",
+        "ui/rag/KnowledgeDebugSettingsScreenAndroid.kt",
         "ui/rag/KnowledgeBaseSettingsScreen.kt",
+        "ui/rag/KnowledgeBaseSettingsScreenAndroid.kt",
         "ui/hub/AgentEditSections.kt",
         "ui/settings/ProviderModelsScreen.kt",
+        "ui/settings/ProviderModelsScreenAndroid.kt",
     )
 
     private val requiredKeys = listOf(
@@ -122,7 +129,7 @@ class ReleaseReachableUiLocalizationContractTest {
         assertThat(pipeline).contains("stringResource(R.string.chat_action_regenerate)")
         assertThat(pipeline).contains("stringResource(R.string.chat_action_delete)")
         assertThat(avatar).contains("Role.Button")
-        assertThat(avatar).contains("R.string.agent_avatar_edit")
+        assertThat(avatar).contains("Res.string.agent_avatar_edit")
         assertThat(avatar).contains("onClickLabel = avatarDescription")
         assertThat(inline).contains("ragInlineSummary(")
         assertThat(inline).contains("R.string.chat_inline_retrieval_knowledge_completed")
@@ -169,13 +176,11 @@ class ReleaseReachableUiLocalizationContractTest {
         assertThat(resourceKeys(english)).containsExactlyElementsIn(resourceKeys(chinese))
     }
 
-    private fun source(relative: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/$relative"),
-    ).toString(Charsets.UTF_8)
+    private fun source(relative: String): String =
+        resolveSharedSource(nativeUiRoot, relative).readText()
 
-    private fun resource(relative: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/res/$relative"),
-    ).toString(Charsets.UTF_8)
+    private fun resource(relative: String): String =
+        nativeUiRoot.resolve("shared/src/androidMain/res/$relative").readText()
 
     private fun valueOf(xml: String, key: String): String {
         val pattern = Regex("<string name=\\\"${Regex.escape(key)}\\\">(.*?)</string>")

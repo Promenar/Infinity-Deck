@@ -35,10 +35,10 @@ import com.promenar.infinity.domain.mediagen.MediaCapabilities
 import com.promenar.infinity.domain.mediagen.MediaChannel
 import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.domain.mediagen.WorkflowFieldSpec
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
-import java.nio.file.Files
-import java.nio.file.Path
 
 class ProductionPostProcessAndPlanningAuditFixesTest {
     private val ep1 = Episode("S1E01", 1, "青石雨巷")
@@ -237,16 +237,13 @@ class ProductionPostProcessAndPlanningAuditFixesTest {
         // 真实参考图数为 6（> 缩略图上限 4）。
         assertThat(prod.importedReferencePaths(shot)).hasSize(6)
 
-        fun productionSource(name: String): String {
-            val path = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/production/$name").let {
-                if (Files.exists(it)) it else Path.of("src/androidMain/kotlin/com/promenar/infinity/ui/production/$name")
-            }
-            return Files.readString(path)
-        }
+        val nativeUiRoot = findNativeUiRoot()
+        fun productionSource(name: String): String =
+            resolveSharedSource(nativeUiRoot, "ui/production/$name").readText()
         val tabsSource = productionSource("ProductionTabs.kt")
         assertThat(tabsSource).contains("val allPaths = production.importedReferencePaths(shot)")
         assertThat(tabsSource).contains("val previewPaths = allPaths.take(4)")
-        assertThat(tabsSource).contains("R.string.p2_ref_count_compact, allPaths.size")
+        assertThat(tabsSource).contains("Res.string.p2_ref_count_compact, allPaths.size")
         assertThat(tabsSource).contains("externalExpanded = reviewOpen")
         assertThat(tabsSource).contains("ProductionInlineReviewSlot(")
 

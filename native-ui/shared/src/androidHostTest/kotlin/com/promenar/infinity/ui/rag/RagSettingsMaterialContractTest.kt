@@ -1,11 +1,12 @@
 package com.promenar.infinity.ui.rag
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class RagSettingsMaterialContractTest {
+    private val nativeUiRoot = findNativeUiRoot()
     private val sources = mapOf(
         "global" to source("ui/rag/KnowledgeBaseSettingsScreen.kt"),
         "advanced" to source("ui/rag/KnowledgeDebugSettingsScreen.kt"),
@@ -98,7 +99,6 @@ class RagSettingsMaterialContractTest {
         assertThat(screen).doesNotContain("AlertDialog(")
     }
 
-    private fun source(relativePath: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/$relativePath"),
-    ).toString(Charsets.UTF_8)
+    private fun source(relativePath: String): String =
+        resolveSharedSource(nativeUiRoot, relativePath).readText()
 }

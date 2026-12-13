@@ -1,13 +1,14 @@
 package com.promenar.infinity.navigation
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class OpenGenerationNavigationContractTest {
-    private val activity = read("shared/src/androidMain/kotlin/com/promenar/infinity/MainActivity.kt")
-    private val navGraph = read("shared/src/androidMain/kotlin/com/promenar/infinity/navigation/NavGraph.kt")
+    private val nativeUiRoot = findNativeUiRoot()
+    private val activity = read("MainActivity.kt")
+    private val navGraph = read("navigation/NavGraphAndroid.kt")
 
     @Test
     fun `冷启动与singleTask新Intent都进入一次性OPEN路由`() {
@@ -33,7 +34,7 @@ class OpenGenerationNavigationContractTest {
             .isGreaterThan(effect.indexOf("navController.navigate"))
     }
 
-    private fun read(path: String) = Files.readAllBytes(Path.of(path)).toString(Charsets.UTF_8)
+    private fun read(path: String) = resolveSharedSource(nativeUiRoot, path).readText()
 
     private fun functionBody(source: String, signature: String): String {
         val start = source.indexOf(signature)

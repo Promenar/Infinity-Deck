@@ -1,11 +1,12 @@
 package com.promenar.infinity.ui.settings
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 
 class SettingsAiAppearanceVisualContractTest {
+    private val nativeUiRoot = findNativeUiRoot()
     @Test
     fun `外观页使用统一设置骨架分组和扁平控件`() {
         val source = source("ThemeScreen.kt")
@@ -62,7 +63,6 @@ class SettingsAiAppearanceVisualContractTest {
         assertThat(source).doesNotContain("style = MaterialTheme.typography.titleSmall")
     }
 
-    private fun source(fileName: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/$fileName"),
-    ).toString(Charsets.UTF_8)
+    private fun source(fileName: String): String =
+        resolveSharedSource(nativeUiRoot, "ui/settings/$fileName").readText()
 }

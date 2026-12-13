@@ -1,24 +1,27 @@
 package com.promenar.infinity.release
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class ReleaseLocalInferenceSurfaceContractTest {
+    private val nativeUiRoot = findNativeUiRoot()
+
     @Test
     fun `设置入口和 Provider 预设均受本地推理构建能力约束`() {
-        val settings = source("ui/hub/UserSettingsHomeScreen.kt")
-        val providerForm = source("ui/settings/ProviderFormScreen.kt")
+        val settings = source("ui/hub/UserSettingsHomeScreen.kt") + "\n" +
+            source("ui/hub/UserSettingsHomeScreenAndroid.kt")
+        val providerForm = source("ui/settings/ProviderFormScreen.kt") + "\n" +
+            source("ui/settings/ProviderFormScreenAndroid.kt")
         val application = source("InfinityApplication.kt")
         val mainActivity = source("MainActivity.kt")
-        val buildScript = Files.readAllBytes(Path.of("app/build.gradle.kts"))
-            .toString(Charsets.UTF_8)
+        val buildScript = nativeUiRoot.resolve("app/build.gradle.kts").readText()
         val minifiedTestBuildType = buildScript
             .substringAfter("create(\"minifiedTest\") {")
             .substringBefore("        release {")
         val releaseBuildType = buildScript.substringAfter("        release {")
-        val navGraph = source("navigation/NavGraph.kt")
+        val navGraph = source("navigation/NavGraphAndroid.kt")
         val chatViewModel = source("ui/chat/ChatViewModel.kt")
         val sessionSettings = source("ui/chat/SessionSettingsSheet.kt")
 
@@ -46,7 +49,6 @@ class ReleaseLocalInferenceSurfaceContractTest {
         assertThat(sessionSettings).contains("filterLocalInferenceModels")
     }
 
-    private fun source(relative: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/$relative"),
-    ).toString(Charsets.UTF_8)
+    private fun source(relative: String): String =
+        resolveSharedSource(nativeUiRoot, relative).readText()
 }

@@ -1,11 +1,12 @@
 package com.promenar.infinity.ui.settings
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.jupiter.api.Test
 
 class ProviderModelsScreenContractTest {
+    private val nativeUiRoot = findNativeUiRoot()
     @Test
     fun `顶栏只放添加与溢出菜单且同步移到搜索栏下的状态条`() {
         val source = readProviderModelsSource()
@@ -63,6 +64,7 @@ class ProviderModelsScreenContractTest {
         assertThat(source).doesNotContain("ModelCatalogStatusLine")
         assertThat(source).doesNotContain("item(\"catalog\")")
         assertThat(source).doesNotContain("R.string.model_catalog_")
+        assertThat(source).doesNotContain("Res.string.model_catalog_")
         val notice = extractBetween(
             source,
             "internal fun ModelSpecLibraryFailureNotice(",
@@ -84,7 +86,7 @@ class ProviderModelsScreenContractTest {
 
         // 能力摘要是一行图标组（读屏合并为一句描述），不是可换行的标签墙。
         assertThat(row).contains("ModelCapabilityBadges(")
-        assertThat(row).contains("R.string.provider_models_capabilities_description")
+        assertThat(row).contains("Res.string.provider_models_capabilities_description")
         assertThat(row).contains("model.remoteModelId.ifBlank")
         assertThat(row).contains("UiTags.providerModelsModelCard(model.id)")
         assertThat(row).contains("UiTags.providerModelsRemoteId(model.id)")
@@ -184,7 +186,7 @@ class ProviderModelsScreenContractTest {
 
     @Test
     fun `route still wires real settings viewmodel with provider filters and callbacks`() {
-        val source = readProviderModelsSource()
+        val source = readProviderModelsAndroidSource()
 
         assertThat(source).contains("val app = context.applicationContext as InfinityApplication")
         assertThat(source).contains("SettingsViewModel.factory(app)")
@@ -265,20 +267,15 @@ class ProviderModelsScreenContractTest {
         return source.substring(start, end)
     }
 
-    private fun readProviderModelsSource(): String = read(
-        "shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/ProviderModelsScreen.kt",
-    )
+    private fun readProviderModelsSource(): String =
+        resolveSharedSource(nativeUiRoot, "ui/settings/ProviderModelsScreen.kt").readText()
 
-    private fun readEditorSource(): String = read(
-        "shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/ModelEditorScreen.kt",
-    )
+    private fun readProviderModelsAndroidSource(): String =
+        resolveSharedSource(nativeUiRoot, "ui/settings/ProviderModelsScreenAndroid.kt").readText()
 
-    private fun readUiTags(): String = read(
-        "shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt",
-    )
+    private fun readEditorSource(): String =
+        resolveSharedSource(nativeUiRoot, "ui/settings/ModelEditorScreen.kt").readText()
 
-    private fun read(path: String): String = String(
-        Files.readAllBytes(Path.of(path)),
-        Charsets.UTF_8,
-    )
+    private fun readUiTags(): String =
+        resolveSharedSource(nativeUiRoot, "ui/testing/UiTags.kt").readText()
 }

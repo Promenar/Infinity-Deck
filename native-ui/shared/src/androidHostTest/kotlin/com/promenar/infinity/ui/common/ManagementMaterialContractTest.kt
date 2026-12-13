@@ -1,7 +1,8 @@
 package com.promenar.infinity.ui.common
 
 import com.google.common.truth.Truth.assertThat
-import java.io.File
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 /**
@@ -9,17 +10,12 @@ import org.junit.Test
  * 绕过主题 token 的页面节奏。
  */
 class ManagementMaterialContractTest {
-    private val projectRoot = File(System.getProperty("user.dir") ?: ".").let { root ->
-        if (root.resolve("src/androidMain").isDirectory) root else root.resolve("shared")
-    }
+    private val nativeUiRoot = findNativeUiRoot()
 
-    private fun source(name: String): String = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/common/$name.kt",
-    ).readText()
+    private fun source(name: String): String = sourceFile(name).readText()
 
-    private fun sourceFile(name: String) = projectRoot.resolve(
-        "src/androidMain/kotlin/com/promenar/infinity/ui/common/$name.kt",
-    )
+    private fun sourceFile(name: String) =
+        resolveSharedSource(nativeUiRoot, "ui/common/$name.kt")
 
     @Test
     fun `settings item is a flexible continuous row with button semantics`() {
