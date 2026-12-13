@@ -1,9 +1,6 @@
 package com.promenar.infinity.ui.chat
 
-import android.view.WindowManager
-import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import java.util.WeakHashMap
 
 /**
@@ -38,22 +35,14 @@ internal class SecureWindowCounter<K : Any> {
     fun holders(key: K): Int = entries[key]?.count ?: 0
 }
 
-private val secureWindows = SecureWindowCounter<android.view.Window>()
-
 /**
- * [active] 期间给当前 Activity 窗口加 FLAG_SECURE：禁止截屏、录屏与最近任务预览。
- * 多处同时生效时按计数保留，任一处结束不会清掉其他卡的保护。预览与无 Activity 时不做任何事。
+ * [active] 期间给当前平台窗口施加防截屏/录屏保护（Android 叠加 FLAG_SECURE，桌面端静默空实现）。
+ * 多处同时生效时按计数保留，任一处结束不会清掉其他卡的保护。
  */
 @Composable
 internal fun SecureWindowEffect(active: Boolean) {
-    val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window, active) {
-        if (!active) return@DisposableEffect onDispose { }
-        val set: (Boolean) -> Unit = { secure ->
-            if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        secureWindows.acquire(window, { window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }, set)
-        onDispose { secureWindows.release(window, set) }
-    }
+    PlatformSecureWindowEffect(active = active)
 }
+
+@Composable
+internal expect fun PlatformSecureWindowEffect(active: Boolean)

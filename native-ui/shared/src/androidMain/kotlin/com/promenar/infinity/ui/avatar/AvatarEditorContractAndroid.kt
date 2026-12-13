@@ -7,20 +7,6 @@ import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.content.IntentCompat
 
-internal data class AvatarEditorRequest(
-    val source: Uri,
-    val destination: Uri,
-)
-
-internal sealed interface AvatarEditorResult {
-    /** 输出文件 Uri；取消或失败时由调用方清理。 */
-    val destination: Uri?
-
-    data class Saved(override val destination: Uri) : AvatarEditorResult
-    data class Failed(override val destination: Uri?) : AvatarEditorResult
-    data class Cancelled(override val destination: Uri?) : AvatarEditorResult
-}
-
 /** 启动头像编辑器并取回 512×512 JPEG 的输出位置。 */
 internal class AvatarEditorContract : ActivityResultContract<AvatarEditorRequest, AvatarEditorResult>() {
 

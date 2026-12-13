@@ -1,12 +1,13 @@
 package com.promenar.infinity.ui.annotation
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
-import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,16 +21,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.materialIcon
-import androidx.compose.material.icons.materialPath
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.materialIcon
+import androidx.compose.material.icons.materialPath
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropSquare
@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,7 +53,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,22 +69,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,11 +85,57 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.media.ImageAnnotation
 import com.promenar.infinity.domain.media.ImageAnnotationExport
 import com.promenar.infinity.domain.media.ImageAnnotationKind
 import com.promenar.infinity.domain.media.ImageAnnotationSource
+import com.promenar.infinity.platform.LegacyImageUri
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.annotation_cd_close
+import com.promenar.infinity.resources.annotation_cd_redo
+import com.promenar.infinity.resources.annotation_cd_reset_zoom
+import com.promenar.infinity.resources.annotation_cd_size
+import com.promenar.infinity.resources.annotation_cd_undo
+import com.promenar.infinity.resources.annotation_color_black
+import com.promenar.infinity.resources.annotation_color_blue
+import com.promenar.infinity.resources.annotation_color_gray
+import com.promenar.infinity.resources.annotation_color_green
+import com.promenar.infinity.resources.annotation_color_orange
+import com.promenar.infinity.resources.annotation_color_red
+import com.promenar.infinity.resources.annotation_color_white
+import com.promenar.infinity.resources.annotation_color_yellow
+import com.promenar.infinity.resources.annotation_discard_cancel
+import com.promenar.infinity.resources.annotation_discard_confirm
+import com.promenar.infinity.resources.annotation_discard_message
+import com.promenar.infinity.resources.annotation_discard_title
+import com.promenar.infinity.resources.annotation_done
+import com.promenar.infinity.resources.annotation_hint_markup
+import com.promenar.infinity.resources.annotation_hint_mask
+import com.promenar.infinity.resources.annotation_hint_sketch
+import com.promenar.infinity.resources.annotation_kind_markup
+import com.promenar.infinity.resources.annotation_kind_mask
+import com.promenar.infinity.resources.annotation_load_failed
+import com.promenar.infinity.resources.annotation_loading
+import com.promenar.infinity.resources.annotation_notice_conflict
+import com.promenar.infinity.resources.annotation_notice_empty
+import com.promenar.infinity.resources.annotation_notice_failed
+import com.promenar.infinity.resources.annotation_notice_resize
+import com.promenar.infinity.resources.annotation_notice_resize_action
+import com.promenar.infinity.resources.annotation_size_large
+import com.promenar.infinity.resources.annotation_size_medium
+import com.promenar.infinity.resources.annotation_size_small
+import com.promenar.infinity.resources.annotation_text_place
+import com.promenar.infinity.resources.annotation_text_placeholder
+import com.promenar.infinity.resources.annotation_too_large
+import com.promenar.infinity.resources.annotation_tool_arrow
+import com.promenar.infinity.resources.annotation_tool_brush
+import com.promenar.infinity.resources.annotation_tool_clear
+import com.promenar.infinity.resources.annotation_tool_eraser
+import com.promenar.infinity.resources.annotation_tool_line
+import com.promenar.infinity.resources.annotation_tool_pen
+import com.promenar.infinity.resources.annotation_tool_rect
+import com.promenar.infinity.resources.annotation_tool_text
+import com.promenar.infinity.resources.annotation_tool_unbrush
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -108,24 +150,25 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityPureDarkTheme
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
-import com.promenar.infinity.ui.testing.UiTags
-import java.nio.ByteBuffer
 import kotlin.math.hypot
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import kotlinx.serialization.Serializable
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 查看器里“标注”按钮的入口，参数为当前会话工作区内的图片路径；只在对话页提供。 */
-val LocalImageAnnotationLauncher = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
+val LocalImageAnnotationLauncher = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /** 打开画板的对象。 */
 sealed interface AnnotationTarget {
@@ -133,16 +176,16 @@ sealed interface AnnotationTarget {
     data class WorkspaceImage(val path: String, val initial: ImageAnnotation? = null) : AnnotationTarget
 
     /** 输入框里尚未入工作区的图片。 */
-    data class ComposerImage(val uri: Uri) : AnnotationTarget
+    data class ComposerImage(val uri: LegacyImageUri) : AnnotationTarget
 
     data class Sketch(val initial: ImageAnnotation? = null) : AnnotationTarget
 }
 
-@kotlinx.serialization.Serializable
+@Serializable
 private data class SavedAnnotationTarget(val type: String, val value: String? = null, val initial: ImageAnnotation? = null)
 
 /** 画板对象随界面重建（折叠屏开合、深浅色切换）保存与恢复。 */
-val AnnotationTargetSaver = androidx.compose.runtime.saveable.Saver<AnnotationTarget?, String>(
+val AnnotationTargetSaver = Saver<AnnotationTarget?, String>(
     save = { target ->
         val saved = when (target) {
             null -> null
@@ -156,7 +199,7 @@ val AnnotationTargetSaver = androidx.compose.runtime.saveable.Saver<AnnotationTa
         runCatching { BoardJson.decodeFromString(SavedAnnotationTarget.serializer(), encoded) }.getOrNull()?.let { saved ->
             when (saved.type) {
                 "workspace" -> saved.value?.let { AnnotationTarget.WorkspaceImage(it, saved.initial) }
-                "composer" -> saved.value?.let { AnnotationTarget.ComposerImage(Uri.parse(it)) }
+                "composer" -> saved.value?.let { AnnotationTarget.ComposerImage(parseAnnotationImageUri(it)) }
                 "sketch" -> AnnotationTarget.Sketch(saved.initial)
                 else -> null
             }
@@ -173,12 +216,22 @@ private const val ComposerSourceMaxEdge = 2048
 /** 工作区原图必须按原尺寸打开（图层尺寸要与之一致），超过该像素数时拒绝。 */
 private const val WorkspaceSourceMaxPixels = 40_000_000L
 
-private class BoardImageTooLarge : IllegalStateException()
+internal class BoardImageTooLarge : IllegalStateException()
+
+internal interface AnnotationPlatformImageLoader {
+    fun decodeWorkspace(bytes: ByteArray, maxPixels: Long): AnnotationPlatformBitmap
+    fun decodeComposer(uri: LegacyImageUri, maxEdge: Int): AnnotationPlatformBitmap
+}
+
+@Composable
+internal expect fun rememberAnnotationPlatformImageLoader(): AnnotationPlatformImageLoader
+
+internal expect fun parseAnnotationImageUri(raw: String): LegacyImageUri
 
 private sealed interface SourceState {
     data object Loading : SourceState
-    class Ready(val bitmap: Bitmap?, val board: AnnotationBoard) : SourceState
-    class Failed(val messageRes: Int) : SourceState
+    class Ready(val bitmap: AnnotationPlatformBitmap?, val board: AnnotationBoard) : SourceState
+    class Failed(val messageRes: StringResource) : SourceState
 }
 
 /**
@@ -192,9 +245,9 @@ fun ImageAnnotationEditor(
     onExport: suspend (ImageAnnotationExport) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var savedBoard by androidx.compose.runtime.saveable.rememberSaveable(target) { mutableStateOf<String?>(null) }
-    val source by produceState<SourceState>(SourceState.Loading, target) {
+    val imageLoader = rememberAnnotationPlatformImageLoader()
+    var savedBoard by rememberSaveable(target) { mutableStateOf<String?>(null) }
+    val source by produceState<SourceState>(SourceState.Loading, target, imageLoader) {
         val restored = AnnotationBoard.parse(savedBoard)
         value = try {
             withContext(Dispatchers.IO) {
@@ -202,33 +255,43 @@ fun ImageAnnotationEditor(
                     is AnnotationTarget.Sketch -> {
                         val initial = target.initial
                         val size = SketchCanvasSizes[1]
-                        SourceState.Ready(null, restored?.takeIf { it.kind == ImageAnnotationKind.SKETCH }
-                            ?: AnnotationBoard.restore(initial?.editorState, ImageAnnotationKind.SKETCH,
-                                initial?.width ?: size.width, initial?.height ?: size.height))
+                        SourceState.Ready(
+                            null,
+                            restored?.takeIf { it.kind == ImageAnnotationKind.SKETCH }
+                                ?: AnnotationBoard.restore(
+                                    initial?.editorState,
+                                    ImageAnnotationKind.SKETCH,
+                                    initial?.width ?: size.width,
+                                    initial?.height ?: size.height,
+                                ),
+                        )
                     }
                     is AnnotationTarget.WorkspaceImage -> {
                         val bytes = readWorkspaceImage(target.path)
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                        if (bounds.outWidth.toLong() * bounds.outHeight > WorkspaceSourceMaxPixels) throw BoardImageTooLarge()
-                        val bitmap = decodeSoftware(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), maxEdge = null)
+                        val bitmap = imageLoader.decodeWorkspace(bytes, WorkspaceSourceMaxPixels)
                         val kind = target.initial?.kind?.takeIf { it != ImageAnnotationKind.SKETCH } ?: ImageAnnotationKind.MARKUP
-                        SourceState.Ready(bitmap, restored.matching(bitmap)
-                            ?: AnnotationBoard.restore(target.initial?.editorState, kind, bitmap.width, bitmap.height))
+                        SourceState.Ready(
+                            bitmap,
+                            restored.matching(bitmap)
+                                ?: AnnotationBoard.restore(target.initial?.editorState, kind, bitmap.width, bitmap.height),
+                        )
                     }
                     is AnnotationTarget.ComposerImage -> {
-                        val bitmap = decodeSoftware(ImageDecoder.createSource(context.contentResolver, target.uri), ComposerSourceMaxEdge)
-                        SourceState.Ready(bitmap, restored.matching(bitmap)
-                            ?: AnnotationBoard.blank(ImageAnnotationKind.MARKUP, bitmap.width, bitmap.height))
+                        val bitmap = imageLoader.decodeComposer(target.uri, ComposerSourceMaxEdge)
+                        SourceState.Ready(
+                            bitmap,
+                            restored.matching(bitmap)
+                                ?: AnnotationBoard.blank(ImageAnnotationKind.MARKUP, bitmap.width, bitmap.height),
+                        )
                     }
                 }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: BoardImageTooLarge) {
-            SourceState.Failed(R.string.annotation_too_large)
+            SourceState.Failed(Res.string.annotation_too_large)
         } catch (_: Exception) {
-            SourceState.Failed(R.string.annotation_load_failed)
+            SourceState.Failed(Res.string.annotation_load_failed)
         }
     }
 
@@ -239,17 +302,17 @@ fun ImageAnnotationEditor(
         val state = remember(ready) { ready?.let { AnnotationEditorState(it.board) } }
         LaunchedEffect(state) {
             val editor = state ?: return@LaunchedEffect
-            androidx.compose.runtime.snapshotFlow { editor.board }.collect { board ->
+            snapshotFlow { editor.board }.collect { board ->
                 savedBoard = board.snapshot().takeIf { it.length <= SavedBoardMaxChars }
             }
         }
         val requestClose = { if (state?.board?.hasAnyContent == true) confirmDiscard = true else onDismiss() }
         InfinityFullscreenDialog(onDismissRequest = requestClose, systemBarColor = barColor) {
             when (val current = source) {
-                SourceState.Loading -> EditorMessage(stringResource(R.string.annotation_loading), loading = true, onClose = onDismiss)
+                SourceState.Loading -> EditorMessage(stringResource(Res.string.annotation_loading), loading = true, onClose = onDismiss)
                 is SourceState.Failed -> EditorMessage(stringResource(current.messageRes), loading = false, onClose = onDismiss)
                 is SourceState.Ready -> {
-                    val image = remember(current.bitmap) { current.bitmap?.asImageBitmap() }
+                    val image = remember(current.bitmap) { current.bitmap?.asComposeImageBitmap() }
                     val scope = rememberCoroutineScope()
                     AnnotationEditorContent(
                         state = requireNotNull(state),
@@ -279,10 +342,10 @@ fun ImageAnnotationEditor(
             }
             if (confirmDiscard) {
                 InfinityConfirmDialog(
-                    title = stringResource(R.string.annotation_discard_title),
-                    message = stringResource(R.string.annotation_discard_message),
-                    confirmText = stringResource(R.string.annotation_discard_confirm),
-                    cancelText = stringResource(R.string.annotation_discard_cancel),
+                    title = stringResource(Res.string.annotation_discard_title),
+                    message = stringResource(Res.string.annotation_discard_message),
+                    confirmText = stringResource(Res.string.annotation_discard_confirm),
+                    cancelText = stringResource(Res.string.annotation_discard_cancel),
                     isDestructive = true,
                     onConfirm = { confirmDiscard = false; onDismiss() },
                     onCancel = { confirmDiscard = false },
@@ -292,45 +355,30 @@ fun ImageAnnotationEditor(
     }
 }
 
-private fun AnnotationBoard?.matching(bitmap: Bitmap): AnnotationBoard? =
+private fun AnnotationBoard?.matching(bitmap: AnnotationPlatformBitmap): AnnotationBoard? =
     this?.takeIf { it.kind != ImageAnnotationKind.SKETCH && it.width == bitmap.width && it.height == bitmap.height }
 
-private fun decodeSoftware(source: ImageDecoder.Source, maxEdge: Int?): Bitmap =
-    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        val width = info.size.width
-        val height = info.size.height
-        if (maxEdge != null && max(width, height) > maxEdge) {
-            val scale = maxEdge.toFloat() / max(width, height)
-            decoder.setTargetSize((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1))
-        }
-    }
-
 /** 按原始像素重绘图层与预览，在后台线程用独立的画笔完成。 */
-private suspend fun exportBoard(board: AnnotationBoard, bitmap: Bitmap?, target: AnnotationTarget): ImageAnnotationExport =
-    withContext(Dispatchers.Default) {
-        val renderer = AnnotationRenderer()
-        val layer = renderer.exportLayer(board.kind, board.ops, board.width, board.height)
-        val preview = renderer.exportPreview(board.kind, bitmap, board.ops, board.width, board.height)
-        try {
-            ImageAnnotationExport(
-                kind = board.kind,
-                width = board.width,
-                height = board.height,
-                layerPng = layer.encodePng(),
-                previewPng = preview.encodePng(),
-                source = when (target) {
-                    is AnnotationTarget.WorkspaceImage -> ImageAnnotationSource.Workspace(target.initial?.sourcePath ?: target.path)
-                    is AnnotationTarget.ComposerImage -> ImageAnnotationSource.Bytes(requireNotNull(bitmap).encodePng())
-                    is AnnotationTarget.Sketch -> ImageAnnotationSource.None
-                },
-                editorState = board.snapshot(),
-            )
-        } finally {
-            layer.recycle()
-            preview.recycle()
-        }
-    }
+private suspend fun exportBoard(
+    board: AnnotationBoard,
+    bitmap: AnnotationPlatformBitmap?,
+    target: AnnotationTarget,
+): ImageAnnotationExport = withContext(Dispatchers.Default) {
+    val renderer = AnnotationRenderer()
+    ImageAnnotationExport(
+        kind = board.kind,
+        width = board.width,
+        height = board.height,
+        layerPng = renderer.exportLayerPng(board.kind, board.ops, board.width, board.height),
+        previewPng = renderer.exportPreviewPng(board.kind, bitmap, board.ops, board.width, board.height),
+        source = when (target) {
+            is AnnotationTarget.WorkspaceImage -> ImageAnnotationSource.Workspace(target.initial?.sourcePath ?: target.path)
+            is AnnotationTarget.ComposerImage -> ImageAnnotationSource.Bytes(requireNotNull(bitmap).encodePng())
+            is AnnotationTarget.Sketch -> ImageAnnotationSource.None
+        },
+        editorState = board.snapshot(),
+    )
+}
 
 internal sealed interface EditorNotice {
     data object Empty : EditorNotice
@@ -366,8 +414,10 @@ internal class AnnotationEditorState(initial: AnnotationBoard) {
     val sizeLevel get() = sizes[kind] ?: 1
     private val baseScale: Float
         get() = if (stageSize == IntSize.Zero) 1f else
-            min((stageSize.width - stagePadding * 2) / board.width,
-                (stageSize.height - stagePadding * 2 - stageBottomReserve) / board.height).coerceAtLeast(0.01f)
+            min(
+                (stageSize.width - stagePadding * 2) / board.width,
+                (stageSize.height - stagePadding * 2 - stageBottomReserve) / board.height,
+            ).coerceAtLeast(0.01f)
     val scale get() = baseScale * zoom
 
     /** [bottomReserve] 为底部悬浮的撤销条留出的高度，未缩放时画布不被遮挡。 */
@@ -500,13 +550,16 @@ private fun EditorMessage(text: String, loading: Boolean, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
         InfinityIconButton(
             icon = Icons.Rounded.Close,
-            contentDescription = stringResource(R.string.annotation_cd_close),
+            contentDescription = stringResource(Res.string.annotation_cd_close),
             onClick = onClose,
             tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(4.dp),
         )
-        Column(Modifier.align(Alignment.Center).padding(InfinitySpacing.XLarge), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
+        Column(
+            Modifier.align(Alignment.Center).padding(InfinitySpacing.XLarge),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+        ) {
             if (loading) InfinityLoadingIndicator()
             Text(text, style = InfinityTypography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
@@ -523,108 +576,107 @@ internal fun AnnotationEditorContent(
     val colors = MaterialTheme.colorScheme
     val renderer = remember { AnnotationRenderer() }
     val density = LocalDensity.current
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides colors.onSurface) {
-    Column(
-        Modifier.fillMaxSize().background(colors.surfaceContainerLowest).imePadding().testTag(UiTags.ANNOTATION_EDITOR),
-    ) {
-        EditorTopBar(state, onClose, onDone)
-        NoticeBar(state)
-        Box(
-            Modifier.weight(1f).fillMaxWidth().clipToBounds()
-                .onSizeChanged { state.updateStage(it, with(density) { 14.dp.toPx() }, with(density) { 58.dp.toPx() }) }
-                .pointerInput(state) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        state.beginStroke(down.position, renderer.measurer)
-                        var transforming = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pressed = event.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
-                            if (pressed.size >= 2) {
-                                if (!transforming) { state.cancelStroke(); transforming = true }
-                                state.transformBy(event.calculateZoom(), event.calculatePan(), event.calculateCentroid())
-                            } else if (!transforming) {
-                                state.extendStroke(pressed.first().position, renderer.measurer)
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+        Column(
+            Modifier.fillMaxSize().background(colors.surfaceContainerLowest).imePadding().testTag(UiTags.ANNOTATION_EDITOR),
+        ) {
+            EditorTopBar(state, onClose, onDone)
+            NoticeBar(state)
+            Box(
+                Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                    .onSizeChanged { state.updateStage(it, with(density) { 14.dp.toPx() }, with(density) { 58.dp.toPx() }) }
+                    .pointerInput(state) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            state.beginStroke(down.position, renderer.measurer)
+                            var transforming = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+                                if (pressed.size >= 2) {
+                                    if (!transforming) { state.cancelStroke(); transforming = true }
+                                    state.transformBy(event.calculateZoom(), event.calculatePan(), event.calculateCentroid())
+                                } else if (!transforming) {
+                                    state.extendStroke(pressed.first().position, renderer.measurer)
+                                }
+                                event.changes.forEach { it.consume() }
                             }
-                            event.changes.forEach { it.consume() }
+                            if (!transforming) state.endStroke()
                         }
-                        if (!transforming) state.endStroke()
+                    }
+                    .testTag(UiTags.ANNOTATION_STAGE),
+            ) {
+                val outline = colors.outlineVariant
+                Canvas(Modifier.fillMaxSize()) {
+                    val board = state.board
+                    val scale = state.scale
+                    val origin = state.offset
+                    val drawnSize = Size(board.width * scale, board.height * scale)
+                    if (image != null) {
+                        drawImage(
+                            image,
+                            dstOffset = IntOffset(origin.x.roundToInt(), origin.y.roundToInt()),
+                            dstSize = IntSize(drawnSize.width.roundToInt(), drawnSize.height.roundToInt()),
+                            filterQuality = FilterQuality.Medium,
+                        )
+                    }
+                    drawRect(outline, origin, drawnSize, style = Stroke(1.dp.toPx()))
+                    val ops = state.draft?.let { board.ops + it } ?: board.ops
+                    renderer.drawStageOverlay(
+                        drawScope = this,
+                        board = board,
+                        ops = ops,
+                        scale = scale,
+                        origin = origin,
+                        drawnSize = drawnSize,
+                        hasSourceImage = image != null,
+                    )
+                }
+                Text(
+                    "${state.board.width}×${state.board.height}",
+                    style = InfinityTypography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 14.dp, vertical = 22.dp)
+                        .background(colors.surfaceContainerHigh.copy(alpha = 0.85f), InfinityShapeTokens.Small)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+                if (state.zoom > 1.01f) {
+                    val resetDescription = stringResource(Res.string.annotation_cd_reset_zoom)
+                    InfinityButton(
+                        text = "${(state.zoom * 100).roundToInt()}%",
+                        onClick = state::resetView,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                            .semantics { contentDescription = resetDescription },
+                    )
+                }
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh.copy(alpha = 0.92f),
+                    contentColor = colors.onSurface,
+                ) {
+                    Row {
+                        InfinityIconButton(
+                            icon = Icons.AutoMirrored.Rounded.Undo,
+                            contentDescription = stringResource(Res.string.annotation_cd_undo),
+                            onClick = state::undo,
+                            enabled = state.board.canUndo,
+                        )
+                        InfinityIconButton(
+                            icon = Icons.AutoMirrored.Rounded.Redo,
+                            contentDescription = stringResource(Res.string.annotation_cd_redo),
+                            onClick = state::redo,
+                            enabled = state.board.canRedo,
+                        )
                     }
                 }
-                .testTag(UiTags.ANNOTATION_STAGE),
-        ) {
-            val outline = colors.outlineVariant
-            Canvas(Modifier.fillMaxSize()) {
-                val board = state.board
-                val scale = state.scale
-                val origin = state.offset
-                val drawnSize = Size(board.width * scale, board.height * scale)
-                if (image != null) {
-                    drawImage(
-                        image,
-                        dstOffset = IntOffset(origin.x.roundToInt(), origin.y.roundToInt()),
-                        dstSize = IntSize(drawnSize.width.roundToInt(), drawnSize.height.roundToInt()),
-                        filterQuality = FilterQuality.Medium,
-                    )
-                }
-                drawRect(outline, origin, drawnSize, style = Stroke(1.dp.toPx()))
-                val ops = state.draft?.let { board.ops + it } ?: board.ops
-                drawIntoCanvas { canvas ->
-                    val native = canvas.nativeCanvas
-                    val saved = native.save()
-                    native.translate(origin.x, origin.y)
-                    native.clipRect(0f, 0f, drawnSize.width, drawnSize.height)
-                    if (image == null) renderer.drawPaper(native)
-                    if (board.kind == ImageAnnotationKind.MASK) renderer.drawMask(native, ops, scale, MaskTint, 128)
-                    else renderer.drawOps(native, ops, scale)
-                    native.restoreToCount(saved)
-                }
             }
-            Text(
-                "${state.board.width}×${state.board.height}",
-                style = InfinityTypography.labelSmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 14.dp, vertical = 22.dp)
-                    .background(colors.surfaceContainerHigh.copy(alpha = 0.85f), InfinityShapeTokens.Small)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-            if (state.zoom > 1.01f) {
-                val resetDescription = stringResource(R.string.annotation_cd_reset_zoom)
-                InfinityButton(
-                    text = "${(state.zoom * 100).roundToInt()}%",
-                    onClick = state::resetView,
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
-                        .semantics { contentDescription = resetDescription },
-                )
-            }
-            Surface(
-                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-                shape = CircleShape,
-                color = colors.surfaceContainerHigh.copy(alpha = 0.92f),
-                contentColor = colors.onSurface,
-            ) {
-                Row {
-                    InfinityIconButton(
-                        icon = Icons.AutoMirrored.Rounded.Undo,
-                        contentDescription = stringResource(R.string.annotation_cd_undo),
-                        onClick = state::undo,
-                        enabled = state.board.canUndo,
-                    )
-                    InfinityIconButton(
-                        icon = Icons.AutoMirrored.Rounded.Redo,
-                        contentDescription = stringResource(R.string.annotation_cd_redo),
-                        onClick = state::redo,
-                        enabled = state.board.canRedo,
-                    )
-                }
-            }
+            if (state.textAnchor != null) TextBar(state)
+            BottomPanel(state)
         }
-        if (state.textAnchor != null) TextBar(state)
-        BottomPanel(state)
-    }
     }
 }
 
@@ -637,7 +689,7 @@ private fun EditorTopBar(state: AnnotationEditorState, onClose: () -> Unit, onDo
     ) {
         InfinityIconButton(
             icon = Icons.Rounded.Close,
-            contentDescription = stringResource(R.string.annotation_cd_close),
+            contentDescription = stringResource(Res.string.annotation_cd_close),
             onClick = onClose,
         )
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -651,8 +703,8 @@ private fun EditorTopBar(state: AnnotationEditorState, onClose: () -> Unit, onDo
             } else {
                 InfinitySegmentedControl(
                     segments = listOf(
-                        InfinitySegment(ImageAnnotationKind.MARKUP, stringResource(R.string.annotation_kind_markup)),
-                        InfinitySegment(ImageAnnotationKind.MASK, stringResource(R.string.annotation_kind_mask)),
+                        InfinitySegment(ImageAnnotationKind.MARKUP, stringResource(Res.string.annotation_kind_markup)),
+                        InfinitySegment(ImageAnnotationKind.MASK, stringResource(Res.string.annotation_kind_mask)),
                     ),
                     selected = state.kind,
                     onSelect = state::switchKind,
@@ -660,7 +712,7 @@ private fun EditorTopBar(state: AnnotationEditorState, onClose: () -> Unit, onDo
             }
         }
         InfinityPillButton(
-            text = stringResource(R.string.annotation_done),
+            text = stringResource(Res.string.annotation_done),
             onClick = onDone,
             tone = InfinityPillTone.PRIMARY,
             enabled = !state.busy,
@@ -673,12 +725,12 @@ private fun EditorTopBar(state: AnnotationEditorState, onClose: () -> Unit, onDo
 @Composable
 private fun NoticeBar(state: AnnotationEditorState) {
     val notice = state.notice
-    val conflictName = stringResource(if (state.kind == ImageAnnotationKind.MASK) R.string.annotation_kind_mask else R.string.annotation_kind_markup)
+    val conflictName = stringResource(if (state.kind == ImageAnnotationKind.MASK) Res.string.annotation_kind_mask else Res.string.annotation_kind_markup)
     val text = when (notice) {
-        EditorNotice.Empty -> stringResource(R.string.annotation_notice_empty)
-        is EditorNotice.Resize -> stringResource(R.string.annotation_notice_resize)
-        is EditorNotice.Failed -> stringResource(R.string.annotation_notice_failed, notice.message)
-        null -> if (state.board.hasConflictingLayer) stringResource(R.string.annotation_notice_conflict, conflictName) else return
+        EditorNotice.Empty -> stringResource(Res.string.annotation_notice_empty)
+        is EditorNotice.Resize -> stringResource(Res.string.annotation_notice_resize)
+        is EditorNotice.Failed -> stringResource(Res.string.annotation_notice_failed, notice.message)
+        null -> if (state.board.hasConflictingLayer) stringResource(Res.string.annotation_notice_conflict, conflictName) else return
     }
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)
@@ -689,7 +741,7 @@ private fun NoticeBar(state: AnnotationEditorState) {
         Text(text, style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
         if (notice is EditorNotice.Resize) {
             InfinityButton(
-                text = stringResource(R.string.annotation_notice_resize_action),
+                text = stringResource(Res.string.annotation_notice_resize_action),
                 onClick = { state.applySketchSize(notice.size) },
                 variant = InfinityButtonVariant.AccentSurface,
                 size = InfinityButtonSize.Compact,
@@ -713,13 +765,13 @@ private fun TextBar(state: AnnotationEditorState) {
             value = text,
             onValueChange = { text = it },
             singleLine = true,
-            placeholder = { Text(stringResource(R.string.annotation_text_placeholder)) },
+            placeholder = { Text(stringResource(Res.string.annotation_text_placeholder)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { state.placeText(text) }),
             textStyle = InfinityTypography.bodyLarge.forInput(),
             modifier = Modifier.weight(1f).focusRequester(focus).testTag(UiTags.ANNOTATION_TEXT_INPUT),
         )
-        InfinityPillButton(text = stringResource(R.string.annotation_text_place), onClick = { state.placeText(text) }, tone = InfinityPillTone.PRIMARY)
+        InfinityPillButton(text = stringResource(Res.string.annotation_text_place), onClick = { state.placeText(text) }, tone = InfinityPillTone.PRIMARY)
     }
 }
 
@@ -751,7 +803,7 @@ private fun BottomPanel(state: AnnotationEditorState) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.kind == ImageAnnotationKind.MASK) {
                 InfinityPillButton(
-                    text = stringResource(R.string.annotation_tool_clear),
+                    text = stringResource(Res.string.annotation_tool_clear),
                     onClick = state::clear,
                     enabled = !state.board.isEmpty,
                     compact = true,
@@ -775,9 +827,13 @@ private fun BottomPanel(state: AnnotationEditorState) {
             }
             Spacer(Modifier.weight(1f))
             val sizeLabel = stringResource(
-                when (state.sizeLevel) { 0 -> R.string.annotation_size_small; 2 -> R.string.annotation_size_large; else -> R.string.annotation_size_medium },
+                when (state.sizeLevel) {
+                    0 -> Res.string.annotation_size_small
+                    2 -> Res.string.annotation_size_large
+                    else -> Res.string.annotation_size_medium
+                },
             )
-            val sizeDescription = stringResource(R.string.annotation_cd_size, sizeLabel)
+            val sizeDescription = stringResource(Res.string.annotation_cd_size, sizeLabel)
             InfinityIconButton(
                 onClick = { state.cycleSize() },
                 variant = InfinityIconButtonVariant.Outline,
@@ -797,9 +853,9 @@ private fun BottomPanel(state: AnnotationEditorState) {
             Text(
                 stringResource(
                     when (state.kind) {
-                        ImageAnnotationKind.MARKUP -> R.string.annotation_hint_markup
-                        ImageAnnotationKind.MASK -> R.string.annotation_hint_mask
-                        ImageAnnotationKind.SKETCH -> R.string.annotation_hint_sketch
+                        ImageAnnotationKind.MARKUP -> Res.string.annotation_hint_markup
+                        ImageAnnotationKind.MASK -> Res.string.annotation_hint_mask
+                        ImageAnnotationKind.SKETCH -> Res.string.annotation_hint_sketch
                     },
                 ),
                 style = InfinityTypography.bodySmall,
@@ -811,15 +867,15 @@ private fun BottomPanel(state: AnnotationEditorState) {
     }
 }
 
-private fun toolLabel(tool: BoardTool) = when (tool) {
-    BoardTool.PEN -> R.string.annotation_tool_pen
-    BoardTool.ARROW -> R.string.annotation_tool_arrow
-    BoardTool.LINE -> R.string.annotation_tool_line
-    BoardTool.RECT -> R.string.annotation_tool_rect
-    BoardTool.TEXT -> R.string.annotation_tool_text
-    BoardTool.ERASER -> R.string.annotation_tool_eraser
-    BoardTool.BRUSH -> R.string.annotation_tool_brush
-    BoardTool.UNBRUSH -> R.string.annotation_tool_unbrush
+private fun toolLabel(tool: BoardTool): StringResource = when (tool) {
+    BoardTool.PEN -> Res.string.annotation_tool_pen
+    BoardTool.ARROW -> Res.string.annotation_tool_arrow
+    BoardTool.LINE -> Res.string.annotation_tool_line
+    BoardTool.RECT -> Res.string.annotation_tool_rect
+    BoardTool.TEXT -> Res.string.annotation_tool_text
+    BoardTool.ERASER -> Res.string.annotation_tool_eraser
+    BoardTool.BRUSH -> Res.string.annotation_tool_brush
+    BoardTool.UNBRUSH -> Res.string.annotation_tool_unbrush
 }
 
 private fun toolIcon(tool: BoardTool): ImageVector = when (tool) {
@@ -833,21 +889,21 @@ private fun toolIcon(tool: BoardTool): ImageVector = when (tool) {
     BoardTool.UNBRUSH -> Icons.Rounded.FormatColorReset
 }
 
-private fun colorName(argb: Int) = when (argb) {
-    0xFFFF3B30.toInt() -> R.string.annotation_color_red
-    0xFFFFCC00.toInt() -> R.string.annotation_color_yellow
-    0xFF34C759.toInt() -> R.string.annotation_color_green
-    0xFF0A84FF.toInt() -> R.string.annotation_color_blue
-    0xFFFFFFFF.toInt() -> R.string.annotation_color_white
-    0xFF1C1C1E.toInt() -> R.string.annotation_color_black
-    0xFF8E8E93.toInt() -> R.string.annotation_color_gray
-    else -> R.string.annotation_color_orange
+private fun colorName(argb: Int): StringResource = when (argb) {
+    0xFFFF3B30.toInt() -> Res.string.annotation_color_red
+    0xFFFFCC00.toInt() -> Res.string.annotation_color_yellow
+    0xFF34C759.toInt() -> Res.string.annotation_color_green
+    0xFF0A84FF.toInt() -> Res.string.annotation_color_blue
+    0xFFFFFFFF.toInt() -> Res.string.annotation_color_white
+    0xFF1C1C1E.toInt() -> Res.string.annotation_color_black
+    0xFF8E8E93.toInt() -> Res.string.annotation_color_gray
+    else -> Res.string.annotation_color_orange
 }
 
 /** Material 图标库没有橡皮，按 24dp 网格画一个实心轮廓（奇偶填充挖出内部），由 Icon 着色。 */
 private val EraserIcon: ImageVector by lazy {
     materialIcon(name = "Rounded.Eraser") {
-        materialPath(pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd) {
+        materialPath(pathFillType = PathFillType.EvenOdd) {
             moveTo(11.4f, 4.2f); lineTo(19.8f, 12.6f); lineTo(13.2f, 19.2f); lineTo(7.4f, 19.2f); lineTo(2.2f, 14f); close()
             moveTo(11.4f, 6.75f); lineTo(17.25f, 12.6f); lineTo(12.45f, 17.4f); lineTo(8.15f, 17.4f); lineTo(4.75f, 14f); close()
             moveTo(7.3f, 10.85f); lineTo(8.55f, 9.6f); lineTo(14.4f, 15.45f); lineTo(13.15f, 16.7f); close()

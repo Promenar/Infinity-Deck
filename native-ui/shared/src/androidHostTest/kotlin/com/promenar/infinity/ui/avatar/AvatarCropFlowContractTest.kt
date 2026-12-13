@@ -9,14 +9,18 @@ class AvatarCropFlowContractTest {
     private fun file(path: String): String =
         Files.readAllBytes(Path.of(path)).toString(Charsets.UTF_8)
 
-    private fun source(path: String): String = file("shared/src/androidMain/kotlin/com/promenar/infinity/$path")
+    private fun source(path: String): String {
+        val shared = Path.of("shared/src/jvmSharedMain/kotlin/com/promenar/infinity/$path")
+        val target = if (Files.isRegularFile(shared)) shared else Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/$path")
+        return Files.readAllBytes(target).toString(Charsets.UTF_8)
+    }
 
     private val agentEdit = source("ui/hub/AgentEditScreen.kt")
     private val userSettings = source("ui/hub/UserSettingsHomeScreen.kt")
     private val agentAvatar = source("ui/common/AgentAvatar.kt")
-    private val launcher = source("ui/avatar/AvatarCropLauncher.kt")
+    private val launcher = source("ui/avatar/AvatarCropLauncherAndroid.kt")
     private val editorScreen = source("ui/avatar/AvatarEditorScreen.kt")
-    private val editorActivity = source("ui/avatar/AvatarEditorActivity.kt")
+    private val editorActivity = source("ui/avatar/AvatarEditorActivityAndroid.kt")
 
     @Test
     fun `agent and user avatar imports share the same crop launcher`() {
@@ -37,8 +41,8 @@ class AvatarCropFlowContractTest {
 
     @Test
     fun `editor exposes explicit completion, zoom controls, tools and live previews`() {
-        assertThat(editorScreen).contains("R.string.avatar_editor_done")
-        assertThat(editorScreen).contains("R.string.avatar_editor_close")
+        assertThat(editorScreen).contains("Res.string.avatar_editor_done")
+        assertThat(editorScreen).contains("Res.string.avatar_editor_close")
         assertThat(editorScreen).contains("InfinitySlider(")
         listOf("rotateClockwise", "mirrorHorizontally", "initialState()", "toggleZoom").forEach {
             assertThat(editorScreen).contains(it)

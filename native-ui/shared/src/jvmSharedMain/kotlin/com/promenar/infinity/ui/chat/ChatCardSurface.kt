@@ -20,17 +20,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.interactive_async_badge
+import com.promenar.infinity.resources.interactive_async_badge_idle
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
-import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinityTypography
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 会话与检视器原子卡片共用的熏黑表面令牌：
@@ -81,7 +83,7 @@ internal fun InteractiveAsyncBadge(
             )
             Text(
                 text = stringResource(
-                    if (agentRunning) R.string.interactive_async_badge else R.string.interactive_async_badge_idle,
+                    if (agentRunning) Res.string.interactive_async_badge else Res.string.interactive_async_badge_idle,
                 ),
                 style = InfinityTypography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

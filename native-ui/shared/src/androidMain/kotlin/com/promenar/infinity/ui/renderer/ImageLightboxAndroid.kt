@@ -1,0 +1,209 @@
+package com.promenar.infinity.ui.renderer
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import coil3.ImageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+internal actual fun rememberPlatformImageLightboxDefaultActions(): PlatformImageLightboxDefaultActions {
+    val context = LocalContext.current
+    return remember(context) { AndroidImageLightboxDefaultActions(context) }
+}
+
+private class AndroidImageLightboxDefaultActions(
+    private val context: Context,
+) : PlatformImageLightboxDefaultActions {
+    override suspend fun saveImage(imageUrl: String, feedback: LightboxDefaultFeedback) {
+        saveImageToGallery(context, imageUrl, feedback)
+    }
+
+    override suspend fun shareImage(imageUrl: String, feedback: LightboxDefaultFeedback) {
+        shareImage(context, imageUrl, feedback)
+    }
+
+    override suspend fun setAsWallpaper(model: Any, dark: Boolean, successMessage: String, failureMessage: String) {
+        applyLightboxImageAsWallpaper(
+            context = context,
+            model = model,
+            dark = dark,
+            successMessage = successMessage,
+            failureMessage = failureMessage,
+        )
+    }
+}
+
+private suspend fun loadImageBitmap(context: Context, model: Any): Bitmap? {
+    return withContext(Dispatchers.IO) {
+        try {
+            val loader = ImageLoader(context)
+            val request = ImageRequest.Builder(context)
+                .data(model)
+                .allowHardware(false)
+                .build()
+            val result = loader.execute(request)
+            result.image?.toBitmap()
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+private suspend fun applyLightboxImageAsWallpaper(
+    context: Context,
+    model: Any,
+    dark: Boolean,
+    successMessage: String,
+    failureMessage: String,
+) {
+    val app = context.applicationContext as? InfinityApplication
+    val bitmap = loadImageBitmap(context, model)
+    if (app == null || bitmap == null) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+    val imported = try {
+        app.wallpaperAssetStore.importFromBitmap(bitmap)
+    } finally {
+        bitmap.recycle()
+    }
+    imported.onSuccess { result ->
+        val config = ChatWallpaperConfig.forImportedImage(
+            fileName = result.fileName,
+            extractedAccentArgb = result.extractedAccentArgb,
+            dark = dark,
+        )
+        app.themePreferenceStore.setWallpaper(config)
+        app.wallpaperAssetStore.resolveDisplayFile(result.fileName, config.clampedBlurDp)
+        app.wallpaperAssetStore.enforceLibraryLimit(keepFileName = result.fileName)
+        withContext(Dispatchers.Main) {
+            Toast.makeText(context, successMessage, Toast.LENGTH_SHORT).show()
+        }
+    }.onFailure {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+private suspend fun saveImageToGallery(context: Context, imageUrl: String, feedback: LightboxDefaultFeedback) {
+    val bitmap = loadImageBitmap(context, imageUrl)
+    if (bitmap == null) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(context, feedback.loadFailed, Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+
+    withContext(Dispatchers.IO) {
+        val filename = "infinity_${System.currentTimeMillis()}.png"
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/Infinity Deck",
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+
+        if (uri != null) {
+            resolver.openOutputStream(uri)?.use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                contentValues.clear()
+                contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, contentValues, null, null)
+            }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, feedback.savedToPhotos, Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, feedback.saveFailed, Toast.LENGTH_SHORT).show()
+            }
+        }
+        bitmap.recycle()
+    }
+}
+
+private suspend fun shareImage(context: Context, imageUrl: String, feedback: LightboxDefaultFeedback) {
+    val bitmap = loadImageBitmap(context, imageUrl)
+    if (bitmap == null) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(context, feedback.loadFailed, Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+
+    withContext(Dispatchers.IO) {
+        val filename = "infinity_share_${System.currentTimeMillis()}.png"
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/Infinity Deck",
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+
+        if (uri != null) {
+            resolver.openOutputStream(uri)?.use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                contentValues.clear()
+                contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, contentValues, null, null)
+            }
+
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            withContext(Dispatchers.Main) {
+                context.startActivity(
+                    Intent.createChooser(shareIntent, feedback.shareChooserTitle)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        } else {
+            bitmap.recycle()
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, feedback.shareFailed, Toast.LENGTH_SHORT).show()
+            }
+            return@withContext
+        }
+        bitmap.recycle()
+    }
+}
