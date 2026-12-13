@@ -7,8 +7,8 @@ python3 scripts/ci/screenshot-baseline.py --check-only \
   --overlay native-ui/app/src/screenshotTestDebug/reference-linux-overlay
 python3 scripts/model-catalog/update-model-catalog.py \
   --check \
-  --input native-ui/app/src/main/assets/model-catalog/models-dev.normalized.json \
-  --manifest native-ui/app/src/main/assets/model-catalog/manifest.json
+  --input native-ui/shared/src/androidMain/assets/model-catalog/models-dev.normalized.json \
+  --manifest native-ui/shared/src/androidMain/assets/model-catalog/manifest.json
 python3 scripts/ci/tests/check-text-wrapping-test.py
 python3 scripts/ci/check-text-wrapping.py
 python3 scripts/ci/tests/check-component-tree-geometry-test.py

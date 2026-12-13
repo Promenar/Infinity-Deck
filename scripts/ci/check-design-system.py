@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Infinity Deck 设计系统静态护栏门禁。
 
-规则（扫描 native-ui/app/src/main/java/com/promenar/infinity/{ui,recording}）：
+规则（扫描 native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/{ui,recording}）：
 1. 主题目录（ui/theme/）之外禁止硬编码 `Color(0x...)`。
 2. 除登记的底座实现文件外，禁止直接调用已由 Infinity* 原语接管的原生 Material 3 控件：
    - 按钮：Button / OutlinedButton / TextButton / FilledTonalButton / ElevatedButton /
@@ -66,24 +66,24 @@ RAW_DIALOG_RE = re.compile(r"(?<![A-Za-z0-9_.])Dialog\s*\(")
 
 # 允许直接调用原生 Dialog(...) 的受控底座与存量全屏/宽弹层白名单（只减不增）
 RAW_DIALOG_ALLOWLIST: set[str] = {
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/common/FloatingCodeEditor.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityBottomSheet.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityConfirmDialog.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityFullscreenDialog.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/chat/TouchLock.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/chat/components/BackgroundJobLogDialog.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/media/WorkspaceMediaPlayers.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/EChartsRenderer.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/HtmlArtifactRenderer.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/ImageLightbox.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/MermaidRenderer.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ComfySettingsScreens.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ComfyWorkflowEditorScreen.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterEditorsScreens.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterExternalKnowledgeViews.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterObservabilityViews.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterPortraitViews.kt",
-    "native-ui/app/src/main/java/com/promenar/infinity/recording/RecordingDialog.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/FloatingCodeEditor.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityBottomSheet.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityConfirmDialog.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityFullscreenDialog.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/TouchLock.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/components/BackgroundJobLogDialog.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/media/WorkspaceMediaPlayers.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/renderer/EChartsRenderer.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/renderer/HtmlArtifactRenderer.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/renderer/ImageLightbox.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/renderer/MermaidRenderer.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/ComfySettingsScreens.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/ComfyWorkflowEditorScreen.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterEditorsScreens.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterExternalKnowledgeViews.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterObservabilityViews.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterPortraitViews.kt",
+    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/recording/RecordingDialog.kt",
 }
 
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u26FF\u2700-\u27BF]")
@@ -262,7 +262,7 @@ def check_design_system_docs(root: Path) -> list[str]:
 
 def run(root: Path) -> list[str]:
     problems: list[str] = []
-    base = root / "native-ui/app/src/main/java/com/promenar/infinity"
+    base = root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity"
     scan_dirs = [base / "ui", base / "recording"]
     for scan_dir in scan_dirs:
         if not scan_dir.is_dir():

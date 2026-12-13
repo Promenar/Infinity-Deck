@@ -117,6 +117,7 @@ sha256sum infinity-v0.116.6-beta.apk
 ```bash
 bash scripts/ci/android-static-checks.sh
 cd native-ui
+./gradlew :shared:testAndroidHostTest
 ./gradlew :app:testSideloadDebugUnitTest
 ./gradlew :app:assembleSideloadDebug
 ```

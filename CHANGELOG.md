@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **macOS 移植 M1 工程装配**：Android 主源码、资源、Room 合同和通用 JVM 测试由 `:shared` 承载，`:app` 继续负责安装变体与原生制品。新增独立 Desktop JVM 编译目标，同步测试与静态检查入口。
+
 ## [0.117.0-beta] - 2026-12-12
 
 - **剧场全套八项能力演进与智能体防误解契约（Room v41 零迁移）**：

@@ -217,3 +217,6 @@
 # LlamaContext JNI 通过导出符号绑定类名和 native 方法名。
 -keep,allowshrinking class com.promenar.infinity.data.local.inference.LlamaContext { native <methods>; }
 -keep,allowshrinking class com.promenar.infinity.data.local.inference.LlamaContext$Companion { native <methods>; }
+
+# 共享模块通过反射读取当前安装变体的 BuildConfig 字段。
+-keep class com.promenar.infinity.app.BuildConfig { *; }

@@ -26,9 +26,9 @@ def make_minimal_repo(root: Path) -> None:
         json.dumps({"primitive": {}, "semantic": {}, "component": {}}), encoding="utf-8"
     )
     (ds / "vi-board.html").write_text("<!doctype html><html><body>ok</body></html>", encoding="utf-8")
-    (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/theme").mkdir(parents=True, exist_ok=True)
-    (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/common").mkdir(parents=True, exist_ok=True)
-    (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/settings").mkdir(parents=True, exist_ok=True)
+    (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/theme").mkdir(parents=True, exist_ok=True)
+    (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common").mkdir(parents=True, exist_ok=True)
+    (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings").mkdir(parents=True, exist_ok=True)
 
 
 class CheckDesignSystemTest(unittest.TestCase):
@@ -36,10 +36,10 @@ class CheckDesignSystemTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_minimal_repo(root)
-            (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/theme/Color.kt").write_text(
+            (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/theme/Color.kt").write_text(
                 "val Seed = Color(0xFF3D9BE9)\n", encoding="utf-8"
             )
-            (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/Demo.kt").write_text(
+            (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/Demo.kt").write_text(
                 """
                 package com.promenar.infinity.ui.settings
                 import com.promenar.infinity.ui.common.InfinityButton
@@ -65,7 +65,7 @@ class CheckDesignSystemTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_minimal_repo(root)
-            (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/Bad.kt").write_text(
+            (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/Bad.kt").write_text(
                 """
                 fun Bad() {
                     val c = Color(0xFF123456)
@@ -96,7 +96,7 @@ class CheckDesignSystemTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_minimal_repo(root)
-            (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/Allowed.kt").write_text(
+            (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/Allowed.kt").write_text(
                 """
                 // OutlinedTextField(value = "", onValueChange = {})
                 /* LinearProgressIndicator() Color(0xFFFFFFFF) */
@@ -123,7 +123,7 @@ class CheckDesignSystemTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_minimal_repo(root)
-            (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/NewModal.kt").write_text(
+            (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/NewModal.kt").write_text(
                 """
                 fun NewModal(onDismiss: () -> Unit) {
                     Dialog(onDismissRequest = onDismiss) { }

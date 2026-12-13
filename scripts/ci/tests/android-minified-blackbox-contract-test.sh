@@ -13,9 +13,9 @@ FIXTURE_BUILD="${FIXTURE_ROOT}/build.gradle.kts"
 FIXTURE_MANIFEST="${FIXTURE_ROOT}/src/main/AndroidManifest.xml"
 FIXTURE_PROVIDER="${FIXTURE_ROOT}/src/main/java/com/promenar/infinity/blackboxfixture/BlackBoxFixtureProvider.java"
 FIXTURE_SENDER="${FIXTURE_ROOT}/src/main/java/com/promenar/infinity/blackboxfixture/BlackBoxFixtureShareActivity.java"
-UI_TAGS="${REPO_ROOT}/native-ui/app/src/main/java/com/promenar/infinity/ui/testing/UiTags.kt"
-SHARE_SHEET="${REPO_ROOT}/native-ui/app/src/main/java/com/promenar/infinity/share/ui/ShareImportSheet.kt"
-MAIN_ACTIVITY="${REPO_ROOT}/native-ui/app/src/main/java/com/promenar/infinity/MainActivity.kt"
+UI_TAGS="${REPO_ROOT}/native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/testing/UiTags.kt"
+SHARE_SHEET="${REPO_ROOT}/native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/share/ui/ShareImportSheet.kt"
+MAIN_ACTIVITY="${REPO_ROOT}/native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/MainActivity.kt"
 RELEASE_WORKFLOW="${REPO_ROOT}/.github/workflows/release.yml"
 
 fail() {

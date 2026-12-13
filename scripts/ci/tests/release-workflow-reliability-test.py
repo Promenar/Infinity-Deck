@@ -21,6 +21,7 @@ STATIC_CHECKS = (ROOT / "scripts/ci/android-static-checks.sh").read_text(encodin
 SMOKE = (ROOT / "scripts/ci/android-release-apk-smoke.sh").read_text(encoding="utf-8")
 UPGRADE_SMOKE = (ROOT / "scripts/ci/android-release-upgrade-smoke.sh").read_text(encoding="utf-8")
 APP_BUILD = (ROOT / "native-ui/app/build.gradle.kts").read_text(encoding="utf-8")
+SHARED_BUILD = (ROOT / "native-ui/shared/build.gradle.kts").read_text(encoding="utf-8")
 METADATA = str((ROOT / "scripts/ci/release-metadata.py"))
 
 
@@ -628,7 +629,7 @@ is_expected_resumed_activity "$2"
 
     def test_real_llm_task_never_reuses_stale_test_outputs(self) -> None:
         task = braced_block_after(
-            APP_BUILD,
+            SHARED_BUILD,
             'tasks.register<Test>("realLlmIntegrationTest")',
         )
         self.assertIn("outputs.upToDateWhen { false }", task)

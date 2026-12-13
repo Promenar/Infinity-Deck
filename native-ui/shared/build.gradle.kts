@@ -1,0 +1,485 @@
+import com.android.build.gradle.tasks.GenerateTestConfig
+import com.promenar.infinity.buildlogic.FetchVerifiedFile
+import com.promenar.infinity.buildlogic.LinuxRuntimeInputs
+import com.promenar.infinity.buildlogic.PackagedPythonRelease
+import groovy.json.JsonSlurper
+import java.io.ByteArrayOutputStream
+import java.util.Properties
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
+plugins {
+    id("org.jetbrains.kotlin.multiplatform")
+    id("com.android.kotlin.multiplatform.library")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.google.devtools.ksp")
+    id("org.jetbrains.compose")
+}
+
+abstract class GenerateCurrentRoomSchemaContracts : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val schemaFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val schemas = schemaFiles.files.map { file ->
+            (JsonSlurper().parseText(file.readText()) as Map<*, *>).objectMap("database")
+        }.sortedBy { (it.requiredValue("version") as Number).toInt() }
+        require(schemas.map { (it.requiredValue("version") as Number).toInt() } == (18..39).toList()) {
+            "完整数据库校验必须包含 v18 至 v39 的导出合同"
+        }
+        val source = buildString {
+            appendLine("package com.promenar.infinity.data.local.db")
+            appendLine()
+            appendLine("// 由导出的 Room schema 构建生成，禁止手工维护字段白名单。")
+            appendLine("internal object GeneratedCurrentRoomSchemas {")
+            appendLine("    val schemas: Map<Int, ExportedRoomSchema> by lazy {")
+            appendLine("        mapOf(${schemas.joinToString { "${it["version"]} to schema${it["version"]}()" }})")
+            appendLine("    }")
+            schemas.forEach { schema ->
+                val version = (schema.requiredValue("version") as Number).toInt()
+                val tables = schema.objectList("entities")
+                appendLine("    private fun schema$version() = ExportedRoomSchema(")
+                appendLine("        ${quote(schema.requiredValue("identityHash") as String)},")
+                appendLine("        ${list(tables.indices.map { "schema${version}Table$it()" })},")
+                appendLine("    )")
+                tables.forEachIndexed { tableIndex, table ->
+                    val name = table.requiredValue("tableName") as String
+                    val primaryKey = table.objectMap("primaryKey").stringList("columnNames")
+                    appendLine("    private fun schema${version}Table$tableIndex() = ExportedRoomTable(")
+                    appendLine("        ${quote(name)},")
+                    appendLine("        ${list(table.objectList("fields").map { field ->
+                        val column = field.requiredValue("columnName") as String
+                        val default = (field["defaultValue"] as? String)?.let(::quote) ?: "null"
+                        "ExportedRoomColumn(${quote(column)}, ${quote(field.requiredValue("affinity") as String)}, " +
+                            "${field["notNull"] == true}, ${primaryKey.indexOf(column) + 1}, $default)"
+                    })},")
+                    appendLine("        ${list(table.objectList("indices").map { index ->
+                        val columns = index.stringList("columnNames")
+                        val orders = index.stringList("orders").ifEmpty { List(columns.size) { "ASC" } }
+                        require(orders.size == columns.size) { "索引排序与列数量不匹配" }
+                        "ExportedRoomIndex(${quote(index.requiredValue("name") as String)}, ${index["unique"] == true}, " +
+                            "${list(columns.map(::quote))}, ${list(orders.map(::quote))}, " +
+                            "${quote((index.requiredValue("createSql") as String).replace("\${TABLE_NAME}", name))})"
+                    })},")
+                    appendLine("        ${list(table.objectList("foreignKeys").map { key ->
+                        "ExportedRoomForeignKey(${quote(key.requiredValue("table") as String)}, " +
+                            "${quote(key.requiredValue("onDelete") as String)}, ${quote(key.requiredValue("onUpdate") as String)}, " +
+                            "${list(key.stringList("columns").map(::quote))}, " +
+                            "${list(key.stringList("referencedColumns").map(::quote))})"
+                    })},")
+                    val ftsSql = if (table.containsKey("ftsVersion")) {
+                        quote((table.requiredValue("createSql") as String).replace("\${TABLE_NAME}", name))
+                    } else "null"
+                    appendLine("        $ftsSql,")
+                    appendLine("    )")
+                }
+            }
+            appendLine("}")
+        }
+        val output = outputDirectory.file(
+            "com/promenar/infinity/data/local/db/GeneratedCurrentRoomSchemas.kt",
+        ).get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(source)
+    }
+
+    private fun Map<*, *>.requiredValue(key: String): Any = requireNotNull(this[key]) { "导出 schema 缺少必填字段：$key" }
+    private fun Map<*, *>.objectMap(key: String) = requiredValue(key) as Map<*, *>
+    private fun Map<*, *>.objectList(key: String) = (get(key) as? List<*>)?.map { it as Map<*, *> }.orEmpty()
+    private fun Map<*, *>.stringList(key: String) = (get(key) as? List<*>)?.map { it as String }.orEmpty()
+    private fun list(values: List<String>) = values.joinToString(", ", "listOf(", ")")
+    private fun quote(value: String): String = buildString {
+        append('"')
+        value.forEach { character ->
+            when (character) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '$' -> { append('\\'); append('$') }
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(character)
+            }
+        }
+        append('"')
+    }
+}
+
+abstract class GenerateBuildConfigShim : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val linuxRuntimeFile: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val packagedPythonFile: RegularFileProperty
+
+    @get:Input
+    abstract val gitCommitShort: Property<String>
+
+    @get:Input
+    abstract val githubOAuthClientId: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val linuxRuntime = LinuxRuntimeInputs.load(linuxRuntimeFile.get().asFile.toPath())
+        val packagedPython = PackagedPythonRelease.load(packagedPythonFile.get().asFile.toPath())
+        val fields = linkedMapOf(
+            "DEBUG" to "true",
+            "APPLICATION_ID" to quote("com.promenar.infinity.debug"),
+            "BUILD_TYPE" to quote("debug"),
+            "FLAVOR" to quote("sideload"),
+            "VERSION_CODE" to "347",
+            "VERSION_NAME" to quote("0.117.0-beta"),
+            "DISTRIBUTION" to quote("sideload"),
+            "ALL_FILES_ACCESS_AVAILABLE" to "true",
+            "EXACT_ALARM_AVAILABLE" to "true",
+            "LOCAL_INFERENCE_AVAILABLE" to "true",
+            "PACKAGED_PYTHON_VERSION" to quote(packagedPython.version),
+            "LINUX_ALPINE_VERSION" to quote(linuxRuntime.getProperty("alpine.version")),
+            "LINUX_PROOT_VERSION" to quote(linuxRuntime.getProperty("proot.version")),
+            "LINUX_ROOTFS_SHA256" to quote(linuxRuntime.getProperty("alpine.sha256")),
+            "LINUX_ROOTFS_ASSET" to quote(linuxRuntime.getProperty("alpine.asset")),
+            "LINUX_ROOTFS_UNPACKED_BYTES" to "${linuxRuntime.getProperty("alpine.unpackedBytes").toLong()}L",
+            "GIT_COMMIT_SHORT" to quote(gitCommitShort.get()),
+            "GITHUB_OAUTH_CLIENT_ID" to quote(githubOAuthClientId.get()),
+        )
+        val source = buildString {
+            appendLine("package com.promenar.infinity")
+            appendLine()
+            appendLine("// 优先读取安装变体的配置，独立宿主测试使用侧载 Debug 默认值。")
+            appendLine("object BuildConfig {")
+            appendLine("    private val appConfig = try {")
+            appendLine("        Class.forName(\"com.promenar.infinity.app.BuildConfig\")")
+            appendLine("    } catch (_: ClassNotFoundException) {")
+            appendLine("        null")
+            appendLine("    }")
+            appendLine()
+            appendLine("    private inline fun <reified T : Any> value(name: String, fallback: T): T =")
+            appendLine("        appConfig?.let { it.getField(name).get(null) as T } ?: fallback")
+            appendLine()
+            fields.forEach { (name, fallback) ->
+                appendLine("    @JvmField val $name = value(\"$name\", $fallback)")
+            }
+            appendLine("}")
+        }
+        val output = outputDirectory.file("com/promenar/infinity/BuildConfig.kt").get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(source)
+    }
+
+    private fun quote(value: String): String = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")}\""
+}
+
+val schemaDirectory = layout.projectDirectory.dir("schemas")
+val currentRoomSchemaContracts = tasks.register<GenerateCurrentRoomSchemaContracts>("generateCurrentRoomSchemaContracts") {
+    group = "build setup"
+    description = "依据 v18 至 v39 导出版本生成完整数据库结构校验合同。"
+    schemaFiles.from((18..39).map { version ->
+        schemaDirectory.file("com.promenar.infinity.data.local.db.InfinityDatabase/$version.json")
+    })
+    outputDirectory.set(layout.buildDirectory.dir("generated/sources/currentRoomSchemaContracts"))
+}
+
+val androidRoot = rootProject.layout.projectDirectory
+val gitCommit = providers.exec {
+    commandLine("git", "rev-parse", "--short=7", "HEAD")
+    workingDir = androidRoot.asFile
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { output ->
+    output.trim().takeIf { Regex("[0-9a-f]{7,40}").matches(it) } ?: "unknown"
+}
+val oauthClientId = providers.gradleProperty("infinity.githubOAuthClientId").orElse("").map { value ->
+    require(value.isEmpty() || value.matches(Regex("[A-Za-z0-9._-]+"))) {
+        "Gradle 属性 infinity.githubOAuthClientId 格式不正确：只允许字母、数字、点、下划线和连字符"
+    }
+    value
+}
+val buildConfigShim = tasks.register<GenerateBuildConfigShim>("generateBuildConfigShim") {
+    group = "build setup"
+    description = "生成读取应用安装变体配置的 BuildConfig 桥接类。"
+    linuxRuntimeFile.set(androidRoot.file("app/linux/linux-runtime.properties"))
+    packagedPythonFile.set(androidRoot.file("app/python/python-android.properties"))
+    gitCommitShort.set(gitCommit)
+    githubOAuthClientId.set(oauthClientId)
+    outputDirectory.set(layout.buildDirectory.dir("generated/sources/buildConfigShim"))
+}
+
+val recordingInputs = File(gradle.gradleUserHomeDir, "caches/infinity-recording")
+val sherpaAndroidAar = tasks.register<FetchVerifiedFile>("fetchSherpaAndroidAar") {
+    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-2.0.1.aar")
+    sha256.set("a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7")
+    outputFile.set(recordingInputs.resolve("sherpa-onnx-2.0.1.aar"))
+}
+val sherpaAndroidFiles = files(sherpaAndroidAar.flatMap { it.outputFile }).builtBy(sherpaAndroidAar)
+val androidComposeBom = dependencies.platform("androidx.compose:compose-bom:2026.06.00")
+
+kotlin {
+    compilerOptions.languageVersion.set(KotlinVersion.KOTLIN_2_2)
+
+    android {
+        namespace = "com.promenar.infinity"
+        compileSdk = 37
+        minSdk = 31
+        withJava()
+        androidResources { enable = true }
+        withHostTest { isIncludeAndroidResources = true }
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+            optIn.add("androidx.compose.ui.ExperimentalComposeUiApi")
+        }
+    }
+
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmShared") {
+                withCompilations { it.target.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.androidJvm }
+                withJvm()
+            }
+        }
+    }
+
+    sourceSets {
+        androidMain {
+            kotlin.srcDir(currentRoomSchemaContracts.flatMap { it.outputDirectory })
+            kotlin.srcDir(buildConfigShim.flatMap { it.outputDirectory })
+
+            dependencies {
+                implementation(sherpaAndroidFiles)
+                implementation("org.jetbrains.compose.components:components-resources:1.12.2")
+                implementation("org.apache.commons:commons-compress:1.28.0")
+                implementation("io.github.dokar3:quickjs-kt:1.0.17")
+                implementation(androidComposeBom)
+                implementation("androidx.compose.ui:ui")
+                implementation("androidx.compose.material3:material3")
+                implementation("com.google.android.material:material:1.13.0")
+                implementation("androidx.compose.ui:ui-tooling-preview")
+                implementation("androidx.compose.material:material-icons-extended")
+                implementation("androidx.activity:activity-compose:1.13.0")
+                implementation("androidx.navigationevent:navigationevent-compose:1.1.2")
+                implementation("androidx.navigation:navigation-compose:2.10.2")
+                implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+                implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+                implementation("androidx.lifecycle:lifecycle-process:2.11.0")
+                implementation("androidx.core:core-ktx:1.12.0")
+                implementation("androidx.appcompat:appcompat:1.6.1")
+                implementation("androidx.webkit:webkit:1.18.0")
+                implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+                implementation("com.squareup.okhttp3:okhttp:4.12.0")
+                implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
+                implementation("io.ktor:ktor-client-android:3.6.1")
+                implementation("io.ktor:ktor-client-okhttp:3.6.1")
+                implementation("io.ktor:ktor-client-content-negotiation:3.6.1")
+                implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.1")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+                implementation("io.coil-kt.coil3:coil:3.6.3")
+                implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+                implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+                implementation("io.coil-kt.coil3:coil-video:3.6.3")
+                implementation("io.coil-kt.coil3:coil-svg:3.6.3")
+                val cameraXVersion = "1.7.0"
+                implementation("androidx.camera:camera-core:$cameraXVersion")
+                implementation("androidx.camera:camera-camera2:$cameraXVersion")
+                implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
+                implementation("androidx.camera:camera-view:$cameraXVersion")
+                implementation("com.google.zxing:core:3.5.4")
+                val media3Version = "1.11.1"
+                implementation("androidx.media3:media3-exoplayer:$media3Version")
+                implementation("androidx.media3:media3-transformer:$media3Version")
+                implementation("androidx.media3:media3-effect:$media3Version")
+                implementation("androidx.media3:media3-ui-compose-material3:$media3Version")
+                val roomVersion = "2.8.5"
+                implementation("androidx.room:room-runtime:$roomVersion")
+                implementation("androidx.room:room-ktx:$roomVersion")
+                implementation("org.jetbrains:markdown:0.7.17")
+                val markdownRendererVersion = "0.46.0"
+                implementation("com.mikepenz:multiplatform-markdown-renderer-m3:$markdownRendererVersion")
+                implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:$markdownRendererVersion")
+                implementation("com.mikepenz:multiplatform-markdown-renderer-code:$markdownRendererVersion")
+                implementation("org.jsoup:jsoup:1.17.2")
+                implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+                implementation("org.apache.poi:poi-ooxml:5.2.5")
+                implementation("org.apache.poi:poi-scratchpad:5.2.5")
+                implementation("com.github.mwiede:jsch:2.28.8")
+                implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
+                implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
+                implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
+                implementation("com.termux.termux-app:terminal-emulator:0.118.0")
+                implementation("com.termux.termux-app:terminal-view:0.118.0")
+            }
+        }
+
+        val desktopMain by getting
+        desktopMain.dependencies {
+            implementation(compose.desktop.currentOs)
+            implementation("org.jetbrains.compose.material3:material3:1.9.0")
+            implementation("org.jetbrains.compose.components:components-resources:1.12.2")
+            implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+            implementation("org.jetbrains.compose.ui:ui-backhandler:1.12.2")
+            implementation("androidx.sqlite:sqlite-bundled:2.7.1")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+        }
+
+        getByName("androidHostTest").dependencies {
+            // 让宿主测试先加载与产品一致的 Bouncy Castle，避免 Robolectric 的旧版抢占类路径。
+            implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
+            implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
+            implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
+            implementation("androidx.room:room-testing:2.8.5")
+            implementation("org.apache.sshd:sshd-core:2.16.0")
+            implementation("org.apache.sshd:sshd-sftp:2.16.0")
+            implementation("org.junit.jupiter:junit-jupiter:5.10.1")
+            implementation("org.junit.vintage:junit-vintage-engine:5.10.1")
+            runtimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+            implementation("io.ktor:ktor-client-mock:3.6.1")
+            implementation("com.google.truth:truth:1.2.0")
+            implementation("io.mockk:mockk:1.13.12")
+            implementation("app.cash.turbine:turbine:1.1.0")
+            implementation("org.robolectric:robolectric:4.11.1")
+            implementation("androidx.test.ext:junit:1.3.0")
+            implementation("androidx.test:core:1.7.0")
+            implementation("junit:junit:4.13.2")
+        }
+    }
+}
+
+dependencies {
+    add("kspAndroid", "androidx.room:room-compiler:2.8.5")
+}
+
+ksp {
+    arg("room.schemaLocation", schemaDirectory.asFile.path)
+}
+
+tasks.matching { it.name == "extractAndroidMainAnnotations" }.configureEach {
+    dependsOn("kspAndroidMain")
+}
+
+// 宿主 JVM 使用桌面 JNI，Android 应用继续使用 Android JNI。
+configurations.matching { it.name.contains("HostTest") && it.name.endsWith("RuntimeClasspath") }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("io.github.dokar3:quickjs-kt-android"))
+            .using(module("io.github.dokar3:quickjs-kt-jvm:1.0.17"))
+    }
+}
+
+tasks.withType<GenerateTestConfig>().matching { it.name == "generateAndroidHostTestConfig" }.configureEach {
+    val moduleDir = layout.projectDirectory.asFile
+    inputs.property("infinity.testConfigModulePath", moduleDir.absolutePath)
+    doLast {
+        val configTask = this as GenerateTestConfig
+        // AGP 通过 Worker 写文件，追加动作须等该 Worker 完成再读取。
+        configTask.workerExecutor.await()
+        val config = configTask.outputDirectory.file("com/android/tools/test_config.properties").get().asFile
+        val properties = Properties().apply { config.reader().use { load(it) } }
+        properties.stringPropertyNames()
+            .filter { it.startsWith("android_") && it != "android_custom_package" }
+            .forEach { key ->
+                val path = File(properties.getProperty(key))
+                if (!path.isAbsolute) properties.setProperty(key, moduleDir.resolve(path).normalize().path)
+            }
+        // 去掉 Properties.store 生成的时间戳，保持同一输入的输出稳定。
+        val output = ByteArrayOutputStream().also { properties.store(it, null) }
+        config.writeText(output.toString(Charsets.ISO_8859_1).substringAfter('\n'), Charsets.ISO_8859_1)
+    }
+}
+
+val testWorkingDir = androidRoot.asFile
+val maxDefaultForks = if (providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)) 8 else 12
+val unitTestForks = providers.gradleProperty("infinity.unitTestForks").orNull?.toIntOrNull()
+    ?: (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, maxDefaultForks)
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+    workingDir = testWorkingDir
+    maxHeapSize = "1g"
+    maxParallelForks = unitTestForks
+    // MINA 的 NIO SPI 与 JDK 保持同一加载器，TLS 使用 JDK 提供者。
+    systemProperty("org.robolectric.packagesToNotAcquire", "org.apache.sshd.")
+    systemProperty("robolectric.conscryptMode", "OFF")
+}
+
+val realLlmEnvironmentNames = listOf(
+    "INFINITY_TEST_LLM_BASE_URL",
+    "INFINITY_TEST_LLM_API_KEY",
+    "INFINITY_TEST_LLM_MULTIMODAL_MODEL",
+    "INFINITY_TEST_LLM_FAST_TEXT_MODEL",
+    "INFINITY_TEST_LLM_REASONING_MODEL",
+    "INFINITY_TEST_LLM_BALANCED_MULTIMODAL_MODEL",
+)
+afterEvaluate {
+    if (providers.gradleProperty("infinity.deviceE2e").orNull?.toBoolean() == true) return@afterEvaluate
+    val hostTest = tasks.named<Test>("testAndroidHostTest")
+    tasks.register<Test>("localGatewayIntegrationTest") {
+        group = "verification"
+        description = "显式测试本机无密钥聚合网关的五个模型；只发送有界合成文本与工具夹具。"
+        testClassesDirs = hostTest.get().testClassesDirs
+        classpath = hostTest.get().classpath
+        filter { includeTestsMatching("*LocalGatewayIntegrationTest") }
+        systemProperty("infinity.localGatewayIntegration", "true")
+        providers.gradleProperty("infinity.localGatewayModels").orNull?.let {
+            systemProperty("infinity.localGatewayModels", it)
+        }
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+        maxParallelForks = 1
+        testLogging { showStandardStreams = false }
+    }
+    tasks.register<Test>("realLlmIntegrationTest") {
+        group = "verification"
+        description = "显式运行真实 LLM 集成测试；凭证仅从允许的进程环境变量读取。"
+        val configured = realLlmEnvironmentNames.all {
+            providers.environmentVariable(it).orNull?.isNotBlank() == true
+        }
+        testClassesDirs = hostTest.get().testClassesDirs
+        classpath = hostTest.get().classpath
+        filter {
+            includeTestsMatching("*RealLlmProviderIntegrationTest")
+            isFailOnNoMatchingTests = true
+        }
+        failOnNoDiscoveredTests.set(true)
+        systemProperty("infinity.realLlmIntegration", "true")
+        maxParallelForks = 1
+        failFast = true
+        // 显式真实网络门禁每次调用都必须重跑，禁止复用旧模型、旧凭据或旧服务状态的结果。
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+        reports.html.required.set(false)
+        reports.junitXml.required.set(false)
+        testLogging {
+            showExceptions = false
+            showCauses = false
+            showStackTraces = false
+            showStandardStreams = false
+        }
+        onlyIf { task ->
+            if (!configured) task.logger.lifecycle("集成测试凭据不可用")
+            configured
+        }
+    }
+}

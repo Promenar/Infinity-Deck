@@ -2,13 +2,14 @@
 
 `distribution` 为 `play` 与 `sideload`。两者共享代码与 `com.promenar.infinity`，Debug、DeviceTest、MinifiedTest 的后缀分别为 `.debug`、`.deviceTest`、`.minifiedTest`。同构建类型的两个渠道会覆盖彼此，不能并列安装。`DistributionCapabilities` 描述制品能力，不能代表系统已经授予权限。Infinity Deck 与旧应用使用不同应用 ID，可并存安装；数据通过旧应用导出备份、新应用导入迁移，加密备份使用用户密码解密。
 
-只有 `src/sideload/AndroidManifest.xml` 声明 `MANAGE_EXTERNAL_STORAGE`。真实路径目录后端位于 `main` 源集，两个渠道都用它读写 `filesDir/projects/` 下的 Infinity Deck 项目文件夹工作区；共享存储真实路径（外部挂载与共享文件夹工作区）只在侧载渠道开放，并需取得系统“所有文件访问”授权；Play 渠道的外部挂载仅使用 SAF。同样只有侧载渠道声明 `SCHEDULE_EXACT_ALARM`（`BuildConfig.EXACT_ALARM_AVAILABLE`），定时任务可在用户授权后使用精确闹钟；Play 渠道由 JobScheduler 择时、最短 15 分钟，后台任务也只在应用可见时保证运行（`DistributionCapabilities.backgroundKeepAliveAvailable`）。两个渠道都声明 `RECEIVE_BOOT_COMPLETED` 以在开机后重新排期，`scripts/ci/check-distribution-manifests.py` 校验这两项差异。设置页“导出诊断”生成的 JSONL 首行 `app.build` 包含 `distribution`、`allFilesAccessAvailable` 与版本。
+只有 `src/sideload/AndroidManifest.xml` 声明 `MANAGE_EXTERNAL_STORAGE`。真实路径目录后端位于 `:shared` 的 `androidMain` 源集，两个渠道都用它读写 `filesDir/projects/` 下的 Infinity Deck 项目文件夹工作区；共享存储真实路径（外部挂载与共享文件夹工作区）只在侧载渠道开放，并需取得系统“所有文件访问”授权；Play 渠道的外部挂载仅使用 SAF。同样只有侧载渠道声明 `SCHEDULE_EXACT_ALARM`（`BuildConfig.EXACT_ALARM_AVAILABLE`），定时任务可在用户授权后使用精确闹钟；Play 渠道由 JobScheduler 择时、最短 15 分钟，后台任务也只在应用可见时保证运行（`DistributionCapabilities.backgroundKeepAliveAvailable`）。两个渠道都声明 `RECEIVE_BOOT_COMPLETED` 以在开机后重新排期，`scripts/ci/check-distribution-manifests.py` 校验这两项差异。设置页“导出诊断”生成的 JSONL 首行 `app.build` 包含 `distribution`、`allFilesAccessAvailable` 与版本。
 
-构建插件使用 Kotlin 2.4.10 编译器、Compose 与序列化插件，应用源码保留 2.2 语言级别；协程运行和测试库为 1.11.0。QuickJS 1.0.15 的 Android JNI 在两个渠道共用，JVM 单测仅在运行时替换为桌面 JNI。AAR 自带 JNI 消费端保留规则；项目不使用脚本对象反射绑定。隔离服务设备回归类为 `com.promenar.infinity.data.script.ScriptRuntimeDeviceTest`，设备测试默认 ABI 与 `infinity.deviceE2eAbi` 配置一致；ARM64 设备构建需显式传 `-Pinfinity.deviceE2eAbi=arm64-v8a`。
+构建插件使用 Kotlin 2.4.10 编译器、Compose 与序列化插件，应用源码保留 2.2 语言级别；协程运行和测试库为 1.11.0。QuickJS 1.0.17 的 Android JNI 在两个渠道共用，JVM 单测仅在运行时替换为桌面 JNI。AAR 自带 JNI 消费端保留规则；项目不使用脚本对象反射绑定。隔离服务设备回归类为 `com.promenar.infinity.data.script.ScriptRuntimeDeviceTest`，设备测试默认 ABI 与 `infinity.deviceE2eAbi` 配置一致；ARM64 设备构建需显式传 `-Pinfinity.deviceE2eAbi=arm64-v8a`。
 
 在 `native-ui/` 串行执行：
 
 ```bash
+./gradlew :shared:testAndroidHostTest
 ./gradlew :app:testSideloadDebugUnitTest :app:testPlayDebugUnitTest
 ./gradlew :app:lintSideloadDebug
 ./gradlew :app:assembleSideloadDebug :app:assemblePlayDebug
@@ -19,7 +20,7 @@ python3 ../scripts/ci/check-distribution-manifests.py
 python3 ../scripts/ci/check-native-page-alignment.py
 ```
 
-发行前须在本机跑完全量门禁；发行流水线只验证本机不覆盖的环境。本机必跑 `:app:testSideloadDebugUnitTest`、`:app:testPlayDebugUnitTest`、`:app:lintSideloadDebug`、`:app:assembleSideloadDebug`、`:app:validateSideloadDebugScreenshotTest`、`:app:assemblePlayDebug` 及两个 Python 发行检查，并安装本机签名的侧载 Release 包完成真机验收。
+发行前须在本机跑完全量门禁；发行流水线只验证本机不覆盖的环境。本机必跑 `:shared:testAndroidHostTest`、`:app:testSideloadDebugUnitTest`、`:app:testPlayDebugUnitTest`、`:app:lintSideloadDebug`、`:app:assembleSideloadDebug`、`:app:validateSideloadDebugScreenshotTest`、`:app:assemblePlayDebug` 及两个 Python 发行检查，并安装本机签名的侧载 Release 包完成真机验收。
 
 本机截图验证共用 `app/src/screenshotTestDebug/reference/`，不按渠道复制像素。独立的 `screenshot-validate.yml` 保留 Linux 分片验证能力：先校验 `reference-linux-overlay/manifest.json`，再将其中已审阅的跨平台差异合成为临时参考目录，检查各类的测试结果并保留报告；基准或覆盖文件变化时必须重新审阅，截图比较阈值保持不变。设备构建只生成 APK；设备脚本会连接并修改设备，需在已授权的专用本机 AVD 上另行执行。`mainactivity-e2e` 以 `missingDimensionStrategy` 固定匹配侧载应用，其任务名保持 `assembleDeviceTest`。黑盒夹具为独立应用，保持 `:blackbox-fixture:assembleDebug`。
 
@@ -39,7 +40,7 @@ python3 scripts/ci/screenshot-baseline.py --check-only \
 
 排查 Linux 托管环境的 JVM 单测时，可手动运行“Android JVM 单测诊断”，指定测试过滤条件并读取保留的 XML 和测试报告；可选采样测试进程的 JVM 参数和堆使用。该入口不使用签名材料，不替代完整单测。
 
-侧载与 Play 的 Debug JVM 单测按测试类分到多个进程并行，每个进程配置 1 GiB 堆；默认进程数为 CPU 核心数减 2（本机开发机上限 12，CI 环境上限 8，4 核的 GitHub 托管 Runner 仍为 2），内存紧张时可用 `-Pinfinity.unitTestForks=<n>` 下调（传 1 即恢复单进程）。Gradle 与 Kotlin 守护进程继续使用各自的内存配置；`native-ui/gradle.properties` 常开配置缓存与并行配置缓存（`org.gradle.configuration-cache=true`、`org.gradle.configuration-cache.parallel=true`）。多核本机全量截图校验使用 `python3 scripts/ci/validate-screenshots-parallel.py`（通过 `:app:exportSideloadDebugScreenshotRunnerConfig` 导出引擎基础配置后多进程并行渲染），日常默认只跑侧载渠道；`:app:testPlayDebugUnitTest` 仅在用户显式指定、改动触及 Play 专属边界或准备 Play 发行时运行，默认只跑 `src/testPlay` 里的渠道专属测试（加 `-Pinfinity.playFullUnitTests=true` 运行完整集合）。
+共享宿主测试与应用壳的 Debug JVM 单测按测试类分到多个进程并行，每个进程配置 1 GiB 堆；默认进程数为 CPU 核心数减 2（本机开发机上限 12，CI 环境上限 8，4 核的 GitHub 托管 Runner 仍为 2），内存紧张时可用 `-Pinfinity.unitTestForks=<n>` 下调（传 1 即恢复单进程）。Gradle 与 Kotlin 守护进程继续使用各自的内存配置；`native-ui/gradle.properties` 常开配置缓存与并行配置缓存（`org.gradle.configuration-cache=true`、`org.gradle.configuration-cache.parallel=true`）。多核本机全量截图校验使用 `python3 scripts/ci/validate-screenshots-parallel.py`（通过 `:app:exportSideloadDebugScreenshotRunnerConfig` 导出引擎基础配置后多进程并行渲染），日常默认只跑侧载渠道；`:app:testPlayDebugUnitTest` 仅在用户显式指定、改动触及 Play 专属边界或准备 Play 发行时运行，默认只跑 `src/testPlay` 里的渠道专属测试。共享逻辑由 `:shared:testAndroidHostTest` 覆盖，独立 Desktop 编译入口为 `:shared:compileKotlinDesktop`。本机网关与真实模型集成测试分别由 `:shared:localGatewayIntegrationTest` 和 `:shared:realLlmIntegrationTest` 显式触发。
 
 lint 不分析测试源码（`lint { ignoreTestSources = true }`），门禁只保留主变体的 lint 分析。AGP lint 默认在 Gradle 守护进程内运行，项目 `gradle.properties` 的 4g 堆供 GitHub 托管 runner 使用；本机全量门禁在用户级 `~/.gradle/gradle.properties` 设 `org.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError`，避免 lint 与打包、截图校验并行时频繁 Full GC。新机器内存不少于 32GB 时照此设置。
 
@@ -144,7 +145,7 @@ OAuth App 不勾选 “Expire user access tokens”，令牌没有固定有效�
 两个渠道打包 `arm64-v8a` 时均附带精简共享库版 **FFmpeg 9.1 + 8-bit `libx264`**（共 8 个 `.so`：`libnxffmpeg.so`、`libnxffprobe.so` 与 6 个 `libav*_nxff.so`，压缩后 APK 净增量约 `2.70 MiB`，遵循 GPL-3.0），源码地址与 SHA-256 锁定在 `native-ui/app/ffmpeg/ffmpeg-android.properties`，交叉编译脚本位于 `native-ui/app/ffmpeg/build-android-ffmpeg.sh`。
 
 - Gradle 任务 `buildPackagedFfmpegArm64V8a` 按输入指纹将产物缓存到 `~/.gradle/caches/infinity-ffmpeg/built/`，主工作树与长期发行工作树复用同一缓存；可用 `-Pinfinity.ffmpeg=false` 临时跳过（发行校验 `scripts/verify-release-apk.py` 会拒绝缺少全部 8 个库的 `arm64-v8a` APK）。
-- 编译过程通过编译器包装脚本剥离构建机前缀并直接写入 `RUNPATH=$ORIGIN`，`scripts/verify-release-apk.py` 零豁免通过敏感路径扫描。运行时内置 Python 提交器与内置执行环境自动提供 `ffmpeg`/`ffprobe` 能力；许可与源码声明位于 `native-ui/app/src/main/assets/licenses/ffmpeg-x264-notices.txt`。
+- 编译过程通过编译器包装脚本剥离构建机前缀并直接写入 `RUNPATH=$ORIGIN`，`scripts/verify-release-apk.py` 零豁免通过敏感路径扫描。运行时内置 Python 提交器与内置执行环境自动提供 `ffmpeg`/`ffprobe` 能力；许可与源码声明位于 `native-ui/shared/src/androidMain/assets/licenses/ffmpeg-x264-notices.txt`。
 
 ## 16 KB 页大小
 

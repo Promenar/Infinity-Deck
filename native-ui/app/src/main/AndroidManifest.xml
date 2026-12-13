@@ -33,7 +33,7 @@
     </queries>
 
     <application
-        android:name=".InfinityApplication"
+        android:name="com.promenar.infinity.InfinityApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
@@ -57,10 +57,10 @@
             android:required="false" />
 
         <!-- 持续更新波形和逐字稿时，避开部分设备上持续保留 framebuffer 的 Vulkan 路径。 -->
-        <activity android:name=".recording.RecordingActivity"
+        <activity android:name="com.promenar.infinity.recording.RecordingActivity"
             android:exported="false"
             android:hardwareAccelerated="false" />
-        <activity android:name=".recording.RecordingLinkActivity" android:exported="true">
+        <activity android:name="com.promenar.infinity.recording.RecordingLinkActivity" android:exported="true">
             <intent-filter>
                 <action android:name="com.promenar.infinity.action.OPEN_RECORDING" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -72,11 +72,11 @@
                 <data android:scheme="infinitydeck" android:host="recording" android:path="/open" />
             </intent-filter>
         </activity>
-        <service android:name=".recording.RecordingRetryService"
+        <service android:name="com.promenar.infinity.recording.RecordingRetryService"
             android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
-        <service android:name=".recording.RecordingService"
+        <service android:name="com.promenar.infinity.recording.RecordingService"
             android:exported="false" android:foregroundServiceType="microphone" />
-        <service android:name=".recording.RecordingTileService"
+        <service android:name="com.promenar.infinity.recording.RecordingTileService"
             android:exported="true"
             android:icon="@drawable/ic_recording_mic"
             android:label="@string/recording_title"
@@ -87,7 +87,7 @@
         </service>
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.promenar.infinity.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.AppCompat.NoActionBar"
@@ -156,58 +156,58 @@
         </activity>
 
         <receiver
-            android:name=".data.termux.TermuxResultReceiver"
+            android:name="com.promenar.infinity.data.termux.TermuxResultReceiver"
             android:exported="false" />
 
         <service
-            android:name=".data.script.ScriptRuntimeService"
+            android:name="com.promenar.infinity.data.script.ScriptRuntimeService"
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":script_runtime" />
 
         <service
-            android:name=".background.ssh.SshConnectionService"
+            android:name="com.promenar.infinity.background.ssh.SshConnectionService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".background.cut.CutExportForegroundService"
+            android:name="com.promenar.infinity.background.cut.CutExportForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync|mediaProcessing" />
 
         <service
-            android:name=".background.mediagen.MediaGenerationForegroundService"
+            android:name="com.promenar.infinity.background.mediagen.MediaGenerationForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".background.generation.GenerationForegroundService"
+            android:name="com.promenar.infinity.background.generation.GenerationForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".background.sync.SyncForegroundService"
+            android:name="com.promenar.infinity.background.sync.SyncForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".background.indexing.IndexForegroundService"
+            android:name="com.promenar.infinity.background.indexing.IndexForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".background.schedule.ScheduledTaskJobService"
+            android:name="com.promenar.infinity.background.schedule.ScheduledTaskJobService"
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
-            android:name=".background.schedule.ScheduledTaskAlarmService"
+            android:name="com.promenar.infinity.background.schedule.ScheduledTaskAlarmService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <receiver
-            android:name=".background.schedule.ScheduledTaskAlarmReceiver"
+            android:name="com.promenar.infinity.background.schedule.ScheduledTaskAlarmReceiver"
             android:exported="false" />
         <receiver
-            android:name=".background.schedule.ScheduledTaskReconcileReceiver"
+            android:name="com.promenar.infinity.background.schedule.ScheduledTaskReconcileReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -219,7 +219,7 @@
         </receiver>
 
         <provider
-            android:name=".startup.diagnostics.DiagnosticDumpProvider"
+            android:name="com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider"
             android:authorities="${applicationId}.diagnostics"
             android:exported="false" />
 
@@ -234,17 +234,17 @@
         </provider>
 
         <activity
-            android:name=".ui.avatar.AvatarEditorActivity"
+            android:name="com.promenar.infinity.ui.avatar.AvatarEditorActivity"
             android:exported="false"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
         <activity
-            android:name=".ui.story.TheaterMediaCropActivity"
+            android:name="com.promenar.infinity.ui.story.TheaterMediaCropActivity"
             android:exported="false"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
         <activity
-            android:name=".data.backup.RestoreRelayActivity"
+            android:name="com.promenar.infinity.data.backup.RestoreRelayActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:noHistory="true"

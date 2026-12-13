@@ -27,10 +27,10 @@ class CheckTextWrappingTest(unittest.TestCase):
                 capture_output=True,
             )
 
-    UI = "native-ui/app/src/main/java/com/example/ui/Screen.kt"
-    THEME = "native-ui/app/src/main/java/com/example/ui/theme/Type.kt"
-    DATA = "native-ui/app/src/main/java/com/example/data/Export.kt"
-    STRINGS = "native-ui/app/src/main/res/values/strings.xml"
+    UI = "native-ui/shared/src/androidMain/kotlin/com/example/ui/Screen.kt"
+    THEME = "native-ui/shared/src/androidMain/kotlin/com/example/ui/theme/Type.kt"
+    DATA = "native-ui/shared/src/androidMain/kotlin/com/example/data/Export.kt"
+    STRINGS = "native-ui/shared/src/androidMain/res/values/strings.xml"
 
     def test_clean_sources_pass(self) -> None:
         result = self._run({
@@ -128,7 +128,7 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertIn("可编辑输入框禁止叠加跑马灯", failing.stdout)
 
     def test_split_xml_and_plurals_dot_format_strings_are_caught_and_ratcheted(self) -> None:
-        split_xml = "native-ui/app/src/main/res/values-zh-rCN/feature_strings.xml"
+        split_xml = "native-ui/shared/src/androidMain/res/values-zh-rCN/feature_strings.xml"
         failing = self._run({
             split_xml: """
                 <resources>
@@ -152,7 +152,7 @@ class CheckTextWrappingTest(unittest.TestCase):
             "scripts/ci/baselines/text-wrapping-ratchet.json": """
                 {
                   "dot_format_strings": [
-                    "native-ui/app/src/main/res/values-zh-rCN/feature_strings.xml:feature_row_summary"
+                    "native-ui/shared/src/androidMain/res/values-zh-rCN/feature_strings.xml:feature_row_summary"
                   ],
                   "multiline_row_args": {},
                   "zh_list_slot_budget": []
@@ -164,7 +164,7 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertIn("feature_new_summary", ratcheted.stdout)
 
     def test_multiline_row_args_require_t4_allow_or_single_line(self) -> None:
-        common = "native-ui/app/src/main/java/com/example/ui/common/OptionRow.kt"
+        common = "native-ui/shared/src/androidMain/kotlin/com/example/ui/common/OptionRow.kt"
         failing = self._run({
             self.UI: """
                 fun Screen() {
@@ -196,7 +196,7 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
 
     def test_zh_list_slot_budget_blocks_verbose_subtitles_but_allows_t4_footers(self) -> None:
-        zh_xml = "native-ui/app/src/main/res/values-zh-rCN/feature_strings.xml"
+        zh_xml = "native-ui/shared/src/androidMain/res/values-zh-rCN/feature_strings.xml"
         failing = self._run({
             zh_xml: """
                 <resources>
@@ -222,7 +222,7 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
 
     def test_equality_comparison_on_multiline_param_is_not_flagged(self) -> None:
-        common = "native-ui/app/src/main/java/com/example/ui/common/Row.kt"
+        common = "native-ui/shared/src/androidMain/kotlin/com/example/ui/common/Row.kt"
         result = self._run({
             common: """
                 fun Row(subtitleMaxLines: Int = 1) {
@@ -235,7 +235,7 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_xml_dot_format_inline_allow_requires_category_and_reason(self) -> None:
-        zh_xml = "native-ui/app/src/main/res/values-zh-rCN/notify_strings.xml"
+        zh_xml = "native-ui/shared/src/androidMain/res/values-zh-rCN/notify_strings.xml"
         passing = self._run({
             zh_xml: """
                 <resources>

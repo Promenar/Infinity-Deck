@@ -5,18 +5,18 @@
         android:usesCleartextTraffic="true"
         tools:replace="android:networkSecurityConfig,android:usesCleartextTraffic">
         <activity
-            android:name=".StartupGateTestActivity"
+            android:name="com.promenar.infinity.StartupGateTestActivity"
             android:exported="true"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
         <receiver
-            android:name=".data.backup.RestoreRelayDebugReceiver"
+            android:name="com.promenar.infinity.data.backup.RestoreRelayDebugReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.promenar.infinity.debug.TEST_RESTORE_RELAY" />
             </intent-filter>
         </receiver>
-        <activity android:name=".ui.settings.SecretFieldTestActivity" android:exported="false" />
-        <activity android:name=".ui.settings.BackupTestActivity" android:exported="false" />
-        <service android:name=".data.script.ScriptIsolationProbeService" android:isolatedProcess="true" android:exported="false" android:process=":script_probe" />
+        <activity android:name="com.promenar.infinity.ui.settings.SecretFieldTestActivity" android:exported="false" />
+        <activity android:name="com.promenar.infinity.ui.settings.BackupTestActivity" android:exported="false" />
+        <service android:name="com.promenar.infinity.data.script.ScriptIsolationProbeService" android:isolatedProcess="true" android:exported="false" android:process=":script_probe" />
     </application>
 </manifest>

@@ -1,7 +1,7 @@
 # Infinity Deck macOS 移植适配可执行方案（v2.1 · 全决策定稿版）
 
 > **规划日期**：2026-12-13  
-> **状态**：**D-UI / D-MOD / D-SCOPE / D-SYNC / D-DIST 及视觉动效一致原则全部已由用户确认，进入 M0 独立分支复验阶段**  
+> **状态**：**M0 五项实证验证与 M1（`:app` → `:shared` 一次性迁移）已完成并全量回归通过；CMP 基线经用户确认锁定为 `1.12.2`**  
 > **源码基线**：`main` @ `bfdeb067a`（`v0.117.0-beta` / `versionCode 347`，2,023 文件 / 499,758 行，Room schema `v41`，1,607 套件 / 12,330 项单测）  
 > **本机工具链实测**：macOS `27.2.1` (`arm64`)、OpenJDK `21.0.13`、Apple clang `21.0.0`、`/usr/bin/sandbox-exec` 可用  
 > **协作门禁**：严格遵循全局规则 `v1.11` 与项目 `AGENTS.md`（2026-12-13）——后端改造经最新 Sol 隔离 worktree 实施，全部本地编译、单测、截图、Preview 渲染、打包与实机验收统一由主控集中串行把控；桌面正式 UI 须按全局第 1.6 节先交高保真原型获确认后再施工。
@@ -12,7 +12,7 @@
 
 | 编号 | 决策项 | 用户定稿结论 | 落地约束 |
 |---|---|---|---|
-| **D-UI** | 桌面 UI 路线 | **Compose Multiplatform `1.13.0`（`jvm("desktop")`）+ 极薄原生桥**，不重写 SwiftUI | 复用 ~77.7% 源码与设计系统/动效/AGSL→SkSL 光效；原生桥仅保留 `libmacchrome`（窗口毛玻璃/红黄绿灯/菜单栏）与 `libwkbridge`（WKWebView 模式 B） |
+| **D-UI** | 桌面 UI 路线 | **Compose Multiplatform `1.12.2`（`jvm("desktop")`）+ 极薄原生桥**，不重写 SwiftUI（待上游发布 `android-37.1` 且 Coil 对齐 Skiko 后再升 `1.13.0+`） | 复用 ~77.7% 源码与设计系统/动效/AGSL→SkSL 光效；原生桥仅保留 `libmacchrome`（窗口毛玻璃/红黄绿灯/菜单栏）与 `libwkbridge`（WKWebView 模式 B） |
 | **D-PARITY** | 视觉与动效一致原则 | **macOS 端 UI 视觉与动画必须与 Android 端保持一致风格** | 严格复用同一套设计宪法（`DESIGN_SYSTEM.md`）、颜色/字号/间距/圆角令牌、厚实按钮与芯片原语、无 Emoji / 无裸文字按钮 / 单行说明规范、弹簧与进出转场曲线、点阵/灯珠指示器与 **AGSL→SkSL 浮岛流光着色器（不做视觉降级）**；仅在布局拓扑（三栏/多窗口/标签页）与输入方式（键鼠悬停/右键/⌘ 快捷键）上做桌面适配 |
 | **D-MOD** | 模块迁移路线 | **路线 M2（一次性全搬 `:shared` + 功能取舍）** | 除风味、Manifest、NDK、`proot`/Alpine、Tailnet、打包 FFmpeg、内置 Go 代理、打包 Python、`androidTest`/`screenshotTest` 留守 `:app` 外，其余源码、资源、Room schema 与单测一次性搬入 `:shared`（`androidMain` + `androidHostTest`），随后按包上浮至 `commonMain` / `jvmSharedMain` 并打通 `desktopMain` / `:desktopApp` |
 | **D-SCOPE** | 首发与取舍范围 | **首发**：对话、提供商/用量监控、凭据库、本地工作区/资源/RAG/SSH/SFTP、Seatbelt 宿主终端、WKWebView/Diff/代码/文档查看、**剧场（含 v0.117 全部 8 项能力）**、**内网多端直连同步与 v3 互导**、**离线录音听写与声纹库**。<br>**桌面不做**：`proot`/Alpine、内置 Tailnet、内置打包 FFmpeg、内置 Go 代理。<br>**延后二期**：Computer Use、Apple `container`、`.idpet` 宠物、影视本地渲染闭环 | 全部首发能力后端复用度 85%–100%；离线录音通过官方 `sherpa-onnx` v2.0.1 macOS `arm64` JVM/JNI 构件实现，与 Android 共享同一套 ONNX 权重、分段、热词与声纹数据 |
@@ -24,7 +24,7 @@
 ## 2. 既有资产盘点与复用策略【已核验事实】
 
 - **原 P0-A 依赖升级已 100% 落在 `main`**：`Room 2.8.5`、`Lifecycle 2.11.0`、`Coil 3.6.3`、`Ktor 3.6.1`、`markdown-renderer 0.46.0`（`org.jetbrains:markdown:0.7.17`）、`quickjs-kt 1.0.17`（JVM 替换已配置），无需重复升级。
-- **旧分支 `claude/macos-port-53f28c`（16 个提交，基于 v0.34）禁止直接 merge/rebase**，仅作为技术蓝本按文件挑选移植至当前 `v0.117` + CMP `1.13.0`：
+- **旧分支 `claude/macos-port-53f28c`（16 个提交，基于 v0.34）禁止直接 merge/rebase**，仅作为技术蓝本按文件挑选移植至当前 `v0.117` + CMP `1.12.2`：
   1. `:shared` 单一 KMP 模块 Gradle 配方（`com.android.kotlin.multiplatform.library`、`withHostTest { isIncludeAndroidResources = true }`、命名空间 `:shared = com.promenar.infinity` / `:app = com.promenar.infinity.app`、`friendPaths`、`applyDefaultHierarchyTemplate` 下的 `jvmShared` 中间源集）；
   2. `WkBridge.m`（AWTView 子视图 `zPosition=-1` 透明打洞模式 B + 隐藏离屏快照渲染器 p50 ~10 ms，补齐 `presentsWithTransaction` 滚动同步与 Tab/滚轮收口）；
   3. `MacChrome.m`（`NSVisualEffectView` 侧栏毛玻璃、红黄绿灯内移、拖动排除区 `Modifier.Node`、全部 JNI 入口 `@autoreleasepool` 零泄漏修复）；
@@ -51,7 +51,7 @@ native-ui/
 │   ├── src/desktopTest/      # 桌面端 JVM 单测（Room v41 读写迁移恢复、Seatbelt 沙盒、TLS 同步回环、Sherpa 引擎冒烟）
 │   └── schemas/              # Room v18..v41 完整导出契约（GenerateCurrentRoomSchemaContracts 升级覆盖至 v41）
 │
-├── desktopApp/               # Compose Multiplatform 1.13.0 macOS 桌面入口（Window / MenuBar / Tray / 多窗口 / packageDmg）
+├── desktopApp/               # Compose Multiplatform 1.12.2 macOS 桌面入口（Window / MenuBar / Tray / 多窗口 / packageDmg）
 └── mainactivity-e2e/、blackbox-fixture/   # 保持不变
 ```
 

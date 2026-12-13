@@ -1154,10 +1154,10 @@ class CatalogCheckBehaviorTestCase(unittest.TestCase):
     def test_run_check_rejects_tampered_display_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             models = json.loads(
-                (Path(__file__).resolve().parents[2] / "native-ui/app/src/main/assets/model-catalog/models-dev.normalized.json").read_text(encoding="utf-8")
+                (Path(__file__).resolve().parents[2] / "native-ui/shared/src/androidMain/assets/model-catalog/models-dev.normalized.json").read_text(encoding="utf-8")
             )
             manifest = json.loads(
-                (Path(__file__).resolve().parents[2] / "native-ui/app/src/main/assets/model-catalog/manifest.json").read_text(encoding="utf-8")
+                (Path(__file__).resolve().parents[2] / "native-ui/shared/src/androidMain/assets/model-catalog/manifest.json").read_text(encoding="utf-8")
             )
             models_path = Path(tmp) / "models-dev.normalized.json"
             manifest_path = Path(tmp) / "manifest.json"
@@ -1407,7 +1407,7 @@ class Task9CatalogDiffTestCase(unittest.TestCase):
                         manifest_path,
                         diff_report=diff_path,
                         overrides_source=Path(__file__).resolve().parents[2]
-                        / "native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
+                        / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
                     )
                     first_snapshot = output_path.read_bytes()
                     first_manifest = manifest_path.read_bytes()
@@ -1418,7 +1418,7 @@ class Task9CatalogDiffTestCase(unittest.TestCase):
                         manifest_path,
                         diff_report=diff_path,
                         overrides_source=Path(__file__).resolve().parents[2]
-                        / "native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
+                        / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
                     )
 
             self.assertEqual(output_path.read_bytes(), first_snapshot)
@@ -1686,7 +1686,7 @@ class Task9CatalogDiffTestCase(unittest.TestCase):
                         diff_report=diff_path,
                         overrides_source=Path(
                             __file__,
-                        ).resolve().parents[2] / "native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
+                        ).resolve().parents[2] / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
                     )
             rendered = diff_path.read_text(encoding="utf-8")
             for key in DIFF_KEYS:
@@ -1908,7 +1908,7 @@ class Task9CatalogDiffTestCase(unittest.TestCase):
                         overrides_source=Path(
                             __file__,
                         ).resolve().parents[2]
-                        / "native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
+                        / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
                     )
                 except MODULE.ModelCatalogError as exc:
                     self.fail(
@@ -1971,7 +1971,7 @@ class Task9CatalogDiffTestCase(unittest.TestCase):
                         diff_report=diff_report,
                         overrides_source=Path(
                             __file__,
-                        ).resolve().parents[2] / "native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
+                        ).resolve().parents[2] / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt",
                     )
             self.assertFalse(output_path.exists())
             self.assertFalse(manifest_path.exists())
@@ -2014,7 +2014,7 @@ class Task9CatalogDiffTestCase(unittest.TestCase):
                     diff_report=None,
                     overrides_source=str(
                         Path(__file__).resolve().parents[2]
-                        / "native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt"
+                        / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/data/model/catalog/InfinityModelOverrides.kt"
                     ),
                 ),
             ):
@@ -2094,14 +2094,14 @@ class Task9CatalogDiffTestCase(unittest.TestCase):
         self.assertEqual(
             [line.strip() for line in add_paths.splitlines() if line.strip()],
             [
-                "native-ui/app/src/main/assets/model-catalog/models-dev.normalized.json",
-                "native-ui/app/src/main/assets/model-catalog/manifest.json",
+                "native-ui/shared/src/androidMain/assets/model-catalog/models-dev.normalized.json",
+                "native-ui/shared/src/androidMain/assets/model-catalog/manifest.json",
                 "docs/legal/THIRD_PARTY_NOTICES.md",
             ],
         )
         self.assertIn("python3 scripts/model-catalog/update-model-catalog.py", workflow_text)
         self.assertIn("python3 -m unittest scripts.tests.test_update_model_catalog", workflow_text)
-        self.assertIn("./gradlew :app:testSideloadDebugUnitTest --tests 'com.promenar.infinity.data.model.catalog.*'", workflow_text)
+        self.assertIn("./gradlew :shared:testAndroidHostTest --tests 'com.promenar.infinity.data.model.catalog.*'", workflow_text)
         update_step = re.search(
             r"- name: 更新模型快照并写入差异报告（runner temp）\n(?P<body>(?:\s{8}.*\n)+?)\s+- name: Python 离线校验",
             workflow_text,

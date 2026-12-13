@@ -19,7 +19,6 @@ import com.promenar.infinity.buildlogic.PreparePackagedSite
 import com.promenar.infinity.buildlogic.PrepareLinuxRuntimeAssets
 import com.promenar.infinity.buildlogic.LinuxRuntimeInputs
 import groovy.json.JsonOutput
-import groovy.json.JsonSlurper
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
@@ -28,103 +27,8 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Nested
 import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.PathSensitive
-import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
-
-abstract class GenerateCurrentRoomSchemaContracts : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val schemaFiles: ConfigurableFileCollection
-
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
-
-    @TaskAction
-    fun generate() {
-        val schemas = schemaFiles.files.map { file ->
-            (JsonSlurper().parseText(file.readText()) as Map<*, *>).objectMap("database")
-        }.sortedBy { (it.requiredValue("version") as Number).toInt() }
-        require(schemas.map { (it.requiredValue("version") as Number).toInt() } == (18..39).toList()) {
-            "完整数据库校验必须包含 v18 至 v39 的导出合同"
-        }
-        val source = buildString {
-            appendLine("package com.promenar.infinity.data.local.db")
-            appendLine()
-            appendLine("// 由导出的 Room schema 构建生成，禁止手工维护字段白名单。")
-            appendLine("internal object GeneratedCurrentRoomSchemas {")
-            appendLine("    val schemas: Map<Int, ExportedRoomSchema> by lazy {")
-            appendLine("        mapOf(${schemas.joinToString { "${it["version"]} to schema${it["version"]}()" }})")
-            appendLine("    }")
-            schemas.forEach { schema ->
-                val version = (schema.requiredValue("version") as Number).toInt()
-                val tables = schema.objectList("entities")
-                appendLine("    private fun schema$version() = ExportedRoomSchema(")
-                appendLine("        ${quote(schema.requiredValue("identityHash") as String)},")
-                appendLine("        ${list(tables.indices.map { "schema${version}Table$it()" })},")
-                appendLine("    )")
-                tables.forEachIndexed { tableIndex, table ->
-                    val name = table.requiredValue("tableName") as String
-                    val primaryKey = table.objectMap("primaryKey").stringList("columnNames")
-                    appendLine("    private fun schema${version}Table$tableIndex() = ExportedRoomTable(")
-                    appendLine("        ${quote(name)},")
-                    appendLine("        ${list(table.objectList("fields").map { field ->
-                        val column = field.requiredValue("columnName") as String
-                        val default = (field["defaultValue"] as? String)?.let(::quote) ?: "null"
-                        "ExportedRoomColumn(${quote(column)}, ${quote(field.requiredValue("affinity") as String)}, " +
-                            "${field["notNull"] == true}, ${primaryKey.indexOf(column) + 1}, $default)"
-                    })},")
-                    appendLine("        ${list(table.objectList("indices").map { index ->
-                        val columns = index.stringList("columnNames")
-                        val orders = index.stringList("orders").ifEmpty { List(columns.size) { "ASC" } }
-                        require(orders.size == columns.size) { "索引排序与列数量不匹配" }
-                        "ExportedRoomIndex(${quote(index.requiredValue("name") as String)}, ${index["unique"] == true}, " +
-                            "${list(columns.map(::quote))}, ${list(orders.map(::quote))}, " +
-                            "${quote((index.requiredValue("createSql") as String).replace("\${TABLE_NAME}", name))})"
-                    })},")
-                    appendLine("        ${list(table.objectList("foreignKeys").map { key ->
-                        "ExportedRoomForeignKey(${quote(key.requiredValue("table") as String)}, " +
-                            "${quote(key.requiredValue("onDelete") as String)}, ${quote(key.requiredValue("onUpdate") as String)}, " +
-                            "${list(key.stringList("columns").map(::quote))}, " +
-                            "${list(key.stringList("referencedColumns").map(::quote))})"
-                    })},")
-                    val ftsSql = if (table.containsKey("ftsVersion")) {
-                        quote((table.requiredValue("createSql") as String).replace("\${TABLE_NAME}", name))
-                    } else "null"
-                    appendLine("        $ftsSql,")
-                    appendLine("    )")
-                }
-            }
-            appendLine("}")
-        }
-        val output = outputDirectory.file(
-            "com/promenar/infinity/data/local/db/GeneratedCurrentRoomSchemas.kt",
-        ).get().asFile
-        output.parentFile.mkdirs()
-        output.writeText(source)
-    }
-
-    private fun Map<*, *>.requiredValue(key: String): Any = requireNotNull(this[key]) { "导出 schema 缺少必填字段：$key" }
-    private fun Map<*, *>.objectMap(key: String) = requiredValue(key) as Map<*, *>
-    private fun Map<*, *>.objectList(key: String) = (get(key) as? List<*>)?.map { it as Map<*, *> }.orEmpty()
-    private fun Map<*, *>.stringList(key: String) = (get(key) as? List<*>)?.map { it as String }.orEmpty()
-    private fun list(values: List<String>) = values.joinToString(", ", "listOf(", ")")
-    private fun quote(value: String): String = buildString {
-        append('"')
-        value.forEach { character ->
-            when (character) {
-                '\\' -> append("\\\\")
-                '"' -> append("\\\"")
-                '$' -> { append('\\'); append('$') }
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                '\t' -> append("\\t")
-                else -> append(character)
-            }
-        }
-        append('"')
-    }
-}
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 abstract class ExportScreenshotRunnerConfig : DefaultTask() {
     @get:Nested
@@ -160,14 +64,6 @@ abstract class ExportScreenshotRunnerConfig : DefaultTask() {
     }
 }
 
-val realLlmEnvironmentNames = listOf(
-    "INFINITY_TEST_LLM_BASE_URL",
-    "INFINITY_TEST_LLM_API_KEY",
-    "INFINITY_TEST_LLM_MULTIMODAL_MODEL",
-    "INFINITY_TEST_LLM_FAST_TEXT_MODEL",
-    "INFINITY_TEST_LLM_REASONING_MODEL",
-    "INFINITY_TEST_LLM_BALANCED_MULTIMODAL_MODEL",
-)
 val releaseSigningEnvironment = mapOf(
     "INFINITY_KEYSTORE_PATH" to providers.environmentVariable("INFINITY_KEYSTORE_PATH").orNull?.trim(),
     "INFINITY_STORE_PASSWORD" to providers.environmentVariable("INFINITY_STORE_PASSWORD").orNull,
@@ -218,7 +114,6 @@ plugins {
     id("com.android.compose.screenshot")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
-    id("com.google.devtools.ksp")
 }
 
 // 编译器读取 QuickJS 的 2.4 元数据，应用源码保持既有 2.2 语言规则。
@@ -229,14 +124,6 @@ kotlin.compilerOptions {
 val launcherIconTask = tasks.register("generateInfinityLauncherIcons") {
     group = "verification"
     description = "验证并生成所有应用变体的折叠 N 图标。"
-}
-val currentRoomSchemaContracts = tasks.register<GenerateCurrentRoomSchemaContracts>("generateCurrentRoomSchemaContracts") {
-    group = "build setup"
-    description = "依据 v18 至 v39 导出版本生成完整数据库结构校验合同。"
-    schemaFiles.from((18..39).map { version ->
-        layout.projectDirectory.file("schemas/com.promenar.infinity.data.local.db.InfinityDatabase/$version.json")
-    })
-    outputDirectory.set(layout.buildDirectory.dir("generated/sources/currentRoomSchemaContracts"))
 }
 val gradleUserHomeDir = gradle.gradleUserHomeDir
 val projectDirFile = layout.projectDirectory.asFile
@@ -455,12 +342,6 @@ val prepareLinuxRuntimeAssets = tasks.register<PrepareLinuxRuntimeAssets>("prepa
     outputDirectory.set(layout.buildDirectory.dir("generated/linuxRuntime/assets"))
 }
 
-val recordingInputs = gradleUserHomeDir.resolve("caches/infinity-recording")
-val sherpaAndroidAar = tasks.register<FetchVerifiedFile>("fetchSherpaAndroidAar") {
-    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-2.0.1.aar")
-    sha256.set("a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7")
-    outputFile.set(recordingInputs.resolve("sherpa-onnx-2.0.1.aar"))
-}
 androidComponents.onVariants { variant ->
     if (variant.buildType == "release" && ("distribution" to "sideload") in variant.productFlavors) {
         variant.buildConfigFields?.put("LOCAL_INFERENCE_AVAILABLE", BuildConfigField("boolean", "true", null))
@@ -520,14 +401,12 @@ androidComponents.onVariants { variant ->
         sourceRoots.from(resSourceDirs)
     }
     variant.sources.res?.addGeneratedSourceDirectory(generateIcons, GenerateLauncherIcons::getOutputDirectory)
-    variant.sources.java?.addGeneratedSourceDirectory(
-        currentRoomSchemaContracts, GenerateCurrentRoomSchemaContracts::outputDirectory,
-    )
     launcherIconTask.configure { dependsOn(generateIcons) }
 }
 
 android {
-    namespace = "com.promenar.infinity"
+    namespace = "com.promenar.infinity.app"
+    testNamespace = "com.promenar.infinity.test"
     // navigation-compose 2.10 与其带入的 lifecycle 2.11 要求按 API 37 编译；运行行为由 targetSdk 决定，仍为 36。
     compileSdk = 37
     experimentalProperties["android.experimental.enableScreenshotTest"] = true
@@ -666,8 +545,8 @@ android {
             res.directories.add("src/debug/res")
         }
         getByName("androidTest") {
-            assets.directories.add("$projectDir/schemas")
-            assets.directories.add("$projectDir/src/test/resources/legacy")
+            assets.directories.add("$rootDir/shared/schemas")
+            assets.directories.add("$rootDir/shared/src/androidHostTest/resources/legacy")
         }
     }
 
@@ -797,139 +676,59 @@ gradle.taskGraph.whenReady {
     }
 }
 
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
+// 应用壳的调试、截图与设备测试源码需要访问共享模块的 internal 声明。
+val sharedCompileClasses = rootProject.layout.projectDirectory.file(
+    "shared/build/intermediates/compile_library_classes_jar/androidMain/bundleAndroidMainClassesToCompileJar/classes.jar",
+)
+tasks.withType<KotlinCompile>().configureEach {
+    friendPaths.from(sharedCompileClasses)
 }
 
 dependencies {
-    implementation(files(sherpaAndroidAar.flatMap { it.outputFile }).builtBy(sherpaAndroidAar))
-    implementation("org.apache.commons:commons-compress:1.28.0")
-    implementation("io.github.dokar3:quickjs-kt:1.0.17")
-    // ─── Jetpack Compose BOM ───
+    implementation(project(":shared"))
+
+    // 调试预览、设备测试辅助组件和截图引用的编译依赖。
     val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
     implementation(composeBom)
-    androidTestImplementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("com.google.android.material:material:1.13.0")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material:material-icons-extended")
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    screenshotTestImplementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha15")
-    screenshotTestImplementation("androidx.compose.ui:ui-tooling")
-
-    // ─── AndroidX ───
     implementation("androidx.activity:activity-compose:1.13.0")
-    // InfinityBackScope 直接替换返回调度器；版本与 activity-compose 1.13.0 解析结果一致。
-    implementation("androidx.navigationevent:navigationevent-compose:1.1.2")
     implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-process:2.11.0")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
-    implementation("androidx.webkit:webkit:1.18.0")
-    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
-
-    // ─── OkHttp (SSE Client 临时依赖，后期迁移到 Ktor) ───
+    implementation("com.google.android.material:material:1.13.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
-
-    // ─── 网络 (Multiplatform-Ready) ───
-    implementation("io.ktor:ktor-client-android:3.6.1")
-    implementation("io.ktor:ktor-client-okhttp:3.6.1")
-    implementation("io.ktor:ktor-client-content-negotiation:3.6.1")
-    implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.1")
-
-    // ─── 序列化 (Multiplatform-Ready) ───
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
-
-    // ─── 协程 ───
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-
-    // ─── 图片 (Multiplatform-Ready) ───
-    implementation("io.coil-kt.coil3:coil:3.6.3")
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
-    implementation("io.coil-kt.coil3:coil-video:3.6.3")
-    implementation("io.coil-kt.coil3:coil-svg:3.6.3")
-
-    // ─── 跨设备扫码同步（无 GMS 依赖，双渠道一致） ───
-    val cameraXVersion = "1.7.0"
-    implementation("androidx.camera:camera-core:$cameraXVersion")
-    implementation("androidx.camera:camera-camera2:$cameraXVersion")
-    implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
-    implementation("androidx.camera:camera-view:$cameraXVersion")
-    implementation("com.google.zxing:core:3.5.4")
-
-    // ─── 音视频播放（会话内工作区媒体） ───
-    val media3Version = "1.11.1"
-    implementation("androidx.media3:media3-exoplayer:$media3Version")
-    implementation("androidx.media3:media3-transformer:$media3Version")
-    implementation("androidx.media3:media3-effect:$media3Version")
-    implementation("androidx.media3:media3-ui-compose-material3:$media3Version")
-
-    // ─── Room (SQLite ORM) ───
-    val roomVersion = "2.8.5"
-    implementation("androidx.room:room-runtime:$roomVersion")
-    implementation("androidx.room:room-ktx:$roomVersion")
-    ksp("androidx.room:room-compiler:$roomVersion")
-    testImplementation("androidx.room:room-testing:$roomVersion")
-    androidTestImplementation("androidx.room:room-testing:$roomVersion")
-
-    // ─── Markdown 渲染 ───
-    // 会话自包含 HTML 导出直接使用已在渲染器运行时类路径中的 Markdown 解析器。
     implementation("org.jetbrains:markdown:0.7.17")
-    val markdownRendererVersion = "0.46.0"
-    implementation("com.mikepenz:multiplatform-markdown-renderer-m3:$markdownRendererVersion")
-    implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:$markdownRendererVersion")
-    implementation("com.mikepenz:multiplatform-markdown-renderer-code:$markdownRendererVersion")
 
-    // ─── HTML 解析 ───
-    implementation("org.jsoup:jsoup:1.17.2")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    "deviceTestImplementation"("androidx.compose.ui:ui-test-manifest")
+    screenshotTestImplementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha15")
+    screenshotTestImplementation("androidx.compose.ui:ui-tooling")
+    screenshotTestImplementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
 
-    // ─── 文档解析 ───
-    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
-    implementation("org.apache.poi:poi-ooxml:5.2.5")
-    implementation("org.apache.poi:poi-scratchpad:5.2.5")
-
-    // ─── 测试 ───
-    // SSH 仅使用库内密码学实现，不替换 Android 系统的 BC Provider。
-    implementation("com.github.mwiede:jsch:2.28.8")
-    implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
-    constraints {
-        // PDFBox 已使用该家族；SSH 与 PDF 密码学统一版本，避免重复类和跨版本 API 混用。
-        implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
-        implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
-    }
-    implementation("com.termux.termux-app:terminal-emulator:0.118.0")
-    implementation("com.termux.termux-app:terminal-view:0.118.0")
-    testImplementation("org.apache.sshd:sshd-core:2.16.0")
-    testImplementation("org.apache.sshd:sshd-sftp:2.16.0")
-
-    testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")
     testImplementation("org.junit.vintage:junit-vintage-engine:5.10.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    testImplementation("io.ktor:ktor-client-mock:3.6.1")
-    testImplementation("com.google.truth:truth:1.2.0")
-    testImplementation("io.mockk:mockk:1.13.12")
-    testImplementation("app.cash.turbine:turbine:1.1.0")
     testImplementation("org.robolectric:robolectric:4.11.1")
-    testImplementation("androidx.test.ext:junit:1.3.0")
     testImplementation("androidx.test:core:1.7.0")
     testImplementation("junit:junit:4.13.2")
+
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.room:room-testing:2.8.5")
+    androidTestImplementation("androidx.room:room-ktx:2.8.5")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("com.google.truth:truth:1.2.0")
-    debugImplementation(composeBom)
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-    "deviceTestImplementation"(composeBom)
-    "deviceTestImplementation"("androidx.compose.ui:ui-test-manifest")
 }
 
 // JVM 测试加载桌面 JNI，设备和产品变体保持 Android JNI。
@@ -1004,60 +803,4 @@ tasks.withType<Test> {
     // Robolectric 默认把 Conscrypt 插到 JVM 全局安全提供者首位且不还原（仅 Apple Silicon 例外），
     // 会让同进程后续普通 JUnit 测试的 TLS 实现随类分配变化；统一关闭，各主机一致使用 JDK 提供者。
     systemProperty("robolectric.conscryptMode", "OFF")
-}
-
-
-afterEvaluate {
-    if (deviceE2eEnabled) return@afterEvaluate
-    val debugUnitTest = tasks.named<Test>("testSideloadDebugUnitTest")
-    tasks.register<Test>("localGatewayIntegrationTest") {
-        group = "verification"
-        description = "显式测试本机无密钥聚合网关的五个模型；只发送有界合成文本与工具夹具。"
-        testClassesDirs = debugUnitTest.get().testClassesDirs
-        classpath = debugUnitTest.get().classpath
-        dependsOn("compileSideloadDebugUnitTestSources", "processSideloadDebugUnitTestJavaRes")
-        filter { includeTestsMatching("*LocalGatewayIntegrationTest") }
-        systemProperty("infinity.localGatewayIntegration", "true")
-        providers.gradleProperty("infinity.localGatewayModels").orNull?.let {
-            systemProperty("infinity.localGatewayModels", it)
-        }
-        outputs.upToDateWhen { false }
-        outputs.cacheIf { false }
-        maxParallelForks = 1
-        testLogging { showStandardStreams = false }
-    }
-    tasks.register<Test>("realLlmIntegrationTest") {
-        group = "verification"
-        description = "显式运行真实 LLM 集成测试；凭证仅从允许的进程环境变量读取。"
-        val configured = realLlmEnvironmentNames.all {
-            providers.environmentVariable(it).orNull?.isNotBlank() == true
-        }
-        testClassesDirs = debugUnitTest.get().testClassesDirs
-        classpath = debugUnitTest.get().classpath
-        filter {
-            includeTestsMatching("*RealLlmProviderIntegrationTest")
-            isFailOnNoMatchingTests = true
-        }
-        failOnNoDiscoveredTests.set(true)
-        systemProperty("infinity.realLlmIntegration", "true")
-        failFast = true
-        // 显式真实网络门禁每次调用都必须重跑，禁止复用旧模型、旧凭据或旧服务状态的结果。
-        outputs.upToDateWhen { false }
-        outputs.cacheIf { false }
-        reports.html.required.set(false)
-        reports.junitXml.required.set(false)
-        testLogging {
-            showExceptions = false
-            showCauses = false
-            showStackTraces = false
-            showStandardStreams = false
-        }
-        if (configured) {
-            dependsOn("compileSideloadDebugUnitTestSources", "processSideloadDebugUnitTestJavaRes")
-        }
-        onlyIf {
-            if (!configured) logger.lifecycle("integration credentials unavailable")
-            configured
-        }
-    }
 }

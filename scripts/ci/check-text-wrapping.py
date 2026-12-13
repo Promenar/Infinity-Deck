@@ -270,22 +270,20 @@ def scan_strings(path: Path, relative: str) -> tuple[list[tuple[str, int, str]],
 
 
 def collect_all(root: Path) -> tuple[list[str], list[tuple[str, int, str]], dict[str, list[tuple[int, str]]], list[tuple[str, int, str, int]]]:
-    source_root = root / "native-ui/app/src/main"
+    source_root = root / "native-ui/shared/src/androidMain"
     hard_problems: list[str] = []
     multiline_by_file: dict[str, list[tuple[int, str]]] = {}
     dot_hits: list[tuple[str, int, str]] = []
     budget_hits: list[tuple[str, int, str, int]] = []
 
-    java_root = source_root / "java"
-    if java_root.is_dir():
-        for path in sorted(java_root.rglob("*.kt")):
-            if ".mimosa" in path.parts:
-                continue
-            relative = path.relative_to(root).as_posix()
-            problems, ml_hits = check_kotlin(path, relative)
-            hard_problems.extend(problems)
-            if ml_hits:
-                multiline_by_file[relative] = ml_hits
+    for path in sorted((source_root / "kotlin").rglob("*.kt")):
+        if ".mimosa" in path.parts:
+            continue
+        relative = path.relative_to(root).as_posix()
+        problems, ml_hits = check_kotlin(path, relative)
+        hard_problems.extend(problems)
+        if ml_hits:
+            multiline_by_file[relative] = ml_hits
 
     res_root = source_root / "res"
     if res_root.is_dir():
