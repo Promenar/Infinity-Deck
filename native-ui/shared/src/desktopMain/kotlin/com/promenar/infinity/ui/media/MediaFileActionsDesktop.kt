@@ -49,9 +49,12 @@ internal fun openDesktopFileExternally(file: File): Boolean {
     val openBinary = File("/usr/bin/open")
     if (!openBinary.canExecute()) return false
     return runCatching {
-        val process = ProcessBuilder(openBinary.path, target.path).start()
+        val process = ProcessBuilder(openBinary.path, target.path)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
         if (!process.waitFor(5, TimeUnit.SECONDS)) {
-            process.destroy()
+            process.destroyForcibly()
             false
         } else {
             process.exitValue() == 0

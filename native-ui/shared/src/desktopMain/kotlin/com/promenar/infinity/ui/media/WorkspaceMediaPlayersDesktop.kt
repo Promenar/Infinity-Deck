@@ -55,6 +55,9 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.UnsupportedAudioFileException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -62,7 +65,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive as coroutineIsActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,20 +116,29 @@ actual class MediaPlayerSession internal constructor(
             startOpenedAudio(startPositionMs)
             return
         }
-        loadJob?.cancel()
+        val previousLoad = loadJob
+        previousLoad?.cancel()
         loadJob = scope.launch {
+            previousLoad?.join()
+            if (released) return@launch
+            if (opened) {
+                if (_playWhenReady) {
+                    startOpenedAudio(startPositionMs)
+                }
+                return@launch
+            }
+            val pendingPrepared = AtomicReference<PreparedAudioFile?>(null)
             try {
-                val preparedFile = withContext(Dispatchers.IO) { prepareDesktopPlayableWav(available) }
+                val preparedFile = withContext(Dispatchers.IO) {
+                    openDesktopAudio(available, audioPlayer, pendingPrepared)
+                }
                 if (released) {
+                    pendingPrepared.set(null)
+                    runCatching { audioPlayer.close() }
                     cleanupTranscoded(preparedFile)
                     return@launch
                 }
-                withContext(Dispatchers.IO) { audioPlayer.open(preparedFile.file) }
-                if (released) {
-                    audioPlayer.close()
-                    cleanupTranscoded(preparedFile)
-                    return@launch
-                }
+                pendingPrepared.set(null)
                 if (preparedFile.temporary) {
                     transcodedWav?.delete()
                     transcodedWav = preparedFile.file
@@ -138,8 +152,16 @@ actual class MediaPlayerSession internal constructor(
                     startOpenedAudio(startPositionMs)
                 }
             } catch (cancelled: CancellationException) {
+                pendingPrepared.getAndSet(null)?.let { leftover ->
+                    runCatching { audioPlayer.close() }
+                    cleanupTranscoded(leftover)
+                }
                 throw cancelled
             } catch (_: Throwable) {
+                pendingPrepared.getAndSet(null)?.let { leftover ->
+                    runCatching { audioPlayer.close() }
+                    cleanupTranscoded(leftover)
+                }
                 _hasError = true
                 playing = false
                 _playWhenReady = false
@@ -151,10 +173,11 @@ actual class MediaPlayerSession internal constructor(
     private fun startOpenedAudio(startPositionMs: Long) {
         val total = audioPlayer.durationMs().takeIf { it > 0L } ?: _durationMs
         if (total > 0L) _durationMs = total
+        val playerPos = audioPlayer.currentPositionMs().coerceAtLeast(0L)
         val target = when {
-            startPositionMs > 0L && (total <= 0L || startPositionMs < total) -> startPositionMs
-            total > 0L && audioPlayer.currentPositionMs() >= total -> 0L
-            else -> audioPlayer.currentPositionMs().coerceAtLeast(0L)
+            startPositionMs > 0L && !isNearEnd(startPositionMs, total) -> startPositionMs
+            isNearEnd(playerPos, total) || isNearEnd(_currentPositionMs, total) -> 0L
+            else -> playerPos
         }
         audioPlayer.seekTo(target)
         audioPlayer.play()
@@ -169,22 +192,31 @@ actual class MediaPlayerSession internal constructor(
     private fun startTicker() {
         tickerJob?.cancel()
         tickerJob = scope.launch {
+            val startedAtNs = System.nanoTime()
+            var observedRunning = false
             while (coroutineIsActive && playing && !released) {
+                // CoreAudio 的 Clip.start() 异步拉起，先等待首拍并留出启动宽限期再判停。
+                delay(TICK_INTERVAL_MS)
+                if (!playing || released) break
                 val pos = audioPlayer.currentPositionMs()
                 val total = audioPlayer.durationMs()
                 if (total > 0L) _durationMs = total
-                _currentPositionMs = pos
-                if (!audioPlayer.isPlaying()) {
-                    // 到达末尾或被底层暂停时同步状态。
-                    if (total > 0L && pos >= total - 50L) {
-                        _currentPositionMs = total
+                if (audioPlayer.isPlaying()) {
+                    observedRunning = true
+                    _currentPositionMs = pos
+                } else {
+                    val reachedEnd = isNearEnd(pos, total)
+                    val graceExpired = System.nanoTime() - startedAtNs >= STARTUP_GRACE_NS
+                    if (observedRunning || reachedEnd || graceExpired) {
+                        // 到达末尾、被底层暂停或启动宽限期耗尽时同步停止状态。
+                        _currentPositionMs = if (reachedEnd && total > 0L) total else pos
+                        playing = false
+                        _playWhenReady = false
+                        coordinator.onStopped(id)
+                        break
                     }
-                    playing = false
-                    _playWhenReady = false
-                    coordinator.onStopped(id)
-                    break
+                    _currentPositionMs = pos
                 }
-                delay(150L)
             }
         }
     }
@@ -212,7 +244,7 @@ actual class MediaPlayerSession internal constructor(
     }
 
     actual fun resetIfEnded() {
-        if (opened && _durationMs > 0L && _currentPositionMs >= _durationMs) {
+        if (opened && (isNearEnd(_currentPositionMs, _durationMs) || isNearEnd(audioPlayer.currentPositionMs(), _durationMs))) {
             audioPlayer.seekTo(0L)
             _currentPositionMs = 0L
         }
@@ -221,6 +253,9 @@ actual class MediaPlayerSession internal constructor(
     actual fun retry() {
         _hasError = false
         opened = false
+        tickerJob?.cancel()
+        tickerJob = null
+        playing = false
         audioPlayer.close()
         play(_currentPositionMs)
     }
@@ -247,41 +282,127 @@ actual class MediaPlayerSession internal constructor(
 
 private data class PreparedAudioFile(val file: File, val temporary: Boolean)
 
-/** 优先直接以 javax.sound.sampled 打开 PCM WAV/AIFF/AU；遇压缩格式（MP3/M4A/AAC/FLAC 等）时通过 macOS 系统 afconvert 转码为临时 WAV。 */
-private fun prepareDesktopPlayableWav(available: MediaResolution.Available): PreparedAudioFile {
+private const val TICK_INTERVAL_MS = 150L
+private const val STARTUP_GRACE_NS = 450_000_000L
+private const val END_OF_TRACK_TOLERANCE_MS = 50L
+private const val TRANSCODE_POLL_MS = 50L
+private val TRANSCODE_TIMEOUT_NS = TimeUnit.SECONDS.toNanos(20L)
+private val DIRECT_PCM_BIT_DEPTHS = setOf(8, 16)
+
+private fun isNearEnd(positionMs: Long, totalMs: Long): Boolean =
+    totalMs > 0L && positionMs >= (totalMs - END_OF_TRACK_TOLERANCE_MS).coerceAtLeast(1L)
+
+private fun isDirectlyPlayablePcm(source: File): Boolean = try {
+    AudioSystem.getAudioInputStream(source).use { stream ->
+        val format = stream.format
+        format.encoding == AudioFormat.Encoding.PCM_SIGNED &&
+            format.sampleSizeInBits in DIRECT_PCM_BIT_DEPTHS
+    }
+} catch (_: UnsupportedAudioFileException) {
+    false
+} catch (_: IOException) {
+    false
+}
+
+/**
+ * 打开桌面可播放音频：仅 8/16-bit PCM_SIGNED 尝试直开，直开失败或为 24-bit/Float/压缩格式时
+ * 自动回退 macOS 系统 afconvert 转码为 16-bit 44.1kHz PCM WAV。
+ */
+private suspend fun openDesktopAudio(
+    available: MediaResolution.Available,
+    audioPlayer: DesktopAudioPlaybackPlayer,
+    pendingPrepared: AtomicReference<PreparedAudioFile?>,
+): PreparedAudioFile {
     val source = (available.source as? MediaSource.LocalFile)?.file
         ?: throw IOException("桌面播放仅支持本地文件")
     if (!source.isFile) throw IOException("音频文件不存在")
-    val directReadable = try {
-        javax.sound.sampled.AudioSystem.getAudioInputStream(source).use { true }
-    } catch (_: UnsupportedAudioFileException) {
-        false
-    }
-    if (directReadable) return PreparedAudioFile(source, temporary = false)
+    currentCoroutineContext().ensureActive()
 
+    if (isDirectlyPlayablePcm(source)) {
+        try {
+            audioPlayer.open(source)
+            val direct = PreparedAudioFile(source, temporary = false)
+            pendingPrepared.set(direct)
+            currentCoroutineContext().ensureActive()
+            return direct
+        } catch (cancelled: CancellationException) {
+            pendingPrepared.getAndSet(null)?.let { runCatching { audioPlayer.close() } }
+            throw cancelled
+        } catch (directFailure: Throwable) {
+            // 部分采样率、声道或设备约束仍可能导致 Clip.open 失败；回退标准 16-bit PCM WAV 重试。
+            val transcoded = try {
+                transcodeToDesktopWav(source)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (transcodeFailure: Throwable) {
+                directFailure.addSuppressed(transcodeFailure)
+                throw directFailure
+            }
+            return openTranscodedAudio(transcoded, audioPlayer, pendingPrepared)
+        }
+    }
+
+    val transcoded = transcodeToDesktopWav(source)
+    return openTranscodedAudio(transcoded, audioPlayer, pendingPrepared)
+}
+
+private suspend fun openTranscodedAudio(
+    transcoded: PreparedAudioFile,
+    audioPlayer: DesktopAudioPlaybackPlayer,
+    pendingPrepared: AtomicReference<PreparedAudioFile?>,
+): PreparedAudioFile {
+    try {
+        currentCoroutineContext().ensureActive()
+        audioPlayer.open(transcoded.file)
+        pendingPrepared.set(transcoded)
+        currentCoroutineContext().ensureActive()
+        return transcoded
+    } catch (failure: Throwable) {
+        pendingPrepared.set(null)
+        runCatching { audioPlayer.close() }
+        runCatching { transcoded.file.delete() }
+        throw failure
+    }
+}
+
+/** 通过 macOS 系统 afconvert 转码为临时 16-bit PCM WAV；丢弃子进程输出并响应协程取消。 */
+private suspend fun transcodeToDesktopWav(source: File): PreparedAudioFile {
     val afconvert = File("/usr/bin/afconvert")
     if (!afconvert.canExecute()) {
         throw IOException("当前音频格式需要系统转码器支持")
     }
+    currentCoroutineContext().ensureActive()
     val tempWav = File.createTempFile("infinity-audio-", ".wav")
+    var process: Process? = null
     try {
-        val process = ProcessBuilder(
+        process = ProcessBuilder(
             afconvert.path,
             "-f", "WAVE",
             "-d", "LEI16@44100",
             source.absolutePath,
             tempWav.absolutePath,
-        ).redirectErrorStream(true).start()
-        val finished = process.waitFor(20, TimeUnit.SECONDS)
-        if (!finished) {
-            process.destroyForcibly()
-            throw IOException("音频转码超时")
+        )
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        val deadlineNs = System.nanoTime() + TRANSCODE_TIMEOUT_NS
+        while (!process.waitFor(TRANSCODE_POLL_MS, TimeUnit.MILLISECONDS)) {
+            currentCoroutineContext().ensureActive()
+            if (System.nanoTime() >= deadlineNs) {
+                throw IOException("音频转码超时")
+            }
         }
+        currentCoroutineContext().ensureActive()
         if (process.exitValue() != 0 || tempWav.length() <= 0L) {
             throw IOException("音频转码失败")
         }
         return PreparedAudioFile(tempWav, temporary = true)
     } catch (failure: Throwable) {
+        process?.let { active ->
+            if (active.isAlive) {
+                runCatching { active.destroyForcibly() }
+            }
+        }
         runCatching { tempWav.delete() }
         throw failure
     }

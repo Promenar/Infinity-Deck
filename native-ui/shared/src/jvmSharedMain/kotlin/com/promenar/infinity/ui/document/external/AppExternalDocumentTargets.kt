@@ -22,10 +22,10 @@ import kotlinx.serialization.json.put
 
 /** 上次存入的文件夹层级，以 JSON 数组保存在跨端偏好存储中。 */
 class PreferencesExternalFolderMemory(
-    private val store: KeyValueStore,
+    private val preferences: KeyValueStore,
 ) : ExternalFolderMemory {
     override fun load(): List<ExternalDocumentFolder> = try {
-        val raw = store.getString(KEY_TRAIL, null) ?: return emptyList()
+        val raw = preferences.getString(KEY_TRAIL, null) ?: return emptyList()
         val array: JsonArray = Json.parseToJsonElement(raw).jsonArray
         array.map { element ->
             val obj: JsonObject = element.jsonObject
@@ -53,7 +53,7 @@ class PreferencesExternalFolderMemory(
                 )
             }
         }.toString()
-        store.edit { putString(KEY_TRAIL, encoded) }
+        preferences.edit { putString(KEY_TRAIL, encoded) }
     }
 
     internal companion object {
