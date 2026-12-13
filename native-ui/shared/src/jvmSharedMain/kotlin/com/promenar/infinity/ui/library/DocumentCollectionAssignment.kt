@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.library
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,19 +15,33 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
+import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.rag.KgCollectionRepository
 import com.promenar.infinity.data.rag.KgCollectionSummary
 import com.promenar.infinity.data.rag.KgDocumentAssignment
 import com.promenar.infinity.data.rag.KgDocumentSetting
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.kda_collection_docs
+import com.promenar.infinity.resources.kda_desc
+import com.promenar.infinity.resources.kda_follow_desc
+import com.promenar.infinity.resources.kda_join_empty
+import com.promenar.infinity.resources.kda_join_header
+import com.promenar.infinity.resources.kda_mode_collection
+import com.promenar.infinity.resources.kda_mode_follow
+import com.promenar.infinity.resources.kda_mode_shared
+import com.promenar.infinity.resources.kda_mode_standalone
+import com.promenar.infinity.resources.kda_shared_desc
+import com.promenar.infinity.resources.kda_standalone_desc
+import com.promenar.infinity.resources.kda_title
+import com.promenar.infinity.resources.kgc_failed
+import com.promenar.infinity.resources.lrc_assign_title_multi
+import com.promenar.infinity.resources.lrc_follow_multi_desc
+import com.promenar.infinity.resources.lrc_standalone_multi_desc
 import com.promenar.infinity.ui.common.InfinityBottomSheet
-import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -37,6 +50,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * 文档的合集归属：默认跟随所在文件夹；也可以设为独立合集、归入通用知识，或加入另一部已有作品。
@@ -44,12 +60,11 @@ import kotlinx.coroutines.withContext
  */
 
 /** 文档详情“合集归属”行显示的当前方式。 */
-@StringRes
-internal fun KgDocumentSetting.rowLabel(): Int = when (this) {
-    KgDocumentSetting.FOLLOW_FOLDER -> R.string.kda_mode_follow
-    KgDocumentSetting.STANDALONE -> R.string.kda_mode_standalone
-    KgDocumentSetting.SHARED -> R.string.kda_mode_shared
-    KgDocumentSetting.COLLECTION -> R.string.kda_mode_collection
+internal fun KgDocumentSetting.rowLabelResource(): StringResource = when (this) {
+    KgDocumentSetting.FOLLOW_FOLDER -> Res.string.kda_mode_follow
+    KgDocumentSetting.STANDALONE -> Res.string.kda_mode_standalone
+    KgDocumentSetting.SHARED -> Res.string.kda_mode_shared
+    KgDocumentSetting.COLLECTION -> Res.string.kda_mode_collection
 }
 
 /** 要设置归属的一篇文档。 */
@@ -84,22 +99,22 @@ internal fun joinableCollections(
 
 @Composable
 internal fun DocumentCollectionAssignmentSheet(
-    app: InfinityApplication,
+    database: InfinityDatabase,
     documentId: String,
     documentName: String,
     onChanged: () -> Unit,
     onDismiss: () -> Unit,
-) = DocumentCollectionAssignmentSheet(app, listOf(AssignmentDocument(documentId, documentName)), onChanged, onDismiss)
+) = DocumentCollectionAssignmentSheet(database, listOf(AssignmentDocument(documentId, documentName)), onChanged, onDismiss)
 
 /** 一篇或多篇文档的合集归属面板；多篇时一次写入，任一篇失败整体不变。 */
 @Composable
 internal fun DocumentCollectionAssignmentSheet(
-    app: InfinityApplication,
+    database: InfinityDatabase,
     documents: List<AssignmentDocument>,
     onChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val repository = remember(app) { KgCollectionRepository(app.database) }
+    val repository = remember(database) { KgCollectionRepository(database) }
     val scope = rememberCoroutineScope()
     val ids = remember(documents) { documents.map { it.id } }
     val multiple = ids.size > 1
@@ -144,14 +159,14 @@ internal fun DocumentCollectionAssignmentSheet(
             }
         }
     }
-    val title = if (multiple) pluralStringResource(R.plurals.lrc_assign_title_multi, ids.size, ids.size)
-        else stringResource(R.string.kda_title, documents.first().name)
+    val title = if (multiple) pluralStringResource(Res.plurals.lrc_assign_title_multi, ids.size, ids.size)
+    else stringResource(Res.string.kda_title, documents.first().name)
     InfinityBottomSheet(show = true, onDismiss = onDismiss, title = title, scrollContent = true) {
         Column(Modifier.fillMaxWidth().testTag("library_doc_assignment")) {
             AnimatedVisibility(visible = failure != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                SheetNote(stringResource(R.string.kgc_failed, failure.orEmpty()), error = true)
+                SheetNote(stringResource(Res.string.kgc_failed, failure.orEmpty()), error = true)
             }
-            SheetNote(stringResource(R.string.kda_desc))
+            SheetNote(stringResource(Res.string.kda_desc))
             val current = data
             if (current == null) {
                 if (failure == null) InfinityCircularProgressIndicator(Modifier.padding(vertical = InfinitySpacing.Large).size(20.dp), strokeWidth = 2.dp)
@@ -162,39 +177,39 @@ internal fun DocumentCollectionAssignmentSheet(
             val target = common?.second
             ProvideUniformRowHeight(twoLine = true) {
                 AssignmentOption(
-                    title = stringResource(R.string.kda_mode_follow),
-                    subtitle = if (multiple) stringResource(R.string.lrc_follow_multi_desc)
-                        else stringResource(R.string.kda_follow_desc, current.current.first().folderCollectionTitle),
+                    title = stringResource(Res.string.kda_mode_follow),
+                    subtitle = if (multiple) stringResource(Res.string.lrc_follow_multi_desc)
+                    else stringResource(Res.string.kda_follow_desc, current.current.first().folderCollectionTitle),
                     selected = mode == KgDocumentSetting.FOLLOW_FOLDER,
                     enabled = !busy,
                     tag = "follow",
                     onClick = { choose(KgDocumentSetting.FOLLOW_FOLDER) },
                 )
                 AssignmentOption(
-                    title = stringResource(R.string.kda_mode_standalone),
-                    subtitle = stringResource(if (multiple) R.string.lrc_standalone_multi_desc else R.string.kda_standalone_desc),
+                    title = stringResource(Res.string.kda_mode_standalone),
+                    subtitle = stringResource(if (multiple) Res.string.lrc_standalone_multi_desc else Res.string.kda_standalone_desc),
                     selected = mode == KgDocumentSetting.STANDALONE,
                     enabled = !busy,
                     tag = "standalone",
                     onClick = { choose(KgDocumentSetting.STANDALONE) },
                 )
                 AssignmentOption(
-                    title = stringResource(R.string.kda_mode_shared),
-                    subtitle = stringResource(R.string.kda_shared_desc),
+                    title = stringResource(Res.string.kda_mode_shared),
+                    subtitle = stringResource(Res.string.kda_shared_desc),
                     selected = mode == KgDocumentSetting.SHARED,
                     enabled = !busy,
                     tag = "shared",
                     onClick = { choose(KgDocumentSetting.SHARED) },
                 )
-                SectionHeader(R.string.kda_join_header)
+                SectionHeader(Res.string.kda_join_header)
                 val joinable = joinableCollections(current.collections, current.current, target)
                 if (joinable.isEmpty()) {
-                    SheetNote(stringResource(R.string.kda_join_empty))
+                    SheetNote(stringResource(Res.string.kda_join_empty))
                 }
                 joinable.forEach { collection ->
                     AssignmentOption(
                         title = collection.title,
-                        subtitle = pluralStringResource(R.plurals.kda_collection_docs, collection.documentCount, collection.documentCount),
+                        subtitle = pluralStringResource(Res.plurals.kda_collection_docs, collection.documentCount, collection.documentCount),
                         selected = mode == KgDocumentSetting.COLLECTION && target == collection.id,
                         enabled = !busy,
                         tag = "join_${collection.id}",

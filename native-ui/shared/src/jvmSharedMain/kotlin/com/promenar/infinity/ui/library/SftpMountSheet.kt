@@ -1,6 +1,7 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.library
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,22 +49,62 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.ssh.SshHost
+import com.promenar.infinity.data.ssh.SshHostStore
 import com.promenar.infinity.data.storage.ExternalMountPaths
 import com.promenar.infinity.domain.storage.ExternalMount
+import com.promenar.infinity.domain.storage.IExternalFolderManager
 import com.promenar.infinity.domain.storage.SftpRemoteDirEntry
 import com.promenar.infinity.domain.storage.SftpRemoteMountSpec
 import com.promenar.infinity.domain.storage.SftpRemoteProbeResult
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.fm_back
+import com.promenar.infinity.resources.fm_cancel
+import com.promenar.infinity.resources.fm_retry
+import com.promenar.infinity.resources.fm_up_level
+import com.promenar.infinity.resources.library_location_action_remove_list
+import com.promenar.infinity.resources.library_workspace_unlink_confirm
+import com.promenar.infinity.resources.library_workspace_unlink_title
+import com.promenar.infinity.resources.sftp_mount_alias_label
+import com.promenar.infinity.resources.sftp_mount_alias_supporting
+import com.promenar.infinity.resources.sftp_mount_browse_remote
+import com.promenar.infinity.resources.sftp_mount_browser_empty
+import com.promenar.infinity.resources.sftp_mount_browser_title
+import com.promenar.infinity.resources.sftp_mount_browser_use_here
+import com.promenar.infinity.resources.sftp_mount_host_pinned
+import com.promenar.infinity.resources.sftp_mount_host_tofu
+import com.promenar.infinity.resources.sftp_mount_mode_readonly_desc
+import com.promenar.infinity.resources.sftp_mount_mode_readonly_title
+import com.promenar.infinity.resources.sftp_mount_mode_rw_desc
+import com.promenar.infinity.resources.sftp_mount_mode_rw_title
+import com.promenar.infinity.resources.sftp_mount_no_hosts
+import com.promenar.infinity.resources.sftp_mount_no_hosts_desc
+import com.promenar.infinity.resources.sftp_mount_notice_saved
+import com.promenar.infinity.resources.sftp_mount_open_ssh_settings
+import com.promenar.infinity.resources.sftp_mount_probe_caps_readonly
+import com.promenar.infinity.resources.sftp_mount_probe_caps_writable
+import com.promenar.infinity.resources.sftp_mount_probe_failed
+import com.promenar.infinity.resources.sftp_mount_probe_ok
+import com.promenar.infinity.resources.sftp_mount_remote_path_label
+import com.promenar.infinity.resources.sftp_mount_save
+import com.promenar.infinity.resources.sftp_mount_saving
+import com.promenar.infinity.resources.sftp_mount_section_host
+import com.promenar.infinity.resources.sftp_mount_section_host_footer
+import com.promenar.infinity.resources.sftp_mount_section_path
+import com.promenar.infinity.resources.sftp_mount_section_permission
+import com.promenar.infinity.resources.sftp_mount_section_permission_footer
+import com.promenar.infinity.resources.sftp_mount_sheet_add_title
+import com.promenar.infinity.resources.sftp_mount_sheet_edit_title
+import com.promenar.infinity.resources.sftp_mount_test_connection
+import com.promenar.infinity.resources.sftp_mount_testing
+import com.promenar.infinity.resources.sftp_mount_unlink_message
 import com.promenar.infinity.ui.chat.components.isGeneratedMountAlias
 import com.promenar.infinity.ui.chat.components.mountAliasFromFolderName
 import com.promenar.infinity.ui.common.InfinityBottomSheet
@@ -81,11 +123,13 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
-import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.breakableIdentifier
 import com.promenar.infinity.ui.theme.forInput
@@ -93,19 +137,20 @@ import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /** 添加或编辑资料库 SFTP 远程目录的底部全高表单面板。 */
 @Composable
 internal fun SftpMountSheet(
+    sshHostStore: SshHostStore,
+    externalFolderManager: IExternalFolderManager,
     editingMount: ExternalMount? = null,
     existingAliases: Collection<String> = emptyList(),
     onOpenSshSettings: () -> Unit,
     onRemove: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    val app = LocalContext.current.applicationContext as InfinityApplication
-    val hosts by app.sshHostStore.observeHosts().collectAsStateWithLifecycle(initialValue = emptyList())
+    val hosts by remember(sshHostStore) { sshHostStore.observeHosts() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val noticeController = LocalInfinityNoticeController.current
     val scope = rememberCoroutineScope()
 
@@ -155,8 +200,8 @@ internal fun SftpMountSheet(
         }
     }
 
-    val savedNoticeText = stringResource(R.string.sftp_mount_notice_saved)
-    val probeFailedFallback = stringResource(R.string.sftp_mount_probe_failed)
+    val savedNoticeText = stringResource(Res.string.sftp_mount_notice_saved)
+    val probeFailedFallback = stringResource(Res.string.sftp_mount_probe_failed)
 
     InfinityBottomSheet(
         show = true,
@@ -177,7 +222,7 @@ internal fun SftpMountSheet(
                 SftpRemoteDirectoryBrowser(
                     hostAlias = selectedHostAlias,
                     initialPath = remotePath.ifBlank { "/" },
-                    onListDirs = { path -> app.externalFolderManager.browseSftpDirectories(selectedHostAlias, path) },
+                    onListDirs = { path -> externalFolderManager.browseSftpDirectories(selectedHostAlias, path) },
                     onBack = { browsingRemote = false },
                     onSelectPath = { picked ->
                         remotePath = picked
@@ -233,7 +278,7 @@ internal fun SftpMountSheet(
                         probeResult = null
                         scope.launch {
                             try {
-                                val res = app.externalFolderManager.probeSftpRemote(selectedHostAlias, remotePath.trim())
+                                val res = externalFolderManager.probeSftpRemote(selectedHostAlias, remotePath.trim())
                                 probeResult = res
                                 if (!res.reachable) {
                                     errorMessage = res.errorMessage ?: res.errorCode ?: probeFailedFallback
@@ -249,7 +294,9 @@ internal fun SftpMountSheet(
                     },
                     onRequestRemove = if (editingMount != null && onRemove != null) {
                         { confirmRemoveOpen = true }
-                    } else null,
+                    } else {
+                        null
+                    },
                     onSave = {
                         if (saving || selectedHostAlias.isBlank() || remotePath.isBlank() || mountAlias.isBlank()) return@SftpMountFormBody
                         saving = true
@@ -258,14 +305,14 @@ internal fun SftpMountSheet(
                             try {
                                 val spec = SftpRemoteMountSpec(selectedHostAlias.trim(), remotePath.trim()).normalized()
                                 if (editingMount != null) {
-                                    app.externalFolderManager.updateSftpRemote(
+                                    externalFolderManager.updateSftpRemote(
                                         mountId = editingMount.id,
                                         alias = mountAlias.trim(),
                                         spec = spec,
                                         readOnly = readOnly,
                                     )
                                 } else {
-                                    app.externalFolderManager.addSftpRemote(
+                                    externalFolderManager.addSftpRemote(
                                         alias = mountAlias.trim(),
                                         sessionId = ExternalMountPaths.LIBRARY_SCOPE,
                                         spec = spec,
@@ -291,11 +338,17 @@ internal fun SftpMountSheet(
         val displayTitle = editingMount.alias.ifBlank { mountAlias.trim() }
         val displayPath = editingSpec?.let { "${it.hostAlias}:${it.rootPath}" }
             ?: selectedHostAlias.takeIf { it.isNotBlank() }?.let { "$it:${remotePath.trim()}" }
+        val nonBlankPath = displayPath?.takeIf { it.isNotBlank() }
+        val pathContent: (@Composable () -> Unit)? = if (nonBlankPath != null) {
+            { LocationPathChip(nonBlankPath) }
+        } else {
+            null
+        }
         InfinityConfirmDialog(
-            title = stringResource(R.string.library_workspace_unlink_title),
-            message = stringResource(R.string.sftp_mount_unlink_message, displayTitle),
-            confirmText = stringResource(R.string.library_workspace_unlink_confirm),
-            cancelText = stringResource(R.string.fm_cancel),
+            title = stringResource(Res.string.library_workspace_unlink_title),
+            message = stringResource(Res.string.sftp_mount_unlink_message, displayTitle),
+            confirmText = stringResource(Res.string.library_workspace_unlink_confirm),
+            cancelText = stringResource(Res.string.fm_cancel),
             isDestructive = true,
             icon = Icons.Rounded.LinkOff,
             onConfirm = {
@@ -304,9 +357,7 @@ internal fun SftpMountSheet(
                 onDismiss()
             },
             onCancel = { confirmRemoveOpen = false },
-            content = displayPath?.takeIf { it.isNotBlank() }?.let { path ->
-                { LocationPathChip(path) }
-            },
+            content = pathContent,
         )
     }
 }
@@ -363,13 +414,13 @@ private fun SftpMountFormBody(
         ) {
             InfinityIconButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.fm_back),
+                contentDescription = stringResource(Res.string.fm_back),
                 onClick = onBack,
                 enabled = !saving,
                 tint = scheme.onSurface,
             )
             Text(
-                text = stringResource(if (editing) R.string.sftp_mount_sheet_edit_title else R.string.sftp_mount_sheet_add_title),
+                text = stringResource(if (editing) Res.string.sftp_mount_sheet_edit_title else Res.string.sftp_mount_sheet_add_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = scheme.onSurface,
                 maxLines = 1,
@@ -386,8 +437,8 @@ private fun SftpMountFormBody(
         ) {
             // 1. 选择 SSH 主机（直接复用设置 -> SSH）
             InfinitySettingsSection(
-                title = stringResource(R.string.sftp_mount_section_host),
-                footer = stringResource(R.string.sftp_mount_section_host_footer),
+                title = stringResource(Res.string.sftp_mount_section_host),
+                footer = stringResource(Res.string.sftp_mount_section_host_footer),
                 typographicFooter = true,
             ) {
                 if (hosts.isEmpty()) {
@@ -398,18 +449,18 @@ private fun SftpMountFormBody(
                         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                     ) {
                         Text(
-                            text = stringResource(R.string.sftp_mount_no_hosts),
+                            text = stringResource(Res.string.sftp_mount_no_hosts),
                             style = MaterialTheme.typography.titleSmall,
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.sftp_mount_no_hosts_desc),
+                            text = stringResource(Res.string.sftp_mount_no_hosts_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(4.dp))
                         InfinityPillButton(
-                            text = stringResource(R.string.sftp_mount_open_ssh_settings),
+                            text = stringResource(Res.string.sftp_mount_open_ssh_settings),
                             icon = Icons.Rounded.Settings,
                             onClick = onOpenSshSettings,
                             tone = InfinityPillTone.PRIMARY,
@@ -439,13 +490,13 @@ private fun SftpMountFormBody(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                 ) {
-                    com.promenar.infinity.ui.common.SettingsSectionHeader(
-                        title = stringResource(R.string.sftp_mount_section_path),
+                    SettingsSectionHeader(
+                        title = stringResource(Res.string.sftp_mount_section_path),
                         titleStyle = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.weight(1f),
                     )
                     InfinityPillButton(
-                        text = stringResource(R.string.sftp_mount_browse_remote),
+                        text = stringResource(Res.string.sftp_mount_browse_remote),
                         icon = Icons.Rounded.FolderOpen,
                         onClick = onBrowseRemote,
                         enabled = !busy && validHost,
@@ -457,7 +508,7 @@ private fun SftpMountFormBody(
                 InfinityTextField(
                     value = remotePath,
                     onValueChange = onRemotePathChange,
-                    label = { Text(stringResource(R.string.sftp_mount_remote_path_label)) },
+                    label = { Text(stringResource(Res.string.sftp_mount_remote_path_label)) },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace).forInput(),
                     singleLine = true,
                     enabled = !busy,
@@ -467,11 +518,11 @@ private fun SftpMountFormBody(
                 InfinityTextField(
                     value = mountAlias,
                     onValueChange = onAliasChange,
-                    label = { Text(stringResource(R.string.sftp_mount_alias_label)) },
+                    label = { Text(stringResource(Res.string.sftp_mount_alias_label)) },
                     supportingText = {
                         Text(
                             stringResource(
-                                R.string.sftp_mount_alias_supporting,
+                                Res.string.sftp_mount_alias_supporting,
                                 mountAlias.trim().ifBlank { "alias" },
                             ),
                         )
@@ -486,14 +537,14 @@ private fun SftpMountFormBody(
 
             // 3. 访问权限（新建默认只读）
             InfinitySettingsSection(
-                title = stringResource(R.string.sftp_mount_section_permission),
-                footer = stringResource(R.string.sftp_mount_section_permission_footer),
+                title = stringResource(Res.string.sftp_mount_section_permission),
+                footer = stringResource(Res.string.sftp_mount_section_permission_footer),
                 typographicFooter = true,
             ) {
                 PermissionModeRow(
                     icon = Icons.Rounded.Lock,
-                    title = stringResource(R.string.sftp_mount_mode_readonly_title),
-                    subtitle = stringResource(R.string.sftp_mount_mode_readonly_desc),
+                    title = stringResource(Res.string.sftp_mount_mode_readonly_title),
+                    subtitle = stringResource(Res.string.sftp_mount_mode_readonly_desc),
                     selected = readOnly,
                     enabled = !busy,
                     onClick = { onReadOnlyChange(true) },
@@ -501,8 +552,8 @@ private fun SftpMountFormBody(
                 InfinityGroupDivider()
                 PermissionModeRow(
                     icon = Icons.Rounded.LockOpen,
-                    title = stringResource(R.string.sftp_mount_mode_rw_title),
-                    subtitle = stringResource(R.string.sftp_mount_mode_rw_desc),
+                    title = stringResource(Res.string.sftp_mount_mode_rw_title),
+                    subtitle = stringResource(Res.string.sftp_mount_mode_rw_desc),
                     selected = !readOnly,
                     enabled = !busy,
                     onClick = { onReadOnlyChange(false) },
@@ -512,7 +563,7 @@ private fun SftpMountFormBody(
             // 4. 连通性探测结果或错误提示
             if (probeResult != null && probeResult.reachable) {
                 val capSegments = listOf(
-                    stringResource(if (probeResult.writable) R.string.sftp_mount_probe_caps_writable else R.string.sftp_mount_probe_caps_readonly),
+                    stringResource(if (probeResult.writable) Res.string.sftp_mount_probe_caps_writable else Res.string.sftp_mount_probe_caps_readonly),
                 )
                 Surface(
                     shape = InfinityShapeTokens.Large,
@@ -528,7 +579,7 @@ private fun SftpMountFormBody(
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = domain.success, modifier = Modifier.size(20.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = stringResource(R.string.sftp_mount_probe_ok, probeResult.latencyMs),
+                                text = stringResource(Res.string.sftp_mount_probe_ok, probeResult.latencyMs),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = scheme.onSurface,
                             )
@@ -567,7 +618,7 @@ private fun SftpMountFormBody(
             // 5. 编辑模式下的移出列表危险操作区
             if (editing && onRequestRemove != null) {
                 InfinityButton(
-                    text = stringResource(R.string.library_location_action_remove_list),
+                    text = stringResource(Res.string.library_location_action_remove_list),
                     onClick = onRequestRemove,
                     variant = InfinityButtonVariant.DestructiveSurface,
                     size = InfinityButtonSize.Large,
@@ -586,7 +637,7 @@ private fun SftpMountFormBody(
         Box(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Medium)) {
             InfinityPillRow {
                 InfinityPillButton(
-                    text = stringResource(if (probing) R.string.sftp_mount_testing else R.string.sftp_mount_test_connection),
+                    text = stringResource(if (probing) Res.string.sftp_mount_testing else Res.string.sftp_mount_test_connection),
                     icon = Icons.Rounded.Refresh,
                     onClick = onProbe,
                     enabled = canProbe,
@@ -594,7 +645,7 @@ private fun SftpMountFormBody(
                     modifier = Modifier.testTag("sftp_mount_test_btn"),
                 )
                 InfinityPillButton(
-                    text = stringResource(if (saving) R.string.sftp_mount_saving else R.string.sftp_mount_save),
+                    text = stringResource(if (saving) Res.string.sftp_mount_saving else Res.string.sftp_mount_save),
                     icon = Icons.Rounded.CloudDone,
                     onClick = onSave,
                     enabled = canSave,
@@ -645,7 +696,7 @@ private fun SshHostOptionRow(
                     )
                 }
                 ProductionStatusChip(
-                    text = stringResource(if (pinned) R.string.sftp_mount_host_pinned else R.string.sftp_mount_host_tofu),
+                    text = stringResource(if (pinned) Res.string.sftp_mount_host_pinned else Res.string.sftp_mount_host_tofu),
                     tone = if (pinned) ProductionTone.INFO else ProductionTone.NEUTRAL,
                 )
             }
@@ -727,7 +778,7 @@ private fun SftpRemoteDirectoryBrowser(
     var dirs by remember { mutableStateOf<List<SftpRemoteDirEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var reloadNonce by remember { mutableStateOf(0) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(hostAlias, currentPath, reloadNonce) {
         loading = true
@@ -758,13 +809,13 @@ private fun SftpRemoteDirectoryBrowser(
         ) {
             InfinityIconButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.fm_back),
+                contentDescription = stringResource(Res.string.fm_back),
                 onClick = onBack,
                 tint = scheme.onSurface,
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.sftp_mount_browser_title),
+                    text = stringResource(Res.string.sftp_mount_browser_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = scheme.onSurface,
                     maxLines = 1,
@@ -780,7 +831,7 @@ private fun SftpRemoteDirectoryBrowser(
             }
             InfinityIconButton(
                 icon = Icons.Rounded.Refresh,
-                contentDescription = stringResource(R.string.fm_retry),
+                contentDescription = stringResource(Res.string.fm_retry),
                 onClick = { reloadNonce++ },
                 enabled = !loading,
                 tint = scheme.onSurfaceVariant,
@@ -801,7 +852,7 @@ private fun SftpRemoteDirectoryBrowser(
                     Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     Spacer(Modifier.height(InfinitySpacing.Medium))
                     InfinityPillButton(
-                        text = stringResource(R.string.fm_retry),
+                        text = stringResource(Res.string.fm_retry),
                         icon = Icons.Rounded.Refresh,
                         onClick = { reloadNonce++ },
                         tone = InfinityPillTone.NEUTRAL,
@@ -827,13 +878,13 @@ private fun SftpRemoteDirectoryBrowser(
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("..", style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InfinityMonospace), color = scheme.onSurface)
-                                Text(stringResource(R.string.fm_up_level), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                Text(stringResource(Res.string.fm_up_level), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                             }
                         }
                     }
                     if (dirs.isEmpty()) {
                         Text(
-                            text = stringResource(R.string.sftp_mount_browser_empty),
+                            text = stringResource(Res.string.sftp_mount_browser_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(InfinitySpacing.Large),
@@ -869,7 +920,7 @@ private fun SftpRemoteDirectoryBrowser(
         HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
         Box(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Medium)) {
             InfinityPillButton(
-                text = stringResource(R.string.sftp_mount_browser_use_here),
+                text = stringResource(Res.string.sftp_mount_browser_use_here),
                 icon = Icons.Rounded.CheckCircle,
                 onClick = { onSelectPath(currentPath) },
                 tone = InfinityPillTone.PRIMARY,

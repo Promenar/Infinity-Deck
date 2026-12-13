@@ -7,13 +7,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.InfinityApplication
+import androidx.lifecycle.ViewModelProvider
+import com.promenar.infinity.data.library.ask.DefaultChunkLocator
+import com.promenar.infinity.domain.files.FileManagerServices
 import com.promenar.infinity.ui.AppTab
 import com.promenar.infinity.ui.MainTabsState
-import com.promenar.infinity.ui.rag.RagViewModel
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.StateFlow
 
 /*
  * 从对话“本轮用到的资料”打开资料文档：整页显示文档页，并定位到被引用的段落。
@@ -41,14 +41,19 @@ internal object LibraryLocateHandoff {
 @Composable
 fun LibraryDocumentRoute(
     documentId: String,
+    viewModel: LibraryViewModel,
+    askViewModel: LibraryAskViewModel,
+    workspaceRootUuid: StateFlow<String?>,
+    collections: LibraryDocumentCollections,
     onBack: () -> Unit,
     onNavigateToSecondary: (String) -> Unit,
     onOpenSession: (String) -> Unit,
+    kgHost: LibraryKgActionsHost? = null,
+    onOpenRecording: ((String?) -> Unit)? = null,
+    fileManagerServices: FileManagerServices? = null,
+    memoryViewModelFactory: ViewModelProvider.Factory? = null,
+    knowledgeGraphViewModelFactory: ViewModelProvider.Factory? = null,
 ) {
-    val app = LocalContext.current.applicationContext as InfinityApplication
-    val viewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
-    val ragViewModel: RagViewModel = viewModel(factory = RagViewModel.factory(app))
-    val askViewModel: LibraryAskViewModel = viewModel(factory = LibraryAskViewModel.factory(app))
     // 独立的页面层级：只含这篇文档，不影响资料页签的层级。
     val state = remember(documentId) {
         MainTabsState(AppTab.LIBRARY, emptyList(), "", libraryStack = listOf(LibraryPageKeys.document(documentId)))
@@ -57,16 +62,21 @@ fun LibraryDocumentRoute(
     val request = remember(documentId) { LibraryLocateHandoff.peek(documentId) }
     val host = LibraryPageHost(
         viewModel = viewModel,
-        workspaceRootUuid = ragViewModel.workspaceRootUuid,
-        collections = remember(app) { DatabaseDocumentCollections(app.database) },
+        workspaceRootUuid = workspaceRootUuid,
+        collections = collections,
         askViewModel = askViewModel,
         navigator = navigator,
         askQuery = "",
         ask = remember { LibraryAsk(onQueryChange = {}, onSearch = {}) },
         onNavigateToSecondary = onNavigateToSecondary,
         onOpenSession = onOpenSession,
-        chunkLocator = com.promenar.infinity.data.library.ask.DefaultChunkLocator,
+        chunkLocator = DefaultChunkLocator,
         locateRequest = request,
+        fileManagerServices = fileManagerServices,
+        kgHost = kgHost,
+        onOpenRecording = onOpenRecording,
+        memoryViewModelFactory = memoryViewModelFactory,
+        knowledgeGraphViewModelFactory = knowledgeGraphViewModelFactory,
     )
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         LibraryPageContent(

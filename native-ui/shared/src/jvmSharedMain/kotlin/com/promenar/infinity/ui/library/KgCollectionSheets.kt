@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.library
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -29,33 +28,80 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.rag.KgBatchEstimate
 import com.promenar.infinity.data.rag.KgBatchPlanner
 import com.promenar.infinity.data.rag.KgCollectionArticle
 import com.promenar.infinity.data.rag.KgCollectionRepository
+import com.promenar.infinity.data.rag.KgEntityResolution
 import com.promenar.infinity.data.rag.KgEntityResolutionStore
 import com.promenar.infinity.data.rag.KgFolderSetting
 import com.promenar.infinity.data.rag.KgResolutionLink
 import com.promenar.infinity.data.rag.KgResolutionPair
 import com.promenar.infinity.data.rag.KgResolutionRun
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.kgc_batch_all
+import com.promenar.infinity.resources.kgc_batch_all_desc
+import com.promenar.infinity.resources.kgc_batch_empty
+import com.promenar.infinity.resources.kgc_batch_estimating
+import com.promenar.infinity.resources.kgc_batch_failed
+import com.promenar.infinity.resources.kgc_batch_no_model
+import com.promenar.infinity.resources.kgc_batch_pending
+import com.promenar.infinity.resources.kgc_batch_pending_desc
+import com.promenar.infinity.resources.kgc_batch_start
+import com.promenar.infinity.resources.kgc_batch_title
+import com.promenar.infinity.resources.kgc_estimate_calls_seg
+import com.promenar.infinity.resources.kgc_failed
+import com.promenar.infinity.resources.kgc_merge_by_alias
+import com.promenar.infinity.resources.kgc_merge_by_model
+import com.promenar.infinity.resources.kgc_merge_by_user
+import com.promenar.infinity.resources.kgc_merge_calls_seg
+import com.promenar.infinity.resources.kgc_merge_candidates
+import com.promenar.infinity.resources.kgc_merge_check
+import com.promenar.infinity.resources.kgc_merge_checking
+import com.promenar.infinity.resources.kgc_merge_decided_seg
+import com.promenar.infinity.resources.kgc_merge_different
+import com.promenar.infinity.resources.kgc_merge_header
+import com.promenar.infinity.resources.kgc_merge_link
+import com.promenar.infinity.resources.kgc_merge_merged_header
+import com.promenar.infinity.resources.kgc_merge_merged_seg
+import com.promenar.infinity.resources.kgc_merge_none
+import com.promenar.infinity.resources.kgc_merge_pair
+import com.promenar.infinity.resources.kgc_merge_pairs_seg
+import com.promenar.infinity.resources.kgc_merge_revoke
+import com.promenar.infinity.resources.kgc_merge_same
+import com.promenar.infinity.resources.kgc_merge_uncertain_seg
+import com.promenar.infinity.resources.kgc_order_desc
+import com.promenar.infinity.resources.kgc_order_down
+import com.promenar.infinity.resources.kgc_order_empty
+import com.promenar.infinity.resources.kgc_order_header
+import com.promenar.infinity.resources.kgc_order_item
+import com.promenar.infinity.resources.kgc_order_new
+import com.promenar.infinity.resources.kgc_order_reset
+import com.promenar.infinity.resources.kgc_order_up
+import com.promenar.infinity.resources.kgc_settings_title
+import com.promenar.infinity.resources.kgc_type_header
+import com.promenar.infinity.resources.ks_folder_desc
+import com.promenar.infinity.resources.ks_folder_mode_merge
+import com.promenar.infinity.resources.ks_folder_mode_merge_desc
+import com.promenar.infinity.resources.ks_folder_mode_shared
+import com.promenar.infinity.resources.ks_folder_mode_shared_desc
+import com.promenar.infinity.resources.ks_folder_mode_work
+import com.promenar.infinity.resources.ks_folder_mode_work_desc
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsItem
-import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -67,12 +113,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 文件夹的图谱归属：独立作品（默认）、通用知识、与上级文件夹合并。 */
-internal enum class FolderGraphMode(@StringRes val label: Int, @StringRes val description: Int) {
-    WORK(R.string.ks_folder_mode_work, R.string.ks_folder_mode_work_desc),
-    SHARED(R.string.ks_folder_mode_shared, R.string.ks_folder_mode_shared_desc),
-    MERGE_PARENT(R.string.ks_folder_mode_merge, R.string.ks_folder_mode_merge_desc),
+internal enum class FolderGraphMode(val labelResource: StringResource, val descriptionResource: StringResource) {
+    WORK(Res.string.ks_folder_mode_work, Res.string.ks_folder_mode_work_desc),
+    SHARED(Res.string.ks_folder_mode_shared, Res.string.ks_folder_mode_shared_desc),
+    MERGE_PARENT(Res.string.ks_folder_mode_merge, Res.string.ks_folder_mode_merge_desc),
 }
 
 internal fun KgFolderSetting.toMode() = when (this) {
@@ -119,13 +168,13 @@ private sealed interface BatchLoad {
  */
 @Composable
 internal fun KgBatchExtractionHost(
-    app: InfinityApplication,
+    kgHost: LibraryKgActionsHost,
     target: KgBatchTarget,
     onQueued: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val batch = remember(app) { app.kgBatchExtraction() }
-    val modelLabel = remember(app) { app.kgModelLabel() }
+    val batch = remember(kgHost) { kgHost.createBatchExtraction() }
+    val modelLabel = remember(kgHost) { kgHost.kgModelLabel() }
     var load by remember(target) { mutableStateOf<BatchLoad>(BatchLoad.Loading) }
     var onlyPending by remember(target) { mutableStateOf(true) }
     var submitting by remember { mutableStateOf(false) }
@@ -134,7 +183,7 @@ internal fun KgBatchExtractionHost(
         load = try {
             val ids = when (target) {
                 is KgBatchTarget.Documents -> target.ids
-                is KgBatchTarget.Folder -> KgCollectionRepository(app.database).folderDocumentIds(target.folderId)
+                is KgBatchTarget.Folder -> KgCollectionRepository(kgHost.database).folderDocumentIds(target.folderId)
             }
             val choices = kgBatchChoices(batch.estimateDocuments(ids, onlyUnextracted = false))
             onlyPending = choices.defaultOnlyPending()
@@ -146,8 +195,13 @@ internal fun KgBatchExtractionHost(
             BatchLoad.Failed(failure.message.orEmpty())
         }
     }
-    InfinityBottomSheet(show = true, onDismiss = onDismiss, title = stringResource(R.string.kgc_batch_title),
-        dismissEnabled = !submitting, scrollContent = true) {
+    InfinityBottomSheet(
+        show = true,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.kgc_batch_title),
+        dismissEnabled = !submitting,
+        scrollContent = true,
+    ) {
         Column(Modifier.fillMaxWidth().testTag("kg_batch_sheet")) {
             AnimatedContent(targetState = load, transitionSpec = { InfinityMotion.fadeThrough() }, label = "kg_batch_load") { state ->
                 when (state) {
@@ -157,16 +211,16 @@ internal fun KgBatchExtractionHost(
                         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
                     ) {
                         InfinityCircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.kgc_batch_estimating), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(Res.string.kgc_batch_estimating), style = MaterialTheme.typography.bodyMedium)
                     }
-                    is BatchLoad.Failed -> SheetNote(stringResource(R.string.kgc_batch_failed, state.reason), error = true)
+                    is BatchLoad.Failed -> SheetNote(stringResource(Res.string.kgc_batch_failed, state.reason), error = true)
                     is BatchLoad.Ready -> BatchChoicesContent(state.choices, onlyPending, modelLabel) { onlyPending = it }
                 }
             }
             val ready = load as? BatchLoad.Ready
             val selected = ready?.choices?.let { if (onlyPending) it.pending else it.all }
             SheetActions(
-                confirmText = stringResource(R.string.kgc_batch_start),
+                confirmText = stringResource(Res.string.kgc_batch_start),
                 confirmEnabled = !submitting && modelLabel != null && selected != null && selected.documentCount > 0,
                 busy = submitting,
                 onCancel = onDismiss,
@@ -202,8 +256,8 @@ private fun BatchChoicesContent(choices: KgBatchChoices, onlyPending: Boolean, m
             ProvideUniformRowHeight(twoLine = true) {
                 InfinitySettingsItem(
                     horizontalPadding = 0.dp,
-                    title = stringResource(R.string.kgc_batch_pending, choices.pending.documentCount),
-                    subtitle = stringResource(R.string.kgc_batch_pending_desc, choices.pending.skippedCount),
+                    title = stringResource(Res.string.kgc_batch_pending, choices.pending.documentCount),
+                    subtitle = stringResource(Res.string.kgc_batch_pending_desc, choices.pending.skippedCount),
                     role = Role.RadioButton,
                     selected = onlyPending,
                     onClick = { onSelect(true) },
@@ -212,8 +266,8 @@ private fun BatchChoicesContent(choices: KgBatchChoices, onlyPending: Boolean, m
                 )
                 InfinitySettingsItem(
                     horizontalPadding = 0.dp,
-                    title = stringResource(R.string.kgc_batch_all, choices.all.documentCount),
-                    subtitle = stringResource(R.string.kgc_batch_all_desc),
+                    title = stringResource(Res.string.kgc_batch_all, choices.all.documentCount),
+                    subtitle = stringResource(Res.string.kgc_batch_all_desc),
                     role = Role.RadioButton,
                     selected = !onlyPending,
                     onClick = { onSelect(false) },
@@ -222,19 +276,19 @@ private fun BatchChoicesContent(choices: KgBatchChoices, onlyPending: Boolean, m
                 )
             }
         } else if (choices.all.documentCount > 0) {
-            val title = if (choices.pending.documentCount > 0) stringResource(R.string.kgc_batch_pending, choices.pending.documentCount)
-                else stringResource(R.string.kgc_batch_all, choices.all.documentCount)
+            val title = if (choices.pending.documentCount > 0) stringResource(Res.string.kgc_batch_pending, choices.pending.documentCount)
+            else stringResource(Res.string.kgc_batch_all, choices.all.documentCount)
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = InfinitySpacing.Small))
         }
         when {
-            choices.all.documentCount == 0 -> SheetNote(stringResource(R.string.kgc_batch_empty))
-            modelLabel == null -> SheetNote(stringResource(R.string.kgc_batch_no_model), error = true)
+            choices.all.documentCount == 0 -> SheetNote(stringResource(Res.string.kgc_batch_empty))
+            modelLabel == null -> SheetNote(stringResource(Res.string.kgc_batch_no_model), error = true)
             else -> {
                 val number = NumberFormat.getIntegerInstance()
                 SheetMetaNote(
                     listOf(
                         modelLabel,
-                        stringResource(R.string.kgc_estimate_calls_seg, number.format(selected.calls)),
+                        stringResource(Res.string.kgc_estimate_calls_seg, number.format(selected.calls)),
                     ),
                 )
             }
@@ -259,11 +313,12 @@ internal data class KgCollectionSettingsData(
 internal suspend fun loadKgCollectionSettings(database: InfinityDatabase, folderId: String?, collectionId: String?): KgCollectionSettingsData =
     withContext(Dispatchers.IO) {
         val repository = KgCollectionRepository(database)
-        val id = folderId?.let { repository.folderCollection(it) } ?: requireNotNull(collectionId) { "合集不存在" }
+        val id = if (folderId != null) repository.folderCollection(folderId) else requireNotNull(collectionId) { "合集不存在" }
         val resolution = KgEntityResolutionStore(database)
+        val folderMode = if (folderId != null) repository.readFolderSetting(folderId).toMode() else null
         KgCollectionSettingsData(
             collectionId = id,
-            folderMode = folderId?.let { repository.readFolderSetting(it).toMode() },
+            folderMode = folderMode,
             articles = repository.listArticles(id),
             candidates = resolution.candidates(id),
             links = resolution.listLinks(id),
@@ -284,16 +339,16 @@ private const val CANDIDATE_ROWS = 20
  */
 @Composable
 internal fun KgCollectionSettingsHost(
-    app: InfinityApplication,
+    kgHost: LibraryKgActionsHost,
     title: String,
     folderId: String?,
     collectionId: String?,
     onDismiss: () -> Unit,
 ) {
-    val repository = remember(app) { KgCollectionRepository(app.database) }
-    val resolution = remember(app) { app.kgEntityResolution() }
-    val modelId = remember(app) { app.kgModelId() }
-    val modelLabel = remember(app) { app.kgModelLabel() }
+    val repository = remember(kgHost) { KgCollectionRepository(kgHost.database) }
+    val resolution = remember(kgHost) { kgHost.createEntityResolution() }
+    val modelId = remember(kgHost) { kgHost.kgModelId() }
+    val modelLabel = remember(kgHost) { kgHost.kgModelLabel() }
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<KgCollectionSettingsData?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -303,7 +358,7 @@ internal fun KgCollectionSettingsHost(
     var reloadKey by remember { mutableIntStateOf(0) }
     LaunchedEffect(reloadKey) {
         try {
-            data = loadKgCollectionSettings(app.database, folderId, data?.collectionId ?: collectionId)
+            data = loadKgCollectionSettings(kgHost.database, folderId, data?.collectionId ?: collectionId)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -331,25 +386,26 @@ internal fun KgCollectionSettingsHost(
             }
         }
     }
-    InfinityBottomSheet(show = true, onDismiss = onDismiss, title = stringResource(R.string.kgc_settings_title, title), scrollContent = true) {
+    InfinityBottomSheet(show = true, onDismiss = onDismiss, title = stringResource(Res.string.kgc_settings_title, title), scrollContent = true) {
         Column(Modifier.fillMaxWidth().testTag("kg_collection_settings")) {
             AnimatedVisibility(visible = failure != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                SheetNote(stringResource(R.string.kgc_failed, failure.orEmpty()), error = true)
+                SheetNote(stringResource(Res.string.kgc_failed, failure.orEmpty()), error = true)
             }
             val current = data
             if (current == null) {
                 if (failure == null) InfinityCircularProgressIndicator(Modifier.padding(vertical = InfinitySpacing.Large).size(20.dp), strokeWidth = 2.dp)
                 return@Column
             }
-            current.folderMode?.let { mode ->
-                SectionHeader(R.string.kgc_type_header)
-                SheetNote(stringResource(R.string.ks_folder_desc))
+            val mode = current.folderMode
+            if (mode != null) {
+                SectionHeader(Res.string.kgc_type_header)
+                SheetNote(stringResource(Res.string.ks_folder_desc))
                 ProvideUniformRowHeight(twoLine = true) {
                     FolderGraphMode.entries.forEach { option ->
                         InfinitySettingsItem(
                             horizontalPadding = 0.dp,
-                            title = stringResource(option.label),
-                            subtitle = stringResource(option.description),
+                            title = stringResource(option.labelResource),
+                            subtitle = stringResource(option.descriptionResource),
                             role = Role.RadioButton,
                             selected = option == mode,
                             enabled = !busy,
@@ -360,16 +416,19 @@ internal fun KgCollectionSettingsHost(
                     }
                 }
             }
-            ArticleOrderSection(current.articles, busy,
+            ArticleOrderSection(
+                current.articles,
+                busy,
                 onMove = { docId, target -> mutate { repository.moveArticle(it, docId, target) } },
-                onReset = { mutate { repository.resetNaturalOrder(it) } })
+                onReset = { mutate { repository.resetNaturalOrder(it) } },
+            )
             EntityMergeSection(
                 data = current,
                 busy = busy || checking,
                 checking = checking,
                 lastRun = lastRun,
                 modelLabel = modelLabel,
-                maxOutputTokens = app.kgRequestMaxOutputTokens(),
+                maxOutputTokens = kgHost.kgRequestMaxOutputTokens(),
                 onDecide = { pair, same -> mutate { resolution.setUserDecision(it, pair.first.id, pair.second.id, same) } },
                 onRevoke = { link -> mutate { resolution.revoke(it, link.id) } },
                 onCheck = {
@@ -378,7 +437,7 @@ internal fun KgCollectionSettingsHost(
                     checking = true
                     scope.launch {
                         try {
-                            lastRun = withContext(Dispatchers.IO) { resolution.runManual(id, model, app.kgRequestMaxOutputTokens()) }
+                            lastRun = withContext(Dispatchers.IO) { resolution.runManual(id, model, kgHost.kgRequestMaxOutputTokens()) }
                             failure = null
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -408,9 +467,9 @@ private fun ArticleOrderSection(
         modifier = Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SectionHeader(R.string.kgc_order_header, Modifier.weight(1f))
+        SectionHeader(Res.string.kgc_order_header, Modifier.weight(1f))
         InfinityPillButton(
-            text = stringResource(R.string.kgc_order_reset),
+            text = stringResource(Res.string.kgc_order_reset),
             onClick = onReset,
             tone = InfinityPillTone.NEUTRAL,
             enabled = !busy && hasManualOrder,
@@ -418,14 +477,14 @@ private fun ArticleOrderSection(
             modifier = Modifier.testTag("kg_order_reset"),
         )
     }
-    SheetNote(stringResource(if (articles.isEmpty()) R.string.kgc_order_empty else R.string.kgc_order_desc))
+    SheetNote(stringResource(if (articles.isEmpty()) Res.string.kgc_order_empty else Res.string.kgc_order_desc))
     articles.forEachIndexed { index, article ->
         Row(
             Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag("kg_order_row_$index"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                stringResource(R.string.kgc_order_item, article.ordinal, article.title),
+                stringResource(Res.string.kgc_order_item, article.ordinal, article.title),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -434,7 +493,7 @@ private fun ArticleOrderSection(
             if (article.isNewlyAdded(articles)) {
                 Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.tertiaryContainer) {
                     Text(
-                        stringResource(R.string.kgc_order_new),
+                        stringResource(Res.string.kgc_order_new),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         maxLines = 1,
@@ -446,13 +505,13 @@ private fun ArticleOrderSection(
             }
             InfinityIconButton(
                 icon = Icons.Rounded.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.kgc_order_up, article.title),
+                contentDescription = stringResource(Res.string.kgc_order_up, article.title),
                 onClick = { onMove(article.docId, index - 1) },
                 enabled = !busy && index > 0,
             )
             InfinityIconButton(
                 icon = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.kgc_order_down, article.title),
+                contentDescription = stringResource(Res.string.kgc_order_down, article.title),
                 onClick = { onMove(article.docId, index + 1) },
                 enabled = !busy && index < articles.lastIndex,
             )
@@ -472,7 +531,7 @@ private fun EntityMergeSection(
     onRevoke: (KgResolutionLink) -> Unit,
     onCheck: () -> Unit,
 ) {
-    SectionHeader(R.string.kgc_merge_header)
+    SectionHeader(Res.string.kgc_merge_header)
     val candidates = data.candidates
     // 候选数、用量估算与“检查合并”同处一行：按钮紧跟它要处理的对象，不单独悬在右侧。
     Row(
@@ -482,22 +541,22 @@ private fun EntityMergeSection(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                if (candidates.isEmpty()) stringResource(R.string.kgc_merge_none)
-                else pluralStringResource(R.plurals.kgc_merge_candidates, candidates.size, candidates.size),
+                if (candidates.isEmpty()) stringResource(Res.string.kgc_merge_none)
+                else pluralStringResource(Res.plurals.kgc_merge_candidates, candidates.size, candidates.size),
                 style = MaterialTheme.typography.titleSmall,
             )
             if (candidates.isNotEmpty()) {
                 val estimate = remember(candidates.size, maxOutputTokens) {
-                    com.promenar.infinity.data.rag.KgEntityResolution.estimate(candidates.size, maxOutputTokens)
+                    KgEntityResolution.estimate(candidates.size, maxOutputTokens)
                 }
                 if (modelLabel == null) {
-                    SheetNote(stringResource(R.string.kgc_batch_no_model), error = true)
+                    SheetNote(stringResource(Res.string.kgc_batch_no_model), error = true)
                 } else {
                     SheetMetaNote(
                         listOf(
                             modelLabel,
-                            stringResource(R.string.kgc_merge_pairs_seg, estimate.candidateCount),
-                            stringResource(R.string.kgc_merge_calls_seg, estimate.calls),
+                            stringResource(Res.string.kgc_merge_pairs_seg, estimate.candidateCount),
+                            stringResource(Res.string.kgc_merge_calls_seg, estimate.calls),
                         ),
                     )
                 }
@@ -513,7 +572,7 @@ private fun EntityMergeSection(
             ) {
                 if (checking) InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
-                    stringResource(if (checking) R.string.kgc_merge_checking else R.string.kgc_merge_check),
+                    stringResource(if (checking) Res.string.kgc_merge_checking else Res.string.kgc_merge_check),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -523,12 +582,13 @@ private fun EntityMergeSection(
         }
     }
     AnimatedVisibility(visible = lastRun != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-        lastRun?.let { run ->
+        val run = lastRun
+        if (run != null) {
             SheetMetaNote(
                 listOf(
-                    stringResource(R.string.kgc_merge_decided_seg, run.decided),
-                    stringResource(R.string.kgc_merge_merged_seg, run.merged),
-                    stringResource(R.string.kgc_merge_uncertain_seg, run.uncertain),
+                    stringResource(Res.string.kgc_merge_decided_seg, run.decided),
+                    stringResource(Res.string.kgc_merge_merged_seg, run.merged),
+                    stringResource(Res.string.kgc_merge_uncertain_seg, run.uncertain),
                 ),
             )
         }
@@ -541,21 +601,21 @@ private fun EntityMergeSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                stringResource(R.string.kgc_merge_pair, pair.first.name, pair.second.name),
+                stringResource(Res.string.kgc_merge_pair, pair.first.name, pair.second.name),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             InfinityPillButton(
-                text = stringResource(R.string.kgc_merge_different),
+                text = stringResource(Res.string.kgc_merge_different),
                 onClick = { onDecide(pair, false) },
                 tone = InfinityPillTone.NEUTRAL,
                 enabled = !busy,
                 compact = true,
             )
             InfinityPillButton(
-                text = stringResource(R.string.kgc_merge_same),
+                text = stringResource(Res.string.kgc_merge_same),
                 onClick = { onDecide(pair, true) },
                 tone = InfinityPillTone.PRIMARY,
                 enabled = !busy,
@@ -564,7 +624,7 @@ private fun EntityMergeSection(
         }
     }
     if (data.links.isNotEmpty()) {
-        SectionHeader(R.string.kgc_merge_merged_header)
+        SectionHeader(Res.string.kgc_merge_merged_header)
         data.links.forEach { link ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget),
@@ -572,7 +632,7 @@ private fun EntityMergeSection(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        stringResource(R.string.kgc_merge_link, data.names[link.toNode] ?: link.toNode, data.names[link.fromNode] ?: link.fromNode),
+                        stringResource(Res.string.kgc_merge_link, data.names[link.toNode] ?: link.toNode, data.names[link.fromNode] ?: link.fromNode),
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -580,9 +640,9 @@ private fun EntityMergeSection(
                     Text(
                         stringResource(
                             when (link.decidedBy) {
-                                "user" -> R.string.kgc_merge_by_user
-                                "alias" -> R.string.kgc_merge_by_alias
-                                else -> R.string.kgc_merge_by_model
+                                "user" -> Res.string.kgc_merge_by_user
+                                "alias" -> Res.string.kgc_merge_by_alias
+                                else -> Res.string.kgc_merge_by_model
                             },
                         ),
                         style = MaterialTheme.typography.labelSmall,
@@ -590,7 +650,7 @@ private fun EntityMergeSection(
                     )
                 }
                 InfinityPillButton(
-                    text = stringResource(R.string.kgc_merge_revoke),
+                    text = stringResource(Res.string.kgc_merge_revoke),
                     onClick = { onRevoke(link) },
                     tone = InfinityPillTone.NEUTRAL,
                     enabled = !busy,
@@ -605,7 +665,7 @@ private fun EntityMergeSection(
 // 面板内的通用小件
 
 @Composable
-internal fun SectionHeader(@StringRes label: Int, modifier: Modifier = Modifier) {
+internal fun SectionHeader(label: StringResource, modifier: Modifier = Modifier) {
     Text(
         stringResource(label),
         style = MaterialTheme.typography.labelLarge,
@@ -655,7 +715,7 @@ private fun SheetActions(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InfinityButton(
-            text = stringResource(R.string.common_btn_cancel),
+            text = stringResource(Res.string.common_btn_cancel),
             onClick = onCancel,
             variant = InfinityButtonVariant.Surface,
             size = InfinityButtonSize.Compact,

@@ -1,10 +1,7 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.library
 
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.MutableState
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
@@ -12,58 +9,95 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.layout.fillMaxWidth
-import com.promenar.infinity.data.workspace.CreateFolderResult
-import com.promenar.infinity.domain.files.FileRef
-import com.promenar.infinity.ui.common.InfinityTextField
-import com.promenar.infinity.ui.theme.forInput
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
+import com.promenar.infinity.data.library.ask.DefaultChunkLocator
+import com.promenar.infinity.data.ssh.SshHostStore
 import com.promenar.infinity.data.storage.ExternalMountPaths
 import com.promenar.infinity.data.storage.RemotePreviewCacheStats
+import com.promenar.infinity.data.workspace.CreateFolderResult
+import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
+import com.promenar.infinity.domain.files.FileManagerServices
+import com.promenar.infinity.domain.files.FileRef
+import com.promenar.infinity.domain.library.ChunkLocator
+import com.promenar.infinity.domain.storage.IExternalFolderManager
 import com.promenar.infinity.domain.storage.RemoteTransferController
+import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_action_new_project_confirm
+import com.promenar.infinity.resources.explorer_action_new_project_created
+import com.promenar.infinity.resources.explorer_action_new_project_hint
+import com.promenar.infinity.resources.explorer_action_new_project_name
+import com.promenar.infinity.resources.explorer_action_new_project_title
+import com.promenar.infinity.resources.library_graph_confirm_message
+import com.promenar.infinity.resources.library_graph_confirm_model_unknown
+import com.promenar.infinity.resources.library_graph_confirm_start
+import com.promenar.infinity.resources.library_graph_confirm_title
+import com.promenar.infinity.resources.library_notice_clear_done
+import com.promenar.infinity.resources.library_notice_clear_failed
+import com.promenar.infinity.resources.library_notice_delete_failed
+import com.promenar.infinity.resources.library_notice_graph_done
+import com.promenar.infinity.resources.library_notice_graph_failed
+import com.promenar.infinity.resources.library_notice_import_done
+import com.promenar.infinity.resources.library_notice_import_failed
+import com.promenar.infinity.resources.library_notice_note_done
+import com.promenar.infinity.resources.library_notice_note_failed
+import com.promenar.infinity.resources.library_notice_pin_removed
+import com.promenar.infinity.resources.library_notice_rebuild_done
+import com.promenar.infinity.resources.library_notice_rebuild_failed
+import com.promenar.infinity.resources.library_notice_retry_done
+import com.promenar.infinity.resources.library_notice_retry_failed
+import com.promenar.infinity.resources.library_notice_with_reason
+import com.promenar.infinity.resources.library_notice_workspace_action_failed
+import com.promenar.infinity.resources.library_notice_workspace_deleted
+import com.promenar.infinity.resources.library_notice_workspace_removed
+import com.promenar.infinity.resources.library_notice_workspace_renamed
+import com.promenar.infinity.resources.library_workspace_referenced_agents
+import com.promenar.infinity.resources.library_workspace_referenced_sessions
+import com.promenar.infinity.resources.library_workspace_referenced_sessions_agents
+import com.promenar.infinity.resources.sftp_mount_notice_permission_updated
+import com.promenar.infinity.ui.MainTabsState
+import com.promenar.infinity.ui.common.FocusDismissArea
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
-import com.promenar.infinity.domain.library.ChunkLocator
-import com.promenar.infinity.navigation.InfinityPageStack
-import com.promenar.infinity.recording.recordingIntent
-import com.promenar.infinity.ui.common.FocusDismissArea
-import com.promenar.infinity.ui.MainTabsState
 import com.promenar.infinity.ui.hub.HubListPaneWidth
 import com.promenar.infinity.ui.hub.HubStripWidth
-import com.promenar.infinity.ui.rag.RagViewModel
+import com.promenar.infinity.ui.theme.forInput
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 /** 资料页的测试标签（与 UiTags 分开，避免与资源管理器组件的标签段冲突）。 */
 object LibraryTags {
@@ -123,34 +157,47 @@ internal class LibraryNavigator(private val state: MainTabsState, val twoPane: B
     }
 }
 
+/** 资料库跨端主入口：显式注入全部视图模型与存储/图谱/远程服务，Android 与 Desktop 各自提供轻量兼容装配壳。 */
 @Composable
 fun LibraryScreen(
     state: MainTabsState,
     layout: LibraryLayout,
+    viewModel: LibraryViewModel,
+    askViewModel: LibraryAskViewModel,
+    workspaceRootUuid: StateFlow<String?>,
+    collections: LibraryDocumentCollections,
+    fileManagerServices: FileManagerServices,
+    externalFolderManager: IExternalFolderManager,
+    sshHostStore: SshHostStore,
+    workspaceDirectoryBrowser: WorkspaceDirectoryBrowser,
     onNavigateToSecondary: (String) -> Unit,
     onOpenSession: (String) -> Unit,
+    kgHost: LibraryKgActionsHost? = null,
+    onOpenRecording: ((String?) -> Unit)? = null,
+    remoteTransfers: RemoteTransferController? = null,
+    remoteCacheStats: StateFlow<RemotePreviewCacheStats>? = null,
+    onClearRemotePreviewCache: (suspend () -> Unit)? = null,
+    onStartChatInWorkspace: (suspend (workspaceId: String, title: String) -> String?)? = null,
+    memoryViewModelFactory: ViewModelProvider.Factory? = null,
+    knowledgeGraphViewModelFactory: ViewModelProvider.Factory? = null,
+    linuxFilesSlot: (@Composable () -> Unit)? = null,
 ) {
-    val app = LocalContext.current.applicationContext as InfinityApplication
-    val viewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
-    val ragViewModel: RagViewModel = viewModel(factory = RagViewModel.factory(app))
-    val askViewModel: LibraryAskViewModel = viewModel(factory = LibraryAskViewModel.factory(app))
     var mountsOpen by rememberSaveable { mutableStateOf(false) }
     var newProjectOpen by rememberSaveable { mutableStateOf(false) }
     var sftpAddOpen by rememberSaveable { mutableStateOf(false) }
     var editingSftpMountId by rememberSaveable { mutableStateOf<String?>(null) }
     val noticeController = LocalInfinityNoticeController.current
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val libraryMounts by remember(app) {
-        app.externalFolderManager.observeMounts(ExternalMountPaths.LIBRARY_SCOPE)
+    val libraryMounts by remember(externalFolderManager) {
+        externalFolderManager.observeMounts(ExternalMountPaths.LIBRARY_SCOPE)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     LibraryScreenContent(
         state = state,
         layout = layout,
         viewModel = viewModel,
         askViewModel = askViewModel,
-        workspaceRootUuid = ragViewModel.workspaceRootUuid,
-        collections = remember(app) { DatabaseDocumentCollections(app.database) },
+        workspaceRootUuid = workspaceRootUuid,
+        collections = collections,
         onNavigateToSecondary = onNavigateToSecondary,
         onOpenSession = onOpenSession,
         onNewProject = { newProjectOpen = true },
@@ -163,18 +210,25 @@ fun LibraryScreen(
             sftpAddOpen = false
             editingSftpMountId = mountId
         },
-        remoteTransfers = app.remoteTransferManager,
-        remoteCacheStats = app.remotePreviewCache.stats,
+        remoteTransfers = remoteTransfers,
+        remoteCacheStats = remoteCacheStats,
+        fileManagerServices = fileManagerServices,
+        kgHost = kgHost,
+        onOpenRecording = onOpenRecording,
+        onClearRemotePreviewCache = onClearRemotePreviewCache,
+        onStartChatInWorkspace = onStartChatInWorkspace,
+        memoryViewModelFactory = memoryViewModelFactory,
+        knowledgeGraphViewModelFactory = knowledgeGraphViewModelFactory,
+        linuxFilesSlot = linuxFilesSlot,
     )
     if (newProjectOpen) {
-        val resources = LocalResources.current
         val twoPane = layout is LibraryLayout.TwoPane
         val projectNavigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
         var projectName by rememberSaveable { mutableStateOf("") }
         InfinityConfirmDialog(
-            title = stringResource(R.string.explorer_action_new_project_title),
+            title = stringResource(Res.string.explorer_action_new_project_title),
             message = "",
-            confirmText = stringResource(R.string.explorer_action_new_project_confirm),
+            confirmText = stringResource(Res.string.explorer_action_new_project_confirm),
             confirmEnabled = projectName.isNotBlank(),
             onCancel = { newProjectOpen = false },
             onConfirm = {
@@ -182,12 +236,12 @@ fun LibraryScreen(
                 newProjectOpen = false
                 scope.launch {
                     try {
-                        when (val created = app.workspaceDirectoryBrowser.createProject(raw)) {
+                        when (val created = workspaceDirectoryBrowser.createProject(raw)) {
                             is CreateFolderResult.Created -> {
-                                val entity = app.workspaceDirectoryBrowser.registerProject(created.folder.name)
+                                val entity = workspaceDirectoryBrowser.registerProject(created.folder.name)
                                 noticeController?.show(
                                     InfinityNoticeSeverity.SUCCESS,
-                                    resources.getString(R.string.explorer_action_new_project_created, entity.displayName),
+                                    getString(Res.string.explorer_action_new_project_created, entity.displayName),
                                 )
                                 projectNavigator.openSection(LibraryPageKeys.browse(FileRef("workspace:${entity.id}", "/")))
                             }
@@ -209,34 +263,44 @@ fun LibraryScreen(
             InfinityTextField(
                 value = projectName,
                 onValueChange = { projectName = it },
-                label = { androidx.compose.material3.Text(stringResource(R.string.explorer_action_new_project_name)) },
-                placeholder = { androidx.compose.material3.Text(stringResource(R.string.explorer_action_new_project_hint)) },
+                label = { Text(stringResource(Res.string.explorer_action_new_project_name)) },
+                placeholder = { Text(stringResource(Res.string.explorer_action_new_project_hint)) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.forInput(),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
     }
-    if (mountsOpen) LibraryMountsSheet(onDismiss = { mountsOpen = false })
+    if (mountsOpen) {
+        LibraryMountsSheet(
+            manager = externalFolderManager,
+            onDismiss = { mountsOpen = false },
+        )
+    }
     val editingMount = editingSftpMountId?.let { id -> libraryMounts.firstOrNull { it.id == id } }
     if (sftpAddOpen || editingMount != null) {
         val twoPane = layout is LibraryLayout.TwoPane
         val mountNavigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
+        val removeAction: (() -> Unit)? = if (editingMount != null) {
+            {
+                val locationId = "external:${editingMount.id}"
+                viewModel.removeExternalMount(editingMount.id) {
+                    val current = mountNavigator.stack.lastOrNull()?.let(LibraryPageKeys::parse)
+                    if (current is LibraryPage.Browse && current.ref.locationId == locationId) {
+                        if (!mountNavigator.back()) mountNavigator.openRoot(LibraryPageKeys.OVERVIEW)
+                    }
+                }
+            }
+        } else {
+            null
+        }
         SftpMountSheet(
+            sshHostStore = sshHostStore,
+            externalFolderManager = externalFolderManager,
             editingMount = editingMount,
             existingAliases = libraryMounts.map { it.alias },
             onOpenSshSettings = { onNavigateToSecondary(NavDestinations.SSH_CONFIG) },
-            onRemove = editingMount?.let { mount ->
-                {
-                    val locationId = "external:${mount.id}"
-                    viewModel.removeExternalMount(mount.id) {
-                        val current = mountNavigator.stack.lastOrNull()?.let(LibraryPageKeys::parse)
-                        if (current is LibraryPage.Browse && current.ref.locationId == locationId) {
-                            if (!mountNavigator.back()) mountNavigator.openRoot(LibraryPageKeys.OVERVIEW)
-                        }
-                    }
-                }
-            },
+            onRemove = removeAction,
             onDismiss = {
                 sftpAddOpen = false
                 editingSftpMountId = null
@@ -265,20 +329,27 @@ internal fun LibraryScreenContent(
     onEditSftpMount: (String) -> Unit = {},
     remoteTransfers: RemoteTransferController? = null,
     remoteCacheStats: StateFlow<RemotePreviewCacheStats>? = null,
+    fileManagerServices: FileManagerServices? = null,
+    kgHost: LibraryKgActionsHost? = null,
+    onOpenRecording: ((String?) -> Unit)? = null,
+    onClearRemotePreviewCache: (suspend () -> Unit)? = null,
+    onStartChatInWorkspace: (suspend (workspaceId: String, title: String) -> String?)? = null,
+    memoryViewModelFactory: ViewModelProvider.Factory? = null,
+    knowledgeGraphViewModelFactory: ViewModelProvider.Factory? = null,
+    linuxFilesSlot: (@Composable () -> Unit)? = null,
 ) {
     val twoPane = layout is LibraryLayout.TwoPane
     val navigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
     val locationActions = rememberLibraryLocationActions(viewModel, navigator, onEditSftpMount = onEditSftpMount)
     val askState by askViewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     var noteOpen by rememberSaveable { mutableStateOf(false) }
-    val importFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        viewModel.importToLibrary(uris.map { it.toString() })
+    val launchImportFiles = rememberLibraryImportPicker { uris ->
+        viewModel.importToLibrary(uris)
     }
     val addMenu: @Composable () -> Unit = {
         LibraryAddMenu(
-            onRecord = { context.startActivity(recordingIntent(context)) },
-            onImport = { importFiles.launch(arrayOf("*/*")) },
+            onRecord = { onOpenRecording?.invoke(null) },
+            onImport = launchImportFiles,
             onNote = { noteOpen = true },
             onNewProject = onNewProject,
             onManageDeviceStorage = onManageMounts,
@@ -344,13 +415,21 @@ internal fun LibraryScreenContent(
         ask = ask,
         onNavigateToSecondary = onNavigateToSecondary,
         onOpenSession = onOpenSession,
-        chunkLocator = com.promenar.infinity.data.library.ask.DefaultChunkLocator,
+        chunkLocator = DefaultChunkLocator,
         onManageMounts = onManageMounts,
         onAddRemoteMount = onAddRemoteMount,
         onEditSftpMount = onEditSftpMount,
         remoteTransfers = remoteTransfers,
         remoteCacheStats = remoteCacheStats,
         locationActions = locationActions,
+        fileManagerServices = fileManagerServices,
+        kgHost = kgHost,
+        onOpenRecording = onOpenRecording,
+        onClearRemotePreviewCache = onClearRemotePreviewCache,
+        onStartChatInWorkspace = onStartChatInWorkspace,
+        memoryViewModelFactory = memoryViewModelFactory,
+        knowledgeGraphViewModelFactory = knowledgeGraphViewModelFactory,
+        linuxFilesSlot = linuxFilesSlot,
     )
 
     LibrarySurface(Modifier.testTag(LibraryTags.SCREEN)) {
@@ -430,6 +509,22 @@ internal class LibraryPageHost(
     val remoteCacheStats: StateFlow<RemotePreviewCacheStats>? = null,
     /** 资料页位置与快捷固定管理动作（长按菜单与目录页右上角共用）。 */
     val locationActions: LibraryLocationActions? = null,
+    /** 跨端资源管理器文件服务（未传时由平台默认桥接兜底）。 */
+    val fileManagerServices: FileManagerServices? = null,
+    /** 跨端图谱批量抽取与合集设置宿主（未传时由平台默认桥接兜底）。 */
+    val kgHost: LibraryKgActionsHost? = null,
+    /** 录音入口槽位回调：sessionId 为 null 时打开录音页，非 null 时回放对应录音文档。 */
+    val onOpenRecording: ((String?) -> Unit)? = null,
+    /** 清理远程预览缓存的挂起动作（未传时由平台默认桥接兜底）。 */
+    val onClearRemotePreviewCache: (suspend () -> Unit)? = null,
+    /** 在当前工作区发起新对话并返回新会话 ID（未传时由平台默认桥接兜底）。 */
+    val onStartChatInWorkspace: (suspend (workspaceId: String, title: String) -> String?)? = null,
+    /** 资料库内嵌长期记忆页的 ViewModel 工厂。 */
+    val memoryViewModelFactory: ViewModelProvider.Factory? = null,
+    /** 资料库内嵌知识图谱页的 ViewModel 工厂。 */
+    val knowledgeGraphViewModelFactory: ViewModelProvider.Factory? = null,
+    /** 可选 Linux 文件视图槽位（仅在 `supportsLocalLinuxRuntime` 为真时生效）。 */
+    val linuxFilesSlot: (@Composable () -> Unit)? = null,
 )
 
 @Composable
@@ -541,15 +636,15 @@ private fun LibraryGraphConfirmDialog(viewModel: LibraryViewModel) {
     val request by viewModel.graphRequest.collectAsStateWithLifecycle()
     val current = request ?: return
     val estimate = current.estimate
-    val model = estimate.modelDisplayName ?: stringResource(R.string.library_graph_confirm_model_unknown)
+    val model = estimate.modelDisplayName ?: stringResource(Res.string.library_graph_confirm_model_unknown)
     InfinityConfirmDialog(
-        title = stringResource(R.string.library_graph_confirm_title),
+        title = stringResource(Res.string.library_graph_confirm_title),
         message = stringResource(
-            R.string.library_graph_confirm_message,
+            Res.string.library_graph_confirm_message,
             model,
             estimate.calls,
         ),
-        confirmText = stringResource(R.string.library_graph_confirm_start),
+        confirmText = stringResource(Res.string.library_graph_confirm_start),
         onConfirm = viewModel::confirmGraphExtraction,
         onCancel = viewModel::dismissGraphExtraction,
     )
@@ -560,36 +655,32 @@ private fun LibraryNoticeEffect(viewModel: LibraryViewModel) {
     val noticeController = LocalInfinityNoticeController.current
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val doneTexts = mapOf(
-        LibraryNotice.Kind.RETRY to stringResource(R.string.library_notice_retry_done),
-        LibraryNotice.Kind.REBUILD to stringResource(R.string.library_notice_rebuild_done),
-        LibraryNotice.Kind.GRAPH to stringResource(R.string.library_notice_graph_done),
-        LibraryNotice.Kind.IMPORT to stringResource(R.string.library_notice_import_done),
-        LibraryNotice.Kind.NOTE to stringResource(R.string.library_notice_note_done),
-        LibraryNotice.Kind.CLEAR_FRAGMENTS to stringResource(R.string.library_notice_clear_done),
-        LibraryNotice.Kind.WORKSPACE_RENAMED to stringResource(R.string.library_notice_workspace_renamed),
-        LibraryNotice.Kind.WORKSPACE_DELETED to stringResource(R.string.library_notice_workspace_deleted),
-        LibraryNotice.Kind.WORKSPACE_REMOVED to stringResource(R.string.library_notice_workspace_removed),
-        LibraryNotice.Kind.PIN_REMOVED to stringResource(R.string.library_notice_pin_removed),
-        LibraryNotice.Kind.SFTP_PERMISSION_UPDATED to stringResource(R.string.sftp_mount_notice_permission_updated),
+        LibraryNotice.Kind.RETRY to stringResource(Res.string.library_notice_retry_done),
+        LibraryNotice.Kind.REBUILD to stringResource(Res.string.library_notice_rebuild_done),
+        LibraryNotice.Kind.GRAPH to stringResource(Res.string.library_notice_graph_done),
+        LibraryNotice.Kind.IMPORT to stringResource(Res.string.library_notice_import_done),
+        LibraryNotice.Kind.NOTE to stringResource(Res.string.library_notice_note_done),
+        LibraryNotice.Kind.CLEAR_FRAGMENTS to stringResource(Res.string.library_notice_clear_done),
+        LibraryNotice.Kind.WORKSPACE_RENAMED to stringResource(Res.string.library_notice_workspace_renamed),
+        LibraryNotice.Kind.WORKSPACE_DELETED to stringResource(Res.string.library_notice_workspace_deleted),
+        LibraryNotice.Kind.WORKSPACE_REMOVED to stringResource(Res.string.library_notice_workspace_removed),
+        LibraryNotice.Kind.PIN_REMOVED to stringResource(Res.string.library_notice_pin_removed),
+        LibraryNotice.Kind.SFTP_PERMISSION_UPDATED to stringResource(Res.string.sftp_mount_notice_permission_updated),
     )
     val failedTexts = mapOf(
-        LibraryNotice.Kind.RETRY to stringResource(R.string.library_notice_retry_failed),
-        LibraryNotice.Kind.REBUILD to stringResource(R.string.library_notice_rebuild_failed),
-        LibraryNotice.Kind.GRAPH to stringResource(R.string.library_notice_graph_failed),
-        LibraryNotice.Kind.IMPORT to stringResource(R.string.library_notice_import_failed),
-        LibraryNotice.Kind.NOTE to stringResource(R.string.library_notice_note_failed),
-        LibraryNotice.Kind.CLEAR_FRAGMENTS to stringResource(R.string.library_notice_clear_failed),
-        LibraryNotice.Kind.DELETE_FRAGMENT to stringResource(R.string.library_notice_delete_failed),
-        LibraryNotice.Kind.WORKSPACE_RENAMED to stringResource(R.string.library_notice_workspace_action_failed),
-        LibraryNotice.Kind.WORKSPACE_DELETED to stringResource(R.string.library_notice_workspace_action_failed),
-        LibraryNotice.Kind.WORKSPACE_REMOVED to stringResource(R.string.library_notice_workspace_action_failed),
-        LibraryNotice.Kind.PIN_REMOVED to stringResource(R.string.library_notice_workspace_action_failed),
-        LibraryNotice.Kind.SFTP_PERMISSION_UPDATED to stringResource(R.string.library_notice_workspace_action_failed),
+        LibraryNotice.Kind.RETRY to stringResource(Res.string.library_notice_retry_failed),
+        LibraryNotice.Kind.REBUILD to stringResource(Res.string.library_notice_rebuild_failed),
+        LibraryNotice.Kind.GRAPH to stringResource(Res.string.library_notice_graph_failed),
+        LibraryNotice.Kind.IMPORT to stringResource(Res.string.library_notice_import_failed),
+        LibraryNotice.Kind.NOTE to stringResource(Res.string.library_notice_note_failed),
+        LibraryNotice.Kind.CLEAR_FRAGMENTS to stringResource(Res.string.library_notice_clear_failed),
+        LibraryNotice.Kind.DELETE_FRAGMENT to stringResource(Res.string.library_notice_delete_failed),
+        LibraryNotice.Kind.WORKSPACE_RENAMED to stringResource(Res.string.library_notice_workspace_action_failed),
+        LibraryNotice.Kind.WORKSPACE_DELETED to stringResource(Res.string.library_notice_workspace_action_failed),
+        LibraryNotice.Kind.WORKSPACE_REMOVED to stringResource(Res.string.library_notice_workspace_action_failed),
+        LibraryNotice.Kind.PIN_REMOVED to stringResource(Res.string.library_notice_workspace_action_failed),
+        LibraryNotice.Kind.SFTP_PERMISSION_UPDATED to stringResource(Res.string.library_notice_workspace_action_failed),
     )
-    val refBoth = stringResource(R.string.library_workspace_referenced_sessions_agents)
-    val refSessions = stringResource(R.string.library_workspace_referenced_sessions)
-    val refAgents = stringResource(R.string.library_workspace_referenced_agents)
-    val withReason = stringResource(R.string.library_notice_with_reason)
     LaunchedEffect(notice) {
         val current = notice ?: return@LaunchedEffect
         viewModel.consumeNotice()
@@ -598,12 +689,20 @@ private fun LibraryNoticeEffect(viewModel: LibraryViewModel) {
             is LibraryNotice.ActionFailed -> {
                 val base = failedTexts[current.kind]
                 val reason = current.reason?.takeIf { it.isNotBlank() }
-                if (base != null && reason != null) withReason.format(base, reason) else base
+                if (base != null && reason != null) {
+                    getString(Res.string.library_notice_with_reason, base, reason)
+                } else {
+                    base
+                }
             }
             is LibraryNotice.WorkspaceReferenced -> when {
-                current.sessions > 0 && current.agents > 0 -> refBoth.format(current.sessions, current.agents)
-                current.sessions > 0 -> refSessions.format(current.sessions)
-                else -> refAgents.format(current.agents)
+                current.sessions > 0 && current.agents > 0 -> getString(
+                    Res.string.library_workspace_referenced_sessions_agents,
+                    current.sessions,
+                    current.agents,
+                )
+                current.sessions > 0 -> getString(Res.string.library_workspace_referenced_sessions, current.sessions)
+                else -> getString(Res.string.library_workspace_referenced_agents, current.agents)
             }
         } ?: return@LaunchedEffect
         val severity = when (current) {

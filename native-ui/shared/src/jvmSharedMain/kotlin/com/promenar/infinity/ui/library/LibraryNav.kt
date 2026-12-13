@@ -1,28 +1,16 @@
 package com.promenar.infinity.ui.library
 
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
-import com.promenar.infinity.ui.theme.InfinityMotion
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityIconButtonSize
-import com.promenar.infinity.ui.common.InfinityIconButtonVariant
-import com.promenar.infinity.ui.common.infinityContextClickable
-import com.promenar.infinity.ui.common.infinityPointerHand
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
@@ -47,11 +36,9 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
@@ -59,32 +46,35 @@ import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Badge
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -92,29 +82,76 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileRef
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_action_add_remote_host
+import com.promenar.infinity.resources.explorer_action_manage_device_storage
+import com.promenar.infinity.resources.explorer_group_env_remote
+import com.promenar.infinity.resources.explorer_group_local_spaces
+import com.promenar.infinity.resources.explorer_group_quick_access
+import com.promenar.infinity.resources.explorer_group_smart_views
+import com.promenar.infinity.resources.explorer_nav_home
+import com.promenar.infinity.resources.explorer_nav_home_subtitle
+import com.promenar.infinity.resources.explorer_nav_linux_subtitle
+import com.promenar.infinity.resources.explorer_nav_skills
+import com.promenar.infinity.resources.explorer_nav_skills_subtitle
+import com.promenar.infinity.resources.explorer_smart_ask
+import com.promenar.infinity.resources.explorer_smart_fragments
+import com.promenar.infinity.resources.explorer_smart_graph
+import com.promenar.infinity.resources.explorer_smart_memory
+import com.promenar.infinity.resources.file_manager_location_library
+import com.promenar.infinity.resources.hub_pane_expand
+import com.promenar.infinity.resources.hub_pane_restore
+import com.promenar.infinity.resources.library_ask_placeholder
+import com.promenar.infinity.resources.library_kb_subtitle_pending
+import com.promenar.infinity.resources.library_kb_subtitle_ready
+import com.promenar.infinity.resources.library_location_access_lost
+import com.promenar.infinity.resources.library_location_app_workspace
+import com.promenar.infinity.resources.library_location_branch_worktree
+import com.promenar.infinity.resources.library_location_external_mount
+import com.promenar.infinity.resources.library_location_retained_session
+import com.promenar.infinity.resources.library_location_shared_storage
+import com.promenar.infinity.resources.library_locations_less
+import com.promenar.infinity.resources.library_locations_more
+import com.promenar.infinity.resources.library_page_transfers
+import com.promenar.infinity.resources.library_remote_archivable
+import com.promenar.infinity.resources.library_remote_host_missing
+import com.promenar.infinity.resources.library_remote_offline
+import com.promenar.infinity.resources.library_remote_online
+import com.promenar.infinity.resources.library_remote_readonly
+import com.promenar.infinity.resources.library_sessions_subtitle_active
+import com.promenar.infinity.resources.library_sessions_subtitle_retained
+import com.promenar.infinity.resources.library_transfers_active_summary
+import com.promenar.infinity.resources.library_transfers_idle_summary
+import com.promenar.infinity.resources.library_transfers_paused_summary
+import com.promenar.infinity.resources.nav_tab_library
+import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPaneHeaderTitle
-import com.promenar.infinity.ui.common.InfinityBackButton
+import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityTabHeader
-import com.promenar.infinity.ui.common.InfinitySearchBar
+import com.promenar.infinity.ui.common.infinityContextClickable
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.keepsFocusOnTap
 import com.promenar.infinity.ui.files.FileBreadcrumbs
 import com.promenar.infinity.ui.files.gitLabel
 import com.promenar.infinity.ui.files.state.FileCrumb
-import com.promenar.infinity.ui.common.keepsFocusOnTap
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.onSelectionIndicator
 import com.promenar.infinity.ui.theme.selectionIndicator
 import kotlinx.coroutines.flow.flowOf
+import org.jetbrains.compose.resources.stringResource
 
 /** 资源管理器方案 A（Finder 语义范式）四组导航语义：快速访问、本地空间、环境与远程、智能视图。 */
 internal enum class LibraryNavGroupKind {
@@ -190,11 +227,11 @@ internal fun pinLabels(ref: FileRef, locations: LibraryLocations): Pair<String, 
 @Composable
 private fun FileLocation.navSubtitle(accessLostText: String, retainedSessionCount: Int = 0): String? {
     if (storageKind == FileLocationStorageKind.SFTP_REMOTE) {
-        if (accessLost) return stringResource(R.string.library_remote_host_missing)
-        val mode = stringResource(if (remoteReadOnly) R.string.library_remote_readonly else R.string.library_remote_archivable)
+        if (accessLost) return stringResource(Res.string.library_remote_host_missing)
+        val mode = stringResource(if (remoteReadOnly) Res.string.library_remote_readonly else Res.string.library_remote_archivable)
         val status = when (remoteOnline) {
-            true -> stringResource(R.string.library_remote_online)
-            false -> stringResource(R.string.library_remote_offline)
+            true -> stringResource(Res.string.library_remote_online)
+            false -> stringResource(Res.string.library_remote_offline)
             null -> null
         }
         return listOfNotNull(remoteHostAlias, mode, status)
@@ -206,37 +243,37 @@ private fun FileLocation.navSubtitle(accessLostText: String, retainedSessionCoun
     val originAndName = when (storageKind) {
         FileLocationStorageKind.BUILTIN -> when (kind) {
             FileLocationKind.SESSION_WORKSPACE -> if (retainedSessionCount > 0) {
-                stringResource(R.string.library_sessions_subtitle_retained, retainedSessionCount)
+                stringResource(Res.string.library_sessions_subtitle_retained, retainedSessionCount)
             } else {
-                stringResource(R.string.library_sessions_subtitle_active)
+                stringResource(Res.string.library_sessions_subtitle_active)
             }
             else -> null
         }
-        FileLocationStorageKind.LINUX_HOME -> stringResource(R.string.explorer_nav_linux_subtitle)
-        FileLocationStorageKind.USER_SKILLS -> stringResource(R.string.explorer_nav_skills_subtitle)
+        FileLocationStorageKind.LINUX_HOME -> stringResource(Res.string.explorer_nav_linux_subtitle)
+        FileLocationStorageKind.USER_SKILLS -> stringResource(Res.string.explorer_nav_skills_subtitle)
         FileLocationStorageKind.RETAINED_SESSION -> listOfNotNull(
-            git ?: stringResource(R.string.library_location_retained_session),
+            git ?: stringResource(Res.string.library_location_retained_session),
             storageName,
         ).joinToString(" · ").takeIf { it.isNotBlank() } // wrap-check: allow 单行横滑副标题
         FileLocationStorageKind.APP_PROJECT -> listOfNotNull(
-            git ?: stringResource(R.string.library_location_app_workspace).takeIf { storageName == null || storageName == title },
+            git ?: if (storageName == null || storageName == title) stringResource(Res.string.library_location_app_workspace) else null,
             storageName?.takeIf { it != title || git != null },
         ).joinToString(" · ").takeIf { it.isNotBlank() } // wrap-check: allow 单行横滑副标题
-        FileLocationStorageKind.BRANCH_WORKTREE -> git ?: stringResource(R.string.library_location_branch_worktree)
+        FileLocationStorageKind.BRANCH_WORKTREE -> git ?: stringResource(Res.string.library_location_branch_worktree)
         FileLocationStorageKind.SHARED_STORAGE -> listOfNotNull(
-            stringResource(R.string.library_location_shared_storage),
+            stringResource(Res.string.library_location_shared_storage),
             git ?: storageName,
         ).joinToString(" · ").takeIf { it.isNotBlank() } // wrap-check: allow 单行横滑副标题
         FileLocationStorageKind.EXTERNAL_MOUNT -> listOfNotNull(
             git,
-            storageName ?: stringResource(R.string.library_location_external_mount),
+            storageName ?: stringResource(Res.string.library_location_external_mount),
         ).joinToString(" · ").takeIf { it.isNotBlank() } // wrap-check: allow 单行横滑副标题
         FileLocationStorageKind.SFTP_REMOTE -> null
     }
     return originAndName ?: git
 }
 
-/** 左列与外屏文件页共用的三域分组导航：已固定、域一知识与记忆、域二本机工作区与文件、域三远程存储（SFTP）。 */
+/** 左列与外屏文件页共用的四组导航：快速访问、本地空间、环境与远程、智能视图。 */
 @Composable
 internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGroup> {
     val pending by host.viewModel.pending.collectAsStateWithLifecycle()
@@ -245,9 +282,10 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
     val transferSummary by remember(host.remoteTransfers) {
         host.remoteTransfers?.summary ?: flowOf(null)
     }.collectAsStateWithLifecycle(initialValue = null)
+    val supportsLocalLinux = LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
     val domain = MaterialTheme.infinityDomainColors
     val newBadge = overview?.newLongTermMemories?.takeIf { it > 0 }?.toString()
-    val accessLost = stringResource(R.string.library_location_access_lost)
+    val accessLost = stringResource(Res.string.library_location_access_lost)
     val categorized = remember(locations.locations) { categorizeLibraryLocations(locations.locations) }
 
     @Composable
@@ -257,7 +295,9 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
                 location.accessLost || location.remoteOnline == false -> domain.signalPending
                 else -> domain.signalOn
             }
-        } else null
+        } else {
+            null
+        }
         return LibraryNavEntry(
             key = LibraryPageKeys.browse(FileRef(location.id, "/")),
             icon = location.navIcon(),
@@ -269,24 +309,28 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
     }
 
     val kbLocation = categorized.knowledgeDocs
-    val kbSubtitle = overview?.let { o ->
-        if (pending.isEmpty()) stringResource(R.string.library_kb_subtitle_ready, o.indexedDocuments)
-        else stringResource(R.string.library_kb_subtitle_pending, o.indexedDocuments, pending.size)
+    val currentOverview = overview
+    val kbSubtitle = if (currentOverview != null) {
+        if (pending.isEmpty()) stringResource(Res.string.library_kb_subtitle_ready, currentOverview.indexedDocuments)
+        else stringResource(Res.string.library_kb_subtitle_pending, currentOverview.indexedDocuments, pending.size)
+    } else {
+        null
     }
     val kbEntry = LibraryNavEntry(
         key = LibraryPageKeys.browse(FileRef(LIBRARY_LOCATION_ID, "/")),
         icon = Icons.Rounded.LocalLibrary,
-        title = kbLocation?.title ?: stringResource(R.string.file_manager_location_library),
+        title = kbLocation?.title ?: stringResource(Res.string.file_manager_location_library),
         subtitle = kbSubtitle,
         badge = pending.size.takeIf { it > 0 }?.toString(),
         location = kbLocation,
     )
     val localSpaceEntries = listOf(kbEntry) + categorized.localSpaceItems.map { toEntry(it) }
-    val linuxAndSkillsEntries = listOfNotNull(categorized.linux, categorized.skills).map { loc ->
+    val visibleLinux = if (supportsLocalLinux) categorized.linux else null
+    val linuxAndSkillsEntries = listOfNotNull(visibleLinux, categorized.skills).map { loc ->
         val base = toEntry(loc)
         when (loc.storageKind) {
             FileLocationStorageKind.USER_SKILLS -> base.copy(
-                title = stringResource(R.string.explorer_nav_skills),
+                title = stringResource(Res.string.explorer_nav_skills),
             )
             else -> base
         }
@@ -297,90 +341,94 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
     val speedText = transferSummary?.aggregateBytesPerSecond?.let(::formatTransferSpeed)
     val transferSubtitle = when {
         activeTransfers > 0 -> listOfNotNull(
-            stringResource(R.string.library_transfers_active_summary, activeTransfers),
+            stringResource(Res.string.library_transfers_active_summary, activeTransfers),
             speedText,
         ).joinToString(" · ") // wrap-check: allow 单行省略号副标题
-        pausedTransfers > 0 -> stringResource(R.string.library_transfers_paused_summary, pausedTransfers)
-        else -> stringResource(R.string.library_transfers_idle_summary)
+        pausedTransfers > 0 -> stringResource(Res.string.library_transfers_paused_summary, pausedTransfers)
+        else -> stringResource(Res.string.library_transfers_idle_summary)
     }
     val transferEntry = LibraryNavEntry(
         key = LibraryPageKeys.TRANSFERS,
         icon = Icons.Rounded.SwapVert,
-        title = stringResource(R.string.library_page_transfers),
+        title = stringResource(Res.string.library_page_transfers),
         subtitle = transferSubtitle,
         badge = activeTransfers.takeIf { it > 0 }?.toString(),
     )
     val locationById = remember(locations.locations) { locations.locations.associateBy { it.id } }
-    val pinEntries = locations.pins.map { ref ->
-        val (title, subtitle) = pinLabels(ref, locations)
-        LibraryNavEntry(
-            key = LibraryPageKeys.browse(ref),
-            icon = Icons.Rounded.PushPin,
-            title = title,
-            subtitle = subtitle,
-            location = locationById[ref.locationId],
-            pinRef = ref,
-        )
-    }
+    val pinEntries = locations.pins
+        .filter { ref ->
+            supportsLocalLinux || (ref.locationId != "linux:home" && ref.locationId != "linux:root")
+        }
+        .map { ref ->
+            val (title, subtitle) = pinLabels(ref, locations)
+            LibraryNavEntry(
+                key = LibraryPageKeys.browse(ref),
+                icon = Icons.Rounded.PushPin,
+                title = title,
+                subtitle = subtitle,
+                location = locationById[ref.locationId],
+                pinRef = ref,
+            )
+        }
     val homeEntry = LibraryNavEntry(
         key = LibraryPageKeys.OVERVIEW,
         icon = Icons.Rounded.Home,
-        title = stringResource(R.string.explorer_nav_home),
-        subtitle = stringResource(R.string.explorer_nav_home_subtitle),
+        title = stringResource(Res.string.explorer_nav_home),
+        subtitle = stringResource(Res.string.explorer_nav_home_subtitle),
     )
 
     return listOf(
         LibraryNavGroup(
             kind = LibraryNavGroupKind.QUICK_ACCESS,
-            title = stringResource(R.string.explorer_group_quick_access),
+            title = stringResource(Res.string.explorer_group_quick_access),
             entries = listOf(homeEntry) + pinEntries,
         ),
         LibraryNavGroup(
             kind = LibraryNavGroupKind.LOCAL_SPACES,
-            title = stringResource(R.string.explorer_group_local_spaces),
+            title = stringResource(Res.string.explorer_group_local_spaces),
             entries = localSpaceEntries,
             foldable = true,
             action = LibraryNavEntry(
                 key = LIBRARY_MOUNTS_ACTION_KEY,
                 icon = Icons.Rounded.CreateNewFolder,
-                title = stringResource(R.string.explorer_action_manage_device_storage),
+                title = stringResource(Res.string.explorer_action_manage_device_storage),
                 accentAction = true,
             ),
             onAction = host.onManageMounts,
         ),
         LibraryNavGroup(
             kind = LibraryNavGroupKind.ENV_AND_REMOTE,
-            title = stringResource(R.string.explorer_group_env_remote),
+            title = stringResource(Res.string.explorer_group_env_remote),
             entries = linuxAndSkillsEntries + remoteMountEntries + transferEntry,
             action = LibraryNavEntry(
                 key = LIBRARY_REMOTE_MOUNT_ACTION_KEY,
                 icon = Icons.Rounded.CloudUpload,
-                title = stringResource(R.string.explorer_action_add_remote_host),
+                title = stringResource(Res.string.explorer_action_add_remote_host),
                 accentAction = true,
             ),
             onAction = host.onAddRemoteMount,
         ),
         LibraryNavGroup(
             kind = LibraryNavGroupKind.SMART_VIEWS,
-            title = stringResource(R.string.explorer_group_smart_views),
+            title = stringResource(Res.string.explorer_group_smart_views),
             entries = listOf(
-                LibraryNavEntry(LibraryPageKeys.ASK, Icons.Rounded.AutoAwesome, stringResource(R.string.explorer_smart_ask)),
+                LibraryNavEntry(LibraryPageKeys.ASK, Icons.Rounded.AutoAwesome, stringResource(Res.string.explorer_smart_ask)),
                 LibraryNavEntry(
                     key = LibraryPageKeys.MEMORY,
                     icon = Icons.Rounded.Psychology,
-                    title = stringResource(R.string.explorer_smart_memory),
+                    title = stringResource(Res.string.explorer_smart_memory),
                     badge = newBadge ?: overview?.longTermMemories?.takeIf { it > 0 }?.toString(),
                 ),
                 LibraryNavEntry(
                     key = LibraryPageKeys.GRAPH,
                     icon = Icons.Rounded.Hub,
-                    title = stringResource(R.string.explorer_smart_graph),
+                    title = stringResource(Res.string.explorer_smart_graph),
                     badge = overview?.graphEntities?.takeIf { it > 0 }?.toString(),
                 ),
                 LibraryNavEntry(
                     key = LibraryPageKeys.FRAGMENTS,
                     icon = Icons.Rounded.Forum,
-                    title = stringResource(R.string.explorer_smart_fragments),
+                    title = stringResource(Res.string.explorer_smart_fragments),
                     badge = overview?.fragments?.takeIf { it > 0 }?.toString(),
                 ),
             ),
@@ -388,7 +436,7 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
     ).filter { it.entries.isNotEmpty() || it.action != null }
 }
 
-/** 内屏左列：标题、传输管理入口、添加入口、问资料与三域导航。 */
+/** 内屏左列：标题、传输管理入口、添加入口、问资料与四组导航。 */
 @Composable
 internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> Unit) {
     val groups = rememberLibraryNavGroups(host)
@@ -403,7 +451,7 @@ internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> 
             .background(MaterialTheme.colorScheme.surface)
             .testTag(LibraryTags.NAV_COLUMN),
     ) {
-        InfinityTabHeader(title = stringResource(R.string.nav_tab_library)) {
+        InfinityTabHeader(title = stringResource(Res.string.nav_tab_library)) {
             RemoteTransferHeaderButton(
                 activeCount = transferSummary?.activeCount ?: 0,
                 onClick = { host.navigator.openRoot(LibraryPageKeys.TRANSFERS) },
@@ -419,7 +467,7 @@ internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> 
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = InfinitySpacing.XLarge),
+            contentPadding = PaddingValues(bottom = InfinitySpacing.XLarge),
         ) {
             groups.forEach { group ->
                 item(key = "group-${group.kind}") { LibraryNavGroupTitle(group.title) }
@@ -472,16 +520,17 @@ internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> 
                             modifier = Modifier.animateItem(),
                             twoLine = false,
                             text = if (locationsExpanded) {
-                                stringResource(R.string.library_locations_less)
+                                stringResource(Res.string.library_locations_less)
                             } else {
-                                stringResource(R.string.library_locations_more, group.entries.size - VISIBLE_LOCATIONS)
+                                stringResource(Res.string.library_locations_more, group.entries.size - VISIBLE_LOCATIONS)
                             },
                             expanded = locationsExpanded,
                             onClick = { locationsExpanded = !locationsExpanded },
                         )
                     }
                 }
-                group.action?.let { action ->
+                val action = group.action
+                if (action != null) {
                     item(key = "action-${group.kind}") {
                         LibraryNavRow(action, selected = false, twoLine = false, onClick = group.onAction, modifier = Modifier.animateItem())
                     }
@@ -551,7 +600,8 @@ internal fun LibraryNavRow(
     ) {
         Box(contentAlignment = Alignment.BottomEnd) {
             Icon(entry.icon, contentDescription = null, tint = content, modifier = Modifier.size(InfinitySpacing.RowIconSize))
-            entry.statusDotColor?.let { dotColor ->
+            val dotColor = entry.statusDotColor
+            if (dotColor != null) {
                 Box(
                     Modifier
                         .size(8.dp)
@@ -565,9 +615,10 @@ internal fun LibraryNavRow(
         }
         Column(Modifier.weight(1f)) {
             Text(entry.title, style = MaterialTheme.typography.bodyLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            entry.subtitle?.let {
+            val subtitle = entry.subtitle
+            if (subtitle != null) {
                 Text(
-                    it,
+                    subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -575,7 +626,10 @@ internal fun LibraryNavRow(
                 )
             }
         }
-        entry.badge?.let { Badge { Text(it) } }
+        val badge = entry.badge
+        if (badge != null) {
+            Badge { Text(badge) }
+        }
     }
 }
 
@@ -609,6 +663,7 @@ internal fun LibraryStrip(host: LibraryPageHost) {
     val groups = rememberLibraryNavGroups(host)
     val selected = libraryRootKey(host.navigator.stack)
     val locations by host.viewModel.locations.collectAsStateWithLifecycle()
+    val supportsLocalLinux = LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
     val categorized = remember(locations.locations) { categorizeLibraryLocations(locations.locations) }
     val allEntries = remember(groups) { groups.flatMap { it.entries }.associateBy { it.key } }
     val stripEntries = buildList {
@@ -617,7 +672,9 @@ internal fun LibraryStrip(host: LibraryPageHost) {
         categorized.projects.firstOrNull()?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
         categorized.sessions?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
         categorized.deviceStorage.firstOrNull()?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
-        categorized.linux?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
+        if (supportsLocalLinux) {
+            categorized.linux?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
+        }
         categorized.skills?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
         categorized.remoteSftpMounts.firstOrNull()?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
         allEntries[LibraryPageKeys.TRANSFERS]?.let(::add)
@@ -654,7 +711,8 @@ internal fun LibraryStrip(host: LibraryPageHost) {
                         contentDescription = null,
                         tint = if (isSelected) MaterialTheme.colorScheme.onSelectionIndicator else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    entry.statusDotColor?.let { dotColor ->
+                    val dotColor = entry.statusDotColor
+                    if (dotColor != null) {
                         Box(
                             Modifier
                                 .size(7.dp)
@@ -663,7 +721,10 @@ internal fun LibraryStrip(host: LibraryPageHost) {
                         )
                     }
                 }
-                entry.badge?.takeIf { it.all(Char::isDigit) }?.let { Badge(Modifier.align(Alignment.TopEnd)) { Text(it) } }
+                val numericBadge = entry.badge?.takeIf { it.all(Char::isDigit) }
+                if (numericBadge != null) {
+                    Badge(Modifier.align(Alignment.TopEnd)) { Text(numericBadge) }
+                }
             }
         }
     }
@@ -734,7 +795,8 @@ internal fun LibrarySmartViewsGrid(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            entry.badge?.let { count ->
+                            val count = entry.badge
+                            if (count != null) {
                                 Text(
                                     text = count,
                                     style = badgeStyle,
@@ -780,7 +842,7 @@ internal fun LibraryAskField(
             focusManager.clearFocus()
             onSearch()
         },
-        placeholder = stringResource(R.string.library_ask_placeholder),
+        placeholder = stringResource(Res.string.library_ask_placeholder),
         // 整条搜索框（含清空按钮）点按时保持焦点，框外点按才退出输入。
         modifier = modifier.keepsFocusOnTap(),
         fieldModifier = Modifier
@@ -799,7 +861,7 @@ internal fun LibraryExpandButton(expanded: Boolean, onClick: () -> Unit) {
     ) {
         Icon(
             imageVector = if (expanded) Icons.Rounded.Menu else Icons.AutoMirrored.Rounded.MenuOpen,
-            contentDescription = stringResource(if (expanded) R.string.hub_pane_restore else R.string.hub_pane_expand),
+            contentDescription = stringResource(if (expanded) Res.string.hub_pane_restore else Res.string.hub_pane_expand),
             tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(22.dp),
         )
@@ -905,7 +967,8 @@ internal fun LibraryLocationRows(host: LibraryPageHost) {
                     }
                 }
             }
-            group.action?.let { action ->
+            val action = group.action
+            if (action != null) {
                 InfinitySettingsItem(
                     icon = action.icon,
                     title = action.title,

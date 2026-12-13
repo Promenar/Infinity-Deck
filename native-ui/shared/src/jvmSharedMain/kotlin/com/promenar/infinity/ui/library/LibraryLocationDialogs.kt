@@ -27,15 +27,34 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.workspace.WorkspaceDeleteSummary
 import com.promenar.infinity.domain.files.FileLocation
+import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileRef
 import com.promenar.infinity.domain.files.fullDisplayPath
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.fm_cancel
+import com.promenar.infinity.resources.fm_rename_confirm
+import com.promenar.infinity.resources.library_location_action_delete_workspace
+import com.promenar.infinity.resources.library_location_action_details
+import com.promenar.infinity.resources.library_location_action_remove_list
+import com.promenar.infinity.resources.library_location_action_rename
+import com.promenar.infinity.resources.library_location_action_rename_workspace
+import com.promenar.infinity.resources.library_location_action_unpin
+import com.promenar.infinity.resources.library_workspace_delete_confirm
+import com.promenar.infinity.resources.library_workspace_delete_message_empty
+import com.promenar.infinity.resources.library_workspace_delete_message_files
+import com.promenar.infinity.resources.library_workspace_delete_title
+import com.promenar.infinity.resources.library_workspace_unlink_confirm
+import com.promenar.infinity.resources.library_workspace_unlink_message
+import com.promenar.infinity.resources.library_workspace_unlink_title
+import com.promenar.infinity.resources.sftp_mount_action_edit
+import com.promenar.infinity.resources.sftp_mount_action_toggle_ro
+import com.promenar.infinity.resources.sftp_mount_action_toggle_rw
+import com.promenar.infinity.resources.sftp_mount_unlink_message
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
@@ -47,9 +66,10 @@ import com.promenar.infinity.ui.files.formatFileSize
 import com.promenar.infinity.ui.files.locationQuickDetailsRows
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 资源管理器方案 A（Finder 语义范式）位置归类结果：
@@ -103,7 +123,7 @@ internal fun categorizeLibraryLocations(locations: List<FileLocation>): Categori
     locations.forEach { location ->
         when (location.storageKind) {
             FileLocationStorageKind.BUILTIN -> {
-                if (location.kind == com.promenar.infinity.domain.files.FileLocationKind.KNOWLEDGE_BASE) {
+                if (location.kind == FileLocationKind.KNOWLEDGE_BASE) {
                     knowledgeDocs = location
                 } else {
                     sessions = location
@@ -252,7 +272,7 @@ internal fun ColumnScope.LibraryLocationContextMenuItems(
     InfinityMenuHeader(entryTitle)
     if (pinRef != null) {
         InfinityMenuItem(
-            text = { Text(stringResource(R.string.library_location_action_unpin)) },
+            text = { Text(stringResource(Res.string.library_location_action_unpin)) },
             leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(18.dp)) },
             onClick = {
                 dismiss()
@@ -261,7 +281,7 @@ internal fun ColumnScope.LibraryLocationContextMenuItems(
         )
         if (location != null) {
             InfinityMenuItem(
-                text = { Text(stringResource(R.string.library_location_action_details)) },
+                text = { Text(stringResource(Res.string.library_location_action_details)) },
                 leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 onClick = {
                     dismiss()
@@ -276,7 +296,7 @@ internal fun ColumnScope.LibraryLocationContextMenuItems(
     val sftpMountId = target.mountId?.takeIf { target.storageKind == FileLocationStorageKind.SFTP_REMOTE }
     if (sftpMountId != null) {
         InfinityMenuItem(
-            text = { Text(stringResource(R.string.sftp_mount_action_edit)) },
+            text = { Text(stringResource(Res.string.sftp_mount_action_edit)) },
             leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
             onClick = {
                 dismiss()
@@ -287,7 +307,7 @@ internal fun ColumnScope.LibraryLocationContextMenuItems(
             text = {
                 Text(
                     stringResource(
-                        if (target.remoteReadOnly) R.string.sftp_mount_action_toggle_rw else R.string.sftp_mount_action_toggle_ro,
+                        if (target.remoteReadOnly) Res.string.sftp_mount_action_toggle_rw else Res.string.sftp_mount_action_toggle_ro,
                     ),
                 )
             },
@@ -306,7 +326,7 @@ internal fun ColumnScope.LibraryLocationContextMenuItems(
     }
     if (workspaceId != null) {
         InfinityMenuItem(
-            text = { Text(stringResource(R.string.library_location_action_rename)) },
+            text = { Text(stringResource(Res.string.library_location_action_rename)) },
             leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
             onClick = {
                 dismiss()
@@ -315,7 +335,7 @@ internal fun ColumnScope.LibraryLocationContextMenuItems(
         )
     }
     InfinityMenuItem(
-        text = { Text(stringResource(R.string.library_location_action_details)) },
+        text = { Text(stringResource(Res.string.library_location_action_details)) },
         leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp)) },
         onClick = {
             dismiss()
@@ -331,8 +351,8 @@ internal fun ColumnScope.LibraryLocationContextMenuItems(
             text = {
                 Text(
                     stringResource(
-                        if (deletesFiles) R.string.library_location_action_delete_workspace
-                        else R.string.library_location_action_remove_list,
+                        if (deletesFiles) Res.string.library_location_action_delete_workspace
+                        else Res.string.library_location_action_remove_list,
                     ),
                 )
             },
@@ -358,10 +378,10 @@ internal fun LibraryLocationActionDialogHost(actions: LibraryLocationActions) {
     when (val active = actions.dialog) {
         null -> Unit
         is LibraryLocationDialog.RenameWorkspace -> FileNameDialog(
-            title = stringResource(R.string.library_location_action_rename_workspace),
+            title = stringResource(Res.string.library_location_action_rename_workspace),
             initial = active.currentName,
             selectBaseName = false,
-            confirmText = stringResource(R.string.fm_rename_confirm),
+            confirmText = stringResource(Res.string.fm_rename_confirm),
             onDismiss = actions::dismiss,
             onConfirm = { newName ->
                 if (newName != active.currentName) actions.confirmRename(active.workspaceId, newName)
@@ -373,55 +393,65 @@ internal fun LibraryLocationActionDialogHost(actions: LibraryLocationActions) {
             val summary = active.summary
             val deletesFiles = summary.kind == WorkspaceEntity.KIND_PROJECT
             val title = stringResource(
-                if (deletesFiles) R.string.library_workspace_delete_title else R.string.library_workspace_unlink_title,
+                if (deletesFiles) Res.string.library_workspace_delete_title else Res.string.library_workspace_unlink_title,
             )
             val message = if (deletesFiles) {
                 if (summary.fileCount > 0) {
                     stringResource(
-                        R.string.library_workspace_delete_message_files,
+                        Res.string.library_workspace_delete_message_files,
                         summary.displayName,
                         summary.fileCount,
                         formatFileSize(summary.totalBytes),
                     )
                 } else {
-                    stringResource(R.string.library_workspace_delete_message_empty, summary.displayName)
+                    stringResource(Res.string.library_workspace_delete_message_empty, summary.displayName)
                 }
             } else {
-                stringResource(R.string.library_workspace_unlink_message, summary.displayName)
+                stringResource(Res.string.library_workspace_unlink_message, summary.displayName)
+            }
+            val displayPath = summary.displayPath.takeIf { it.isNotBlank() }
+            val pathContent: (@Composable () -> Unit)? = if (displayPath != null) {
+                { LocationPathChip(displayPath) }
+            } else {
+                null
             }
             InfinityConfirmDialog(
                 title = title,
                 message = message,
                 confirmText = stringResource(
-                    if (deletesFiles) R.string.library_workspace_delete_confirm else R.string.library_workspace_unlink_confirm,
+                    if (deletesFiles) Res.string.library_workspace_delete_confirm else Res.string.library_workspace_unlink_confirm,
                 ),
-                cancelText = stringResource(R.string.fm_cancel),
+                cancelText = stringResource(Res.string.fm_cancel),
                 isDestructive = true,
                 icon = if (deletesFiles) Icons.Rounded.WarningAmber else Icons.Rounded.LinkOff,
                 onConfirm = { actions.confirmDeleteWorkspace(summary, active.onRemoved) },
                 onCancel = actions::dismiss,
-                content = summary.displayPath.takeIf { it.isNotBlank() }?.let { path ->
-                    { LocationPathChip(path) }
-                },
+                content = pathContent,
             )
         }
 
-        is LibraryLocationDialog.RemoveMount -> InfinityConfirmDialog(
-            title = stringResource(R.string.library_workspace_unlink_title),
-            message = stringResource(
-                if (active.isRemote) R.string.sftp_mount_unlink_message else R.string.library_workspace_unlink_message,
-                active.title,
-            ),
-            confirmText = stringResource(R.string.library_workspace_unlink_confirm),
-            cancelText = stringResource(R.string.fm_cancel),
-            isDestructive = true,
-            icon = Icons.Rounded.LinkOff,
-            onConfirm = { actions.confirmRemoveMount(active.mountId, active.onRemoved) },
-            onCancel = actions::dismiss,
-            content = active.displayPath?.takeIf { it.isNotBlank() }?.let { path ->
-                { LocationPathChip(path) }
-            },
-        )
+        is LibraryLocationDialog.RemoveMount -> {
+            val displayPath = active.displayPath?.takeIf { it.isNotBlank() }
+            val pathContent: (@Composable () -> Unit)? = if (displayPath != null) {
+                { LocationPathChip(displayPath) }
+            } else {
+                null
+            }
+            InfinityConfirmDialog(
+                title = stringResource(Res.string.library_workspace_unlink_title),
+                message = stringResource(
+                    if (active.isRemote) Res.string.sftp_mount_unlink_message else Res.string.library_workspace_unlink_message,
+                    active.title,
+                ),
+                confirmText = stringResource(Res.string.library_workspace_unlink_confirm),
+                cancelText = stringResource(Res.string.fm_cancel),
+                isDestructive = true,
+                icon = Icons.Rounded.LinkOff,
+                onConfirm = { actions.confirmRemoveMount(active.mountId, active.onRemoved) },
+                onCancel = actions::dismiss,
+                content = pathContent,
+            )
+        }
 
         is LibraryLocationDialog.Details -> FileDetailsDialog(
             title = active.title,
