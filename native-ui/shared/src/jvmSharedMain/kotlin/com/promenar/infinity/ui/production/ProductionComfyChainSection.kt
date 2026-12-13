@@ -1,7 +1,6 @@
 package com.promenar.infinity.ui.production
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,12 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.mediagen.comfy.ComfyHost
 import com.promenar.infinity.data.mediagen.comfy.ComfyWorkflowExecutionEngine
 import com.promenar.infinity.data.mediagen.comfy.StatefulChainStore
@@ -57,6 +54,22 @@ import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.media_settings_fields_fixed
+import com.promenar.infinity.resources.media_settings_frames
+import com.promenar.infinity.resources.p2_chain_continued_from
+import com.promenar.infinity.resources.p2_chain_guide_summary
+import com.promenar.infinity.resources.p2_chain_managed_by_agent
+import com.promenar.infinity.resources.p2_chain_readonly_empty
+import com.promenar.infinity.resources.p2_chain_readonly_meta
+import com.promenar.infinity.resources.p2_chain_readonly_title
+import com.promenar.infinity.resources.p2_chain_replay
+import com.promenar.infinity.resources.p2_chain_status_active
+import com.promenar.infinity.resources.p2_chain_status_expired
+import com.promenar.infinity.resources.p2_chain_status_overwritten
+import com.promenar.infinity.resources.p2_chain_status_tip
+import com.promenar.infinity.resources.p2_comfy_seg_label
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 镜头详情页 ComfyUI 工作流检视区（匹配已确认 v1.3 只读检视原型）：
@@ -110,21 +123,21 @@ internal fun ProductionComfyChainSection(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (wf.executionMode == WorkflowExecutionMode.STATEFUL_CHAIN) {
-            val sectionTitle = stringResource(R.string.p2_chain_readonly_title)
+            val sectionTitle = stringResource(Res.string.p2_chain_readonly_title)
             val totalFrames = activeChain?.nodes?.sumOf { it.frames ?: 0 } ?: 0
             val titleSegments = buildList {
                 add(sectionTitle)
                 if (activeChain != null && activeChain.nodes.isNotEmpty()) {
-                    add(stringResource(R.string.p2_chain_readonly_meta, activeChain.nodes.size, totalFrames))
+                    add(stringResource(Res.string.p2_chain_readonly_meta, activeChain.nodes.size, totalFrames))
                 }
             }
             ProductionSection(
                 title = sectionTitle,
                 titleSegments = titleSegments,
-                trailing = stringResource(R.string.p2_chain_managed_by_agent),
+                trailing = stringResource(Res.string.p2_chain_managed_by_agent),
             ) {
                 if (activeChain == null || activeChain.nodes.isEmpty()) {
-                    ProductionMutedRow(stringResource(R.string.p2_chain_readonly_empty))
+                    ProductionMutedRow(stringResource(Res.string.p2_chain_readonly_empty))
                 } else {
                     if (matchingChains.size > 1) {
                         Row(
@@ -153,12 +166,12 @@ internal fun ProductionComfyChainSection(
                         val parentNode = node.parentNodeId?.let(nodesById::get)
                         val continuedFrom = parentNode?.let { parent ->
                             stringResource(
-                                R.string.p2_chain_continued_from,
-                                stringResource(R.string.p2_comfy_seg_label, parent.segmentIndex, parent.attemptLabel),
+                                Res.string.p2_chain_continued_from,
+                                stringResource(Res.string.p2_comfy_seg_label, parent.segmentIndex, parent.attemptLabel),
                             )
                         }
                         val guideTag = if (node.parentNodeId == null && shotAnchorSummary != null) {
-                            stringResource(R.string.p2_chain_guide_summary, shotAnchorSummary)
+                            stringResource(Res.string.p2_chain_guide_summary, shotAnchorSummary)
                         } else null
                         ReadOnlyChainSegmentRow(
                             node = node,
@@ -175,7 +188,7 @@ internal fun ProductionComfyChainSection(
 
         if (fixedFields.isNotEmpty()) {
             ProductionSection(
-                title = stringResource(R.string.media_settings_fields_fixed),
+                title = stringResource(Res.string.media_settings_fields_fixed),
                 trailing = hostName,
             ) {
                 Row(
@@ -214,10 +227,10 @@ private fun ReadOnlyChainSegmentRow(
     val canContinue = node.stateValidity == ChainNodeValidity.ACTIVE
     val (statusRes, tone) = when {
         !canContinue && node.stateValidity == ChainNodeValidity.OVERWRITTEN_BY_SIBLING ->
-            R.string.p2_chain_status_overwritten to ProductionTone.WARNING
-        !canContinue -> R.string.p2_chain_status_expired to ProductionTone.ERROR
-        isTip -> R.string.p2_chain_status_tip to ProductionTone.INFO
-        else -> R.string.p2_chain_status_active to ProductionTone.SUCCESS
+            Res.string.p2_chain_status_overwritten to ProductionTone.WARNING
+        !canContinue -> Res.string.p2_chain_status_expired to ProductionTone.ERROR
+        isTip -> Res.string.p2_chain_status_tip to ProductionTone.INFO
+        else -> Res.string.p2_chain_status_active to ProductionTone.SUCCESS
     }
     val timeSegments = buildList {
         val frames = node.frames
@@ -225,7 +238,7 @@ private fun ReadOnlyChainSegmentRow(
             add(secondsLabel(frames / fps))
         }
         if (frames != null) {
-            add(stringResource(R.string.media_settings_frames, frames))
+            add(stringResource(Res.string.media_settings_frames, frames))
         }
     }
 
@@ -257,12 +270,12 @@ private fun ReadOnlyChainSegmentRow(
                 ProductionThumbnail(
                     path = node.outputMediaPath,
                     modifier = Modifier.width(76.dp).height(48.dp),
-                    contentDescription = stringResource(R.string.p2_chain_replay),
+                    contentDescription = stringResource(Res.string.p2_chain_replay),
                 )
                 Surface(shape = CircleShape, color = scheme.scrim.copy(alpha = 0.5f)) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.p2_chain_replay),
+                        contentDescription = stringResource(Res.string.p2_chain_replay),
                         tint = MaterialTheme.infinityDomainColors.overlayContent,
                         modifier = Modifier.padding(4.dp).size(16.dp),
                     )
@@ -271,7 +284,7 @@ private fun ReadOnlyChainSegmentRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.p2_comfy_seg_label, node.segmentIndex, node.attemptLabel),
+                        text = stringResource(Res.string.p2_comfy_seg_label, node.segmentIndex, node.attemptLabel),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,

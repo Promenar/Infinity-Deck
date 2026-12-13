@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -28,15 +27,10 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Slideshow
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,10 +40,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.platform.PlatformFormatters
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -60,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.*
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.ui.common.*
@@ -68,6 +60,104 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_candidates_channel
+import com.promenar.infinity.resources.p2_change_approve_all
+import com.promenar.infinity.resources.p2_change_badge_new
+import com.promenar.infinity.resources.p2_change_badge_old
+import com.promenar.infinity.resources.p2_change_handled_count
+import com.promenar.infinity.resources.p2_change_item_count
+import com.promenar.infinity.resources.p2_change_no_note
+import com.promenar.infinity.resources.p2_change_pending_count
+import com.promenar.infinity.resources.p2_change_request
+import com.promenar.infinity.resources.p2_change_source_agent
+import com.promenar.infinity.resources.p2_change_source_user
+import com.promenar.infinity.resources.p2_default_channel
+import com.promenar.infinity.resources.p2_dubbed
+import com.promenar.infinity.resources.p2_empty_queue
+import com.promenar.infinity.resources.p2_experimental_strip
+import com.promenar.infinity.resources.p2_filter_all
+import com.promenar.infinity.resources.p2_filter_locked
+import com.promenar.infinity.resources.p2_filter_redo
+import com.promenar.infinity.resources.p2_filter_review
+import com.promenar.infinity.resources.p2_filter_todo
+import com.promenar.infinity.resources.p2_lock_then_output
+import com.promenar.infinity.resources.p2_media_counts
+import com.promenar.infinity.resources.p2_media_models
+import com.promenar.infinity.resources.p2_native
+import com.promenar.infinity.resources.p2_no_output
+import com.promenar.infinity.resources.p2_no_shots_split
+import com.promenar.infinity.resources.p2_none
+import com.promenar.infinity.resources.p2_optional_stage_animatic_hint
+import com.promenar.infinity.resources.p2_optional_stage_post_hint
+import com.promenar.infinity.resources.p2_progress_series_episodes
+import com.promenar.infinity.resources.p2_progress_shots_locked
+import com.promenar.infinity.resources.p2_progress_shots_redo
+import com.promenar.infinity.resources.p2_progress_shots_review
+import com.promenar.infinity.resources.p2_project_progress
+import com.promenar.infinity.resources.p2_queue_unavailable
+import com.promenar.infinity.resources.p2_recent
+import com.promenar.infinity.resources.p2_scene_shots_duration
+import com.promenar.infinity.resources.p2_scenes
+import com.promenar.infinity.resources.p2_season
+import com.promenar.infinity.resources.p2_series_progress
+import com.promenar.infinity.resources.p2_skip
+import com.promenar.infinity.resources.p2_stage_animatic
+import com.promenar.infinity.resources.p2_stage_animatic_optional
+import com.promenar.infinity.resources.p2_stage_assets
+import com.promenar.infinity.resources.p2_stage_count_pending
+import com.promenar.infinity.resources.p2_stage_count_redo
+import com.promenar.infinity.resources.p2_stage_cuts
+import com.promenar.infinity.resources.p2_stage_episodes
+import com.promenar.infinity.resources.p2_stage_no_cuts
+import com.promenar.infinity.resources.p2_stage_no_visual_assets
+import com.promenar.infinity.resources.p2_stage_pending_fill
+import com.promenar.infinity.resources.p2_stage_post_process_optional
+import com.promenar.infinity.resources.p2_stage_post_process_optional_review
+import com.promenar.infinity.resources.p2_stage_scenes
+import com.promenar.infinity.resources.p2_stage_scenes_pending
+import com.promenar.infinity.resources.p2_stage_shots
+import com.promenar.infinity.resources.p2_stage_shots_compact
+import com.promenar.infinity.resources.p2_stage_sound
+import com.promenar.infinity.resources.p2_stage_sound_summary
+import com.promenar.infinity.resources.p2_stage_unlock_after_board
+import com.promenar.infinity.resources.p2_task_kind_image
+import com.promenar.infinity.resources.p2_task_kind_music
+import com.promenar.infinity.resources.p2_task_kind_speech
+import com.promenar.infinity.resources.p2_task_kind_video
+import com.promenar.infinity.resources.p2_tasks
+import com.promenar.infinity.resources.p2_tasks_active
+import com.promenar.infinity.resources.p2_track_environment
+import com.promenar.infinity.resources.p2_track_music
+import com.promenar.infinity.resources.p2_workflow_section
+import com.promenar.infinity.resources.p2_workflow_storyboard_summary
+import com.promenar.infinity.resources.p3_cut_version
+import com.promenar.infinity.resources.p3_previs_badge
+import com.promenar.infinity.resources.p3_previs_clay
+import com.promenar.infinity.resources.p3_previs_overview_subtitle
+import com.promenar.infinity.resources.production_cost_failed
+import com.promenar.infinity.resources.production_cost_generated
+import com.promenar.infinity.resources.production_cost_none
+import com.promenar.infinity.resources.production_cost_section
+import com.promenar.infinity.resources.production_cost_times
+import com.promenar.infinity.resources.production_cost_unit
+import com.promenar.infinity.resources.production_lock_diff_cleared
+import com.promenar.infinity.resources.production_lock_diff_old_empty
+import com.promenar.infinity.resources.production_panel_episode_count
+import com.promenar.infinity.resources.production_panel_no_script
+import com.promenar.infinity.resources.production_panel_no_shots
+import com.promenar.infinity.resources.production_panel_scene_number
+import com.promenar.infinity.resources.production_panel_shot_generating
+import com.promenar.infinity.resources.production_panel_shot_review
+import com.promenar.infinity.resources.production_panel_stage_not_started
+import com.promenar.infinity.resources.production_review_approved
+import com.promenar.infinity.resources.production_review_pending
+import com.promenar.infinity.resources.production_review_round
+import com.promenar.infinity.resources.production_review_round_items
+import com.promenar.infinity.resources.production_review_rounds
+import com.promenar.infinity.resources.production_task_cancel
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 
 // ---------- 总览 ----------
 
@@ -89,6 +179,12 @@ internal fun ProductionManagementTab(
     val progress = production.progressItems()
     val now = rememberProductionNow(progress.any { it is ProgressItem.Run })
     val stats = remember(production) { production.shotStats() }
+    val supportsVideoEditing = LocalPlatformCapabilities.current.supportsVideoEditingFfmpeg
+    val displayStages = remember(production, supportsVideoEditing) {
+        val visible = production.visibleStages()
+        if (supportsVideoEditing) visible
+        else visible.filter { it.stage != ProductionStage.ANIMATIC && it.stage != ProductionStage.EDIT }
+    }
     LazyColumn(contentPadding = ProductionPagePadding, verticalArrangement = Arrangement.spacedBy(ProductionSectionGap)) {
         if (stats.total > 0) item("top-progress") {
             OverviewTopProgressCard(
@@ -103,11 +199,11 @@ internal fun ProductionManagementTab(
         if (pendingChanges.isNotEmpty()) item("changes") {
             val unapprovedIds = pendingChanges.filter { production.verdictOf(ReviewTarget.change(it.id))?.kind != ReviewKind.APPROVE }.map { it.id }
             val headerCounts = production.changeRequestHeaderCounts(pendingChanges)
-            val sectionTitle = stringResource(R.string.p2_change_request)
+            val sectionTitle = stringResource(Res.string.p2_change_request)
             val titleSegments = listOfNotNull(
                 sectionTitle,
-                headerCounts.unhandled.takeIf { it > 0 }?.let { stringResource(R.string.p2_change_pending_count, it) },
-                headerCounts.handled.takeIf { it > 0 }?.let { stringResource(R.string.p2_change_handled_count, it) },
+                headerCounts.unhandled.takeIf { it > 0 }?.let { stringResource(Res.string.p2_change_pending_count, it) },
+                headerCounts.handled.takeIf { it > 0 }?.let { stringResource(Res.string.p2_change_handled_count, it) },
             )
             ProductionSection(
                 title = sectionTitle,
@@ -115,7 +211,7 @@ internal fun ProductionManagementTab(
                 titleAction = if (unapprovedIds.size >= 2) {
                     {
                         InfinityPillButton(
-                            text = stringResource(R.string.p2_change_approve_all),
+                            text = stringResource(Res.string.p2_change_approve_all),
                             onClick = { onRun(ProductionUserAction.ApproveChangeRequests(unapprovedIds)) },
                             tone = InfinityPillTone.PRIMARY,
                             icon = Icons.Rounded.DoneAll,
@@ -138,8 +234,8 @@ internal fun ProductionManagementTab(
             }
         }
         item("stages") {
-            ProductionSection(stringResource(R.string.p2_workflow_section)) {
-                production.visibleStages().forEach { stage ->
+            ProductionSection(stringResource(Res.string.p2_workflow_section)) {
+                displayStages.forEach { stage ->
                     WorkflowStageRow(
                         stage = stage,
                         production = production,
@@ -167,15 +263,15 @@ internal fun ProductionManagementTab(
             }
         }
         item("tasks") {
-            ProductionSection(stringResource(R.string.p2_tasks), trailing = stringResource(R.string.p2_tasks_active, active.count { it.isActiveTask() } + progress.size)) {
-                if (services.queue == null || services.projectSourcePrefix == null) ProductionMutedRow(stringResource(R.string.p2_queue_unavailable))
-                else if (active.isEmpty() && progress.isEmpty()) ProductionMutedRow(stringResource(R.string.p2_empty_queue))
+            ProductionSection(stringResource(Res.string.p2_tasks), trailing = stringResource(Res.string.p2_tasks_active, active.count { it.isActiveTask() } + progress.size)) {
+                if (services.queue == null || services.projectSourcePrefix == null) ProductionMutedRow(stringResource(Res.string.p2_queue_unavailable))
+                else if (active.isEmpty() && progress.isEmpty()) ProductionMutedRow(stringResource(Res.string.p2_empty_queue))
                 progress.forEach { ProductionProgressRow(it, production, now, busy, onRun, onShot) }
                 active.forEach { ProductionTaskRow(it, services, busy, onCancelTask, production.taskTitleSegments(it.request.sourceRef), channels) }
             }
         }
         if (recent.isNotEmpty()) item("recent") {
-            ProductionSection(stringResource(R.string.p2_recent)) {
+            ProductionSection(stringResource(Res.string.p2_recent)) {
                 recent.forEach { ProductionTaskRow(it, services, busy, onCancelTask, production.taskTitleSegments(it.request.sourceRef), channels) }
             }
         }
@@ -185,7 +281,7 @@ internal fun ProductionManagementTab(
         if (production.showEpisodeNumbers()) {
             production.seasons.filter { it.episodes.isNotEmpty() }.forEach { season ->
                 item("season-${season.id}") {
-                    ProductionSection(season.title ?: stringResource(R.string.p2_season, season.number)) {
+                    ProductionSection(season.title ?: stringResource(Res.string.p2_season, season.number)) {
                         season.episodes.forEach { episode -> EpisodeProgressRow(episode) { onScene(episode.id) } }
                     }
                 }
@@ -196,9 +292,9 @@ internal fun ProductionManagementTab(
                 val counts = MediaGroup.entries.associateWith { group -> channels.count { it.group == group } }
                 val audioCount = counts.getValue(MediaGroup.SPEECH) + counts.getValue(MediaGroup.MUSIC)
                 ProductionRow(
-                    stringResource(R.string.p2_media_models),
+                    stringResource(Res.string.p2_media_models),
                     icon = Icons.Rounded.Hub,
-                    value = if (channels.isEmpty()) null else stringResource(R.string.p2_media_counts, counts.getValue(MediaGroup.IMAGE), counts.getValue(MediaGroup.VIDEO), audioCount),
+                    value = if (channels.isEmpty()) null else stringResource(Res.string.p2_media_counts, counts.getValue(MediaGroup.IMAGE), counts.getValue(MediaGroup.VIDEO), audioCount),
                     enabled = services.onOpenMediaModels != null,
                     onClick = services.onOpenMediaModels ?: {},
                 )
@@ -304,14 +400,14 @@ private fun OverviewTopProgressCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isSeries = production.showEpisodeNumbers()
-    val label = stringResource(if (isSeries) R.string.p2_series_progress else R.string.p2_project_progress)
-    val summary = stringResource(R.string.p2_progress_shots_locked, stats.locked, stats.total)
+    val label = stringResource(if (isSeries) Res.string.p2_series_progress else Res.string.p2_project_progress)
+    val summary = stringResource(Res.string.p2_progress_shots_locked, stats.locked, stats.total)
     val detailSegments = if (isSeries) {
         buildList {
             val episodeCount = production.episodes().size
-            if (episodeCount > 0) add(stringResource(R.string.p2_progress_series_episodes, episodeCount))
-            if (stats.review > 0) add(stringResource(R.string.p2_progress_shots_review, stats.review))
-            if (stats.redo > 0) add(stringResource(R.string.p2_progress_shots_redo, stats.redo))
+            if (episodeCount > 0) add(stringResource(Res.string.p2_progress_series_episodes, episodeCount))
+            if (stats.review > 0) add(stringResource(Res.string.p2_progress_shots_review, stats.review))
+            if (stats.redo > 0) add(stringResource(Res.string.p2_progress_shots_redo, stats.redo))
         }
     } else emptyList()
     BettboxListGroup {
@@ -380,9 +476,9 @@ private fun ChangeRequestRow(
         request.episodeId.takeIf { production.showEpisodeNumbers() },
         request.shotCode,
     )
-    val sourceText = stringResource(if (request.source == ChangeSource.AGENT) R.string.p2_change_source_agent else R.string.p2_change_source_user)
-    val countText = stringResource(R.string.p2_change_item_count, request.changes.size)
-    val noNoteText = stringResource(R.string.p2_change_no_note)
+    val sourceText = stringResource(if (request.source == ChangeSource.AGENT) Res.string.p2_change_source_agent else Res.string.p2_change_source_user)
+    val countText = stringResource(Res.string.p2_change_item_count, request.changes.size)
+    val noNoteText = stringResource(Res.string.p2_change_no_note)
     val metaSegments = buildList {
         add(sourceText)
         add(countText)
@@ -488,7 +584,7 @@ private fun ChangeRequestRow(
         }
 
         ProductionReviewNotes(production, target)
-        ProductionReviewActions(production, target, listOf(request.shotCode, stringResource(R.string.p2_change_request)), busy, onRun, onSubmit)
+        ProductionReviewActions(production, target, listOf(request.shotCode, stringResource(Res.string.p2_change_request)), busy, onRun, onSubmit)
     }
 }
 
@@ -496,8 +592,8 @@ private fun ChangeRequestRow(
 private fun ChangeRequestDiffRow(line: ChangeRequestDiffLine) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val emptyOld = stringResource(R.string.production_lock_diff_old_empty)
-    val clearedNew = stringResource(R.string.production_lock_diff_cleared)
+    val emptyOld = stringResource(Res.string.production_lock_diff_old_empty)
+    val clearedNew = stringResource(Res.string.production_lock_diff_cleared)
 
     fun inlineDiffText(): AnnotatedString = buildAnnotatedString {
         withStyle(
@@ -538,7 +634,7 @@ private fun ChangeRequestDiffRow(line: ChangeRequestDiffLine) {
             ) {
                 Surface(shape = InfinityShapeTokens.XSmall, color = scheme.surfaceContainerHighest) {
                     Text(
-                        text = stringResource(R.string.p2_change_badge_old),
+                        text = stringResource(Res.string.p2_change_badge_old),
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
@@ -559,7 +655,7 @@ private fun ChangeRequestDiffRow(line: ChangeRequestDiffLine) {
             ) {
                 Surface(shape = InfinityShapeTokens.XSmall, color = domain.infoContainer.copy(alpha = 0.72f)) {
                     Text(
-                        text = stringResource(R.string.p2_change_badge_new),
+                        text = stringResource(Res.string.p2_change_badge_new),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Medium,
                         color = domain.onInfoContainer,
@@ -627,10 +723,10 @@ private fun WorkflowStageRow(
                     title = stage.stage.label(),
                     icon = stage.stage.icon(),
                     subtitleSegments = listOf(
-                        stringResource(R.string.p3_previs_overview_subtitle, previsShotCount, totalCount),
-                        stringResource(R.string.p3_previs_clay),
+                        stringResource(Res.string.p3_previs_overview_subtitle, previsShotCount, totalCount),
+                        stringResource(Res.string.p3_previs_clay),
                     ),
-                    chip = ProductionChipSpec(stringResource(R.string.p3_previs_badge), ProductionTone.INFO),
+                    chip = ProductionChipSpec(stringResource(Res.string.p3_previs_badge), ProductionTone.INFO),
                     enabled = !busy,
                     onClick = onOpenPrevis,
                 )
@@ -639,8 +735,8 @@ private fun WorkflowStageRow(
                 val skipped = stage.status == StageStatus.SKIPPED
                 val subtitle = when {
                     skipped -> stage.status.label()
-                    useAnimaticOptionalHint(skipped, stats.total, done) -> stringResource(R.string.p2_optional_stage_animatic_hint)
-                    else -> stringResource(R.string.p2_stage_animatic_optional, done, stats.total)
+                    useAnimaticOptionalHint(skipped, stats.total, done) -> stringResource(Res.string.p2_optional_stage_animatic_hint)
+                    else -> stringResource(Res.string.p2_stage_animatic_optional, done, stats.total)
                 }
                 ProductionRow(
                     title = stage.stage.label(),
@@ -650,7 +746,7 @@ private fun WorkflowStageRow(
                     enabled = !busy,
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.p2_skip), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                            Text(stringResource(Res.string.p2_skip), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                             InfinitySwitch(
                                 checked = skipped,
                                 onCheckedChange = { next -> onToggleSkipAnimatic(next) },
@@ -667,19 +763,19 @@ private fun WorkflowStageRow(
         ProductionStage.SCRIPT -> {
             val summary = production.scriptStageSummary()
             val subtitle = when {
-                episodes.isEmpty() -> stringResource(R.string.production_panel_no_script)
-                episodes.size == 1 -> episodes.single().scriptPath?.substringAfterLast('/') ?: stringResource(R.string.production_panel_no_script)
-                else -> pluralStringResource(R.plurals.production_panel_episode_count, episodes.size, episodes.size)
+                episodes.isEmpty() -> stringResource(Res.string.production_panel_no_script)
+                episodes.size == 1 -> episodes.single().scriptPath?.substringAfterLast('/') ?: stringResource(Res.string.production_panel_no_script)
+                else -> pluralStringResource(Res.plurals.production_panel_episode_count, episodes.size, episodes.size)
             }
             val chip = when (summary.kind) {
-                ScriptStageKind.NOT_STARTED -> ProductionChipSpec(stringResource(R.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
+                ScriptStageKind.NOT_STARTED -> ProductionChipSpec(stringResource(Res.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
                 ScriptStageKind.SINGLE_EPISODE -> episodes.single().let { ep ->
                     production.reviewChipSpec(ReviewTarget.script(ep.id), settled = ep.scriptLocked)
-                        ?: ProductionChipSpec(stringResource(R.string.production_review_pending), ProductionTone.WARNING)
+                        ?: ProductionChipSpec(stringResource(Res.string.production_review_pending), ProductionTone.WARNING)
                 }
-                ScriptStageKind.ALL_APPROVED -> ProductionChipSpec(stringResource(R.string.production_review_approved), ProductionTone.SUCCESS)
-                ScriptStageKind.PARTIAL_SCRIPTED_APPROVED -> ProductionChipSpec(stringResource(R.string.p2_stage_episodes, summary.locked, summary.totalEpisodes), ProductionTone.INFO)
-                ScriptStageKind.PENDING -> ProductionChipSpec(stringResource(R.string.p2_stage_episodes, summary.locked, summary.scriptedEpisodes), ProductionTone.WARNING)
+                ScriptStageKind.ALL_APPROVED -> ProductionChipSpec(stringResource(Res.string.production_review_approved), ProductionTone.SUCCESS)
+                ScriptStageKind.PARTIAL_SCRIPTED_APPROVED -> ProductionChipSpec(stringResource(Res.string.p2_stage_episodes, summary.locked, summary.totalEpisodes), ProductionTone.INFO)
+                ScriptStageKind.PENDING -> ProductionChipSpec(stringResource(Res.string.p2_stage_episodes, summary.locked, summary.scriptedEpisodes), ProductionTone.WARNING)
             }
             ProductionRow(title = stage.stage.label(), icon = stage.stage.icon(), subtitle = subtitle, chip = chip, enabled = !busy, onClick = onNavigate)
         }
@@ -692,16 +788,16 @@ private fun WorkflowStageRow(
             val review = visual.count { it.status == AssetStatus.REVIEW }
             val redo = visual.count { it.status == AssetStatus.REDO }
             val chip = when {
-                visual.isEmpty() -> ProductionChipSpec(stringResource(R.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
-                done == visual.size -> ProductionChipSpec(stringResource(R.string.p2_stage_assets, done, visual.size), ProductionTone.SUCCESS)
-                redo > 0 -> ProductionChipSpec(stringResource(R.string.p2_stage_count_redo, done, visual.size, redo), ProductionTone.ERROR)
-                review > 0 -> ProductionChipSpec(stringResource(R.string.p2_stage_count_pending, done, visual.size, review), ProductionTone.WARNING)
-                else -> ProductionChipSpec(stringResource(R.string.p2_stage_assets, done, visual.size), ProductionTone.INFO)
+                visual.isEmpty() -> ProductionChipSpec(stringResource(Res.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
+                done == visual.size -> ProductionChipSpec(stringResource(Res.string.p2_stage_assets, done, visual.size), ProductionTone.SUCCESS)
+                redo > 0 -> ProductionChipSpec(stringResource(Res.string.p2_stage_count_redo, done, visual.size, redo), ProductionTone.ERROR)
+                review > 0 -> ProductionChipSpec(stringResource(Res.string.p2_stage_count_pending, done, visual.size, review), ProductionTone.WARNING)
+                else -> ProductionChipSpec(stringResource(Res.string.p2_stage_assets, done, visual.size), ProductionTone.INFO)
             }
             ProductionRow(
                 title = stage.stage.label(),
                 icon = stage.stage.icon(),
-                subtitle = breakdown.ifBlank { stringResource(R.string.p2_stage_no_visual_assets) },
+                subtitle = breakdown.ifBlank { stringResource(Res.string.p2_stage_no_visual_assets) },
                 chip = chip,
                 enabled = !busy,
                 onClick = onNavigate,
@@ -711,17 +807,17 @@ private fun WorkflowStageRow(
             val summary = production.storyboardStageSummary()
             val totalSeconds = formatShotSeconds(production.shotLocations().sumOf { it.shot.durationSeconds })
             val subtitle = when {
-                summary.totalScenes == 0 -> stringResource(R.string.production_panel_no_shots)
+                summary.totalScenes == 0 -> stringResource(Res.string.production_panel_no_shots)
                 summary.scenesWithShots == 0 -> null
-                else -> stringResource(R.string.p2_workflow_storyboard_summary, summary.totalScenes, stats.total, totalSeconds)
+                else -> stringResource(Res.string.p2_workflow_storyboard_summary, summary.totalScenes, stats.total, totalSeconds)
             }
             val subtitleSegments = if (summary.totalScenes > 0 && summary.scenesWithShots == 0) {
-                listOf("${stringResource(R.string.p2_scenes)} ${summary.totalScenes}", stringResource(R.string.p2_no_shots_split))
+                listOf("${stringResource(Res.string.p2_scenes)} ${summary.totalScenes}", stringResource(Res.string.p2_no_shots_split))
             } else null
             val chip = when (summary.kind) {
-                StoryboardStageKind.NOT_STARTED -> ProductionChipSpec(stringResource(R.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
-                StoryboardStageKind.ALL_APPROVED -> ProductionChipSpec(stringResource(R.string.p2_stage_scenes, summary.lockedScenes, summary.scenesWithShots), ProductionTone.SUCCESS)
-                StoryboardStageKind.PENDING -> ProductionChipSpec(stringResource(R.string.p2_stage_scenes_pending, summary.pendingScenes), ProductionTone.WARNING)
+                StoryboardStageKind.NOT_STARTED -> ProductionChipSpec(stringResource(Res.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
+                StoryboardStageKind.ALL_APPROVED -> ProductionChipSpec(stringResource(Res.string.p2_stage_scenes, summary.lockedScenes, summary.scenesWithShots), ProductionTone.SUCCESS)
+                StoryboardStageKind.PENDING -> ProductionChipSpec(stringResource(Res.string.p2_stage_scenes_pending, summary.pendingScenes), ProductionTone.WARNING)
             }
             ProductionRow(
                 title = stage.stage.label(),
@@ -737,18 +833,18 @@ private fun WorkflowStageRow(
             val scenes = episodes.flatMap { it.scenes }
             val unlockedAll = !production.experimental && stats.total > 0 && scenes.isNotEmpty() && scenes.none { it.storyboardLocked } && stats.review == 0 && stats.locked == 0 && stats.generating == 0
             val subtitle = when {
-                unlockedAll -> stringResource(R.string.p2_stage_unlock_after_board)
-                stats.generating > 0 -> stringResource(R.string.p2_tasks_active, stats.generating)
-                stats.total > 0 -> stringResource(R.string.p2_stage_shots, stats.locked, stats.total)
-                else -> stringResource(R.string.production_panel_no_shots)
+                unlockedAll -> stringResource(Res.string.p2_stage_unlock_after_board)
+                stats.generating > 0 -> stringResource(Res.string.p2_tasks_active, stats.generating)
+                stats.total > 0 -> stringResource(Res.string.p2_stage_shots, stats.locked, stats.total)
+                else -> stringResource(Res.string.production_panel_no_shots)
             }
             val chip = when {
-                stats.total == 0 -> ProductionChipSpec(stringResource(R.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
-                stats.locked == stats.total -> ProductionChipSpec(stringResource(R.string.production_review_approved), ProductionTone.SUCCESS)
-                stats.redo > 0 -> ProductionChipSpec(stringResource(R.string.p2_stage_count_redo, stats.locked, stats.total, stats.redo), ProductionTone.ERROR)
-                stats.review > 0 -> ProductionChipSpec(stringResource(R.string.p2_stage_count_pending, stats.locked, stats.total, stats.review), ProductionTone.WARNING)
-                stats.generating > 0 -> ProductionChipSpec(stringResource(R.string.production_panel_shot_generating), ProductionTone.INFO)
-                else -> ProductionChipSpec(stringResource(R.string.p2_stage_shots_compact, stats.locked, stats.total), ProductionTone.NEUTRAL)
+                stats.total == 0 -> ProductionChipSpec(stringResource(Res.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
+                stats.locked == stats.total -> ProductionChipSpec(stringResource(Res.string.production_review_approved), ProductionTone.SUCCESS)
+                stats.redo > 0 -> ProductionChipSpec(stringResource(Res.string.p2_stage_count_redo, stats.locked, stats.total, stats.redo), ProductionTone.ERROR)
+                stats.review > 0 -> ProductionChipSpec(stringResource(Res.string.p2_stage_count_pending, stats.locked, stats.total, stats.review), ProductionTone.WARNING)
+                stats.generating > 0 -> ProductionChipSpec(stringResource(Res.string.production_panel_shot_generating), ProductionTone.INFO)
+                else -> ProductionChipSpec(stringResource(Res.string.p2_stage_shots_compact, stats.locked, stats.total), ProductionTone.NEUTRAL)
             }
             ProductionRow(title = stage.stage.label(), icon = stage.stage.icon(), subtitle = subtitle, chip = chip, enabled = !busy, onClick = onNavigate)
         }
@@ -757,9 +853,9 @@ private fun WorkflowStageRow(
             val skipped = stage.status == StageStatus.SKIPPED && !production.hasDerivedTakes()
             val subtitle = when {
                 skipped -> stage.status.label()
-                usePostProcessOptionalHint(skipped, postStats.derived) -> stringResource(R.string.p2_optional_stage_post_hint)
-                postStats.review > 0 -> stringResource(R.string.p2_stage_post_process_optional_review, postStats.derived, stats.total, postStats.review)
-                else -> stringResource(R.string.p2_stage_post_process_optional, postStats.derived, stats.total)
+                usePostProcessOptionalHint(skipped, postStats.derived) -> stringResource(Res.string.p2_optional_stage_post_hint)
+                postStats.review > 0 -> stringResource(Res.string.p2_stage_post_process_optional_review, postStats.derived, stats.total, postStats.review)
+                else -> stringResource(Res.string.p2_stage_post_process_optional, postStats.derived, stats.total)
             }
             ProductionRow(
                 title = stage.stage.label(),
@@ -769,7 +865,7 @@ private fun WorkflowStageRow(
                 enabled = !busy,
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.p2_skip), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                        Text(stringResource(Res.string.p2_skip), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                         InfinitySwitch(
                             checked = skipped,
                             onCheckedChange = { next -> onToggleSkipPostProcess(next) },
@@ -785,20 +881,20 @@ private fun WorkflowStageRow(
         ProductionStage.SOUND -> {
             val dialogueCount = production.shotLocations().sumOf { it.shot.dialogue.size }
             val sounds = production.assets.filter { it.kind == AssetKind.SOUND }
-            val subtitle = stringResource(R.string.p2_stage_sound_summary, dialogueCount, sounds.size)
+            val subtitle = stringResource(Res.string.p2_stage_sound_summary, dialogueCount, sounds.size)
             val chip = when {
-                sounds.any { it.status == AssetStatus.REVIEW } -> ProductionChipSpec(stringResource(R.string.production_review_pending), ProductionTone.WARNING)
-                sounds.isNotEmpty() && sounds.all { it.status == AssetStatus.LOCKED } -> ProductionChipSpec(stringResource(R.string.production_review_approved), ProductionTone.SUCCESS)
-                dialogueCount > 0 && sounds.isEmpty() -> ProductionChipSpec(stringResource(R.string.p2_stage_pending_fill), ProductionTone.NEUTRAL)
+                sounds.any { it.status == AssetStatus.REVIEW } -> ProductionChipSpec(stringResource(Res.string.production_review_pending), ProductionTone.WARNING)
+                sounds.isNotEmpty() && sounds.all { it.status == AssetStatus.LOCKED } -> ProductionChipSpec(stringResource(Res.string.production_review_approved), ProductionTone.SUCCESS)
+                dialogueCount > 0 && sounds.isEmpty() -> ProductionChipSpec(stringResource(Res.string.p2_stage_pending_fill), ProductionTone.NEUTRAL)
                 else -> ProductionChipSpec(stage.status.label(), stage.status.tone())
             }
             ProductionRow(title = stage.stage.label(), icon = stage.stage.icon(), subtitle = subtitle, chip = chip, enabled = !busy, onClick = onNavigate)
         }
         ProductionStage.EDIT -> {
             val cuts = production.cuts
-            val subtitle = if (cuts.isEmpty()) stringResource(R.string.p2_stage_no_cuts) else stringResource(R.string.p3_cut_version, cuts.maxOf { it.number })
-            val chip = if (cuts.isEmpty()) ProductionChipSpec(stringResource(R.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
-            else ProductionChipSpec(stringResource(R.string.p2_stage_cuts, cuts.size), ProductionTone.INFO)
+            val subtitle = if (cuts.isEmpty()) stringResource(Res.string.p2_stage_no_cuts) else stringResource(Res.string.p3_cut_version, cuts.maxOf { it.number })
+            val chip = if (cuts.isEmpty()) ProductionChipSpec(stringResource(Res.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
+            else ProductionChipSpec(stringResource(Res.string.p2_stage_cuts, cuts.size), ProductionTone.INFO)
             ProductionRow(title = stage.stage.label(), icon = stage.stage.icon(), subtitle = subtitle, chip = chip, enabled = !busy, onClick = onNavigate)
         }
     }
@@ -808,10 +904,10 @@ private fun WorkflowStageRow(
 @Composable
 private fun ProductionCostSection(production: Production, stats: ProductionCostStats, onShot: (String, String) -> Unit, onAsset: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-        ProductionSection(stringResource(R.string.production_cost_section), trailing = stringResource(R.string.production_cost_unit)) {
+        ProductionSection(stringResource(Res.string.production_cost_section), trailing = stringResource(Res.string.production_cost_unit)) {
             val stages = ProductionStage.entries.mapNotNull { stage -> stats.byStage[stage]?.takeIf { it.total > 0 }?.let { stage to it } }
-            if (stages.isEmpty()) ProductionMutedRow(stringResource(R.string.production_cost_none))
-            stages.forEach { (stage, count) -> ProductionRow(stage.label(), icon = stage.icon(), value = generationTimes(count.total), subtitle = count.failed.takeIf { it > 0 }?.let { stringResource(R.string.production_cost_failed, it) }, chevron = false) }
+            if (stages.isEmpty()) ProductionMutedRow(stringResource(Res.string.production_cost_none))
+            stages.forEach { (stage, count) -> ProductionRow(stage.label(), icon = stage.icon(), value = generationTimes(count.total), subtitle = count.failed.takeIf { it > 0 }?.let { stringResource(Res.string.production_cost_failed, it) }, chevron = false) }
         }
         if (stats.alertShots.isNotEmpty() || stats.alertAssets.isNotEmpty()) ProductionSection(null) {
             stats.alertShots.forEach { (key, count) ->
@@ -838,23 +934,21 @@ private fun ProductionCostSection(production: Production, stats: ProductionCostS
 internal fun costAlert(count: GenerationCount): Boolean = count.total >= PRODUCTION_COST_ALERT_COUNT
 
 @Composable
-internal fun generationTimes(total: Int): String = pluralStringResource(R.plurals.production_cost_times, total, total)
+internal fun generationTimes(total: Int): String = pluralStringResource(Res.plurals.production_cost_times, total, total)
 
 @Composable
-internal fun generatedTimes(total: Int): String = pluralStringResource(R.plurals.production_cost_generated, total, total)
+internal fun generatedTimes(total: Int): String = pluralStringResource(Res.plurals.production_cost_generated, total, total)
 
 /** 审核记录：已发送的轮次，只读。 */
 @Composable
 private fun ProductionReviewRounds(rounds: List<ReviewRound>) {
-    val context = LocalContext.current
-    ProductionSection(stringResource(R.string.production_review_rounds)) {
+    ProductionSection(stringResource(Res.string.production_review_rounds)) {
         // 最新一轮在前。
         rounds.sortedByDescending { it.number }.take(REVIEW_ROUNDS_SHOWN).forEach { round ->
             ProductionRow(
-                stringResource(R.string.production_review_round, round.number),
-                subtitle = pluralStringResource(R.plurals.production_review_round_items, round.entries.size, round.entries.size),
-                value = android.text.format.DateUtils.formatDateTime(context, round.sentAt,
-                    android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_ABBREV_MONTH),
+                stringResource(Res.string.production_review_round, round.number),
+                subtitle = pluralStringResource(Res.plurals.production_review_round_items, round.entries.size, round.entries.size),
+                value = PlatformFormatters.formatDateTime(round.sentAt),
                 chevron = false,
             )
         }
@@ -870,7 +964,7 @@ internal fun ProductionTrialStrip(modifier: Modifier = Modifier) {
     Surface(shape = InfinityShapeTokens.Field, color = domain.warningContainer, contentColor = domain.onWarningContainer, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Rounded.Science, null, Modifier.size(18.dp))
-            Text(stringResource(R.string.p2_experimental_strip), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(Res.string.p2_experimental_strip), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -900,22 +994,22 @@ internal fun stageChip(production: Production, state: StageState, services: Prod
             val dialogue = production.shotLocations().sumOf { it.shot.dialogue.size }
             val sounds = production.assets.count { it.kind == AssetKind.SOUND }
             if (dialogue + sounds == 0) return ProductionChipSpec(state.note ?: state.status.label(), state.status.tone())
-            return ProductionChipSpec(stringResource(R.string.p2_stage_sound, dialogue, sounds), if (state.status == StageStatus.IN_PROGRESS) ProductionTone.INFO else ProductionTone.NEUTRAL)
+            return ProductionChipSpec(stringResource(Res.string.p2_stage_sound, dialogue, sounds), if (state.status == StageStatus.IN_PROGRESS) ProductionTone.INFO else ProductionTone.NEUTRAL)
         }
         ProductionStage.EDIT -> {
             val versions = production.cuts.size
-            return if (versions > 0) ProductionChipSpec(stringResource(R.string.p2_stage_cuts, versions), ProductionTone.INFO)
+            return if (versions > 0) ProductionChipSpec(stringResource(Res.string.p2_stage_cuts, versions), ProductionTone.INFO)
             else ProductionChipSpec(state.note ?: state.status.label(), state.status.tone())
         }
         else -> production.stageProgressCounts(state.stage) ?: (0 to 0)
     }
     if (total == 0) return ProductionChipSpec(state.note ?: state.status.label(), state.status.tone())
     val text = when (state.stage) {
-        ProductionStage.SCRIPT -> stringResource(R.string.p2_stage_episodes, done, total)
-        ProductionStage.VISUAL_DEV -> stringResource(R.string.p2_stage_assets, done, total)
-        ProductionStage.STORYBOARD -> stringResource(R.string.p2_stage_scenes, done, total)
-        ProductionStage.ANIMATIC -> stringResource(R.string.p2_stage_animatic, done, total)
-        else -> stringResource(R.string.p2_stage_shots, done, total)
+        ProductionStage.SCRIPT -> stringResource(Res.string.p2_stage_episodes, done, total)
+        ProductionStage.VISUAL_DEV -> stringResource(Res.string.p2_stage_assets, done, total)
+        ProductionStage.STORYBOARD -> stringResource(Res.string.p2_stage_scenes, done, total)
+        ProductionStage.ANIMATIC -> stringResource(Res.string.p2_stage_animatic, done, total)
+        else -> stringResource(Res.string.p2_stage_shots, done, total)
     }
     val tone = when {
         done == total -> ProductionTone.SUCCESS
@@ -947,13 +1041,13 @@ internal fun MediaTask.tone(pendingRegistrations: Set<String>): ProductionTone =
 @Composable
 private fun MediaTask.kindLabel(channels: List<MediaChannel>): String = stringResource(
     when (request.mode) {
-        GenerationMode.SPEECH -> R.string.p2_task_kind_speech
-        GenerationMode.MUSIC -> R.string.p2_task_kind_music
+        GenerationMode.SPEECH -> Res.string.p2_task_kind_speech
+        GenerationMode.MUSIC -> Res.string.p2_task_kind_music
         else -> when (channels.firstOrNull { it.id == request.channelId }?.group) {
-            MediaGroup.IMAGE -> R.string.p2_task_kind_image
-            MediaGroup.SPEECH -> R.string.p2_task_kind_speech
-            MediaGroup.MUSIC -> R.string.p2_task_kind_music
-            else -> R.string.p2_task_kind_video
+            MediaGroup.IMAGE -> Res.string.p2_task_kind_image
+            MediaGroup.SPEECH -> Res.string.p2_task_kind_speech
+            MediaGroup.MUSIC -> Res.string.p2_task_kind_music
+            else -> Res.string.p2_task_kind_video
         }
     },
 )
@@ -994,7 +1088,7 @@ internal fun ProductionTaskRow(task: MediaTask, services: ProductionPanelService
             ) {
                 InfinityIconButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.production_task_cancel),
+                    contentDescription = stringResource(Res.string.production_task_cancel),
                     onClick = { onCancel(task.id) },
                     variant = InfinityIconButtonVariant.Outline,
                     size = InfinityIconButtonSize.Compact,
@@ -1015,11 +1109,11 @@ internal fun ProductionTaskRow(task: MediaTask, services: ProductionPanelService
 
 @Composable
 internal fun OutputFilter.label(): String = stringResource(when (this) {
-    OutputFilter.ALL -> R.string.p2_filter_all
-    OutputFilter.REVIEW -> R.string.p2_filter_review
-    OutputFilter.REDO -> R.string.p2_filter_redo
-    OutputFilter.LOCKED -> R.string.p2_filter_locked
-    OutputFilter.TODO -> R.string.p2_filter_todo
+    OutputFilter.ALL -> Res.string.p2_filter_all
+    OutputFilter.REVIEW -> Res.string.p2_filter_review
+    OutputFilter.REDO -> Res.string.p2_filter_redo
+    OutputFilter.LOCKED -> Res.string.p2_filter_locked
+    OutputFilter.TODO -> Res.string.p2_filter_todo
 })
 
 // ---------- 出片 ----------
@@ -1064,21 +1158,21 @@ internal fun ProductionOutputTab(
             }
         }
         item("filter") { InfinitySegmentedControl(OutputFilter.entries.map { InfinitySegment(it, it.label()) }, selected = filter, onSelect = onFilter, modifier = Modifier.fillMaxWidth()) }
-        if (groups.isEmpty()) item("empty") { ProductionSection(null) { ProductionMutedRow(stringResource(R.string.p2_no_output)) } }
+        if (groups.isEmpty()) item("empty") { ProductionSection(null) { ProductionMutedRow(stringResource(Res.string.p2_no_output)) } }
         groups.forEach { (key, items) ->
             val (episode, scene) = key
             item("${episode.id}/${scene.code}") {
                 val unlocked = items.any { it is OutputItem.UnlockedScene }
                 val sceneTarget = ReviewTarget.scene(episode.id, scene.code)
                 val chip = production.reviewChipSpec(sceneTarget, settled = scene.storyboardLocked)
-                val sceneLabel = listOf(stringResource(R.string.production_panel_scene_number, scene.number), scene.heading)
+                val sceneLabel = listOf(stringResource(Res.string.production_panel_scene_number, scene.number), scene.heading)
                 var reviewOpen by remember(sceneTarget) { mutableStateOf(false) }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ProductionSceneHeader(
                         scene = scene,
                         meta = listOfNotNull(
                             episode.takeIf { multiEpisode }?.let { episodeName(it).joinToString(" ") },
-                            stringResource(R.string.p2_scene_shots_duration, scene.shots.size, formatShotSeconds(scene.shots.sumOf { it.durationSeconds })),
+                            stringResource(Res.string.p2_scene_shots_duration, scene.shots.size, formatShotSeconds(scene.shots.sumOf { it.durationSeconds })),
                         ),
                         statusChip = chip,
                         action = if (unlocked && scene.shots.isNotEmpty()) ({
@@ -1113,7 +1207,7 @@ internal fun ProductionOutputTab(
                         Column(Modifier.padding(vertical = InfinitySpacing.XSmall)) {
                             items.forEach { row ->
                                 when (row) {
-                                    is OutputItem.UnlockedScene -> ProductionRow(stringResource(R.string.p2_lock_then_output), titleColor = MaterialTheme.colorScheme.onSurfaceVariant, onClick = { onScene(row.episode.id) })
+                                    is OutputItem.UnlockedScene -> ProductionRow(stringResource(Res.string.p2_lock_then_output), titleColor = MaterialTheme.colorScheme.onSurfaceVariant, onClick = { onScene(row.episode.id) })
                                     is OutputItem.ShotRow -> OutputShotRow(production, row.location, services, tasks, channels, channelOrder, onShot)
                                 }
                             }
@@ -1148,10 +1242,10 @@ private fun OutputShotRow(production: Production, location: ShotLocation, servic
             }
             val detail = if (take != null) {
                 val channel = services.channelLabelSegments(take.source.service).formatChannelLabel()
-                stringResource(R.string.p2_candidates_channel, shot.takes.size, channel)
+                stringResource(Res.string.p2_candidates_channel, shot.takes.size, channel)
             } else {
                 val channelId = resolvedShotChannel(shot, channels, channelOrder, production.defaultVideoChannelId)?.id ?: shot.channelId
-                val channel = channelId?.let(services.channelLabelSegments) ?: listOf(stringResource(R.string.p2_default_channel))
+                val channel = channelId?.let(services.channelLabelSegments) ?: listOf(stringResource(Res.string.p2_default_channel))
                 (channel + shot.mode.label()).joinToString(" · ") // wrap-check: allow 产出列表副标题固定单行省略
             }
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1193,7 +1287,7 @@ internal fun ProductionSceneHeader(
                 ) {
                     Surface(shape = InfinityShapeTokens.Small, color = scheme.primaryContainer) {
                         Text(
-                            "${stringResource(R.string.production_panel_scene_number, scene.number)} · ${scene.code}", // wrap-check: allow 场号胶囊固定单行
+                            "${stringResource(Res.string.production_panel_scene_number, scene.number)} · ${scene.code}", // wrap-check: allow 场号胶囊固定单行
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onPrimaryContainer,
@@ -1269,7 +1363,7 @@ internal fun CutTimeline(
                         when {
                             clip.path != null -> {
                                 ProductionThumbnail(clip.path, Modifier.fillMaxSize())
-                                val review = if (shot?.status == ShotStatus.REVIEW && !isPreview) stringResource(R.string.production_panel_shot_review) else null
+                                val review = if (shot?.status == ShotStatus.REVIEW && !isPreview) stringResource(Res.string.production_panel_shot_review) else null
                                 val badge = listOfNotNull(label, review).joinToString(" · ") // wrap-check: allow 剪辑缩略图角标固定单行
                                 ClipBadge(badge, Modifier.align(Alignment.BottomStart))
                             }
@@ -1312,17 +1406,17 @@ internal fun CutTimeline(
                     else TrackSpan(
                         listOf(
                             shortTrackSpeaker(production.findAsset(line.characterAssetId)?.name ?: line.characterAssetId),
-                            stringResource(if (line.audioSource == DialogueAudioSource.NATIVE) R.string.p2_native else R.string.p2_dubbed),
+                            stringResource(if (line.audioSource == DialogueAudioSource.NATIVE) Res.string.p2_native else Res.string.p2_dubbed),
                         ),
                         scheme.tertiaryContainer, scheme.onTertiaryContainer, clipWidth,
                     )
                 }
             }
             val ambience = locations.mapNotNull { it.shot.sound }.flatMap { it.split(InfinityMetaSeparator) }.map(String::trim).filter(String::isNotBlank).distinct().take(3)
-            TrackSpan(listOf(stringResource(R.string.p2_track_environment)) + ambience, domain.successContainer, domain.onSuccessContainer, width)
+            TrackSpan(listOf(stringResource(Res.string.p2_track_environment)) + ambience, domain.successContainer, domain.onSuccessContainer, width)
             // 与导出一致：第一个已锁定的声音资产作为音乐铺底。
-            val music = production.assets.firstOrNull { it.kind == AssetKind.SOUND && it.status == AssetStatus.LOCKED }?.name ?: stringResource(R.string.p2_none)
-            TrackSpan(listOf(stringResource(R.string.p2_track_music), music), domain.infoContainer, domain.onInfoContainer, width)
+            val music = production.assets.firstOrNull { it.kind == AssetKind.SOUND && it.status == AssetStatus.LOCKED }?.name ?: stringResource(Res.string.p2_none)
+            TrackSpan(listOf(stringResource(Res.string.p2_track_music), music), domain.infoContainer, domain.onInfoContainer, width)
         }
     }
 }

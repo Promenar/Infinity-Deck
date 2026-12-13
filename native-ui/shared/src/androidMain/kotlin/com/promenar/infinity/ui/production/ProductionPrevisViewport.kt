@@ -43,7 +43,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,7 +55,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -72,7 +70,6 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.production.PrevisCodec
 import com.promenar.infinity.data.production.PrevisScene
 import com.promenar.infinity.data.production.PrevisVideoEncoder
-import com.promenar.infinity.data.production.PrevisVideoResult
 import com.promenar.infinity.data.production.decodePrevisDataUrl
 import com.promenar.infinity.data.production.totalDurationSeconds
 import com.promenar.infinity.ui.common.InfinityButton
@@ -89,7 +86,6 @@ import java.io.File
 import java.lang.ref.WeakReference
 import java.util.Locale
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -101,20 +97,10 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
-internal enum class PrevisViewMode(val wireValue: String) {
-    CAMERA("camera"),
-    ORBIT("orbit"),
-}
-
-internal enum class PrevisShaderMode(val wireValue: String) {
-    CLAY("clay"),
-    DEPTH("depth"),
-}
-
 /**
  * 协调离线 Three.js WebView 的加载、双向状态同步以及高清 PNG/H.264 MP4 抓帧导出。
  */
-internal class PrevisViewportController {
+internal actual class PrevisViewportController actual constructor() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val exportMutex = Mutex()
 
@@ -199,7 +185,7 @@ internal class PrevisViewportController {
         evalJs("window.__previs && window.__previs.setState(${stateObj});")
     }
 
-    suspend fun captureStillPng(
+    actual suspend fun captureStillPng(
         shotIndex: Int,
         localTime: Double,
         shaderMode: PrevisShaderMode,
@@ -212,44 +198,46 @@ internal class PrevisViewportController {
         decodePrevisDataUrl(result) ?: error("3D 视口返回空图像数据。")
     }
 
-    suspend fun exportEpisodeMp4(
+    actual suspend fun exportEpisodeMp4(
         scene: PrevisScene,
         width: Int,
         height: Int,
-        fps: Int = 24,
+        fps: Int,
         outputFile: File,
         onProgress: (Float) -> Unit,
-    ): PrevisVideoResult = exportMutex.withLock {
-        waitUntilReady()
-        val serialized = PrevisCodec.compactEncode(scene)
-        if (loadedSignature != serialized) {
-            evalJs("window.__previs && window.__previs.loadScene(${JSONObject.quote(serialized)});")
-            loadedSignature = serialized
-        }
-        val started = evalJs("window.__previs && window.__previs.beginExport($width, $height, 'clay');")
-        check(started?.contains("true") == true) { "无法进入 3D 离线导出模式。" }
-        val decodeOptions = BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        try {
-            val encoder = PrevisVideoEncoder(width = width, height = height, fps = fps)
-            encoder.encode(
-                outputFile = outputFile,
-                totalDurationSeconds = scene.totalDurationSeconds(),
-                captureFrame = { globalTimeSec ->
-                    val raw = withTimeout(15_000L) {
-                        evalJs("window.__previs && window.__previs.renderExportFrame($globalTimeSec);")
-                    }
-                    val bytes = decodePrevisDataUrl(raw)
-                        ?: error("导出第 ${String.format(Locale.US, "%.2f", globalTimeSec)}s 帧时返回空数据。")
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
-                        ?: error("无法解码导出的 3D 预演帧。")
-                },
-                onProgress = onProgress,
-            )
-        } finally {
-            withContext(kotlinx.coroutines.NonCancellable) {
-                runCatching { evalJs("window.__previs && window.__previs.endExport();") }
+    ) {
+        exportMutex.withLock {
+            waitUntilReady()
+            val serialized = PrevisCodec.compactEncode(scene)
+            if (loadedSignature != serialized) {
+                evalJs("window.__previs && window.__previs.loadScene(${JSONObject.quote(serialized)});")
+                loadedSignature = serialized
+            }
+            val started = evalJs("window.__previs && window.__previs.beginExport($width, $height, 'clay');")
+            check(started?.contains("true") == true) { "无法进入 3D 离线导出模式。" }
+            val decodeOptions = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            try {
+                val encoder = PrevisVideoEncoder(width = width, height = height, fps = fps)
+                encoder.encode(
+                    outputFile = outputFile,
+                    totalDurationSeconds = scene.totalDurationSeconds(),
+                    captureFrame = { globalTimeSec ->
+                        val raw = withTimeout(15_000L) {
+                            evalJs("window.__previs && window.__previs.renderExportFrame($globalTimeSec);")
+                        }
+                        val bytes = decodePrevisDataUrl(raw)
+                            ?: error("导出第 ${String.format(Locale.US, "%.2f", globalTimeSec)}s 帧时返回空数据。")
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+                            ?: error("无法解码导出的 3D 预演帧。")
+                    },
+                    onProgress = onProgress,
+                )
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    runCatching { evalJs("window.__previs && window.__previs.endExport();") }
+                }
             }
         }
     }
@@ -305,7 +293,7 @@ private class PrevisJsBridge(
 }
 
 @Composable
-internal fun PrevisStageViewport(
+internal actual fun PrevisStageViewport(
     scene: PrevisScene,
     controller: PrevisViewportController,
     shotIndex: Int,
@@ -319,7 +307,7 @@ internal fun PrevisStageViewport(
     onTick: (shotIndex: Int, localTime: Double, globalTime: Double, playing: Boolean) -> Unit,
     onComplete: () -> Unit,
     onEngineError: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
     val currentOnTick by rememberUpdatedState(onTick)
     val currentOnComplete by rememberUpdatedState(onComplete)
@@ -469,7 +457,7 @@ private fun InspectionPrevisPlaceholder(
  * 确保首末镜、播放/停止切换及无预演回退状态下按钮不位移、高度零跳变。
  */
 @Composable
-internal fun UnifiedCutMonitorCard(
+internal actual fun UnifiedCutMonitorCard(
     shotIndex: Int,
     totalShots: Int,
     playing: Boolean,
@@ -483,21 +471,21 @@ internal fun UnifiedCutMonitorCard(
     onPrev: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
-    modifier: Modifier = Modifier,
-    previsScene: PrevisScene? = null,
-    previsController: PrevisViewportController? = null,
-    viewMode: PrevisViewMode = PrevisViewMode.CAMERA,
-    shaderMode: PrevisShaderMode = PrevisShaderMode.CLAY,
-    showThirdsGrid: Boolean = true,
-    cameraTelemetry: String? = null,
-    onToggleViewMode: (() -> Unit)? = null,
-    onToggleShaderMode: (() -> Unit)? = null,
-    onToggleGrid: (() -> Unit)? = null,
-    onOpenFullscreen: (() -> Unit)? = null,
-    onPrevisTick: (Int, Double, Double, Boolean) -> Unit = { _, _, _, _ -> },
-    onPrevisComplete: () -> Unit = {},
-    onPrevisError: (String) -> Unit = {},
-    fallbackContent: @Composable () -> Unit = {},
+    modifier: Modifier,
+    previsScene: PrevisScene?,
+    previsController: PrevisViewportController?,
+    viewMode: PrevisViewMode,
+    shaderMode: PrevisShaderMode,
+    showThirdsGrid: Boolean,
+    cameraTelemetry: String?,
+    onToggleViewMode: (() -> Unit)?,
+    onToggleShaderMode: (() -> Unit)?,
+    onToggleGrid: (() -> Unit)?,
+    onOpenFullscreen: (() -> Unit)?,
+    onPrevisTick: (Int, Double, Double, Boolean) -> Unit,
+    onPrevisComplete: () -> Unit,
+    onPrevisError: (String) -> Unit,
+    fallbackContent: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
@@ -676,11 +664,11 @@ internal fun PermanentCutTransportBar(
 }
 
 @Composable
-internal fun PrevisOverlayPill(
+internal actual fun PrevisOverlayPill(
     text: String,
-    highlighted: Boolean = false,
-    darkSurface: Boolean = true,
-    onClick: (() -> Unit)? = null,
+    highlighted: Boolean,
+    darkSurface: Boolean,
+    onClick: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -766,7 +754,7 @@ internal fun PrevisOverlayPill(
 }
 
 @Composable
-internal fun PrevisOverlayIconButton(
+internal actual fun PrevisOverlayIconButton(
     icon: ImageVector,
     active: Boolean,
     contentDescription: String,
@@ -838,10 +826,4 @@ private fun attachOrbitTouchGuard(view: WebView, modeProvider: () -> PrevisViewM
         }
         false
     }
-}
-
-internal fun formatTimecodeRatio(currentSeconds: Double, totalSeconds: Double): String {
-    val cur = currentSeconds.coerceAtLeast(0.0)
-    val tot = totalSeconds.coerceAtLeast(0.0)
-    return String.format(Locale.US, "%04.1fs / %04.1fs", cur, tot)
 }

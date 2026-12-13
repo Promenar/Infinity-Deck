@@ -35,12 +35,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.AssetKind
 import com.promenar.infinity.data.production.AssetStatus
 import com.promenar.infinity.data.production.InputRole
@@ -65,6 +63,48 @@ import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_frames
+import com.promenar.infinity.resources.p2_stage_post_process
+import com.promenar.infinity.resources.production_panel_asset_character
+import com.promenar.infinity.resources.production_panel_asset_draft
+import com.promenar.infinity.resources.production_panel_asset_location
+import com.promenar.infinity.resources.production_panel_asset_locked
+import com.promenar.infinity.resources.production_panel_asset_prop
+import com.promenar.infinity.resources.production_panel_asset_redo
+import com.promenar.infinity.resources.production_panel_asset_review
+import com.promenar.infinity.resources.production_panel_asset_style
+import com.promenar.infinity.resources.production_panel_mode_first_frame
+import com.promenar.infinity.resources.production_panel_mode_first_last
+import com.promenar.infinity.resources.production_panel_mode_last_frame
+import com.promenar.infinity.resources.production_panel_mode_reference
+import com.promenar.infinity.resources.production_panel_mode_text
+import com.promenar.infinity.resources.production_panel_preview_draft_clip
+import com.promenar.infinity.resources.production_panel_preview_keyframe
+import com.promenar.infinity.resources.production_panel_preview_text_card
+import com.promenar.infinity.resources.production_panel_role_anchor
+import com.promenar.infinity.resources.production_panel_role_first_frame
+import com.promenar.infinity.resources.production_panel_role_last_frame
+import com.promenar.infinity.resources.production_panel_role_reference
+import com.promenar.infinity.resources.production_panel_seconds
+import com.promenar.infinity.resources.production_panel_shot_generating
+import com.promenar.infinity.resources.production_panel_shot_locked
+import com.promenar.infinity.resources.production_panel_shot_redo
+import com.promenar.infinity.resources.production_panel_shot_review
+import com.promenar.infinity.resources.production_panel_shot_todo
+import com.promenar.infinity.resources.production_panel_stage_animatic
+import com.promenar.infinity.resources.production_panel_stage_edit
+import com.promenar.infinity.resources.production_panel_stage_in_progress
+import com.promenar.infinity.resources.production_panel_stage_locked
+import com.promenar.infinity.resources.production_panel_stage_not_started
+import com.promenar.infinity.resources.production_panel_stage_script
+import com.promenar.infinity.resources.production_panel_stage_skipped
+import com.promenar.infinity.resources.production_panel_stage_sound
+import com.promenar.infinity.resources.production_panel_stage_storyboard
+import com.promenar.infinity.resources.production_panel_stage_visual_dev
+import com.promenar.infinity.resources.production_phase2_asset_sound
+import com.promenar.infinity.resources.production_phase2_stage_output
+import org.jetbrains.compose.resources.stringResource
 
 /** 制作面板的测试标签。 */
 object ProductionUiTags {
@@ -225,98 +265,98 @@ internal fun ProductionStatusChip(text: String, tone: ProductionTone, modifier: 
 @Composable
 internal fun ShotStatus.label(): String = stringResource(
     when (this) {
-        ShotStatus.TODO -> R.string.production_panel_shot_todo
-        ShotStatus.GENERATING -> R.string.production_panel_shot_generating
-        ShotStatus.REVIEW -> R.string.production_panel_shot_review
-        ShotStatus.LOCKED -> R.string.production_panel_shot_locked
-        ShotStatus.REDO -> R.string.production_panel_shot_redo
+        ShotStatus.TODO -> Res.string.production_panel_shot_todo
+        ShotStatus.GENERATING -> Res.string.production_panel_shot_generating
+        ShotStatus.REVIEW -> Res.string.production_panel_shot_review
+        ShotStatus.LOCKED -> Res.string.production_panel_shot_locked
+        ShotStatus.REDO -> Res.string.production_panel_shot_redo
     },
 )
 
 @Composable
 internal fun AssetStatus.label(): String = stringResource(
     when (this) {
-        AssetStatus.DRAFT -> R.string.production_panel_asset_draft
-        AssetStatus.REVIEW -> R.string.production_panel_asset_review
-        AssetStatus.LOCKED -> R.string.production_panel_asset_locked
-        AssetStatus.REDO -> R.string.production_panel_asset_redo
+        AssetStatus.DRAFT -> Res.string.production_panel_asset_draft
+        AssetStatus.REVIEW -> Res.string.production_panel_asset_review
+        AssetStatus.LOCKED -> Res.string.production_panel_asset_locked
+        AssetStatus.REDO -> Res.string.production_panel_asset_redo
     },
 )
 
 @Composable
 internal fun StageStatus.label(): String = stringResource(
     when (this) {
-        StageStatus.NOT_STARTED -> R.string.production_panel_stage_not_started
-        StageStatus.IN_PROGRESS -> R.string.production_panel_stage_in_progress
-        StageStatus.LOCKED -> R.string.production_panel_stage_locked
-        StageStatus.SKIPPED -> R.string.production_panel_stage_skipped
+        StageStatus.NOT_STARTED -> Res.string.production_panel_stage_not_started
+        StageStatus.IN_PROGRESS -> Res.string.production_panel_stage_in_progress
+        StageStatus.LOCKED -> Res.string.production_panel_stage_locked
+        StageStatus.SKIPPED -> Res.string.production_panel_stage_skipped
     },
 )
 
 @Composable
 internal fun ProductionStage.label(): String = stringResource(
     when (this) {
-        ProductionStage.SCRIPT -> R.string.production_panel_stage_script
-        ProductionStage.VISUAL_DEV -> R.string.production_panel_stage_visual_dev
-        ProductionStage.STORYBOARD -> R.string.production_panel_stage_storyboard
-        ProductionStage.ANIMATIC -> R.string.production_panel_stage_animatic
-        ProductionStage.GENERATION -> R.string.production_phase2_stage_output
-        ProductionStage.POST_PROCESS -> R.string.p2_stage_post_process
-        ProductionStage.SOUND -> R.string.production_panel_stage_sound
-        ProductionStage.EDIT -> R.string.production_panel_stage_edit
+        ProductionStage.SCRIPT -> Res.string.production_panel_stage_script
+        ProductionStage.VISUAL_DEV -> Res.string.production_panel_stage_visual_dev
+        ProductionStage.STORYBOARD -> Res.string.production_panel_stage_storyboard
+        ProductionStage.ANIMATIC -> Res.string.production_panel_stage_animatic
+        ProductionStage.GENERATION -> Res.string.production_phase2_stage_output
+        ProductionStage.POST_PROCESS -> Res.string.p2_stage_post_process
+        ProductionStage.SOUND -> Res.string.production_panel_stage_sound
+        ProductionStage.EDIT -> Res.string.production_panel_stage_edit
     },
 )
 
 @Composable
 internal fun AssetKind.label(): String = stringResource(
     when (this) {
-        AssetKind.CHARACTER -> R.string.production_panel_asset_character
-        AssetKind.LOCATION -> R.string.production_panel_asset_location
-        AssetKind.PROP -> R.string.production_panel_asset_prop
-        AssetKind.STYLE -> R.string.production_panel_asset_style
-        AssetKind.SOUND -> R.string.production_phase2_asset_sound
+        AssetKind.CHARACTER -> Res.string.production_panel_asset_character
+        AssetKind.LOCATION -> Res.string.production_panel_asset_location
+        AssetKind.PROP -> Res.string.production_panel_asset_prop
+        AssetKind.STYLE -> Res.string.production_panel_asset_style
+        AssetKind.SOUND -> Res.string.production_phase2_asset_sound
     },
 )
 
 @Composable
 internal fun InputRole.label(): String = stringResource(
     when (this) {
-        InputRole.FIRST_FRAME -> R.string.production_panel_role_first_frame
-        InputRole.LAST_FRAME -> R.string.production_panel_role_last_frame
-        InputRole.ANCHOR -> R.string.production_panel_role_anchor
-        InputRole.REFERENCE -> R.string.production_panel_role_reference
+        InputRole.FIRST_FRAME -> Res.string.production_panel_role_first_frame
+        InputRole.LAST_FRAME -> Res.string.production_panel_role_last_frame
+        InputRole.ANCHOR -> Res.string.production_panel_role_anchor
+        InputRole.REFERENCE -> Res.string.production_panel_role_reference
     },
 )
 
 @Composable
 internal fun ShotMode.label(): String = stringResource(
     when (this) {
-        ShotMode.TEXT -> R.string.production_panel_mode_text
-        ShotMode.FIRST_FRAME -> R.string.production_panel_mode_first_frame
-        ShotMode.LAST_FRAME -> R.string.production_panel_mode_last_frame
-        ShotMode.FIRST_LAST -> R.string.production_panel_mode_first_last
-        ShotMode.REFERENCE -> R.string.production_panel_mode_reference
+        ShotMode.TEXT -> Res.string.production_panel_mode_text
+        ShotMode.FIRST_FRAME -> Res.string.production_panel_mode_first_frame
+        ShotMode.LAST_FRAME -> Res.string.production_panel_mode_last_frame
+        ShotMode.FIRST_LAST -> Res.string.production_panel_mode_first_last
+        ShotMode.REFERENCE -> Res.string.production_panel_mode_reference
     },
 )
 
 @Composable
 internal fun PreviewKind.label(): String = stringResource(
     when (this) {
-        PreviewKind.KEYFRAME -> R.string.production_panel_preview_keyframe
-        PreviewKind.DRAFT_CLIP -> R.string.production_panel_preview_draft_clip
-        PreviewKind.TEXT_CARD -> R.string.production_panel_preview_text_card
+        PreviewKind.KEYFRAME -> Res.string.production_panel_preview_keyframe
+        PreviewKind.DRAFT_CLIP -> Res.string.production_panel_preview_draft_clip
+        PreviewKind.TEXT_CARD -> Res.string.production_panel_preview_text_card
     },
 )
 
 @Composable
-internal fun secondsLabel(seconds: Double): String = stringResource(R.string.production_panel_seconds, formatShotSeconds(seconds))
+internal fun secondsLabel(seconds: Double): String = stringResource(Res.string.production_panel_seconds, formatShotSeconds(seconds))
 
 /** 锁定工作流给出画幅或帧数时以其为准；否则显示通道分辨率、项目画幅与镜头时长。 */
 @Composable
 internal fun planSpecsSegments(preview: com.promenar.infinity.data.production.ShotPlanPreview?, production: com.promenar.infinity.data.production.Production, shot: com.promenar.infinity.data.production.Shot): List<String> {
     val specs = preview?.specs
     val size = specs?.width?.let { w -> specs.height?.let { h -> "$w×$h" } } ?: specs?.resolution
-    val frames = specs?.frames?.let { stringResource(R.string.p2_frames, it) }
+    val frames = specs?.frames?.let { stringResource(Res.string.p2_frames, it) }
     if (size != null || frames != null) return listOfNotNull(size, frames)
     return preview?.channel?.capabilities?.resolutions.orEmpty() + listOfNotNull(production.aspectRatio, secondsLabel(shot.durationSeconds))
 }

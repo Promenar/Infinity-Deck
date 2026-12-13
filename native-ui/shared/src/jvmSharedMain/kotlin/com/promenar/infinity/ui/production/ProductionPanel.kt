@@ -27,7 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
-import com.promenar.infinity.ui.settings.MediaSettingsPanelHost
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import java.net.URLDecoder
@@ -64,15 +64,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.ManifestResolution
 import com.promenar.infinity.data.production.ManifestSync
 import com.promenar.infinity.data.production.ProductionKind
@@ -85,7 +82,6 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
-import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -94,7 +90,6 @@ import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
-import com.promenar.infinity.ui.common.toNoticeSeverity
 import com.promenar.infinity.ui.media.LocalWorkspaceMedia
 import com.promenar.infinity.ui.media.rememberSessionWorkspaceMedia
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -109,6 +104,56 @@ import com.promenar.infinity.data.production.AssetStatus
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_empty_ask_agent_create
+import com.promenar.infinity.resources.p2_empty_attach
+import com.promenar.infinity.resources.p2_empty_attaching
+import com.promenar.infinity.resources.p2_empty_film_shots
+import com.promenar.infinity.resources.p2_empty_panel_hint_no_candidates
+import com.promenar.infinity.resources.p2_empty_panel_hint_with_candidates
+import com.promenar.infinity.resources.p2_empty_panel_title
+import com.promenar.infinity.resources.p2_empty_rescan
+import com.promenar.infinity.resources.p2_empty_scan_workspace
+import com.promenar.infinity.resources.p2_empty_scanning
+import com.promenar.infinity.resources.p2_empty_series_episodes
+import com.promenar.infinity.resources.p2_empty_workspace_projects
+import com.promenar.infinity.resources.p2_experimental
+import com.promenar.infinity.resources.p2_experimental_menu_subtitle
+import com.promenar.infinity.resources.p2_manage_media_models
+import com.promenar.infinity.resources.p2_more
+import com.promenar.infinity.resources.p2_open_in_files
+import com.promenar.infinity.resources.p2_production_title
+import com.promenar.infinity.resources.p2_rebuild_from_manifest
+import com.promenar.infinity.resources.p2_tab_cut
+import com.promenar.infinity.resources.p2_tab_output
+import com.promenar.infinity.resources.p2_tab_post_process
+import com.promenar.infinity.resources.p2_tab_storyboard
+import com.promenar.infinity.resources.p2_trial_badge
+import com.promenar.infinity.resources.p2_unbind_project
+import com.promenar.infinity.resources.p2_unbind_project_confirm
+import com.promenar.infinity.resources.p2_unbind_project_message
+import com.promenar.infinity.resources.p2_unbind_project_title
+import com.promenar.infinity.resources.production_empty_rescan_none
+import com.promenar.infinity.resources.production_panel_action_failed
+import com.promenar.infinity.resources.production_panel_episode_count
+import com.promenar.infinity.resources.production_panel_kind_film
+import com.promenar.infinity.resources.production_panel_kind_series
+import com.promenar.infinity.resources.production_panel_manifest_adopt
+import com.promenar.infinity.resources.production_panel_manifest_adopt_body
+import com.promenar.infinity.resources.production_panel_manifest_adopt_title
+import com.promenar.infinity.resources.production_panel_manifest_external
+import com.promenar.infinity.resources.production_panel_manifest_invalid
+import com.promenar.infinity.resources.production_panel_manifest_overwrite
+import com.promenar.infinity.resources.production_panel_manifest_overwrite_body
+import com.promenar.infinity.resources.production_panel_manifest_overwrite_title
+import com.promenar.infinity.resources.production_panel_manifest_write_failed
+import com.promenar.infinity.resources.production_panel_shot_count
+import com.promenar.infinity.resources.production_panel_tab_assets
+import com.promenar.infinity.resources.production_panel_tab_overview
+import com.promenar.infinity.resources.production_panel_tab_script
+import com.promenar.infinity.resources.production_wire_new_shot
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 
 /** 面板加载状态。 */
 private sealed interface ProductionLoad {
@@ -123,6 +168,11 @@ typealias ProductionActionHandler = suspend (expectedRevision: Long, action: Pro
 /** 清单冲突处理的回调：返回可显示的错误，成功时为 null。 */
 typealias ProductionResolveHandler = suspend (ManifestResolution) -> String?
 
+/** 默认媒体设置子页槽位：Android 端自动接入 `MediaSettingsPanelHost`，桌面端待 Wave 4 合入后由调用方或桌面壳传入。 */
+internal expect fun defaultProductionMediaSettingsSlot(
+    openRoute: ((String) -> Unit)?,
+): (@Composable (onDismiss: () -> Unit) -> Unit)?
+
 /**
  * 会话的制作面板：订阅 [source]，提供工作区媒体环境，把用户操作交给 [source]。
  * 功能面板入口（窄屏弹出层、宽屏检视器页签）都承载这一个组件。
@@ -135,6 +185,7 @@ fun ProductionPanel(
     onLocate: (String) -> Unit = {},
     services: ProductionPanelServices = ProductionPanelServices(),
     onBack: (() -> Unit)? = null,
+    mediaSettingsSlot: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     val load by produceState<ProductionLoad>(ProductionLoad.Loading, sessionId, source) {
         source.observe(sessionId).collect { snapshot ->
@@ -150,7 +201,7 @@ fun ProductionPanel(
     val channelOrder by produceState<List<String>>(emptyList(), services.registry) {
         services.registry?.observeOrder(MediaGroup.VIDEO)?.collect { value = it }
     }
-    val failed = stringResource(R.string.production_panel_action_failed)
+    val failed = stringResource(Res.string.production_panel_action_failed)
     val media = rememberSessionWorkspaceMedia(sessionId, onLocate)
     // 媒体模型在面板所在的容器里以子页打开：宽屏在检视器内，窄屏在同一个整屏容器内，会话页不被盖住。
     var mediaSettingsOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
@@ -158,9 +209,9 @@ fun ProductionPanel(
     val mediaTransitioning = mediaTransition.currentState != mediaTransition.targetState
     val hideBaseLayer = mediaSettingsOpen && !mediaTransitioning
     val chrome = LocalFrostedChromeMaterial.current
-    val openRoute = services.openRoute
-    val panelServices = remember(services) {
-        if (services.openRoute == null) services else services.copy(onOpenMediaModels = { mediaSettingsOpen = true })
+    val effectiveMediaSettingsSlot = mediaSettingsSlot ?: defaultProductionMediaSettingsSlot(services.openRoute)
+    val panelServices = remember(services, effectiveMediaSettingsSlot) {
+        if (effectiveMediaSettingsSlot == null) services else services.copy(onOpenMediaModels = { mediaSettingsOpen = true })
     }
     var emptyCandidates by remember(sessionId) { mutableStateOf<List<ProductionManifestCandidate>>(emptyList()) }
     var emptyScanning by remember(sessionId) { mutableStateOf(false) }
@@ -171,7 +222,7 @@ fun ProductionPanel(
     var emptyRescanNoneHint by remember(sessionId) { mutableStateOf(false) }
     val emptyScope = rememberCoroutineScope()
     val emptyNoticeController = LocalInfinityNoticeController.current
-    val rescanNoneText = stringResource(R.string.production_empty_rescan_none)
+    val rescanNoneText = stringResource(Res.string.production_empty_rescan_none)
     LaunchedEffect(sessionId, source, load is ProductionLoad.Empty, emptyScanNonce) {
         if (load !is ProductionLoad.Empty) {
             emptyScanNonce = 0
@@ -209,11 +260,11 @@ fun ProductionPanel(
             CompositionLocalProvider(LocalWorkspaceMedia provides (media ?: LocalWorkspaceMedia.current)) {
                 when (val current = load) {
                     ProductionLoad.Loading -> Column(Modifier.fillMaxSize()) {
-                        if (onBack != null) ProductionTopBar(stringResource(R.string.p2_production_title), emptyList(), onBack)
+                        if (onBack != null) ProductionTopBar(stringResource(Res.string.p2_production_title), emptyList(), onBack)
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { InfinityLoadingIndicator() }
                     }
                     ProductionLoad.Empty -> Column(Modifier.fillMaxSize()) {
-                        ProductionTopBar(stringResource(R.string.p2_production_title), emptyList(), onBack)
+                        ProductionTopBar(stringResource(Res.string.p2_production_title), emptyList(), onBack)
                         ProductionPanelEmpty(
                             modifier = Modifier.weight(1f),
                             candidates = emptyCandidates,
@@ -288,7 +339,7 @@ fun ProductionPanel(
                 }
             }
         }
-        if (openRoute != null) mediaTransition.AnimatedVisibility(
+        if (effectiveMediaSettingsSlot != null) mediaTransition.AnimatedVisibility(
             visible = { it },
             enter = InfinityMotion.pageEnter(pop = false),
             exit = InfinityMotion.pageExit(pop = true),
@@ -309,13 +360,7 @@ fun ProductionPanel(
                         onClick = {},
                     ),
             ) {
-                MediaSettingsPanelHost(
-                    onClose = { mediaSettingsOpen = false },
-                    openOutside = { route ->
-                        mediaSettingsOpen = false
-                        openRoute(route)
-                    },
-                )
+                effectiveMediaSettingsSlot { mediaSettingsOpen = false }
             }
         }
     }
@@ -405,20 +450,20 @@ fun ProductionPanelEmpty(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.p2_empty_panel_title),
+                                text = stringResource(Res.string.p2_empty_panel_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onSurface,
                             )
                             Text(
-                                text = stringResource(R.string.p2_empty_panel_hint_with_candidates),
+                                text = stringResource(Res.string.p2_empty_panel_hint_with_candidates),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
                         }
                         if (onRequestCreate != null) {
                             InfinityPillButton(
-                                text = stringResource(R.string.p2_empty_ask_agent_create),
+                                text = stringResource(Res.string.p2_empty_ask_agent_create),
                                 onClick = onRequestCreate,
                                 tone = InfinityPillTone.PRIMARY,
                                 icon = Icons.Rounded.AutoAwesome,
@@ -450,14 +495,14 @@ fun ProductionPanelEmpty(
                             }
                         }
                         Text(
-                            text = stringResource(R.string.p2_empty_panel_title),
+                            text = stringResource(Res.string.p2_empty_panel_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
                             textAlign = TextAlign.Center,
                         )
                         Text(
-                            text = stringResource(R.string.p2_empty_panel_hint_no_candidates),
+                            text = stringResource(Res.string.p2_empty_panel_hint_no_candidates),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -465,14 +510,14 @@ fun ProductionPanelEmpty(
                         if (onRequestCreate != null && onRescan != null) {
                             InfinityPillRow(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {
                                 InfinityPillButton(
-                                    text = stringResource(if (scanning) R.string.p2_empty_scanning else R.string.p2_empty_scan_workspace),
+                                    text = stringResource(if (scanning) Res.string.p2_empty_scanning else Res.string.p2_empty_scan_workspace),
                                     onClick = onRescan,
                                     tone = InfinityPillTone.NEUTRAL,
                                     icon = Icons.Rounded.Refresh,
                                     enabled = !scanning && !busy,
                                 )
                                 InfinityPillButton(
-                                    text = stringResource(R.string.p2_empty_ask_agent_create),
+                                    text = stringResource(Res.string.p2_empty_ask_agent_create),
                                     onClick = onRequestCreate,
                                     tone = InfinityPillTone.PRIMARY,
                                     icon = Icons.Rounded.AutoAwesome,
@@ -481,7 +526,7 @@ fun ProductionPanelEmpty(
                             }
                         } else if (onRequestCreate != null) {
                             InfinityPillButton(
-                                text = stringResource(R.string.p2_empty_ask_agent_create),
+                                text = stringResource(Res.string.p2_empty_ask_agent_create),
                                 onClick = onRequestCreate,
                                 tone = InfinityPillTone.PRIMARY,
                                 icon = Icons.Rounded.AutoAwesome,
@@ -490,7 +535,7 @@ fun ProductionPanelEmpty(
                             )
                         } else if (onRescan != null) {
                             InfinityPillButton(
-                                text = stringResource(if (scanning) R.string.p2_empty_scanning else R.string.p2_empty_scan_workspace),
+                                text = stringResource(if (scanning) Res.string.p2_empty_scanning else Res.string.p2_empty_scan_workspace),
                                 onClick = onRescan,
                                 tone = InfinityPillTone.NEUTRAL,
                                 icon = Icons.Rounded.Refresh,
@@ -522,7 +567,7 @@ fun ProductionPanelEmpty(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = stringResource(R.string.production_empty_rescan_none),
+                                        text = stringResource(Res.string.production_empty_rescan_none),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = scheme.onSurface,
                                     )
@@ -535,20 +580,23 @@ fun ProductionPanelEmpty(
         }
         if (candidates.isNotEmpty()) {
             item("candidates") {
+                val rescanAction: (@Composable () -> Unit)? = if (onRescan != null) {
+                    {
+                        InfinityPillButton(
+                            text = stringResource(if (scanning) Res.string.p2_empty_scanning else Res.string.p2_empty_rescan),
+                            onClick = onRescan,
+                            tone = InfinityPillTone.NEUTRAL,
+                            icon = Icons.Rounded.Refresh,
+                            enabled = !scanning && !busy,
+                            compact = true,
+                        )
+                    }
+                } else {
+                    null
+                }
                 ProductionSection(
-                    title = stringResource(R.string.p2_empty_workspace_projects),
-                    titleAction = onRescan?.let { rescan ->
-                        {
-                            InfinityPillButton(
-                                text = stringResource(if (scanning) R.string.p2_empty_scanning else R.string.p2_empty_rescan),
-                                onClick = rescan,
-                                tone = InfinityPillTone.NEUTRAL,
-                                icon = Icons.Rounded.Refresh,
-                                enabled = !scanning && !busy,
-                                compact = true,
-                            )
-                        }
-                    },
+                    title = stringResource(Res.string.p2_empty_workspace_projects),
+                    titleAction = rescanAction,
                 ) {
                     candidates.forEachIndexed { index, item ->
                         if (index > 0) {
@@ -558,9 +606,9 @@ fun ProductionPanelEmpty(
                             )
                         }
                         val meta = if (item.kind == ProductionKind.SERIES || item.episodeCount > 1) {
-                            stringResource(R.string.p2_empty_series_episodes, item.episodeCount)
+                            stringResource(Res.string.p2_empty_series_episodes, item.episodeCount)
                         } else {
-                            stringResource(R.string.p2_empty_film_shots, item.shotCount)
+                            stringResource(Res.string.p2_empty_film_shots, item.shotCount)
                         }
                         val isAttaching = attachingPath == item.manifestPath
                         ProductionRow(
@@ -571,7 +619,7 @@ fun ProductionPanelEmpty(
                             enabled = !busy && onAttach != null,
                             trailing = {
                                 InfinityPillButton(
-                                    text = stringResource(if (isAttaching) R.string.p2_empty_attaching else R.string.p2_empty_attach),
+                                    text = stringResource(if (isAttaching) Res.string.p2_empty_attaching else Res.string.p2_empty_attach),
                                     onClick = { onAttach?.invoke(item.manifestPath) },
                                     tone = InfinityPillTone.NEUTRAL,
                                     icon = Icons.Rounded.Link,
@@ -687,7 +735,7 @@ fun ProductionPanelContent(
     var notice by remember { mutableStateOf<ProductionNotice?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val stringResourceFallback = stringResource(R.string.production_panel_action_failed)
+    val stringResourceFallback = stringResource(Res.string.production_panel_action_failed)
 
     /** 统一执行用户操作：执行期间禁用按钮，错误显示在顶部。 */
     val run: (ProductionUserAction) -> Unit = { action ->
@@ -717,7 +765,7 @@ fun ProductionPanelContent(
         openShot(episodeId, code)
         detailInitialTab = ShotDetailTab.STORYBOARD
     }
-    val newShotTitle = stringResource(R.string.production_wire_new_shot)
+    val newShotTitle = stringResource(Res.string.production_wire_new_shot)
     val connectedServices = services.copy(onAddShot = services.onAddShot ?: { episodeId, sceneCode ->
         if (!busy) {
             busy = true
@@ -781,7 +829,10 @@ fun ProductionPanelContent(
     if (openSheetAssetId != null && production.findAsset(openSheetAssetId!!) == null) {
         LaunchedEffect(openSheetAssetId) { openSheetAssetId = null }
     }
-    val allTabs = remember(production.stages, production.seasons) { visibleProductionTabs(production) }
+    val supportsVideoEditing = LocalPlatformCapabilities.current.supportsVideoEditingFfmpeg
+    val allTabs = remember(production.stages, production.seasons, supportsVideoEditing) {
+        visibleProductionTabs(production, supportsVideoEditing = supportsVideoEditing)
+    }
     val effectiveTab = if (tab in allTabs) tab else ProductionTab.OVERVIEW
     if (effectiveTab != tab) {
         LaunchedEffect(effectiveTab) { tab = effectiveTab }
@@ -849,6 +900,11 @@ fun ProductionPanelContent(
                             }
                         }
                         null -> Column(Modifier.fillMaxSize()) {
+                            val handleUnbind: (suspend () -> String?)? = if (onUnbind != null) {
+                                suspend { onUnbind().also { error = it } }
+                            } else {
+                                null
+                            }
                             ProductionHeader(
                                 snapshot = snapshot,
                                 onBack = onBack,
@@ -856,7 +912,7 @@ fun ProductionPanelContent(
                                 services = services,
                                 onRun = run,
                                 onResolve = { resolution -> onResolve(resolution).also { error = it } },
-                                onUnbind = onUnbind?.let { handler -> { handler().also { error = it } } },
+                                onUnbind = handleUnbind,
                             )
                             ManifestBanner(snapshot.manifest, onResolve = { resolution ->
                                 onResolve(resolution).also { error = it }
@@ -882,26 +938,26 @@ fun ProductionPanelContent(
                                     when (item) {
                                         ProductionTab.OVERVIEW -> InfinityPanelTab(
                                             ProductionTab.OVERVIEW,
-                                            stringResource(R.string.production_panel_tab_overview),
+                                            stringResource(Res.string.production_panel_tab_overview),
                                             dot = MaterialTheme.colorScheme.tertiary.takeIf { production.hasUnhandledChangeRequests() },
                                             testTag = ProductionUiTags.TAB_OVERVIEW,
                                         )
-                                        ProductionTab.SCRIPT -> InfinityPanelTab(ProductionTab.SCRIPT, stringResource(R.string.production_panel_tab_script), testTag = ProductionUiTags.TAB_SCRIPT)
+                                        ProductionTab.SCRIPT -> InfinityPanelTab(ProductionTab.SCRIPT, stringResource(Res.string.production_panel_tab_script), testTag = ProductionUiTags.TAB_SCRIPT)
                                         ProductionTab.ASSETS -> InfinityPanelTab(
                                             ProductionTab.ASSETS,
-                                            stringResource(R.string.production_panel_tab_assets),
+                                            stringResource(Res.string.production_panel_tab_assets),
                                             count = production.assets.count { it.status == AssetStatus.REVIEW }.takeIf { it > 0 }?.toString(),
                                             testTag = ProductionUiTags.TAB_ASSETS,
                                         )
-                                        ProductionTab.STORYBOARD -> InfinityPanelTab(ProductionTab.STORYBOARD, stringResource(R.string.p2_tab_storyboard), dot = MaterialTheme.colorScheme.primary.takeIf { signals.storyboardDot }, testTag = ProductionUiTags.TAB_STORYBOARD)
-                                        ProductionTab.OUTPUT -> InfinityPanelTab(ProductionTab.OUTPUT, stringResource(R.string.p2_tab_output), count = signals.reviews.takeIf { it > 0 }?.toString())
+                                        ProductionTab.STORYBOARD -> InfinityPanelTab(ProductionTab.STORYBOARD, stringResource(Res.string.p2_tab_storyboard), dot = MaterialTheme.colorScheme.primary.takeIf { signals.storyboardDot }, testTag = ProductionUiTags.TAB_STORYBOARD)
+                                        ProductionTab.OUTPUT -> InfinityPanelTab(ProductionTab.OUTPUT, stringResource(Res.string.p2_tab_output), count = signals.reviews.takeIf { it > 0 }?.toString())
                                         ProductionTab.POST_PROCESS -> InfinityPanelTab(
                                             ProductionTab.POST_PROCESS,
-                                            stringResource(R.string.p2_tab_post_process),
+                                            stringResource(Res.string.p2_tab_post_process),
                                             count = postProcessReviewCount.takeIf { it > 0 }?.toString(),
                                             testTag = ProductionUiTags.TAB_POST_PROCESS,
                                         )
-                                        ProductionTab.CUT -> InfinityPanelTab(ProductionTab.CUT, stringResource(R.string.p2_tab_cut))
+                                        ProductionTab.CUT -> InfinityPanelTab(ProductionTab.CUT, stringResource(Res.string.p2_tab_cut))
                                     }
                                 },
                                 selected = effectiveTab,
@@ -1013,21 +1069,21 @@ private fun ProductionHeader(
     ProductionTopBar(
         title = production.title,
         meta = listOfNotNull(
-            stringResource(if (production.kind == ProductionKind.SERIES) R.string.production_panel_kind_series else R.string.production_panel_kind_film),
+            stringResource(if (production.kind == ProductionKind.SERIES) Res.string.production_panel_kind_series else Res.string.production_panel_kind_film),
             episodes.takeIf { production.kind == ProductionKind.SERIES }?.let {
-                pluralStringResource(R.plurals.production_panel_episode_count, it.size, it.size)
+                pluralStringResource(Res.plurals.production_panel_episode_count, it.size, it.size)
             },
-            pluralStringResource(R.plurals.production_panel_shot_count, stats.total, stats.total),
+            pluralStringResource(Res.plurals.production_panel_shot_count, stats.total, stats.total),
             production.aspectRatio,
         ),
         onBack = onBack,
-        metaAccent = if (production.experimental) stringResource(R.string.p2_trial_badge) else null,
+        metaAccent = if (production.experimental) stringResource(Res.string.p2_trial_badge) else null,
         modifier = Modifier.testTag(ProductionUiTags.HEADER),
     ) {
         Box {
             InfinityIconButton(
                 icon = Icons.Rounded.MoreVert,
-                contentDescription = stringResource(R.string.p2_more),
+                contentDescription = stringResource(Res.string.p2_more),
                 onClick = { menu = true },
                 modifier = Modifier.testTag(ProductionUiTags.MENU),
             )
@@ -1041,12 +1097,12 @@ private fun ProductionHeader(
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = stringResource(R.string.p2_experimental),
+                                text = stringResource(Res.string.p2_experimental),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                text = stringResource(R.string.p2_experimental_menu_subtitle),
+                                text = stringResource(Res.string.p2_experimental_menu_subtitle),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1071,7 +1127,7 @@ private fun ProductionHeader(
                 )
                 if (locate != null) {
                     InfinityMenuItem(
-                        text = { Text(stringResource(R.string.p2_open_in_files)) },
+                        text = { Text(stringResource(Res.string.p2_open_in_files)) },
                         leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp)) },
                         onClick = {
                             menu = false
@@ -1081,7 +1137,7 @@ private fun ProductionHeader(
                 }
                 if (services.onOpenMediaModels != null) {
                     InfinityMenuItem(
-                        text = { Text(stringResource(R.string.p2_manage_media_models)) },
+                        text = { Text(stringResource(Res.string.p2_manage_media_models)) },
                         leadingIcon = { Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(20.dp)) },
                         onClick = {
                             menu = false
@@ -1091,7 +1147,7 @@ private fun ProductionHeader(
                 }
                 if (snapshot.manifest is ManifestSync.ExternalChange) {
                     InfinityMenuItem(
-                        text = { Text(stringResource(R.string.p2_rebuild_from_manifest)) },
+                        text = { Text(stringResource(Res.string.p2_rebuild_from_manifest)) },
                         leadingIcon = { Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(20.dp)) },
                         enabled = !busy && !unbinding,
                         onClick = {
@@ -1103,7 +1159,7 @@ private fun ProductionHeader(
                 if (onUnbind != null) {
                     InfinityMenuDivider()
                     InfinityMenuItem(
-                        text = { Text(stringResource(R.string.p2_unbind_project)) },
+                        text = { Text(stringResource(Res.string.p2_unbind_project)) },
                         leadingIcon = { Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = Modifier.size(20.dp)) },
                         destructive = true,
                         enabled = !busy && !unbinding,
@@ -1118,9 +1174,9 @@ private fun ProductionHeader(
     }
     if (rebuilding) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.production_panel_manifest_adopt_title),
-            message = stringResource(R.string.production_panel_manifest_adopt_body),
-            confirmText = stringResource(R.string.production_panel_manifest_adopt),
+            title = stringResource(Res.string.production_panel_manifest_adopt_title),
+            message = stringResource(Res.string.production_panel_manifest_adopt_body),
+            confirmText = stringResource(Res.string.production_panel_manifest_adopt),
             onConfirm = { rebuilding = false; scope.launch { onResolve(ManifestResolution.ADOPT_FILE) } },
             onCancel = { rebuilding = false },
             isDestructive = true,
@@ -1128,9 +1184,9 @@ private fun ProductionHeader(
     }
     if (confirmingUnbind && onUnbind != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.p2_unbind_project_title),
-            message = stringResource(R.string.p2_unbind_project_message),
-            confirmText = stringResource(R.string.p2_unbind_project_confirm),
+            title = stringResource(Res.string.p2_unbind_project_title),
+            message = stringResource(Res.string.p2_unbind_project_message),
+            confirmText = stringResource(Res.string.p2_unbind_project_confirm),
             onConfirm = {
                 confirmingUnbind = false
                 unbinding = true
@@ -1155,9 +1211,9 @@ private data class ManifestBannerData(val kind: InfinityStatusKind, val message:
 private fun ManifestBanner(manifest: ManifestSync, onResolve: suspend (ManifestResolution) -> String?) {
     val active = when (manifest) {
         ManifestSync.InSync, ManifestSync.Pending -> null
-        is ManifestSync.WriteFailed -> ManifestBannerData(InfinityStatusKind.Error, stringResource(R.string.production_panel_manifest_write_failed, manifest.reason), false)
-        is ManifestSync.ExternalChange -> ManifestBannerData(InfinityStatusKind.Warning, stringResource(R.string.production_panel_manifest_external), true)
-        is ManifestSync.Invalid -> ManifestBannerData(InfinityStatusKind.Error, stringResource(R.string.production_panel_manifest_invalid, manifest.reason), false)
+        is ManifestSync.WriteFailed -> ManifestBannerData(InfinityStatusKind.Error, stringResource(Res.string.production_panel_manifest_write_failed, manifest.reason), false)
+        is ManifestSync.ExternalChange -> ManifestBannerData(InfinityStatusKind.Warning, stringResource(Res.string.production_panel_manifest_external), true)
+        is ManifestSync.Invalid -> ManifestBannerData(InfinityStatusKind.Error, stringResource(Res.string.production_panel_manifest_invalid, manifest.reason), false)
     }
     val held = rememberLastNonNull(active, key = "manifest-banner")
     var confirming by remember { mutableStateOf<ManifestResolution?>(null) }
@@ -1179,7 +1235,7 @@ private fun ManifestBanner(manifest: ManifestSync, onResolve: suspend (ManifestR
                     .testTag(ProductionUiTags.MANIFEST_BANNER),
                 action = {
                     InfinityPillButton(
-                        text = stringResource(R.string.production_panel_manifest_overwrite),
+                        text = stringResource(Res.string.production_panel_manifest_overwrite),
                         onClick = { confirming = ManifestResolution.OVERWRITE_FILE },
                         enabled = !resolving,
                         compact = true,
@@ -1195,14 +1251,14 @@ private fun ManifestBanner(manifest: ManifestSync, onResolve: suspend (ManifestR
                 InfinityStatusStrip(kind = data.kind, message = data.message, busy = resolving)
                 InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
                     InfinityPillButton(
-                        text = stringResource(R.string.production_panel_manifest_adopt),
+                        text = stringResource(Res.string.production_panel_manifest_adopt),
                         onClick = { confirming = ManifestResolution.ADOPT_FILE },
                         enabled = !resolving,
                         compact = true,
                         modifier = Modifier.testTag(ProductionUiTags.MANIFEST_ADOPT),
                     )
                     InfinityPillButton(
-                        text = stringResource(R.string.production_panel_manifest_overwrite),
+                        text = stringResource(Res.string.production_panel_manifest_overwrite),
                         onClick = { confirming = ManifestResolution.OVERWRITE_FILE },
                         enabled = !resolving,
                         compact = true,
@@ -1215,9 +1271,9 @@ private fun ManifestBanner(manifest: ManifestSync, onResolve: suspend (ManifestR
     confirming?.let { resolution ->
         val adopt = resolution == ManifestResolution.ADOPT_FILE
         InfinityConfirmDialog(
-            title = stringResource(if (adopt) R.string.production_panel_manifest_adopt_title else R.string.production_panel_manifest_overwrite_title),
-            message = stringResource(if (adopt) R.string.production_panel_manifest_adopt_body else R.string.production_panel_manifest_overwrite_body),
-            confirmText = stringResource(if (adopt) R.string.production_panel_manifest_adopt else R.string.production_panel_manifest_overwrite),
+            title = stringResource(if (adopt) Res.string.production_panel_manifest_adopt_title else Res.string.production_panel_manifest_overwrite_title),
+            message = stringResource(if (adopt) Res.string.production_panel_manifest_adopt_body else Res.string.production_panel_manifest_overwrite_body),
+            confirmText = stringResource(if (adopt) Res.string.production_panel_manifest_adopt else Res.string.production_panel_manifest_overwrite),
             onConfirm = {
                 confirming = null
                 resolving = true

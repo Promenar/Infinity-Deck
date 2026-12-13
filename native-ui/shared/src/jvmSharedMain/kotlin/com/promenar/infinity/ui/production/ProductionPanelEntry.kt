@@ -1,19 +1,17 @@
 package com.promenar.infinity.ui.production
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.ProductionPanelSource
 import com.promenar.infinity.data.production.ProductionSnapshot
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jetbrains.compose.resources.StringResource
 
-/** 功能面板入口的名称与图标。 */
-object ProductionPanelEntry {
-    val titleRes: Int = R.string.production_panel_title
-    val icon: ImageVector get() = Icons.Rounded.Movie
+/** 功能面板入口的名称与图标；Android 端 `actual` 同步保留 `titleRes: Int` 兼容既有调用方。 */
+expect object ProductionPanelEntry {
+    val title: StringResource
+    val icon: ImageVector
 }
 
 /**

@@ -34,14 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.Asset
 import com.promenar.infinity.data.production.AssetStatus
 import com.promenar.infinity.data.production.AssetVersion
@@ -63,6 +61,38 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.delay
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_specs
+import com.promenar.infinity.resources.production_chain_concatenating
+import com.promenar.infinity.resources.production_chain_handoff
+import com.promenar.infinity.resources.production_chain_planned
+import com.promenar.infinity.resources.production_chain_segment_of
+import com.promenar.infinity.resources.production_chain_title
+import com.promenar.infinity.resources.production_panel_section_versions
+import com.promenar.infinity.resources.production_panel_take_number
+import com.promenar.infinity.resources.production_panel_version
+import com.promenar.infinity.resources.production_progress_canceled
+import com.promenar.infinity.resources.production_progress_completed
+import com.promenar.infinity.resources.production_progress_failed
+import com.promenar.infinity.resources.production_progress_running
+import com.promenar.infinity.resources.production_run_steps
+import com.promenar.infinity.resources.production_run_unreported
+import com.promenar.infinity.resources.production_score_seed
+import com.promenar.infinity.resources.production_segment_number
+import com.promenar.infinity.resources.production_segment_pending
+import com.promenar.infinity.resources.production_segment_range
+import com.promenar.infinity.resources.production_segment_running
+import com.promenar.infinity.resources.production_segments_title
+import com.promenar.infinity.resources.production_source_operation
+import com.promenar.infinity.resources.production_source_params
+import com.promenar.infinity.resources.production_source_run
+import com.promenar.infinity.resources.production_source_take
+import com.promenar.infinity.resources.production_source_title
+import com.promenar.infinity.resources.production_spec_fps
+import com.promenar.infinity.resources.production_task_cancel
+import com.promenar.infinity.resources.production_unregistered_more
+import com.promenar.infinity.resources.production_unregistered_title
+import org.jetbrains.compose.resources.stringResource
 
 /* 进行中的尾帧衔接链与登记项、拼接候选的分段、派生候选的来源、未登记文件与配乐版本。面板只显示与取消，不发起生成。 */
 
@@ -148,13 +178,13 @@ private const val NOW_TICK_MILLIS = 60_000L
 
 @Composable
 internal fun ShotChain.stateLabel(): String = when (state) {
-    ChainState.PLANNED -> stringResource(R.string.production_chain_planned)
-    ChainState.RUNNING -> stringResource(R.string.production_chain_segment_of, currentNumber(), segments.size)
-    ChainState.HANDOFF -> stringResource(R.string.production_chain_handoff, currentNumber(), segments.size)
-    ChainState.CONCATENATING -> stringResource(R.string.production_chain_concatenating)
-    ChainState.COMPLETED -> stringResource(R.string.production_progress_completed)
-    ChainState.FAILED -> stringResource(R.string.production_progress_failed)
-    ChainState.CANCELED -> stringResource(R.string.production_progress_canceled)
+    ChainState.PLANNED -> stringResource(Res.string.production_chain_planned)
+    ChainState.RUNNING -> stringResource(Res.string.production_chain_segment_of, currentNumber(), segments.size)
+    ChainState.HANDOFF -> stringResource(Res.string.production_chain_handoff, currentNumber(), segments.size)
+    ChainState.CONCATENATING -> stringResource(Res.string.production_chain_concatenating)
+    ChainState.COMPLETED -> stringResource(Res.string.production_progress_completed)
+    ChainState.FAILED -> stringResource(Res.string.production_progress_failed)
+    ChainState.CANCELED -> stringResource(Res.string.production_progress_canceled)
 }
 
 internal fun ChainState.tone(): ProductionTone = when (this) {
@@ -167,11 +197,11 @@ internal fun ChainState.tone(): ProductionTone = when (this) {
 
 @Composable
 internal fun ChainSegmentState.label(): String = stringResource(when (this) {
-    ChainSegmentState.PENDING -> R.string.production_segment_pending
-    ChainSegmentState.RUNNING -> R.string.production_segment_running
-    ChainSegmentState.COMPLETED -> R.string.production_progress_completed
-    ChainSegmentState.FAILED -> R.string.production_progress_failed
-    ChainSegmentState.CANCELED -> R.string.production_progress_canceled
+    ChainSegmentState.PENDING -> Res.string.production_segment_pending
+    ChainSegmentState.RUNNING -> Res.string.production_segment_running
+    ChainSegmentState.COMPLETED -> Res.string.production_progress_completed
+    ChainSegmentState.FAILED -> Res.string.production_progress_failed
+    ChainSegmentState.CANCELED -> Res.string.production_progress_canceled
 })
 
 internal fun ChainSegmentState.tone(): ProductionTone = when (this) {
@@ -185,14 +215,14 @@ internal fun ChainSegmentState.tone(): ProductionTone = when (this) {
 /** 登记项的状态标签：未回报优先，其次是步数。 */
 @Composable
 internal fun ProductionRun.chipSpec(now: Long): ProductionChipSpec = when {
-    isUnreported(now) -> ProductionChipSpec(stringResource(R.string.production_run_unreported), ProductionTone.WARNING)
-    steps != null -> ProductionChipSpec(stringResource(R.string.production_run_steps, completedSteps, requireNotNull(steps)), ProductionTone.INFO)
-    else -> ProductionChipSpec(stringResource(R.string.production_progress_running), ProductionTone.INFO)
+    isUnreported(now) -> ProductionChipSpec(stringResource(Res.string.production_run_unreported), ProductionTone.WARNING)
+    steps != null -> ProductionChipSpec(stringResource(Res.string.production_run_steps, completedSteps, requireNotNull(steps)), ProductionTone.INFO)
+    else -> ProductionChipSpec(stringResource(Res.string.production_progress_running), ProductionTone.INFO)
 }
 
 @Composable
 private fun ShotPlaceholder.title(): String = when (this) {
-    is ShotPlaceholder.Chain -> stringResource(R.string.production_chain_title)
+    is ShotPlaceholder.Chain -> stringResource(Res.string.production_chain_title)
     is ShotPlaceholder.Run -> run.label
 }
 
@@ -205,7 +235,7 @@ private fun ShotPlaceholder.chip(now: Long): ProductionChipSpec = when (this) {
 @Composable
 internal fun MediaSpec.segments(): List<String> = listOfNotNull(
     width?.let { w -> height?.let { h -> "$w×$h" } },
-    fps?.let { stringResource(R.string.production_spec_fps, formatShotSeconds(it)) },
+    fps?.let { stringResource(Res.string.production_spec_fps, formatShotSeconds(it)) },
     durationSeconds?.let { secondsLabel(it) },
 )
 
@@ -290,7 +320,7 @@ internal fun ProductionPlaceholderCard(item: ShotPlaceholder, now: Long, busy: B
                 }
             }
             ProductionActionRow(listOf(
-                ProductionButton(stringResource(R.string.production_task_cancel), InfinityPillTone.NEUTRAL, !busy, ProductionUiTags.PLACEHOLDER_CANCEL) {
+                ProductionButton(stringResource(Res.string.production_task_cancel), InfinityPillTone.NEUTRAL, !busy, ProductionUiTags.PLACEHOLDER_CANCEL) {
                     onRun(when (item) {
                         is ShotPlaceholder.Chain -> ProductionUserAction.CancelChain(episodeId, shotCode, item.chain.id)
                         is ShotPlaceholder.Run -> ProductionUserAction.CancelRun(item.run.id)
@@ -325,7 +355,7 @@ internal fun ChainSegmentStrip(chain: ShotChain) {
 @Composable
 internal fun TakeSegmentsSection(take: Take) {
     if (take.segments.isEmpty()) return
-    ProductionSection(stringResource(R.string.production_segments_title), trailing = take.segments.size.toString()) {
+    ProductionSection(stringResource(Res.string.production_segments_title), trailing = take.segments.size.toString()) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Small),
@@ -340,7 +370,7 @@ internal fun TakeSegmentsSection(take: Take) {
 @Composable
 private fun SegmentCard(number: Int, path: String?, range: Pair<Double, Double>?, chip: ProductionChipSpec?, failure: String?) {
     Column(Modifier.width(128.dp).testTag(ProductionUiTags.SEGMENT), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
-        val label = stringResource(R.string.production_segment_number, number)
+        val label = stringResource(Res.string.production_segment_number, number)
         ProductionThumbnail(path, Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentDescription = label)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -348,7 +378,7 @@ private fun SegmentCard(number: Int, path: String?, range: Pair<Double, Double>?
         }
         range?.let { (start, end) ->
             Text(
-                stringResource(R.string.production_segment_range, formatShotSeconds(start), formatShotSeconds(end)),
+                stringResource(Res.string.production_segment_range, formatShotSeconds(start), formatShotSeconds(end)),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -367,27 +397,27 @@ internal fun TakeSourceSection(take: Take, shot: Shot, production: Production, o
     val derivation = take.derivedFrom
     val run = take.runId?.let { id -> production.runs.firstOrNull { it.id == id } }
     if (derivation == null && run == null && take.spec == null) return
-    ProductionSection(stringResource(R.string.production_source_title), modifier = Modifier.testTag(ProductionUiTags.SOURCE_CARD)) {
+    ProductionSection(stringResource(Res.string.production_source_title), modifier = Modifier.testTag(ProductionUiTags.SOURCE_CARD)) {
         derivation?.let { source ->
             val index = shot.takes.indexOfFirst { it.id == source.sourceTakeId }
             val sourceTake = shot.takes.getOrNull(index)
             ProductionRow(
-                stringResource(R.string.production_source_take),
-                value = if (index >= 0) stringResource(R.string.production_panel_take_number, index + 1) else source.sourceTakeId,
+                stringResource(Res.string.production_source_take),
+                value = if (index >= 0) stringResource(Res.string.production_panel_take_number, index + 1) else source.sourceTakeId,
                 leading = sourceTake?.let { take -> @Composable { ProductionThumbnail(take.path, Modifier.width(56.dp).aspectRatio(16f / 9f)) } },
                 enabled = sourceTake != null,
                 onClick = sourceTake?.let { take -> { onOpenTake(take.id) } },
             )
-            ProductionRow(stringResource(R.string.production_source_operation), value = source.operation, chevron = false)
+            ProductionRow(stringResource(Res.string.production_source_operation), value = source.operation, chevron = false)
             if (source.params.isNotEmpty()) ProductionRow(
-                stringResource(R.string.production_source_params),
+                stringResource(Res.string.production_source_params),
                 subtitleSegments = source.paramSegments(),
                 chevron = false,
             )
         }
-        run?.let { ProductionRow(stringResource(R.string.production_source_run), value = it.label, chevron = false) }
+        run?.let { ProductionRow(stringResource(Res.string.production_source_run), value = it.label, chevron = false) }
         take.spec?.segments()?.takeIf { it.isNotEmpty() }?.let { segments ->
-            ProductionRow(stringResource(R.string.p2_specs), subtitleSegments = segments, chevron = false)
+            ProductionRow(stringResource(Res.string.p2_specs), subtitleSegments = segments, chevron = false)
         }
     }
 }
@@ -399,7 +429,7 @@ internal fun TakeSourceSection(take: Take, shot: Shot, production: Production, o
 internal fun ProductionProgressRow(item: ProgressItem, production: Production, now: Long, busy: Boolean, onRun: (ProductionUserAction) -> Unit, onShot: (String, String) -> Unit) {
     val (title, meta, chip, progress) = when (item) {
         is ProgressItem.Chain -> ProgressRowContent(
-            listOf(item.location.shot.code, stringResource(R.string.production_chain_title)).joinToString(" "),
+            listOf(item.location.shot.code, stringResource(Res.string.production_chain_title)).joinToString(" "),
             listOfNotNull(item.location.shot.title.takeIf(String::isNotBlank)),
             ProductionChipSpec(item.chain.stateLabel(), item.chain.state.tone()),
             item.chain.progress(),
@@ -432,7 +462,7 @@ internal fun ProductionProgressRow(item: ProgressItem, production: Production, n
         }
         ProductionProgressBar(progress)
         ProductionActionRow(listOf(
-            ProductionButton(stringResource(R.string.production_task_cancel), InfinityPillTone.NEUTRAL, !busy, ProductionUiTags.PLACEHOLDER_CANCEL) {
+            ProductionButton(stringResource(Res.string.production_task_cancel), InfinityPillTone.NEUTRAL, !busy, ProductionUiTags.PLACEHOLDER_CANCEL) {
                 onRun(when (item) {
                     is ProgressItem.Chain -> ProductionUserAction.CancelChain(item.location.episode.id, item.location.shot.code, item.chain.id)
                     is ProgressItem.Run -> ProductionUserAction.CancelRun(item.run.id)
@@ -449,7 +479,7 @@ private data class ProgressRowContent(val title: String, val meta: List<String>,
 internal fun ProductionUnregisteredSection(production: Production) {
     val files = production.unregisteredRelative()
     if (files.isEmpty()) return
-    ProductionSection(stringResource(R.string.production_unregistered_title), trailing = files.size.toString(), modifier = Modifier.testTag(ProductionUiTags.UNREGISTERED)) {
+    ProductionSection(stringResource(Res.string.production_unregistered_title), trailing = files.size.toString(), modifier = Modifier.testTag(ProductionUiTags.UNREGISTERED)) {
         files.take(UNREGISTERED_VISIBLE).forEach { path ->
             ProductionRow(
                 path.substringAfterLast('/'),
@@ -458,7 +488,7 @@ internal fun ProductionUnregisteredSection(production: Production) {
                 chevron = false,
             )
         }
-        if (files.size > UNREGISTERED_VISIBLE) ProductionMutedRow(stringResource(R.string.production_unregistered_more, files.size - UNREGISTERED_VISIBLE))
+        if (files.size > UNREGISTERED_VISIBLE) ProductionMutedRow(stringResource(Res.string.production_unregistered_more, files.size - UNREGISTERED_VISIBLE))
     }
 }
 
@@ -469,7 +499,7 @@ private const val UNREGISTERED_VISIBLE = 20
 /** 配乐各版本：波形、时长与种子；点选后在上方试听并审核。 */
 @Composable
 internal fun ScoreVersionList(asset: Asset, production: Production, selected: Int?, onSelect: (Int) -> Unit) {
-    ProductionSection(stringResource(R.string.production_panel_section_versions), trailing = asset.versions.size.toString()) {
+    ProductionSection(stringResource(Res.string.production_panel_section_versions), trailing = asset.versions.size.toString()) {
         asset.versions.sortedByDescending { it.number }.forEach { version ->
             ScoreVersionRow(asset, version, production, version.number == selected) { onSelect(version.number) }
         }
@@ -489,7 +519,7 @@ private fun ScoreVersionRow(asset: Asset, version: AssetVersion, production: Pro
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
             Text(
-                stringResource(R.string.production_panel_version, version.number),
+                stringResource(Res.string.production_panel_version, version.number),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -507,7 +537,7 @@ private fun ScoreVersionRow(asset: Asset, version: AssetVersion, production: Pro
         InfinityMetaLine(
             segments = listOfNotNull(
                 version.durationSeconds?.let { secondsLabel(it) },
-                version.seed?.let { stringResource(R.string.production_score_seed, it.toString()) },
+                version.seed?.let { stringResource(Res.string.production_score_seed, it.toString()) },
             ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -5,23 +5,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,34 +28,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.Asset
 import com.promenar.infinity.data.production.AssetKind
 import com.promenar.infinity.data.production.AssetStatus
 import com.promenar.infinity.data.production.Production
 import com.promenar.infinity.data.production.ReviewTarget
-import com.promenar.infinity.data.production.PreviewKind
 import com.promenar.infinity.data.production.ProductionUserAction
-import com.promenar.infinity.data.production.Shot
-import com.promenar.infinity.data.production.ShotInput
 import com.promenar.infinity.data.production.Take
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityChoice
 import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityPillTone
-import com.promenar.infinity.ui.common.InfinityStatusKind
-import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.media.MediaCardStyle
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_sound_bound_character
+import com.promenar.infinity.resources.production_panel_asset_usage
+import com.promenar.infinity.resources.production_panel_section_user_note
+import com.promenar.infinity.resources.production_panel_section_versions
+import com.promenar.infinity.resources.production_panel_take_number
+import com.promenar.infinity.resources.production_panel_version
+import com.promenar.infinity.resources.production_review_approved
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 
 /** 提示词与批注的长度上限，与后端校验一致。 */
 internal const val PRODUCTION_PROMPT_MAX = 7000
@@ -72,7 +64,7 @@ internal const val PRODUCTION_NOTE_MAX = 1000
 
 @Composable
 internal fun TakeThumb(take: Take, index: Int, viewing: Boolean, selected: Boolean, serviceLabel: String = take.source.service, onClick: () -> Unit) {
-    val label = stringResource(R.string.production_panel_take_number, index)
+    val label = stringResource(Res.string.production_panel_take_number, index)
     Column(
         Modifier
             .width(112.dp)
@@ -98,7 +90,7 @@ internal fun TakeThumb(take: Take, index: Int, viewing: Boolean, selected: Boole
                 ) {
                     Icon(
                         Icons.Rounded.Check,
-                        contentDescription = stringResource(R.string.production_review_approved),
+                        contentDescription = stringResource(Res.string.production_review_approved),
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(2.dp),
                     )
@@ -183,10 +175,10 @@ internal fun ProductionAssetSheet(
                 segments = buildList {
                     add(asset.kind.label())
                     boundCharacters.forEach { character ->
-                        add(stringResource(R.string.p2_sound_bound_character, character.name))
+                        add(stringResource(Res.string.p2_sound_bound_character, character.name))
                     }
-                    add(pluralStringResource(R.plurals.production_panel_asset_usage, usage, usage))
-                    version?.let { add(stringResource(R.string.production_panel_version, it.number)) }
+                    add(pluralStringResource(Res.plurals.production_panel_asset_usage, usage, usage))
+                    version?.let { add(stringResource(Res.string.production_panel_version, it.number)) }
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -203,10 +195,10 @@ internal fun ProductionAssetSheet(
                 ScoreVersionList(asset, production, version?.number) { versionNumber = it }
             } else if (asset.versions.size > 1) {
                 Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                    ProductionSectionTitle(stringResource(R.string.production_panel_section_versions))
+                    ProductionSectionTitle(stringResource(Res.string.production_panel_section_versions))
                     ProductionChoiceRow(
                         choices = asset.versions.sortedBy { it.number }.map {
-                            InfinityChoice(it.number, stringResource(R.string.production_panel_version, it.number))
+                            InfinityChoice(it.number, stringResource(Res.string.production_panel_version, it.number))
                         },
                         selected = version?.number ?: -1,
                         onSelect = { versionNumber = it },
@@ -214,13 +206,13 @@ internal fun ProductionAssetSheet(
                 }
             }
             asset.description?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            asset.userNote?.takeIf(String::isNotBlank)?.let { NoteBlock(stringResource(R.string.production_panel_section_user_note), it) }
+            asset.userNote?.takeIf(String::isNotBlank)?.let { NoteBlock(stringResource(Res.string.production_panel_section_user_note), it) }
             version?.let { selected ->
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 ProductionReviewBlock(
                     production = production,
                     target = ReviewTarget.assetVersion(asset.id, selected.number),
-                    label = listOf(asset.name, stringResource(R.string.production_panel_version, selected.number)),
+                    label = listOf(asset.name, stringResource(Res.string.production_panel_version, selected.number)),
                     busy = busy,
                     onRun = onRun,
                     onSubmit = onSubmit,

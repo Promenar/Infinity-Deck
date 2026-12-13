@@ -10,9 +10,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.ProductionSnapshot
 import com.promenar.infinity.data.production.ReviewDispatch
 import com.promenar.infinity.data.production.ReviewDispatchResult
@@ -25,6 +22,16 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.production_panel_action_failed
+import com.promenar.infinity.resources.production_review_already_queued
+import com.promenar.infinity.resources.production_review_busy
+import com.promenar.infinity.resources.production_review_busy_approval
+import com.promenar.infinity.resources.production_review_busy_importing
+import com.promenar.infinity.resources.production_review_queued_round
+import com.promenar.infinity.resources.production_review_sent
+import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.stringResource
 
 /** 面板底部的短提示：发送结果与暂不能发送。 */
 internal data class ProductionNotice(val kind: InfinityStatusKind, val message: String)
@@ -53,17 +60,15 @@ internal fun rememberProductionSend(
     onNotice: (ProductionNotice) -> Unit,
 ): ProductionSendState? {
     val sendReview = services.sendReview ?: return null
-    val context = LocalContext.current
     val latestNotice by rememberUpdatedState(onNotice)
     val latestSend by rememberUpdatedState(sendReview)
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val importingText = stringResource(R.string.production_review_busy_importing)
-    val approvalText = stringResource(R.string.production_review_busy_approval)
-    val unavailableText = stringResource(R.string.production_review_busy)
-    val alreadyQueuedText = stringResource(R.string.production_review_already_queued)
-    val failedText = stringResource(R.string.production_panel_action_failed)
-    val resources = context.resources
+    val importingText = stringResource(Res.string.production_review_busy_importing)
+    val approvalText = stringResource(Res.string.production_review_busy_approval)
+    val unavailableText = stringResource(Res.string.production_review_busy)
+    val alreadyQueuedText = stringResource(Res.string.production_review_already_queued)
+    val failedText = stringResource(Res.string.production_panel_action_failed)
     val production = snapshot.production
     return ProductionSendState(count = production.unsentCount(), sending = sending, queued = production.queuedReviewRound != null) {
         if (!sending) {
@@ -75,7 +80,8 @@ internal fun rememberProductionSend(
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { null }
                     }
-                    reviewNotice(dispatch, resources, importingText, approvalText, unavailableText, alreadyQueuedText, failedText)?.let { latestNotice(it) }
+                    val next = reviewNotice(dispatch, importingText, approvalText, unavailableText, alreadyQueuedText, failedText)
+                    if (next != null) latestNotice(next)
                 } finally {
                     sending = false
                 }
@@ -85,9 +91,8 @@ internal fun rememberProductionSend(
 }
 
 /** 派发结果对应的提示；没有可发送内容时不提示。 */
-internal fun reviewNotice(
+internal suspend fun reviewNotice(
     dispatch: ReviewDispatch?,
-    resources: android.content.res.Resources,
     importingText: String,
     approvalText: String,
     unavailableText: String,
@@ -95,8 +100,14 @@ internal fun reviewNotice(
     failedText: String,
 ): ProductionNotice? = when (dispatch?.result) {
     null -> ProductionNotice(InfinityStatusKind.Error, failedText)
-    ReviewDispatchResult.STARTED -> ProductionNotice(InfinityStatusKind.Success, resources.getQuantityString(R.plurals.production_review_sent, dispatch.count, dispatch.round, dispatch.count))
-    ReviewDispatchResult.QUEUED -> ProductionNotice(InfinityStatusKind.Info, resources.getQuantityString(R.plurals.production_review_queued_round, dispatch.count, dispatch.round, dispatch.count))
+    ReviewDispatchResult.STARTED -> ProductionNotice(
+        InfinityStatusKind.Success,
+        getPluralString(Res.plurals.production_review_sent, dispatch.count, dispatch.round, dispatch.count),
+    )
+    ReviewDispatchResult.QUEUED -> ProductionNotice(
+        InfinityStatusKind.Info,
+        getPluralString(Res.plurals.production_review_queued_round, dispatch.count, dispatch.round, dispatch.count),
+    )
     ReviewDispatchResult.EMPTY -> null
     ReviewDispatchResult.ALREADY_QUEUED -> ProductionNotice(InfinityStatusKind.Info, alreadyQueuedText)
     ReviewDispatchResult.IMPORTING -> ProductionNotice(InfinityStatusKind.Warning, importingText)

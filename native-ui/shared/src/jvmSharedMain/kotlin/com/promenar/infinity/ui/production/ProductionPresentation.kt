@@ -20,15 +20,15 @@ import com.promenar.infinity.data.production.currentVersionPath
 /** 面板内的六个流程与管理页签。 */
 enum class ProductionTab { OVERVIEW, SCRIPT, ASSETS, STORYBOARD, OUTPUT, POST_PROCESS, CUT }
 
-/** 方案 A 动态顶部页签：默认隐藏「后处理」，仅在未跳过或存在派生候选时插在「出片」与「剪辑」之间。 */
-fun visibleProductionTabs(production: Production): List<ProductionTab> = buildList {
+/** 方案 A 动态顶部页签：默认隐藏「后处理」，仅在未跳过或存在派生候选时插在「出片」与「剪辑」之间；不支持本地视频剪辑的平台隐藏「剪辑」。 */
+fun visibleProductionTabs(production: Production, supportsVideoEditing: Boolean = true): List<ProductionTab> = buildList {
     add(ProductionTab.OVERVIEW)
     add(ProductionTab.SCRIPT)
     add(ProductionTab.ASSETS)
     add(ProductionTab.STORYBOARD)
     add(ProductionTab.OUTPUT)
     if (production.isPostProcessTabVisible()) add(ProductionTab.POST_PROCESS)
-    add(ProductionTab.CUT)
+    if (supportsVideoEditing) add(ProductionTab.CUT)
 }
 
 /** 镜头统计。[pending] 是等待用户处理的数量（待审）。 */

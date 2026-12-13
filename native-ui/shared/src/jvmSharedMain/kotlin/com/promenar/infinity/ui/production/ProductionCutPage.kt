@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.production
 
-import android.text.format.Formatter
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -41,13 +40,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.R
-import com.promenar.infinity.data.cut.CutExportState
 import com.promenar.infinity.data.production.CutVersion
 import com.promenar.infinity.data.production.InputRole
 import com.promenar.infinity.data.production.PrevisScene
@@ -60,6 +55,8 @@ import com.promenar.infinity.data.production.defaultPrevisVideoPath
 import com.promenar.infinity.data.production.previsExportDimensions
 import com.promenar.infinity.data.production.totalDurationSeconds
 import com.promenar.infinity.domain.media.MediaResolution
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.platform.PlatformFormatters
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
@@ -82,11 +79,83 @@ import com.promenar.infinity.ui.theme.rememberLastNonNull
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_cut_preview
+import com.promenar.infinity.resources.p2_cut_selected
+import com.promenar.infinity.resources.p2_export
+import com.promenar.infinity.resources.p2_gap_count
+import com.promenar.infinity.resources.p2_gaps
+import com.promenar.infinity.resources.p2_gaps_placeholder
+import com.promenar.infinity.resources.p2_gaps_preview_count
+import com.promenar.infinity.resources.p2_linux_composite
+import com.promenar.infinity.resources.p2_new_cut
+import com.promenar.infinity.resources.p2_output_path
+import com.promenar.infinity.resources.p2_packaging
+import com.promenar.infinity.resources.p2_specs
+import com.promenar.infinity.resources.p2_subtitles
+import com.promenar.infinity.resources.p2_subtitles_source
+import com.promenar.infinity.resources.p2_timeline
+import com.promenar.infinity.resources.p2_titles_effects
+import com.promenar.infinity.resources.p3_cut_burn_subtitles
+import com.promenar.infinity.resources.p3_cut_codec
+import com.promenar.infinity.resources.p3_cut_delete
+import com.promenar.infinity.resources.p3_cut_file
+import com.promenar.infinity.resources.p3_cut_reexport
+import com.promenar.infinity.resources.p3_cut_share
+import com.promenar.infinity.resources.p3_cut_status
+import com.promenar.infinity.resources.p3_cut_version
+import com.promenar.infinity.resources.p3_previs_animatic_file
+import com.promenar.infinity.resources.p3_previs_attach_depth
+import com.promenar.infinity.resources.p3_previs_attach_preview
+import com.promenar.infinity.resources.p3_previs_attached_depth
+import com.promenar.infinity.resources.p3_previs_attached_preview
+import com.promenar.infinity.resources.p3_previs_coverage
+import com.promenar.infinity.resources.p3_previs_coverage_count
+import com.promenar.infinity.resources.p3_previs_depth
+import com.promenar.infinity.resources.p3_previs_export_beauty_png
+import com.promenar.infinity.resources.p3_previs_export_cancel
+import com.promenar.infinity.resources.p3_previs_export_depth_png
+import com.promenar.infinity.resources.p3_previs_export_frame
+import com.promenar.infinity.resources.p3_previs_export_frame_more
+import com.promenar.infinity.resources.p3_previs_export_specs
+import com.promenar.infinity.resources.p3_previs_export_video
+import com.promenar.infinity.resources.p3_previs_exporting_video
+import com.promenar.infinity.resources.p3_previs_frame_failed
+import com.promenar.infinity.resources.p3_previs_load_failed
+import com.promenar.infinity.resources.p3_previs_ref_beauty_label
+import com.promenar.infinity.resources.p3_previs_ref_depth_label
+import com.promenar.infinity.resources.p3_previs_saved_frame
+import com.promenar.infinity.resources.p3_previs_saved_video
+import com.promenar.infinity.resources.p3_previs_suggest_added
+import com.promenar.infinity.resources.p3_previs_video_failed
+import com.promenar.infinity.resources.production_cut_cancel
+import com.promenar.infinity.resources.production_cut_exporting
+import com.promenar.infinity.resources.production_cut_failed
+import com.promenar.infinity.resources.production_panel_action_failed
+import com.promenar.infinity.resources.production_review_card_title
+import org.jetbrains.compose.resources.stringResource
 
 private const val PREVIEW_ID = "preview"
 private const val SELECTED_ID = "selected"
+
+/** 平台临时缓存目录，用于 3D 预演导出临时文件落盘；各平台自行提供安全目录。 */
+@Composable
+internal expect fun rememberProductionCacheDir(): File
+
+/** 沿用会话媒体播放会话与后台暂停规则，播放完成后进入下一个镜头；桌面端不启用本地视频剪辑时优雅降级。 */
+@Composable
+internal expect fun ProductionCutPlayer(
+    clip: ProductionCutClip?,
+    playing: Boolean,
+    onComplete: () -> Unit,
+    onStop: () -> Unit,
+    clipIndex: Int = 0,
+    totalClips: Int = 0,
+    isPreviewMode: Boolean = true,
+    embeddedInMonitor: Boolean = false,
+)
 
 /** 剪辑页：即时视图“分镜预演/选定”与按集保存的“粗剪 vN”共用一体化监视器、常驻播控条与时间线。 */
 @Composable
@@ -105,7 +174,8 @@ internal fun ProductionCutTab(
     onFocusPreviewHandled: () -> Unit = {},
     snapshotRevision: Long = 0L,
 ) {
-    val context = LocalContext.current
+    val supportsVideoEditing = LocalPlatformCapabilities.current.supportsVideoEditingFfmpeg
+    val cacheDir = rememberProductionCacheDir()
     val globalNotice = LocalInfinityNoticeController.current
     val animationsEnabled = rememberAnimationsEnabled()
     val episodes = production.episodes()
@@ -138,10 +208,11 @@ internal fun ProductionCutTab(
     var exportedPrevisVideoPath by rememberSaveable(production.id, episode?.id) { mutableStateOf<String?>(null) }
     val previsController = remember { PrevisViewportController() }
 
-    val controller = services.cutExport?.takeIf { sessionId.isNotBlank() }
-    val states by (controller?.observe() ?: remember { MutableStateFlow(emptyMap()) }).collectAsStateWithLifecycle()
+    val controller = services.cutExport?.takeIf { supportsVideoEditing && sessionId.isNotBlank() }
+    val states by remember(controller) { controller?.observe() ?: flowOf(emptyMap()) }
+        .collectAsStateWithLifecycle(initialValue = controller?.currentStates ?: emptyMap())
     val scope = rememberCoroutineScope()
-    val fallback = stringResource(R.string.production_panel_action_failed)
+    val fallback = stringResource(Res.string.production_panel_action_failed)
     fun showInfoNotice(msg: String) {
         if (globalNotice != null) globalNotice.show(InfinityNoticeSeverity.INFO, msg)
         else onError(null)
@@ -162,10 +233,10 @@ internal fun ProductionCutTab(
 
     val shots = production.shotLocations().filter { it.episode.id == episode?.id }.associateBy { it.shot.code }
     val saved = production.cuts.filter { it.episodeId == episode?.id }.sortedBy { it.number }
-    val savedTitle = stringResource(R.string.p3_cut_version)
+    val savedTitle = stringResource(Res.string.p3_cut_version)
     val versions = listOf(
-        ProductionCutVersion(PREVIEW_ID, stringResource(R.string.p2_cut_preview), null, production.cutClips(true).filter { it.episodeId == episode?.id }),
-        ProductionCutVersion(SELECTED_ID, stringResource(R.string.p2_cut_selected), null, production.cutClips(false).filter { it.episodeId == episode?.id }),
+        ProductionCutVersion(PREVIEW_ID, stringResource(Res.string.p2_cut_preview), null, production.cutClips(true).filter { it.episodeId == episode?.id }),
+        ProductionCutVersion(SELECTED_ID, stringResource(Res.string.p2_cut_selected), null, production.cutClips(false).filter { it.episodeId == episode?.id }),
     ) + saved.map { cut ->
         ProductionCutVersion(
             id = cut.id,
@@ -179,8 +250,8 @@ internal fun ProductionCutTab(
     val cut = saved.firstOrNull { it.id == version.id }
     val isPreview = version.id == PREVIEW_ID
     val state = cut?.let { states[it.id] }
-    val running = state is CutExportState.Running
-    val anyRunning = states.values.any { it is CutExportState.Running }
+    val running = state is ProductionCutExportState.Running
+    val anyRunning = states.values.any { it is ProductionCutExportState.Running }
     val current = version.clips.getOrNull(clipIndex.coerceIn(0, (version.clips.size - 1).coerceAtLeast(0)))
     val totalSeconds = version.clips.sumOf { it.seconds }
     val isWholeCutVideo = version.path != null
@@ -210,9 +281,9 @@ internal fun ProductionCutTab(
     }
 
     val previsPath = episode?.previsPath
-    val previsLoadErrorText = stringResource(R.string.p3_previs_load_failed)
-    LaunchedEffect(sessionId, episode?.id, previsPath, snapshotRevision) {
-        if (previsPath.isNullOrBlank() || sessionId.isBlank() || services.previsStore == null) {
+    val previsLoadErrorText = stringResource(Res.string.p3_previs_load_failed)
+    LaunchedEffect(supportsVideoEditing, sessionId, episode?.id, previsPath, snapshotRevision) {
+        if (!supportsVideoEditing || previsPath.isNullOrBlank() || sessionId.isBlank() || services.previsStore == null) {
             previsScene = null
             return@LaunchedEffect
         }
@@ -226,7 +297,7 @@ internal fun ProductionCutTab(
         }
     }
 
-    val activePrevis = previsScene?.takeIf { isPreview && !previsPath.isNullOrBlank() && it.shots.isNotEmpty() }
+    val activePrevis = previsScene?.takeIf { supportsVideoEditing && isPreview && !previsPath.isNullOrBlank() && it.shots.isNotEmpty() }
     val previsOffsets = remember(activePrevis) {
         val shotsList = activePrevis?.shots.orEmpty()
         var acc = 0.0
@@ -247,15 +318,15 @@ internal fun ProductionCutTab(
         if (matchIdx >= 0) clipIndex = matchIdx
     }
 
-    val frameFailedText = stringResource(R.string.p3_previs_frame_failed)
-    val savedFrameTemplate = stringResource(R.string.p3_previs_saved_frame)
-    val attachedPreviewText = stringResource(R.string.p3_previs_attached_preview)
-    val attachedDepthText = stringResource(R.string.p3_previs_attached_depth)
-    val beautyRefLabel = stringResource(R.string.p3_previs_ref_beauty_label)
-    val depthRefLabel = stringResource(R.string.p3_previs_ref_depth_label)
-    val videoFailedText = stringResource(R.string.p3_previs_video_failed)
-    val savedVideoTemplate = stringResource(R.string.p3_previs_saved_video)
-    val suggestionAddedText = stringResource(R.string.p3_previs_suggest_added)
+    val frameFailedText = stringResource(Res.string.p3_previs_frame_failed)
+    val savedFrameTemplate = stringResource(Res.string.p3_previs_saved_frame)
+    val attachedPreviewText = stringResource(Res.string.p3_previs_attached_preview)
+    val attachedDepthText = stringResource(Res.string.p3_previs_attached_depth)
+    val beautyRefLabel = stringResource(Res.string.p3_previs_ref_beauty_label)
+    val depthRefLabel = stringResource(Res.string.p3_previs_ref_depth_label)
+    val videoFailedText = stringResource(Res.string.p3_previs_video_failed)
+    val savedVideoTemplate = stringResource(Res.string.p3_previs_saved_video)
+    val suggestionAddedText = stringResource(Res.string.p3_previs_suggest_added)
 
     fun captureAndHandleStill(mode: PrevisShaderMode, attachRole: InputRole?, attachAsPreview: Boolean) {
         val scene = activePrevis ?: return
@@ -316,7 +387,7 @@ internal fun ProductionCutTab(
         exportingPrevisVideo = true
         previsExportProgress = 0f
         previsExportJob = scope.launch {
-            val tempFile = File(context.cacheDir, "previs-export-${ep.id}-${System.currentTimeMillis()}.mp4")
+            val tempFile = File(cacheDir, "previs-export-${ep.id}-${System.currentTimeMillis()}.mp4")
             try {
                 previsController.exportEpisodeMp4(
                     scene = scene,
@@ -365,7 +436,7 @@ internal fun ProductionCutTab(
         val lens = pShot.camera.focalLengthMm?.let { "${it.toInt()}mm" }
             ?: pShot.camera.fov?.let { "${it.toInt()}°" }
         val storyboardShot = shots[pShot.code]?.shot
-        val modeLabel = if (previsShaderMode == PrevisShaderMode.DEPTH) stringResource(R.string.p3_previs_depth) else storyboardShot?.cameraMovement
+        val modeLabel = if (previsShaderMode == PrevisShaderMode.DEPTH) stringResource(Res.string.p3_previs_depth) else storyboardShot?.cameraMovement
         listOfNotNull(lens, pShot.label ?: storyboardShot?.title, modeLabel).joinToString(" · ") // wrap-check: allow 3D 视口左下角机位遥测胶囊固定单行省略
     }
 
@@ -381,7 +452,7 @@ internal fun ProductionCutTab(
                 if (controller != null && episode != null) {
                     InfinityIconButton(
                         icon = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.p2_new_cut),
+                        contentDescription = stringResource(Res.string.p2_new_cut),
                         onClick = { launchAction { select(controller.createVersion(sessionId, episode.id).id) } },
                         enabled = !working && saved.size < MAX_CUTS,
                         modifier = Modifier.size(48.dp).testTag(ProductionCutTags.NEW),
@@ -465,7 +536,7 @@ internal fun ProductionCutTab(
             ProductionSection(null) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row {
-                        Text(episode?.let { episodeDisplayName(production, it).joinToString(" ") } ?: stringResource(R.string.p2_timeline), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text(episode?.let { episodeDisplayName(production, it).joinToString(" ") } ?: stringResource(Res.string.p2_timeline), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Text(secondsLabel(monitorTotalDur), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     CutTimeline(
@@ -497,21 +568,21 @@ internal fun ProductionCutTab(
                     val coveredCount = version.clips.count { clip -> activePrevis.shots.any { it.code == clip.shotCode } }
                     val totalEpShots = version.clips.size.coerceAtLeast(activePrevis.shots.size)
                     ProductionRow(
-                        title = stringResource(R.string.p3_previs_coverage),
-                        value = stringResource(R.string.p3_previs_coverage_count, coveredCount, totalEpShots),
+                        title = stringResource(Res.string.p3_previs_coverage),
+                        value = stringResource(Res.string.p3_previs_coverage_count, coveredCount, totalEpShots),
                     )
                     ProductionRow(
-                        title = stringResource(R.string.p3_previs_export_specs),
+                        title = stringResource(Res.string.p3_previs_export_specs),
                         valueSegments = listOf("${expW}×${expH}", "24fps", "H.264"),
                     )
                     exportedPrevisVideoPath?.let { path ->
                         ProductionRow(
-                            title = stringResource(R.string.p3_previs_animatic_file),
+                            title = stringResource(Res.string.p3_previs_animatic_file),
                             value = path.removePrefix(production.rootPath + "/"),
                             trailing = {
                                 InfinityIconButton(
                                     icon = Icons.Rounded.Share,
-                                    contentDescription = stringResource(R.string.p3_cut_share),
+                                    contentDescription = stringResource(Res.string.p3_cut_share),
                                     onClick = { sharePrevisRequest++ },
                                     size = InfinityIconButtonSize.Compact,
                                 )
@@ -529,7 +600,7 @@ internal fun ProductionCutTab(
                         ) {
                             Column(Modifier.padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row {
-                                    Text(stringResource(R.string.p3_previs_exporting_video), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    Text(stringResource(Res.string.p3_previs_exporting_video), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                     Text("${(previsExportProgress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 ProductionProgressBar(previsExportProgress, Modifier.testTag(ProductionCutTags.PROGRESS))
@@ -538,7 +609,7 @@ internal fun ProductionCutTab(
                     } else if (exportingPrevisVideo) {
                         Column(Modifier.padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row {
-                                Text(stringResource(R.string.p3_previs_exporting_video), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Text(stringResource(Res.string.p3_previs_exporting_video), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                 Text("${(previsExportProgress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             ProductionProgressBar(previsExportProgress, Modifier.testTag(ProductionCutTags.PROGRESS))
@@ -553,56 +624,56 @@ internal fun ProductionCutTab(
                     ) {
                         heldPrevisFailed?.let { reason ->
                             ProductionRow(
-                                title = stringResource(R.string.p3_cut_status),
+                                title = stringResource(Res.string.p3_cut_status),
                                 value = reason,
-                                chip = ProductionChipSpec(stringResource(R.string.production_cut_failed), ProductionTone.ERROR),
+                                chip = ProductionChipSpec(stringResource(Res.string.production_cut_failed), ProductionTone.ERROR),
                             )
                         }
                     }
                 } else {
                     val gaps = version.clips.count { it.path == null }
                     ProductionRow(
-                        stringResource(R.string.p2_gaps),
+                        stringResource(Res.string.p2_gaps),
                         value = when {
-                            isPreview && gaps > 0 -> stringResource(R.string.p2_gaps_preview_count, gaps)
-                            isPreview -> stringResource(R.string.p2_gaps_placeholder)
-                            else -> stringResource(R.string.p2_gap_count, gaps)
+                            isPreview && gaps > 0 -> stringResource(Res.string.p2_gaps_preview_count, gaps)
+                            isPreview -> stringResource(Res.string.p2_gaps_placeholder)
+                            else -> stringResource(Res.string.p2_gap_count, gaps)
                         },
                     )
-                    ProductionRow(stringResource(R.string.p2_specs), valueSegments = listOf(production.aspectRatio ?: "16:9", stringResource(R.string.p3_cut_codec)))
+                    ProductionRow(stringResource(Res.string.p2_specs), valueSegments = listOf(production.aspectRatio ?: "16:9", stringResource(Res.string.p3_cut_codec)))
                     if (cut != null) {
                         val record = cut.export
-                        ProductionRow(stringResource(R.string.p2_output_path), value = (record?.videoPath ?: cutOutputPath(production, cut)).removePrefix(production.rootPath + "/"))
+                        ProductionRow(stringResource(Res.string.p2_output_path), value = (record?.videoPath ?: cutOutputPath(production, cut)).removePrefix(production.rootPath + "/"))
                         if (record != null) {
-                            ProductionRow(stringResource(R.string.p3_cut_file), valueSegments = listOf(secondsLabel(record.durationSeconds), Formatter.formatShortFileSize(context, record.sizeBytes)))
+                            ProductionRow(stringResource(Res.string.p3_cut_file), valueSegments = listOf(secondsLabel(record.durationSeconds), PlatformFormatters.formatFileSize(record.sizeBytes)))
                         }
                         if (animationsEnabled) {
                             AnimatedVisibility(visible = running) {
                                 Column(Modifier.padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row {
-                                        Text(stringResource(R.string.production_cut_exporting), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                        (state as? CutExportState.Running)?.progress?.let { Text("${(it * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                        Text(stringResource(Res.string.production_cut_exporting), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                        (state as? ProductionCutExportState.Running)?.progress?.let { Text("${(it * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                     }
-                                    ProductionProgressBar((state as? CutExportState.Running)?.progress, Modifier.testTag(ProductionCutTags.PROGRESS))
+                                    ProductionProgressBar((state as? ProductionCutExportState.Running)?.progress, Modifier.testTag(ProductionCutTags.PROGRESS))
                                 }
                             }
                         } else if (running) {
                             Column(Modifier.padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row {
-                                    Text(stringResource(R.string.production_cut_exporting), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    (state as? CutExportState.Running)?.progress?.let { Text("${(it * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    Text(stringResource(Res.string.production_cut_exporting), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    (state as? ProductionCutExportState.Running)?.progress?.let { Text("${(it * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 }
-                                ProductionProgressBar((state as? CutExportState.Running)?.progress, Modifier.testTag(ProductionCutTags.PROGRESS))
+                                ProductionProgressBar((state as? ProductionCutExportState.Running)?.progress, Modifier.testTag(ProductionCutTags.PROGRESS))
                             }
                         }
-                        val heldCutFailure = rememberLastNonNull((state as? CutExportState.Failed)?.reason, key = "cut-failed")
+                        val heldCutFailure = rememberLastNonNull((state as? ProductionCutExportState.Failed)?.reason, key = "cut-failed")
                         AnimatedVisibility(
-                            visible = state is CutExportState.Failed && heldCutFailure != null,
+                            visible = state is ProductionCutExportState.Failed && heldCutFailure != null,
                             enter = InfinityMotion.expandIn,
                             exit = InfinityMotion.shrinkOut,
                         ) {
                             heldCutFailure?.let { reason ->
-                                ProductionRow(stringResource(R.string.p3_cut_status), value = reason, chip = ProductionChipSpec(stringResource(R.string.production_cut_failed), ProductionTone.ERROR))
+                                ProductionRow(stringResource(Res.string.p3_cut_status), value = reason, chip = ProductionChipSpec(stringResource(Res.string.production_cut_failed), ProductionTone.ERROR))
                             }
                         }
                     }
@@ -618,37 +689,37 @@ internal fun ProductionCutTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     InfinitySplitPillButton(
-                        text = stringResource(R.string.p3_previs_export_frame),
+                        text = stringResource(Res.string.p3_previs_export_frame),
                         onClick = { captureAndHandleStill(PrevisShaderMode.CLAY, attachRole = null, attachAsPreview = false) },
-                        moreContentDescription = stringResource(R.string.p3_previs_export_frame_more),
+                        moreContentDescription = stringResource(Res.string.p3_previs_export_frame_more),
                         modifier = Modifier.weight(1f),
                         tone = InfinityPillTone.NEUTRAL,
                         enabled = !capturingStill && !exportingPrevisVideo,
                         icon = Icons.Rounded.PhotoCamera,
                     ) { dismiss ->
                         InfinityMenuItem(
-                            text = { Text(stringResource(R.string.p3_previs_export_beauty_png)) },
+                            text = { Text(stringResource(Res.string.p3_previs_export_beauty_png)) },
                             leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null, Modifier.size(18.dp)) },
                             onClick = { dismiss(); captureAndHandleStill(PrevisShaderMode.CLAY, null, false) },
                         )
                         InfinityMenuItem(
-                            text = { Text(stringResource(R.string.p3_previs_export_depth_png)) },
+                            text = { Text(stringResource(Res.string.p3_previs_export_depth_png)) },
                             leadingIcon = { Icon(Icons.Rounded.Layers, null, Modifier.size(18.dp)) },
                             onClick = { dismiss(); captureAndHandleStill(PrevisShaderMode.DEPTH, null, false) },
                         )
                         InfinityMenuItem(
-                            text = { Text(stringResource(R.string.p3_previs_attach_preview)) },
+                            text = { Text(stringResource(Res.string.p3_previs_attach_preview)) },
                             leadingIcon = { Icon(Icons.Rounded.Slideshow, null, Modifier.size(18.dp)) },
                             onClick = { dismiss(); captureAndHandleStill(PrevisShaderMode.CLAY, null, true) },
                         )
                         InfinityMenuItem(
-                            text = { Text(stringResource(R.string.p3_previs_attach_depth)) },
+                            text = { Text(stringResource(Res.string.p3_previs_attach_depth)) },
                             leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
                             onClick = { dismiss(); captureAndHandleStill(PrevisShaderMode.DEPTH, InputRole.REFERENCE, false) },
                         )
                     }
                     InfinityPillButton(
-                        text = stringResource(if (exportingPrevisVideo) R.string.p3_previs_export_cancel else R.string.p3_previs_export_video),
+                        text = stringResource(if (exportingPrevisVideo) Res.string.p3_previs_export_cancel else Res.string.p3_previs_export_video),
                         onClick = { startOrCancelVideoExport() },
                         modifier = Modifier.weight(1f),
                         tone = if (exportingPrevisVideo) InfinityPillTone.NEUTRAL else InfinityPillTone.PRIMARY,
@@ -661,13 +732,13 @@ internal fun ProductionCutTab(
             controller != null && !isPreview -> item("actions") {
                 when {
                     running -> InfinityPillButton(
-                        text = stringResource(R.string.production_cut_cancel),
+                        text = stringResource(Res.string.production_cut_cancel),
                         onClick = { scope.launch { controller.cancel(requireNotNull(cut).id) } },
                         tone = InfinityPillTone.NEUTRAL,
                         modifier = Modifier.fillMaxWidth().testTag(ProductionCutTags.CANCEL),
                     )
                     cut == null -> InfinityPillButton(
-                        text = stringResource(R.string.p2_export),
+                        text = stringResource(Res.string.p2_export),
                         onClick = {
                             launchAction {
                                 val created = controller.createVersion(sessionId, requireNotNull(episode).id)
@@ -685,14 +756,14 @@ internal fun ProductionCutTab(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         InfinityPillButton(
-                            text = stringResource(R.string.p3_cut_share),
+                            text = stringResource(Res.string.p3_cut_share),
                             onClick = { shareRequest++ },
                             tone = InfinityPillTone.NEUTRAL,
                             icon = Icons.Rounded.Share,
                             modifier = Modifier.weight(1f).testTag(ProductionCutTags.SHARE),
                         )
                         InfinityPillButton(
-                            text = stringResource(R.string.p3_cut_reexport),
+                            text = stringResource(Res.string.p3_cut_reexport),
                             onClick = { launchAction { controller.export(sessionId, cut.id) } },
                             tone = InfinityPillTone.PRIMARY,
                             enabled = !working && !anyRunning,
@@ -700,7 +771,7 @@ internal fun ProductionCutTab(
                         )
                     }
                     else -> InfinityPillButton(
-                        text = stringResource(R.string.p2_export),
+                        text = stringResource(Res.string.p2_export),
                         onClick = { launchAction { controller.export(sessionId, cut.id) } },
                         tone = InfinityPillTone.PRIMARY,
                         enabled = !working && !anyRunning,
@@ -712,7 +783,7 @@ internal fun ProductionCutTab(
         // 保存的剪辑版本可以审核；预演与选定是即时视图，不审核。
         if (cut != null) item("review") {
             ProductionReviewCard(
-                title = stringResource(R.string.production_review_card_title, version.title),
+                title = stringResource(Res.string.production_review_card_title, version.title),
                 production = production,
                 target = ReviewTarget.cut(cut.id),
                 label = listOf(version.title),
@@ -722,11 +793,11 @@ internal fun ProductionCutTab(
             )
         }
         item("packaging") {
-            ProductionSection(stringResource(R.string.p2_packaging)) {
-                ProductionRow(stringResource(R.string.p2_subtitles), icon = Icons.Rounded.Subtitles, value = stringResource(R.string.p2_subtitles_source))
+            ProductionSection(stringResource(Res.string.p2_packaging)) {
+                ProductionRow(stringResource(Res.string.p2_subtitles), icon = Icons.Rounded.Subtitles, value = stringResource(Res.string.p2_subtitles_source))
                 if (cut != null && controller != null) {
                     ProductionRow(
-                        stringResource(R.string.p3_cut_burn_subtitles),
+                        stringResource(Res.string.p3_cut_burn_subtitles),
                         enabled = !working && !running,
                         role = androidx.compose.ui.semantics.Role.Switch,
                         chevron = false,
@@ -735,14 +806,16 @@ internal fun ProductionCutTab(
                         onClick = { launchAction { controller.setBurnSubtitles(sessionId, cut.id, !cut.burnSubtitles) } },
                     )
                 }
-                ProductionRow(stringResource(R.string.p2_titles_effects), icon = Icons.Rounded.Terminal, value = stringResource(R.string.p2_linux_composite))
+                if (supportsVideoEditing) {
+                    ProductionRow(stringResource(Res.string.p2_titles_effects), icon = Icons.Rounded.Terminal, value = stringResource(Res.string.p2_linux_composite))
+                }
             }
         }
         if (cut != null && controller != null) {
             item("delete") {
                 ProductionSection(null) {
                     ProductionRow(
-                        stringResource(R.string.p3_cut_delete),
+                        stringResource(Res.string.p3_cut_delete),
                         titleColor = MaterialTheme.colorScheme.error,
                         enabled = !working && !running,
                         chevron = false,
@@ -754,7 +827,7 @@ internal fun ProductionCutTab(
         }
     }
 
-    if (fullscreenPrevis && activePrevis != null) {
+    if (supportsVideoEditing && fullscreenPrevis && activePrevis != null) {
         ProductionPrevisFullscreenDialog(
             scene = activePrevis,
             controller = previsController,
@@ -807,9 +880,9 @@ internal fun ProductionCutTab(
 
     confirmDelete?.let { target ->
         InfinityConfirmDialog(
-            title = stringResource(R.string.p3_cut_delete),
+            title = stringResource(Res.string.p3_cut_delete),
             message = savedTitle.format(target.number),
-            confirmText = stringResource(R.string.p3_cut_delete),
+            confirmText = stringResource(Res.string.p3_cut_delete),
             onConfirm = {
                 confirmDelete = null
                 controller?.let { c -> launchAction { c.deleteVersion(sessionId, target.id); select(SELECTED_ID) } }

@@ -44,11 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.Production
 import com.promenar.infinity.data.production.ProductionUserAction
 import com.promenar.infinity.data.production.ReviewKind
@@ -73,6 +71,38 @@ import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.production_review_approve
+import com.promenar.infinity.resources.production_review_approve_note
+import com.promenar.infinity.resources.production_review_approved
+import com.promenar.infinity.resources.production_review_approved_queued
+import com.promenar.infinity.resources.production_review_approved_unsent
+import com.promenar.infinity.resources.production_review_collapse
+import com.promenar.infinity.resources.production_review_edit
+import com.promenar.infinity.resources.production_review_entry
+import com.promenar.infinity.resources.production_review_note_optional_approve
+import com.promenar.infinity.resources.production_review_note_optional_reject
+import com.promenar.infinity.resources.production_review_note_placeholder
+import com.promenar.infinity.resources.production_review_note_required_suggest
+import com.promenar.infinity.resources.production_review_pending
+import com.promenar.infinity.resources.production_review_pending_suggestion
+import com.promenar.infinity.resources.production_review_queued
+import com.promenar.infinity.resources.production_review_quick_approve
+import com.promenar.infinity.resources.production_review_reject
+import com.promenar.infinity.resources.production_review_reject_reason
+import com.promenar.infinity.resources.production_review_rejected
+import com.promenar.infinity.resources.production_review_rejected_queued
+import com.promenar.infinity.resources.production_review_rejected_unsent
+import com.promenar.infinity.resources.production_review_retract_approve
+import com.promenar.infinity.resources.production_review_retract_reject
+import com.promenar.infinity.resources.production_review_retract_suggest
+import com.promenar.infinity.resources.production_review_save
+import com.promenar.infinity.resources.production_review_send
+import com.promenar.infinity.resources.production_review_send_count
+import com.promenar.infinity.resources.production_review_suggest
+import com.promenar.infinity.resources.production_review_suggestion_unsent
+import com.promenar.infinity.resources.production_review_unsent
+import org.jetbrains.compose.resources.stringResource
 
 /* 回合制审核的界面构件：页头“发送”、结论标签、结构化反馈、快捷批准与原地展开内联审批槽。 */
 
@@ -94,9 +124,9 @@ internal fun Production.unsentCount(): Int = unsentReviews().size
 internal fun ProductionSendButton(state: ProductionSendState, modifier: Modifier = Modifier) {
     InfinityPillButton(
         text = when {
-            state.queued -> stringResource(R.string.production_review_queued)
-            state.count > 0 -> stringResource(R.string.production_review_send_count, state.count)
-            else -> stringResource(R.string.production_review_send)
+            state.queued -> stringResource(Res.string.production_review_queued)
+            state.count > 0 -> stringResource(Res.string.production_review_send_count, state.count)
+            else -> stringResource(Res.string.production_review_send)
         },
         onClick = state.onSend,
         tone = InfinityPillTone.PRIMARY,
@@ -141,12 +171,12 @@ internal fun Production.verdictAction(target: ReviewTarget, kind: ReviewKind, no
 
 @Composable
 internal fun ReviewChip.spec(): ProductionChipSpec = when (this) {
-    ReviewChip.PENDING -> ProductionChipSpec(stringResource(R.string.production_review_pending), ProductionTone.WARNING)
-    ReviewChip.APPROVED -> ProductionChipSpec(stringResource(R.string.production_review_approved), ProductionTone.SUCCESS)
-    ReviewChip.REJECTED -> ProductionChipSpec(stringResource(R.string.production_review_rejected), ProductionTone.ERROR)
-    ReviewChip.UNSENT -> ProductionChipSpec(stringResource(R.string.production_review_unsent), ProductionTone.INFO)
-    ReviewChip.QUEUED -> ProductionChipSpec(stringResource(R.string.production_review_queued), ProductionTone.INFO)
-    ReviewChip.SUGGESTION_UNSENT -> ProductionChipSpec(stringResource(R.string.production_review_suggestion_unsent), ProductionTone.INFO)
+    ReviewChip.PENDING -> ProductionChipSpec(stringResource(Res.string.production_review_pending), ProductionTone.WARNING)
+    ReviewChip.APPROVED -> ProductionChipSpec(stringResource(Res.string.production_review_approved), ProductionTone.SUCCESS)
+    ReviewChip.REJECTED -> ProductionChipSpec(stringResource(Res.string.production_review_rejected), ProductionTone.ERROR)
+    ReviewChip.UNSENT -> ProductionChipSpec(stringResource(Res.string.production_review_unsent), ProductionTone.INFO)
+    ReviewChip.QUEUED -> ProductionChipSpec(stringResource(Res.string.production_review_queued), ProductionTone.INFO)
+    ReviewChip.SUGGESTION_UNSENT -> ProductionChipSpec(stringResource(Res.string.production_review_suggestion_unsent), ProductionTone.INFO)
 }
 
 /** 列表行右侧的单个标签：结论优先，没有结论时显示未发送的建议。 */
@@ -156,10 +186,10 @@ internal fun Production.reviewChipSpec(target: ReviewTarget, settled: Boolean = 
     val primary = chips.firstOrNull() ?: return null
     // 结论未发送或已排队时并进同一个标签，行内只放一个标签。
     return when {
-        ReviewChip.UNSENT in chips && primary == ReviewChip.APPROVED -> ProductionChipSpec(stringResource(R.string.production_review_approved_unsent), ProductionTone.SUCCESS)
-        ReviewChip.UNSENT in chips && primary == ReviewChip.REJECTED -> ProductionChipSpec(stringResource(R.string.production_review_rejected_unsent), ProductionTone.ERROR)
-        ReviewChip.QUEUED in chips && primary == ReviewChip.APPROVED -> ProductionChipSpec(stringResource(R.string.production_review_approved_queued), ProductionTone.SUCCESS)
-        ReviewChip.QUEUED in chips && primary == ReviewChip.REJECTED -> ProductionChipSpec(stringResource(R.string.production_review_rejected_queued), ProductionTone.ERROR)
+        ReviewChip.UNSENT in chips && primary == ReviewChip.APPROVED -> ProductionChipSpec(stringResource(Res.string.production_review_approved_unsent), ProductionTone.SUCCESS)
+        ReviewChip.UNSENT in chips && primary == ReviewChip.REJECTED -> ProductionChipSpec(stringResource(Res.string.production_review_rejected_unsent), ProductionTone.ERROR)
+        ReviewChip.QUEUED in chips && primary == ReviewChip.APPROVED -> ProductionChipSpec(stringResource(Res.string.production_review_approved_queued), ProductionTone.SUCCESS)
+        ReviewChip.QUEUED in chips && primary == ReviewChip.REJECTED -> ProductionChipSpec(stringResource(Res.string.production_review_rejected_queued), ProductionTone.ERROR)
         else -> primary.spec()
     }
 }
@@ -222,7 +252,7 @@ internal fun ProductionReviewNotes(production: Production, target: ReviewTarget,
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            stringResource(R.string.production_review_reject_reason),
+                            stringResource(Res.string.production_review_reject_reason),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.error,
@@ -240,7 +270,7 @@ internal fun ProductionReviewNotes(production: Production, target: ReviewTarget,
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            stringResource(R.string.production_review_approve_note),
+                            stringResource(Res.string.production_review_approve_note),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = domain.success,
@@ -258,14 +288,14 @@ internal fun ProductionReviewNotes(production: Production, target: ReviewTarget,
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                stringResource(R.string.production_review_pending_suggestion),
+                                stringResource(Res.string.production_review_pending_suggestion),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                stringResource(R.string.production_review_unsent),
+                                stringResource(Res.string.production_review_unsent),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
                             )
@@ -378,16 +408,16 @@ internal fun ProductionInlineReviewSlot(
         val domain = MaterialTheme.infinityDomainColors
         val fieldLabel = stringResource(
             when (selectedKind) {
-                ReviewKind.APPROVE -> R.string.production_review_note_optional_approve
-                ReviewKind.REJECT -> R.string.production_review_note_optional_reject
-                ReviewKind.SUGGEST -> R.string.production_review_note_required_suggest
+                ReviewKind.APPROVE -> Res.string.production_review_note_optional_approve
+                ReviewKind.REJECT -> Res.string.production_review_note_optional_reject
+                ReviewKind.SUGGEST -> Res.string.production_review_note_required_suggest
             },
         )
         val retractTargetKind = production.retractReviewTargetKind(target, selectedKind)
         val retractLabel = when (retractTargetKind) {
-            ReviewKind.APPROVE -> stringResource(R.string.production_review_retract_approve)
-            ReviewKind.REJECT -> stringResource(R.string.production_review_retract_reject)
-            ReviewKind.SUGGEST -> stringResource(R.string.production_review_retract_suggest)
+            ReviewKind.APPROVE -> stringResource(Res.string.production_review_retract_approve)
+            ReviewKind.REJECT -> stringResource(Res.string.production_review_retract_reject)
+            ReviewKind.SUGGEST -> stringResource(Res.string.production_review_retract_suggest)
             null -> null
         }
         val canSave = !saving && (selectedKind != ReviewKind.SUGGEST || noteText.isNotBlank())
@@ -407,17 +437,17 @@ internal fun ProductionInlineReviewSlot(
                         segments = listOf(
                             InfinitySegment(
                                 value = ReviewKind.APPROVE,
-                                label = stringResource(R.string.production_review_approve),
+                                label = stringResource(Res.string.production_review_approve),
                                 leading = { Box(Modifier.size(7.dp).clip(CircleShape).background(domain.success)) },
                             ),
                             InfinitySegment(
                                 value = ReviewKind.REJECT,
-                                label = stringResource(R.string.production_review_reject),
+                                label = stringResource(Res.string.production_review_reject),
                                 leading = { Box(Modifier.size(7.dp).clip(CircleShape).background(scheme.error)) },
                             ),
                             InfinitySegment(
                                 value = ReviewKind.SUGGEST,
-                                label = stringResource(R.string.production_review_suggest),
+                                label = stringResource(Res.string.production_review_suggest),
                                 leading = { Box(Modifier.size(7.dp).clip(CircleShape).background(scheme.primary)) },
                             ),
                         ),
@@ -442,7 +472,7 @@ internal fun ProductionInlineReviewSlot(
                         error = null
                     },
                     label = { Text(fieldLabel) },
-                    placeholder = { Text(stringResource(R.string.production_review_note_placeholder)) },
+                    placeholder = { Text(stringResource(Res.string.production_review_note_placeholder)) },
                     enabled = !saving && !busy,
                     minLines = 2,
                     maxLines = 4,
@@ -484,14 +514,14 @@ internal fun ProductionInlineReviewSlot(
                         Spacer(Modifier.weight(1f))
                     }
                     InfinityPillButton(
-                        text = stringResource(R.string.production_review_collapse),
+                        text = stringResource(Res.string.production_review_collapse),
                         onClick = onDismiss,
                         tone = InfinityPillTone.NEUTRAL,
                         enabled = !saving,
                         compact = true,
                     )
                     InfinityPillButton(
-                        text = stringResource(R.string.production_review_save),
+                        text = stringResource(Res.string.production_review_save),
                         onClick = {
                             saving = true
                             scope.launch {
@@ -558,9 +588,9 @@ internal fun ProductionReviewActions(
         InfinityPillButton(
             text = stringResource(
                 when {
-                    externalExpanded -> R.string.production_review_collapse
-                    hasSavedReview -> R.string.production_review_edit
-                    else -> R.string.production_review_entry
+                    externalExpanded -> Res.string.production_review_collapse
+                    hasSavedReview -> Res.string.production_review_edit
+                    else -> Res.string.production_review_entry
                 },
             ),
             onClick = { onExternalExpandedChange(!externalExpanded) },
@@ -621,7 +651,7 @@ internal fun ProductionReviewActions(
                 exit = quickApproveExit,
             ) {
                 InfinityPillButton(
-                    text = stringResource(R.string.production_review_quick_approve),
+                    text = stringResource(Res.string.production_review_quick_approve),
                     onClick = {
                         quickSaving = true
                         quickError = null
@@ -642,9 +672,9 @@ internal fun ProductionReviewActions(
             InfinityPillButton(
                 text = stringResource(
                     when {
-                        inlineOpen -> R.string.production_review_collapse
-                        hasSavedReview -> R.string.production_review_edit
-                        else -> R.string.production_review_entry
+                        inlineOpen -> Res.string.production_review_collapse
+                        hasSavedReview -> Res.string.production_review_edit
+                        else -> Res.string.production_review_entry
                     },
                 ),
                 onClick = {
@@ -717,19 +747,19 @@ internal fun ProductionUnifiedReviewDialog(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
 
-    val dialogTitle = stringResource(if (hasSavedReview) R.string.production_review_edit else R.string.production_review_entry)
+    val dialogTitle = stringResource(if (hasSavedReview) Res.string.production_review_edit else Res.string.production_review_entry)
     val fieldLabel = stringResource(
         when (selectedKind) {
-            ReviewKind.APPROVE -> R.string.production_review_note_optional_approve
-            ReviewKind.REJECT -> R.string.production_review_note_optional_reject
-            ReviewKind.SUGGEST -> R.string.production_review_note_required_suggest
+            ReviewKind.APPROVE -> Res.string.production_review_note_optional_approve
+            ReviewKind.REJECT -> Res.string.production_review_note_optional_reject
+            ReviewKind.SUGGEST -> Res.string.production_review_note_required_suggest
         },
     )
     val retractTargetKind = production.retractReviewTargetKind(target, selectedKind)
     val retractLabel = when (retractTargetKind) {
-        ReviewKind.APPROVE -> stringResource(R.string.production_review_retract_approve)
-        ReviewKind.REJECT -> stringResource(R.string.production_review_retract_reject)
-        ReviewKind.SUGGEST -> stringResource(R.string.production_review_retract_suggest)
+        ReviewKind.APPROVE -> stringResource(Res.string.production_review_retract_approve)
+        ReviewKind.REJECT -> stringResource(Res.string.production_review_retract_reject)
+        ReviewKind.SUGGEST -> stringResource(Res.string.production_review_retract_suggest)
         null -> null
     }
     val canSave = !saving && (selectedKind != ReviewKind.SUGGEST || noteText.isNotBlank())
@@ -738,7 +768,7 @@ internal fun ProductionUnifiedReviewDialog(
         title = dialogTitle,
         message = "",
         messageSegments = label.takeIf { it.isNotEmpty() },
-        confirmText = stringResource(R.string.production_review_save),
+        confirmText = stringResource(Res.string.production_review_save),
         onConfirm = {
             saving = true
             scope.launch {
@@ -769,17 +799,17 @@ internal fun ProductionUnifiedReviewDialog(
                         segments = listOf(
                             InfinitySegment(
                                 value = ReviewKind.APPROVE,
-                                label = stringResource(R.string.production_review_approve),
+                                label = stringResource(Res.string.production_review_approve),
                                 leading = { Box(Modifier.size(7.dp).clip(CircleShape).background(domain.success)) },
                             ),
                             InfinitySegment(
                                 value = ReviewKind.REJECT,
-                                label = stringResource(R.string.production_review_reject),
+                                label = stringResource(Res.string.production_review_reject),
                                 leading = { Box(Modifier.size(7.dp).clip(CircleShape).background(scheme.error)) },
                             ),
                             InfinitySegment(
                                 value = ReviewKind.SUGGEST,
-                                label = stringResource(R.string.production_review_suggest),
+                                label = stringResource(Res.string.production_review_suggest),
                                 leading = { Box(Modifier.size(7.dp).clip(CircleShape).background(scheme.primary)) },
                             ),
                         ),
@@ -804,7 +834,7 @@ internal fun ProductionUnifiedReviewDialog(
                         error = null
                     },
                     label = { Text(fieldLabel) },
-                    placeholder = { Text(stringResource(R.string.production_review_note_placeholder)) },
+                    placeholder = { Text(stringResource(Res.string.production_review_note_placeholder)) },
                     enabled = !saving,
                     minLines = 3,
                     maxLines = 5,

@@ -74,8 +74,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -84,7 +82,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.Asset
 import com.promenar.infinity.data.production.AssetKind
 import com.promenar.infinity.data.production.AssetStatus
@@ -95,13 +92,11 @@ import com.promenar.infinity.data.production.ProductionStage
 import com.promenar.infinity.data.production.ProductionUserAction
 import com.promenar.infinity.data.production.ReferenceInputMode
 import com.promenar.infinity.data.production.ReviewTarget
-import com.promenar.infinity.data.production.Scene
 import com.promenar.infinity.data.production.Shot
 import com.promenar.infinity.data.production.ShotMode
 import com.promenar.infinity.data.production.StageStatus
 import com.promenar.infinity.data.production.coverPreviewPath
 import com.promenar.infinity.data.production.effectiveReferenceInputMode
-import com.promenar.infinity.domain.mediagen.CharacterReferenceMode
 import com.promenar.infinity.domain.mediagen.MediaChannel
 import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.ui.common.BettboxListGroup
@@ -110,7 +105,6 @@ import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -134,10 +128,55 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_add_shot
+import com.promenar.infinity.resources.p2_all_episodes
+import com.promenar.infinity.resources.p2_composite
+import com.promenar.infinity.resources.p2_edited
+import com.promenar.infinity.resources.p2_field_camera_short
+import com.promenar.infinity.resources.p2_field_dialogue
+import com.promenar.infinity.resources.p2_field_movement_short
+import com.promenar.infinity.resources.p2_field_visual
+import com.promenar.infinity.resources.p2_file_read_failed
+import com.promenar.infinity.resources.p2_logline
+import com.promenar.infinity.resources.p2_look_count
+import com.promenar.infinity.resources.p2_no_shots_split
+import com.promenar.infinity.resources.p2_open_external
+import com.promenar.infinity.resources.p2_open_in_files
+import com.promenar.infinity.resources.p2_outline
+import com.promenar.infinity.resources.p2_progress_compact
+import com.promenar.infinity.resources.p2_ref_count_compact
+import com.promenar.infinity.resources.p2_scene_shots_duration
+import com.promenar.infinity.resources.p2_scenes
+import com.promenar.infinity.resources.p2_separate
+import com.promenar.infinity.resources.p2_sound_bound_character
+import com.promenar.infinity.resources.p2_views_count
+import com.promenar.infinity.resources.p2_voice_badge
+import com.promenar.infinity.resources.p2_waiting_channel
+import com.promenar.infinity.resources.production_panel_asset_usage
+import com.promenar.infinity.resources.production_panel_episode_count
+import com.promenar.infinity.resources.production_panel_episode_number
+import com.promenar.infinity.resources.production_panel_no_assets
+import com.promenar.infinity.resources.production_panel_no_script
+import com.promenar.infinity.resources.production_panel_no_shots
+import com.promenar.infinity.resources.production_panel_scene_number
+import com.promenar.infinity.resources.production_panel_section_bible
+import com.promenar.infinity.resources.production_panel_shot_count
+import com.promenar.infinity.resources.production_panel_stage_not_started
+import com.promenar.infinity.resources.production_panel_stage_script
+import com.promenar.infinity.resources.production_panel_version
+import com.promenar.infinity.resources.production_script_char_count
+import com.promenar.infinity.resources.production_script_collapse
+import com.promenar.infinity.resources.production_script_expand_full
+import com.promenar.infinity.resources.production_script_fullscreen
+import com.promenar.infinity.resources.production_script_loading
+import com.promenar.infinity.resources.production_script_unavailable
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 
 @Composable
 internal fun episodeName(episode: Episode): List<String> {
-    val number = stringResource(R.string.production_panel_episode_number, episode.number)
+    val number = stringResource(Res.string.production_panel_episode_number, episode.number)
     return listOf(number, episode.title).filter(String::isNotBlank).distinctBy { it.filterNot(Char::isWhitespace).lowercase() }
 }
 
@@ -167,9 +206,9 @@ internal fun EpisodeProgressRow(episode: Episode, onClick: () -> Unit) {
         ProductionProgressBar(stats.progress, Modifier.weight(1f))
         Text(
             when {
-                stats.total > 0 -> stringResource(R.string.p2_progress_compact, stats.locked, stats.total)
-                episode.scriptPath != null -> stringResource(R.string.production_panel_stage_script)
-                else -> stringResource(R.string.p2_outline)
+                stats.total > 0 -> stringResource(Res.string.p2_progress_compact, stats.locked, stats.total)
+                episode.scriptPath != null -> stringResource(Res.string.production_panel_stage_script)
+                else -> stringResource(Res.string.p2_outline)
             },
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -263,7 +302,7 @@ private fun ProductionTextPreviewSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 environment.onLocate?.let { locate ->
                     InfinityPillButton(
-                        text = stringResource(R.string.p2_open_in_files),
+                        text = stringResource(Res.string.p2_open_in_files),
                         onClick = { onDismiss(); locate(locateDir) },
                         tone = InfinityPillTone.NEUTRAL,
                         icon = Icons.Rounded.FolderOpen,
@@ -272,7 +311,7 @@ private fun ProductionTextPreviewSheet(
                 }
                 runner?.let { r ->
                     InfinityPillButton(
-                        text = stringResource(R.string.p2_open_external),
+                        text = stringResource(Res.string.p2_open_external),
                         onClick = { onDismiss(); r.openWith(available) },
                         tone = InfinityPillTone.NEUTRAL,
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -293,7 +332,7 @@ private fun ProductionTextPreviewSheet(
                         }
                     },
                     onFailure = {
-                        Text(stringResource(R.string.p2_file_read_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(Res.string.p2_file_read_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     },
                 )
             }
@@ -370,35 +409,35 @@ internal fun ProductionScriptTab(production: Production, busy: Boolean, onRun: (
                         selectedEpisodeId = selectedEpisodeId,
                         onSelect = { selectedEpisodeId = it },
                         trailingSummary = listOfNotNull(
-                            pluralStringResource(R.plurals.production_panel_episode_count, episodes.size, episodes.size),
-                            pluralStringResource(R.plurals.production_panel_shot_count, visibleShotCount, visibleShotCount).takeIf { visibleShotCount > 0 },
+                            pluralStringResource(Res.plurals.production_panel_episode_count, episodes.size, episodes.size),
+                            pluralStringResource(Res.plurals.production_panel_shot_count, visibleShotCount, visibleShotCount).takeIf { visibleShotCount > 0 },
                         ),
                     )
                 }
             }
             production.logline?.takeIf(String::isNotBlank)?.let { logline ->
                 item("logline") {
-                    ProductionSection(stringResource(R.string.p2_logline)) {
+                    ProductionSection(stringResource(Res.string.p2_logline)) {
                         Text(logline, style = MaterialTheme.typography.bodyMedium, modifier = ProductionCardInset)
                     }
                 }
             }
             item("scripts") {
                 if (visibleEpisodes.isEmpty()) {
-                    ProductionSection(if (production.logline.isNullOrBlank()) null else stringResource(R.string.production_panel_stage_script)) {
-                        ProductionMutedRow(stringResource(R.string.production_panel_no_script))
+                    ProductionSection(if (production.logline.isNullOrBlank()) null else stringResource(Res.string.production_panel_stage_script)) {
+                        ProductionMutedRow(stringResource(Res.string.production_panel_no_script))
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!production.logline.isNullOrBlank()) {
-                            ProductionSectionHeader(stringResource(R.string.production_panel_stage_script))
+                            ProductionSectionHeader(stringResource(Res.string.production_panel_stage_script))
                         }
                         visibleEpisodes.forEach { episode ->
                             val title = episodeDisplayName(production, episode).joinToString(" ")
                             val path = episode.scriptPath
                             if (path == null) {
                                 BettboxListGroup {
-                                    ProductionRow(title, icon = Icons.Rounded.Description, subtitle = stringResource(R.string.production_panel_no_script), chevron = false)
+                                    ProductionRow(title, icon = Icons.Rounded.Description, subtitle = stringResource(Res.string.production_panel_no_script), chevron = false)
                                 }
                             } else {
                                 ScriptInlineReadingCard(
@@ -418,16 +457,16 @@ internal fun ProductionScriptTab(production: Production, busy: Boolean, onRun: (
             }
             visibleEpisodes.forEach { episode ->
                 item("scenes-${episode.id}") {
-                    val scenes = stringResource(R.string.p2_scenes)
+                    val scenes = stringResource(Res.string.p2_scenes)
                     val titleSegments = if (production.showEpisodeNumbers()) listOf(episodeDisplayName(production, episode).joinToString(" "), scenes) else null
                     ProductionSection(scenes, titleSegments = titleSegments) {
-                        if (episode.scenes.isEmpty()) ProductionMutedRow(stringResource(R.string.production_panel_no_shots))
+                        if (episode.scenes.isEmpty()) ProductionMutedRow(stringResource(Res.string.production_panel_no_shots))
                         episode.scenes.forEach { scene ->
-                            val chip = if (scene.shots.isEmpty()) ProductionChipSpec(stringResource(R.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
+                            val chip = if (scene.shots.isEmpty()) ProductionChipSpec(stringResource(Res.string.production_panel_stage_not_started), ProductionTone.NEUTRAL)
                             else production.reviewChipSpec(ReviewTarget.scene(episode.id, scene.code), settled = scene.storyboardLocked)
                             ProductionRow(
                                 title = scene.heading,
-                                subtitle = if (scene.shots.isEmpty()) stringResource(R.string.p2_no_shots_split) else stringResource(R.string.p2_scene_shots_duration, scene.shots.size, formatShotSeconds(scene.shots.sumOf { it.durationSeconds })),
+                                subtitle = if (scene.shots.isEmpty()) stringResource(Res.string.p2_no_shots_split) else stringResource(Res.string.p2_scene_shots_duration, scene.shots.size, formatShotSeconds(scene.shots.sumOf { it.durationSeconds })),
                                 leading = { Text(scene.number.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                                 chip = chip,
                                 chevron = false,
@@ -439,7 +478,7 @@ internal fun ProductionScriptTab(production: Production, busy: Boolean, onRun: (
             }
             if (production.bible.isNotEmpty()) {
                 item("bible") {
-                    ProductionSection(stringResource(R.string.production_panel_section_bible)) {
+                    ProductionSection(stringResource(Res.string.production_panel_section_bible)) {
                         production.bible.forEach { document -> ProductionFileRow(document.path, document.title, Icons.AutoMirrored.Rounded.MenuBook, subtitle = document.path) }
                     }
                 }
@@ -556,7 +595,7 @@ private fun ScriptInlineReadingCard(
                 )
                 if (onFullscreen != null) {
                     InfinityPillButton(
-                        text = stringResource(R.string.production_script_fullscreen),
+                        text = stringResource(Res.string.production_script_fullscreen),
                         onClick = onFullscreen,
                         tone = InfinityPillTone.NEUTRAL,
                         icon = Icons.Rounded.OpenInFull,
@@ -658,7 +697,7 @@ private fun ScriptInlineReadingCard(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val charCountText = stringResource(R.string.production_script_char_count, textBody.length)
+                                val charCountText = stringResource(Res.string.production_script_char_count, textBody.length)
                                 Text(
                                     text = charCountText,
                                     style = MaterialTheme.typography.labelSmall,
@@ -668,7 +707,7 @@ private fun ScriptInlineReadingCard(
                                     modifier = Modifier.weight(1f),
                                 )
                                 InfinityPillButton(
-                                    text = stringResource(if (expanded) R.string.production_script_collapse else R.string.production_script_expand_full),
+                                    text = stringResource(if (expanded) Res.string.production_script_collapse else Res.string.production_script_expand_full),
                                     onClick = { expanded = !expanded },
                                     tone = InfinityPillTone.NEUTRAL,
                                     icon = if (expanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
@@ -684,7 +723,7 @@ private fun ScriptInlineReadingCard(
                             ) {
                                 InfinityLoadingIndicator(modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = stringResource(R.string.production_script_loading),
+                                    text = stringResource(Res.string.production_script_loading),
                                     style = MaterialTheme.typography.bodySmall.forReading(),
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -692,7 +731,7 @@ private fun ScriptInlineReadingCard(
                         }
                         else -> {
                             Text(
-                                text = stringResource(R.string.production_script_unavailable),
+                                text = stringResource(Res.string.production_script_unavailable),
                                 style = MaterialTheme.typography.bodySmall.forReading(),
                                 color = scheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -749,7 +788,7 @@ internal fun ProductionStoryboardTab(
     val episode = episodes.firstOrNull { it.id == episodeId } ?: episodes.firstOrNull()
     LazyColumn(contentPadding = ProductionPagePadding, verticalArrangement = Arrangement.spacedBy(ProductionSectionGap)) {
         if (episode == null || episode.scenes.isEmpty()) {
-            item("empty") { ProductionSection(null) { ProductionMutedRow(stringResource(R.string.production_panel_no_shots)) } }
+            item("empty") { ProductionSection(null) { ProductionMutedRow(stringResource(Res.string.production_panel_no_shots)) } }
         }
         if (episode != null && episodes.size > 1) {
             item("episode") { EpisodePicker(episodes, episode, onSelectEpisode) }
@@ -758,12 +797,12 @@ internal fun ProductionStoryboardTab(
             item(key = "scene-${scene.code}") {
                 val sceneTarget = ReviewTarget.scene(episode.id, scene.code)
                 val chip = production.reviewChipSpec(sceneTarget, settled = scene.storyboardLocked)
-                val sceneLabel = listOf(stringResource(R.string.production_panel_scene_number, scene.number), scene.heading)
+                val sceneLabel = listOf(stringResource(Res.string.production_panel_scene_number, scene.number), scene.heading)
                 var reviewOpen by remember(sceneTarget) { mutableStateOf(false) }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ProductionSceneHeader(
                         scene = scene,
-                        meta = listOf(stringResource(R.string.p2_scene_shots_duration, scene.shots.size, formatShotSeconds(scene.shots.sumOf { it.durationSeconds }))),
+                        meta = listOf(stringResource(Res.string.p2_scene_shots_duration, scene.shots.size, formatShotSeconds(scene.shots.sumOf { it.durationSeconds }))),
                         statusChip = chip,
                         action = if (scene.shots.isEmpty()) null else ({
                             ProductionReviewActions(
@@ -795,7 +834,7 @@ internal fun ProductionStoryboardTab(
                     ProductionReviewNotes(production, sceneTarget)
                     if (scene.shots.isEmpty()) {
                         BettboxListGroup {
-                            ProductionRow(stringResource(R.string.p2_no_shots_split), titleColor = MaterialTheme.colorScheme.onSurfaceVariant, chip = ProductionChipSpec(stringResource(R.string.production_panel_stage_not_started), ProductionTone.NEUTRAL))
+                            ProductionRow(stringResource(Res.string.p2_no_shots_split), titleColor = MaterialTheme.colorScheme.onSurfaceVariant, chip = ProductionChipSpec(stringResource(Res.string.production_panel_stage_not_started), ProductionTone.NEUTRAL))
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -807,7 +846,7 @@ internal fun ProductionStoryboardTab(
                     if (!scene.storyboardLocked && services.onAddShot != null) {
                         BettboxListGroup {
                             ProductionRow(
-                                stringResource(R.string.p2_add_shot),
+                                stringResource(Res.string.p2_add_shot),
                                 icon = Icons.Rounded.Add,
                                 titleColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 chevron = false,
@@ -861,9 +900,9 @@ private fun StoryboardShotRow(shot: Shot, production: Production, services: Prod
             val visual = listOfNotNull(shot.visual, shot.performance).filter(String::isNotBlank).joinToString("")
             if (listOfNotNull(shot.camera, shot.cameraMovement, visual.takeIf(String::isNotBlank)).isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    shot.camera?.takeIf(String::isNotBlank)?.let { ShotCardFieldLine(stringResource(R.string.p2_field_camera_short), it) }
-                    shot.cameraMovement?.takeIf(String::isNotBlank)?.let { ShotCardFieldLine(stringResource(R.string.p2_field_movement_short), it, maxLines = 2) }
-                    visual.takeIf(String::isNotBlank)?.let { ShotCardFieldLine(stringResource(R.string.p2_field_visual), it, maxLines = 3, primaryTone = true) }
+                    shot.camera?.takeIf(String::isNotBlank)?.let { ShotCardFieldLine(stringResource(Res.string.p2_field_camera_short), it) }
+                    shot.cameraMovement?.takeIf(String::isNotBlank)?.let { ShotCardFieldLine(stringResource(Res.string.p2_field_movement_short), it, maxLines = 2) }
+                    visual.takeIf(String::isNotBlank)?.let { ShotCardFieldLine(stringResource(Res.string.p2_field_visual), it, maxLines = 3, primaryTone = true) }
                 }
             }
 
@@ -879,7 +918,7 @@ private fun StoryboardShotRow(shot: Shot, production: Production, services: Prod
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            stringResource(R.string.p2_field_dialogue),
+                            stringResource(Res.string.p2_field_dialogue),
                             style = MaterialTheme.typography.labelSmall,
                             color = muted,
                             maxLines = 1,
@@ -982,10 +1021,10 @@ private fun PlanLine(shot: Shot, production: Production, services: ProductionPan
     val channelName = when {
         shot.channelId != null -> services.channelLabelSegments(shot.channelId)
         channel != null -> services.channelLabelSegments(channel.id)
-        else -> listOf(stringResource(R.string.p2_waiting_channel))
+        else -> listOf(stringResource(Res.string.p2_waiting_channel))
     }
     val packing = if (shot.mode == ShotMode.REFERENCE && channel != null) stringResource(
-        if (production.effectiveReferenceInputMode(channel) == ReferenceInputMode.SHEET) R.string.p2_composite else R.string.p2_separate,
+        if (production.effectiveReferenceInputMode(channel) == ReferenceInputMode.SHEET) Res.string.p2_composite else Res.string.p2_separate,
     ) else null
     val allPaths = production.importedReferencePaths(shot)
     val previewPaths = allPaths.take(4)
@@ -999,7 +1038,7 @@ private fun PlanLine(shot: Shot, production: Production, services: ProductionPan
             if (allPaths.isNotEmpty()) {
                 Spacer(Modifier.width(2.dp))
                 Text(
-                    stringResource(R.string.p2_ref_count_compact, allPaths.size),
+                    stringResource(Res.string.p2_ref_count_compact, allPaths.size),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = muted,
                     maxLines = 1,
@@ -1009,9 +1048,9 @@ private fun PlanLine(shot: Shot, production: Production, services: ProductionPan
         }
         Spacer(Modifier.weight(1f))
         val summary = if (channel == null && shot.channelId == null) {
-            listOfNotNull(shot.mode.label(), stringResource(R.string.p2_waiting_channel), stringResource(R.string.p2_edited).takeIf { shot.promptUserEdited })
+            listOfNotNull(shot.mode.label(), stringResource(Res.string.p2_waiting_channel), stringResource(Res.string.p2_edited).takeIf { shot.promptUserEdited })
         } else {
-            planSummarySegments(channelName, shot.mode.label(), packing, shot.promptUserEdited, stringResource(R.string.p2_edited))
+            planSummarySegments(channelName, shot.mode.label(), packing, shot.promptUserEdited, stringResource(Res.string.p2_edited))
         }
         Text(
             summary.joinToString(" · "), // wrap-check: allow 分镜规划摘要与缩略图同排，固定单行省略
@@ -1074,7 +1113,7 @@ internal fun EpisodeFilterPicker(
     if (episodes.size <= 1) return
     val current = selectedEpisodeId?.let { id -> episodes.firstOrNull { it.id == id } }
     var menu by remember { mutableStateOf(false) }
-    val allLabel = stringResource(R.string.p2_all_episodes)
+    val allLabel = stringResource(Res.string.p2_all_episodes)
     val scheme = MaterialTheme.colorScheme
     Box(modifier.fillMaxWidth()) {
         Surface(
@@ -1192,7 +1231,7 @@ internal fun ProductionAssetsTab(
             )
         }
         if (assets.isEmpty()) {
-            item("empty", span = { GridItemSpan(maxLineSpan) }) { ProductionSection(null) { ProductionMutedRow(stringResource(R.string.production_panel_no_assets)) } }
+            item("empty", span = { GridItemSpan(maxLineSpan) }) { ProductionSection(null) { ProductionMutedRow(stringResource(Res.string.production_panel_no_assets)) } }
         }
         items(assets, key = { it.id }) { asset ->
             AssetCard(asset, production, usageCount = production.shotsUsingAsset(asset.id), modifier = Modifier.animateItem(), onClick = {
@@ -1345,7 +1384,7 @@ private fun AssetCard(asset: Asset, production: Production, usageCount: Int = 0,
                                         modifier = Modifier.size(11.dp),
                                     )
                                     Text(
-                                        text = stringResource(R.string.p2_sound_bound_character, boundCharacter.name),
+                                        text = stringResource(Res.string.p2_sound_bound_character, boundCharacter.name),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.infinityDomainColors.overlayContent,
                                         maxLines = 1,
@@ -1362,11 +1401,11 @@ private fun AssetCard(asset: Asset, production: Production, usageCount: Int = 0,
                     )
                 }
                 if (asset.kind == AssetKind.CHARACTER) Row(Modifier.align(Alignment.BottomStart).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (asset.looks.isNotEmpty()) ClipBadge(stringResource(R.string.p2_look_count, asset.looks.size))
-                    if (asset.referenceVoice?.path != null) ClipBadge(stringResource(R.string.p2_voice_badge))
+                    if (asset.looks.isNotEmpty()) ClipBadge(stringResource(Res.string.p2_look_count, asset.looks.size))
+                    if (asset.referenceVoice?.path != null) ClipBadge(stringResource(Res.string.p2_voice_badge))
                 } else if (asset.kind != AssetKind.SOUND && asset.referenceViews.isNotEmpty()) {
                     Row(Modifier.align(Alignment.BottomStart).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ClipBadge(stringResource(R.string.p2_views_count, asset.referenceViews.size))
+                        ClipBadge(stringResource(Res.string.p2_views_count, asset.referenceViews.size))
                     }
                 }
             }
@@ -1381,16 +1420,16 @@ private fun AssetCard(asset: Asset, production: Production, usageCount: Int = 0,
             }
             val subtitle = if (asset.kind == AssetKind.SOUND) {
                 val soundParts = soundMeta + listOfNotNull(
-                    versionNumber?.takeIf { asset.versions.size > 1 }?.let { stringResource(R.string.production_panel_version, it) },
-                    usageCount.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.production_panel_asset_usage, it, it) },
+                    versionNumber?.takeIf { asset.versions.size > 1 }?.let { stringResource(Res.string.production_panel_version, it) },
+                    usageCount.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.production_panel_asset_usage, it, it) },
                 )
                 if (soundParts.isNotEmpty()) soundParts.joinToString(" · ") // wrap-check: allow 声音资产卡片底栏时长与格式固定单行横滑
                 else asset.kind.label()
             } else {
                 val metaParts = listOfNotNull(
-                    versionNumber?.let { stringResource(R.string.production_panel_version, it) },
-                    stringResource(R.string.p2_views_count, asset.referenceViews.size).takeIf { versionNumber == null && asset.referenceViews.isNotEmpty() },
-                    usageCount.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.production_panel_asset_usage, it, it) },
+                    versionNumber?.let { stringResource(Res.string.production_panel_version, it) },
+                    stringResource(Res.string.p2_views_count, asset.referenceViews.size).takeIf { versionNumber == null && asset.referenceViews.isNotEmpty() },
+                    usageCount.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.production_panel_asset_usage, it, it) },
                 )
                 if (metaParts.isNotEmpty()) metaParts.joinToString(" · ") // wrap-check: allow 资产卡片底栏版本号与引用数固定单行横滑
                 else if (asset.kind == AssetKind.CHARACTER && asset.looks.isNotEmpty()) asset.looks.joinToString(" · ") { it.name } // wrap-check: allow 素材网格说明固定单行横滑，右侧为状态

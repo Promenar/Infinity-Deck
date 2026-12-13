@@ -1,11 +1,7 @@
 package com.promenar.infinity.ui.production
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Landscape
@@ -14,17 +10,34 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.*
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_composite
+import com.promenar.infinity.resources.p2_edited
+import com.promenar.infinity.resources.p2_format_generic
+import com.promenar.infinity.resources.p2_format_h3
+import com.promenar.infinity.resources.p2_format_seedance
+import com.promenar.infinity.resources.p2_no_options
+import com.promenar.infinity.resources.p2_separate
+import com.promenar.infinity.resources.p2_slot_back
+import com.promenar.infinity.resources.p2_slot_front
+import com.promenar.infinity.resources.p2_slot_side
+import com.promenar.infinity.resources.p2_task_canceled
+import com.promenar.infinity.resources.p2_task_completed
+import com.promenar.infinity.resources.p2_task_downloading
+import com.promenar.infinity.resources.p2_task_failed
+import com.promenar.infinity.resources.p2_task_queued
+import com.promenar.infinity.resources.p2_task_running
+import com.promenar.infinity.resources.p2_task_submitting
+import com.promenar.infinity.resources.p2_task_unknown
+import com.promenar.infinity.resources.production_wire_pending_registration
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 internal val ProductionPagePadding = PaddingValues(
     start = InfinitySpacing.Large,
@@ -62,7 +75,7 @@ internal fun <T> ProductionOptionSheet(
     options = options.map { (value, label) -> ProductionChoice(value, label) },
     selected = selected,
     onDismiss = onDismiss,
-    emptyText = emptyText ?: stringResource(R.string.p2_no_options),
+    emptyText = emptyText ?: stringResource(Res.string.p2_no_options),
     onSelect = onSelect,
 )
 
@@ -76,19 +89,19 @@ internal fun AssetKind.icon(): ImageVector = when (this) {
 
 @Composable
 internal fun ReferenceSlot.displayName(): String = when (id) {
-    "front" -> stringResource(R.string.p2_slot_front)
-    "side" -> stringResource(R.string.p2_slot_side)
-    "back" -> stringResource(R.string.p2_slot_back)
+    "front" -> stringResource(Res.string.p2_slot_front)
+    "side" -> stringResource(Res.string.p2_slot_side)
+    "back" -> stringResource(Res.string.p2_slot_back)
     else -> name
 }
 
 @Composable
 internal fun ShotPlanSummary(shot: Shot, channel: MediaChannel?, channelLabel: String) {
     val packing = if (shot.mode == ShotMode.REFERENCE && channel != null) stringResource(
-        if (channel.capabilities.characterReferenceMode == CharacterReferenceMode.COMPOSITE) R.string.p2_composite else R.string.p2_separate,
+        if (channel.capabilities.characterReferenceMode == CharacterReferenceMode.COMPOSITE) Res.string.p2_composite else Res.string.p2_separate,
     ) else null
     InfinityMetaLine(
-        planSummarySegments(listOf(channelLabel), shot.mode.label(), packing, shot.promptUserEdited, stringResource(R.string.p2_edited)),
+        planSummarySegments(listOf(channelLabel), shot.mode.label(), packing, shot.promptUserEdited, stringResource(Res.string.p2_edited)),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -96,26 +109,26 @@ internal fun ShotPlanSummary(shot: Shot, channel: MediaChannel?, channelLabel: S
 
 @Composable
 internal fun PromptFormat.label(): String = stringResource(when (this) {
-    PromptFormat.H3 -> R.string.p2_format_h3
-    PromptFormat.SEEDANCE -> R.string.p2_format_seedance
-    PromptFormat.GENERIC -> R.string.p2_format_generic
+    PromptFormat.H3 -> Res.string.p2_format_h3
+    PromptFormat.SEEDANCE -> Res.string.p2_format_seedance
+    PromptFormat.GENERIC -> Res.string.p2_format_generic
 })
 
 @Composable
 internal fun MediaTask.stateLabel(pendingRegistrations: Set<String> = emptySet()): String = stringResource(taskStatusRes(pendingRegistrations))
 
-internal fun MediaTask.taskStatusRes(pendingRegistrations: Set<String>): Int = if (awaitingRegistration(pendingRegistrations)) {
-    R.string.production_wire_pending_registration
+internal fun MediaTask.taskStatusRes(pendingRegistrations: Set<String>): StringResource = if (awaitingRegistration(pendingRegistrations)) {
+    Res.string.production_wire_pending_registration
 } else when (state.name) {
     // 旧数据里的待批准任务升级后转为已取消。
-    "CANCELED", "AWAITING_APPROVAL" -> R.string.p2_task_canceled
-    "QUEUED" -> R.string.p2_task_queued
-    "SUBMITTING" -> R.string.p2_task_submitting
-    "RUNNING" -> R.string.p2_task_running
-    "DOWNLOADING" -> R.string.p2_task_downloading
-    "COMPLETED" -> R.string.p2_task_completed
-    "RESULT_UNKNOWN" -> R.string.p2_task_unknown
-    else -> R.string.p2_task_failed
+    "CANCELED", "AWAITING_APPROVAL" -> Res.string.p2_task_canceled
+    "QUEUED" -> Res.string.p2_task_queued
+    "SUBMITTING" -> Res.string.p2_task_submitting
+    "RUNNING" -> Res.string.p2_task_running
+    "DOWNLOADING" -> Res.string.p2_task_downloading
+    "COMPLETED" -> Res.string.p2_task_completed
+    "RESULT_UNKNOWN" -> Res.string.p2_task_unknown
+    else -> Res.string.p2_task_failed
 }
 
 @Composable

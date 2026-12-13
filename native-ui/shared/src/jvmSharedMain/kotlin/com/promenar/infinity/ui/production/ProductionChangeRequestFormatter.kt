@@ -1,8 +1,6 @@
 package com.promenar.infinity.ui.production
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.CharacterLook
 import com.promenar.infinity.data.production.Production
 import com.promenar.infinity.data.production.ShotAppearance
@@ -15,6 +13,38 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_cast
+import com.promenar.infinity.resources.p2_change_add_character
+import com.promenar.infinity.resources.p2_change_cast_order
+import com.promenar.infinity.resources.p2_change_character_with_look
+import com.promenar.infinity.resources.p2_change_dialogue_line
+import com.promenar.infinity.resources.p2_change_dialogue_line_tone
+import com.promenar.infinity.resources.p2_change_list_sep
+import com.promenar.infinity.resources.p2_change_remove_character
+import com.promenar.infinity.resources.p2_field_camera
+import com.promenar.infinity.resources.p2_field_continuity
+import com.promenar.infinity.resources.p2_field_dialogue
+import com.promenar.infinity.resources.p2_field_duration_short
+import com.promenar.infinity.resources.p2_field_movement
+import com.promenar.infinity.resources.p2_field_performance
+import com.promenar.infinity.resources.p2_field_size
+import com.promenar.infinity.resources.p2_field_sound
+import com.promenar.infinity.resources.p2_field_title
+import com.promenar.infinity.resources.p2_field_transition
+import com.promenar.infinity.resources.p2_field_visual
+import com.promenar.infinity.resources.p2_look
+import com.promenar.infinity.resources.p2_none
+import com.promenar.infinity.resources.p2_reference_slots
+import com.promenar.infinity.resources.p2_shot_content
+import com.promenar.infinity.resources.p2_slot_back
+import com.promenar.infinity.resources.p2_slot_front
+import com.promenar.infinity.resources.p2_slot_side
+import com.promenar.infinity.resources.production_lock_diff_cleared
+import com.promenar.infinity.resources.production_panel_asset_location
+import com.promenar.infinity.resources.production_panel_asset_prop
+import com.promenar.infinity.resources.production_panel_seconds
+import org.jetbrains.compose.resources.stringResource
 
 private val changeDiffJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -73,40 +103,40 @@ internal data class ChangeRequestFormatStrings(
 @Composable
 internal fun rememberChangeRequestFormatStrings(): ChangeRequestFormatStrings {
     val fieldLabels = mapOf(
-        "title" to stringResource(R.string.p2_field_title),
-        "size" to stringResource(R.string.p2_field_size),
-        "camera" to stringResource(R.string.p2_field_camera),
-        "cameraMovement" to stringResource(R.string.p2_field_movement),
-        "durationSeconds" to stringResource(R.string.p2_field_duration_short),
-        "visual" to stringResource(R.string.p2_field_visual),
-        "performance" to stringResource(R.string.p2_field_performance),
-        "dialogue" to stringResource(R.string.p2_field_dialogue),
-        "sound" to stringResource(R.string.p2_field_sound),
-        "transition" to stringResource(R.string.p2_field_transition),
-        "continuity" to stringResource(R.string.p2_field_continuity),
-        "appearances" to stringResource(R.string.p2_cast),
-        "locationAssetId" to stringResource(R.string.production_panel_asset_location),
-        "propAssetIds" to stringResource(R.string.production_panel_asset_prop),
+        "title" to stringResource(Res.string.p2_field_title),
+        "size" to stringResource(Res.string.p2_field_size),
+        "camera" to stringResource(Res.string.p2_field_camera),
+        "cameraMovement" to stringResource(Res.string.p2_field_movement),
+        "durationSeconds" to stringResource(Res.string.p2_field_duration_short),
+        "visual" to stringResource(Res.string.p2_field_visual),
+        "performance" to stringResource(Res.string.p2_field_performance),
+        "dialogue" to stringResource(Res.string.p2_field_dialogue),
+        "sound" to stringResource(Res.string.p2_field_sound),
+        "transition" to stringResource(Res.string.p2_field_transition),
+        "continuity" to stringResource(Res.string.p2_field_continuity),
+        "appearances" to stringResource(Res.string.p2_cast),
+        "locationAssetId" to stringResource(Res.string.production_panel_asset_location),
+        "propAssetIds" to stringResource(Res.string.production_panel_asset_prop),
     )
-    val fallbackField = stringResource(R.string.p2_shot_content)
-    val durationPattern = stringResource(R.string.production_panel_seconds)
-    val charLookPattern = stringResource(R.string.p2_change_character_with_look)
-    val dialoguePattern = stringResource(R.string.p2_change_dialogue_line)
-    val dialogueTonePattern = stringResource(R.string.p2_change_dialogue_line_tone)
+    val fallbackField = stringResource(Res.string.p2_shot_content)
+    val durationPattern = stringResource(Res.string.production_panel_seconds)
+    val charLookPattern = stringResource(Res.string.p2_change_character_with_look)
+    val dialoguePattern = stringResource(Res.string.p2_change_dialogue_line)
+    val dialogueTonePattern = stringResource(Res.string.p2_change_dialogue_line_tone)
 
     return ChangeRequestFormatStrings(
         fieldLabel = { fieldLabels[it] ?: fallbackField },
-        addedCharacter = stringResource(R.string.p2_change_add_character),
-        removedCharacter = stringResource(R.string.p2_change_remove_character),
-        lookLabel = stringResource(R.string.p2_look),
-        slotsLabel = stringResource(R.string.p2_reference_slots),
-        castOrder = stringResource(R.string.p2_change_cast_order),
-        slotFront = stringResource(R.string.p2_slot_front),
-        slotSide = stringResource(R.string.p2_slot_side),
-        slotBack = stringResource(R.string.p2_slot_back),
-        emptyValue = stringResource(R.string.p2_none),
-        clearedValue = stringResource(R.string.production_lock_diff_cleared),
-        itemSeparator = stringResource(R.string.p2_change_list_sep),
+        addedCharacter = stringResource(Res.string.p2_change_add_character),
+        removedCharacter = stringResource(Res.string.p2_change_remove_character),
+        lookLabel = stringResource(Res.string.p2_look),
+        slotsLabel = stringResource(Res.string.p2_reference_slots),
+        castOrder = stringResource(Res.string.p2_change_cast_order),
+        slotFront = stringResource(Res.string.p2_slot_front),
+        slotSide = stringResource(Res.string.p2_slot_side),
+        slotBack = stringResource(Res.string.p2_slot_back),
+        emptyValue = stringResource(Res.string.p2_none),
+        clearedValue = stringResource(Res.string.production_lock_diff_cleared),
+        itemSeparator = stringResource(Res.string.p2_change_list_sep),
         durationText = { sec -> durationPattern.format(sec) },
         characterWithLook = { name, look -> charLookPattern.format(name, look) },
         dialogueLine = { speaker, tone, text ->

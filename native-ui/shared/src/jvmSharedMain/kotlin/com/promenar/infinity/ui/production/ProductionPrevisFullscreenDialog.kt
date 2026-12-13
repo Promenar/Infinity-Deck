@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,12 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.production.PrevisScene
 import com.promenar.infinity.data.production.totalDurationSeconds
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
@@ -61,10 +62,137 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import java.io.File
+import java.util.Locale
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.p2_next_clip
+import com.promenar.infinity.resources.p3_previs_axis
+import com.promenar.infinity.resources.p3_previs_camera_view
+import com.promenar.infinity.resources.p3_previs_cancel
+import com.promenar.infinity.resources.p3_previs_capture_beauty
+import com.promenar.infinity.resources.p3_previs_capture_depth
+import com.promenar.infinity.resources.p3_previs_clay_short
+import com.promenar.infinity.resources.p3_previs_depth_short
+import com.promenar.infinity.resources.p3_previs_exit_fullscreen
+import com.promenar.infinity.resources.p3_previs_grid
+import com.promenar.infinity.resources.p3_previs_orbit_hint
+import com.promenar.infinity.resources.p3_previs_orbit_view
+import com.promenar.infinity.resources.p3_previs_play_short
+import com.promenar.infinity.resources.p3_previs_prev_shot
+import com.promenar.infinity.resources.p3_previs_shot_label_prefix
+import com.promenar.infinity.resources.p3_previs_stop_short
+import com.promenar.infinity.resources.p3_previs_suggest
+import com.promenar.infinity.resources.p3_previs_suggest_confirm
+import com.promenar.infinity.resources.p3_previs_suggest_hint
+import com.promenar.infinity.resources.p3_previs_suggest_title
+import org.jetbrains.compose.resources.stringResource
+
+internal enum class PrevisViewMode(val wireValue: String) {
+    CAMERA("camera"),
+    ORBIT("orbit"),
+}
+
+internal enum class PrevisShaderMode(val wireValue: String) {
+    CLAY("clay"),
+    DEPTH("depth"),
+}
+
+/** 3D 预演视口控制器：Android 由离线 Three.js WebView + MediaCodec 编码器实现；桌面端不启用本地视频剪辑时为降级空实现。 */
+internal expect class PrevisViewportController() {
+    suspend fun captureStillPng(
+        shotIndex: Int,
+        localTime: Double,
+        shaderMode: PrevisShaderMode,
+        width: Int,
+        height: Int,
+    ): ByteArray
+
+    suspend fun exportEpisodeMp4(
+        scene: PrevisScene,
+        width: Int,
+        height: Int,
+        fps: Int = 24,
+        outputFile: File,
+        onProgress: (Float) -> Unit,
+    )
+}
+
+@Composable
+internal expect fun PrevisStageViewport(
+    scene: PrevisScene,
+    controller: PrevisViewportController,
+    shotIndex: Int,
+    localTime: Double,
+    seekGeneration: Int,
+    playing: Boolean,
+    viewMode: PrevisViewMode,
+    shaderMode: PrevisShaderMode,
+    showThirdsGrid: Boolean,
+    showAxisGuide: Boolean,
+    onTick: (shotIndex: Int, localTime: Double, globalTime: Double, playing: Boolean) -> Unit,
+    onComplete: () -> Unit,
+    onEngineError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+)
+
+@Composable
+internal expect fun UnifiedCutMonitorCard(
+    shotIndex: Int,
+    totalShots: Int,
+    playing: Boolean,
+    localTimeSeconds: Double,
+    seekGeneration: Int,
+    currentTimeSeconds: Double,
+    totalDurationSeconds: Double,
+    canPrev: Boolean,
+    canNext: Boolean,
+    playEnabled: Boolean,
+    onPrev: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    previsScene: PrevisScene? = null,
+    previsController: PrevisViewportController? = null,
+    viewMode: PrevisViewMode = PrevisViewMode.CAMERA,
+    shaderMode: PrevisShaderMode = PrevisShaderMode.CLAY,
+    showThirdsGrid: Boolean = true,
+    cameraTelemetry: String? = null,
+    onToggleViewMode: (() -> Unit)? = null,
+    onToggleShaderMode: (() -> Unit)? = null,
+    onToggleGrid: (() -> Unit)? = null,
+    onOpenFullscreen: (() -> Unit)? = null,
+    onPrevisTick: (Int, Double, Double, Boolean) -> Unit = { _, _, _, _ -> },
+    onPrevisComplete: () -> Unit = {},
+    onPrevisError: (String) -> Unit = {},
+    fallbackContent: @Composable () -> Unit = {},
+)
+
+@Composable
+internal expect fun PrevisOverlayPill(
+    text: String,
+    highlighted: Boolean = false,
+    darkSurface: Boolean = true,
+    onClick: (() -> Unit)? = null,
+)
+
+@Composable
+internal expect fun PrevisOverlayIconButton(
+    icon: ImageVector,
+    active: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+)
+
+internal fun formatTimecodeRatio(currentSeconds: Double, totalSeconds: Double): String {
+    val cur = currentSeconds.coerceAtLeast(0.0)
+    val tot = totalSeconds.coerceAtLeast(0.0)
+    return String.format(Locale.US, "%04.1fs / %04.1fs", cur, tot)
+}
 
 /**
  * 全屏 3D 白模预演与自由视角/180° 轴线检查弹窗。
  * 视口模态固定采用深色暗房主题以突出 3D 素模与线性深度灰阶对比，建议输入弹窗保持宿主主题。
+ * 不支持本地视频剪辑与 WebView 3D 预演的平台由能力门控自动收口。
  */
 @Composable
 internal fun ProductionPrevisFullscreenDialog(
@@ -92,7 +220,12 @@ internal fun ProductionPrevisFullscreenDialog(
     onTick: (Int, Double, Double, Boolean) -> Unit,
     onComplete: () -> Unit,
     onEngineError: (String) -> Unit,
+    viewportSlot: (@Composable (Modifier) -> Unit)? = null,
 ) {
+    if (!LocalPlatformCapabilities.current.supportsVideoEditingFfmpeg && viewportSlot == null) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     val shots = scene.shots
     val clampedIndex = shotIndex.coerceIn(0, (shots.size - 1).coerceAtLeast(0))
     val currentShot = shots.getOrNull(clampedIndex)
@@ -127,13 +260,13 @@ internal fun ProductionPrevisFullscreenDialog(
                     ) {
                         InfinityIconButton(
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.p3_previs_exit_fullscreen),
+                            contentDescription = stringResource(Res.string.p3_previs_exit_fullscreen),
                             onClick = onDismiss,
                             tint = scheme.onSurface,
                         )
                         Column(Modifier.weight(1f)) {
                             val prefix = stringResource(
-                                R.string.p3_previs_shot_label_prefix,
+                                Res.string.p3_previs_shot_label_prefix,
                                 clampedIndex + 1,
                                 shots.size.coerceAtLeast(1),
                             )
@@ -156,7 +289,7 @@ internal fun ProductionPrevisFullscreenDialog(
                                 lensLabel,
                                 currentShot?.duration?.let { secondsLabel(it) },
                                 if (viewMode == PrevisViewMode.ORBIT && showAxisGuide) {
-                                    stringResource(R.string.p3_previs_axis)
+                                    stringResource(Res.string.p3_previs_axis)
                                 } else null,
                             )
                             if (meta.isNotEmpty()) {
@@ -180,27 +313,27 @@ internal fun ProductionPrevisFullscreenDialog(
                         ) {
                             PrevisOverlayPill(
                                 text = stringResource(
-                                    if (viewMode == PrevisViewMode.ORBIT) R.string.p3_previs_orbit_view else R.string.p3_previs_camera_view,
+                                    if (viewMode == PrevisViewMode.ORBIT) Res.string.p3_previs_orbit_view else Res.string.p3_previs_camera_view,
                                 ),
                                 highlighted = viewMode == PrevisViewMode.ORBIT,
                                 onClick = onToggleViewMode,
                             )
                             PrevisOverlayPill(
                                 text = stringResource(
-                                    if (shaderMode == PrevisShaderMode.DEPTH) R.string.p3_previs_depth_short else R.string.p3_previs_clay_short,
+                                    if (shaderMode == PrevisShaderMode.DEPTH) Res.string.p3_previs_depth_short else Res.string.p3_previs_clay_short,
                                 ),
                                 highlighted = shaderMode == PrevisShaderMode.DEPTH,
                                 onClick = onToggleShaderMode,
                             )
                             PrevisOverlayPill(
-                                text = stringResource(R.string.p3_previs_axis),
+                                text = stringResource(Res.string.p3_previs_axis),
                                 highlighted = viewMode == PrevisViewMode.ORBIT && showAxisGuide,
                                 onClick = onToggleAxis,
                             )
                             PrevisOverlayIconButton(
                                 icon = Icons.Rounded.GridView,
                                 active = showThirdsGrid,
-                                contentDescription = stringResource(R.string.p3_previs_grid),
+                                contentDescription = stringResource(Res.string.p3_previs_grid),
                                 onClick = onToggleGrid,
                             )
                         }
@@ -215,29 +348,33 @@ internal fun ProductionPrevisFullscreenDialog(
                             .clip(InfinityShapeTokens.Field)
                             .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f), InfinityShapeTokens.Field),
                     ) {
-                        PrevisStageViewport(
-                            scene = scene,
-                            controller = controller,
-                            shotIndex = clampedIndex,
-                            localTime = localTimeSeconds,
-                            seekGeneration = seekGeneration,
-                            playing = playing,
-                            viewMode = viewMode,
-                            shaderMode = shaderMode,
-                            showThirdsGrid = showThirdsGrid,
-                            showAxisGuide = showAxisGuide,
-                            onTick = onTick,
-                            onComplete = onComplete,
-                            onEngineError = onEngineError,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        if (viewportSlot != null) {
+                            viewportSlot(Modifier.fillMaxSize())
+                        } else {
+                            PrevisStageViewport(
+                                scene = scene,
+                                controller = controller,
+                                shotIndex = clampedIndex,
+                                localTime = localTimeSeconds,
+                                seekGeneration = seekGeneration,
+                                playing = playing,
+                                viewMode = viewMode,
+                                shaderMode = shaderMode,
+                                showThirdsGrid = showThirdsGrid,
+                                showAxisGuide = showAxisGuide,
+                                onTick = onTick,
+                                onComplete = onComplete,
+                                onEngineError = onEngineError,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                         if (viewMode == PrevisViewMode.ORBIT) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .padding(12.dp),
                             ) {
-                                PrevisOverlayPill(text = stringResource(R.string.p3_previs_orbit_hint))
+                                PrevisOverlayPill(text = stringResource(Res.string.p3_previs_orbit_hint))
                             }
                         }
                     }
@@ -280,9 +417,9 @@ internal fun ProductionPrevisFullscreenDialog(
                         val canNext = clampedIndex + 1 < shots.size
                         val totalDur = scene.totalDurationSeconds()
                         val playLabel = if (playing) {
-                            "${stringResource(R.string.p3_previs_stop_short)} · ${formatTimecodeRatio(currentTimeSeconds, totalDur)}" // wrap-check: allow 全屏停止胶囊固定单行时间码
+                            "${stringResource(Res.string.p3_previs_stop_short)} · ${formatTimecodeRatio(currentTimeSeconds, totalDur)}" // wrap-check: allow 全屏停止胶囊固定单行时间码
                         } else {
-                            stringResource(R.string.p3_previs_play_short)
+                            stringResource(Res.string.p3_previs_play_short)
                         }
 
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -295,7 +432,7 @@ internal fun ProductionPrevisFullscreenDialog(
                                 ) {
                                     InfinityIconButton(
                                         icon = Icons.Rounded.SkipPrevious,
-                                        contentDescription = stringResource(R.string.p3_previs_prev_shot),
+                                        contentDescription = stringResource(Res.string.p3_previs_prev_shot),
                                         onClick = { if (canPrev) onSelectShot(clampedIndex - 1) },
                                         enabled = canPrev,
                                     )
@@ -308,27 +445,27 @@ internal fun ProductionPrevisFullscreenDialog(
                                     )
                                     InfinityIconButton(
                                         icon = Icons.Rounded.SkipNext,
-                                        contentDescription = stringResource(R.string.p2_next_clip),
+                                        contentDescription = stringResource(Res.string.p2_next_clip),
                                         onClick = { if (canNext) onSelectShot(clampedIndex + 1) },
                                         enabled = canNext,
                                     )
                                     Spacer(Modifier.weight(1f))
                                     InfinityPillButton(
-                                        text = stringResource(R.string.p3_previs_capture_beauty),
+                                        text = stringResource(Res.string.p3_previs_capture_beauty),
                                         onClick = { onCaptureStill(PrevisShaderMode.CLAY) },
                                         enabled = !busyCapture,
                                         icon = Icons.Rounded.PhotoCamera,
                                         compact = true,
                                     )
                                     InfinityPillButton(
-                                        text = stringResource(R.string.p3_previs_capture_depth),
+                                        text = stringResource(Res.string.p3_previs_capture_depth),
                                         onClick = { onCaptureStill(PrevisShaderMode.DEPTH) },
                                         enabled = !busyCapture,
                                         icon = Icons.Rounded.Layers,
                                         compact = true,
                                     )
                                     InfinityPillButton(
-                                        text = stringResource(R.string.p3_previs_suggest),
+                                        text = stringResource(Res.string.p3_previs_suggest),
                                         onClick = { currentShot?.let { suggestDialogShot = it.code } },
                                         enabled = currentShot != null,
                                         icon = Icons.Rounded.RateReview,
@@ -347,12 +484,12 @@ internal fun ProductionPrevisFullscreenDialog(
                                     ) {
                                         InfinityIconButton(
                                             icon = Icons.Rounded.SkipPrevious,
-                                            contentDescription = stringResource(R.string.p3_previs_prev_shot),
+                                            contentDescription = stringResource(Res.string.p3_previs_prev_shot),
                                             onClick = { if (canPrev) onSelectShot(clampedIndex - 1) },
                                             enabled = canPrev,
                                         )
                                         InfinityPillButton(
-                                            text = stringResource(if (playing) R.string.p3_previs_stop_short else R.string.p3_previs_play_short),
+                                            text = stringResource(if (playing) Res.string.p3_previs_stop_short else Res.string.p3_previs_play_short),
                                             onClick = onTogglePlay,
                                             tone = InfinityPillTone.PRIMARY,
                                             icon = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
@@ -360,7 +497,7 @@ internal fun ProductionPrevisFullscreenDialog(
                                         )
                                         InfinityIconButton(
                                             icon = Icons.Rounded.SkipNext,
-                                            contentDescription = stringResource(R.string.p2_next_clip),
+                                            contentDescription = stringResource(Res.string.p2_next_clip),
                                             onClick = { if (canNext) onSelectShot(clampedIndex + 1) },
                                             enabled = canNext,
                                         )
@@ -381,7 +518,7 @@ internal fun ProductionPrevisFullscreenDialog(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         InfinityPillButton(
-                                            text = stringResource(R.string.p3_previs_capture_beauty),
+                                            text = stringResource(Res.string.p3_previs_capture_beauty),
                                             onClick = { onCaptureStill(PrevisShaderMode.CLAY) },
                                             enabled = !busyCapture,
                                             icon = Icons.Rounded.PhotoCamera,
@@ -389,7 +526,7 @@ internal fun ProductionPrevisFullscreenDialog(
                                             modifier = Modifier.weight(1f),
                                         )
                                         InfinityPillButton(
-                                            text = stringResource(R.string.p3_previs_capture_depth),
+                                            text = stringResource(Res.string.p3_previs_capture_depth),
                                             onClick = { onCaptureStill(PrevisShaderMode.DEPTH) },
                                             enabled = !busyCapture,
                                             icon = Icons.Rounded.Layers,
@@ -397,7 +534,7 @@ internal fun ProductionPrevisFullscreenDialog(
                                             modifier = Modifier.weight(1f),
                                         )
                                         InfinityPillButton(
-                                            text = stringResource(R.string.p3_previs_suggest),
+                                            text = stringResource(Res.string.p3_previs_suggest),
                                             onClick = { currentShot?.let { suggestDialogShot = it.code } },
                                             enabled = currentShot != null,
                                             icon = Icons.Rounded.RateReview,
@@ -418,7 +555,7 @@ internal fun ProductionPrevisFullscreenDialog(
         InfinityBottomSheet(
             show = true,
             onDismiss = { suggestDialogShot = null },
-            title = stringResource(R.string.p3_previs_suggest_title),
+            title = stringResource(Res.string.p3_previs_suggest_title),
         ) {
             Column(
                 modifier = Modifier
@@ -434,8 +571,8 @@ internal fun ProductionPrevisFullscreenDialog(
                 InfinityTextField(
                     value = suggestText,
                     onValueChange = { suggestText = it.take(500) },
-                    label = { Text(stringResource(R.string.p3_previs_suggest)) },
-                    placeholder = { Text(stringResource(R.string.p3_previs_suggest_hint)) },
+                    label = { Text(stringResource(Res.string.p3_previs_suggest)) },
+                    placeholder = { Text(stringResource(Res.string.p3_previs_suggest_hint)) },
                     textStyle = LocalTextStyle.current.forInput(),
                     minLines = 3,
                     maxLines = 5,
@@ -446,12 +583,12 @@ internal fun ProductionPrevisFullscreenDialog(
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                 ) {
                     InfinityPillButton(
-                        text = stringResource(R.string.p3_previs_cancel),
+                        text = stringResource(Res.string.p3_previs_cancel),
                         onClick = { suggestDialogShot = null },
                         modifier = Modifier.weight(1f),
                     )
                     InfinityPillButton(
-                        text = stringResource(R.string.p3_previs_suggest_confirm),
+                        text = stringResource(Res.string.p3_previs_suggest_confirm),
                         onClick = {
                             val note = suggestText.trim()
                             if (note.isNotEmpty()) {

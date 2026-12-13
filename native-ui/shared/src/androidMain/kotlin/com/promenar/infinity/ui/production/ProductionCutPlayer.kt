@@ -42,15 +42,15 @@ import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 沿用会话媒体播放会话与后台暂停规则，播放完成后进入下一个镜头。 */
 @Composable
-internal fun ProductionCutPlayer(
+internal actual fun ProductionCutPlayer(
     clip: ProductionCutClip?,
     playing: Boolean,
     onComplete: () -> Unit,
     onStop: () -> Unit,
-    clipIndex: Int = 0,
-    totalClips: Int = 0,
-    isPreviewMode: Boolean = true,
-    embeddedInMonitor: Boolean = false,
+    clipIndex: Int,
+    totalClips: Int,
+    isPreviewMode: Boolean,
+    embeddedInMonitor: Boolean,
 ) {
     val environment = LocalWorkspaceMedia.current
     val complete by rememberUpdatedState(onComplete)
