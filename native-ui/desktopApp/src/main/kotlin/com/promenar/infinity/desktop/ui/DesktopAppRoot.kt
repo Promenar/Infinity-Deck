@@ -34,19 +34,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicNone
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
@@ -59,7 +54,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -271,11 +265,11 @@ internal fun DesktopAppRoot(
             }
         }
 
-        // 动态收缩 macOS 原生侧栏毛玻璃矩形：侧栏折叠仅覆盖 76dp 导航轨，展开覆盖 76dp + 272dp，绝不渗入中栏阅读区。
+        // 动态收缩 macOS 原生侧栏毛玻璃矩形：侧栏折叠仅覆盖 76dp 导航轨，展开覆盖 76dp + 1dp 分隔线 + 272dp 侧栏（349dp），绝不渗入中栏阅读区。
         LaunchedEffect(railBoundsDp, sidebarExpanded) {
             if (railBoundsDp.width > 0f && railBoundsDp.height > 0f) {
                 val materialWidth = if (sidebarExpanded) {
-                    railBoundsDp.width + DESKTOP_SIDEBAR_WIDTH_DP
+                    railBoundsDp.width + DESKTOP_DIVIDER_WIDTH_DP + DESKTOP_SIDEBAR_WIDTH_DP
                 } else {
                     railBoundsDp.width
                 }
@@ -377,6 +371,7 @@ internal fun DesktopAppRoot(
                                         graph = graph,
                                         onOpenRecording = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.RECORDING)) },
                                         onOpenChat = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.CHAT)) },
+                                        onOpenTheater = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.THEATER)) },
                                         onOpenSync = { onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SYNC)) },
                                         onShowNotice = { noticeText = it },
                                     )
@@ -444,9 +439,6 @@ internal fun DesktopAppRoot(
                     onToggleDark = {
                         scope.launch { graph.settingsStore.setDarkMode(!settings.darkMode) }
                         onUiStateChange(uiState.copy(commandPaletteOpen = false))
-                    },
-                    onToggleChatSidebar = {
-                        onUiStateChange(uiState.copy(chatSidebarVisible = !uiState.chatSidebarVisible, commandPaletteOpen = false))
                     },
                     onToggleInspector = {
                         onUiStateChange(uiState.copy(inspectorVisible = !uiState.inspectorVisible, commandPaletteOpen = false))
@@ -599,31 +591,16 @@ private fun RailItem(
     }
 }
 
-private data class LibrarySlotSection(
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-)
-
-private val librarySlotSections = listOf(
-    LibrarySlotSection("概览", "本地工作区与资产入口", Icons.Rounded.Storage),
-    LibrarySlotSection("问资料", "基于知识库检索回答", Icons.Rounded.AutoAwesome),
-    LibrarySlotSection("知识文档", "索引集合与文件浏览", Icons.Rounded.Description),
-    LibrarySlotSection("长期记忆", "跨会话记忆条目管理", Icons.Rounded.Psychology),
-    LibrarySlotSection("知识图谱", "实体与关系网络视图", Icons.Rounded.Hub),
-    LibrarySlotSection("对话片段", "收藏与摘录归档", Icons.Rounded.Bookmark),
-)
-
 /**
- * 「资料 (⌘3)」一级主标签标准路由槽位：
- * 对齐 Android `LibraryScreen` 双栏导航拓扑与 `DESIGN_SYSTEM.md` 原语，仅读取真实本地目录与服务计数，
- * 零伪造文档数据，并与「离线录音 (⌘5)」「对话」「跨设备同步与备份」直接互通。
+ * 「资料 (⌘3)」默认视图：呈现本机工作区目录、Finder 浏览、真实本地资产统计，以及离线录音与跨设备同步直达入口；
+ * 调用方可经 `DesktopAppRoot(..., libraryContent = ...)` 传入独立资料视图。
  */
 @Composable
 private fun DesktopLibraryRouteSlot(
     graph: DesktopAppGraph,
     onOpenRecording: () -> Unit,
     onOpenChat: () -> Unit,
+    onOpenTheater: () -> Unit,
     onOpenSync: () -> Unit,
     onShowNotice: (String) -> Unit,
 ) {
@@ -632,15 +609,18 @@ private fun DesktopLibraryRouteSlot(
     val sessions by graph.chatService.sessions.collectAsState()
     val recordingState by graph.recordingService.state.collectAsState()
     val rooms by graph.theaterService.rooms.collectAsState()
-    var selectedSection by remember { mutableIntStateOf(0) }
 
     val workspaceDir = remember(settings.workspaceRootPath, graph.paths.workspacesDir) {
         settings.workspaceRootPath.takeIf { it.isNotBlank() }?.let { File(it) } ?: graph.paths.workspacesDir
     }
-    val activeSection = librarySlotSections[selectedSection]
+    val openWorkspaceInFinder = {
+        if (!DesktopHostDialogs.openInFinder(workspaceDir)) {
+            onShowNotice("工作区目录：${workspaceDir.absolutePath}")
+        }
+    }
 
     Row(Modifier.fillMaxSize()) {
-        // 1. 左栏（272dp）：资料分类导航
+        // 1. 左栏（272dp）：真实可用的本地工作区与关联工具入口
         Column(
             modifier = Modifier
                 .width(DESKTOP_SIDEBAR_WIDTH_DP.dp)
@@ -656,21 +636,25 @@ private fun DesktopLibraryRouteSlot(
                     .padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                DesktopListGroup {
-                    librarySlotSections.forEachIndexed { idx, item ->
-                        DesktopSettingsItem(
-                            title = item.title,
-                            subtitle = item.subtitle,
-                            icon = item.icon,
-                            selected = idx == selectedSection,
-                            onClick = { selectedSection = idx },
-                        )
-                        if (idx < librarySlotSections.lastIndex) DesktopHairline()
-                    }
+                DesktopSettingsSection(title = "本地工作区") {
+                    DesktopSettingsItem(
+                        title = "工作区概览",
+                        subtitle = "本机目录与数据统计",
+                        icon = Icons.Rounded.Storage,
+                        selected = true,
+                    )
+                    DesktopHairline()
+                    DesktopSettingsItem(
+                        title = "在 Finder 中浏览",
+                        subtitle = "打开本机工作区文件夹",
+                        icon = Icons.Rounded.FolderOpen,
+                        showChevron = true,
+                        onClick = openWorkspaceInFinder,
+                    )
                 }
                 DesktopSettingsSection(
                     title = "关联工具",
-                    footer = "离线录音与跨设备资料同步均直接读写本机共享数据库。",
+                    footer = "离线录音与跨设备同步均直接读写本机共享数据库。",
                 ) {
                     DesktopSettingsItem(
                         title = "离线录音与纪要",
@@ -692,11 +676,12 @@ private fun DesktopLibraryRouteSlot(
         }
         DesktopVerticalDivider()
 
-        // 2. 右侧主舞台
+        // 2. 右侧主舞台：本机目录与真实本地资产统计
         Column(Modifier.weight(1f).fillMaxHeight().background(scheme.background)) {
             DesktopPaneHeader(
-                title = activeSection.title,
-                subtitle = activeSection.subtitle,
+                title = "工作区与本地资料",
+                subtitle = workspaceDir.absolutePath,
+                subtitleMono = true,
                 horizontalPadding = 24.dp,
                 trailing = {
                     DesktopButton(
@@ -710,11 +695,7 @@ private fun DesktopLibraryRouteSlot(
                         icon = Icons.Rounded.FolderOpen,
                         tone = DesktopButtonTone.TONAL,
                         compact = true,
-                        onClick = {
-                            if (!DesktopHostDialogs.openInFinder(workspaceDir)) {
-                                onShowNotice("工作区目录：${workspaceDir.absolutePath}")
-                            }
-                        },
+                        onClick = openWorkspaceInFinder,
                     )
                 },
             )
@@ -728,66 +709,62 @@ private fun DesktopLibraryRouteSlot(
                         .padding(horizontal = 28.dp, vertical = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    if (selectedSection == 0) {
-                        DesktopSettingsSection(
-                            title = "本机工作区与数据概览",
-                            footer = "所有会话、剧场、录音与资料索引共用同一本机数据目录，可通过跨设备同步与 Android 端双向互通。",
-                        ) {
-                            DesktopKeyValueRow(
-                                label = "工作区根目录",
-                                value = workspaceDir.absolutePath,
-                                monoValue = true,
-                            )
-                            DesktopHairline()
-                            DesktopValueRow(
-                                title = "对话会话",
-                                subtitle = "当前数据库中的全部会话记录",
-                                value = "${sessions.size} 个",
-                                icon = Icons.Rounded.ChatBubbleOutline,
-                                onClick = onOpenChat,
-                            )
-                            DesktopHairline()
-                            DesktopValueRow(
-                                title = "离线录音与纪要",
-                                subtitle = "本机音频与离线转写文稿",
-                                value = "${recordingState.recordings.size} 条",
-                                icon = Icons.Rounded.MicNone,
-                                onClick = onOpenRecording,
-                            )
-                            DesktopHairline()
-                            DesktopValueRow(
-                                title = "剧场房间",
-                                subtitle = "含角色档案、世界书与状态板",
-                                value = "${rooms.size} 间",
-                                icon = Icons.Rounded.TheaterComedy,
-                                showChevron = false,
-                            )
-                        }
-                        DesktopBanner(
-                            title = "资料库持续完善中",
-                            message = "可先通过跨设备同步从手机迁入已有知识库与记忆数据，或在本地工作区管理文件。",
-                            tone = DesktopBannerTone.INFO,
-                            actionLabel = "前往跨设备同步",
-                            onAction = onOpenSync,
+                    DesktopSettingsSection(
+                        title = "本机工作区与数据概览",
+                        footer = "所有会话、剧场、录音与工作区文件共用同一本机数据目录，可通过跨设备同步与 Android 端双向互通。",
+                    ) {
+                        DesktopKeyValueRow(
+                            label = "工作区根目录",
+                            value = workspaceDir.absolutePath,
+                            monoValue = true,
                         )
-                    } else {
-                        Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
-                            DesktopEmptyState(
-                                icon = activeSection.icon,
-                                title = activeSection.title,
-                                description = "该分区即将开放完整检索与编辑功能，现可直接打开本地工作区目录或前往离线录音。",
-                                primaryActionLabel = "打开本地工作区",
-                                primaryActionIcon = Icons.Rounded.FolderOpen,
-                                onPrimaryAction = {
-                                    if (!DesktopHostDialogs.openInFinder(workspaceDir)) {
-                                        onShowNotice("工作区目录：${workspaceDir.absolutePath}")
-                                    }
-                                },
-                                secondaryActionLabel = "前往离线录音",
-                                secondaryActionIcon = Icons.Rounded.MicNone,
-                                onSecondaryAction = onOpenRecording,
-                            )
-                        }
+                        DesktopHairline()
+                        DesktopKeyValueRow(
+                            label = "本机数据目录",
+                            value = graph.paths.dataDir.absolutePath,
+                            monoValue = true,
+                        )
+                        DesktopHairline()
+                        DesktopValueRow(
+                            title = "对话会话",
+                            subtitle = "当前数据库中的全部会话记录",
+                            value = "${sessions.size} 个",
+                            icon = Icons.Rounded.ChatBubbleOutline,
+                            onClick = onOpenChat,
+                        )
+                        DesktopHairline()
+                        DesktopValueRow(
+                            title = "离线录音与纪要",
+                            subtitle = "本机音频与离线转写文稿",
+                            value = "${recordingState.recordings.size} 条",
+                            icon = Icons.Rounded.MicNone,
+                            onClick = onOpenRecording,
+                        )
+                        DesktopHairline()
+                        DesktopValueRow(
+                            title = "剧场房间",
+                            subtitle = "含角色档案、世界书与状态板",
+                            value = "${rooms.size} 间",
+                            icon = Icons.Rounded.TheaterComedy,
+                            onClick = onOpenTheater,
+                        )
+                    }
+                    DesktopSettingsSection(title = "常用操作") {
+                        DesktopSettingsItem(
+                            title = "打开本机工作区目录",
+                            subtitle = "在 Finder 中管理本地项目与参考文件",
+                            icon = Icons.Rounded.FolderOpen,
+                            showChevron = true,
+                            onClick = openWorkspaceInFinder,
+                        )
+                        DesktopHairline()
+                        DesktopSettingsItem(
+                            title = "跨设备同步资料库与备份",
+                            subtitle = "与手机同内网加密直连或导入导出离线归档",
+                            icon = Icons.Rounded.Sync,
+                            showChevron = true,
+                            onClick = onOpenSync,
+                        )
                     }
                 }
             }
@@ -803,7 +780,6 @@ private fun DesktopCommandPaletteOverlay(
     onSelectChatSession: (String) -> Unit,
     onSelectTheaterRoom: (String) -> Unit,
     onToggleDark: () -> Unit,
-    onToggleChatSidebar: () -> Unit,
     onToggleInspector: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -820,7 +796,6 @@ private fun DesktopCommandPaletteOverlay(
             Triple("切换到：离线录音", "⌘5") { onSelectWorkspace(DesktopWorkspace.RECORDING) },
             Triple("打开：跨设备同步与备份", "设置") { onSelectWorkspace(DesktopWorkspace.SYNC) },
             Triple("切换深色黑曜石 / 浅色云白主题", "⌘⇧D", onToggleDark),
-            Triple("展开 / 收起左侧会话栏", "⌘\\", onToggleChatSidebar),
             Triple("展开 / 收起右侧检视器", "⌘⌥I", onToggleInspector),
         )
         val sessionCmds = sessions.take(5).map { s ->

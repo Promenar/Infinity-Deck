@@ -357,9 +357,6 @@ private fun FrameWindowScope.DesktopWindowContent(
     val chooseWorkspace: (DesktopWorkspace) -> Unit = {
         uiState = uiState.copy(workspace = it, commandPaletteOpen = false)
     }
-    val toggleChatSidebar = {
-        uiState = uiState.copy(chatSidebarVisible = !uiState.chatSidebarVisible)
-    }
     val toggleInspector = { uiState = uiState.copy(inspectorVisible = !uiState.inspectorVisible) }
     val toggleDark = {
         scope.launch { graph.settingsStore.setDarkMode(!settings.darkMode) }
@@ -373,7 +370,6 @@ private fun FrameWindowScope.DesktopWindowContent(
         terminal = activeTerminal,
         chooseWorkspace = chooseWorkspace,
         close = close,
-        toggleChatSidebar = toggleChatSidebar,
         toggleInspector = toggleInspector,
         toggleDark = toggleDark,
         toggleCommands = toggleCommands,
@@ -419,7 +415,6 @@ private fun FrameWindowScope.DesktopMenuBar(
     terminal: DesktopTerminalController?,
     chooseWorkspace: (DesktopWorkspace) -> Unit,
     close: () -> Unit,
-    toggleChatSidebar: () -> Unit,
     toggleInspector: () -> Unit,
     toggleDark: () -> Unit,
     toggleCommands: () -> Unit,
@@ -433,7 +428,6 @@ private fun FrameWindowScope.DesktopMenuBar(
     val syncLabel = strings.workspaces.getOrNull(3) ?: DesktopWorkspace.SYNC.label
     val settingsLabel = strings.workspaces.getOrNull(4) ?: DesktopWorkspace.SETTINGS.label
     val libraryLabel = if (isChinese) DesktopWorkspace.LIBRARY.label else "Library"
-    val sidebarLabel = if (isChinese) "会话侧边栏" else "Session Sidebar"
 
     MenuBar {
         Menu(strings.file) {
@@ -453,7 +447,6 @@ private fun FrameWindowScope.DesktopMenuBar(
             }
         }
         Menu(strings.view) {
-            Item(sidebarLabel, shortcut = KeyShortcut(Key.Backslash, meta = true), onClick = toggleChatSidebar)
             Item(strings.inspector, shortcut = KeyShortcut(Key.I, alt = true, meta = true), onClick = toggleInspector)
             Item(strings.appearance, shortcut = KeyShortcut(Key.D, shift = true, meta = true), onClick = toggleDark)
             Item(strings.commands, shortcut = KeyShortcut(Key.K, meta = true), onClick = toggleCommands)
