@@ -36,7 +36,6 @@ import com.promenar.infinity.navigation.isPaneRootEntry
 import com.promenar.infinity.navigation.trackSettingsPaneStack
 import com.promenar.infinity.ui.MainTabsState
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
-import com.promenar.infinity.ui.hub.UserSettingsHomeScreen
 
 /** 双列时左列（设置目录）宽度。 */
 internal val SettingsListPaneWidth = 320.dp
@@ -46,7 +45,7 @@ private const val SettingsTwoPaneMinBodyWidthDp = 700
 private const val NavigationRailWidthDp = 80
 private const val SettingsTwoPaneMinHeightDp = 480
 
-/** 窗口足够宽（折叠屏内屏、平板）时设置页分两列；600–780dp 之间仍是单列整页。 */
+/** 窗口足够宽（折叠屏内屏、平板或桌面宽窗）时设置页分两列；600–780dp 之间仍是单列整页。 */
 internal fun settingsTwoPaneAvailable(widthDp: Int, heightDp: Int): Boolean =
     widthDp - NavigationRailWidthDp >= SettingsTwoPaneMinBodyWidthDp && heightDp >= SettingsTwoPaneMinHeightDp
 
@@ -59,9 +58,10 @@ internal fun SettingsTwoPane(
     state: MainTabsState,
     onNavigateToSecondary: (String) -> Unit,
     paneGraph: NavGraphBuilder.(SettingsNavigator) -> Unit,
+    homeContent: @Composable (onNavigateToSecondary: (String) -> Unit, selectedRoute: String?) -> Unit,
 ) {
     val paneNav = rememberNavController()
-    // 右列层级由栈顶变化推出；与右列导航一同跨 Activity 重建保存，条目 id 在恢复后不变。
+    // 右列层级由栈顶变化推出；与右列导航一同跨配置变更保存，条目 id 在恢复后不变。
     var paneEntries by rememberSaveable(stateSaver = SettingsPaneEntriesSaver) { mutableStateOf(emptyList<SettingsPaneEntry>()) }
     val openOutside by rememberUpdatedState(onNavigateToSecondary)
     val navigator = remember(paneNav) {
@@ -74,7 +74,9 @@ internal fun SettingsTwoPane(
             val entry = controller.currentBackStackEntry ?: return@OnDestinationChangedListener
             val route = entry.concreteRoute() ?: return@OnDestinationChangedListener
             paneEntries = trackSettingsPaneStack(
-                paneEntries, SettingsPaneEntry(entry.id, route), controller.previousBackStackEntry?.id,
+                paneEntries,
+                SettingsPaneEntry(entry.id, route),
+                controller.previousBackStackEntry?.id,
             )
             state.settingsStack = paneEntries.map { it.route }
             state.settingsLastRoot = paneEntries.first().route
@@ -102,11 +104,11 @@ internal fun SettingsTwoPane(
 
     Row(modifier = Modifier.fillMaxSize().testTag(SettingsTwoPaneTags.ROOT)) {
         Box(modifier = Modifier.width(SettingsListPaneWidth).fillMaxHeight().testTag(SettingsTwoPaneTags.LIST)) {
-            UserSettingsHomeScreen(
-                onNavigateToSecondary = { route ->
+            homeContent(
+                { route ->
                     if (route in SettingsPaneRoots) selectRoot(route) else onNavigateToSecondary(route)
                 },
-                selectedRoute = state.settingsStack.firstOrNull() ?: state.settingsLastRoot,
+                state.settingsStack.firstOrNull() ?: state.settingsLastRoot,
             )
         }
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

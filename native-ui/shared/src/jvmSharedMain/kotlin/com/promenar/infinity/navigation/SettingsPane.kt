@@ -4,11 +4,51 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.NavOptionsBuilder
+import androidx.savedstate.read
 import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
+import java.nio.charset.StandardCharsets
+
+/**
+ * 纯 JVM RFC-3986 路由片段编码器：语义与 `android.net.Uri.encode` 保持一致（保留未保留字符与子分隔符，
+ * 空格编为 `%20` 而非 `+`，其余字节以大写 UTF-8 百分号编码），避免 `jvmSharedMain` 引入 `android.net.Uri`。
+ */
+internal fun encodeRouteComponent(value: String): String {
+    if (value.isEmpty()) return ""
+    val bytes = value.toByteArray(StandardCharsets.UTF_8)
+    val result = StringBuilder(bytes.size)
+    for (raw in bytes) {
+        val code = raw.toInt() and 0xFF
+        if (isRouteUnescapedChar(code)) {
+            result.append(code.toChar())
+        } else {
+            result.append('%')
+            result.append(HEX_DIGITS[code ushr 4])
+            result.append(HEX_DIGITS[code and 0x0F])
+        }
+    }
+    return result.toString()
+}
+
+private fun isRouteUnescapedChar(code: Int): Boolean =
+    (code in 'a'.code..'z'.code) ||
+        (code in 'A'.code..'Z'.code) ||
+        (code in '0'.code..'9'.code) ||
+        code == '_'.code ||
+        code == '-'.code ||
+        code == '!'.code ||
+        code == '.'.code ||
+        code == '~'.code ||
+        code == '\''.code ||
+        code == '('.code ||
+        code == ')'.code ||
+        code == '*'.code
+
+private const val HEX_DIGITS = "0123456789ABCDEF"
 
 /**
  * 设置子页之间的跳转。主导航中 [outside] 为 null，行为与直接调用 NavController 相同；
@@ -119,7 +159,7 @@ internal fun isSettingsPaneRoute(route: String): Boolean =
  */
 internal fun fillRoutePattern(
     pattern: String,
-    encode: (String) -> String = android.net.Uri::encode,
+    encode: (String) -> String = ::encodeRouteComponent,
     argument: (String) -> String?,
 ): String {
     val path = pattern.substringBefore('?')
@@ -137,8 +177,8 @@ internal fun fillRoutePattern(
 internal fun NavBackStackEntry.concreteRoute(): String? {
     val pattern = destination.route ?: return null
     val args = arguments
-    @Suppress("DEPRECATION")
-    return fillRoutePattern(pattern) { name -> args?.get(name)?.toString() }
+    val argMap = args?.read { toMap() }
+    return fillRoutePattern(pattern) { name -> argMap?.get(name)?.toString() }
 }
 
 private val PLACEHOLDER = Regex("\\{([^}]+)\\}")
@@ -222,8 +262,8 @@ internal class NavControllerSettingsBackStack(private val nav: NavController) : 
 /** 右列返回栈中的一层：条目 id 区分同一路由的不同实例。 */
 internal data class SettingsPaneEntry(val id: String, val route: String)
 
-/** 右列层级跨 Activity 重建保存：条目 id 与路由交替排列。 */
-internal val SettingsPaneEntriesSaver = androidx.compose.runtime.saveable.listSaver<List<SettingsPaneEntry>, String>(
+/** 右列层级跨配置变更保存：条目 id 与路由交替排列。 */
+internal val SettingsPaneEntriesSaver = listSaver<List<SettingsPaneEntry>, String>(
     save = { entries -> entries.flatMap { listOf(it.id, it.route) } },
     restore = { flat -> flat.chunked(2) { SettingsPaneEntry(it[0], it[1]) } },
 )

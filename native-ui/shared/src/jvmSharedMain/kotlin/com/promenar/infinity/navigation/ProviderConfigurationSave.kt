@@ -1,20 +1,27 @@
 package com.promenar.infinity.navigation
 
-import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.CredentialUpdate
 import com.promenar.infinity.data.model.ProviderListItem
 import com.promenar.infinity.data.remote.protocol.ProtocolType
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 /**
- * 提供商表单与首次引导共用的保存入口，返回保存后的提供商 ID。
+ * 提供商表单与首次引导共用的跨端保存入口，返回保存后的提供商 ID。
  * [providerId] 为空时：主提供商尚未配置则写入主提供商，使 Tier 3 兜底生效；否则新增额外提供商。
  */
 internal suspend fun saveProviderConfiguration(
-    app: InfinityApplication,
+    providerManager: ProviderManager,
+    updateMainProvider: suspend (
+        protocolType: ProtocolType,
+        baseUrl: String,
+        credential: CredentialUpdate,
+        model: String,
+        name: String?,
+        useBuiltInProxy: Boolean,
+    ) -> Unit,
     providerId: String?,
     protocolType: ProtocolType,
     baseUrl: String,
@@ -23,7 +30,6 @@ internal suspend fun saveProviderConfiguration(
     name: String?,
     useBuiltInProxy: Boolean? = null,
 ): String = withContext(Dispatchers.IO) {
-    val providerManager = ProviderManager.getInstance()
     val existingSummary = providerId?.let(providerManager::getProviderSummary)
     val resolvedUseProxy = useBuiltInProxy ?: existingSummary?.useBuiltInProxy ?: false
     val credentialPresent = when (credential) {
@@ -45,7 +51,7 @@ internal suspend fun saveProviderConfiguration(
         null -> {
             val mainConfig = providerManager.getProviderSummary(DEFAULT_PROVIDER_ID)
             if (mainConfig == null || (!mainConfig.hasApiKey && !mainConfig.hasVertexCredentials)) {
-                app.updateProvider(protocolType, baseUrl, credential, model, name, resolvedUseProxy)
+                updateMainProvider(protocolType, baseUrl, credential, model, name, resolvedUseProxy)
                 DEFAULT_PROVIDER_ID
             } else {
                 val id = "extra_${UUID.randomUUID()}"
@@ -54,7 +60,7 @@ internal suspend fun saveProviderConfiguration(
             }
         }
         DEFAULT_PROVIDER_ID -> {
-            app.updateProvider(protocolType, baseUrl, credential, model, name, resolvedUseProxy)
+            updateMainProvider(protocolType, baseUrl, credential, model, name, resolvedUseProxy)
             providerId
         }
         else -> {

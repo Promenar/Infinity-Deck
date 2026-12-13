@@ -1,11 +1,10 @@
 package com.promenar.infinity.ui.hub
 
-import android.app.Application
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.promenar.infinity.InfinityApplication
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.data.agent.AgentMemoryPolicy
 import com.promenar.infinity.data.agent.AgentRetrievalConfig
 import com.promenar.infinity.data.agent.AgentRetrievalMode
@@ -13,20 +12,27 @@ import com.promenar.infinity.data.agent.AgentSubagentModelPolicy
 import com.promenar.infinity.data.agent.KnowledgeFileAccess
 import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.local.db.entity.McpServerEntity
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.model.params.MODEL_DEFAULT_SCHEME_ID
+import com.promenar.infinity.data.model.params.ParameterScheme
+import com.promenar.infinity.data.model.params.SamplingParam
 import com.promenar.infinity.data.model.params.SamplingValues
 import com.promenar.infinity.data.repository.AgentRepository
+import com.promenar.infinity.data.repository.ParameterSchemeRepository
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.model.AgentField
 import com.promenar.infinity.domain.model.AgentFieldUpdate
 import com.promenar.infinity.domain.model.AgentPromptRevision
 import com.promenar.infinity.domain.model.ExecutionMode
-import kotlinx.coroutines.Job
+import com.promenar.infinity.domain.usecase.DeleteAgentUseCase
+import com.promenar.infinity.platform.LegacyImageUri
+import com.promenar.infinity.ui.common.PromptSaveConflictException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
-import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,17 +62,17 @@ data class AgentPromptConflict(val remotePrompt: String)
 enum class AgentEditNotice { ADOPTED_REMOTE_PROMPT, KEPT_MY_PROMPT, ADOPTED_REMOTE, KEPT_MINE, RESTORED }
 
 /** 编辑器保存时发现提示词已被智能体修改；界面改为显示冲突提示条，不显示通用保存失败。 */
-class AgentPromptSaveConflictException : com.promenar.infinity.ui.common.PromptSaveConflictException("提示词已被智能体修改")
+class AgentPromptSaveConflictException : PromptSaveConflictException("提示词已被智能体修改")
 
 class AgentEditViewModel(
     private val agentRepository: AgentRepository,
-    private val avatarImporter: suspend (Uri, String) -> String? = { _, _ -> null },
-    private val avatarCleaner: (Uri) -> Unit = {},
+    private val avatarImporter: suspend (LegacyImageUri, String) -> String? = { _, _ -> null },
+    private val avatarCleaner: (LegacyImageUri) -> Unit = {},
     /** 已登记的自选工作区，用于显示默认工作区的名称与路径。 */
     workspaces: Flow<List<WorkspaceEntity>> = flowOf(emptyList()),
     /** 按模型保存的参数方案；为 null 时不提供方案。 */
-    private val parameterSchemeRepository: com.promenar.infinity.data.repository.ParameterSchemeRepository? = null,
-    private val deleteAgentUseCase: com.promenar.infinity.domain.usecase.DeleteAgentUseCase? = null,
+    private val parameterSchemeRepository: ParameterSchemeRepository? = null,
+    private val deleteAgentUseCase: DeleteAgentUseCase? = null,
     /** 全局 MCP 服务器，供“新会话默认”选择。 */
     mcpServers: Flow<List<McpServerEntity>> = flowOf(emptyList()),
     /** 该智能体当前的会话数，删除确认据此写明将关闭几个会话。 */
@@ -81,13 +87,15 @@ class AgentEditViewModel(
     private val _systemPrompt = MutableStateFlow("")
     private val _selectedModel = MutableStateFlow("")
     private val _selectedColor = MutableStateFlow(Agent(id = "", name = "").color)
-    private val _selectedIcon = MutableStateFlow("✨")
+    private val _selectedIcon = MutableStateFlow(Agent(id = "", name = "").icon)
     private val _avatarPath = MutableStateFlow<String?>(null)
     private val _sampling = MutableStateFlow(SamplingValues())
     private val _reasoningEffort = MutableStateFlow<String?>(null)
+
     /** 本次编辑中最近选用的方案，只用于标出“已修改”，不落库。 */
     private val _baseSchemeId = MutableStateFlow<String?>(null)
     private val _isPinned = MutableStateFlow(false)
+
     /** 智能体检索配置：界面只编辑检索方式与知识库文件访问，其余旧字段原样保留、运行时不读取。 */
     private val _retrievalConfig = MutableStateFlow(AgentRetrievalConfig())
     private val _memoryPolicy = MutableStateFlow(AgentMemoryPolicy())
@@ -103,11 +111,14 @@ class AgentEditViewModel(
     private val _refreshedFields = MutableStateFlow<Set<AgentField>>(emptySet())
     private val _notice = MutableStateFlow<AgentEditNotice?>(null)
     private val _agentId = MutableStateFlow<String?>(null)
+
     /** 预设智能体未自定义名称、描述时显示的本地化文本；远端刷新时沿用同一规则。 */
     private var localizedPresetName: String? = null
     private var localizedPresetDescription: String? = null
+
     /** 提示词编辑器打开时的内容；编辑期间远端提示词与它不同即为冲突。为空表示编辑器未打开。 */
     private var promptEditBase: String? = null
+
     /** 编辑页的写入串行执行，避免两次合并基于同一份基线。 */
     private val writeMutex = Mutex()
     private var remoteJob: Job? = null
@@ -120,14 +131,15 @@ class AgentEditViewModel(
     val selectedColor: StateFlow<String> = _selectedColor.asStateFlow()
     val selectedIcon: StateFlow<String> = _selectedIcon.asStateFlow()
     val avatarPath: StateFlow<String?> = _avatarPath.asStateFlow()
+
     /** 智能体会话默认的采样参数；为空的项按模型默认。 */
     val sampling: StateFlow<SamplingValues> = _sampling.asStateFlow()
     val reasoningEffort: StateFlow<String?> = _reasoningEffort.asStateFlow()
     val baseSchemeId: StateFlow<String?> = _baseSchemeId.asStateFlow()
 
     /** 智能体当前模型的已存方案。 */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val parameterSchemes: StateFlow<List<com.promenar.infinity.data.model.params.ParameterScheme>> = _selectedModel
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val parameterSchemes: StateFlow<List<ParameterScheme>> = _selectedModel
         .flatMapLatest { modelKey ->
             val repository = parameterSchemeRepository
             if (repository == null || modelKey.isBlank()) flowOf(emptyList()) else repository.observeForModel(modelKey)
@@ -137,25 +149,30 @@ class AgentEditViewModel(
     val isPinned: StateFlow<Boolean> = _isPinned.asStateFlow()
     val retrievalConfig: StateFlow<AgentRetrievalConfig> = _retrievalConfig.asStateFlow()
     val memoryPolicy: StateFlow<AgentMemoryPolicy> = _memoryPolicy.asStateFlow()
+
     /** 子代理默认模型与“允许智能体按任务换模型”；存放在检索配置 JSON 中，与记忆权限同一写法。 */
     val subagentModels: StateFlow<AgentSubagentModelPolicy> = _subagentModels.asStateFlow()
     val saveError: StateFlow<AgentEditErrorCode?> = _saveError.asStateFlow()
     val defaultWorkspaceId: StateFlow<String?> = _defaultWorkspaceId.asStateFlow()
+
     /** 新会话默认的执行模式与 MCP 服务器；只影响之后新建的会话。 */
     val executionMode: StateFlow<ExecutionMode> = _executionMode.asStateFlow()
     val toolsEnabledByDefault: StateFlow<Boolean> = _toolsEnabledByDefault.asStateFlow()
     val mcpServerIds: StateFlow<List<String>> = _mcpServerIds.asStateFlow()
     val sessionCount: StateFlow<Int> = _sessionCount.asStateFlow()
+
     /** 非提示词字段的冲突；为空时不显示提示条。 */
     val conflict: StateFlow<AgentEditConflict?> = _conflict.asStateFlow()
+
     /** 提示词编辑器内的冲突。 */
     val promptConflict: StateFlow<AgentPromptConflict?> = _promptConflict.asStateFlow()
+
     /** 刚被智能体静默刷新的字段，界面短暂高亮。 */
     val refreshedFields: StateFlow<Set<AgentField>> = _refreshedFields.asStateFlow()
     val notice: StateFlow<AgentEditNotice?> = _notice.asStateFlow()
 
     /** 提示词历史版本，最新在前。 */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     val promptRevisions: StateFlow<List<AgentPromptRevision>> = _agentId
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else agentRepository.observePromptRevisions(id) }
         .catch { emit(emptyList()) }
@@ -163,6 +180,7 @@ class AgentEditViewModel(
     val mcpServers: StateFlow<List<McpServerEntity>> = mcpServers
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** 默认工作区的登记记录；id 已设置但登记被删除时为 null，界面显示“已删除的工作区”。 */
     val defaultWorkspace: StateFlow<WorkspaceEntity?> = combine(_defaultWorkspaceId, workspaces) { id, all ->
         id?.let { wanted -> all.firstOrNull { it.id == wanted } }
@@ -181,21 +199,27 @@ class AgentEditViewModel(
         combine(_systemPrompt, _selectedModel, _selectedColor) { sp, sm, sc -> Triple(sp, sm, sc) },
         combine(_selectedIcon, _avatarPath, _isPinned) { si, ap, pin -> Triple(si, ap, pin) },
         combine(_sampling, _reasoningEffort, _subagentModels) { values, effort, subagents -> Triple(values, effort, subagents) },
-        combine(_retrievalConfig, _defaultWorkspaceId, _memoryPolicy, combine(_executionMode, _toolsEnabledByDefault, ::Pair), _mcpServerIds) { ret, ws, policy, (mode, tools), mcp ->
+        combine(
+            _retrievalConfig,
+            _defaultWorkspaceId,
+            _memoryPolicy,
+            combine(_executionMode, _toolsEnabledByDefault, ::Pair),
+            _mcpServerIds,
+        ) { ret, ws, policy, (mode, tools), mcp ->
             DefaultsEditState(ret, ws, policy, mode, tools, mcp)
-        }
+        },
     ) { text, (prompt, model, color), (icon, path, pin), (values, effort, subagents), defaults ->
         val initial = text.initial
         initial == null || text.baselineName != text.name || text.baselineDescription != text.description ||
-        initial.defaultWorkspaceId != defaults.defaultWorkspaceId ||
-        initial.systemPrompt != prompt || initial.modelId != model ||
-        initial.color != color || initial.icon != icon || initial.avatarPath != path || initial.isPinned != pin ||
-        initial.memoryPolicy != defaults.memoryPolicy || initial.subagentModelPolicy != subagents ||
-        initial.executionMode != defaults.executionMode || initial.mcpServerIds != defaults.mcpServerIds ||
-        initial.toolsEnabledByDefault != defaults.toolsEnabledByDefault ||
-        (initial.retrievalConfig?.retrievalMode ?: AgentRetrievalMode.AUTO) != defaults.retrievalConfig.retrievalMode ||
-        (initial.retrievalConfig?.knowledgeFileAccess ?: KnowledgeFileAccess.ON_REQUEST) != defaults.retrievalConfig.knowledgeFileAccess ||
-        initial.samplingValues() != values || initial.reasoningEffort != effort
+            initial.defaultWorkspaceId != defaults.defaultWorkspaceId ||
+            initial.systemPrompt != prompt || initial.modelId != model ||
+            initial.color != color || initial.icon != icon || initial.avatarPath != path || initial.isPinned != pin ||
+            initial.memoryPolicy != defaults.memoryPolicy || initial.subagentModelPolicy != subagents ||
+            initial.executionMode != defaults.executionMode || initial.mcpServerIds != defaults.mcpServerIds ||
+            initial.toolsEnabledByDefault != defaults.toolsEnabledByDefault ||
+            (initial.retrievalConfig?.retrievalMode ?: AgentRetrievalMode.AUTO) != defaults.retrievalConfig.retrievalMode ||
+            (initial.retrievalConfig?.knowledgeFileAccess ?: KnowledgeFileAccess.ON_REQUEST) != defaults.retrievalConfig.knowledgeFileAccess ||
+            initial.samplingValues() != values || initial.reasoningEffort != effort
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private var saveJob: Job? = null
@@ -213,33 +237,33 @@ class AgentEditViewModel(
             try {
                 val agent = agentRepository.observeById(agentId).first()
                 if (agent != null) {
-                val displayName = displayName(agent)
-                val displayDescription = displayDescription(agent)
-                _initialAgent.value = agent
-                _initialDisplayName.value = displayName
-                _initialDisplayDescription.value = displayDescription
-                _name.value = displayName
-                _description.value = displayDescription
-                _systemPrompt.value = agent.systemPrompt
-                _selectedModel.value = agent.modelId
-                _selectedColor.value = agent.color
-                _selectedIcon.value = agent.icon
-                _avatarPath.value = agent.avatarPath
-                _isPinned.value = agent.isPinned
-                _sampling.value = agent.samplingValues()
-                _reasoningEffort.value = agent.reasoningEffort
-                _defaultWorkspaceId.value = agent.defaultWorkspaceId
-                _memoryPolicy.value = agent.memoryPolicy
-                _subagentModels.value = agent.subagentModelPolicy
-                _retrievalConfig.value = agent.retrievalConfig ?: AgentRetrievalConfig()
-                _executionMode.value = agent.executionMode
-                _toolsEnabledByDefault.value = agent.toolsEnabledByDefault
-                _mcpServerIds.value = agent.mcpServerIds
-                _agentId.value = agent.id
-                refreshSessionCount()
-                observeRemote(agent.id)
-                _saveError.value = null
-                retryAction = null
+                    val displayName = displayName(agent)
+                    val displayDescription = displayDescription(agent)
+                    _initialAgent.value = agent
+                    _initialDisplayName.value = displayName
+                    _initialDisplayDescription.value = displayDescription
+                    _name.value = displayName
+                    _description.value = displayDescription
+                    _systemPrompt.value = agent.systemPrompt
+                    _selectedModel.value = agent.modelId
+                    _selectedColor.value = agent.color
+                    _selectedIcon.value = agent.icon
+                    _avatarPath.value = agent.avatarPath
+                    _isPinned.value = agent.isPinned
+                    _sampling.value = agent.samplingValues()
+                    _reasoningEffort.value = agent.reasoningEffort
+                    _defaultWorkspaceId.value = agent.defaultWorkspaceId
+                    _memoryPolicy.value = agent.memoryPolicy
+                    _subagentModels.value = agent.subagentModelPolicy
+                    _retrievalConfig.value = agent.retrievalConfig ?: AgentRetrievalConfig()
+                    _executionMode.value = agent.executionMode
+                    _toolsEnabledByDefault.value = agent.toolsEnabledByDefault
+                    _mcpServerIds.value = agent.mcpServerIds
+                    _agentId.value = agent.id
+                    refreshSessionCount()
+                    observeRemote(agent.id)
+                    _saveError.value = null
+                    retryAction = null
                 } else {
                     _saveError.value = AgentEditErrorCode.NOT_FOUND
                     retryAction = { loadAgent(agentId, localizedPresetName, localizedPresetDescription) }
@@ -296,7 +320,7 @@ class AgentEditViewModel(
         scheduleSave()
     }
 
-    fun importAvatar(uri: Uri) {
+    fun importAvatar(uri: LegacyImageUri) {
         val agentId = _initialAgent.value?.id ?: return
         avatarImportJob?.cancel()
         avatarImportJob = viewModelScope.launch {
@@ -335,16 +359,16 @@ class AgentEditViewModel(
     }
 
     fun applyModelDefaultSampling() {
-        _baseSchemeId.value = com.promenar.infinity.data.model.params.MODEL_DEFAULT_SCHEME_ID
+        _baseSchemeId.value = MODEL_DEFAULT_SCHEME_ID
         setSampling(SamplingValues())
     }
 
-    fun applyParameterScheme(scheme: com.promenar.infinity.data.model.params.ParameterScheme) {
+    fun applyParameterScheme(scheme: ParameterScheme) {
         _baseSchemeId.value = scheme.id
         setSampling(scheme.values)
     }
 
-    fun setSamplingParam(param: com.promenar.infinity.data.model.params.SamplingParam, value: Double?) =
+    fun setSamplingParam(param: SamplingParam, value: Double?) =
         setSampling(_sampling.value.with(param, value))
 
     fun saveParameterScheme(name: String, values: SamplingValues) {
@@ -357,7 +381,7 @@ class AgentEditViewModel(
         }
     }
 
-    fun overwriteParameterScheme(scheme: com.promenar.infinity.data.model.params.ParameterScheme, values: SamplingValues) {
+    fun overwriteParameterScheme(scheme: ParameterScheme, values: SamplingValues) {
         val repository = parameterSchemeRepository ?: return
         viewModelScope.launch {
             if (repository.overwrite(scheme.id, values)) {
@@ -367,12 +391,12 @@ class AgentEditViewModel(
         }
     }
 
-    fun renameParameterScheme(scheme: com.promenar.infinity.data.model.params.ParameterScheme, name: String) {
+    fun renameParameterScheme(scheme: ParameterScheme, name: String) {
         val repository = parameterSchemeRepository ?: return
         viewModelScope.launch { repository.rename(scheme.id, name) }
     }
 
-    fun deleteParameterScheme(scheme: com.promenar.infinity.data.model.params.ParameterScheme) {
+    fun deleteParameterScheme(scheme: ParameterScheme) {
         val repository = parameterSchemeRepository ?: return
         viewModelScope.launch { repository.delete(scheme.id) }
     }
@@ -880,42 +904,28 @@ class AgentEditViewModel(
         private const val MAX_MERGE_ATTEMPTS = 3
         private const val REFRESH_HIGHLIGHT_MILLIS = 2_600L
 
-        fun factory(application: Application): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val app = application as InfinityApplication
-                    return AgentEditViewModel(
-                        deleteAgentUseCase = app.deleteAgentUseCase,
-                        parameterSchemeRepository = app.parameterSchemeRepository,
-                        agentRepository = app.agentRepository,
-                        avatarImporter = { uri, slot ->
-                            withContext(Dispatchers.IO) {
-                                com.promenar.infinity.ui.settings.AvatarStore(
-                                    directory = java.io.File(app.filesDir, "avatars"),
-                                    mimeTypeOf = { source ->
-                                        app.contentResolver.getType(source)
-                                            ?: java.net.URLConnection.guessContentTypeFromName(source.path)
-                                    },
-                                    openInput = app.contentResolver::openInputStream,
-                                ).save(uri, slot)
-                            }
-                        },
-                        avatarCleaner = { uri ->
-                            com.promenar.infinity.ui.avatar.AvatarCropFiles.deleteIfOwned(
-                                app.cacheDir,
-                                uri,
-                            )
-                        },
-                        workspaces = app.database.workspaceDao().observeAll(),
-                        mcpServers = app.skillRepository.getAllMcpServers(),
-                        countAgentSessions = { agentId ->
-                            withContext(Dispatchers.IO) {
-                                app.sessionRepository.getAll().count { it.agentId == agentId }
-                            }
-                        },
-                    ) as T
-                }
+        fun provideFactory(
+            agentRepository: AgentRepository,
+            avatarImporter: suspend (LegacyImageUri, String) -> String? = { _, _ -> null },
+            avatarCleaner: (LegacyImageUri) -> Unit = {},
+            workspaces: Flow<List<WorkspaceEntity>> = flowOf(emptyList()),
+            parameterSchemeRepository: ParameterSchemeRepository? = null,
+            deleteAgentUseCase: DeleteAgentUseCase? = null,
+            mcpServers: Flow<List<McpServerEntity>> = flowOf(emptyList()),
+            countAgentSessions: suspend (String) -> Int = { 0 },
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                AgentEditViewModel(
+                    agentRepository = agentRepository,
+                    avatarImporter = avatarImporter,
+                    avatarCleaner = avatarCleaner,
+                    workspaces = workspaces,
+                    parameterSchemeRepository = parameterSchemeRepository,
+                    deleteAgentUseCase = deleteAgentUseCase,
+                    mcpServers = mcpServers,
+                    countAgentSessions = countAgentSessions,
+                )
             }
+        }
     }
 }

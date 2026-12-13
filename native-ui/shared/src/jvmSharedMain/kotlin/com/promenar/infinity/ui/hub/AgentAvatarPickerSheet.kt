@@ -1,13 +1,6 @@
 package com.promenar.infinity.ui.hub
 
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityPanelTabs
-import com.promenar.infinity.ui.common.InfinityPanelTab
-import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.pager.HorizontalPager
-import com.promenar.infinity.ui.theme.InfinityMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -49,9 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,27 +51,76 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.avatar.AvatarSymbol
 import com.promenar.infinity.data.avatar.AvatarSymbolCatalog
 import com.promenar.infinity.data.avatar.AvatarSymbolCategory
 import com.promenar.infinity.domain.avatar.AgentAvatarCodec
 import com.promenar.infinity.domain.avatar.AgentAvatarPalette
 import com.promenar.infinity.domain.avatar.AgentAvatarSpec
+import com.promenar.infinity.platform.LocalAppLocale
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_avatar_category_all
+import com.promenar.infinity.resources.agent_avatar_category_characters
+import com.promenar.infinity.resources.agent_avatar_category_coding
+import com.promenar.infinity.resources.agent_avatar_category_creative
+import com.promenar.infinity.resources.agent_avatar_category_general
+import com.promenar.infinity.resources.agent_avatar_category_learning
+import com.promenar.infinity.resources.agent_avatar_category_life
+import com.promenar.infinity.resources.agent_avatar_category_nature
+import com.promenar.infinity.resources.agent_avatar_category_popular
+import com.promenar.infinity.resources.agent_avatar_category_work
+import com.promenar.infinity.resources.agent_avatar_category_writing
+import com.promenar.infinity.resources.agent_avatar_color
+import com.promenar.infinity.resources.agent_avatar_color_amber
+import com.promenar.infinity.resources.agent_avatar_color_blue
+import com.promenar.infinity.resources.agent_avatar_color_current
+import com.promenar.infinity.resources.agent_avatar_color_cyan
+import com.promenar.infinity.resources.agent_avatar_color_emerald
+import com.promenar.infinity.resources.agent_avatar_color_fuchsia
+import com.promenar.infinity.resources.agent_avatar_color_indigo
+import com.promenar.infinity.resources.agent_avatar_color_lime
+import com.promenar.infinity.resources.agent_avatar_color_orange
+import com.promenar.infinity.resources.agent_avatar_color_pink
+import com.promenar.infinity.resources.agent_avatar_color_rose
+import com.promenar.infinity.resources.agent_avatar_color_slate
+import com.promenar.infinity.resources.agent_avatar_color_violet
+import com.promenar.infinity.resources.agent_avatar_color_yellow
+import com.promenar.infinity.resources.agent_avatar_done
+import com.promenar.infinity.resources.agent_avatar_generated_variant
+import com.promenar.infinity.resources.agent_avatar_photo_hint
+import com.promenar.infinity.resources.agent_avatar_photo_pick
+import com.promenar.infinity.resources.agent_avatar_picker_title
+import com.promenar.infinity.resources.agent_avatar_search_empty
+import com.promenar.infinity.resources.agent_avatar_search_placeholder
+import com.promenar.infinity.resources.agent_avatar_shuffle
+import com.promenar.infinity.resources.agent_avatar_summary_generated
+import com.promenar.infinity.resources.agent_avatar_summary_photo
+import com.promenar.infinity.resources.agent_avatar_summary_symbol
+import com.promenar.infinity.resources.agent_avatar_tab_generated
+import com.promenar.infinity.resources.agent_avatar_tab_photo
+import com.promenar.infinity.resources.agent_avatar_tab_symbols
 import com.promenar.infinity.ui.common.AgentAvatar
 import com.promenar.infinity.ui.common.AgentAvatarArt
 import com.promenar.infinity.ui.common.AvatarSymbolGlyph
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityChip
+import com.promenar.infinity.ui.common.InfinityPanelTab
+import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.parseAgentColor
 import com.promenar.infinity.ui.common.pressFeedback
+import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.ui.testing.UiTags
-import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
+import java.util.Locale
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 选择器的三个页签。 */
 enum class AvatarPickerTab { SYMBOLS, GENERATED, PHOTO }
@@ -142,50 +183,57 @@ internal fun avatarColorOptions(currentHex: String): List<AvatarColorOption> {
 }
 
 @Composable
-private fun AvatarSymbol.label(): String =
-    if (LocalConfiguration.current.locales[0].language == "zh") labelZh else labelEn
+private fun AvatarSymbol.label(): String {
+    val appLocale = LocalAppLocale.current
+    val isZh = if (appLocale == "system" || appLocale.isBlank()) {
+        Locale.getDefault().language == "zh"
+    } else {
+        appLocale.startsWith("zh", ignoreCase = true)
+    }
+    return if (isZh) labelZh else labelEn
+}
 
-private fun AvatarSymbolFilter.labelRes(): Int = when (this) {
-    AvatarSymbolFilter.All -> R.string.agent_avatar_category_all
-    AvatarSymbolFilter.Popular -> R.string.agent_avatar_category_popular
+private fun AvatarSymbolFilter.labelRes(): StringResource = when (this) {
+    AvatarSymbolFilter.All -> Res.string.agent_avatar_category_all
+    AvatarSymbolFilter.Popular -> Res.string.agent_avatar_category_popular
     is AvatarSymbolFilter.Category -> when (category) {
-        AvatarSymbolCategory.GENERAL -> R.string.agent_avatar_category_general
-        AvatarSymbolCategory.CODING -> R.string.agent_avatar_category_coding
-        AvatarSymbolCategory.WRITING -> R.string.agent_avatar_category_writing
-        AvatarSymbolCategory.LEARNING -> R.string.agent_avatar_category_learning
-        AvatarSymbolCategory.WORK -> R.string.agent_avatar_category_work
-        AvatarSymbolCategory.CREATIVE -> R.string.agent_avatar_category_creative
-        AvatarSymbolCategory.LIFE -> R.string.agent_avatar_category_life
-        AvatarSymbolCategory.NATURE -> R.string.agent_avatar_category_nature
-        AvatarSymbolCategory.CHARACTERS -> R.string.agent_avatar_category_characters
+        AvatarSymbolCategory.GENERAL -> Res.string.agent_avatar_category_general
+        AvatarSymbolCategory.CODING -> Res.string.agent_avatar_category_coding
+        AvatarSymbolCategory.WRITING -> Res.string.agent_avatar_category_writing
+        AvatarSymbolCategory.LEARNING -> Res.string.agent_avatar_category_learning
+        AvatarSymbolCategory.WORK -> Res.string.agent_avatar_category_work
+        AvatarSymbolCategory.CREATIVE -> Res.string.agent_avatar_category_creative
+        AvatarSymbolCategory.LIFE -> Res.string.agent_avatar_category_life
+        AvatarSymbolCategory.NATURE -> Res.string.agent_avatar_category_nature
+        AvatarSymbolCategory.CHARACTERS -> Res.string.agent_avatar_category_characters
     }
 }
 
-private fun colorLabelRes(key: String?): Int = when (key) {
-    "indigo" -> R.string.agent_avatar_color_indigo
-    "blue" -> R.string.agent_avatar_color_blue
-    "cyan" -> R.string.agent_avatar_color_cyan
-    "emerald" -> R.string.agent_avatar_color_emerald
-    "lime" -> R.string.agent_avatar_color_lime
-    "yellow" -> R.string.agent_avatar_color_yellow
-    "amber" -> R.string.agent_avatar_color_amber
-    "orange" -> R.string.agent_avatar_color_orange
-    "rose" -> R.string.agent_avatar_color_rose
-    "pink" -> R.string.agent_avatar_color_pink
-    "fuchsia" -> R.string.agent_avatar_color_fuchsia
-    "violet" -> R.string.agent_avatar_color_violet
-    "slate" -> R.string.agent_avatar_color_slate
-    else -> R.string.agent_avatar_color_current
+private fun colorLabelRes(key: String?): StringResource = when (key) {
+    "indigo" -> Res.string.agent_avatar_color_indigo
+    "blue" -> Res.string.agent_avatar_color_blue
+    "cyan" -> Res.string.agent_avatar_color_cyan
+    "emerald" -> Res.string.agent_avatar_color_emerald
+    "lime" -> Res.string.agent_avatar_color_lime
+    "yellow" -> Res.string.agent_avatar_color_yellow
+    "amber" -> Res.string.agent_avatar_color_amber
+    "orange" -> Res.string.agent_avatar_color_orange
+    "rose" -> Res.string.agent_avatar_color_rose
+    "pink" -> Res.string.agent_avatar_color_pink
+    "fuchsia" -> Res.string.agent_avatar_color_fuchsia
+    "violet" -> Res.string.agent_avatar_color_violet
+    "slate" -> Res.string.agent_avatar_color_slate
+    else -> Res.string.agent_avatar_color_current
 }
 
 /** 设置行与选择器头部共用的头像摘要。 */
 @Composable
 internal fun agentAvatarSummary(spec: AgentAvatarSpec, hasPhoto: Boolean): String = when {
-    hasPhoto -> stringResource(R.string.agent_avatar_summary_photo)
-    spec is AgentAvatarSpec.Generated -> stringResource(R.string.agent_avatar_summary_generated)
+    hasPhoto -> stringResource(Res.string.agent_avatar_summary_photo)
+    spec is AgentAvatarSpec.Generated -> stringResource(Res.string.agent_avatar_summary_generated)
     else -> {
         val symbol = AvatarSymbolCatalog.find((spec as AgentAvatarSpec.Symbol).name)
-        stringResource(R.string.agent_avatar_summary_symbol, symbol?.label() ?: spec.name)
+        stringResource(Res.string.agent_avatar_summary_symbol, symbol?.label() ?: spec.name)
     }
 }
 
@@ -249,7 +297,7 @@ internal fun AgentAvatarPickerContent(
                 photoUri != null -> AvatarPickerTab.PHOTO
                 initialSpec is AgentAvatarSpec.Generated -> AvatarPickerTab.GENERATED
                 else -> AvatarPickerTab.SYMBOLS
-            }
+            },
         )
     }
     var query by rememberSaveable { mutableStateOf("") }
@@ -275,7 +323,7 @@ internal fun AgentAvatarPickerContent(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = agentName.ifBlank { stringResource(R.string.agent_avatar_picker_title) },
+                    text = agentName.ifBlank { stringResource(Res.string.agent_avatar_picker_title) },
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -289,7 +337,7 @@ internal fun AgentAvatarPickerContent(
                 )
             }
             InfinityButton(
-                text = stringResource(R.string.agent_avatar_done),
+                text = stringResource(Res.string.agent_avatar_done),
                 onClick = { if (chosen) onConfirm(draftIcon, draftColor) else onDismiss() },
                 variant = InfinityButtonVariant.Primary,
                 modifier = Modifier.testTag(UiTags.AGENT_AVATAR_PICKER_DONE),
@@ -304,9 +352,9 @@ internal fun AgentAvatarPickerContent(
                     value = it,
                     label = stringResource(
                         when (it) {
-                            AvatarPickerTab.SYMBOLS -> R.string.agent_avatar_tab_symbols
-                            AvatarPickerTab.GENERATED -> R.string.agent_avatar_tab_generated
-                            AvatarPickerTab.PHOTO -> R.string.agent_avatar_tab_photo
+                            AvatarPickerTab.SYMBOLS -> Res.string.agent_avatar_tab_symbols
+                            AvatarPickerTab.GENERATED -> Res.string.agent_avatar_tab_generated
+                            AvatarPickerTab.PHOTO -> Res.string.agent_avatar_tab_photo
                         },
                     ),
                     testTag = UiTags.agentAvatarPickerTab(it.name),
@@ -376,7 +424,7 @@ private fun SymbolPane(
         InfinitySearchBar(
             value = query,
             onValueChange = onQueryChange,
-            placeholder = stringResource(R.string.agent_avatar_search_placeholder),
+            placeholder = stringResource(Res.string.agent_avatar_search_placeholder),
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag(UiTags.AGENT_AVATAR_PICKER_SEARCH),
         )
         LazyRow(
@@ -400,7 +448,7 @@ private fun SymbolPane(
             if (symbols.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        text = stringResource(R.string.agent_avatar_search_empty, query.trim()),
+                        text = stringResource(Res.string.agent_avatar_search_empty, query.trim()),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -453,7 +501,7 @@ private fun GeneratedPane(
         ) {
             Spacer(Modifier.weight(1f))
             InfinityPillButton(
-                text = stringResource(R.string.agent_avatar_shuffle),
+                text = stringResource(Res.string.agent_avatar_shuffle),
                 onClick = onShuffle,
                 icon = Icons.Rounded.Refresh,
                 compact = true,
@@ -468,7 +516,7 @@ private fun GeneratedPane(
             items(seeds.size, key = { seeds[it].ifEmpty { "default" } }) { index ->
                 val seed = seeds[index]
                 val selected = seed == selectedSeed
-                val description = stringResource(R.string.agent_avatar_generated_variant, index + 1)
+                val description = stringResource(Res.string.agent_avatar_generated_variant, index + 1)
                 Box(
                     modifier = Modifier
                         .aspectRatio(1f)
@@ -503,13 +551,13 @@ private fun PhotoPane(photoUri: String?, onPickPhoto: () -> Unit) {
             AgentAvatar(icon = "", color = "", seed = "", name = "", photoUri = photoUri, size = 96.dp)
         }
         InfinityButton(
-            text = stringResource(R.string.agent_avatar_photo_pick),
+            text = stringResource(Res.string.agent_avatar_photo_pick),
             onClick = onPickPhoto,
             variant = InfinityButtonVariant.Surface,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(UiTags.AGENT_AVATAR_PICKER_PHOTO),
         )
         Text(
-            text = stringResource(R.string.agent_avatar_photo_hint),
+            text = stringResource(Res.string.agent_avatar_photo_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -522,7 +570,7 @@ private fun ColorPane(selectedHex: String, initialHex: String, onSelect: (String
     val options = remember(initialHex) { avatarColorOptions(initialHex) }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
         Text(
-            text = stringResource(R.string.agent_avatar_color),
+            text = stringResource(Res.string.agent_avatar_color),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -539,7 +587,13 @@ private fun ColorPane(selectedHex: String, initialHex: String, onSelect: (String
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = { onSelect(option.hex) })
+                            .selectable(
+                                selected = selected,
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(option.hex) },
+                            )
                             .semantics { contentDescription = label }
                             .testTag(UiTags.agentAvatarColor(option.key ?: "current")),
                         contentAlignment = Alignment.Center,

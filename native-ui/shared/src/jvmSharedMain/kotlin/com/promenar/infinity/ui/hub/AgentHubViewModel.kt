@@ -1,20 +1,20 @@
 package com.promenar.infinity.ui.hub
 
-import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.promenar.infinity.InfinityApplication
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.domain.model.Agent
+import com.promenar.infinity.domain.model.AgentField
 import com.promenar.infinity.domain.usecase.AgentCreationType
 import com.promenar.infinity.domain.usecase.CreateAgentUseCase
-import com.promenar.infinity.domain.usecase.IdGenerator
+import com.promenar.infinity.domain.usecase.DeleteAgentUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -23,7 +23,7 @@ class AgentHubViewModel(
     private val agentRepository: AgentRepository,
     private val createAgentUseCase: CreateAgentUseCase,
     private val defaultAgents: List<Agent>,
-    private val deleteAgentUseCase: com.promenar.infinity.domain.usecase.DeleteAgentUseCase? = null,
+    private val deleteAgentUseCase: DeleteAgentUseCase? = null,
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -87,7 +87,7 @@ class AgentHubViewModel(
             val current = _dbAgents.value.find { it.id == agentId } ?: return@launch
             val updated = current.copy(isPinned = !current.isPinned)
             // 只写置顶一列，不用列表里的旧副本覆盖智能体或编辑页刚写入的字段。
-            agentRepository.updateFields(agentId, setOf(com.promenar.infinity.domain.model.AgentField.IS_PINNED), updated)
+            agentRepository.updateFields(agentId, setOf(AgentField.IS_PINNED), updated)
             _dbAgents.update { list ->
                 list.map { a -> if (a.id == agentId) updated else a }
             }
@@ -95,18 +95,20 @@ class AgentHubViewModel(
     }
 
     companion object {
-        fun factory(application: Application): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val app = application as InfinityApplication
-                    return AgentHubViewModel(
-                        deleteAgentUseCase = app.deleteAgentUseCase,
-                        agentRepository = app.agentRepository,
-                        createAgentUseCase = app.createAgentUseCase,
-                        defaultAgents = app.defaultAgents,
-                    ) as T
-                }
+        fun provideFactory(
+            agentRepository: AgentRepository,
+            createAgentUseCase: CreateAgentUseCase,
+            defaultAgents: List<Agent>,
+            deleteAgentUseCase: DeleteAgentUseCase? = null,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                AgentHubViewModel(
+                    agentRepository = agentRepository,
+                    createAgentUseCase = createAgentUseCase,
+                    defaultAgents = defaultAgents,
+                    deleteAgentUseCase = deleteAgentUseCase,
+                )
             }
+        }
     }
 }

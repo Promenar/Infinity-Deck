@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.hub
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,14 +25,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.model.AgentPromptRevision
+import com.promenar.infinity.platform.LocalAppLocale
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_prompt_history_caption
+import com.promenar.infinity.resources.agent_prompt_history_chars
+import com.promenar.infinity.resources.agent_prompt_history_close
+import com.promenar.infinity.resources.agent_prompt_history_current
+import com.promenar.infinity.resources.agent_prompt_history_diff_caption
+import com.promenar.infinity.resources.agent_prompt_history_empty
+import com.promenar.infinity.resources.agent_prompt_history_empty_content
+import com.promenar.infinity.resources.agent_prompt_history_is_current
+import com.promenar.infinity.resources.agent_prompt_history_restore
+import com.promenar.infinity.resources.agent_prompt_history_restore_caption
+import com.promenar.infinity.resources.agent_prompt_history_sheet_title
+import com.promenar.infinity.resources.agent_prompt_history_source_agent
+import com.promenar.infinity.resources.agent_prompt_history_source_rollback
+import com.promenar.infinity.resources.agent_prompt_history_source_user
+import com.promenar.infinity.resources.agent_prompt_history_title
+import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
@@ -46,6 +59,12 @@ import com.promenar.infinity.ui.common.diff.FileDiffView
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 当前内容对应的版本：最新一个与当前提示词相同的版本；没有相同内容时为空。 */
 internal fun currentRevisionId(revisions: List<AgentPromptRevision>, currentPrompt: String): String? =
@@ -105,7 +124,7 @@ internal fun AgentPromptHistoryContent(
         ) {
             InfinityBackButton(onClick = onBack)
             Text(
-                text = stringResource(R.string.agent_prompt_history_title),
+                text = stringResource(Res.string.agent_prompt_history_title),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -119,7 +138,7 @@ internal fun AgentPromptHistoryContent(
         ) {
             item {
                 Text(
-                    text = stringResource(R.string.agent_prompt_history_caption),
+                    text = stringResource(Res.string.agent_prompt_history_caption),
                     style = MaterialTheme.typography.bodySmall.forReading(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -127,7 +146,7 @@ internal fun AgentPromptHistoryContent(
             if (revisions.isEmpty()) {
                 item {
                     Text(
-                        text = stringResource(R.string.agent_prompt_history_empty),
+                        text = stringResource(Res.string.agent_prompt_history_empty),
                         style = MaterialTheme.typography.bodyMedium.forReading(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 24.dp).testTag("agent_prompt_history_empty"),
@@ -169,7 +188,7 @@ private fun AgentPromptRevisionRow(revision: AgentPromptRevision, isCurrent: Boo
             InfinityScrollingLine(Modifier.fillMaxWidth()) {
                 Text(
                     text = revision.content.lineSequence().lastOrNull { it.isNotBlank() }
-                        ?: stringResource(R.string.agent_prompt_history_empty_content),
+                        ?: stringResource(Res.string.agent_prompt_history_empty_content),
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurface,
                     maxLines = 1,
@@ -186,28 +205,32 @@ private fun revisionMeta(revision: AgentPromptRevision, isCurrent: Boolean): Lis
     buildList {
         add(revisionTime(revision.createdAt))
         add(revisionSource(revision.source))
-        add(pluralStringResource(R.plurals.agent_prompt_history_chars, revision.content.length, revision.content.length))
-        if (isCurrent) add(stringResource(R.string.agent_prompt_history_current))
+        add(pluralStringResource(Res.plurals.agent_prompt_history_chars, revision.content.length, revision.content.length))
+        if (isCurrent) add(stringResource(Res.string.agent_prompt_history_current))
     }
 
 @Composable
 internal fun revisionSource(source: AgentPromptRevision.Source): String = stringResource(
     when (source) {
-        AgentPromptRevision.Source.USER -> R.string.agent_prompt_history_source_user
-        AgentPromptRevision.Source.AGENT -> R.string.agent_prompt_history_source_agent
-        AgentPromptRevision.Source.ROLLBACK -> R.string.agent_prompt_history_source_rollback
+        AgentPromptRevision.Source.USER -> Res.string.agent_prompt_history_source_user
+        AgentPromptRevision.Source.AGENT -> Res.string.agent_prompt_history_source_agent
+        AgentPromptRevision.Source.ROLLBACK -> Res.string.agent_prompt_history_source_rollback
     },
 )
 
 @Composable
 private fun revisionTime(millis: Long): String {
-    val context = LocalContext.current
-    return remember(millis) {
-        DateUtils.formatDateTime(
-            context,
-            millis,
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR,
-        )
+    val appLocale = LocalAppLocale.current
+    return remember(millis, appLocale) {
+        val locale = if (appLocale == "system" || appLocale.isBlank()) {
+            Locale.getDefault()
+        } else {
+            Locale.forLanguageTag(appLocale)
+        }
+        val pattern = if (locale.language == "zh") "M月d日 HH:mm" else "MMM d, HH:mm"
+        DateTimeFormatter.ofPattern(pattern, locale)
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.ofEpochMilli(millis))
     }
 }
 
@@ -223,7 +246,7 @@ internal fun AgentPromptRevisionSheet(
     InfinityBottomSheet(
         show = revision != null,
         onDismiss = onDismiss,
-        title = revision?.let { stringResource(R.string.agent_prompt_history_sheet_title, revisionTime(it.createdAt), revisionSource(it.source)) },
+        title = revision?.let { stringResource(Res.string.agent_prompt_history_sheet_title, revisionTime(it.createdAt), revisionSource(it.source)) },
     ) {
         val shown = revision ?: return@InfinityBottomSheet
         Column(
@@ -231,7 +254,7 @@ internal fun AgentPromptRevisionSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = stringResource(if (isCurrent) R.string.agent_prompt_history_is_current else R.string.agent_prompt_history_diff_caption),
+                text = stringResource(if (isCurrent) Res.string.agent_prompt_history_is_current else Res.string.agent_prompt_history_diff_caption),
                 style = MaterialTheme.typography.bodySmall.forReading(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -242,13 +265,13 @@ internal fun AgentPromptRevisionSheet(
             )
             InfinityPillRow(Modifier.fillMaxWidth(), stackedSpacing = 8.dp) {
                 InfinityPillButton(
-                    stringResource(if (isCurrent) R.string.agent_prompt_history_close else R.string.common_btn_cancel),
+                    stringResource(if (isCurrent) Res.string.agent_prompt_history_close else Res.string.common_btn_cancel),
                     onDismiss,
                     Modifier.testTag("agent_prompt_revision_close"),
                 )
                 if (!isCurrent) {
                     InfinityPillButton(
-                        stringResource(R.string.agent_prompt_history_restore),
+                        stringResource(Res.string.agent_prompt_history_restore),
                         { onRestore(shown) },
                         Modifier.testTag("agent_prompt_revision_restore"),
                         tone = InfinityPillTone.PRIMARY,
@@ -257,7 +280,7 @@ internal fun AgentPromptRevisionSheet(
             }
             if (!isCurrent) {
                 Text(
-                    text = stringResource(R.string.agent_prompt_history_restore_caption),
+                    text = stringResource(Res.string.agent_prompt_history_restore_caption),
                     style = MaterialTheme.typography.bodySmall.forReading(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
