@@ -1,0 +1,436 @@
+package com.promenar.infinity.ui.story
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.promenar.infinity.data.generation.ChatProviderRouteGate
+import com.promenar.infinity.data.manager.ProviderConfigurationRevision
+import com.promenar.infinity.data.mediagen.cloud.GeminiMediaGenerationBackend
+import com.promenar.infinity.data.mediagen.cloud.KtorCloudMediaHttp
+import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
+import com.promenar.infinity.data.mediagen.cloud.WorkspaceCloudMediaInputSource
+import com.promenar.infinity.data.mediagen.cloud.WorkspaceCloudMediaOutputStore
+import com.promenar.infinity.data.remote.ProviderResolution
+import com.promenar.infinity.data.story.catalog.StoryAvatarFiles
+import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.graph.StoryGraphService
+import com.promenar.infinity.data.story.orchestration.RoutedStoryLlmGateway
+import com.promenar.infinity.data.story.orchestration.StoryPostTurnProcessor
+import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
+import com.promenar.infinity.data.story.orchestration.resolveStoryDefaultChatModelId
+import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
+import com.promenar.infinity.data.tailnet.TailnetConnectGate
+import com.promenar.infinity.data.tailnet.TailnetConnector
+import com.promenar.infinity.data.tailnet.TailnetPhase
+import com.promenar.infinity.data.tailnet.TailnetState
+import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.navigation.InfinityPageStack
+import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.navigation.TheaterPaneTarget
+import com.promenar.infinity.navigation.parseTheaterPaneTarget
+import com.promenar.infinity.platform.LocalKeyValueStoreFactory
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore
+import com.promenar.infinity.ui.chat.LocalDesktopReadAloudCacheDir
+import com.promenar.infinity.ui.chat.LocalInspectorStripLiftStore
+import com.promenar.infinity.ui.theme.ThemePreferenceStore
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+
+/** 桌面端剧场直连网络放行器：不依赖 Android 内置 Tailscale 运行时，由系统网络路由请求。 */
+private object DesktopDirectTailnetConnector : TailnetConnector {
+    override val state: StateFlow<TailnetState> = MutableStateFlow(TailnetState(TailnetPhase.DISABLED)).asStateFlow()
+    override fun isTailnetHost(host: String): Boolean = false
+    override fun isUnreachableWhileDisabled(host: String): Boolean = false
+    override suspend fun ensureStarted(force: Boolean, timeoutMillis: Long): Boolean = false
+}
+
+/**
+ * 绑定单个 [DesktopAppGraph] 实例的真实剧场运行时宿主：
+ * 复用应用图持有的 Room 数据库、`StoryCatalogRepository`、`StoryDefaultModelStore`、`ProviderManager`、
+ * `ProviderRequestRouter`、偏好存储与工作区媒体管线；退出组合时自动取消内部协程作用域，零泄漏。
+ */
+internal class DesktopTheaterRuntimeHost(
+    private val graph: DesktopAppGraph,
+    private val copyToClipboard: (String) -> Unit,
+) : AutoCloseable {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val settingsPreferences = graph.preferences.open("infinity_settings")
+    private val themePreferenceStore = ThemePreferenceStore(
+        preferences = graph.preferences.open(ThemePreferenceStore.PREFERENCES_NAME),
+        observeScope = scope,
+    )
+    private val inspectorKeyValueStore = graph.preferences.open(ChatInspectorPreferenceStore.PREFS_NAME)
+    private val externalKnowledgeService = StoryExternalKnowledgeService(graph.database)
+    private val retrievalService = StoryRetrievalService(graph.database)
+    private val graphService = StoryGraphService(graph.database)
+    private val turnContextBuilder = StoryTurnContextBuilder(
+        db = graph.database,
+        retrieval = retrievalService,
+        graph = graphService,
+        externalKnowledgeService = externalKnowledgeService,
+    )
+    private val defaultModelStore get() = graph.theaterRuntime.defaultModels
+
+    private val storyLlmGateway = RoutedStoryLlmGateway(
+        routeGate = ChatProviderRouteGate(graph.providerRouter),
+        defaultModelId = {
+            val manager = graph.providerManager
+            resolveStoryDefaultChatModelId(
+                theaterDefaultModelId = defaultModelStore.current().chatModelId,
+                legacyModelId = settingsPreferences.getString("default_model", null),
+                summaryModelId = manager.summaryModelId.value,
+                mainConfiguredModelId = manager::getMainConfiguredModelId,
+                providerModels = manager.providerModels.value,
+            ) { id -> graph.providerRouter.resolve(id) is ProviderResolution.Success }
+        },
+        localProviderFactory = { _ -> error("当前桌面端剧场暂未启用本地推理模型，请选择云端聊天模型") },
+        tailnetGate = TailnetConnectGate(DesktopDirectTailnetConnector),
+        contextLength = { id ->
+            graph.providerManager.providerModels.value.firstOrNull { it.id == id }?.contextLength
+        },
+    )
+
+    private val postTurnProcessor = StoryPostTurnProcessor(
+        db = graph.database,
+        applicationScope = scope,
+        access = graph.storyAccessPolicy,
+        retrieval = retrievalService,
+        graph = graphService,
+        embed = { null },
+        gateway = storyLlmGateway,
+        summaryModelId = {
+            graph.providerManager.summaryModelId.value.takeIf {
+                it.isNotBlank() && graph.providerRouter.resolve(it) is ProviderResolution.Success
+            }
+        },
+        lore = null,
+    )
+
+    private lateinit var roomOrchestrator: StoryRoomOrchestrator
+
+    private val roomManager = StoryRoomManager(
+        db = graph.database,
+        catalog = graph.storyCatalogRepository,
+        onRoomDeleted = { id ->
+            if (::roomOrchestrator.isInitialized) roomOrchestrator.beginRoomDeletion(id)
+            graphService.evictSession(id)
+        },
+        onRoomDeletionFinished = { id ->
+            graphService.evictSession(id)
+            if (::roomOrchestrator.isInitialized) roomOrchestrator.endRoomDeletion(id)
+        },
+        externalKnowledgeService = externalKnowledgeService,
+        graph = graphService,
+    )
+
+    private val orchestrator: StoryRoomOrchestrator = StoryRoomOrchestrator(
+        db = graph.database,
+        gateway = storyLlmGateway,
+        access = graph.storyAccessPolicy,
+        contextBuilder = turnContextBuilder,
+        postTurnProcessor = postTurnProcessor,
+        queryEmbed = { null },
+        externalKnowledgeService = externalKnowledgeService,
+        applicationScope = scope,
+        defaultHostModelId = { defaultModelStore.current().hostModelId },
+        roomManager = roomManager,
+    ).also { roomOrchestrator = it }
+
+    private val providerConfigVersion = MutableStateFlow(ProviderConfigurationRevision.current())
+
+    private val snapshotService = StoryRoomSnapshotService(
+        db = graph.database,
+        access = graph.storyAccessPolicy,
+        graph = graphService,
+        liveState = orchestrator.liveState,
+        defaultModels = defaultModelStore.state,
+        loreIndex = null,
+        gateway = storyLlmGateway,
+        modelChanges = providerConfigVersion,
+        externalKnowledgeService = externalKnowledgeService,
+        catalog = graph.storyCatalogRepository,
+    )
+
+    private val readAloudBackend = lazy {
+        val models = ProviderCloudMediaModelSource(graph.providerManager)
+        val http = KtorCloudMediaHttp(graph.providerManager)
+        val inputs = WorkspaceCloudMediaInputSource(graph.s2WorkspaceFiles)
+        val outputs = WorkspaceCloudMediaOutputStore(
+            graph.s2MediaDownloader,
+            graph.s2WorkspaceFiles,
+            graph.s2WorkspaceFiles,
+        )
+        GeminiMediaGenerationBackend(
+            models = models,
+            http = http,
+            inputs = inputs,
+            outputs = outputs,
+            stagingDir = File(graph.paths.cachesDir, "media_audio_staging"),
+        )
+    }
+
+    private val draftStore = TheaterComposerDraftStore()
+
+    // 与 DesktopAppGraph.storyCatalogRepository 使用完全一致的头像受管目录。
+    private val avatarFiles = StoryAvatarFiles(graph.paths.portraitsDir.resolve("avatars"))
+
+    init {
+        scope.launch {
+            merge(
+                graph.providerManager.providers,
+                graph.providerManager.providerModels,
+            ).collect {
+                providerConfigVersion.value += 1L
+            }
+        }
+    }
+
+    val inspectorLiftStore get() = inspectorKeyValueStore
+
+    val dependencies: TheaterHostDependencies = TheaterHostDependencies(
+        catalog = graph.storyCatalogRepository,
+        roomManager = roomManager,
+        snapshotService = snapshotService,
+        orchestrator = orchestrator,
+        defaultModelStore = defaultModelStore,
+        externalKnowledgeService = externalKnowledgeService,
+        avatarFiles = avatarFiles,
+        providerManager = graph.providerManager,
+        themePreferencesFlow = themePreferenceStore.state,
+        readAloudBackend = { readAloudBackend.value },
+        loadAgents = { graph.database.agentDao().getAll() },
+        roomDao = graph.database.storyRoomDao(),
+        artifactDao = graph.database.storyArtifactDao(),
+        backgroundStatusFlow = postTurnProcessor.status,
+        onRetryBackgroundTasks = { sessionId -> postTurnProcessor.retryBackgroundTasks(sessionId) },
+        onEnsureLoreIndexed = { _, _ -> },
+        draftStore = draftStore,
+        draftPersistScope = scope,
+        stagingCacheDir = graph.paths.cachesDir,
+        copyToClipboard = copyToClipboard,
+    )
+
+    override fun close() {
+        scope.cancel()
+    }
+}
+
+@Composable
+private fun ProvideDesktopTheaterHost(
+    graph: DesktopAppGraph,
+    content: @Composable () -> Unit,
+) {
+    val uiActions = LocalPlatformUiActions.current
+    val latestUiActions by rememberUpdatedState(uiActions)
+    val runtime = remember(graph) {
+        DesktopTheaterRuntimeHost(
+            graph = graph,
+            copyToClipboard = { text -> latestUiActions.copyToClipboard(text) },
+        )
+    }
+    DisposableEffect(runtime) {
+        onDispose { runtime.close() }
+    }
+
+    CompositionLocalProvider(
+        LocalTheaterHostDependencies provides runtime.dependencies,
+        LocalDesktopReadAloudCacheDir provides graph.paths.cachesDir,
+        LocalInspectorStripLiftStore provides runtime.inspectorLiftStore,
+        LocalKeyValueStoreFactory provides graph.preferences,
+        content = content,
+    )
+}
+
+private sealed interface DesktopTheaterNarrowPage {
+    data object Hub : DesktopTheaterNarrowPage
+    data class Target(val target: TheaterPaneTarget) : DesktopTheaterNarrowPage
+}
+
+/**
+ * macOS / Desktop 剧场总装工作区入口（供 `:desktopApp` 一行挂载）：
+ * - 宽屏（`>= 680.dp`）呈现完整三栏/双栏真实剧场（房间/角色/设定列表 + 舞台主屏 + 4 页签悬浮/停靠检视器 + 全部编辑器与穿书建房）；
+ * - 窄窗口（`< 680.dp`）自动切换为单页推栈，窗口拉宽时无缝接管当前房间或编辑页；
+ * - 100% 直连 [DesktopAppGraph] 真实剧场引擎、目录仓储、外挂知识库、模型路由与 Skiko 静图/动图立绘裁切。
+ */
+@Composable
+fun DesktopTheaterWorkspaceHost(
+    graph: DesktopAppGraph,
+    initialRoomId: String? = null,
+    onOpenDefaultModels: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val graphKey = graph.paths.dataDir.path
+    var selectedRoomId by rememberSaveable(graphKey) { mutableStateOf(initialRoomId) }
+    var detailRoute by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
+    var narrowTargetRoute by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
+
+    ProvideDesktopTheaterHost(graph = graph) {
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            val widePane = maxWidth >= 680.dp
+
+            // 窗口从窄拉宽时，将栈顶房间或编辑器无缝回收到宽屏右侧承载列。
+            LaunchedEffect(widePane, narrowTargetRoute) {
+                val pending = narrowTargetRoute
+                if (widePane && pending != null) {
+                    val target = parseTheaterPaneTarget(pending)
+                    narrowTargetRoute = null
+                    when (target) {
+                        is TheaterPaneTarget.Room -> {
+                            detailRoute = null
+                            selectedRoomId = target.sessionId
+                        }
+                        null -> Unit
+                        else -> detailRoute = pending
+                    }
+                }
+            }
+
+            if (widePane) {
+                TheaterHubScreen(
+                    selectedRoomId = selectedRoomId,
+                    detailRoute = detailRoute,
+                    onSelectRoomInPane = { roomId ->
+                        detailRoute = null
+                        selectedRoomId = roomId
+                    },
+                    onSelectDetailInPane = { route -> detailRoute = route },
+                    onOpenRoomFullScreen = { roomId ->
+                        detailRoute = null
+                        selectedRoomId = roomId
+                    },
+                    onCreateRoom = { detailRoute = NavDestinations.THEATER_CREATE_ROOM },
+                    onCreateNovelRoom = { detailRoute = NavDestinations.THEATER_CREATE_NOVEL_ROOM },
+                    onEditCharacter = { cardId -> detailRoute = NavDestinations.theaterCharacterEdit(cardId) },
+                    onEditLorebook = { bookId -> detailRoute = NavDestinations.theaterLorebookEdit(bookId) },
+                    onOpenDefaultModels = onOpenDefaultModels,
+                    widePaneMode = true,
+                )
+            } else {
+                val parsedNarrow = remember(narrowTargetRoute) { parseTheaterPaneTarget(narrowTargetRoute) }
+                val pages = remember(parsedNarrow) {
+                    if (parsedNarrow != null) {
+                        listOf(DesktopTheaterNarrowPage.Hub, DesktopTheaterNarrowPage.Target(parsedNarrow))
+                    } else {
+                        listOf(DesktopTheaterNarrowPage.Hub)
+                    }
+                }
+                InfinityPageStack(
+                    pages = pages,
+                    popped = if (pages.size > 1) pages.dropLast(1) else null,
+                    onPop = { narrowTargetRoute = null },
+                    modifier = Modifier.fillMaxSize(),
+                ) { stack ->
+                    when (val top = stack.last()) {
+                        DesktopTheaterNarrowPage.Hub -> TheaterHubScreen(
+                            selectedRoomId = selectedRoomId,
+                            detailRoute = null,
+                            onSelectRoomInPane = { roomId ->
+                                selectedRoomId = roomId
+                                narrowTargetRoute = roomId?.let(NavDestinations::theaterRoom)
+                            },
+                            onSelectDetailInPane = { route -> narrowTargetRoute = route },
+                            onOpenRoomFullScreen = { roomId ->
+                                selectedRoomId = roomId
+                                narrowTargetRoute = NavDestinations.theaterRoom(roomId)
+                            },
+                            onCreateRoom = { narrowTargetRoute = NavDestinations.THEATER_CREATE_ROOM },
+                            onCreateNovelRoom = { narrowTargetRoute = NavDestinations.THEATER_CREATE_NOVEL_ROOM },
+                            onEditCharacter = { cardId -> narrowTargetRoute = NavDestinations.theaterCharacterEdit(cardId) },
+                            onEditLorebook = { bookId -> narrowTargetRoute = NavDestinations.theaterLorebookEdit(bookId) },
+                            onOpenDefaultModels = onOpenDefaultModels,
+                            widePaneMode = false,
+                        )
+
+                        is DesktopTheaterNarrowPage.Target -> when (val target = top.target) {
+                            is TheaterPaneTarget.Room -> TheaterRoomRoute(
+                                sessionId = target.sessionId,
+                                onNavigateBack = { narrowTargetRoute = null },
+                                onOpenDefaultModels = onOpenDefaultModels,
+                                showBackButton = true,
+                                embeddedInWidePane = false,
+                                onOpenRoom = { newId ->
+                                    selectedRoomId = newId
+                                    narrowTargetRoute = NavDestinations.theaterRoom(newId)
+                                },
+                            )
+
+                            TheaterPaneTarget.CreateRoom -> CreateTheaterRoomScreen(
+                                onNavigateBack = { narrowTargetRoute = null },
+                                onRoomCreated = { createdId ->
+                                    selectedRoomId = createdId
+                                    narrowTargetRoute = NavDestinations.theaterRoom(createdId)
+                                },
+                                embeddedInWidePane = false,
+                            )
+
+                            TheaterPaneTarget.CreateNovelRoom -> TheaterNovelWhatIfWizardScreen(
+                                onNavigateBack = { narrowTargetRoute = null },
+                                onRoomCreated = { createdId ->
+                                    selectedRoomId = createdId
+                                    narrowTargetRoute = NavDestinations.theaterRoom(createdId)
+                                },
+                                embeddedInWidePane = false,
+                            )
+
+                            is TheaterPaneTarget.EditCharacter -> TheaterCharacterEditorScreen(
+                                cardId = target.cardId,
+                                onNavigateBack = { narrowTargetRoute = null },
+                                embeddedInWidePane = false,
+                            )
+
+                            is TheaterPaneTarget.EditLorebook -> TheaterLorebookEditorScreen(
+                                bookId = target.bookId,
+                                onNavigateBack = { narrowTargetRoute = null },
+                                embeddedInWidePane = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 桌面端单房间直达入口：供外部路由或测试单独打开指定剧场房间。 */
+@Composable
+fun DesktopTheaterRoomRoute(
+    sessionId: String,
+    graph: DesktopAppGraph,
+    onNavigateBack: () -> Unit = {},
+    onOpenDefaultModels: () -> Unit = {},
+    onOpenRoom: ((String) -> Unit)? = null,
+) {
+    ProvideDesktopTheaterHost(graph = graph) {
+        TheaterRoomRoute(
+            sessionId = sessionId,
+            onNavigateBack = onNavigateBack,
+            onOpenDefaultModels = onOpenDefaultModels,
+            showBackButton = true,
+            embeddedInWidePane = false,
+            onOpenRoom = onOpenRoom,
+        )
+    }
+}

@@ -57,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,7 +64,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
@@ -102,6 +100,35 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.theater_composer_mode_narrator
+import com.promenar.infinity.resources.theater_composer_mode_private
+import com.promenar.infinity.resources.theater_composer_mode_public
+import com.promenar.infinity.resources.theater_host_display_name
+import com.promenar.infinity.resources.theater_input_mode_intent
+import com.promenar.infinity.resources.theater_input_mode_prose
+import com.promenar.infinity.resources.theater_private_settle_chip_short
+import com.promenar.infinity.resources.theater_source_intent_label
+import com.promenar.infinity.resources.theater_source_intent_toggle_cd
+import com.promenar.infinity.resources.theater_sync_channel_narrator_short
+import com.promenar.infinity.resources.theater_sync_queue_count
+import com.promenar.infinity.resources.theater_sync_queue_header
+import com.promenar.infinity.resources.theater_sync_queue_manage
+import com.promenar.infinity.resources.theater_sync_queue_remove_cd
+import com.promenar.infinity.resources.theater_sync_sheet_add
+import com.promenar.infinity.resources.theater_sync_sheet_clear
+import com.promenar.infinity.resources.theater_sync_sheet_delete_segment_cd
+import com.promenar.infinity.resources.theater_sync_sheet_input_hint
+import com.promenar.infinity.resources.theater_sync_sheet_save_regenerate
+import com.promenar.infinity.resources.theater_sync_sheet_send
+import com.promenar.infinity.resources.theater_sync_sheet_subtitle
+import com.promenar.infinity.resources.theater_sync_sheet_title_edit
+import com.promenar.infinity.resources.theater_sync_sheet_title_queue
+import com.promenar.infinity.resources.theater_sync_track_mode_toggle_cd
+import com.promenar.infinity.resources.theater_sync_turn_eyebrow
+import com.promenar.infinity.resources.theater_sync_turn_segment_count
+import org.jetbrains.compose.resources.stringResource
 
 /** 剧场前端同步队列与弹层使用的单条同步分轨草稿。 */
 internal data class TheaterQueuedSyncAction(
@@ -201,9 +228,9 @@ internal fun resolveSyncAudienceLabel(
     hostLabel: String,
     presetNames: List<String>? = null,
 ): String {
-    val publicLabel = stringResource(R.string.theater_composer_mode_public)
-    val privateLabel = stringResource(R.string.theater_composer_mode_private)
-    val narratorLabel = stringResource(R.string.theater_sync_channel_narrator_short)
+    val publicLabel = stringResource(Res.string.theater_composer_mode_public)
+    val privateLabel = stringResource(Res.string.theater_composer_mode_private)
+    val narratorLabel = stringResource(Res.string.theater_sync_channel_narrator_short)
     return when (channel) {
         StorySyncActionChannel.PUBLIC -> publicLabel
         StorySyncActionChannel.NARRATOR -> narratorLabel
@@ -256,8 +283,8 @@ internal fun TheaterSyncQueueTray(
         if (queuedActions.size <= 3) queuedActions else queuedActions.takeLast(3)
     }
     val hiddenCount = (queuedActions.size - visibleItems.size).coerceAtLeast(0)
-    val removeCd = stringResource(R.string.theater_sync_queue_remove_cd)
-    val manageLabel = stringResource(R.string.theater_sync_queue_manage)
+    val removeCd = stringResource(Res.string.theater_sync_queue_remove_cd)
+    val manageLabel = stringResource(Res.string.theater_sync_queue_manage)
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -288,7 +315,7 @@ internal fun TheaterSyncQueueTray(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.theater_sync_queue_header),
+                        text = stringResource(Res.string.theater_sync_queue_header),
                         style = InfinityTypography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium,
@@ -303,7 +330,7 @@ internal fun TheaterSyncQueueTray(
                         softWrap = false,
                     )
                     Text(
-                        text = stringResource(R.string.theater_sync_queue_count, queuedActions.size),
+                        text = stringResource(Res.string.theater_sync_queue_count, queuedActions.size),
                         style = InfinityTypography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -389,8 +416,8 @@ internal fun TheaterSyncQueueTray(
                         ) {
                             Text(
                                 text = stringResource(
-                                    if (isIntentTrack) R.string.theater_input_mode_intent
-                                    else R.string.theater_input_mode_prose,
+                                    if (isIntentTrack) Res.string.theater_input_mode_intent
+                                    else Res.string.theater_input_mode_prose,
                                 ),
                                 style = InfinityTypography.labelSmall.copy(fontSize = 10.sp),
                                 color = if (isIntentTrack) scheme.primary else scheme.onSurfaceVariant,
@@ -404,7 +431,7 @@ internal fun TheaterSyncQueueTray(
                     if (action.settleWorldEffects) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = stringResource(R.string.theater_private_settle_chip_short),
+                            contentDescription = stringResource(Res.string.theater_private_settle_chip_short),
                             tint = scheme.primary,
                             modifier = Modifier.size(11.dp),
                         )
@@ -462,7 +489,7 @@ internal fun TheaterSyncTurnAggregatedBubble(
     val scheme = MaterialTheme.colorScheme
     val wallpaper = LocalChatWallpaperConfig.current
     val dark = scheme.background.luminance() < 0.5f
-    val hostLabel = stringResource(R.string.theater_host_display_name)
+    val hostLabel = stringResource(Res.string.theater_host_display_name)
     val segments = item.syncSegments
     val hasSettle = segments.any { it.settleWorldEffects }
     var showMenu by remember(item.messageId) { mutableStateOf(false) }
@@ -526,7 +553,7 @@ internal fun TheaterSyncTurnAggregatedBubble(
                         modifier = Modifier.size(12.dp),
                     )
                     Text(
-                        text = stringResource(R.string.theater_sync_turn_eyebrow),
+                        text = stringResource(Res.string.theater_sync_turn_eyebrow),
                         style = InfinityTypography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -540,7 +567,7 @@ internal fun TheaterSyncTurnAggregatedBubble(
                         softWrap = false,
                     )
                     Text(
-                        text = stringResource(R.string.theater_sync_turn_segment_count, segments.size),
+                        text = stringResource(Res.string.theater_sync_turn_segment_count, segments.size),
                         style = InfinityTypography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -561,7 +588,7 @@ internal fun TheaterSyncTurnAggregatedBubble(
                             modifier = Modifier.size(11.dp),
                         )
                         Text(
-                            text = stringResource(R.string.theater_private_settle_chip_short),
+                            text = stringResource(Res.string.theater_private_settle_chip_short),
                             style = InfinityTypography.labelSmall,
                             color = scheme.primary,
                             fontWeight = FontWeight.Medium,
@@ -641,8 +668,8 @@ internal fun TheaterSyncTurnAggregatedBubble(
                                     }
                                     if (!seg.sourceIntent.isNullOrBlank()) {
                                         var showSegIntent by remember(seg.messageId) { mutableStateOf(false) }
-                                        val segToggleCd = stringResource(R.string.theater_source_intent_toggle_cd)
-                                        val intentPrefix = stringResource(R.string.theater_source_intent_label)
+                                        val segToggleCd = stringResource(Res.string.theater_source_intent_toggle_cd)
+                                        val intentPrefix = stringResource(Res.string.theater_source_intent_label)
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = scheme.primary.copy(alpha = if (dark) 0.12f else 0.08f),
@@ -765,7 +792,7 @@ internal fun TheaterSyncTurnManageSheet(
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val haptics = LocalInfinityHaptics.current
-    val hostLabel = stringResource(R.string.theater_host_display_name)
+    val hostLabel = stringResource(Res.string.theater_host_display_name)
     val sortedPrivateActors = remember(presentActors) {
         presentActors.sortedBy { if (it.kind == "GM") 0 else 1 }
     }
@@ -785,11 +812,11 @@ internal fun TheaterSyncTurnManageSheet(
     } else {
         scheme.outlineVariant.copy(alpha = 0.50f)
     }
-    val deleteCd = stringResource(R.string.theater_sync_sheet_delete_segment_cd)
+    val deleteCd = stringResource(Res.string.theater_sync_sheet_delete_segment_cd)
 
-    val publicLabel = stringResource(R.string.theater_composer_mode_public)
-    val privateLabel = stringResource(R.string.theater_composer_mode_private)
-    val narratorLabel = stringResource(R.string.theater_composer_mode_narrator)
+    val publicLabel = stringResource(Res.string.theater_composer_mode_public)
+    val privateLabel = stringResource(Res.string.theater_composer_mode_private)
+    val narratorLabel = stringResource(Res.string.theater_composer_mode_narrator)
     val channelSegments = remember(publicLabel, privateLabel, narratorLabel, sortedPrivateActors.isNotEmpty()) {
         listOf(
             InfinitySegment(StorySyncActionChannel.PUBLIC, publicLabel),
@@ -820,8 +847,8 @@ internal fun TheaterSyncTurnManageSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(
-                            if (editMode) R.string.theater_sync_sheet_title_edit
-                            else R.string.theater_sync_sheet_title_queue,
+                            if (editMode) Res.string.theater_sync_sheet_title_edit
+                            else Res.string.theater_sync_sheet_title_queue,
                         ),
                         style = InfinityTypography.titleMedium,
                         color = scheme.onSurface,
@@ -830,7 +857,7 @@ internal fun TheaterSyncTurnManageSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = stringResource(R.string.theater_sync_sheet_subtitle),
+                        text = stringResource(Res.string.theater_sync_sheet_subtitle),
                         style = InfinityTypography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -857,7 +884,7 @@ internal fun TheaterSyncTurnManageSheet(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.theater_sync_sheet_add), maxLines = 1, softWrap = false)
+                    Text(stringResource(Res.string.theater_sync_sheet_add), maxLines = 1, softWrap = false)
                 }
             }
 
@@ -1004,7 +1031,7 @@ internal fun TheaterSyncTurnManageSheet(
                                                 },
                                                 label = {
                                                     Text(
-                                                        text = stringResource(R.string.theater_private_settle_chip_short),
+                                                        text = stringResource(Res.string.theater_private_settle_chip_short),
                                                         maxLines = 1,
                                                         softWrap = false,
                                                     )
@@ -1015,7 +1042,7 @@ internal fun TheaterSyncTurnManageSheet(
 
                                     if (supportsIntent) {
                                         val isIntentTrack = action.expandIntent
-                                        val trackModeCd = stringResource(R.string.theater_sync_track_mode_toggle_cd)
+                                        val trackModeCd = stringResource(Res.string.theater_sync_track_mode_toggle_cd)
                                         InfinityFilterChip(
                                             selected = isIntentTrack,
                                             onClick = {
@@ -1031,8 +1058,8 @@ internal fun TheaterSyncTurnManageSheet(
                                             label = {
                                                 Text(
                                                     text = stringResource(
-                                                        if (isIntentTrack) R.string.theater_input_mode_intent
-                                                        else R.string.theater_input_mode_prose,
+                                                        if (isIntentTrack) Res.string.theater_input_mode_intent
+                                                        else Res.string.theater_input_mode_prose,
                                                     ),
                                                     maxLines = 1,
                                                     softWrap = false,
@@ -1052,7 +1079,7 @@ internal fun TheaterSyncTurnManageSheet(
                                     items[idx] = action.copy(content = updated)
                                 },
                                 placeholder = {
-                                    Text(stringResource(R.string.theater_sync_sheet_input_hint))
+                                    Text(stringResource(Res.string.theater_sync_sheet_input_hint))
                                 },
                                 singleLine = false,
                                 maxLines = 4,
@@ -1084,7 +1111,7 @@ internal fun TheaterSyncTurnManageSheet(
                 ) {
                     Text(
                         text = stringResource(
-                            if (editMode) R.string.common_cancel else R.string.theater_sync_sheet_clear,
+                            if (editMode) Res.string.common_cancel else Res.string.theater_sync_sheet_clear,
                         ),
                         maxLines = 1,
                         softWrap = false,
@@ -1103,8 +1130,8 @@ internal fun TheaterSyncTurnManageSheet(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = stringResource(
-                            if (editMode) R.string.theater_sync_sheet_save_regenerate
-                            else R.string.theater_sync_sheet_send,
+                            if (editMode) Res.string.theater_sync_sheet_save_regenerate
+                            else Res.string.theater_sync_sheet_send,
                             items.size,
                         ),
                         maxLines = 1,

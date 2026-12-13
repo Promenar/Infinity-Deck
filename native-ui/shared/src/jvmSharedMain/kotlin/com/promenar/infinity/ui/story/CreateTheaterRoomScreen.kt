@@ -63,21 +63,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
-import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.story.catalog.StoryActorKind
-import com.promenar.infinity.data.story.catalog.StoryAvatarStore
 import com.promenar.infinity.data.story.catalog.StoryInlinePlayerDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryPerspective
@@ -85,7 +78,6 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.story.catalog.StoryScheduling
-import com.promenar.infinity.ui.avatar.AvatarCropFiles
 import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.BettboxListGroup
@@ -109,10 +101,75 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.avatar_editor_replace_failed
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.common_cd_back
+import com.promenar.infinity.resources.theater_action_close
+import com.promenar.infinity.resources.theater_allow_backstage_desc
+import com.promenar.infinity.resources.theater_allow_backstage_title
+import com.promenar.infinity.resources.theater_allow_self_state_desc
+import com.promenar.infinity.resources.theater_allow_self_state_title
+import com.promenar.infinity.resources.theater_badge_director
+import com.promenar.infinity.resources.theater_badge_gm
+import com.promenar.infinity.resources.theater_badge_player
+import com.promenar.infinity.resources.theater_bound_lorebooks_count
+import com.promenar.infinity.resources.theater_bound_lorebooks_label
+import com.promenar.infinity.resources.theater_bound_lorebooks_none
+import com.promenar.infinity.resources.theater_cast_empty_hint
+import com.promenar.infinity.resources.theater_cast_from_library
+import com.promenar.infinity.resources.theater_cast_section_count
+import com.promenar.infinity.resources.theater_create_cast_badge_inline
+import com.promenar.infinity.resources.theater_create_cast_edit_cd
+import com.promenar.infinity.resources.theater_create_cast_import_agent
+import com.promenar.infinity.resources.theater_create_cast_library_short
+import com.promenar.infinity.resources.theater_create_cast_new_character
+import com.promenar.infinity.resources.theater_create_cast_remove_cd
+import com.promenar.infinity.resources.theater_create_host_desc
+import com.promenar.infinity.resources.theater_create_host_title
+import com.promenar.infinity.resources.theater_create_player_desc_label
+import com.promenar.infinity.resources.theater_create_player_desc_placeholder
+import com.promenar.infinity.resources.theater_create_player_fill_from_library
+import com.promenar.infinity.resources.theater_create_player_name_label
+import com.promenar.infinity.resources.theater_create_player_name_placeholder
+import com.promenar.infinity.resources.theater_create_player_save_library
+import com.promenar.infinity.resources.theater_create_player_section
+import com.promenar.infinity.resources.theater_create_quick_char_confirm_add
+import com.promenar.infinity.resources.theater_create_quick_char_confirm_save
+import com.promenar.infinity.resources.theater_create_quick_char_media_hint
+import com.promenar.infinity.resources.theater_create_quick_char_pick_avatar
+import com.promenar.infinity.resources.theater_create_quick_char_pick_portrait
+import com.promenar.infinity.resources.theater_create_quick_char_save_library
+import com.promenar.infinity.resources.theater_create_quick_char_title_edit
+import com.promenar.infinity.resources.theater_create_quick_char_title_new
+import com.promenar.infinity.resources.theater_create_room_title
+import com.promenar.infinity.resources.theater_empty_characters_desc
+import com.promenar.infinity.resources.theater_empty_lorebooks_desc
+import com.promenar.infinity.resources.theater_field_description
+import com.promenar.infinity.resources.theater_field_name
+import com.promenar.infinity.resources.theater_field_opening
+import com.promenar.infinity.resources.theater_field_opening_placeholder
+import com.promenar.infinity.resources.theater_field_room_title
+import com.promenar.infinity.resources.theater_field_room_title_placeholder
+import com.promenar.infinity.resources.theater_follow_theater_chat_model
+import com.promenar.infinity.resources.theater_host_display_name
+import com.promenar.infinity.resources.theater_lorebook_meta
+import com.promenar.infinity.resources.theater_max_auto_replies_label
+import com.promenar.infinity.resources.theater_perspective_director_desc
+import com.promenar.infinity.resources.theater_perspective_label
+import com.promenar.infinity.resources.theater_perspective_player_desc
+import com.promenar.infinity.resources.theater_portrait_avatar_clear
+import com.promenar.infinity.resources.theater_portrait_section_title
+import com.promenar.infinity.resources.theater_rhythm_section
+import com.promenar.infinity.resources.theater_room_chat_model
+import com.promenar.infinity.resources.theater_scheduling_label
+import com.promenar.infinity.resources.theater_spoiler_lock_desc
+import com.promenar.infinity.resources.theater_spoiler_lock_title
+import com.promenar.infinity.resources.theater_start_show
+import org.jetbrains.compose.resources.stringResource
 
 private data class SelectedCastEntry(
     val localKey: String,
@@ -126,26 +183,24 @@ internal fun CreateTheaterRoomScreen(
     onRoomCreated: (String) -> Unit,
     embeddedInWidePane: Boolean = false,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val app = context.applicationContext as InfinityApplication
+    val host = rememberPlatformTheaterHost()
+    val readCroppedAvatar = rememberTheaterCroppedAvatarReader()
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val avatarStore = remember(app) { StoryAvatarStore(File(app.filesDir, "avatars")) }
+    val avatarReplaceFailedMsg = stringResource(Res.string.avatar_editor_replace_failed)
 
-    val characters by app.storyCatalogRepository.observeCharacters().collectAsState(initial = emptyList())
-    val personas by app.storyCatalogRepository.observePersonas().collectAsState(initial = emptyList())
-    val lorebooks by app.storyCatalogRepository.observeLorebooks().collectAsState(initial = emptyList())
-    val theaterDefaults by app.storyDefaultModelStore.state.collectAsState()
-    val providerModelsFlow = remember { runCatching { ProviderManager.getInstance().providerModels }.getOrNull() }
-    val providerModels = providerModelsFlow?.collectAsState()?.value.orEmpty()
+    val characters by host.catalog.observeCharacters().collectAsState(initial = emptyList())
+    val personas by host.catalog.observePersonas().collectAsState(initial = emptyList())
+    val lorebooks by host.catalog.observeLorebooks().collectAsState(initial = emptyList())
+    val theaterDefaults by host.defaultModelStore.state.collectAsState()
+    val providerModels by host.providerManager.providerModels.collectAsState()
     val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     var dailyAgents by remember { mutableStateOf<List<AgentEntity>>(emptyList()) }
 
     LaunchedEffect(Unit) {
-        dailyAgents = withContext(Dispatchers.IO) { runCatching { app.database.agentDao().getAll() }.getOrDefault(emptyList()) }
+        dailyAgents = withContext(Dispatchers.IO) { runCatching { host.loadAgents() }.getOrDefault(emptyList()) }
     }
 
     var title by remember { mutableStateOf("") }
@@ -205,22 +260,17 @@ internal fun CreateTheaterRoomScreen(
         onCropped = { croppedUri ->
             scope.launch {
                 runCatching {
-                    withContext(Dispatchers.IO) {
-                        val bytes = context.contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
-                            ?: error("无法读取裁切后的头像")
-                        avatarStore.saveImage(bytes)
-                    }
+                    val bytes = readCroppedAvatar(croppedUri)
+                    withContext(Dispatchers.IO) { host.avatarFiles.saveImage(bytes) }
                 }.onSuccess { savedPath ->
-                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                     quickCharAvatarPath = savedPath
                 }.onFailure { err ->
-                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                     notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
                 }
             }
         },
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
         },
     )
 
@@ -262,7 +312,7 @@ internal fun CreateTheaterRoomScreen(
         stagedPortraits.clear()
         if (toClean.isNotEmpty()) {
             scope.launch {
-                toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
+                toClean.forEach { runCatching { host.catalog.discardUnreferencedPortrait(it) } }
             }
         }
         onNavigateBack()
@@ -293,13 +343,13 @@ internal fun CreateTheaterRoomScreen(
             if (!embeddedInWidePane) {
                 InfinityIconButton(
                     onClick = discardStagedAndBack,
-                    contentDescription = stringResource(R.string.common_cd_back),
+                    contentDescription = stringResource(Res.string.common_cd_back),
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
             }
             InfinityHeaderTitle(
-                text = stringResource(R.string.theater_create_room_title),
+                text = stringResource(Res.string.theater_create_room_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,
@@ -309,7 +359,7 @@ internal fun CreateTheaterRoomScreen(
                 InfinityIconButton(
                     onClick = discardStagedAndBack,
                     size = InfinityIconButtonSize.Compact,
-                    contentDescription = stringResource(R.string.theater_action_close),
+                    contentDescription = stringResource(Res.string.theater_action_close),
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -335,8 +385,8 @@ internal fun CreateTheaterRoomScreen(
                 InfinityTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text(stringResource(R.string.theater_field_room_title)) },
-                    placeholder = { Text(stringResource(R.string.theater_field_room_title_placeholder)) },
+                    label = { Text(stringResource(Res.string.theater_field_room_title)) },
+                    placeholder = { Text(stringResource(Res.string.theater_field_room_title_placeholder)) },
                     singleLine = true,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -364,7 +414,7 @@ internal fun CreateTheaterRoomScreen(
                             ) {
                                 Icon(Icons.Rounded.Person, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = stringResource(R.string.theater_create_player_section),
+                                    text = stringResource(Res.string.theater_create_player_section),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = scheme.onSurface,
@@ -372,7 +422,7 @@ internal fun CreateTheaterRoomScreen(
                             }
                             if (personas.isNotEmpty()) {
                                 InfinityButton(
-                                    text = stringResource(R.string.theater_create_player_fill_from_library),
+                                    text = stringResource(Res.string.theater_create_player_fill_from_library),
                                     onClick = { showPersonaPicker = true },
                                     variant = InfinityButtonVariant.Subtle,
                                     size = InfinityButtonSize.Compact,
@@ -383,8 +433,8 @@ internal fun CreateTheaterRoomScreen(
                         InfinityTextField(
                             value = playerName,
                             onValueChange = { playerName = it },
-                            label = { Text(stringResource(R.string.theater_create_player_name_label)) },
-                            placeholder = { Text(stringResource(R.string.theater_create_player_name_placeholder)) },
+                            label = { Text(stringResource(Res.string.theater_create_player_name_label)) },
+                            placeholder = { Text(stringResource(Res.string.theater_create_player_name_placeholder)) },
                             singleLine = true,
                             compact = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -392,8 +442,8 @@ internal fun CreateTheaterRoomScreen(
                         InfinityTextField(
                             value = playerDescription,
                             onValueChange = { playerDescription = it },
-                            label = { Text(stringResource(R.string.theater_create_player_desc_label)) },
-                            placeholder = { Text(stringResource(R.string.theater_create_player_desc_placeholder)) },
+                            label = { Text(stringResource(Res.string.theater_create_player_desc_label)) },
+                            placeholder = { Text(stringResource(Res.string.theater_create_player_desc_placeholder)) },
                             minLines = 2,
                             maxLines = 4,
                             compact = true,
@@ -405,7 +455,7 @@ internal fun CreateTheaterRoomScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = stringResource(R.string.theater_create_player_save_library),
+                                text = stringResource(Res.string.theater_create_player_save_library),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -437,7 +487,7 @@ internal fun CreateTheaterRoomScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         TheaterActorAvatar(
-                            name = stringResource(R.string.theater_host_display_name),
+                            name = stringResource(Res.string.theater_host_display_name),
                             isGm = true,
                             size = 34.dp,
                         )
@@ -446,13 +496,13 @@ internal fun CreateTheaterRoomScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.theater_create_host_title),
+                                text = stringResource(Res.string.theater_create_host_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onSurface,
                             )
                             Text(
-                                text = stringResource(R.string.theater_create_host_desc),
+                                text = stringResource(Res.string.theater_create_host_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -467,7 +517,7 @@ internal fun CreateTheaterRoomScreen(
                 // 演员阵容：主入口为「新建角色」，旁列「角色库」与「导入智能体」
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.theater_cast_section_count, selectedCast.size),
+                        text = stringResource(Res.string.theater_cast_section_count, selectedCast.size),
                         style = MaterialTheme.typography.labelLarge,
                         color = scheme.primary,
                         fontWeight = FontWeight.SemiBold,
@@ -477,7 +527,7 @@ internal fun CreateTheaterRoomScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         InfinityButton(
-                            text = stringResource(R.string.theater_create_cast_new_character),
+                            text = stringResource(Res.string.theater_create_cast_new_character),
                             onClick = {
                                 if (selectedCast.size < 12) openNewQuickCharacter()
                             },
@@ -488,7 +538,7 @@ internal fun CreateTheaterRoomScreen(
                             modifier = Modifier.weight(1.05f),
                         )
                         InfinityButton(
-                            text = stringResource(R.string.theater_create_cast_library_short),
+                            text = stringResource(Res.string.theater_create_cast_library_short),
                             onClick = { showLibraryPicker = true },
                             enabled = selectedCast.size < 12,
                             variant = InfinityButtonVariant.Surface,
@@ -497,7 +547,7 @@ internal fun CreateTheaterRoomScreen(
                             modifier = Modifier.weight(0.9f),
                         )
                         InfinityButton(
-                            text = stringResource(R.string.theater_create_cast_import_agent),
+                            text = stringResource(Res.string.theater_create_cast_import_agent),
                             onClick = { showAgentPicker = true },
                             enabled = selectedCast.size < 12,
                             variant = InfinityButtonVariant.Surface,
@@ -508,7 +558,7 @@ internal fun CreateTheaterRoomScreen(
                     }
                     if (selectedCast.isEmpty()) {
                         Text(
-                            text = stringResource(R.string.theater_cast_empty_hint),
+                            text = stringResource(Res.string.theater_cast_empty_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -564,10 +614,10 @@ internal fun CreateTheaterRoomScreen(
                                                 )
                                             }
                                             if (isGm) {
-                                                TheaterTagBadge(text = stringResource(R.string.theater_badge_gm), accent = scheme.primary)
+                                                TheaterTagBadge(text = stringResource(Res.string.theater_badge_gm), accent = scheme.primary)
                                             } else if (entry.inlineCreated) {
                                                 TheaterTagBadge(
-                                                    text = stringResource(R.string.theater_create_cast_badge_inline),
+                                                    text = stringResource(Res.string.theater_create_cast_badge_inline),
                                                     accent = domain.info,
                                                 )
                                             }
@@ -591,14 +641,14 @@ internal fun CreateTheaterRoomScreen(
                                         InfinityIconButton(
                                             onClick = { openEditCastEntry(idx) },
                                             size = InfinityIconButtonSize.Compact,
-                                            contentDescription = stringResource(R.string.theater_create_cast_edit_cd),
+                                            contentDescription = stringResource(Res.string.theater_create_cast_edit_cd),
                                         ) {
                                             Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                         }
                                         InfinityIconButton(
                                             onClick = { selectedCast.removeAt(idx) },
                                             size = InfinityIconButtonSize.Compact,
-                                            contentDescription = stringResource(R.string.theater_create_cast_remove_cd),
+                                            contentDescription = stringResource(Res.string.theater_create_cast_remove_cd),
                                         ) {
                                             Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                                         }
@@ -612,13 +662,13 @@ internal fun CreateTheaterRoomScreen(
                 // 视角切换：居中单行按钮（v3 确认稿）
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = stringResource(R.string.theater_perspective_label),
+                        text = stringResource(Res.string.theater_perspective_label),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PerspectiveToggleButton(
-                            title = stringResource(R.string.theater_badge_director),
+                            title = stringResource(Res.string.theater_badge_director),
                             icon = Icons.Rounded.Visibility,
                             selected = perspective == StoryPerspective.DIRECTOR,
                             onClick = {
@@ -628,7 +678,7 @@ internal fun CreateTheaterRoomScreen(
                             modifier = Modifier.weight(1f),
                         )
                         PerspectiveToggleButton(
-                            title = stringResource(R.string.theater_badge_player),
+                            title = stringResource(Res.string.theater_badge_player),
                             icon = Icons.Rounded.VisibilityOff,
                             selected = perspective == StoryPerspective.PLAYER,
                             onClick = { perspective = StoryPerspective.PLAYER },
@@ -637,8 +687,8 @@ internal fun CreateTheaterRoomScreen(
                     }
                     Text(
                         text = stringResource(
-                            if (perspective == StoryPerspective.DIRECTOR) R.string.theater_perspective_director_desc
-                            else R.string.theater_perspective_player_desc,
+                            if (perspective == StoryPerspective.DIRECTOR) Res.string.theater_perspective_director_desc
+                            else Res.string.theater_perspective_player_desc,
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
@@ -662,12 +712,12 @@ internal fun CreateTheaterRoomScreen(
                             Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(18.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.theater_spoiler_lock_title),
+                                    text = stringResource(Res.string.theater_spoiler_lock_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Text(
-                                    text = stringResource(R.string.theater_spoiler_lock_desc),
+                                    text = stringResource(Res.string.theater_spoiler_lock_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -680,8 +730,8 @@ internal fun CreateTheaterRoomScreen(
                 InfinityTextField(
                     value = opening,
                     onValueChange = { opening = it },
-                    label = { Text(stringResource(R.string.theater_field_opening)) },
-                    placeholder = { Text(stringResource(R.string.theater_field_opening_placeholder)) },
+                    label = { Text(stringResource(Res.string.theater_field_opening)) },
+                    placeholder = { Text(stringResource(Res.string.theater_field_opening_placeholder)) },
                     minLines = 2,
                     maxLines = 4,
                     compact = true,
@@ -689,14 +739,14 @@ internal fun CreateTheaterRoomScreen(
                 )
 
                 // Story & Pacing
-                InfinitySettingsSection(title = stringResource(R.string.theater_rhythm_section), bottomSpacing = 0.dp) {
+                InfinitySettingsSection(title = stringResource(Res.string.theater_rhythm_section), bottomSpacing = 0.dp) {
                     TheaterSelectRow(
                         icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        title = stringResource(R.string.theater_bound_lorebooks_label),
+                        title = stringResource(Res.string.theater_bound_lorebooks_label),
                         value = if (selectedLorebookIds.isEmpty()) {
-                            stringResource(R.string.theater_bound_lorebooks_none)
+                            stringResource(Res.string.theater_bound_lorebooks_none)
                         } else {
-                            stringResource(R.string.theater_bound_lorebooks_count, selectedLorebookIds.size)
+                            stringResource(Res.string.theater_bound_lorebooks_count, selectedLorebookIds.size)
                         },
                         onClick = { showLorebookPicker = true },
                     )
@@ -704,7 +754,7 @@ internal fun CreateTheaterRoomScreen(
                     val theaterDefaultDisplay = theaterDefaults.chatModelId?.takeIf(String::isNotBlank)
                         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
                     val followTheaterLabel = formatTheaterModelFollowLabel(
-                        prefix = stringResource(R.string.theater_follow_theater_chat_model),
+                        prefix = stringResource(Res.string.theater_follow_theater_chat_model),
                         effectiveModelName = theaterDefaultDisplay,
                     )
                     val roomModelLabel = selectedRoomModelId?.takeIf(String::isNotBlank)
@@ -712,7 +762,7 @@ internal fun CreateTheaterRoomScreen(
                         ?: followTheaterLabel
                     TheaterSelectRow(
                         icon = Icons.Rounded.SmartToy,
-                        title = stringResource(R.string.theater_room_chat_model),
+                        title = stringResource(Res.string.theater_room_chat_model),
                         value = roomModelLabel,
                         onClick = { showRoomModelPicker = true },
                     )
@@ -722,7 +772,7 @@ internal fun CreateTheaterRoomScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.theater_scheduling_label),
+                            text = stringResource(Res.string.theater_scheduling_label),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Medium,
                         )
@@ -752,7 +802,7 @@ internal fun CreateTheaterRoomScreen(
                     ) {
                         InfinityScrollingLine(Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.theater_max_auto_replies_label),
+                                text = stringResource(Res.string.theater_max_auto_replies_label),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = scheme.onSurface,
                                 maxLines = 1,
@@ -760,7 +810,7 @@ internal fun CreateTheaterRoomScreen(
                             )
                         }
                         InfinityInlineStepper(
-                            title = stringResource(R.string.theater_max_auto_replies_label),
+                            title = stringResource(Res.string.theater_max_auto_replies_label),
                             value = maxAutoReplies.toString(),
                             onDecrease = { if (maxAutoReplies > 1) maxAutoReplies-- },
                             onIncrease = { if (maxAutoReplies < 8) maxAutoReplies++ },
@@ -770,16 +820,16 @@ internal fun CreateTheaterRoomScreen(
                     }
                     InfinityGroupDivider()
                     CreateTheaterConfigSwitchRow(
-                        title = stringResource(R.string.theater_allow_backstage_title),
-                        subtitle = stringResource(R.string.theater_allow_backstage_desc),
+                        title = stringResource(Res.string.theater_allow_backstage_title),
+                        subtitle = stringResource(Res.string.theater_allow_backstage_desc),
                         checked = allowBackstage,
                         onCheckedChange = { allowBackstage = it },
                         minHeight = pacingRowMinHeight,
                     )
                     InfinityGroupDivider()
                     CreateTheaterConfigSwitchRow(
-                        title = stringResource(R.string.theater_allow_self_state_title),
-                        subtitle = stringResource(R.string.theater_allow_self_state_desc),
+                        title = stringResource(Res.string.theater_allow_self_state_title),
+                        subtitle = stringResource(Res.string.theater_allow_self_state_desc),
                         checked = allowSelfState,
                         onCheckedChange = { allowSelfState = it },
                         minHeight = pacingRowMinHeight,
@@ -800,7 +850,7 @@ internal fun CreateTheaterRoomScreen(
             contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
-                text = stringResource(R.string.theater_start_show),
+                text = stringResource(Res.string.theater_start_show),
                 onClick = {
                     if (creating) return@InfinityButton
                     creating = true
@@ -822,7 +872,7 @@ internal fun CreateTheaterRoomScreen(
                                 addAll(selectedCast.map { it.draft })
                             }
                             withContext(Dispatchers.IO) {
-                                app.storyRoomManager.createRoom(
+                                host.roomManager.createRoom(
                                     StoryRoomDraft(
                                         title = title.trim(),
                                         participants = participants,
@@ -864,8 +914,8 @@ internal fun CreateTheaterRoomScreen(
         show = showQuickCharSheet,
         onDismiss = { showQuickCharSheet = false },
         title = stringResource(
-            if (editingCastIndex == null) R.string.theater_create_quick_char_title_new
-            else R.string.theater_create_quick_char_title_edit,
+            if (editingCastIndex == null) Res.string.theater_create_quick_char_title_new
+            else Res.string.theater_create_quick_char_title_edit,
         ),
         centeredMaxWidth = 520.dp,
         dragGesturesEnabled = false,
@@ -895,7 +945,7 @@ internal fun CreateTheaterRoomScreen(
                     if (asset != null) {
                         TheaterPortraitMediaSurface(
                             asset = asset,
-                            contentDescription = quickCharName.ifBlank { stringResource(R.string.theater_portrait_section_title) },
+                            contentDescription = quickCharName.ifBlank { stringResource(Res.string.theater_portrait_section_title) },
                             playMotion = false,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -921,7 +971,7 @@ internal fun CreateTheaterRoomScreen(
                             size = 36.dp,
                         )
                         InfinityButton(
-                            text = stringResource(R.string.theater_create_quick_char_pick_avatar),
+                            text = stringResource(Res.string.theater_create_quick_char_pick_avatar),
                             onClick = { quickCharAvatarLauncher.launch() },
                             variant = InfinityButtonVariant.Surface,
                             size = InfinityButtonSize.Compact,
@@ -931,13 +981,13 @@ internal fun CreateTheaterRoomScreen(
                             InfinityIconButton(
                                 onClick = { quickCharAvatarPath = null },
                                 size = InfinityIconButtonSize.Compact,
-                                contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                                contentDescription = stringResource(Res.string.theater_portrait_avatar_clear),
                             ) {
                                 Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                         }
                         InfinityButton(
-                            text = stringResource(R.string.theater_create_quick_char_pick_portrait),
+                            text = stringResource(Res.string.theater_create_quick_char_pick_portrait),
                             onClick = { quickCharPortraitLauncher.launch() },
                             variant = InfinityButtonVariant.Surface,
                             size = InfinityButtonSize.Compact,
@@ -945,7 +995,7 @@ internal fun CreateTheaterRoomScreen(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.theater_create_quick_char_media_hint),
+                        text = stringResource(Res.string.theater_create_quick_char_media_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -955,7 +1005,7 @@ internal fun CreateTheaterRoomScreen(
             InfinityTextField(
                 value = quickCharName,
                 onValueChange = { quickCharName = it },
-                label = { Text(stringResource(R.string.theater_field_name)) },
+                label = { Text(stringResource(Res.string.theater_field_name)) },
                 singleLine = true,
                 compact = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -963,7 +1013,7 @@ internal fun CreateTheaterRoomScreen(
             InfinityTextField(
                 value = quickCharDescription,
                 onValueChange = { quickCharDescription = it },
-                label = { Text(stringResource(R.string.theater_field_description)) },
+                label = { Text(stringResource(Res.string.theater_field_description)) },
                 minLines = 3,
                 maxLines = 5,
                 compact = true,
@@ -981,7 +1031,7 @@ internal fun CreateTheaterRoomScreen(
                     ) {
                         InfinityScrollingLine(Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.theater_create_quick_char_save_library),
+                                text = stringResource(Res.string.theater_create_quick_char_save_library),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurface,
                                 maxLines = 1,
@@ -994,7 +1044,7 @@ internal fun CreateTheaterRoomScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfinityButton(
-                    text = stringResource(R.string.common_btn_cancel),
+                    text = stringResource(Res.string.common_btn_cancel),
                     onClick = { showQuickCharSheet = false },
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
@@ -1002,8 +1052,8 @@ internal fun CreateTheaterRoomScreen(
                 )
                 InfinityButton(
                     text = stringResource(
-                        if (editingCastIndex == null) R.string.theater_create_quick_char_confirm_add
-                        else R.string.theater_create_quick_char_confirm_save,
+                        if (editingCastIndex == null) Res.string.theater_create_quick_char_confirm_add
+                        else Res.string.theater_create_quick_char_confirm_save,
                     ),
                     onClick = {
                         val trimmedName = quickCharName.trim()
@@ -1056,12 +1106,12 @@ internal fun CreateTheaterRoomScreen(
     TheaterCompactOptionSheet(
         show = showLibraryPicker,
         onDismiss = { showLibraryPicker = false },
-        title = stringResource(R.string.theater_cast_from_library),
+        title = stringResource(Res.string.theater_cast_from_library),
         centeredMaxWidth = 460.dp,
     ) {
         if (characters.isEmpty()) {
             Text(
-                text = stringResource(R.string.theater_empty_characters_desc),
+                text = stringResource(Res.string.theater_empty_characters_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -1080,7 +1130,7 @@ internal fun CreateTheaterRoomScreen(
                             if (selectedCast.size >= 12) return@TheaterPickerOptionRow
                             scope.launch {
                                 val draft = withContext(Dispatchers.IO) {
-                                    app.storyCatalogRepository.buildCharacterParticipantSnapshot(card.id)
+                                    host.catalog.buildCharacterParticipantSnapshot(card.id)
                                 }
                                 selectedCast += SelectedCastEntry("card-${card.id}-${selectedCast.size}", draft)
                             }
@@ -1096,7 +1146,7 @@ internal fun CreateTheaterRoomScreen(
     TheaterCompactOptionSheet(
         show = showAgentPicker,
         onDismiss = { showAgentPicker = false },
-        title = stringResource(R.string.theater_create_cast_import_agent),
+        title = stringResource(Res.string.theater_create_cast_import_agent),
         centeredMaxWidth = 460.dp,
     ) {
         BettboxListGroup {
@@ -1110,7 +1160,7 @@ internal fun CreateTheaterRoomScreen(
                         if (selectedCast.size >= 12) return@TheaterPickerOptionRow
                         scope.launch {
                             val draft = withContext(Dispatchers.IO) {
-                                app.storyCatalogRepository.buildGuestParticipantSnapshot(agent)
+                                host.catalog.buildGuestParticipantSnapshot(agent)
                             }
                             selectedCast += SelectedCastEntry("agent-${agent.id}-${selectedCast.size}", draft)
                         }
@@ -1125,7 +1175,7 @@ internal fun CreateTheaterRoomScreen(
     TheaterCompactOptionSheet(
         show = showPersonaPicker,
         onDismiss = { showPersonaPicker = false },
-        title = stringResource(R.string.theater_create_player_fill_from_library),
+        title = stringResource(Res.string.theater_create_player_fill_from_library),
         centeredMaxWidth = 460.dp,
     ) {
         BettboxListGroup {
@@ -1152,12 +1202,12 @@ internal fun CreateTheaterRoomScreen(
     TheaterCompactOptionSheet(
         show = showLorebookPicker,
         onDismiss = { showLorebookPicker = false },
-        title = stringResource(R.string.theater_bound_lorebooks_label),
+        title = stringResource(Res.string.theater_bound_lorebooks_label),
         centeredMaxWidth = 460.dp,
     ) {
         if (lorebooks.isEmpty()) {
             Text(
-                text = stringResource(R.string.theater_empty_lorebooks_desc),
+                text = stringResource(Res.string.theater_empty_lorebooks_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -1169,7 +1219,7 @@ internal fun CreateTheaterRoomScreen(
                     val picked = book.id in selectedLorebookIds
                     TheaterPickerOptionRow(
                         label = book.name,
-                        subtitle = book.description.ifBlank { stringResource(R.string.theater_lorebook_meta, book.scanDepth) },
+                        subtitle = book.description.ifBlank { stringResource(Res.string.theater_lorebook_meta, book.scanDepth) },
                         selected = picked,
                         leadingIcon = Icons.AutoMirrored.Rounded.MenuBook,
                         onClick = {
@@ -1185,9 +1235,9 @@ internal fun CreateTheaterRoomScreen(
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
     TheaterModelPickerSheet(
         show = showRoomModelPicker,
-        title = stringResource(R.string.theater_room_chat_model),
+        title = stringResource(Res.string.theater_room_chat_model),
         defaultLabel = formatTheaterModelFollowLabel(
-            prefix = stringResource(R.string.theater_follow_theater_chat_model),
+            prefix = stringResource(Res.string.theater_follow_theater_chat_model),
             effectiveModelName = theaterDefaultChatName,
         ),
         selectedModelId = selectedRoomModelId,

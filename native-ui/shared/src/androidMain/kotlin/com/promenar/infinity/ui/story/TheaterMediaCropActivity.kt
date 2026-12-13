@@ -3,9 +3,6 @@ package com.promenar.infinity.ui.story
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Matrix
-import android.graphics.Paint
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
@@ -16,7 +13,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -28,7 +24,6 @@ import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,17 +44,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -85,18 +74,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -106,7 +91,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.Media3PortraitVideoCropper
 import com.promenar.infinity.data.story.catalog.exportAnimatedPortraitAsMp4
 import com.promenar.infinity.data.story.catalog.importAnimatedPortraitWithCover
@@ -126,7 +110,6 @@ import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinitySlider
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -148,6 +131,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.avatar_editor_close
+import com.promenar.infinity.resources.avatar_editor_done
+import com.promenar.infinity.resources.theater_media_crop_animated_hint
+import com.promenar.infinity.resources.theater_media_crop_animated_keep
+import com.promenar.infinity.resources.theater_media_crop_animated_mp4
+import com.promenar.infinity.resources.theater_media_crop_badge_alpha
+import com.promenar.infinity.resources.theater_media_crop_done_export
+import com.promenar.infinity.resources.theater_media_crop_ratio_original
+import com.promenar.infinity.resources.theater_media_crop_ratio_portrait
+import com.promenar.infinity.resources.theater_media_crop_replace_video
+import com.promenar.infinity.resources.theater_media_crop_title_animated
+import com.promenar.infinity.resources.theater_media_crop_title_portrait
+import com.promenar.infinity.resources.theater_media_crop_title_video
+import com.promenar.infinity.resources.theater_media_crop_trim_selected
+import com.promenar.infinity.resources.theater_media_crop_trim_title
+import com.promenar.infinity.resources.theater_media_crop_video_hint
+import org.jetbrains.compose.resources.stringResource
 
 internal sealed interface TheaterMediaCropResult {
     data class Imported(val asset: StoryPortraitAsset) : TheaterMediaCropResult
@@ -183,15 +184,9 @@ internal class TheaterMediaCropContract : ActivityResultContract<Uri, TheaterMed
     }
 }
 
-internal class TheaterPortraitCropLauncher internal constructor(
-    private val launchPicker: () -> Unit,
-) {
-    fun launch() = launchPicker()
-}
-
-/** 剧场统一立绘选材 + 默认裁切/时长裁剪启动器（覆盖静态图、动图与循环视频）。 */
+/** Android 剧场统一立绘选材 + 默认裁切/时长裁剪启动器（覆盖静态图、动图与循环视频）。 */
 @Composable
-internal fun rememberTheaterPortraitCropLauncher(
+internal actual fun rememberTheaterPortraitCropLauncher(
     onImported: (StoryPortraitAsset) -> Unit,
     onError: (String) -> Unit,
 ): TheaterPortraitCropLauncher {
@@ -218,9 +213,6 @@ internal fun rememberTheaterPortraitCropLauncher(
         }
     }
 }
-
-private enum class PortraitRatioPreset { PORTRAIT_2_3, ORIGINAL, FREE }
-private enum class AnimatedImportMode { KEEP_ANIMATED, CONVERT_MP4 }
 
 private sealed interface LoadedCropMedia {
     val stagedFile: File
@@ -443,17 +435,17 @@ private fun TheaterMediaCropScreen(
     }
 
     val titleRes = when (loaded) {
-        is LoadedCropMedia.Video -> R.string.theater_media_crop_title_video
-        is LoadedCropMedia.AnimatedImage -> R.string.theater_media_crop_title_animated
-        else -> R.string.theater_media_crop_title_portrait
+        is LoadedCropMedia.Video -> Res.string.theater_media_crop_title_video
+        is LoadedCropMedia.AnimatedImage -> Res.string.theater_media_crop_title_animated
+        else -> Res.string.theater_media_crop_title_portrait
     }
 
     val doneLabelRes = when (loaded) {
-        is LoadedCropMedia.Video -> R.string.theater_media_crop_done_export
+        is LoadedCropMedia.Video -> Res.string.theater_media_crop_done_export
         is LoadedCropMedia.AnimatedImage ->
-            if (animatedMode == AnimatedImportMode.CONVERT_MP4) R.string.theater_media_crop_done_export
-            else R.string.avatar_editor_done
-        else -> R.string.avatar_editor_done
+            if (animatedMode == AnimatedImportMode.CONVERT_MP4) Res.string.theater_media_crop_done_export
+            else Res.string.avatar_editor_done
+        else -> Res.string.avatar_editor_done
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = scheme.surface) {
@@ -472,7 +464,7 @@ private fun TheaterMediaCropScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InfinityIconButton(onClick = onCancel, enabled = !exporting) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.avatar_editor_close))
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.avatar_editor_close))
                 }
                 InfinityHeaderTitle(
                     text = stringResource(titleRes),
@@ -486,7 +478,7 @@ private fun TheaterMediaCropScreen(
                 }
                 if (showAlphaBadge) {
                     TheaterTagBadge(
-                        text = stringResource(R.string.theater_media_crop_badge_alpha),
+                        text = stringResource(Res.string.theater_media_crop_badge_alpha),
                         accent = domain.success,
                     )
                     Spacer(Modifier.width(8.dp))
@@ -632,15 +624,15 @@ private fun TheaterMediaCropScreen(
                         InfinityFilterChip(
                             selected = ratioPreset == PortraitRatioPreset.PORTRAIT_2_3,
                             onClick = { ratioPreset = PortraitRatioPreset.PORTRAIT_2_3 },
-                            label = { Text(stringResource(R.string.theater_media_crop_ratio_portrait)) },
+                            label = { Text(stringResource(Res.string.theater_media_crop_ratio_portrait)) },
                         )
                         InfinityFilterChip(
                             selected = ratioPreset == PortraitRatioPreset.ORIGINAL,
                             onClick = { ratioPreset = PortraitRatioPreset.ORIGINAL },
-                            label = { Text(stringResource(R.string.theater_media_crop_ratio_original)) },
+                            label = { Text(stringResource(Res.string.theater_media_crop_ratio_original)) },
                         )
                         InfinityButton(
-                            text = stringResource(R.string.theater_media_crop_replace_video),
+                            text = stringResource(Res.string.theater_media_crop_replace_video),
                             onClick = { replacePicker.launch(THEATER_PORTRAIT_MIME_TYPES) },
                             enabled = !exporting,
                             variant = InfinityButtonVariant.Surface,
@@ -670,22 +662,22 @@ private fun TheaterMediaCropScreen(
                                 InfinityFilterChip(
                                     selected = animatedMode == AnimatedImportMode.KEEP_ANIMATED,
                                     onClick = { animatedMode = AnimatedImportMode.KEEP_ANIMATED },
-                                    label = { Text(stringResource(R.string.theater_media_crop_animated_keep)) },
+                                    label = { Text(stringResource(Res.string.theater_media_crop_animated_keep)) },
                                 )
                                 InfinityFilterChip(
                                     selected = animatedMode == AnimatedImportMode.CONVERT_MP4,
                                     onClick = { animatedMode = AnimatedImportMode.CONVERT_MP4 },
-                                    label = { Text(stringResource(R.string.theater_media_crop_animated_mp4)) },
+                                    label = { Text(stringResource(Res.string.theater_media_crop_animated_mp4)) },
                                 )
                             }
                             Text(
-                                text = stringResource(R.string.theater_media_crop_animated_hint),
+                                text = stringResource(Res.string.theater_media_crop_animated_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                             )
                         }
                     }
-                    RatioAndZoomControls(
+                    PortraitRatioAndZoomControls(
                         ratioPreset = ratioPreset,
                         freeRatio = freeRatio,
                         cropState = cropState,
@@ -699,7 +691,7 @@ private fun TheaterMediaCropScreen(
                 }
 
                 is LoadedCropMedia.StaticImage -> {
-                    RatioAndZoomControls(
+                    PortraitRatioAndZoomControls(
                         ratioPreset = ratioPreset,
                         freeRatio = freeRatio,
                         cropState = cropState,
@@ -713,282 +705,6 @@ private fun TheaterMediaCropScreen(
                 }
 
                 null -> Unit
-            }
-        }
-    }
-}
-
-@Composable
-private fun RatioAndZoomControls(
-    ratioPreset: PortraitRatioPreset,
-    freeRatio: Float,
-    cropState: AvatarCropState,
-    geometry: AvatarCropGeometry?,
-    enabled: Boolean,
-    onSelectPreset: (PortraitRatioPreset) -> Unit,
-    onFreeRatioChange: (Float) -> Unit,
-    onChangeState: ((AvatarCropGeometry, AvatarCropState) -> AvatarCropState) -> Unit,
-    onReplace: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    ) {
-        InfinityFilterChip(
-            selected = ratioPreset == PortraitRatioPreset.PORTRAIT_2_3,
-            onClick = { onSelectPreset(PortraitRatioPreset.PORTRAIT_2_3) },
-            label = { Text(stringResource(R.string.theater_media_crop_ratio_portrait)) },
-        )
-        InfinityFilterChip(
-            selected = ratioPreset == PortraitRatioPreset.ORIGINAL,
-            onClick = { onSelectPreset(PortraitRatioPreset.ORIGINAL) },
-            label = { Text(stringResource(R.string.theater_media_crop_ratio_original)) },
-        )
-        InfinityFilterChip(
-            selected = ratioPreset == PortraitRatioPreset.FREE,
-            onClick = { onSelectPreset(PortraitRatioPreset.FREE) },
-            label = { Text(stringResource(R.string.theater_media_crop_ratio_free)) },
-        )
-    }
-
-    if (ratioPreset == PortraitRatioPreset.FREE) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("1:2", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-            InfinitySlider(
-                value = ((freeRatio - 0.45f) / (1.8f - 0.45f)).coerceIn(0f, 1f),
-                onValueChange = { pos -> onFreeRatioChange(0.45f + pos * (1.8f - 0.45f)) },
-                enabled = enabled,
-                modifier = Modifier.weight(1f),
-            )
-            Text("9:5", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-        }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(Icons.Rounded.ZoomOut, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        InfinitySlider(
-            value = AvatarCropGeometry.zoomToSlider(cropState.zoom),
-            onValueChange = { pos ->
-                onChangeState { g, s -> g.withZoom(s, AvatarCropGeometry.sliderToZoom(pos)) }
-            },
-            enabled = enabled && geometry != null,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        InfinityButton(
-            text = stringResource(R.string.avatar_editor_rotate),
-            onClick = { onChangeState { g, s -> g.rotateClockwise(s) } },
-            enabled = enabled && geometry != null,
-            variant = InfinityButtonVariant.Surface,
-            size = InfinityButtonSize.Compact,
-            icon = Icons.Rounded.Rotate90DegreesCw,
-            modifier = Modifier.weight(1f),
-        )
-        InfinityButton(
-            text = stringResource(R.string.avatar_editor_mirror),
-            onClick = { onChangeState { g, s -> g.mirrorHorizontally(s) } },
-            enabled = enabled && geometry != null,
-            variant = InfinityButtonVariant.Surface,
-            size = InfinityButtonSize.Compact,
-            icon = Icons.Rounded.Flip,
-            modifier = Modifier.weight(1f),
-        )
-        InfinityButton(
-            text = stringResource(R.string.avatar_editor_reset),
-            onClick = { onChangeState { g, _ -> g.initialState() } },
-            enabled = enabled && geometry != null,
-            variant = InfinityButtonVariant.Surface,
-            size = InfinityButtonSize.Compact,
-            icon = Icons.Rounded.RestartAlt,
-            modifier = Modifier.weight(1f),
-        )
-        InfinityButton(
-            text = stringResource(R.string.avatar_editor_replace),
-            onClick = onReplace,
-            enabled = enabled,
-            variant = InfinityButtonVariant.Surface,
-            size = InfinityButtonSize.Compact,
-            icon = Icons.Rounded.AddPhotoAlternate,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-private fun computeCropRect(canvasWidth: Float, canvasHeight: Float, aspectRatio: Float): Rect {
-    val maxW = canvasWidth * 0.86f
-    val maxH = canvasHeight * 0.88f
-    val boxH = min(maxH, maxW / aspectRatio)
-    val boxW = boxH * aspectRatio
-    return Rect(
-        left = (canvasWidth - boxW) / 2f,
-        top = (canvasHeight - boxH) / 2f,
-        right = (canvasWidth + boxW) / 2f,
-        bottom = (canvasHeight + boxH) / 2f,
-    )
-}
-
-@Composable
-private fun PortraitImageCropViewport(
-    bitmap: ImageBitmap,
-    geometry: AvatarCropGeometry,
-    state: AvatarCropState,
-    showTransparencyChecker: Boolean,
-    enabled: Boolean,
-    onChange: ((AvatarCropGeometry, AvatarCropState) -> AvatarCropState) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var dragging by remember { mutableStateOf(false) }
-    val gridAlpha by animateFloatAsState(if (dragging) 1f else 0.35f, label = "portraitCropGrid")
-    val currentOnChange by rememberUpdatedState(onChange)
-    val currentAspect by rememberUpdatedState(geometry.cropAspectRatio)
-    val scheme = MaterialTheme.colorScheme
-    val overlay = MaterialTheme.infinityDomainColors.overlayContent
-    val scrim = scheme.scrim.copy(alpha = 0.56f)
-    val checkerLight = scheme.surfaceContainerHigh
-    val checkerDark = scheme.surfaceContainerLow
-
-    val gestures = if (enabled) {
-        Modifier
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    dragging = true
-                    try {
-                        var pastSlop = false
-                        var pendingZoom = 1f
-                        var pendingPan = Offset.Zero
-                        do {
-                            val event = awaitPointerEvent()
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-                            if (!pastSlop) {
-                                pendingZoom *= zoomChange
-                                pendingPan += panChange
-                                val zoomMotion = abs(1f - pendingZoom) * event.calculateCentroidSize(useCurrent = false)
-                                pastSlop = zoomMotion > viewConfiguration.touchSlop || pendingPan.getDistance() > viewConfiguration.touchSlop
-                            }
-                            if (pastSlop) {
-                                val cropRect = computeCropRect(size.width.toFloat(), size.height.toFloat(), currentAspect)
-                                val cropH = cropRect.height
-                                val centroid = event.calculateCentroid(useCurrent = false)
-                                if (cropH > 0f && centroid != Offset.Unspecified) {
-                                    val focusX = (centroid.x - size.width / 2f) / cropH
-                                    val focusY = (centroid.y - size.height / 2f) / cropH
-                                    currentOnChange { g, current ->
-                                        g.pan(
-                                            g.zoomBy(current, zoomChange, focusX, focusY),
-                                            panChange.x / cropH,
-                                            panChange.y / cropH,
-                                        )
-                                    }
-                                }
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                            }
-                        } while (event.changes.any { it.pressed })
-                    } finally {
-                        dragging = false
-                    }
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = { tap ->
-                        val cropRect = computeCropRect(size.width.toFloat(), size.height.toFloat(), currentAspect)
-                        val cropH = cropRect.height
-                        if (cropH > 0f) {
-                            currentOnChange { g, current ->
-                                g.toggleZoom(
-                                    current,
-                                    (tap.x - size.width / 2f) / cropH,
-                                    (tap.y - size.height / 2f) / cropH,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-    } else Modifier
-
-    Box(
-        modifier = modifier
-            .clip(InfinityShapeTokens.Medium)
-            .background(scheme.surfaceContainerHighest)
-            .then(gestures),
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            if (showTransparencyChecker) {
-                val cell = 12.dp.toPx()
-                var y = 0f
-                var row = 0
-                while (y < size.height) {
-                    var x = 0f
-                    var col = row % 2
-                    while (x < size.width) {
-                        drawRect(if (col % 2 == 0) checkerLight else checkerDark, Offset(x, y), Size(cell, cell))
-                        x += cell
-                        col++
-                    }
-                    y += cell
-                    row++
-                }
-            }
-            val cropRect = computeCropRect(size.width, size.height, geometry.cropAspectRatio)
-            val androidBitmap = bitmap.asAndroidBitmap()
-            val previewToRaw = com.promenar.infinity.ui.avatar.AvatarAffine.scaleTranslate(
-                scaleX = geometry.rawWidth.toFloat() / androidBitmap.width,
-                scaleY = geometry.rawHeight.toFloat() / androidBitmap.height,
-                translateX = 0f,
-                translateY = 0f,
-            )
-            val affine = previewToRaw.then(geometry.transform(state, cropRect.height, center.x, center.y))
-            drawIntoCanvas { canvas ->
-                val matrix = Matrix().apply { setValues(affine.toMatrixValues()) }
-                canvas.nativeCanvas.drawBitmap(
-                    androidBitmap,
-                    matrix,
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
-                )
-            }
-
-            val scrimPath = Path().apply {
-                fillType = PathFillType.EvenOdd
-                addRect(Rect(Offset.Zero, size))
-                addRect(cropRect)
-            }
-            drawPath(scrimPath, scrim)
-            drawRect(overlay.copy(alpha = 0.92f), cropRect.topLeft, cropRect.size, style = Stroke(1.5.dp.toPx()))
-            if (gridAlpha > 0f) {
-                val stroke = 0.75.dp.toPx()
-                val color = overlay.copy(alpha = 0.45f * gridAlpha)
-                for (fraction in listOf(1f / 3f, 2f / 3f)) {
-                    val x = cropRect.left + cropRect.width * fraction
-                    val y = cropRect.top + cropRect.height * fraction
-                    drawLine(color, Offset(x, cropRect.top), Offset(x, cropRect.bottom), stroke)
-                    drawLine(color, Offset(cropRect.left, y), Offset(cropRect.right, y), stroke)
-                }
             }
         }
     }
@@ -1064,7 +780,7 @@ private fun VideoCropViewport(
                         pastSlop = zoomMotion > viewConfiguration.touchSlop || pendingPan.getDistance() > viewConfiguration.touchSlop
                     }
                     if (pastSlop) {
-                        val cropRect = computeCropRect(size.width.toFloat(), size.height.toFloat(), currentAspect)
+                        val cropRect = computePortraitCropRect(size.width.toFloat(), size.height.toFloat(), currentAspect)
                         val cropH = cropRect.height
                         val centroid = event.calculateCentroid(useCurrent = false)
                         if (cropH > 0f && centroid != Offset.Unspecified) {
@@ -1095,7 +811,7 @@ private fun VideoCropViewport(
     ) {
         val vpW = viewportSize.width.toFloat().coerceAtLeast(1f)
         val vpH = viewportSize.height.toFloat().coerceAtLeast(1f)
-        val cropRect = computeCropRect(vpW, vpH, geometry.cropAspectRatio)
+        val cropRect = computePortraitCropRect(vpW, vpH, geometry.cropAspectRatio)
         val srcAspect = geometry.rawWidth.toFloat() / geometry.rawHeight.toFloat().coerceAtLeast(1f)
         val fitH = min(vpH, vpW / srcAspect)
         val coverH = max(cropRect.height, cropRect.width / srcAspect)
@@ -1124,7 +840,7 @@ private fun VideoCropViewport(
         )
 
         Canvas(Modifier.fillMaxSize()) {
-            val rect = computeCropRect(size.width, size.height, geometry.cropAspectRatio)
+            val rect = computePortraitCropRect(size.width, size.height, geometry.cropAspectRatio)
             val scrimPath = Path().apply {
                 fillType = PathFillType.EvenOdd
                 addRect(Rect(Offset.Zero, size))
@@ -1159,8 +875,8 @@ private fun VideoCropViewport(
                     text = String.format(
                         Locale.US,
                         "%s – %s (%.1fs)",
-                        formatTrimTime(trimStartMs),
-                        formatTrimTime(trimEndMs),
+                        formatPortraitTrimTime(trimStartMs),
+                        formatPortraitTrimTime(trimEndMs),
                         selectedSec,
                     ),
                     style = MaterialTheme.typography.labelSmall,
@@ -1217,14 +933,14 @@ private fun VideoTrimCard(
                 ) {
                     Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
                     Text(
-                        text = stringResource(R.string.theater_media_crop_trim_title),
+                        text = stringResource(Res.string.theater_media_crop_trim_title),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
                     )
                 }
                 TheaterTagBadge(
-                    text = stringResource(R.string.theater_media_crop_trim_selected, selectedSec),
+                    text = stringResource(Res.string.theater_media_crop_trim_selected, selectedSec),
                     accent = domain.success,
                 )
             }
@@ -1310,21 +1026,12 @@ private fun VideoTrimCard(
             }
 
             Text(
-                text = stringResource(R.string.theater_media_crop_video_hint),
+                text = stringResource(Res.string.theater_media_crop_video_hint),
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant,
             )
         }
     }
-}
-
-private fun formatTrimTime(ms: Long): String {
-    val totalTenths = (ms.coerceAtLeast(0L) / 100L)
-    val tenths = totalTenths % 10
-    val totalSecs = totalTenths / 10
-    val secs = totalSecs % 60
-    val mins = totalSecs / 60
-    return String.format(Locale.US, "%02d:%02d.%d", mins, secs, tenths)
 }
 
 private suspend fun loadCropMedia(
@@ -1348,7 +1055,7 @@ private suspend fun loadCropMedia(
         }
     } ?: error("无法读取所选媒体")
 
-    val header = staged.readBytes()
+    val header = staged.inputStream().use { readBoundedStreamBytes(it, StoryPortraitStore.MAX_VIDEO_BYTES, "立绘文件超出 24 MB 限制", "立绘文件为空") }
     val detected = StoryPortraitContainer.detect(header)
     val stagedWithExt = File(stagingDir, "src-${UUID.randomUUID()}.${detected.extension}")
     if (!staged.renameTo(stagedWithExt)) {
@@ -1441,7 +1148,8 @@ private suspend fun exportAndImportMedia(
                     outputHeight = outH,
                     preserveAlphaPng = true,
                 )
-                app.storyCatalogRepository.importPortraitAsset(outFile.readBytes())
+                val croppedBytes = outFile.inputStream().use { readBoundedStreamBytes(it, StoryPortraitStore.MAX_IMAGE_BYTES, "立绘图片超出大小限制", "立绘图片为空") }
+                app.storyCatalogRepository.importPortraitAsset(croppedBytes)
             } finally {
                 outFile.delete()
             }

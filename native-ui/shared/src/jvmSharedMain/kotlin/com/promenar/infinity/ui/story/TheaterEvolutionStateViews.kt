@@ -61,13 +61,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.state.StoryProjectedField
@@ -101,6 +99,65 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.theater_action_delete
+import com.promenar.infinity.resources.theater_rules_acl_error
+import com.promenar.infinity.resources.theater_rules_acl_ok
+import com.promenar.infinity.resources.theater_rules_add_btn
+import com.promenar.infinity.resources.theater_rules_band_add
+import com.promenar.infinity.resources.theater_rules_band_label
+import com.promenar.infinity.resources.theater_rules_band_max_label
+import com.promenar.infinity.resources.theater_rules_bands_header
+import com.promenar.infinity.resources.theater_rules_bias_label
+import com.promenar.infinity.resources.theater_rules_count_badge
+import com.promenar.infinity.resources.theater_rules_delta_hint
+import com.promenar.infinity.resources.theater_rules_delta_title
+import com.promenar.infinity.resources.theater_rules_detail_clamped
+import com.promenar.infinity.resources.theater_rules_detail_delta_present
+import com.promenar.infinity.resources.theater_rules_detail_delta_public
+import com.promenar.infinity.resources.theater_rules_detail_disabled
+import com.promenar.infinity.resources.theater_rules_detail_sum
+import com.promenar.infinity.resources.theater_rules_editor_edit_title
+import com.promenar.infinity.resources.theater_rules_editor_hint
+import com.promenar.infinity.resources.theater_rules_editor_new_title
+import com.promenar.infinity.resources.theater_rules_empty
+import com.promenar.infinity.resources.theater_rules_enabled_title
+import com.promenar.infinity.resources.theater_rules_fallback_label
+import com.promenar.infinity.resources.theater_rules_fixed_template_badge
+import com.promenar.infinity.resources.theater_rules_kind_delta
+import com.promenar.infinity.resources.theater_rules_kind_sum
+import com.promenar.infinity.resources.theater_rules_kind_threshold
+import com.promenar.infinity.resources.theater_rules_max_label
+import com.promenar.infinity.resources.theater_rules_min_label
+import com.promenar.infinity.resources.theater_rules_no_eligible_fields
+import com.promenar.infinity.resources.theater_rules_only_present_hint
+import com.promenar.infinity.resources.theater_rules_only_present_title
+import com.promenar.infinity.resources.theater_rules_save_enable
+import com.promenar.infinity.resources.theater_rules_save_update
+import com.promenar.infinity.resources.theater_rules_section_title
+import com.promenar.infinity.resources.theater_rules_select_field_title
+import com.promenar.infinity.resources.theater_rules_source_field
+import com.promenar.infinity.resources.theater_rules_switch_field
+import com.promenar.infinity.resources.theater_rules_target_field
+import com.promenar.infinity.resources.theater_rules_term_add
+import com.promenar.infinity.resources.theater_rules_terms_header
+import com.promenar.infinity.resources.theater_rules_weight_label
+import com.promenar.infinity.resources.theater_state_clock_cancelled
+import com.promenar.infinity.resources.theater_state_clock_secret_badge
+import com.promenar.infinity.resources.theater_state_clock_triggered
+import com.promenar.infinity.resources.theater_state_inventory_adjust
+import com.promenar.infinity.resources.theater_state_inventory_count
+import com.promenar.infinity.resources.theater_state_inventory_decrease_cd
+import com.promenar.infinity.resources.theater_state_inventory_edit_title
+import com.promenar.infinity.resources.theater_state_inventory_empty
+import com.promenar.infinity.resources.theater_state_inventory_increase_cd
+import com.promenar.infinity.resources.theater_state_inventory_name_placeholder
+import com.promenar.infinity.resources.theater_state_inventory_note_placeholder
+import com.promenar.infinity.resources.theater_state_inventory_remove_cd
+import com.promenar.infinity.resources.theater_state_inventory_save
+import com.promenar.infinity.resources.theater_state_list_add_item
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun TheaterEvolutionPillButton(
@@ -209,15 +266,15 @@ internal fun TheaterClockFieldBlock(
                 )
                 when {
                     triggered -> TheaterTagBadge(
-                        text = stringResource(R.string.theater_state_clock_triggered),
+                        text = stringResource(Res.string.theater_state_clock_triggered),
                         accent = scheme.error,
                     )
                     cancelled -> TheaterTagBadge(
-                        text = stringResource(R.string.theater_state_clock_cancelled),
+                        text = stringResource(Res.string.theater_state_clock_cancelled),
                         accent = scheme.onSurfaceVariant,
                     )
                     isSecret -> TheaterTagBadge(
-                        text = stringResource(R.string.theater_state_clock_secret_badge),
+                        text = stringResource(Res.string.theater_state_clock_secret_badge),
                         accent = effectiveAccent,
                         icon = Icons.Rounded.Lock,
                     )
@@ -343,12 +400,12 @@ internal fun TheaterInventoryFieldBlock(
                 overflow = TextOverflow.Ellipsis,
             )
             TheaterTagBadge(
-                text = stringResource(R.string.theater_state_inventory_count, items.size),
+                text = stringResource(Res.string.theater_state_inventory_count, items.size),
                 accent = accentColor,
             )
             if (isDirectorView && onOpenEditor != null) {
                 TheaterEvolutionPillButton(
-                    label = stringResource(R.string.theater_state_inventory_adjust),
+                    label = stringResource(Res.string.theater_state_inventory_adjust),
                     icon = Icons.Rounded.Tune,
                     accent = accentColor,
                     onClick = onOpenEditor,
@@ -358,7 +415,7 @@ internal fun TheaterInventoryFieldBlock(
 
         if (items.isEmpty()) {
             Text(
-                text = stringResource(R.string.theater_state_inventory_empty),
+                text = stringResource(Res.string.theater_state_inventory_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -472,7 +529,7 @@ private fun TheaterInventoryCompactRow(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Remove,
-                                contentDescription = stringResource(R.string.theater_state_inventory_decrease_cd, item.name),
+                                contentDescription = stringResource(Res.string.theater_state_inventory_decrease_cd, item.name),
                                 tint = scheme.onSurface,
                                 modifier = Modifier.size(13.dp),
                             )
@@ -496,7 +553,7 @@ private fun TheaterInventoryCompactRow(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = stringResource(R.string.theater_state_inventory_increase_cd, item.name),
+                                contentDescription = stringResource(Res.string.theater_state_inventory_increase_cd, item.name),
                                 tint = accent,
                                 modifier = Modifier.size(13.dp),
                             )
@@ -560,7 +617,7 @@ internal fun TheaterInventoryEditorCard(
             ) {
                 Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
                 InfinityMetaLine(
-                    segments = listOf(stringResource(R.string.theater_state_inventory_edit_title), fieldLabel),
+                    segments = listOf(stringResource(Res.string.theater_state_inventory_edit_title), fieldLabel),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface,
                     maxLines = 1,
@@ -573,7 +630,7 @@ internal fun TheaterInventoryEditorCard(
 
             if (items.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.theater_state_inventory_empty),
+                    text = stringResource(Res.string.theater_state_inventory_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
@@ -608,7 +665,7 @@ internal fun TheaterInventoryEditorCard(
                     onValueChange = { newItemName = it.take(StateBoardEngine.MAX_INVENTORY_NAME) },
                     placeholder = {
                         Text(
-                            stringResource(R.string.theater_state_inventory_name_placeholder),
+                            stringResource(Res.string.theater_state_inventory_name_placeholder),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -618,7 +675,7 @@ internal fun TheaterInventoryEditorCard(
                     modifier = Modifier.weight(1f),
                 )
                 InfinityButton(
-                    text = stringResource(R.string.theater_state_list_add_item),
+                    text = stringResource(Res.string.theater_state_list_add_item),
                     onClick = {
                         val trimmedName = newItemName.trim()
                         if (trimmedName.isNotEmpty() && items.size < StateBoardEngine.MAX_INVENTORY_ITEMS) {
@@ -663,7 +720,7 @@ internal fun TheaterInventoryEditorCard(
                     onValueChange = { newItemNote = it.take(StateBoardEngine.MAX_INVENTORY_NOTE) },
                     placeholder = {
                         Text(
-                            stringResource(R.string.theater_state_inventory_note_placeholder),
+                            stringResource(Res.string.theater_state_inventory_note_placeholder),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -676,12 +733,12 @@ internal fun TheaterInventoryEditorCard(
 
             InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
                 InfinityPillButton(
-                    text = stringResource(R.string.common_cancel),
+                    text = stringResource(Res.string.common_cancel),
                     onClick = onCancel,
                     tone = InfinityPillTone.NEUTRAL,
                 )
                 InfinityPillButton(
-                    text = stringResource(R.string.theater_state_inventory_save),
+                    text = stringResource(Res.string.theater_state_inventory_save),
                     onClick = {
                         val pendingName = newItemName.trim()
                         val finalItems = buildList {
@@ -790,7 +847,7 @@ internal fun TheaterInventoryEditableItemRow(
                 onClick = onRemove,
                 variant = InfinityIconButtonVariant.Ghost,
                 size = InfinityIconButtonSize.Compact,
-                contentDescription = stringResource(R.string.theater_state_inventory_remove_cd, item.name),
+                contentDescription = stringResource(Res.string.theater_state_inventory_remove_cd, item.name),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
@@ -839,7 +896,7 @@ internal fun TheaterMicroRulesCard(
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    text = stringResource(R.string.theater_rules_section_title),
+                    text = stringResource(Res.string.theater_rules_section_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -847,13 +904,13 @@ internal fun TheaterMicroRulesCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 TheaterTagBadge(
-                    text = stringResource(R.string.theater_rules_count_badge, rules.size, StoryStateRuleEngine.MAX_RULES),
+                    text = stringResource(Res.string.theater_rules_count_badge, rules.size, StoryStateRuleEngine.MAX_RULES),
                     accent = scheme.primary,
                 )
                 Spacer(Modifier.weight(1f))
                 if (isDirectorView) {
                     TheaterEvolutionPillButton(
-                        label = stringResource(R.string.theater_rules_add_btn),
+                        label = stringResource(Res.string.theater_rules_add_btn),
                         icon = Icons.Rounded.Add,
                         accent = scheme.primary,
                         enabled = rules.size < StoryStateRuleEngine.MAX_RULES && fieldOptions.isNotEmpty(),
@@ -864,7 +921,7 @@ internal fun TheaterMicroRulesCard(
 
             if (rules.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.theater_rules_empty),
+                    text = stringResource(Res.string.theater_rules_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -877,23 +934,23 @@ internal fun TheaterMicroRulesCard(
                     }
                     val (tagLabel, tagAccent) = when (rule.kind) {
                         StoryStateRuleKind.PER_PUBLIC_TURN_DELTA ->
-                            stringResource(R.string.theater_rules_kind_delta) to scheme.primary
+                            stringResource(Res.string.theater_rules_kind_delta) to scheme.primary
                         StoryStateRuleKind.THRESHOLD_LABEL ->
-                            stringResource(R.string.theater_rules_kind_threshold) to domain.info
+                            stringResource(Res.string.theater_rules_kind_threshold) to domain.info
                         StoryStateRuleKind.LINEAR_SUM ->
-                            stringResource(R.string.theater_rules_kind_sum) to domain.success
+                            stringResource(Res.string.theater_rules_kind_sum) to domain.success
                     }
                     val detailSegments = buildList {
                         if (!rule.enabled) {
-                            add(stringResource(R.string.theater_rules_detail_disabled))
+                            add(stringResource(Res.string.theater_rules_detail_disabled))
                         }
                         when (rule) {
                             is StoryStateRule.PerPublicTurnDelta -> {
-                                add(stringResource(R.string.theater_rules_detail_delta_public))
+                                add(stringResource(Res.string.theater_rules_detail_delta_public))
                                 if (rule.onlyWhenActorPresent) {
-                                    add(stringResource(R.string.theater_rules_detail_delta_present))
+                                    add(stringResource(Res.string.theater_rules_detail_delta_present))
                                 } else if (rule.minValue != null || rule.maxValue != null) {
-                                    add(stringResource(R.string.theater_rules_detail_clamped))
+                                    add(stringResource(Res.string.theater_rules_detail_clamped))
                                 }
                             }
                             is StoryStateRule.ThresholdLabel -> {
@@ -910,9 +967,9 @@ internal fun TheaterMicroRulesCard(
                                 }
                             }
                             is StoryStateRule.LinearSum -> {
-                                add(stringResource(R.string.theater_rules_detail_sum))
+                                add(stringResource(Res.string.theater_rules_detail_sum))
                                 if (rule.minValue != null || rule.maxValue != null) {
-                                    add(stringResource(R.string.theater_rules_detail_clamped))
+                                    add(stringResource(Res.string.theater_rules_detail_clamped))
                                 }
                             }
                         }
@@ -1145,7 +1202,7 @@ internal fun TheaterMicroRuleEditorCard(
                 Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
                 Text(
                     text = stringResource(
-                        if (isEdit) R.string.theater_rules_editor_edit_title else R.string.theater_rules_editor_new_title,
+                        if (isEdit) Res.string.theater_rules_editor_edit_title else Res.string.theater_rules_editor_new_title,
                     ),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
@@ -1155,13 +1212,13 @@ internal fun TheaterMicroRuleEditorCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 TheaterTagBadge(
-                    text = stringResource(R.string.theater_rules_fixed_template_badge),
+                    text = stringResource(Res.string.theater_rules_fixed_template_badge),
                     accent = domain.info,
                 )
             }
 
             Text(
-                text = stringResource(R.string.theater_rules_editor_hint),
+                text = stringResource(Res.string.theater_rules_editor_hint),
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1170,9 +1227,9 @@ internal fun TheaterMicroRuleEditorCard(
 
             InfinitySegmentedControl(
                 segments = listOf(
-                    InfinitySegment(StoryStateRuleKind.PER_PUBLIC_TURN_DELTA, stringResource(R.string.theater_rules_kind_delta)),
-                    InfinitySegment(StoryStateRuleKind.THRESHOLD_LABEL, stringResource(R.string.theater_rules_kind_threshold)),
-                    InfinitySegment(StoryStateRuleKind.LINEAR_SUM, stringResource(R.string.theater_rules_kind_sum)),
+                    InfinitySegment(StoryStateRuleKind.PER_PUBLIC_TURN_DELTA, stringResource(Res.string.theater_rules_kind_delta)),
+                    InfinitySegment(StoryStateRuleKind.THRESHOLD_LABEL, stringResource(Res.string.theater_rules_kind_threshold)),
+                    InfinitySegment(StoryStateRuleKind.LINEAR_SUM, stringResource(Res.string.theater_rules_kind_sum)),
                 ),
                 selected = selectedKind,
                 onSelect = { if (!isEdit) selectedKind = it },
@@ -1200,7 +1257,7 @@ internal fun TheaterMicroRuleEditorCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.theater_rules_target_field),
+                                text = stringResource(Res.string.theater_rules_target_field),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1215,7 +1272,7 @@ internal fun TheaterMicroRuleEditorCard(
                                 )
                             } else {
                                 Text(
-                                    text = stringResource(R.string.theater_rules_no_eligible_fields),
+                                    text = stringResource(Res.string.theater_rules_no_eligible_fields),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1225,7 +1282,7 @@ internal fun TheaterMicroRuleEditorCard(
                         }
                         if (eligibleTargets.isNotEmpty()) {
                             TheaterEvolutionPillButton(
-                                label = stringResource(R.string.theater_rules_switch_field),
+                                label = stringResource(Res.string.theater_rules_switch_field),
                                 icon = Icons.Rounded.SwapHoriz,
                                 accent = scheme.primary,
                                 onClick = { pickerPurpose = RuleFieldPickerPurpose.TARGET },
@@ -1243,14 +1300,14 @@ internal fun TheaterMicroRuleEditorCard(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = stringResource(R.string.theater_rules_delta_title),
+                                        text = stringResource(Res.string.theater_rules_delta_title),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = scheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = stringResource(R.string.theater_rules_delta_hint),
+                                        text = stringResource(Res.string.theater_rules_delta_hint),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1263,7 +1320,7 @@ internal fun TheaterMicroRuleEditorCard(
                                     formatEvolutionNumber(deltaValue)
                                 }
                                 InfinityInlineStepper(
-                                    title = stringResource(R.string.theater_rules_delta_title),
+                                    title = stringResource(Res.string.theater_rules_delta_title),
                                     value = deltaDisplay,
                                     onDecrease = {
                                         val next = deltaValue - 1.0
@@ -1283,14 +1340,14 @@ internal fun TheaterMicroRuleEditorCard(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = stringResource(R.string.theater_rules_only_present_title),
+                                        text = stringResource(Res.string.theater_rules_only_present_title),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = scheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = stringResource(R.string.theater_rules_only_present_hint),
+                                        text = stringResource(Res.string.theater_rules_only_present_hint),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1310,7 +1367,7 @@ internal fun TheaterMicroRuleEditorCard(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = stringResource(R.string.theater_rules_source_field),
+                                        text = stringResource(Res.string.theater_rules_source_field),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1326,7 +1383,7 @@ internal fun TheaterMicroRuleEditorCard(
                                         )
                                     } else {
                                         Text(
-                                            text = stringResource(R.string.theater_rules_no_eligible_fields),
+                                            text = stringResource(Res.string.theater_rules_no_eligible_fields),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -1336,7 +1393,7 @@ internal fun TheaterMicroRuleEditorCard(
                                 }
                                 if (numericSources.isNotEmpty()) {
                                     TheaterEvolutionPillButton(
-                                        label = stringResource(R.string.theater_rules_switch_field),
+                                        label = stringResource(Res.string.theater_rules_switch_field),
                                         icon = Icons.Rounded.SwapHoriz,
                                         accent = scheme.primary,
                                         onClick = { pickerPurpose = RuleFieldPickerPurpose.THRESHOLD_SOURCE },
@@ -1345,7 +1402,7 @@ internal fun TheaterMicroRuleEditorCard(
                             }
                             HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                             Text(
-                                text = stringResource(R.string.theater_rules_bands_header),
+                                text = stringResource(Res.string.theater_rules_bands_header),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1360,7 +1417,7 @@ internal fun TheaterMicroRuleEditorCard(
                                     InfinityTextField(
                                         value = band.maxText,
                                         onValueChange = { bands[idx] = band.copy(maxText = it.take(12)) },
-                                        placeholder = { Text(stringResource(R.string.theater_rules_band_max_label), maxLines = 1, softWrap = false) },
+                                        placeholder = { Text(stringResource(Res.string.theater_rules_band_max_label), maxLines = 1, softWrap = false) },
                                         singleLine = true,
                                         compact = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1369,7 +1426,7 @@ internal fun TheaterMicroRuleEditorCard(
                                     InfinityTextField(
                                         value = band.label,
                                         onValueChange = { bands[idx] = band.copy(label = it.take(40)) },
-                                        placeholder = { Text(stringResource(R.string.theater_rules_band_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        placeholder = { Text(stringResource(Res.string.theater_rules_band_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
                                         compact = true,
                                         modifier = Modifier.weight(1f),
@@ -1379,7 +1436,7 @@ internal fun TheaterMicroRuleEditorCard(
                                             onClick = { bands.removeAt(idx) },
                                             variant = InfinityIconButtonVariant.Ghost,
                                             size = InfinityIconButtonSize.Compact,
-                                            contentDescription = stringResource(R.string.theater_action_delete),
+                                            contentDescription = stringResource(Res.string.theater_action_delete),
                                         ) {
                                             Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(15.dp))
                                         }
@@ -1388,7 +1445,7 @@ internal fun TheaterMicroRuleEditorCard(
                             }
                             if (bands.size < StoryStateRuleEngine.MAX_THRESHOLD_BANDS) {
                                 TheaterEvolutionPillButton(
-                                    label = stringResource(R.string.theater_rules_band_add),
+                                    label = stringResource(Res.string.theater_rules_band_add),
                                     icon = Icons.Rounded.Add,
                                     accent = scheme.primary,
                                     onClick = { bands.add(EditableRuleBand("", "")) },
@@ -1397,7 +1454,7 @@ internal fun TheaterMicroRuleEditorCard(
                             InfinityTextField(
                                 value = fallbackLabel,
                                 onValueChange = { fallbackLabel = it.take(40) },
-                                label = { Text(stringResource(R.string.theater_rules_fallback_label)) },
+                                label = { Text(stringResource(Res.string.theater_rules_fallback_label)) },
                                 singleLine = true,
                                 compact = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -1407,7 +1464,7 @@ internal fun TheaterMicroRuleEditorCard(
                         StoryStateRuleKind.LINEAR_SUM -> {
                             HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                             Text(
-                                text = stringResource(R.string.theater_rules_terms_header, StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS),
+                                text = stringResource(Res.string.theater_rules_terms_header, StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1441,7 +1498,7 @@ internal fun TheaterMicroRuleEditorCard(
                                     InfinityTextField(
                                         value = term.weightText,
                                         onValueChange = { sumTerms[idx] = term.copy(weightText = it.take(10)) },
-                                        placeholder = { Text(stringResource(R.string.theater_rules_weight_label), maxLines = 1, softWrap = false) },
+                                        placeholder = { Text(stringResource(Res.string.theater_rules_weight_label), maxLines = 1, softWrap = false) },
                                         singleLine = true,
                                         compact = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1452,7 +1509,7 @@ internal fun TheaterMicroRuleEditorCard(
                                             onClick = { sumTerms.removeAt(idx) },
                                             variant = InfinityIconButtonVariant.Ghost,
                                             size = InfinityIconButtonSize.Compact,
-                                            contentDescription = stringResource(R.string.theater_action_delete),
+                                            contentDescription = stringResource(Res.string.theater_action_delete),
                                         ) {
                                             Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(15.dp))
                                         }
@@ -1461,7 +1518,7 @@ internal fun TheaterMicroRuleEditorCard(
                             }
                             if (sumTerms.size < StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS && numericSources.isNotEmpty()) {
                                 TheaterEvolutionPillButton(
-                                    label = stringResource(R.string.theater_rules_term_add),
+                                    label = stringResource(Res.string.theater_rules_term_add),
                                     icon = Icons.Rounded.Add,
                                     accent = scheme.primary,
                                     onClick = {
@@ -1477,7 +1534,7 @@ internal fun TheaterMicroRuleEditorCard(
                                 InfinityTextField(
                                     value = biasText,
                                     onValueChange = { biasText = it.take(12) },
-                                    label = { Text(stringResource(R.string.theater_rules_bias_label)) },
+                                    label = { Text(stringResource(Res.string.theater_rules_bias_label)) },
                                     singleLine = true,
                                     compact = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1486,7 +1543,7 @@ internal fun TheaterMicroRuleEditorCard(
                                 InfinityTextField(
                                     value = minText,
                                     onValueChange = { minText = it.take(12) },
-                                    label = { Text(stringResource(R.string.theater_rules_min_label)) },
+                                    label = { Text(stringResource(Res.string.theater_rules_min_label)) },
                                     singleLine = true,
                                     compact = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1495,7 +1552,7 @@ internal fun TheaterMicroRuleEditorCard(
                                 InfinityTextField(
                                     value = maxText,
                                     onValueChange = { maxText = it.take(12) },
-                                    label = { Text(stringResource(R.string.theater_rules_max_label)) },
+                                    label = { Text(stringResource(Res.string.theater_rules_max_label)) },
                                     singleLine = true,
                                     compact = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1513,7 +1570,7 @@ internal fun TheaterMicroRuleEditorCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = stringResource(R.string.theater_rules_enabled_title),
+                                text = stringResource(Res.string.theater_rules_enabled_title),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurface,
                                 maxLines = 1,
@@ -1545,7 +1602,7 @@ internal fun TheaterMicroRuleEditorCard(
                 )
                 Text(
                     text = stringResource(
-                        if (aclValid) R.string.theater_rules_acl_ok else R.string.theater_rules_acl_error,
+                        if (aclValid) Res.string.theater_rules_acl_ok else Res.string.theater_rules_acl_error,
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = aclAccent,
@@ -1557,19 +1614,19 @@ internal fun TheaterMicroRuleEditorCard(
             InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
                 if (existingRule != null && onRequestDelete != null) {
                     InfinityPillButton(
-                        text = stringResource(R.string.theater_action_delete),
+                        text = stringResource(Res.string.theater_action_delete),
                         onClick = { onRequestDelete(existingRule) },
                         tone = InfinityPillTone.DESTRUCTIVE,
                     )
                 }
                 InfinityPillButton(
-                    text = stringResource(R.string.common_cancel),
+                    text = stringResource(Res.string.common_cancel),
                     onClick = onCancel,
                     tone = InfinityPillTone.NEUTRAL,
                 )
                 InfinityPillButton(
                     text = stringResource(
-                        if (isEdit) R.string.theater_rules_save_update else R.string.theater_rules_save_enable,
+                        if (isEdit) Res.string.theater_rules_save_update else Res.string.theater_rules_save_enable,
                     ),
                     onClick = {
                         val tgt = targetOption ?: return@InfinityPillButton
@@ -1628,12 +1685,12 @@ internal fun TheaterMicroRuleEditorCard(
         TheaterCompactOptionSheet(
             show = true,
             onDismiss = { pickerPurpose = null },
-            title = stringResource(R.string.theater_rules_select_field_title),
+            title = stringResource(Res.string.theater_rules_select_field_title),
             centeredMaxWidth = 440.dp,
         ) {
             if (candidates.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.theater_rules_no_eligible_fields),
+                    text = stringResource(Res.string.theater_rules_no_eligible_fields),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp),

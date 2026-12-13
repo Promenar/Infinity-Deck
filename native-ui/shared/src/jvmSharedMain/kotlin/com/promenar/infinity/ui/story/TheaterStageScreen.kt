@@ -1,6 +1,8 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.story
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -79,20 +81,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
-import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
 import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
@@ -127,7 +123,6 @@ import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.domain.generation.GenerationFailureCode
-import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationRetry
 import com.promenar.infinity.ui.chat.ChatAutoFollowPolicy
 import com.promenar.infinity.ui.chat.ChatAutoFollowResumeTolerance
@@ -149,7 +144,6 @@ import com.promenar.infinity.ui.chat.chatComposerInsets
 import com.promenar.infinity.ui.chat.chatItemSpacing
 import com.promenar.infinity.ui.chat.composerBackdropSource
 import com.promenar.infinity.ui.chat.computeScrollIntoViewDelta
-import com.promenar.infinity.ui.chat.copyToClipboard
 import com.promenar.infinity.ui.chat.inspectorStripDrag
 import com.promenar.infinity.ui.chat.rememberChatReadAloudController
 import com.promenar.infinity.ui.chat.rememberTimelineAutoFollowConnection
@@ -180,8 +174,6 @@ import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberBackdropSource
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
-import com.promenar.infinity.ui.pet.PetOverlay
-import com.promenar.infinity.ui.pet.petLineData
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -194,6 +186,79 @@ import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_cd_scroll_bottom
+import com.promenar.infinity.resources.chat_copy_success
+import com.promenar.infinity.resources.chat_inspector_collapse
+import com.promenar.infinity.resources.chat_inspector_restore_width
+import com.promenar.infinity.resources.history_window_load_older_theater
+import com.promenar.infinity.resources.history_window_loading_older
+import com.promenar.infinity.resources.history_window_remaining_count
+import com.promenar.infinity.resources.theater_action_delete
+import com.promenar.infinity.resources.theater_bookmarks_created_notice
+import com.promenar.infinity.resources.theater_bookmarks_default_act
+import com.promenar.infinity.resources.theater_bookmarks_deleted_notice
+import com.promenar.infinity.resources.theater_bookmarks_restored_notice
+import com.promenar.infinity.resources.theater_bookmarks_updated_notice
+import com.promenar.infinity.resources.theater_clone_open_action
+import com.promenar.infinity.resources.theater_clone_success_notice
+import com.promenar.infinity.resources.theater_delete_room_message
+import com.promenar.infinity.resources.theater_delete_room_title
+import com.promenar.infinity.resources.theater_ext_saved_notice
+import com.promenar.infinity.resources.theater_host_display_name
+import com.promenar.infinity.resources.theater_msg_delete_message
+import com.promenar.infinity.resources.theater_msg_delete_title
+import com.promenar.infinity.resources.theater_msg_deleted_notice
+import com.promenar.infinity.resources.theater_msg_edited_notice
+import com.promenar.infinity.resources.theater_portrait_exit_clear_view
+import com.promenar.infinity.resources.theater_portrait_override_cleared_notice
+import com.promenar.infinity.resources.theater_portrait_override_saved_notice
+import com.promenar.infinity.resources.theater_private_settle_started
+import com.promenar.infinity.resources.theater_quick_choice_prefilled
+import com.promenar.infinity.resources.theater_recovery_retry_action
+import com.promenar.infinity.resources.theater_relations_saved_notice
+import com.promenar.infinity.resources.theater_rename_room_confirm
+import com.promenar.infinity.resources.theater_rename_room_hint
+import com.promenar.infinity.resources.theater_rename_room_label
+import com.promenar.infinity.resources.theater_rename_room_title
+import com.promenar.infinity.resources.theater_reset_success_notice
+import com.promenar.infinity.resources.theater_room_lorebook_bound
+import com.promenar.infinity.resources.theater_room_lorebook_refreshed
+import com.promenar.infinity.resources.theater_room_lorebook_unbound
+import com.promenar.infinity.resources.theater_room_player_saved
+import com.promenar.infinity.resources.theater_rules_deleted_notice
+import com.promenar.infinity.resources.theater_rules_saved_notice
+import com.promenar.infinity.resources.theater_rundock_actor_speaking
+import com.promenar.infinity.resources.theater_rundock_actor_tools
+import com.promenar.infinity.resources.theater_rundock_compacting
+import com.promenar.infinity.resources.theater_rundock_expanding_intent
+import com.promenar.infinity.resources.theater_rundock_host_planning
+import com.promenar.infinity.resources.theater_rundock_host_settlement
+import com.promenar.infinity.resources.theater_rundock_narrator
+import com.promenar.infinity.resources.theater_rundock_preparing
+import com.promenar.infinity.resources.theater_rundock_retrying
+import com.promenar.infinity.resources.theater_scenario_saved_notice
+import com.promenar.infinity.resources.theater_seat_saved_notice
+import com.promenar.infinity.resources.theater_state_field_added
+import com.promenar.infinity.resources.theater_state_field_deleted
+import com.promenar.infinity.resources.theater_state_field_saved
+import com.promenar.infinity.resources.theater_state_narrow_npc_done
+import com.promenar.infinity.resources.theater_state_perm_saved
+import com.promenar.infinity.resources.theater_sync_delete_message
+import com.promenar.infinity.resources.theater_sync_delete_title
+import com.promenar.infinity.resources.theater_sync_queue_blocked_trigger
+import com.promenar.infinity.resources.theater_sync_queue_limit_notice
+import com.promenar.infinity.resources.theater_title
+import com.promenar.infinity.resources.theater_unlock_dialog_confirm
+import com.promenar.infinity.resources.theater_unlock_dialog_message
+import com.promenar.infinity.resources.theater_unlock_dialog_title
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.getString
 
 private val TheaterItemFadeIn = tween<Float>(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)
 private val TheaterItemFadeOut = tween<Float>(InfinityMotion.DurationFadeOut, easing = FastOutLinearInEasing)
@@ -209,16 +274,17 @@ internal fun storyGenerationMotionPhase(phase: StoryOrchestratorPhase): Generati
     StoryOrchestratorPhase.EXECUTING_TOOLS -> GenerationMotionPhase.TOOL
 }
 
-private fun StoryOrchestratorPhase.toPetGenerationPhase(): GenerationPhase? = when (this) {
-    StoryOrchestratorPhase.IDLE -> null
-    StoryOrchestratorPhase.ACQUIRING,
-    StoryOrchestratorPhase.PLANNING,
-    StoryOrchestratorPhase.BUILDING_CONTEXT,
-    StoryOrchestratorPhase.COMMITTING,
-    StoryOrchestratorPhase.CANCELLING -> GenerationPhase.THINKING
-    StoryOrchestratorPhase.STREAMING -> GenerationPhase.STREAMING
-    StoryOrchestratorPhase.EXECUTING_TOOLS -> GenerationPhase.EXECUTING_TOOLS
-}
+@Composable
+internal expect fun TheaterStagePetOverlay(
+    islandBounds: Rect,
+    phase: StoryOrchestratorPhase,
+    contentLength: Int,
+    modelId: String?,
+    sessionId: String?,
+    emptySession: Boolean,
+    sessionTitle: String?,
+    startedAt: Long?,
+)
 
 @Composable
 internal fun TheaterRoomRoute(
@@ -231,21 +297,20 @@ internal fun TheaterRoomRoute(
     onToggleListPane: (() -> Unit)? = null,
     onOpenRoom: ((String) -> Unit)? = null,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val app = context.applicationContext as InfinityApplication
+    val host = rememberPlatformTheaterHost()
+    val routeScope = rememberCoroutineScope()
     val vm: TheaterRoomViewModel = viewModel(
         key = "theater-room-$sessionId",
-        factory = TheaterRoomViewModel.Factory(app, sessionId),
+        factory = TheaterRoomViewModel.factory(host, sessionId),
     )
     val state by vm.uiState.collectAsState()
-    val themePrefs by app.themePreferenceStore.state.collectAsState()
+    val themePrefs by host.themePreferencesFlow.collectAsState()
     val notice = LocalInfinityNoticeController.current
     val readAloud = rememberChatReadAloudController(
         sessionId = sessionId,
-        providerManager = ProviderManager.getInstance(),
-        cloudModels = remember { ProviderCloudMediaModelSource(ProviderManager.getInstance()) },
-        backend = { app.productionMediaRuntime.geminiAudioBackend },
+        providerManager = host.providerManager,
+        cloudModels = remember(host.providerManager) { ProviderCloudMediaModelSource(host.providerManager) },
+        backend = host.readAloudBackend,
         noticeController = { notice },
         onOpenDefaultModels = onOpenDefaultModels,
     )
@@ -268,13 +333,24 @@ internal fun TheaterRoomRoute(
     val showSuccess: (String) -> Unit = { msg ->
         notice?.show(InfinityNoticeSeverity.SUCCESS, msg)
     }
+    val showSuccessRes: (StringResource) -> Unit = { res ->
+        routeScope.launch { showSuccess(getString(res)) }
+    }
+    val showSuccessResArg: (StringResource, Any) -> Unit = { res, arg ->
+        routeScope.launch { showSuccess(getString(res, arg)) }
+    }
+    val showInfoRes: (StringResource) -> Unit = { res ->
+        routeScope.launch { showInfo(getString(res)) }
+    }
+    val blockedQueueNoticeText = stringResource(Res.string.theater_sync_queue_blocked_trigger)
+    val syncQueueLimitNoticeText = stringResource(Res.string.theater_sync_queue_limit_notice, MAX_SYNC_SEGMENTS)
 
     LaunchedEffect(state.liveState.errorSeq, state.liveState.lastError) {
         val err = state.liveState.lastError
         if (!err.isNullOrBlank()) {
             val retryAction = if (state.liveState.recoverableFailure != null) {
                 InfinityNoticeAction(
-                    label = resources.getString(R.string.theater_recovery_retry_action),
+                    label = getString(Res.string.theater_recovery_retry_action),
                     onClick = { vm.retryFailedTurn(showError) },
                 )
             } else {
@@ -308,24 +384,24 @@ internal fun TheaterRoomRoute(
                 vm.onCueActorClicked(
                     participantId = it,
                     onError = { msg ->
-                        if (msg == resources.getString(R.string.theater_sync_queue_blocked_trigger)) showInfo(msg)
+                        if (msg == blockedQueueNoticeText) showInfo(msg)
                         else showError(msg)
                     },
-                    blockedQueueMessage = resources.getString(R.string.theater_sync_queue_blocked_trigger),
+                    blockedQueueMessage = blockedQueueNoticeText,
                 )
             },
             onTriggerNarratorAdvance = {
                 vm.triggerNarratorAdvance(
                     onError = { msg ->
-                        if (msg == resources.getString(R.string.theater_sync_queue_blocked_trigger)) showInfo(msg)
+                        if (msg == blockedQueueNoticeText) showInfo(msg)
                         else showError(msg)
                     },
-                    blockedQueueMessage = resources.getString(R.string.theater_sync_queue_blocked_trigger),
+                    blockedQueueMessage = blockedQueueNoticeText,
                 )
             },
             onEnqueueSyncAction = {
                 vm.enqueueDraftToSyncQueue(
-                    limitMessage = resources.getString(R.string.theater_sync_queue_limit_notice, MAX_SYNC_SEGMENTS),
+                    limitMessage = syncQueueLimitNoticeText,
                     onError = showInfo,
                 )
             },
@@ -349,8 +425,8 @@ internal fun TheaterRoomRoute(
             onRetryFailedTurn = { vm.retryFailedTurn(showError) },
             onDismissFailedTurn = vm::dismissFailedTurn,
             onCopyMessage = { text ->
-                copyToClipboard(context, text)
-                showSuccess(resources.getString(R.string.chat_copy_success))
+                host.copyToClipboard(text)
+                showSuccessRes(Res.string.chat_copy_success)
             },
             onReadAloud = { item ->
                 readAloud.toggleStory(
@@ -365,7 +441,7 @@ internal fun TheaterRoomRoute(
             onDeleteMessage = { msgId ->
                 vm.deleteMessage(
                     messageId = msgId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_msg_deleted_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_msg_deleted_notice) },
                     onError = showError,
                 )
             },
@@ -373,7 +449,7 @@ internal fun TheaterRoomRoute(
                 vm.editMessage(
                     messageId = msgId,
                     newContent = newContent,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_msg_edited_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_msg_edited_notice) },
                     onError = showError,
                 )
             },
@@ -386,7 +462,7 @@ internal fun TheaterRoomRoute(
             onSettleWorldEffects = { msgId ->
                 vm.settlePrivateWorldEffects(
                     sourceMessageId = msgId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_private_settle_started)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_private_settle_started) },
                     onError = showError,
                 )
             },
@@ -403,7 +479,7 @@ internal fun TheaterRoomRoute(
                     patch = patch,
                     writeBackToLibrary = writeBack,
                     onSuccess = { name ->
-                        showSuccess(resources.getString(R.string.theater_seat_saved_notice, name))
+                        showSuccessResArg(Res.string.theater_seat_saved_notice, name)
                         onDone()
                     },
                     onError = showError,
@@ -423,7 +499,7 @@ internal fun TheaterRoomRoute(
                     unit = unit,
                     listItems = listItems,
                     visibility = visibility,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_state_field_added)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_state_field_added) },
                     onError = showError,
                 )
             },
@@ -439,7 +515,7 @@ internal fun TheaterRoomRoute(
                     listItems = listItems,
                     destTarget = destTarget,
                     visibility = visibility,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_state_field_saved)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_state_field_saved) },
                     onError = showError,
                 )
             },
@@ -447,7 +523,7 @@ internal fun TheaterRoomRoute(
                 vm.deleteManualStateField(
                     sourceTarget = sourceTarget,
                     fieldId = fieldId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_state_field_deleted)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_state_field_deleted) },
                     onError = showError,
                 )
             },
@@ -470,7 +546,7 @@ internal fun TheaterRoomRoute(
                     fieldId = fieldId,
                     destTarget = destTarget,
                     visibility = visibility,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_state_perm_saved)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_state_perm_saved) },
                     onError = showError,
                 )
             },
@@ -478,7 +554,7 @@ internal fun TheaterRoomRoute(
                 vm.narrowNpcPublicFieldsToActorPlayer(
                     cardId = cardId,
                     fieldIds = fieldIds,
-                    onSuccess = { count -> showSuccess(resources.getString(R.string.theater_state_narrow_npc_done, count)) },
+                    onSuccess = { count -> showSuccessResArg(Res.string.theater_state_narrow_npc_done, count) },
                     onError = showError,
                 )
             },
@@ -486,28 +562,28 @@ internal fun TheaterRoomRoute(
             onBindLorebook = { bookId, title ->
                 vm.bindLorebook(
                     bookId = bookId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_bound, title)) },
+                    onSuccess = { showSuccessResArg(Res.string.theater_room_lorebook_bound, title) },
                     onError = showError,
                 )
             },
             onUnbindLorebook = { bindingId, title ->
                 vm.unbindLorebook(
                     bindingId = bindingId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_unbound, title)) },
+                    onSuccess = { showSuccessResArg(Res.string.theater_room_lorebook_unbound, title) },
                     onError = showError,
                 )
             },
             onRefreshLorebook = { bindingId, title ->
                 vm.refreshLorebookBinding(
                     bindingId = bindingId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_refreshed, title)) },
+                    onSuccess = { showSuccessResArg(Res.string.theater_room_lorebook_refreshed, title) },
                     onError = showError,
                 )
             },
             onSwitchPlayerPersona = { personaId ->
                 vm.switchRoomPlayerPersona(
                     personaId = personaId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_player_saved)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_room_player_saved) },
                     onError = showError,
                 )
             },
@@ -517,7 +593,7 @@ internal fun TheaterRoomRoute(
                     description = desc,
                     secretNotes = secret,
                     writeBackToLibrary = writeBack,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_player_saved)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_room_player_saved) },
                     onError = showError,
                 )
             },
@@ -525,7 +601,7 @@ internal fun TheaterRoomRoute(
             onSelectQuickChoice = { choice -> vm.sendQuickChoice(choice, showError) },
             onLongPressQuickChoice = { choice ->
                 vm.prefillQuickChoiceToDraft(choice)
-                showInfo(resources.getString(R.string.theater_quick_choice_prefilled))
+                showInfoRes(Res.string.theater_quick_choice_prefilled)
             },
             onUpdateRoomConfig = { patch ->
                 vm.updateRoomConfig(
@@ -553,14 +629,14 @@ internal fun TheaterRoomRoute(
             onUpdateRoomScenario = { scenario ->
                 vm.updateRoomScenario(
                     scenario = scenario,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_scenario_saved_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_scenario_saved_notice) },
                     onError = showError,
                 )
             },
             onUpdateExternalKnowledge = { externalConfig ->
                 vm.updateExternalKnowledge(
                     config = externalConfig,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_ext_saved_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_ext_saved_notice) },
                     onError = showError,
                 )
             },
@@ -572,21 +648,21 @@ internal fun TheaterRoomRoute(
             onUpsertStateRule = { rule ->
                 vm.upsertStateRule(
                     rule = rule,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_rules_saved_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_rules_saved_notice) },
                     onError = showError,
                 )
             },
             onRemoveStateRule = { ruleId ->
                 vm.removeStateRule(
                     ruleId = ruleId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_rules_deleted_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_rules_deleted_notice) },
                     onError = showError,
                 )
             },
             onUpdateRelations = { update ->
                 vm.updateRelations(
                     update = update,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_relations_saved_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_relations_saved_notice) },
                     onError = showError,
                 )
             },
@@ -595,7 +671,7 @@ internal fun TheaterRoomRoute(
                     anchorMessageId = anchorId,
                     title = title,
                     note = note,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_bookmarks_created_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_bookmarks_created_notice) },
                     onError = showError,
                 )
             },
@@ -604,14 +680,14 @@ internal fun TheaterRoomRoute(
                     bookmarkId = bookmarkId,
                     title = title,
                     note = note,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_bookmarks_updated_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_bookmarks_updated_notice) },
                     onError = showError,
                 )
             },
             onDeleteChapterBookmark = { bookmarkId ->
                 vm.deleteChapterBookmark(
                     bookmarkId = bookmarkId,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_bookmarks_deleted_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_bookmarks_deleted_notice) },
                     onError = showError,
                 )
             },
@@ -619,7 +695,7 @@ internal fun TheaterRoomRoute(
                 vm.restoreChapterBookmark(
                     bookmarkId = bookmark.id,
                     onSuccess = {
-                        showSuccess(resources.getString(R.string.theater_bookmarks_restored_notice, bookmark.title))
+                        showSuccessResArg(Res.string.theater_bookmarks_restored_notice, bookmark.title)
                     },
                     onError = showError,
                 )
@@ -630,7 +706,7 @@ internal fun TheaterRoomRoute(
                     mood = mood,
                     asset = asset,
                     label = label,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_portrait_override_saved_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_portrait_override_saved_notice) },
                     onError = showError,
                 )
             },
@@ -639,7 +715,7 @@ internal fun TheaterRoomRoute(
                     seatId = seatId,
                     entries = entries,
                     label = label,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_portrait_override_saved_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_portrait_override_saved_notice) },
                     onError = showError,
                 )
             },
@@ -647,7 +723,7 @@ internal fun TheaterRoomRoute(
                 vm.clearRoomPortraitOverride(
                     seatId = seatId,
                     mood = mood,
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_portrait_override_cleared_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_portrait_override_cleared_notice) },
                     onError = showError,
                 )
             },
@@ -656,23 +732,28 @@ internal fun TheaterRoomRoute(
                     newTitle = newTitle,
                     includePortraitOverrides = keepPortraits,
                     onSuccess = { cloned ->
-                        notice?.show(
-                            severity = InfinityNoticeSeverity.SUCCESS,
-                            message = resources.getString(R.string.theater_clone_success_notice, newTitle),
-                            action = onOpenRoom?.let { open ->
-                                InfinityNoticeAction(
-                                    label = resources.getString(R.string.theater_clone_open_action),
-                                    onClick = { open(cloned.sessionId) },
-                                )
-                            },
-                        )
+                        routeScope.launch {
+                            val openLabel = if (onOpenRoom != null) getString(Res.string.theater_clone_open_action) else null
+                            notice?.show(
+                                severity = InfinityNoticeSeverity.SUCCESS,
+                                message = getString(Res.string.theater_clone_success_notice, newTitle),
+                                action = if (onOpenRoom != null && openLabel != null) {
+                                    InfinityNoticeAction(
+                                        label = openLabel,
+                                        onClick = { onOpenRoom(cloned.sessionId) },
+                                    )
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     },
                     onError = showError,
                 )
             },
             onResetRoomToDraft = {
                 vm.resetRoomToDraft(
-                    onSuccess = { showSuccess(resources.getString(R.string.theater_reset_success_notice)) },
+                    onSuccess = { showSuccessRes(Res.string.theater_reset_success_notice) },
                     onError = showError,
                 )
             },
@@ -787,7 +868,7 @@ private fun TheaterStageScreen(
     val animationsEnabled = rememberAnimationsEnabled()
     val density = LocalDensity.current
     val inInspection = LocalInspectionMode.current
-    val resources = LocalResources.current
+    val defaultActLabel = stringResource(Res.string.theater_bookmarks_default_act)
     val uiScope = rememberCoroutineScope()
 
     val effectivePortraitMode = snapshot?.effectivePortraitDisplayMode ?: state.theaterDefaultModels.portraitDisplayMode
@@ -795,7 +876,7 @@ private fun TheaterStageScreen(
     val sessionFontSize = remember(snapshot?.session?.options) {
         snapshot?.session?.options
             ?.takeIf { it.isNotBlank() }
-            ?.let { raw -> runCatching { org.json.JSONObject(raw).optInt("fontSize", 15) }.getOrDefault(15) }
+            ?.let { raw -> runCatching { Json.parseToJsonElement(raw).jsonObject["fontSize"]?.jsonPrimitive?.intOrNull }.getOrNull() }
             ?.coerceIn(12, 24)
             ?: 15
     }
@@ -1226,9 +1307,9 @@ private fun TheaterStageScreen(
         ),
     )
 
-    val hostLabel = stringResource(R.string.theater_host_display_name)
+    val hostLabel = stringResource(Res.string.theater_host_display_name)
     val retryDockTitle = if (isRetrying) {
-        stringResource(R.string.theater_rundock_retrying, state.liveState.retryAttempt, state.liveState.retryMaxAttempts)
+        stringResource(Res.string.theater_rundock_retrying, state.liveState.retryAttempt, state.liveState.retryMaxAttempts)
     } else null
     val retrievalDockTitle = state.liveState.retrievalStatusText
         ?.takeIf { it.isNotBlank() && state.liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT }
@@ -1240,18 +1321,18 @@ private fun TheaterStageScreen(
             else -> seat?.displayName
         }
         when (state.liveState.stage) {
-            StoryLiveStage.PLAYER_INTENT_EXPANSION -> stringResource(R.string.theater_rundock_expanding_intent)
-            StoryLiveStage.COMPACTION -> stringResource(R.string.theater_rundock_compacting)
-            StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_rundock_host_planning)
-            StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_rundock_host_settlement)
-            StoryLiveStage.NARRATOR -> stringResource(R.string.theater_rundock_narrator)
+            StoryLiveStage.PLAYER_INTENT_EXPANSION -> stringResource(Res.string.theater_rundock_expanding_intent)
+            StoryLiveStage.COMPACTION -> stringResource(Res.string.theater_rundock_compacting)
+            StoryLiveStage.HOST_PLANNING -> stringResource(Res.string.theater_rundock_host_planning)
+            StoryLiveStage.HOST_SETTLEMENT -> stringResource(Res.string.theater_rundock_host_settlement)
+            StoryLiveStage.NARRATOR -> stringResource(Res.string.theater_rundock_narrator)
             else -> when {
                 !speakerName.isNullOrBlank() && state.liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
-                    stringResource(R.string.theater_rundock_actor_tools, speakerName)
+                    stringResource(Res.string.theater_rundock_actor_tools, speakerName)
                 !speakerName.isNullOrBlank() ->
-                    stringResource(R.string.theater_rundock_actor_speaking, speakerName)
+                    stringResource(Res.string.theater_rundock_actor_speaking, speakerName)
                 else ->
-                    stringResource(R.string.theater_rundock_preparing)
+                    stringResource(Res.string.theater_rundock_preparing)
             }
         }
     }
@@ -1408,7 +1489,7 @@ private fun TheaterStageScreen(
                                 if (anchorId != null) {
                                     val nextIdx = snapshot.bookmarks.size + 1
                                     val defaultTitle = snapshot.scenario.currentAct.trim().takeIf(String::isNotEmpty)
-                                        ?: "${resources.getString(R.string.theater_bookmarks_default_act)} #$nextIdx"
+                                        ?: "$defaultActLabel #$nextIdx"
                                     creatingBookmarkAnchor = anchorId to defaultTitle
                                 }
                             },
@@ -1441,7 +1522,7 @@ private fun TheaterStageScreen(
                     if (!(ambientActive && clearViewMode)) {
                         TheaterStageTopBar(
                             backdrop = stageBackdrop,
-                            title = snapshot?.session?.title ?: stringResource(R.string.theater_title),
+                            title = snapshot?.session?.title ?: stringResource(Res.string.theater_title),
                             snapshot = snapshot,
                             isDirectorView = state.isDirectorView,
                             isSpoilerLocked = state.isSpoilerLocked,
@@ -1581,11 +1662,11 @@ private fun TheaterStageScreen(
                                     item(key = HISTORY_WINDOW_HEADER_KEY, contentType = "history_window_header") {
                                         HistoryWindowHeader(
                                             segments = if (state.historyWindow.loadingOlder) {
-                                                listOf(stringResource(R.string.history_window_loading_older))
+                                                listOf(stringResource(Res.string.history_window_loading_older))
                                             } else {
                                                 listOf(
-                                                    stringResource(R.string.history_window_load_older_theater),
-                                                    stringResource(R.string.history_window_remaining_count, state.historyWindow.remainingCount),
+                                                    stringResource(Res.string.history_window_load_older_theater),
+                                                    stringResource(Res.string.history_window_remaining_count, state.historyWindow.remainingCount),
                                                 )
                                             },
                                             loading = state.historyWindow.loadingOlder,
@@ -1597,7 +1678,7 @@ private fun TheaterStageScreen(
                                 if (!state.loading && itemsList.isEmpty() && !isActive) {
                                     item(key = "empty-stage", contentType = "empty_stage") {
                                         TheaterStageEmptyPlaceholder(
-                                            roomTitle = snapshot?.session?.title ?: stringResource(R.string.theater_title),
+                                            roomTitle = snapshot?.session?.title ?: stringResource(Res.string.theater_title),
                                         )
                                     }
                                 }
@@ -1742,7 +1823,7 @@ private fun TheaterStageScreen(
                                                     onCreateBookmark = {
                                                         val nextIdx = (snapshot?.bookmarks?.size ?: 0) + 1
                                                         val defaultTitle = snapshot?.scenario?.currentAct?.trim()?.takeIf(String::isNotEmpty)
-                                                            ?: "${resources.getString(R.string.theater_bookmarks_default_act)} #$nextIdx"
+                                                            ?: "$defaultActLabel #$nextIdx"
                                                         creatingBookmarkAnchor = item.messageId to defaultTitle
                                                     },
                                                 )
@@ -1953,24 +2034,15 @@ private fun TheaterStageScreen(
                             }
 
                             if (!ambientActive) {
-                                PetOverlay(
+                                TheaterStagePetOverlay(
                                     islandBounds = petIslandBounds,
-                                    phase = state.liveState.phase.toPetGenerationPhase(),
-                                    awaitingApproval = false,
-                                    awaitingAnswer = false,
+                                    phase = state.liveState.phase,
                                     contentLength = state.liveState.streamingText.length,
-                                    reasoningLength = 0,
                                     modelId = snapshot?.session?.modelId,
-                                    toolName = null,
                                     sessionId = sessionId,
                                     emptySession = snapshot != null && !state.loading && itemsList.isEmpty(),
-                                    lineData = petLineData(
-                                        sessionTitle = snapshot?.session?.title,
-                                        modelName = null,
-                                        outputChars = state.liveState.streamingText.length,
-                                        startedAt = activeRunStartedAt,
-                                        question = null,
-                                    ),
+                                    sessionTitle = snapshot?.session?.title,
+                                    startedAt = activeRunStartedAt,
                                 )
                             }
 
@@ -1993,7 +2065,7 @@ private fun TheaterStageScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     InfinityFloatingActionButton(
                                         icon = Icons.Rounded.ArrowDownward,
-                                        contentDescription = stringResource(R.string.chat_cd_scroll_bottom),
+                                        contentDescription = stringResource(Res.string.chat_cd_scroll_bottom),
                                         onClick = {
                                             autoFollowState = ChatAutoFollowState.FOLLOWING
                                             uiScope.launch { snapTailToBottom(tailItemIndex) }
@@ -2026,7 +2098,7 @@ private fun TheaterStageScreen(
                         val scrimDark = MaterialTheme.infinityDomainColors.isDark
                         val scrimInteraction = remember { MutableInteractionSource() }
                         val scrimLabel = stringResource(
-                            if (canRestoreToDocked) R.string.chat_inspector_restore_width else R.string.chat_inspector_collapse,
+                            if (canRestoreToDocked) Res.string.chat_inspector_restore_width else Res.string.chat_inspector_collapse,
                         )
                         androidx.compose.animation.AnimatedVisibility(
                             visible = wideInspectorOverlayOpen,
@@ -2137,7 +2209,7 @@ private fun TheaterStageScreen(
                                 .clickable(role = Role.Button) { clearViewMode = false },
                         ) {
                             InfinityButton(
-                                text = stringResource(R.string.theater_portrait_exit_clear_view),
+                                text = stringResource(Res.string.theater_portrait_exit_clear_view),
                                 onClick = { clearViewMode = false },
                                 variant = InfinityButtonVariant.Surface,
                                 size = InfinityButtonSize.Compact,
@@ -2156,7 +2228,7 @@ private fun TheaterStageScreen(
             if (!wideInspectorMode && inspectorHostReady) {
                 val scrimDark = MaterialTheme.infinityDomainColors.isDark
                 val scrimInteraction = remember { MutableInteractionSource() }
-                val collapseLabel = stringResource(R.string.chat_inspector_collapse)
+                val collapseLabel = stringResource(Res.string.chat_inspector_collapse)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = portraitDrawerOpen,
                     enter = fadeIn(tween(InfinityMotion.DurationShort)),
@@ -2213,7 +2285,9 @@ private fun TheaterStageScreen(
     }
 
     // 高清立绘查看器
-    lightboxTarget?.let { (seat, moodKey) ->
+    val activeLightbox = lightboxTarget
+    if (activeLightbox != null) {
+        val (seat, moodKey) = activeLightbox
         TheaterPortraitLightbox(
             actorName = seat.displayName,
             subtitle = snapshot?.session?.title,
@@ -2230,7 +2304,9 @@ private fun TheaterStageScreen(
         )
     }
 
-    creatingBookmarkAnchor?.let { (anchorId, defaultTitle) ->
+    val activeBookmarkAnchor = creatingBookmarkAnchor
+    if (activeBookmarkAnchor != null) {
+        val (anchorId, defaultTitle) = activeBookmarkAnchor
         TheaterCreateOrEditBookmarkDialog(
             existing = null,
             defaultTitle = defaultTitle,
@@ -2242,30 +2318,32 @@ private fun TheaterStageScreen(
         )
     }
 
-    editingBookmarkTarget?.let { bookmark ->
+    val activeEditingBookmark = editingBookmarkTarget
+    if (activeEditingBookmark != null) {
         TheaterCreateOrEditBookmarkDialog(
-            existing = bookmark,
-            defaultTitle = bookmark.title,
+            existing = activeEditingBookmark,
+            defaultTitle = activeEditingBookmark.title,
             onDismiss = { editingBookmarkTarget = null },
             onSave = { title, note ->
                 editingBookmarkTarget = null
-                onRenameChapterBookmark(bookmark.id, title, note)
+                onRenameChapterBookmark(activeEditingBookmark.id, title, note)
             },
             onDelete = {
                 editingBookmarkTarget = null
-                onDeleteChapterBookmark(bookmark.id)
+                onDeleteChapterBookmark(activeEditingBookmark.id)
             },
         )
     }
 
-    restoringBookmarkTarget?.let { bookmark ->
+    val activeRestoringBookmark = restoringBookmarkTarget
+    if (activeRestoringBookmark != null) {
         TheaterRestoreBookmarkConfirmDialog(
-            bookmark = bookmark,
+            bookmark = activeRestoringBookmark,
             palette = palette,
             onDismiss = { restoringBookmarkTarget = null },
             onConfirm = {
                 restoringBookmarkTarget = null
-                onRestoreChapterBookmark(bookmark)
+                onRestoreChapterBookmark(activeRestoringBookmark)
             },
         )
     }
@@ -2296,9 +2374,9 @@ private fun TheaterStageScreen(
 
     if (unlockConfirmOpen) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_unlock_dialog_title),
-            message = stringResource(R.string.theater_unlock_dialog_message),
-            confirmText = stringResource(R.string.theater_unlock_dialog_confirm),
+            title = stringResource(Res.string.theater_unlock_dialog_title),
+            message = stringResource(Res.string.theater_unlock_dialog_message),
+            confirmText = stringResource(Res.string.theater_unlock_dialog_confirm),
             onConfirm = {
                 unlockConfirmOpen = false
                 onConcludeAndUnlock()
@@ -2311,9 +2389,9 @@ private fun TheaterStageScreen(
     if (renameDialogOpen) {
         val trimmedTitle = renameDraft.trim()
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_rename_room_title),
+            title = stringResource(Res.string.theater_rename_room_title),
             message = "",
-            confirmText = stringResource(R.string.theater_rename_room_confirm),
+            confirmText = stringResource(Res.string.theater_rename_room_confirm),
             confirmEnabled = trimmedTitle.isNotEmpty(),
             onConfirm = {
                 renameDialogOpen = false
@@ -2326,8 +2404,8 @@ private fun TheaterStageScreen(
                 InfinityTextField(
                     value = renameDraft,
                     onValueChange = { renameDraft = it },
-                    label = { androidx.compose.material3.Text(stringResource(R.string.theater_rename_room_label)) },
-                    placeholder = { androidx.compose.material3.Text(stringResource(R.string.theater_rename_room_hint)) },
+                    label = { androidx.compose.material3.Text(stringResource(Res.string.theater_rename_room_label)) },
+                    placeholder = { androidx.compose.material3.Text(stringResource(Res.string.theater_rename_room_hint)) },
                     singleLine = true,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -2338,9 +2416,9 @@ private fun TheaterStageScreen(
 
     if (deleteRoomConfirmOpen) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_delete_room_title),
-            message = stringResource(R.string.theater_delete_room_message),
-            confirmText = stringResource(R.string.theater_action_delete),
+            title = stringResource(Res.string.theater_delete_room_title),
+            message = stringResource(Res.string.theater_delete_room_message),
+            confirmText = stringResource(Res.string.theater_action_delete),
             onConfirm = {
                 deleteRoomConfirmOpen = false
                 onDeleteRoom()
@@ -2350,19 +2428,20 @@ private fun TheaterStageScreen(
         )
     }
 
-    deleteMessageTarget?.let { target ->
-        val isSyncGroup = target.syncGroupId != null
+    val activeDeleteMessage = deleteMessageTarget
+    if (activeDeleteMessage != null) {
+        val isSyncGroup = activeDeleteMessage.syncGroupId != null
         InfinityConfirmDialog(
             title = stringResource(
-                if (isSyncGroup) R.string.theater_sync_delete_title else R.string.theater_msg_delete_title,
+                if (isSyncGroup) Res.string.theater_sync_delete_title else Res.string.theater_msg_delete_title,
             ),
             message = stringResource(
-                if (isSyncGroup) R.string.theater_sync_delete_message else R.string.theater_msg_delete_message,
+                if (isSyncGroup) Res.string.theater_sync_delete_message else Res.string.theater_msg_delete_message,
             ),
-            confirmText = stringResource(R.string.theater_action_delete),
+            confirmText = stringResource(Res.string.theater_action_delete),
             onConfirm = {
                 deleteMessageTarget = null
-                onDeleteMessage(target.messageId)
+                onDeleteMessage(activeDeleteMessage.messageId)
             },
             onCancel = { deleteMessageTarget = null },
             isDestructive = true,
@@ -2415,9 +2494,10 @@ private fun TheaterStageScreen(
         )
     }
 
-    editingSyncTurnTarget?.let { target ->
-        val editable = remember(target.messageId, target.syncSegments, presentActors) {
-            target.syncSegments.toEditableSyncActions(presentActors)
+    val activeEditingSyncTurn = editingSyncTurnTarget
+    if (activeEditingSyncTurn != null) {
+        val editable = remember(activeEditingSyncTurn.messageId, activeEditingSyncTurn.syncSegments, presentActors) {
+            activeEditingSyncTurn.syncSegments.toEditableSyncActions(presentActors)
         }
         TheaterSyncTurnManageSheet(
             editMode = true,
@@ -2431,17 +2511,18 @@ private fun TheaterStageScreen(
                 pendingBranchSwitch = null
                 activeBranchTransition = null
                 autoFollowState = ChatAutoFollowState.FOLLOWING
-                onEditAndRegenerateSyncTurn(target.messageId, submitted)
+                onEditAndRegenerateSyncTurn(activeEditingSyncTurn.messageId, submitted)
             },
             defaultInputMode = state.inputMode,
         )
     }
 
-    selectTextTarget?.let { target ->
+    val activeSelectText = selectTextTarget
+    if (activeSelectText != null) {
         MessageTextSelectionSheet(
             show = true,
-            text = target.content,
-            sourceMessageId = target.messageId,
+            text = activeSelectText.content,
+            sourceMessageId = activeSelectText.messageId,
             fontSize = sessionFontSize,
             onDismiss = { selectTextTarget = null },
         )

@@ -1,15 +1,5 @@
 package com.promenar.infinity.ui.story
 
-import android.content.Context
-import android.graphics.Matrix
-import android.graphics.drawable.Animatable
-import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.Drawable
-import android.net.Uri
-import android.provider.OpenableColumns
-import android.view.TextureView
-import android.widget.ImageView
-import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -59,48 +49,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
-import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.promenar.infinity.R
-import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.catalog.StoryPortraitMediaKind
-import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
@@ -117,8 +95,47 @@ import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import java.io.File
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import coil3.compose.LocalPlatformContext
+import com.promenar.infinity.platform.PlatformDialogWindowEffect
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.theater_action_close
+import com.promenar.infinity.resources.theater_mood_angry
+import com.promenar.infinity.resources.theater_mood_happy
+import com.promenar.infinity.resources.theater_mood_nervous
+import com.promenar.infinity.resources.theater_mood_neutral
+import com.promenar.infinity.resources.theater_mood_sad
+import com.promenar.infinity.resources.theater_mood_serious
+import com.promenar.infinity.resources.theater_mood_surprised
+import com.promenar.infinity.resources.theater_portrait_badge_dynamic
+import com.promenar.infinity.resources.theater_portrait_clear_view_cd
+import com.promenar.infinity.resources.theater_portrait_current_mood
+import com.promenar.infinity.resources.theater_portrait_kind_animated
+import com.promenar.infinity.resources.theater_portrait_kind_static
+import com.promenar.infinity.resources.theater_portrait_kind_video
+import com.promenar.infinity.resources.theater_portrait_lightbox_cd
+import com.promenar.infinity.resources.theater_portrait_lightbox_pack_badge
+import com.promenar.infinity.resources.theater_portrait_lightbox_room_badge
+import com.promenar.infinity.resources.theater_portrait_mode_ambient
+import com.promenar.infinity.resources.theater_portrait_mode_ambient_desc
+import com.promenar.infinity.resources.theater_portrait_mode_ambient_short
+import com.promenar.infinity.resources.theater_portrait_mode_card_backdrop
+import com.promenar.infinity.resources.theater_portrait_mode_card_backdrop_desc
+import com.promenar.infinity.resources.theater_portrait_mode_card_backdrop_short
+import com.promenar.infinity.resources.theater_portrait_mode_follow_default
+import com.promenar.infinity.resources.theater_portrait_mode_inline
+import com.promenar.infinity.resources.theater_portrait_mode_inline_desc
+import com.promenar.infinity.resources.theater_portrait_mode_inline_short
+import com.promenar.infinity.resources.theater_portrait_mode_off
+import com.promenar.infinity.resources.theater_portrait_mode_off_desc
+import com.promenar.infinity.resources.theater_portrait_override_slot_default
+import com.promenar.infinity.resources.theater_portrait_pause_cd
+import com.promenar.infinity.resources.theater_portrait_play_cd
+import com.promenar.infinity.resources.theater_portrait_present_short
+import com.promenar.infinity.resources.theater_portrait_primary_tag
+import com.promenar.infinity.resources.theater_portrait_room_override_tag
+import com.promenar.infinity.resources.theater_portrait_tap_switch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 internal val THEATER_PORTRAIT_MIME_TYPES = arrayOf(
     "image/png",
@@ -129,31 +146,28 @@ internal val THEATER_PORTRAIT_MIME_TYPES = arrayOf(
     "video/webm",
 )
 
-@StringRes
-internal fun storyMoodLabelRes(mood: String?): Int = when (StoryMood.fromKey(mood)) {
-    StoryMood.HAPPY -> R.string.theater_mood_happy
-    StoryMood.SAD -> R.string.theater_mood_sad
-    StoryMood.ANGRY -> R.string.theater_mood_angry
-    StoryMood.SURPRISED -> R.string.theater_mood_surprised
-    StoryMood.NERVOUS -> R.string.theater_mood_nervous
-    StoryMood.SERIOUS -> R.string.theater_mood_serious
-    else -> R.string.theater_mood_neutral
+internal fun storyMoodLabelRes(mood: String?): StringResource = when (StoryMood.fromKey(mood)) {
+    StoryMood.HAPPY -> Res.string.theater_mood_happy
+    StoryMood.SAD -> Res.string.theater_mood_sad
+    StoryMood.ANGRY -> Res.string.theater_mood_angry
+    StoryMood.SURPRISED -> Res.string.theater_mood_surprised
+    StoryMood.NERVOUS -> Res.string.theater_mood_nervous
+    StoryMood.SERIOUS -> Res.string.theater_mood_serious
+    else -> Res.string.theater_mood_neutral
 }
 
-@StringRes
-internal fun storyPortraitModeLabelRes(mode: StoryPortraitDisplayMode): Int = when (mode) {
-    StoryPortraitDisplayMode.AMBIENT -> R.string.theater_portrait_mode_ambient
-    StoryPortraitDisplayMode.CARD_BACKDROP -> R.string.theater_portrait_mode_card_backdrop
-    StoryPortraitDisplayMode.INLINE_CARD -> R.string.theater_portrait_mode_inline
-    StoryPortraitDisplayMode.OFF -> R.string.theater_portrait_mode_off
+internal fun storyPortraitModeLabelRes(mode: StoryPortraitDisplayMode): StringResource = when (mode) {
+    StoryPortraitDisplayMode.AMBIENT -> Res.string.theater_portrait_mode_ambient
+    StoryPortraitDisplayMode.CARD_BACKDROP -> Res.string.theater_portrait_mode_card_backdrop
+    StoryPortraitDisplayMode.INLINE_CARD -> Res.string.theater_portrait_mode_inline
+    StoryPortraitDisplayMode.OFF -> Res.string.theater_portrait_mode_off
 }
 
-@StringRes
-internal fun storyPortraitModeShortLabelRes(mode: StoryPortraitDisplayMode): Int = when (mode) {
-    StoryPortraitDisplayMode.AMBIENT -> R.string.theater_portrait_mode_ambient_short
-    StoryPortraitDisplayMode.CARD_BACKDROP -> R.string.theater_portrait_mode_card_backdrop_short
-    StoryPortraitDisplayMode.INLINE_CARD -> R.string.theater_portrait_mode_inline_short
-    StoryPortraitDisplayMode.OFF -> R.string.theater_portrait_mode_off
+internal fun storyPortraitModeShortLabelRes(mode: StoryPortraitDisplayMode): StringResource = when (mode) {
+    StoryPortraitDisplayMode.AMBIENT -> Res.string.theater_portrait_mode_ambient_short
+    StoryPortraitDisplayMode.CARD_BACKDROP -> Res.string.theater_portrait_mode_card_backdrop_short
+    StoryPortraitDisplayMode.INLINE_CARD -> Res.string.theater_portrait_mode_inline_short
+    StoryPortraitDisplayMode.OFF -> Res.string.theater_portrait_mode_off
 }
 
 internal fun storyPortraitModeIcon(mode: StoryPortraitDisplayMode): ImageVector = when (mode) {
@@ -163,11 +177,10 @@ internal fun storyPortraitModeIcon(mode: StoryPortraitDisplayMode): ImageVector 
     StoryPortraitDisplayMode.OFF -> Icons.Rounded.HideImage
 }
 
-@StringRes
-internal fun storyPortraitMediaKindLabelRes(kind: StoryPortraitMediaKind): Int = when (kind) {
-    StoryPortraitMediaKind.STATIC_IMAGE -> R.string.theater_portrait_kind_static
-    StoryPortraitMediaKind.ANIMATED_IMAGE -> R.string.theater_portrait_kind_animated
-    StoryPortraitMediaKind.LOOP_VIDEO -> R.string.theater_portrait_kind_video
+internal fun storyPortraitMediaKindLabelRes(kind: StoryPortraitMediaKind): StringResource = when (kind) {
+    StoryPortraitMediaKind.STATIC_IMAGE -> Res.string.theater_portrait_kind_static
+    StoryPortraitMediaKind.ANIMATED_IMAGE -> Res.string.theater_portrait_kind_animated
+    StoryPortraitMediaKind.LOOP_VIDEO -> Res.string.theater_portrait_kind_video
 }
 
 internal fun StoryPortraitAsset.isDynamicMotion(): Boolean =
@@ -188,39 +201,6 @@ internal fun matchMoodFromFileName(rawName: String?): StoryMood? {
     }
 }
 
-internal fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0) else null
-    }
-}.getOrNull() ?: uri.lastPathSegment
-
-internal suspend fun importPortraitFromUri(
-    context: Context,
-    catalog: StoryCatalogRepository,
-    uri: Uri,
-): StoryPortraitAsset = withContext(Dispatchers.IO) {
-    val tempFile = File.createTempFile("theater-portrait-", ".tmp", context.cacheDir)
-    try {
-        val maxBytes = StoryPortraitStore.MAX_VIDEO_BYTES.toLong()
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            tempFile.outputStream().use { output ->
-                val buffer = ByteArray(16 * 1024)
-                var total = 0L
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    require(total <= maxBytes) { "立绘文件超出大小限制" }
-                    output.write(buffer, 0, read)
-                }
-            }
-        } ?: error("无法读取所选立绘文件")
-        catalog.importPortraitAssetFromFile(tempFile, context.contentResolver.getType(uri))
-    } finally {
-        runCatching { tempFile.delete() }
-    }
-}
-
 @Composable
 private fun rememberLifecycleResumed(): Boolean {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -236,6 +216,27 @@ private fun rememberLifecycleResumed(): Boolean {
     }
     return resumed
 }
+
+internal expect val theaterSupportsLoopVideoPlayback: Boolean
+
+@Composable
+internal expect fun TheaterAnimatedPortraitSurface(
+    path: String,
+    contentDescription: String?,
+    playAnimation: Boolean,
+    contentScaleFit: Boolean,
+    cropAlignment: Alignment,
+    modifier: Modifier,
+)
+
+@Composable
+internal expect fun TheaterLoopVideoPortraitSurface(
+    path: String,
+    posterAvailable: Boolean,
+    playVideo: Boolean,
+    contentScaleFit: Boolean,
+    modifier: Modifier,
+)
 
 @Composable
 internal fun TheaterPortraitMediaSurface(
@@ -263,11 +264,12 @@ internal fun TheaterPortraitMediaSurface(
         }
 
         StoryPortraitMediaKind.ANIMATED_IMAGE -> {
-            AnimatedDrawablePortraitSurface(
+            TheaterAnimatedPortraitSurface(
                 path = asset.path,
                 contentDescription = contentDescription,
                 playAnimation = shouldAnimate,
                 contentScaleFit = contentScaleFit,
+                cropAlignment = cropAlignment,
                 modifier = modifier,
             )
         }
@@ -285,20 +287,20 @@ internal fun TheaterPortraitMediaSurface(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                if (shouldAnimate && File(asset.path).isFile) {
-                    MutedLoopVideoPortraitSurface(
-                        path = asset.path,
-                        contentScaleFit = contentScaleFit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                TheaterLoopVideoPortraitSurface(
+                    path = asset.path,
+                    posterAvailable = poster != null,
+                    playVideo = shouldAnimate,
+                    contentScaleFit = contentScaleFit,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun StaticPortraitImage(
+internal fun StaticPortraitImage(
     path: String,
     contentDescription: String?,
     contentScaleFit: Boolean,
@@ -306,9 +308,9 @@ private fun StaticPortraitImage(
     crossfade: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val request = remember(path, crossfade) {
-        ImageRequest.Builder(context)
+    val platformContext = LocalPlatformContext.current
+    val request = remember(path, crossfade, platformContext) {
+        ImageRequest.Builder(platformContext)
             .data(File(path))
             .crossfade(crossfade)
             .build()
@@ -320,206 +322,6 @@ private fun StaticPortraitImage(
         alignment = if (contentScaleFit) Alignment.Center else cropAlignment,
         modifier = modifier,
     )
-}
-
-@Composable
-private fun AnimatedDrawablePortraitSurface(
-    path: String,
-    contentDescription: String?,
-    playAnimation: Boolean,
-    contentScaleFit: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    var decoded by remember(path) { mutableStateOf<Drawable?>(null) }
-    var failed by remember(path) { mutableStateOf(false) }
-
-    LaunchedEffect(path) {
-        failed = false
-        val drawable = withContext(Dispatchers.IO) {
-            runCatching {
-                val file = File(path)
-                if (!file.isFile) return@runCatching null
-                val source = android.graphics.ImageDecoder.createSource(file)
-                android.graphics.ImageDecoder.decodeDrawable(source) { decoder, _, _ ->
-                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
-                }
-            }.getOrNull()
-        }
-        if (drawable == null) failed = true else decoded = drawable
-    }
-
-    DisposableEffect(decoded) {
-        onDispose {
-            (decoded as? Animatable)?.stop()
-        }
-    }
-
-    if (failed || decoded == null) {
-        StaticPortraitImage(
-            path = path,
-            contentDescription = contentDescription,
-            contentScaleFit = contentScaleFit,
-            crossfade = false,
-            modifier = modifier,
-        )
-        return
-    }
-
-    val activeDrawable = decoded!!
-    LaunchedEffect(activeDrawable, playAnimation) {
-        if (activeDrawable is AnimatedImageDrawable) {
-            activeDrawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-        }
-        if (activeDrawable is Animatable) {
-            if (playAnimation) activeDrawable.start() else activeDrawable.stop()
-        }
-    }
-
-    AndroidView(
-        factory = { viewContext ->
-            ImageView(viewContext).apply {
-                this.contentDescription = contentDescription
-                scaleType = if (contentScaleFit) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.MATRIX
-                addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                    val iv = view as ImageView
-                    if (iv.scaleType == ImageView.ScaleType.MATRIX) {
-                        applyTopCenterCropMatrix(iv)
-                    }
-                }
-            }
-        },
-        update = { imageView ->
-            imageView.contentDescription = contentDescription
-            val desiredType = if (contentScaleFit) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.MATRIX
-            if (imageView.scaleType != desiredType) {
-                imageView.scaleType = desiredType
-            }
-            if (imageView.drawable !== activeDrawable) {
-                imageView.setImageDrawable(activeDrawable)
-            }
-            if (desiredType == ImageView.ScaleType.MATRIX) {
-                applyTopCenterCropMatrix(imageView)
-            }
-        },
-        modifier = modifier,
-    )
-}
-
-private fun applyTopCenterCropMatrix(imageView: ImageView) {
-    val drawable = imageView.drawable ?: return
-    val dWidth = drawable.intrinsicWidth
-    val dHeight = drawable.intrinsicHeight
-    val vWidth = imageView.width - imageView.paddingLeft - imageView.paddingRight
-    val vHeight = imageView.height - imageView.paddingTop - imageView.paddingBottom
-    if (dWidth <= 0 || dHeight <= 0 || vWidth <= 0 || vHeight <= 0) return
-    val scale = maxOf(vWidth.toFloat() / dWidth.toFloat(), vHeight.toFloat() / dHeight.toFloat())
-    val dx = (vWidth - dWidth * scale) * 0.5f
-    val matrix = Matrix().apply {
-        setScale(scale, scale)
-        postTranslate(dx, 0f)
-    }
-    imageView.imageMatrix = matrix
-}
-
-@Composable
-private fun MutedLoopVideoPortraitSurface(
-    path: String,
-    contentScaleFit: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    var videoWidth by remember(path) { mutableFloatStateOf(0f) }
-    var videoHeight by remember(path) { mutableFloatStateOf(0f) }
-    var firstFrameReady by remember(path) { mutableStateOf(false) }
-
-    val player = remember(path) {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            playWhenReady = true
-            prepare()
-        }
-    }
-
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                firstFrameReady = true
-            }
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.width > 0 && videoSize.height > 0) {
-                    videoWidth = videoSize.width.toFloat()
-                    videoHeight = videoSize.height.toFloat()
-                }
-            }
-        }
-        player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            player.release()
-        }
-    }
-
-    AndroidView(
-        factory = { viewContext ->
-            TextureView(viewContext).apply {
-                isOpaque = false
-                player.setVideoTextureView(this)
-                addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                    applyTextureTransform(view as TextureView, videoWidth, videoHeight, contentScaleFit)
-                }
-            }
-        },
-        update = { textureView ->
-            applyTextureTransform(textureView, videoWidth, videoHeight, contentScaleFit)
-        },
-        modifier = modifier.alpha(if (firstFrameReady) 1f else 0f),
-    )
-}
-
-private fun applyTextureTransform(
-    textureView: TextureView,
-    videoWidth: Float,
-    videoHeight: Float,
-    contentScaleFit: Boolean,
-) {
-    val viewWidth = textureView.width.toFloat()
-    val viewHeight = textureView.height.toFloat()
-    if (viewWidth <= 0f || viewHeight <= 0f || videoWidth <= 0f || videoHeight <= 0f) return
-    val videoAspect = videoWidth / videoHeight
-    val viewAspect = viewWidth / viewHeight
-    val sx: Float
-    val sy: Float
-    if (contentScaleFit) {
-        if (videoAspect > viewAspect) {
-            sx = 1f
-            sy = viewAspect / videoAspect
-        } else {
-            sx = videoAspect / viewAspect
-            sy = 1f
-        }
-        val tx = (viewWidth - viewWidth * sx) * 0.5f
-        val ty = (viewHeight - viewHeight * sy) * 0.5f
-        textureView.setTransform(Matrix().apply {
-            setScale(sx, sy)
-            postTranslate(tx, ty)
-        })
-    } else {
-        if (videoAspect > viewAspect) {
-            sx = videoAspect / viewAspect
-            sy = 1f
-        } else {
-            sx = 1f
-            sy = viewAspect / videoAspect
-        }
-        val tx = (viewWidth - viewWidth * sx) * 0.5f
-        textureView.setTransform(Matrix().apply {
-            setScale(sx, sy)
-            postTranslate(tx, 0f)
-        })
-    }
 }
 
 @Composable
@@ -544,7 +346,8 @@ internal fun TheaterAmbientPortraitBackdrop(
     val scheme = MaterialTheme.colorScheme
     val animationsEnabled = rememberAnimationsEnabled()
     val accent = theaterActorAccent(actorSeed, actorColor, isGm)
-    val moodLabel = moodKey?.takeIf { it != StoryMood.NEUTRAL.key }?.let { stringResource(storyMoodLabelRes(it)) }
+    val activeMoodKey = moodKey?.takeIf { it != StoryMood.NEUTRAL.key }
+    val moodLabel = if (activeMoodKey != null) stringResource(storyMoodLabelRes(activeMoodKey)) else null
     val pillBg = if (palette.isDark) {
         InfinityObsidianDialogContainer.copy(alpha = 0.76f)
     } else {
@@ -676,7 +479,7 @@ internal fun TheaterAmbientPortraitBackdrop(
                                 if (asset.isDynamicMotion()) {
                                     Icon(
                                         imageVector = Icons.Rounded.MotionPhotosOn,
-                                        contentDescription = stringResource(R.string.theater_portrait_badge_dynamic),
+                                        contentDescription = stringResource(Res.string.theater_portrait_badge_dynamic),
                                         tint = scheme.primary,
                                         modifier = Modifier.size(13.dp),
                                     )
@@ -698,8 +501,8 @@ internal fun TheaterAmbientPortraitBackdrop(
                                     }
                                     InfinityMetaLine(
                                         segments = listOf(
-                                            stringResource(R.string.theater_portrait_present_short, presentPortraitCount),
-                                            stringResource(R.string.theater_portrait_tap_switch),
+                                            stringResource(Res.string.theater_portrait_present_short, presentPortraitCount),
+                                            stringResource(Res.string.theater_portrait_tap_switch),
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = pillMuted,
@@ -712,7 +515,7 @@ internal fun TheaterAmbientPortraitBackdrop(
                             onClick = onOpenLightbox,
                             variant = InfinityIconButtonVariant.Surface,
                             size = InfinityIconButtonSize.Compact,
-                            contentDescription = stringResource(R.string.theater_portrait_lightbox_cd),
+                            contentDescription = stringResource(Res.string.theater_portrait_lightbox_cd),
                         ) {
                             Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
@@ -829,14 +632,14 @@ internal fun TheaterAmbientPortraitBackdrop(
                             if (asset.isDynamicMotion()) {
                                 Icon(
                                     imageVector = Icons.Rounded.MotionPhotosOn,
-                                    contentDescription = stringResource(R.string.theater_portrait_badge_dynamic),
+                                    contentDescription = stringResource(Res.string.theater_portrait_badge_dynamic),
                                     tint = scheme.primary,
                                     modifier = Modifier.size(13.dp),
                                 )
                             }
                             if (presentPortraitCount > 1) {
                                 Text(
-                                    text = stringResource(R.string.theater_portrait_present_short, presentPortraitCount),
+                                    text = stringResource(Res.string.theater_portrait_present_short, presentPortraitCount),
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = pillMuted,
                                     maxLines = 1,
@@ -850,7 +653,7 @@ internal fun TheaterAmbientPortraitBackdrop(
                         onClick = onToggleClearView,
                         variant = InfinityIconButtonVariant.Surface,
                         size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(R.string.theater_portrait_clear_view_cd),
+                        contentDescription = stringResource(Res.string.theater_portrait_clear_view_cd),
                     ) {
                         Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
@@ -911,7 +714,7 @@ internal fun TheaterInlinePortraitCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MotionPhotosOn,
-                    contentDescription = stringResource(R.string.theater_portrait_badge_dynamic),
+                    contentDescription = stringResource(Res.string.theater_portrait_badge_dynamic),
                     tint = InfinityPureWhite,
                     modifier = Modifier.size(10.dp),
                 )
@@ -952,7 +755,7 @@ internal fun TheaterPortraitLightbox(
     val currentSlot = deck.slots.firstOrNull { it.key == selectedKey } ?: deck.slots.first()
     val currentAsset = currentSlot.asset
     val currentSlotLabel = if (currentSlot.mood == null) {
-        stringResource(R.string.theater_portrait_override_slot_default)
+        stringResource(Res.string.theater_portrait_override_slot_default)
     } else {
         stringResource(storyMoodLabelRes(currentSlot.mood.key))
     }
@@ -961,9 +764,9 @@ internal fun TheaterPortraitLightbox(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
         ),
     ) {
+        PlatformDialogWindowEffect(dimAmount = 0f, fullscreen = true)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1004,20 +807,20 @@ internal fun TheaterPortraitLightbox(
                         )
                         if (deck.isRoomOverride) {
                             TheaterTagBadge(
-                                text = stringResource(R.string.theater_portrait_lightbox_room_badge),
+                                text = stringResource(Res.string.theater_portrait_lightbox_room_badge),
                                 accent = InfinityDarkDomainColors.warning,
                             )
                         }
                     }
                     val tag = when {
                         deck.isRoomOverride && !roomOverrideLabel.isNullOrBlank() -> roomOverrideLabel
-                        deck.isRoomOverride -> stringResource(R.string.theater_portrait_room_override_tag)
-                        else -> stringResource(R.string.theater_portrait_primary_tag)
+                        deck.isRoomOverride -> stringResource(Res.string.theater_portrait_room_override_tag)
+                        else -> stringResource(Res.string.theater_portrait_primary_tag)
                     }
                     InfinityMetaLine(
                         segments = listOf(
                             tag,
-                            stringResource(R.string.theater_portrait_current_mood, currentSlotLabel),
+                            stringResource(Res.string.theater_portrait_current_mood, currentSlotLabel),
                             stringResource(storyPortraitMediaKindLabelRes(currentAsset.mediaKind)),
                         ),
                         style = MaterialTheme.typography.labelSmall,
@@ -1025,13 +828,13 @@ internal fun TheaterPortraitLightbox(
                         maxLines = 1,
                     )
                 }
-                if (currentAsset.isDynamicMotion()) {
+                if (currentAsset.mediaKind == StoryPortraitMediaKind.ANIMATED_IMAGE || (currentAsset.mediaKind == StoryPortraitMediaKind.LOOP_VIDEO && theaterSupportsLoopVideoPlayback)) {
                     InfinityIconButton(
                         onClick = { motionPlaying = !motionPlaying },
                         variant = InfinityIconButtonVariant.Surface,
                         contentDescription = stringResource(
-                            if (motionPlaying) R.string.theater_portrait_pause_cd
-                            else R.string.theater_portrait_play_cd,
+                            if (motionPlaying) Res.string.theater_portrait_pause_cd
+                            else Res.string.theater_portrait_play_cd,
                         ),
                     ) {
                         Icon(
@@ -1043,7 +846,7 @@ internal fun TheaterPortraitLightbox(
                 InfinityIconButton(
                     onClick = onDismiss,
                     variant = InfinityIconButtonVariant.Surface,
-                    contentDescription = stringResource(R.string.theater_action_close),
+                    contentDescription = stringResource(Res.string.theater_action_close),
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = null)
                 }
@@ -1154,7 +957,7 @@ internal fun TheaterPortraitLightbox(
                 ) {
                     deck.slots.forEach { slot ->
                         val slotText = if (slot.mood == null) {
-                            stringResource(R.string.theater_portrait_override_slot_default)
+                            stringResource(Res.string.theater_portrait_override_slot_default)
                         } else {
                             stringResource(storyMoodLabelRes(slot.mood.key))
                         }
@@ -1166,7 +969,7 @@ internal fun TheaterPortraitLightbox(
                     }
                     if (deck.isRoomOverride) {
                         TheaterTagBadge(
-                            text = stringResource(R.string.theater_portrait_lightbox_pack_badge, deck.slots.size),
+                            text = stringResource(Res.string.theater_portrait_lightbox_pack_badge, deck.slots.size),
                             accent = InfinityDarkDomainColors.warning,
                         )
                     }
@@ -1196,7 +999,7 @@ internal fun TheaterPortraitModePickerSheet(
             if (followDefaultMode != null) {
                 TheaterPickerOptionRow(
                     label = stringResource(
-                        R.string.theater_portrait_mode_follow_default,
+                        Res.string.theater_portrait_mode_follow_default,
                         stringResource(storyPortraitModeLabelRes(followDefaultMode)),
                     ),
                     selected = selectedMode == null,
@@ -1211,23 +1014,23 @@ internal fun TheaterPortraitModePickerSheet(
             val options = listOf(
                 Triple(
                     StoryPortraitDisplayMode.AMBIENT,
-                    R.string.theater_portrait_mode_ambient,
-                    R.string.theater_portrait_mode_ambient_desc,
+                    Res.string.theater_portrait_mode_ambient,
+                    Res.string.theater_portrait_mode_ambient_desc,
                 ),
                 Triple(
                     StoryPortraitDisplayMode.CARD_BACKDROP,
-                    R.string.theater_portrait_mode_card_backdrop,
-                    R.string.theater_portrait_mode_card_backdrop_desc,
+                    Res.string.theater_portrait_mode_card_backdrop,
+                    Res.string.theater_portrait_mode_card_backdrop_desc,
                 ),
                 Triple(
                     StoryPortraitDisplayMode.INLINE_CARD,
-                    R.string.theater_portrait_mode_inline,
-                    R.string.theater_portrait_mode_inline_desc,
+                    Res.string.theater_portrait_mode_inline,
+                    Res.string.theater_portrait_mode_inline_desc,
                 ),
                 Triple(
                     StoryPortraitDisplayMode.OFF,
-                    R.string.theater_portrait_mode_off,
-                    R.string.theater_portrait_mode_off_desc,
+                    Res.string.theater_portrait_mode_off,
+                    Res.string.theater_portrait_mode_off_desc,
                 ),
             )
             options.forEach { (mode, labelRes, descRes) ->

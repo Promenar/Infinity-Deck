@@ -31,7 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import coil3.compose.LocalPlatformContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -241,7 +241,7 @@ internal fun TheaterRoomCinemaBackdrop(
 ) {
     val shown = remember(media) { media.take(4) }
     val upperFaceAlignment = remember { BiasAlignment(horizontalBias = 0f, verticalBias = -0.58f) }
-    val context = LocalContext.current
+    val platformContext = LocalPlatformContext.current
     val density = LocalDensity.current
 
     Box(modifier = modifier.background(cardBase)) {
@@ -264,8 +264,8 @@ internal fun TheaterRoomCinemaBackdrop(
         if (shown.size == 1) {
             val item = shown.first()
             val itemAccent = theaterActorAccent(item.label.ifBlank { item.path }, item.accentColor, isGm = false)
-            val request = remember(item.path, context) {
-                ImageRequest.Builder(context)
+            val request = remember(item.path, platformContext) {
+                ImageRequest.Builder(platformContext)
                     .data(File(item.path))
                     .size(Size(512, 360))
                     .crossfade(false)
@@ -319,8 +319,8 @@ internal fun TheaterRoomCinemaBackdrop(
                 slices.forEachIndexed { idx, slice ->
                     val item = shown[idx]
                     val itemAccent = theaterActorAccent(item.label.ifBlank { item.path }, item.accentColor, isGm = false)
-                    val request = remember(item.path, context) {
-                        ImageRequest.Builder(context)
+                    val request = remember(item.path, platformContext) {
+                        ImageRequest.Builder(platformContext)
                             .data(File(item.path))
                             .size(Size(360, 360))
                             .crossfade(false)

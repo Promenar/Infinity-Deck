@@ -83,13 +83,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.promenar.infinity.R
 import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.story.state.STORY_PLAYER_CARD_ID
 import com.promenar.infinity.data.story.state.STORY_PLAYER_OWNER_ID
@@ -130,6 +128,111 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.state_clock_active
+import com.promenar.infinity.resources.state_clock_cancelled
+import com.promenar.infinity.resources.state_clock_triggered
+import com.promenar.infinity.resources.theater_action_delete
+import com.promenar.infinity.resources.theater_action_save
+import com.promenar.infinity.resources.theater_rules_delete_message
+import com.promenar.infinity.resources.theater_rules_delete_title
+import com.promenar.infinity.resources.theater_state_action_add_short
+import com.promenar.infinity.resources.theater_state_action_done
+import com.promenar.infinity.resources.theater_state_action_edit
+import com.promenar.infinity.resources.theater_state_add_field
+import com.promenar.infinity.resources.theater_state_add_to_section_cd
+import com.promenar.infinity.resources.theater_state_board_title
+import com.promenar.infinity.resources.theater_state_clock_current_label
+import com.promenar.infinity.resources.theater_state_clock_deadline_label
+import com.promenar.infinity.resources.theater_state_clock_deadline_placeholder
+import com.promenar.infinity.resources.theater_state_clock_gm_section
+import com.promenar.infinity.resources.theater_state_clock_max_label
+import com.promenar.infinity.resources.theater_state_clock_trigger_label
+import com.promenar.infinity.resources.theater_state_clock_trigger_placeholder
+import com.promenar.infinity.resources.theater_state_delete_confirm_btn
+import com.promenar.infinity.resources.theater_state_delete_confirm_message
+import com.promenar.infinity.resources.theater_state_delete_confirm_title
+import com.promenar.infinity.resources.theater_state_delete_field_cd
+import com.promenar.infinity.resources.theater_state_drag_handle_cd
+import com.promenar.infinity.resources.theater_state_drop_hint_actor
+import com.promenar.infinity.resources.theater_state_drop_hint_player
+import com.promenar.infinity.resources.theater_state_drop_hint_public
+import com.promenar.infinity.resources.theater_state_edit_empty_drop
+import com.promenar.infinity.resources.theater_state_edit_field_title
+import com.promenar.infinity.resources.theater_state_edit_guide
+import com.promenar.infinity.resources.theater_state_edit_title
+import com.promenar.infinity.resources.theater_state_empty
+import com.promenar.infinity.resources.theater_state_empty_player
+import com.promenar.infinity.resources.theater_state_field_name_label
+import com.promenar.infinity.resources.theater_state_field_name_placeholder
+import com.promenar.infinity.resources.theater_state_filter_all
+import com.promenar.infinity.resources.theater_state_filter_player
+import com.promenar.infinity.resources.theater_state_filter_scene
+import com.promenar.infinity.resources.theater_state_gm_legacy_scope_note
+import com.promenar.infinity.resources.theater_state_group_actor_player
+import com.promenar.infinity.resources.theater_state_group_actor_secret
+import com.promenar.infinity.resources.theater_state_group_gm_only
+import com.promenar.infinity.resources.theater_state_group_public
+import com.promenar.infinity.resources.theater_state_hidden_count
+import com.promenar.infinity.resources.theater_state_hidden_gm_only_count
+import com.promenar.infinity.resources.theater_state_inventory_count
+import com.promenar.infinity.resources.theater_state_inventory_name_placeholder
+import com.promenar.infinity.resources.theater_state_inventory_note_placeholder
+import com.promenar.infinity.resources.theater_state_list_add_item
+import com.promenar.infinity.resources.theater_state_list_count_tag
+import com.promenar.infinity.resources.theater_state_list_item_placeholder
+import com.promenar.infinity.resources.theater_state_list_items_header
+import com.promenar.infinity.resources.theater_state_list_remove_item_cd
+import com.promenar.infinity.resources.theater_state_meter_max_label
+import com.promenar.infinity.resources.theater_state_narrow_npc_action
+import com.promenar.infinity.resources.theater_state_narrow_npc_confirm
+import com.promenar.infinity.resources.theater_state_narrow_npc_desc
+import com.promenar.infinity.resources.theater_state_narrow_npc_title
+import com.promenar.infinity.resources.theater_state_npc_actor_player_scope_note
+import com.promenar.infinity.resources.theater_state_npc_mixed_scope_note
+import com.promenar.infinity.resources.theater_state_npc_public_scope_note
+import com.promenar.infinity.resources.theater_state_npc_tiered_scope_note
+import com.promenar.infinity.resources.theater_state_number_value_label
+import com.promenar.infinity.resources.theater_state_owner_label
+import com.promenar.infinity.resources.theater_state_perm_actor
+import com.promenar.infinity.resources.theater_state_perm_actor_player
+import com.promenar.infinity.resources.theater_state_perm_gm
+import com.promenar.infinity.resources.theater_state_perm_hint_actor
+import com.promenar.infinity.resources.theater_state_perm_hint_actor_player
+import com.promenar.infinity.resources.theater_state_perm_hint_gm
+import com.promenar.infinity.resources.theater_state_perm_hint_player
+import com.promenar.infinity.resources.theater_state_perm_hint_public
+import com.promenar.infinity.resources.theater_state_perm_player
+import com.promenar.infinity.resources.theater_state_perm_public
+import com.promenar.infinity.resources.theater_state_perm_widen_warning
+import com.promenar.infinity.resources.theater_state_perspective_director
+import com.promenar.infinity.resources.theater_state_perspective_player
+import com.promenar.infinity.resources.theater_state_player_card_default
+import com.promenar.infinity.resources.theater_state_player_scope_note
+import com.promenar.infinity.resources.theater_state_shared_scope_note
+import com.promenar.infinity.resources.theater_state_shared_title
+import com.promenar.infinity.resources.theater_state_text_value_label
+import com.promenar.infinity.resources.theater_state_type_clock
+import com.promenar.infinity.resources.theater_state_type_inventory
+import com.promenar.infinity.resources.theater_state_type_label
+import com.promenar.infinity.resources.theater_state_type_list
+import com.promenar.infinity.resources.theater_state_type_meter
+import com.promenar.infinity.resources.theater_state_type_number
+import com.promenar.infinity.resources.theater_state_type_text
+import com.promenar.infinity.resources.theater_state_unit_label
+import com.promenar.infinity.resources.theater_state_unit_placeholder
+import com.promenar.infinity.resources.theater_state_value_label
+import com.promenar.infinity.resources.theater_state_vis_short_actor
+import com.promenar.infinity.resources.theater_state_vis_short_actor_player
+import com.promenar.infinity.resources.theater_state_vis_short_gm
+import com.promenar.infinity.resources.theater_state_vis_short_player
+import com.promenar.infinity.resources.theater_state_vis_short_public
+import com.promenar.infinity.resources.theater_state_visibility_label
+import com.promenar.infinity.resources.theater_state_widen_drop_confirm
+import com.promenar.infinity.resources.theater_state_widen_drop_message
+import com.promenar.infinity.resources.theater_state_widen_drop_title
+import org.jetbrains.compose.resources.stringResource
 
 internal enum class TheaterStateFieldBucket {
     PUBLIC,
@@ -333,13 +436,13 @@ internal fun TheaterStateBoardTab(
     val actorCards = remember(stateBoard.cards) {
         stateBoard.cards.filterNot { it.ownerId == STORY_PLAYER_OWNER_ID }
     }
-    val playerCardDefaultTitle = stringResource(R.string.theater_state_player_card_default)
+    val playerCardDefaultTitle = stringResource(Res.string.theater_state_player_card_default)
     val playerCardTitle = if (playerDisplayName.isNotBlank()) {
         "$playerCardDefaultTitle ($playerDisplayName)"
     } else {
         playerCardDefaultTitle
     }
-    val sharedDefaultTitle = stringResource(R.string.theater_state_shared_title)
+    val sharedDefaultTitle = stringResource(Res.string.theater_state_shared_title)
     val sharedTitle = stateBoard.shared.title
         .takeUnless { it.isBlank() || it == "公共状态" || it == "公共场景" }
         ?: sharedDefaultTitle
@@ -488,7 +591,7 @@ internal fun TheaterStateBoardTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(R.string.theater_state_board_title),
+                        text = stringResource(Res.string.theater_state_board_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
@@ -521,7 +624,7 @@ internal fun TheaterStateBoardTab(
                         ) {
                             Box(modifier = Modifier.padding(end = 6.dp)) {
                                 StateHeaderPillButton(
-                                    label = stringResource(R.string.theater_state_action_edit),
+                                    label = stringResource(Res.string.theater_state_action_edit),
                                     icon = Icons.Rounded.Edit,
                                     accent = scheme.primary,
                                     onClick = { isEditMode = true },
@@ -550,18 +653,18 @@ internal fun TheaterStateBoardTab(
                     InfinityFilterChip(
                         selected = selectedFilter == "ALL",
                         onClick = { selectedFilter = "ALL" },
-                        label = { Text(stringResource(R.string.theater_state_filter_all), maxLines = 1, softWrap = false) },
+                        label = { Text(stringResource(Res.string.theater_state_filter_all), maxLines = 1, softWrap = false) },
                     )
                     InfinityFilterChip(
                         selected = selectedFilter == "SCENE",
                         onClick = { selectedFilter = "SCENE" },
-                        label = { Text(stringResource(R.string.theater_state_filter_scene), maxLines = 1, softWrap = false) },
+                        label = { Text(stringResource(Res.string.theater_state_filter_scene), maxLines = 1, softWrap = false) },
                     )
                     if (playerCard != null) {
                         InfinityFilterChip(
                             selected = selectedFilter == STORY_PLAYER_CARD_ID,
                             onClick = { selectedFilter = STORY_PLAYER_CARD_ID },
-                            label = { Text(stringResource(R.string.theater_state_filter_player), maxLines = 1, softWrap = false) },
+                            label = { Text(stringResource(Res.string.theater_state_filter_player), maxLines = 1, softWrap = false) },
                         )
                     }
                     actorCards.forEach { card ->
@@ -697,8 +800,8 @@ internal fun TheaterStateBoardTab(
                         item(key = "state-empty") {
                             Text(
                                 text = stringResource(
-                                    if (isDirectorView) R.string.theater_state_empty
-                                    else R.string.theater_state_empty_player,
+                                    if (isDirectorView) Res.string.theater_state_empty
+                                    else Res.string.theater_state_empty_player,
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
@@ -740,9 +843,9 @@ internal fun TheaterStateBoardTab(
     val pendingDelete = deleteConfirm
     if (isDirectorView && pendingDelete != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_state_delete_confirm_title),
-            message = stringResource(R.string.theater_state_delete_confirm_message, pendingDelete.label),
-            confirmText = stringResource(R.string.theater_state_delete_confirm_btn),
+            title = stringResource(Res.string.theater_state_delete_confirm_title),
+            message = stringResource(Res.string.theater_state_delete_confirm_message, pendingDelete.label),
+            confirmText = stringResource(Res.string.theater_state_delete_confirm_btn),
             isDestructive = true,
             onConfirm = {
                 deleteConfirm = null
@@ -755,9 +858,9 @@ internal fun TheaterStateBoardTab(
     val pendingWidenDrop = widenDropConfirm
     if (isDirectorView && pendingWidenDrop != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_state_widen_drop_title),
-            message = stringResource(R.string.theater_state_widen_drop_message, pendingWidenDrop.fieldLabel),
-            confirmText = stringResource(R.string.theater_state_widen_drop_confirm),
+            title = stringResource(Res.string.theater_state_widen_drop_title),
+            message = stringResource(Res.string.theater_state_widen_drop_message, pendingWidenDrop.fieldLabel),
+            confirmText = stringResource(Res.string.theater_state_widen_drop_confirm),
             onConfirm = {
                 val res = pendingWidenDrop.result
                 widenDropConfirm = null
@@ -780,9 +883,9 @@ internal fun TheaterStateBoardTab(
     val pendingWidenVis = widenVisConfirm
     if (isDirectorView && pendingWidenVis != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_state_widen_drop_title),
-            message = stringResource(R.string.theater_state_widen_drop_message, pendingWidenVis.field.label),
-            confirmText = stringResource(R.string.theater_state_widen_drop_confirm),
+            title = stringResource(Res.string.theater_state_widen_drop_title),
+            message = stringResource(Res.string.theater_state_widen_drop_message, pendingWidenVis.field.label),
+            confirmText = stringResource(Res.string.theater_state_widen_drop_confirm),
             onConfirm = {
                 widenVisConfirm = null
                 onUpdateStateFieldVisibility(
@@ -862,9 +965,9 @@ internal fun TheaterStateBoardTab(
     val pendingDeleteRule = deleteRuleConfirm
     if (isDirectorView && pendingDeleteRule != null) {
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_rules_delete_title),
-            message = stringResource(R.string.theater_rules_delete_message, pendingDeleteRule.name),
-            confirmText = stringResource(R.string.theater_action_delete),
+            title = stringResource(Res.string.theater_rules_delete_title),
+            message = stringResource(Res.string.theater_rules_delete_message, pendingDeleteRule.name),
+            confirmText = stringResource(Res.string.theater_action_delete),
             isDestructive = true,
             onConfirm = {
                 deleteRuleConfirm = null
@@ -882,8 +985,8 @@ internal fun DirectorPerspectiveSegmentedSwitch(
     onSelectDirector: (Boolean) -> Unit,
 ) {
     val domain = MaterialTheme.infinityDomainColors
-    val playerLabel = stringResource(R.string.theater_state_perspective_player)
-    val directorLabel = stringResource(R.string.theater_state_perspective_director)
+    val playerLabel = stringResource(Res.string.theater_state_perspective_player)
+    val directorLabel = stringResource(Res.string.theater_state_perspective_director)
     val segments = listOf(
         InfinitySegment(value = false, label = playerLabel),
         InfinitySegment(
@@ -1107,7 +1210,7 @@ private fun TheaterStateEditModeContent(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = stringResource(R.string.theater_state_edit_title),
+                    text = stringResource(Res.string.theater_state_edit_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -1120,14 +1223,14 @@ private fun TheaterStateEditModeContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 StateHeaderPillButton(
-                    label = stringResource(R.string.theater_state_action_add_short),
+                    label = stringResource(Res.string.theater_state_action_add_short),
                     icon = Icons.Rounded.Add,
                     accent = scheme.primary,
                     filled = false,
                     onClick = { onAddField(StoryStateTarget.Card(STORY_PLAYER_CARD_ID)) },
                 )
                 StateHeaderPillButton(
-                    label = stringResource(R.string.theater_state_action_done),
+                    label = stringResource(Res.string.theater_state_action_done),
                     icon = Icons.Rounded.Check,
                     accent = scheme.primary,
                     filled = true,
@@ -1136,7 +1239,7 @@ private fun TheaterStateEditModeContent(
             }
         }
         Text(
-            text = stringResource(R.string.theater_state_edit_guide),
+            text = stringResource(Res.string.theater_state_edit_guide),
             style = MaterialTheme.typography.labelSmall,
             color = scheme.onSurfaceVariant,
             maxLines = 1,
@@ -1164,10 +1267,10 @@ private fun TheaterStateEditModeContent(
                 item(key = "sec-hdr-$sectionKey") {
                     val dropHintLabel = when {
                         !isDropHovered -> null
-                        section.target == StoryStateTarget.Shared -> stringResource(R.string.theater_state_drop_hint_public)
+                        section.target == StoryStateTarget.Shared -> stringResource(Res.string.theater_state_drop_hint_public)
                         section.target == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) ->
-                            stringResource(R.string.theater_state_drop_hint_player)
-                        else -> stringResource(R.string.theater_state_drop_hint_actor, meta.title)
+                            stringResource(Res.string.theater_state_drop_hint_player)
+                        else -> stringResource(Res.string.theater_state_drop_hint_actor, meta.title)
                     }
                     StateEditSectionHeader(
                         title = meta.title,
@@ -1378,7 +1481,7 @@ private fun StateEditSectionHeader(
         }
         InfinityIconButton(
             icon = Icons.Rounded.Add,
-            contentDescription = stringResource(R.string.theater_state_add_to_section_cd),
+            contentDescription = stringResource(Res.string.theater_state_add_to_section_cd),
             onClick = onQuickAdd,
             variant = InfinityIconButtonVariant.Surface,
             size = InfinityIconButtonSize.Compact,
@@ -1403,7 +1506,7 @@ private fun StateEmptyPartitionDropSlot(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = stringResource(R.string.theater_state_edit_empty_drop),
+            text = stringResource(Res.string.theater_state_edit_empty_drop),
             style = MaterialTheme.typography.labelSmall,
             color = scheme.onSurfaceVariant,
             maxLines = 1,
@@ -1492,7 +1595,7 @@ private fun StateEditCompactFieldRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.DragIndicator,
-                contentDescription = stringResource(R.string.theater_state_drag_handle_cd),
+                contentDescription = stringResource(Res.string.theater_state_drag_handle_cd),
                 tint = if (dragging) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.58f),
                 modifier = Modifier.size(18.dp),
             )
@@ -1548,7 +1651,7 @@ private fun StateEditCompactFieldRow(
                         )
                     }
                     "number" -> {
-                        StateMicroTypeTag(stringResource(R.string.theater_state_type_number), palette)
+                        StateMicroTypeTag(stringResource(Res.string.theater_state_type_number), palette)
                         Text(
                             text = formatStateFieldCompactSummary(field),
                             style = MaterialTheme.typography.labelSmall,
@@ -1559,7 +1662,7 @@ private fun StateEditCompactFieldRow(
                     }
                     "list" -> {
                         val items = (field.value as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
-                        StateMicroTypeTag(stringResource(R.string.theater_state_list_count_tag, items.size), palette)
+                        StateMicroTypeTag(stringResource(Res.string.theater_state_list_count_tag, items.size), palette)
                         Text(
                             text = items.joinToString("、").ifBlank { "—" },
                             style = MaterialTheme.typography.labelSmall,
@@ -1570,7 +1673,7 @@ private fun StateEditCompactFieldRow(
                     }
                     "inventory" -> {
                         val items = parseInventoryItems(field.value)
-                        StateMicroTypeTag(stringResource(R.string.theater_state_inventory_count, items.size), palette)
+                        StateMicroTypeTag(stringResource(Res.string.theater_state_inventory_count, items.size), palette)
                         Text(
                             text = formatInventoryCompactSummary(items).ifBlank { "—" },
                             style = MaterialTheme.typography.labelSmall,
@@ -1581,7 +1684,7 @@ private fun StateEditCompactFieldRow(
                     }
                     "clock" -> {
                         val clock = parseClockValue(field.value)
-                        StateMicroTypeTag(stringResource(R.string.theater_state_type_clock), palette)
+                        StateMicroTypeTag(stringResource(Res.string.theater_state_type_clock), palette)
                         Text(
                             text = clock?.let(::formatClockCompactSummary).orEmpty().ifBlank { "—" },
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
@@ -1591,7 +1694,7 @@ private fun StateEditCompactFieldRow(
                         )
                     }
                     else -> {
-                        StateMicroTypeTag(stringResource(R.string.theater_state_type_text), palette)
+                        StateMicroTypeTag(stringResource(Res.string.theater_state_type_text), palette)
                         Text(
                             text = formatStateFieldCompactSummary(field).ifBlank { "—" },
                             style = MaterialTheme.typography.labelSmall,
@@ -1612,7 +1715,7 @@ private fun StateEditCompactFieldRow(
         )
         InfinityIconButton(
             icon = Icons.Rounded.DeleteOutline,
-            contentDescription = stringResource(R.string.theater_state_delete_field_cd),
+            contentDescription = stringResource(Res.string.theater_state_delete_field_cd),
             onClick = onDeleteClick,
             variant = InfinityIconButtonVariant.DestructiveSurface,
             size = InfinityIconButtonSize.Compact,
@@ -1655,27 +1758,27 @@ private fun StateEditVisibilityBadgePill(
         StoryStateFieldVisibility.PUBLIC -> Triple(
             scheme.onSurfaceVariant,
             Icons.Rounded.Public,
-            stringResource(R.string.theater_state_vis_short_public),
+            stringResource(Res.string.theater_state_vis_short_public),
         )
         StoryStateFieldVisibility.PLAYER_PRIVATE -> Triple(
             scheme.primary,
             Icons.Rounded.Lock,
-            stringResource(R.string.theater_state_vis_short_player),
+            stringResource(Res.string.theater_state_vis_short_player),
         )
         StoryStateFieldVisibility.ACTOR_PLAYER -> Triple(
             scheme.primary,
             Icons.Rounded.Group,
-            stringResource(R.string.theater_state_vis_short_actor_player, actorShortName.orEmpty()),
+            stringResource(Res.string.theater_state_vis_short_actor_player, actorShortName.orEmpty()),
         )
         StoryStateFieldVisibility.ACTOR_SECRET -> Triple(
             domain.warning,
             Icons.Rounded.Lock,
-            stringResource(R.string.theater_state_vis_short_actor, actorShortName.orEmpty()),
+            stringResource(Res.string.theater_state_vis_short_actor, actorShortName.orEmpty()),
         )
         StoryStateFieldVisibility.GM_ONLY -> Triple(
             scheme.error,
             Icons.Rounded.Shield,
-            stringResource(R.string.theater_state_vis_short_gm),
+            stringResource(Res.string.theater_state_vis_short_gm),
         )
     }
     Surface(
@@ -1728,8 +1831,8 @@ private fun WorldPublicStateCard(
             emptyList()
         }
     }
-    val publicVisLabel = stringResource(R.string.theater_state_perm_public)
-    val gmVisLabel = stringResource(R.string.theater_state_perm_gm)
+    val publicVisLabel = stringResource(Res.string.theater_state_perm_public)
+    val gmVisLabel = stringResource(Res.string.theater_state_perm_gm)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = InfinityShapeTokens.Large,
@@ -1780,7 +1883,7 @@ private fun WorldPublicStateCard(
                             modifier = Modifier.size(11.dp),
                         )
                         Text(
-                            text = stringResource(R.string.theater_state_shared_scope_note),
+                            text = stringResource(Res.string.theater_state_shared_scope_note),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1815,8 +1918,8 @@ private fun WorldPublicStateCard(
                     val allSecretClocks = gmOnlyFields.all { it.type == "clock" }
                     StateTierSubsectionHeader(
                         label = stringResource(
-                            if (allSecretClocks) R.string.theater_state_clock_gm_section
-                            else R.string.theater_state_group_gm_only,
+                            if (allSecretClocks) Res.string.theater_state_clock_gm_section
+                            else Res.string.theater_state_group_gm_only,
                         ),
                         icon = Icons.Rounded.Shield,
                         accent = scheme.error,
@@ -1837,7 +1940,7 @@ private fun WorldPublicStateCard(
 
             if (!isDirectorView && hiddenFieldCount > 0) {
                 HiddenFieldsSummaryBar(
-                    text = stringResource(R.string.theater_state_hidden_count, hiddenFieldCount),
+                    text = stringResource(Res.string.theater_state_hidden_count, hiddenFieldCount),
                     palette = palette,
                 )
             }
@@ -1856,8 +1959,8 @@ private fun PlayerPrivateStateCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val playerVisLabel = stringResource(R.string.theater_state_perm_player)
-    val gmVisLabel = stringResource(R.string.theater_state_perm_gm)
+    val playerVisLabel = stringResource(Res.string.theater_state_perm_player)
+    val gmVisLabel = stringResource(Res.string.theater_state_perm_gm)
     val privateFields = remember(card.partition.fields, isDirectorView) {
         card.partition.fields.filter {
             classifyProjectedStateField(it, STORY_PLAYER_OWNER_ID, isDirectorView) != TheaterStateFieldBucket.GM_ONLY
@@ -1923,7 +2026,7 @@ private fun PlayerPrivateStateCard(
                             modifier = Modifier.size(11.dp),
                         )
                         Text(
-                            text = stringResource(R.string.theater_state_player_scope_note),
+                            text = stringResource(Res.string.theater_state_player_scope_note),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.primary,
                             maxLines = 1,
@@ -1954,7 +2057,7 @@ private fun PlayerPrivateStateCard(
                 if (gmFields.isNotEmpty()) {
                     HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     StateTierSubsectionHeader(
-                        label = stringResource(R.string.theater_state_group_gm_only),
+                        label = stringResource(Res.string.theater_state_group_gm_only),
                         icon = Icons.Rounded.Shield,
                         accent = scheme.error,
                     )
@@ -1974,7 +2077,7 @@ private fun PlayerPrivateStateCard(
 
             if (!isDirectorView && card.partition.hiddenFieldCount > 0) {
                 HiddenFieldsSummaryBar(
-                    text = stringResource(R.string.theater_state_hidden_gm_only_count, card.partition.hiddenFieldCount),
+                    text = stringResource(Res.string.theater_state_hidden_gm_only_count, card.partition.hiddenFieldCount),
                     palette = palette,
                 )
             }
@@ -1996,10 +2099,10 @@ private fun ActorTieredStateCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val actorPlayerVisLabel = stringResource(R.string.theater_state_perm_actor_player, title)
-    val publicVisLabel = stringResource(R.string.theater_state_perm_public)
-    val actorSecretVisLabel = stringResource(R.string.theater_state_perm_actor, title)
-    val gmVisLabel = stringResource(R.string.theater_state_perm_gm)
+    val actorPlayerVisLabel = stringResource(Res.string.theater_state_perm_actor_player, title)
+    val publicVisLabel = stringResource(Res.string.theater_state_perm_public)
+    val actorSecretVisLabel = stringResource(Res.string.theater_state_perm_actor, title)
+    val gmVisLabel = stringResource(Res.string.theater_state_perm_gm)
     val actorPlayerFields = remember(card.partition.fields, card.ownerId, isDirectorView) {
         card.partition.fields.filter {
             classifyProjectedStateField(it, card.ownerId, isDirectorView) == TheaterStateFieldBucket.ACTOR_PLAYER
@@ -2031,11 +2134,11 @@ private fun ActorTieredStateCard(
     }
 
     val scopeNote = when {
-        isGm -> stringResource(R.string.theater_state_gm_legacy_scope_note)
-        isDirectorView -> stringResource(R.string.theater_state_npc_tiered_scope_note)
-        actorPlayerFields.isNotEmpty() && publicFields.isNotEmpty() -> stringResource(R.string.theater_state_npc_mixed_scope_note)
-        actorPlayerFields.isNotEmpty() -> stringResource(R.string.theater_state_npc_actor_player_scope_note)
-        else -> stringResource(R.string.theater_state_npc_public_scope_note)
+        isGm -> stringResource(Res.string.theater_state_gm_legacy_scope_note)
+        isDirectorView -> stringResource(Res.string.theater_state_npc_tiered_scope_note)
+        actorPlayerFields.isNotEmpty() && publicFields.isNotEmpty() -> stringResource(Res.string.theater_state_npc_mixed_scope_note)
+        actorPlayerFields.isNotEmpty() -> stringResource(Res.string.theater_state_npc_actor_player_scope_note)
+        else -> stringResource(Res.string.theater_state_npc_public_scope_note)
     }
     val scopeIcon = when {
         isGm -> Icons.Rounded.Shield
@@ -2107,7 +2210,7 @@ private fun ActorTieredStateCard(
                 var renderedSection = false
                 if (actorPlayerFields.isNotEmpty()) {
                     StateTierSubsectionHeader(
-                        label = stringResource(R.string.theater_state_group_actor_player, title),
+                        label = stringResource(Res.string.theater_state_group_actor_player, title),
                         icon = Icons.Rounded.Group,
                         accent = scheme.primary,
                     )
@@ -2129,13 +2232,13 @@ private fun ActorTieredStateCard(
                     val showPublicHeader = renderedSection || isDirectorView || onRequestNarrowPublic != null
                     if (showPublicHeader) {
                         StateTierSubsectionHeader(
-                            label = stringResource(R.string.theater_state_group_public),
+                            label = stringResource(Res.string.theater_state_group_public),
                             icon = Icons.Rounded.Public,
                             accent = scheme.onSurfaceVariant,
-                            trailingAction = onRequestNarrowPublic?.let { onNarrow ->
+                            trailingAction = if (onRequestNarrowPublic != null) {
                                 {
                                     Surface(
-                                        onClick = { onNarrow(publicFields) },
+                                        onClick = { onRequestNarrowPublic(publicFields) },
                                         shape = CircleShape,
                                         color = scheme.primary.copy(alpha = 0.12f),
                                         border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.34f)),
@@ -2152,7 +2255,7 @@ private fun ActorTieredStateCard(
                                                 modifier = Modifier.size(11.dp),
                                             )
                                             Text(
-                                                text = stringResource(R.string.theater_state_narrow_npc_action),
+                                                text = stringResource(Res.string.theater_state_narrow_npc_action),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Medium,
                                                 color = scheme.primary,
@@ -2162,6 +2265,8 @@ private fun ActorTieredStateCard(
                                         }
                                     }
                                 }
+                            } else {
+                                null
                             },
                         )
                     }
@@ -2182,7 +2287,7 @@ private fun ActorTieredStateCard(
                 if (actorSecretFields.isNotEmpty()) {
                     if (renderedSection) HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     StateTierSubsectionHeader(
-                        label = stringResource(R.string.theater_state_group_actor_secret, title),
+                        label = stringResource(Res.string.theater_state_group_actor_secret, title),
                         icon = Icons.Rounded.Lock,
                         accent = domain.warning,
                     )
@@ -2202,7 +2307,7 @@ private fun ActorTieredStateCard(
                 if (gmOnlyFields.isNotEmpty()) {
                     if (renderedSection) HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     StateTierSubsectionHeader(
-                        label = stringResource(R.string.theater_state_group_gm_only),
+                        label = stringResource(Res.string.theater_state_group_gm_only),
                         icon = Icons.Rounded.Shield,
                         accent = scheme.error,
                     )
@@ -2222,7 +2327,7 @@ private fun ActorTieredStateCard(
 
             if (!isDirectorView && card.partition.hiddenFieldCount > 0) {
                 HiddenFieldsSummaryBar(
-                    text = stringResource(R.string.theater_state_hidden_count, card.partition.hiddenFieldCount),
+                    text = stringResource(Res.string.theater_state_hidden_count, card.partition.hiddenFieldCount),
                     palette = palette,
                 )
             }
@@ -2557,12 +2662,12 @@ private fun TheaterStateFieldEditorSheet(
         isWideningToPublic(request.currentBucket, selectedVisibility)
 
     val typeLabelRes = when (selectedType) {
-        "number" -> R.string.theater_state_type_number
-        "meter" -> R.string.theater_state_type_meter
-        "list" -> R.string.theater_state_type_list
-        "inventory" -> R.string.theater_state_type_inventory
-        "clock" -> R.string.theater_state_type_clock
-        else -> R.string.theater_state_type_text
+        "number" -> Res.string.theater_state_type_number
+        "meter" -> Res.string.theater_state_type_meter
+        "list" -> Res.string.theater_state_type_list
+        "inventory" -> Res.string.theater_state_type_inventory
+        "clock" -> Res.string.theater_state_type_clock
+        else -> Res.string.theater_state_type_text
     }
 
     val numericValid = when (selectedType) {
@@ -2599,8 +2704,8 @@ private fun TheaterStateFieldEditorSheet(
                 ) {
                     Text(
                         text = stringResource(
-                            if (request.isCreate) R.string.theater_state_add_field
-                            else R.string.theater_state_edit_field_title,
+                            if (request.isCreate) Res.string.theater_state_add_field
+                            else Res.string.theater_state_edit_field_title,
                         ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -2617,7 +2722,7 @@ private fun TheaterStateFieldEditorSheet(
                 }
                 InfinityIconButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.common_cancel),
+                    contentDescription = stringResource(Res.string.common_cancel),
                     onClick = onDismiss,
                     variant = InfinityIconButtonVariant.Ghost,
                     size = InfinityIconButtonSize.Compact,
@@ -2634,7 +2739,7 @@ private fun TheaterStateFieldEditorSheet(
                 if (request.isCreate) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = stringResource(R.string.theater_state_type_label),
+                            text = stringResource(Res.string.theater_state_type_label),
                             style = MaterialTheme.typography.labelMedium,
                             color = scheme.onSurfaceVariant,
                         )
@@ -2647,12 +2752,12 @@ private fun TheaterStateFieldEditorSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(
-                                "text" to R.string.theater_state_type_text,
-                                "number" to R.string.theater_state_type_number,
-                                "meter" to R.string.theater_state_type_meter,
-                                "list" to R.string.theater_state_type_list,
-                                "inventory" to R.string.theater_state_type_inventory,
-                                "clock" to R.string.theater_state_type_clock,
+                                "text" to Res.string.theater_state_type_text,
+                                "number" to Res.string.theater_state_type_number,
+                                "meter" to Res.string.theater_state_type_meter,
+                                "list" to Res.string.theater_state_type_list,
+                                "inventory" to Res.string.theater_state_type_inventory,
+                                "clock" to Res.string.theater_state_type_clock,
                             ).forEach { (keyType, lblRes) ->
                                 InfinityFilterChip(
                                     selected = selectedType == keyType,
@@ -2673,8 +2778,8 @@ private fun TheaterStateFieldEditorSheet(
                 InfinityTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text(stringResource(R.string.theater_state_field_name_label)) },
-                    placeholder = { Text(stringResource(R.string.theater_state_field_name_placeholder)) },
+                    label = { Text(stringResource(Res.string.theater_state_field_name_label)) },
+                    placeholder = { Text(stringResource(Res.string.theater_state_field_name_placeholder)) },
                     singleLine = true,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -2689,7 +2794,7 @@ private fun TheaterStateFieldEditorSheet(
                             InfinityTextField(
                                 value = rawValue,
                                 onValueChange = { rawValue = it },
-                                label = { Text(stringResource(R.string.theater_state_value_label)) },
+                                label = { Text(stringResource(Res.string.theater_state_value_label)) },
                                 singleLine = true,
                                 compact = true,
                                 modifier = Modifier.weight(1f),
@@ -2697,7 +2802,7 @@ private fun TheaterStateFieldEditorSheet(
                             InfinityTextField(
                                 value = meterMax,
                                 onValueChange = { meterMax = it },
-                                label = { Text(stringResource(R.string.theater_state_meter_max_label)) },
+                                label = { Text(stringResource(Res.string.theater_state_meter_max_label)) },
                                 singleLine = true,
                                 compact = true,
                                 modifier = Modifier.weight(1f),
@@ -2706,8 +2811,8 @@ private fun TheaterStateFieldEditorSheet(
                         InfinityTextField(
                             value = unit,
                             onValueChange = { unit = it },
-                            label = { Text(stringResource(R.string.theater_state_unit_label)) },
-                            placeholder = { Text(stringResource(R.string.theater_state_unit_placeholder)) },
+                            label = { Text(stringResource(Res.string.theater_state_unit_label)) },
+                            placeholder = { Text(stringResource(Res.string.theater_state_unit_placeholder)) },
                             singleLine = true,
                             compact = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -2721,7 +2826,7 @@ private fun TheaterStateFieldEditorSheet(
                             InfinityTextField(
                                 value = rawValue,
                                 onValueChange = { rawValue = it },
-                                label = { Text(stringResource(R.string.theater_state_number_value_label)) },
+                                label = { Text(stringResource(Res.string.theater_state_number_value_label)) },
                                 singleLine = true,
                                 compact = true,
                                 modifier = Modifier.weight(1.3f),
@@ -2729,8 +2834,8 @@ private fun TheaterStateFieldEditorSheet(
                             InfinityTextField(
                                 value = unit,
                                 onValueChange = { unit = it },
-                                label = { Text(stringResource(R.string.theater_state_unit_label)) },
-                                placeholder = { Text(stringResource(R.string.theater_state_unit_placeholder)) },
+                                label = { Text(stringResource(Res.string.theater_state_unit_label)) },
+                                placeholder = { Text(stringResource(Res.string.theater_state_unit_placeholder)) },
                                 singleLine = true,
                                 compact = true,
                                 modifier = Modifier.weight(1f),
@@ -2740,7 +2845,7 @@ private fun TheaterStateFieldEditorSheet(
                     "list" -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = stringResource(R.string.theater_state_list_items_header, listItems.size),
+                                text = stringResource(Res.string.theater_state_list_items_header, listItems.size),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -2774,7 +2879,7 @@ private fun TheaterStateFieldEditorSheet(
                                                 )
                                                 Icon(
                                                     imageVector = Icons.Rounded.Close,
-                                                    contentDescription = stringResource(R.string.theater_state_list_remove_item_cd),
+                                                    contentDescription = stringResource(Res.string.theater_state_list_remove_item_cd),
                                                     tint = scheme.onSurfaceVariant,
                                                     modifier = Modifier.size(14.dp),
                                                 )
@@ -2791,13 +2896,13 @@ private fun TheaterStateFieldEditorSheet(
                                 InfinityTextField(
                                     value = newListEntry,
                                     onValueChange = { newListEntry = it },
-                                    placeholder = { Text(stringResource(R.string.theater_state_list_item_placeholder)) },
+                                    placeholder = { Text(stringResource(Res.string.theater_state_list_item_placeholder)) },
                                     singleLine = true,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
                                 )
                                 InfinityButton(
-                                    text = stringResource(R.string.theater_state_list_add_item),
+                                    text = stringResource(Res.string.theater_state_list_add_item),
                                     onClick = {
                                         val cleaned = newListEntry.trim()
                                         if (cleaned.isNotEmpty()) {
@@ -2816,7 +2921,7 @@ private fun TheaterStateFieldEditorSheet(
                     "inventory" -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = stringResource(R.string.theater_state_inventory_count, inventoryItems.size),
+                                text = stringResource(Res.string.theater_state_inventory_count, inventoryItems.size),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -2841,13 +2946,13 @@ private fun TheaterStateFieldEditorSheet(
                                 InfinityTextField(
                                     value = newInventoryName,
                                     onValueChange = { newInventoryName = it.take(StateBoardEngine.MAX_INVENTORY_NAME) },
-                                    placeholder = { Text(stringResource(R.string.theater_state_inventory_name_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text(stringResource(Res.string.theater_state_inventory_name_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
                                 )
                                 InfinityButton(
-                                    text = stringResource(R.string.theater_state_list_add_item),
+                                    text = stringResource(Res.string.theater_state_list_add_item),
                                     onClick = {
                                         val trimmed = newInventoryName.trim()
                                         if (trimmed.isNotEmpty() && inventoryItems.size < StateBoardEngine.MAX_INVENTORY_ITEMS) {
@@ -2873,7 +2978,7 @@ private fun TheaterStateFieldEditorSheet(
                                 InfinityTextField(
                                     value = newInventoryNote,
                                     onValueChange = { newInventoryNote = it.take(StateBoardEngine.MAX_INVENTORY_NOTE) },
-                                    placeholder = { Text(stringResource(R.string.theater_state_inventory_note_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text(stringResource(Res.string.theater_state_inventory_note_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     compact = true,
                                     modifier = Modifier.fillMaxWidth(),
@@ -2890,7 +2995,7 @@ private fun TheaterStateFieldEditorSheet(
                                 InfinityTextField(
                                     value = rawValue,
                                     onValueChange = { rawValue = it },
-                                    label = { Text(stringResource(R.string.theater_state_clock_current_label)) },
+                                    label = { Text(stringResource(Res.string.theater_state_clock_current_label)) },
                                     singleLine = true,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
@@ -2898,7 +3003,7 @@ private fun TheaterStateFieldEditorSheet(
                                 InfinityTextField(
                                     value = meterMax,
                                     onValueChange = { meterMax = it },
-                                    label = { Text(stringResource(R.string.theater_state_clock_max_label)) },
+                                    label = { Text(stringResource(Res.string.theater_state_clock_max_label)) },
                                     singleLine = true,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
@@ -2906,9 +3011,9 @@ private fun TheaterStateFieldEditorSheet(
                             }
                             InfinitySegmentedControl(
                                 segments = listOf(
-                                    InfinitySegment("ACTIVE", stringResource(R.string.state_clock_active)),
-                                    InfinitySegment("TRIGGERED", stringResource(R.string.state_clock_triggered)),
-                                    InfinitySegment("CANCELLED", stringResource(R.string.state_clock_cancelled)),
+                                    InfinitySegment("ACTIVE", stringResource(Res.string.state_clock_active)),
+                                    InfinitySegment("TRIGGERED", stringResource(Res.string.state_clock_triggered)),
+                                    InfinitySegment("CANCELLED", stringResource(Res.string.state_clock_cancelled)),
                                 ),
                                 selected = clockStatus,
                                 onSelect = { clockStatus = it },
@@ -2919,8 +3024,8 @@ private fun TheaterStateFieldEditorSheet(
                             InfinityTextField(
                                 value = clockDeadline,
                                 onValueChange = { clockDeadline = it.take(StateBoardEngine.MAX_CLOCK_DEADLINE) },
-                                label = { Text(stringResource(R.string.theater_state_clock_deadline_label)) },
-                                placeholder = { Text(stringResource(R.string.theater_state_clock_deadline_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(stringResource(Res.string.theater_state_clock_deadline_label)) },
+                                placeholder = { Text(stringResource(Res.string.theater_state_clock_deadline_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 compact = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -2928,8 +3033,8 @@ private fun TheaterStateFieldEditorSheet(
                             InfinityTextField(
                                 value = clockOnTrigger,
                                 onValueChange = { clockOnTrigger = it.take(StateBoardEngine.MAX_CLOCK_ON_TRIGGER) },
-                                label = { Text(stringResource(R.string.theater_state_clock_trigger_label)) },
-                                placeholder = { Text(stringResource(R.string.theater_state_clock_trigger_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(stringResource(Res.string.theater_state_clock_trigger_label)) },
+                                placeholder = { Text(stringResource(Res.string.theater_state_clock_trigger_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 compact = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -2940,7 +3045,7 @@ private fun TheaterStateFieldEditorSheet(
                         InfinityTextField(
                             value = rawValue,
                             onValueChange = { rawValue = it },
-                            label = { Text(stringResource(R.string.theater_state_text_value_label)) },
+                            label = { Text(stringResource(Res.string.theater_state_text_value_label)) },
                             singleLine = false,
                             maxLines = 4,
                             compact = true,
@@ -2951,7 +3056,7 @@ private fun TheaterStateFieldEditorSheet(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = stringResource(R.string.theater_state_owner_label),
+                        text = stringResource(Res.string.theater_state_owner_label),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
@@ -2996,7 +3101,7 @@ private fun TheaterStateFieldEditorSheet(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = stringResource(R.string.theater_state_visibility_label),
+                        text = stringResource(Res.string.theater_state_visibility_label),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
@@ -3007,17 +3112,17 @@ private fun TheaterStateFieldEditorSheet(
                     ) {
                         legalVisibilities.forEach { vis ->
                             val visLabel = when (vis) {
-                                StoryStateFieldVisibility.PUBLIC -> stringResource(R.string.theater_state_perm_public)
-                                StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(R.string.theater_state_perm_player)
+                                StoryStateFieldVisibility.PUBLIC -> stringResource(Res.string.theater_state_perm_public)
+                                StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(Res.string.theater_state_perm_player)
                                 StoryStateFieldVisibility.ACTOR_PLAYER -> stringResource(
-                                    R.string.theater_state_perm_actor_player,
+                                    Res.string.theater_state_perm_actor_player,
                                     selectedActorName.orEmpty(),
                                 )
                                 StoryStateFieldVisibility.ACTOR_SECRET -> stringResource(
-                                    R.string.theater_state_perm_actor,
+                                    Res.string.theater_state_perm_actor,
                                     selectedActorName.orEmpty(),
                                 )
-                                StoryStateFieldVisibility.GM_ONLY -> stringResource(R.string.theater_state_perm_gm)
+                                StoryStateFieldVisibility.GM_ONLY -> stringResource(Res.string.theater_state_perm_gm)
                             }
                             InfinityFilterChip(
                                 selected = selectedVisibility == vis,
@@ -3027,17 +3132,17 @@ private fun TheaterStateFieldEditorSheet(
                         }
                     }
                     val visHint = when (selectedVisibility) {
-                        StoryStateFieldVisibility.PUBLIC -> stringResource(R.string.theater_state_perm_hint_public)
-                        StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(R.string.theater_state_perm_hint_player)
+                        StoryStateFieldVisibility.PUBLIC -> stringResource(Res.string.theater_state_perm_hint_public)
+                        StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(Res.string.theater_state_perm_hint_player)
                         StoryStateFieldVisibility.ACTOR_PLAYER -> stringResource(
-                            R.string.theater_state_perm_hint_actor_player,
+                            Res.string.theater_state_perm_hint_actor_player,
                             selectedActorName.orEmpty(),
                         )
                         StoryStateFieldVisibility.ACTOR_SECRET -> stringResource(
-                            R.string.theater_state_perm_hint_actor,
+                            Res.string.theater_state_perm_hint_actor,
                             selectedActorName.orEmpty(),
                         )
-                        StoryStateFieldVisibility.GM_ONLY -> stringResource(R.string.theater_state_perm_hint_gm)
+                        StoryStateFieldVisibility.GM_ONLY -> stringResource(Res.string.theater_state_perm_hint_gm)
                     }
                     val hintAccent = when (selectedVisibility) {
                         StoryStateFieldVisibility.ACTOR_PLAYER, StoryStateFieldVisibility.PLAYER_PRIVATE -> scheme.primary
@@ -3087,7 +3192,7 @@ private fun TheaterStateFieldEditorSheet(
                             modifier = Modifier.padding(top = 1.dp).size(15.dp),
                         )
                         Text(
-                            text = stringResource(R.string.theater_state_perm_widen_warning),
+                            text = stringResource(Res.string.theater_state_perm_widen_warning),
                             style = MaterialTheme.typography.labelSmall,
                             color = domain.warning,
                         )
@@ -3102,7 +3207,7 @@ private fun TheaterStateFieldEditorSheet(
             ) {
                 if (!request.isCreate && existing != null) {
                     InfinityButton(
-                        text = stringResource(R.string.theater_action_delete),
+                        text = stringResource(Res.string.theater_action_delete),
                         onClick = { onRequestDelete(request.sourceTarget, existing) },
                         variant = InfinityButtonVariant.DestructiveSurface,
                         size = InfinityButtonSize.Standard,
@@ -3111,14 +3216,14 @@ private fun TheaterStateFieldEditorSheet(
                 }
                 Spacer(Modifier.weight(1f))
                 InfinityButton(
-                    text = stringResource(R.string.common_cancel),
+                    text = stringResource(Res.string.common_cancel),
                     onClick = onDismiss,
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Standard,
                     modifier = Modifier.widthIn(min = 76.dp),
                 )
                 InfinityButton(
-                    text = stringResource(R.string.theater_action_save),
+                    text = stringResource(Res.string.theater_action_save),
                     onClick = {
                         val trimmedLabel = label.trim()
                         val effectiveList = if (selectedType == "list") {
@@ -3221,7 +3326,7 @@ private fun TheaterNpcNarrowPublicSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(R.string.theater_state_narrow_npc_title, request.actorName),
+                    text = stringResource(Res.string.theater_state_narrow_npc_title, request.actorName),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -3231,7 +3336,7 @@ private fun TheaterNpcNarrowPublicSheet(
                 )
                 InfinityIconButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.common_cancel),
+                    contentDescription = stringResource(Res.string.common_cancel),
                     onClick = onDismiss,
                     variant = InfinityIconButtonVariant.Ghost,
                     size = InfinityIconButtonSize.Compact,
@@ -3239,7 +3344,7 @@ private fun TheaterNpcNarrowPublicSheet(
             }
 
             Text(
-                text = stringResource(R.string.theater_state_narrow_npc_desc, request.actorName),
+                text = stringResource(Res.string.theater_state_narrow_npc_desc, request.actorName),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -3308,13 +3413,13 @@ private fun TheaterNpcNarrowPublicSheet(
             ) {
                 Spacer(Modifier.weight(1f))
                 InfinityButton(
-                    text = stringResource(R.string.common_cancel),
+                    text = stringResource(Res.string.common_cancel),
                     onClick = onDismiss,
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Standard,
                 )
                 InfinityButton(
-                    text = stringResource(R.string.theater_state_narrow_npc_confirm, selectedIds.size),
+                    text = stringResource(Res.string.theater_state_narrow_npc_confirm, selectedIds.size),
                     onClick = { onConfirm(selectedIds.toList()) },
                     enabled = selectedIds.isNotEmpty(),
                     variant = InfinityButtonVariant.Primary,

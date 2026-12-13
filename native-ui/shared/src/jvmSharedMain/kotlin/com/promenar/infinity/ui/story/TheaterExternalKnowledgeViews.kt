@@ -61,16 +61,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.StoryActorKind
 import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
 import com.promenar.infinity.data.story.catalog.StoryExternalCollectionMount
@@ -114,6 +110,90 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.theater_action_cancel
+import com.promenar.infinity.resources.theater_ext_cutoff_btn
+import com.promenar.infinity.resources.theater_ext_cutoff_chapter_label
+import com.promenar.infinity.resources.theater_ext_cutoff_desc_end
+import com.promenar.infinity.resources.theater_ext_cutoff_desc_range
+import com.promenar.infinity.resources.theater_ext_cutoff_desc_unset
+import com.promenar.infinity.resources.theater_ext_cutoff_dialog_subtitle
+import com.promenar.infinity.resources.theater_ext_cutoff_dialog_title
+import com.promenar.infinity.resources.theater_ext_cutoff_empty
+import com.promenar.infinity.resources.theater_ext_cutoff_none_desc
+import com.promenar.infinity.resources.theater_ext_cutoff_none_option
+import com.promenar.infinity.resources.theater_ext_cutoff_set
+import com.promenar.infinity.resources.theater_ext_cutoff_unset
+import com.promenar.infinity.resources.theater_ext_empty_mounts_hint
+import com.promenar.infinity.resources.theater_ext_kind_doc
+import com.promenar.infinity.resources.theater_ext_kind_folder
+import com.promenar.infinity.resources.theater_ext_kind_shared
+import com.promenar.infinity.resources.theater_ext_kind_shared_short
+import com.promenar.infinity.resources.theater_ext_kind_work
+import com.promenar.infinity.resources.theater_ext_kind_work_short
+import com.promenar.infinity.resources.theater_ext_locked_badge
+import com.promenar.infinity.resources.theater_ext_locked_desc
+import com.promenar.infinity.resources.theater_ext_locked_title
+import com.promenar.infinity.resources.theater_ext_meta_docs
+import com.promenar.infinity.resources.theater_ext_meta_entities
+import com.promenar.infinity.resources.theater_ext_meta_lexical_only
+import com.promenar.infinity.resources.theater_ext_meta_vector_ready
+import com.promenar.infinity.resources.theater_ext_mount_btn
+import com.promenar.infinity.resources.theater_ext_picker_confirm
+import com.promenar.infinity.resources.theater_ext_picker_empty_collections
+import com.promenar.infinity.resources.theater_ext_picker_empty_files
+import com.promenar.infinity.resources.theater_ext_picker_loading
+import com.promenar.infinity.resources.theater_ext_picker_readonly_note
+import com.promenar.infinity.resources.theater_ext_picker_subtitle
+import com.promenar.infinity.resources.theater_ext_picker_tab_collections
+import com.promenar.infinity.resources.theater_ext_picker_tab_files
+import com.promenar.infinity.resources.theater_ext_picker_title
+import com.promenar.infinity.resources.theater_ext_precedence_hint
+import com.promenar.infinity.resources.theater_ext_readonly_badge
+import com.promenar.infinity.resources.theater_ext_remove_cd
+import com.promenar.infinity.resources.theater_ext_section_title
+import com.promenar.infinity.resources.theater_ext_spoiler_gm_inertia
+import com.promenar.infinity.resources.theater_ext_spoiler_gm_inertia_full
+import com.promenar.infinity.resources.theater_ext_spoiler_policy_label
+import com.promenar.infinity.resources.theater_ext_spoiler_strict
+import com.promenar.infinity.resources.theater_ext_spoiler_strict_full
+import com.promenar.infinity.resources.theater_ext_status_cutoff_invalid
+import com.promenar.infinity.resources.theater_ext_status_missing
+import com.promenar.infinity.resources.theater_ext_status_ready
+import com.promenar.infinity.resources.theater_ext_toggle_enable_desc
+import com.promenar.infinity.resources.theater_ext_toggle_enable_saved_desc
+import com.promenar.infinity.resources.theater_ext_toggle_enable_title
+import com.promenar.infinity.resources.theater_ext_toggle_graph_desc
+import com.promenar.infinity.resources.theater_ext_toggle_graph_title
+import com.promenar.infinity.resources.theater_novel_wizard_cast_hint
+import com.promenar.infinity.resources.theater_novel_wizard_change_collection
+import com.promenar.infinity.resources.theater_novel_wizard_chars_hint_all
+import com.promenar.infinity.resources.theater_novel_wizard_chars_hint_cutoff
+import com.promenar.infinity.resources.theater_novel_wizard_create_btn
+import com.promenar.infinity.resources.theater_novel_wizard_creating
+import com.promenar.infinity.resources.theater_novel_wizard_empty_library_desc
+import com.promenar.infinity.resources.theater_novel_wizard_empty_library_title
+import com.promenar.infinity.resources.theater_novel_wizard_fast_badge
+import com.promenar.infinity.resources.theater_novel_wizard_footer_hint
+import com.promenar.infinity.resources.theater_novel_wizard_gm_badge
+import com.promenar.infinity.resources.theater_novel_wizard_gm_desc
+import com.promenar.infinity.resources.theater_novel_wizard_gm_name
+import com.promenar.infinity.resources.theater_novel_wizard_mode_canon
+import com.promenar.infinity.resources.theater_novel_wizard_mode_original
+import com.promenar.infinity.resources.theater_novel_wizard_no_chars
+import com.promenar.infinity.resources.theater_novel_wizard_npc_evidence
+import com.promenar.infinity.resources.theater_novel_wizard_pick_chapter
+import com.promenar.infinity.resources.theater_novel_wizard_player_desc_label
+import com.promenar.infinity.resources.theater_novel_wizard_player_desc_placeholder
+import com.promenar.infinity.resources.theater_novel_wizard_player_name_label
+import com.promenar.infinity.resources.theater_novel_wizard_player_name_placeholder
+import com.promenar.infinity.resources.theater_novel_wizard_room_title_label
+import com.promenar.infinity.resources.theater_novel_wizard_step1
+import com.promenar.infinity.resources.theater_novel_wizard_step2
+import com.promenar.infinity.resources.theater_novel_wizard_step3
+import com.promenar.infinity.resources.theater_novel_wizard_subtitle
+import com.promenar.infinity.resources.theater_novel_wizard_title
+import org.jetbrains.compose.resources.stringResource
 
 internal fun StoryExternalKnowledgeConfig.totalMountCount(): Int =
     collections.size + documentIds.size + folderIds.size
@@ -150,7 +230,7 @@ internal fun TheaterExternalMountsSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = stringResource(R.string.theater_ext_section_title),
+                text = stringResource(Res.string.theater_ext_section_title),
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.primary,
                 fontWeight = FontWeight.SemiBold,
@@ -158,7 +238,7 @@ internal fun TheaterExternalMountsSection(
             )
             TheaterTagBadge(
                 text = stringResource(
-                    if (lockedReadOnly) R.string.theater_ext_locked_badge else R.string.theater_ext_readonly_badge,
+                    if (lockedReadOnly) Res.string.theater_ext_locked_badge else Res.string.theater_ext_readonly_badge,
                 ),
                 accent = if (lockedReadOnly) domain.warning else domain.success,
                 icon = if (lockedReadOnly) Icons.Rounded.Lock else Icons.Rounded.Shield,
@@ -185,13 +265,13 @@ internal fun TheaterExternalMountsSection(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = stringResource(R.string.theater_ext_locked_title),
+                            text = stringResource(Res.string.theater_ext_locked_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.theater_ext_locked_desc),
+                            text = stringResource(Res.string.theater_ext_locked_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -204,11 +284,11 @@ internal fun TheaterExternalMountsSection(
         val savedCount = externalConfig.totalMountCount()
         BettboxListGroup {
             TheaterExternalSwitchRow(
-                title = stringResource(R.string.theater_ext_toggle_enable_title),
+                title = stringResource(Res.string.theater_ext_toggle_enable_title),
                 subtitle = if (!externalConfig.enabled && savedCount > 0) {
-                    stringResource(R.string.theater_ext_toggle_enable_saved_desc, savedCount)
+                    stringResource(Res.string.theater_ext_toggle_enable_saved_desc, savedCount)
                 } else {
-                    stringResource(R.string.theater_ext_toggle_enable_desc)
+                    stringResource(Res.string.theater_ext_toggle_enable_desc)
                 },
                 checked = externalConfig.enabled,
                 onCheckedChange = { nextEnabled ->
@@ -223,8 +303,8 @@ internal fun TheaterExternalMountsSection(
                 Column {
                     InfinityGroupDivider()
                     TheaterExternalSwitchRow(
-                        title = stringResource(R.string.theater_ext_toggle_graph_title),
-                        subtitle = stringResource(R.string.theater_ext_toggle_graph_desc),
+                        title = stringResource(Res.string.theater_ext_toggle_graph_title),
+                        subtitle = stringResource(Res.string.theater_ext_toggle_graph_desc),
                         checked = externalConfig.graphEnabled,
                         onCheckedChange = { nextGraph ->
                             onUpdateExternal(externalConfig.copy(graphEnabled = nextGraph))
@@ -250,7 +330,7 @@ internal fun TheaterExternalMountsSection(
                         border = BorderStroke(0.75.dp, palette.hairline),
                     ) {
                         Text(
-                            text = stringResource(R.string.theater_ext_empty_mounts_hint),
+                            text = stringResource(Res.string.theater_ext_empty_mounts_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(12.dp),
@@ -321,20 +401,20 @@ internal fun TheaterExternalMountsSection(
                                         )
                                         TheaterTagBadge(
                                             text = stringResource(
-                                                if (isWork) R.string.theater_ext_kind_work else R.string.theater_ext_kind_shared,
+                                                if (isWork) Res.string.theater_ext_kind_work else Res.string.theater_ext_kind_shared,
                                             ),
                                             accent = if (isWork) scheme.primary else domain.success,
                                         )
                                     }
                                     val metaSegments = buildList {
                                         if (totalChapters != null && totalChapters > 0) {
-                                            add(stringResource(R.string.theater_ext_meta_docs, totalChapters))
+                                            add(stringResource(Res.string.theater_ext_meta_docs, totalChapters))
                                         }
                                         add(
                                             when {
-                                                cutoffInvalid -> stringResource(R.string.theater_ext_status_cutoff_invalid)
-                                                !available -> stringResource(R.string.theater_ext_status_missing)
-                                                else -> stringResource(R.string.theater_ext_status_ready)
+                                                cutoffInvalid -> stringResource(Res.string.theater_ext_status_cutoff_invalid)
+                                                !available -> stringResource(Res.string.theater_ext_status_missing)
+                                                else -> stringResource(Res.string.theater_ext_status_ready)
                                             },
                                         )
                                     }
@@ -359,7 +439,7 @@ internal fun TheaterExternalMountsSection(
                                     },
                                     variant = InfinityIconButtonVariant.Ghost,
                                     size = InfinityIconButtonSize.Compact,
-                                    contentDescription = stringResource(R.string.theater_ext_remove_cd),
+                                    contentDescription = stringResource(Res.string.theater_ext_remove_cd),
                                 ) {
                                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
@@ -381,9 +461,9 @@ internal fun TheaterExternalMountsSection(
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = if (cutoffOrdinal != null && !cutoffTitle.isNullOrBlank()) {
-                                                stringResource(R.string.theater_ext_cutoff_set, cutoffOrdinal, cutoffTitle)
+                                                stringResource(Res.string.theater_ext_cutoff_set, cutoffOrdinal, cutoffTitle)
                                             } else {
-                                                stringResource(R.string.theater_ext_cutoff_unset)
+                                                stringResource(Res.string.theater_ext_cutoff_unset)
                                             },
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Medium,
@@ -393,15 +473,15 @@ internal fun TheaterExternalMountsSection(
                                         )
                                         Text(
                                             text = when {
-                                                cutoffInvalid -> stringResource(R.string.theater_ext_status_cutoff_invalid)
+                                                cutoffInvalid -> stringResource(Res.string.theater_ext_status_cutoff_invalid)
                                                 cutoffOrdinal != null && totalChapters != null && cutoffOrdinal < totalChapters ->
                                                     stringResource(
-                                                        R.string.theater_ext_cutoff_desc_range,
+                                                        Res.string.theater_ext_cutoff_desc_range,
                                                         cutoffOrdinal + 1,
                                                         totalChapters,
                                                     )
-                                                cutoffOrdinal != null -> stringResource(R.string.theater_ext_cutoff_desc_end)
-                                                else -> stringResource(R.string.theater_ext_cutoff_desc_unset)
+                                                cutoffOrdinal != null -> stringResource(Res.string.theater_ext_cutoff_desc_end)
+                                                else -> stringResource(Res.string.theater_ext_cutoff_desc_unset)
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (cutoffInvalid) domain.warning else scheme.onSurfaceVariant,
@@ -410,7 +490,7 @@ internal fun TheaterExternalMountsSection(
                                         )
                                     }
                                     InfinityButton(
-                                        text = stringResource(R.string.theater_ext_cutoff_btn),
+                                        text = stringResource(Res.string.theater_ext_cutoff_btn),
                                         onClick = { onOpenCutoffPicker(mount.collectionId, mount.cutoffDocId) },
                                         variant = InfinityButtonVariant.Surface,
                                         size = InfinityButtonSize.Compact,
@@ -429,7 +509,7 @@ internal fun TheaterExternalMountsSection(
                 if (hasWorkMount && isDirectorView) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = stringResource(R.string.theater_ext_spoiler_policy_label),
+                            text = stringResource(Res.string.theater_ext_spoiler_policy_label),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -437,11 +517,11 @@ internal fun TheaterExternalMountsSection(
                             segments = listOf(
                                 InfinitySegment(
                                     StoryCanonSpoilerPolicy.STRICT_CUTOFF,
-                                    stringResource(R.string.theater_ext_spoiler_strict),
+                                    stringResource(Res.string.theater_ext_spoiler_strict),
                                 ),
                                 InfinitySegment(
                                     StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA,
-                                    stringResource(R.string.theater_ext_spoiler_gm_inertia),
+                                    stringResource(Res.string.theater_ext_spoiler_gm_inertia),
                                 ),
                             ),
                             selected = externalConfig.spoilerPolicy,
@@ -499,10 +579,10 @@ internal fun TheaterExternalMountsSection(
                                         Text(
                                             text = if (available) {
                                                 stringResource(
-                                                    if (isFolder) R.string.theater_ext_kind_folder else R.string.theater_ext_kind_doc,
+                                                    if (isFolder) Res.string.theater_ext_kind_folder else Res.string.theater_ext_kind_doc,
                                                 )
                                             } else {
-                                                stringResource(R.string.theater_ext_status_missing)
+                                                stringResource(Res.string.theater_ext_status_missing)
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (available) scheme.onSurfaceVariant else domain.warning,
@@ -523,7 +603,7 @@ internal fun TheaterExternalMountsSection(
                                     },
                                     variant = InfinityIconButtonVariant.Ghost,
                                     size = InfinityIconButtonSize.Compact,
-                                    contentDescription = stringResource(R.string.theater_ext_remove_cd),
+                                    contentDescription = stringResource(Res.string.theater_ext_remove_cd),
                                 ) {
                                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
@@ -533,7 +613,7 @@ internal fun TheaterExternalMountsSection(
                 }
 
                 InfinityButton(
-                    text = stringResource(R.string.theater_ext_mount_btn),
+                    text = stringResource(Res.string.theater_ext_mount_btn),
                     onClick = onOpenMountPicker,
                     variant = InfinityButtonVariant.AccentSurface,
                     size = InfinityButtonSize.Compact,
@@ -542,7 +622,7 @@ internal fun TheaterExternalMountsSection(
                 )
 
                 Text(
-                    text = stringResource(R.string.theater_ext_precedence_hint),
+                    text = stringResource(Res.string.theater_ext_precedence_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                 )
@@ -604,13 +684,13 @@ internal fun TheaterMountSourcePickerDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = stringResource(R.string.theater_ext_picker_title),
+                            text = stringResource(Res.string.theater_ext_picker_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.theater_ext_picker_subtitle),
+                            text = stringResource(Res.string.theater_ext_picker_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -619,7 +699,7 @@ internal fun TheaterMountSourcePickerDialog(
                         onClick = onDismiss,
                         variant = InfinityIconButtonVariant.Ghost,
                         size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(R.string.theater_action_cancel),
+                        contentDescription = stringResource(Res.string.theater_action_cancel),
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -635,8 +715,8 @@ internal fun TheaterMountSourcePickerDialog(
                 ) {
                     InfinitySegmentedControl(
                         segments = listOf(
-                            InfinitySegment("COLLECTIONS", stringResource(R.string.theater_ext_picker_tab_collections)),
-                            InfinitySegment("FILES", stringResource(R.string.theater_ext_picker_tab_files)),
+                            InfinitySegment("COLLECTIONS", stringResource(Res.string.theater_ext_picker_tab_collections)),
+                            InfinitySegment("FILES", stringResource(Res.string.theater_ext_picker_tab_files)),
                         ),
                         selected = tab,
                         onSelect = { tab = it },
@@ -655,7 +735,7 @@ internal fun TheaterMountSourcePickerDialog(
                             InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = stringResource(R.string.theater_ext_picker_loading),
+                                text = stringResource(Res.string.theater_ext_picker_loading),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -663,7 +743,7 @@ internal fun TheaterMountSourcePickerDialog(
                     } else if (tab == "COLLECTIONS") {
                         if (collections.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.theater_ext_picker_empty_collections),
+                                text = stringResource(Res.string.theater_ext_picker_empty_collections),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 12.dp),
@@ -676,23 +756,23 @@ internal fun TheaterMountSourcePickerDialog(
                                     val selected = item.id in selectedCollectionIds
                                     val vectorReady = item.vectorizedCount > 0
                                     val segments = buildList {
-                                        add(stringResource(R.string.theater_ext_meta_docs, item.documentCount))
+                                        add(stringResource(Res.string.theater_ext_meta_docs, item.documentCount))
                                         add(
                                             stringResource(
-                                                if (vectorReady) R.string.theater_ext_meta_vector_ready
-                                                else R.string.theater_ext_meta_lexical_only,
+                                                if (vectorReady) Res.string.theater_ext_meta_vector_ready
+                                                else Res.string.theater_ext_meta_lexical_only,
                                             ),
                                         )
                                         if (item.nodeCount > 0) {
-                                            add(stringResource(R.string.theater_ext_meta_entities, item.nodeCount))
+                                            add(stringResource(Res.string.theater_ext_meta_entities, item.nodeCount))
                                         }
                                     }
                                     TheaterMountCandidateRow(
                                         icon = if (isWork) Icons.Rounded.AutoStories else Icons.AutoMirrored.Rounded.LibraryBooks,
                                         title = item.title,
                                         badgeText = stringResource(
-                                            if (isWork) R.string.theater_ext_kind_work_short
-                                            else R.string.theater_ext_kind_shared_short,
+                                            if (isWork) Res.string.theater_ext_kind_work_short
+                                            else Res.string.theater_ext_kind_shared_short,
                                         ),
                                         badgeAccent = if (isWork) scheme.primary else domain.success,
                                         metaSegments = segments,
@@ -713,7 +793,7 @@ internal fun TheaterMountSourcePickerDialog(
                         }
                         if (visibleFiles.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.theater_ext_picker_empty_files),
+                                text = stringResource(Res.string.theater_ext_picker_empty_files),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 12.dp),
@@ -730,15 +810,15 @@ internal fun TheaterMountSourcePickerDialog(
                                     val segments = buildList {
                                         add(
                                             stringResource(
-                                                if (file.isDirectory) R.string.theater_ext_kind_folder
-                                                else R.string.theater_ext_kind_doc,
+                                                if (file.isDirectory) Res.string.theater_ext_kind_folder
+                                                else Res.string.theater_ext_kind_doc,
                                             ),
                                         )
                                         if (!file.isDirectory) {
                                             add(
                                                 stringResource(
-                                                    if (file.vectorized) R.string.theater_ext_meta_vector_ready
-                                                    else R.string.theater_ext_meta_lexical_only,
+                                                    if (file.vectorized) Res.string.theater_ext_meta_vector_ready
+                                                    else Res.string.theater_ext_meta_lexical_only,
                                                 ),
                                             )
                                         }
@@ -747,8 +827,8 @@ internal fun TheaterMountSourcePickerDialog(
                                         icon = if (file.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
                                         title = file.name,
                                         badgeText = stringResource(
-                                            if (file.isDirectory) R.string.theater_ext_kind_folder
-                                            else R.string.theater_ext_kind_doc,
+                                            if (file.isDirectory) Res.string.theater_ext_kind_folder
+                                            else Res.string.theater_ext_kind_doc,
                                         ),
                                         badgeAccent = if (file.isDirectory) scheme.primary else scheme.onSurfaceVariant,
                                         metaSegments = segments,
@@ -789,7 +869,7 @@ internal fun TheaterMountSourcePickerDialog(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = stringResource(R.string.theater_ext_picker_readonly_note),
+                                text = stringResource(Res.string.theater_ext_picker_readonly_note),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -806,14 +886,14 @@ internal fun TheaterMountSourcePickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     InfinityButton(
-                        text = stringResource(R.string.theater_action_cancel),
+                        text = stringResource(Res.string.theater_action_cancel),
                         onClick = onDismiss,
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Standard,
                         modifier = Modifier.weight(1f),
                     )
                     InfinityButton(
-                        text = stringResource(R.string.theater_ext_picker_confirm, totalSelected),
+                        text = stringResource(Res.string.theater_ext_picker_confirm, totalSelected),
                         onClick = {
                             val existingMounts = initialConfig.collections.associateBy { it.collectionId }
                             val mergedMounts = selectedCollectionIds.map { id ->
@@ -956,13 +1036,13 @@ internal fun TheaterChapterCutoffPickerDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = stringResource(R.string.theater_ext_cutoff_dialog_title),
+                            text = stringResource(Res.string.theater_ext_cutoff_dialog_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.theater_ext_cutoff_dialog_subtitle),
+                            text = stringResource(Res.string.theater_ext_cutoff_dialog_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -971,7 +1051,7 @@ internal fun TheaterChapterCutoffPickerDialog(
                         onClick = onDismiss,
                         variant = InfinityIconButtonVariant.Ghost,
                         size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(R.string.theater_action_cancel),
+                        contentDescription = stringResource(Res.string.theater_action_cancel),
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -996,14 +1076,14 @@ internal fun TheaterChapterCutoffPickerDialog(
                             InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = stringResource(R.string.theater_ext_picker_loading),
+                                text = stringResource(Res.string.theater_ext_picker_loading),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
                         }
                     } else if (chapters.isEmpty()) {
                         Text(
-                            text = stringResource(R.string.theater_ext_cutoff_empty),
+                            text = stringResource(Res.string.theater_ext_cutoff_empty),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 12.dp),
@@ -1034,7 +1114,7 @@ internal fun TheaterChapterCutoffPickerDialog(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                         Text(
-                                            text = stringResource(R.string.theater_ext_cutoff_none_option),
+                                            text = stringResource(Res.string.theater_ext_cutoff_none_option),
                                             style = typography.titleSmall,
                                             color = scheme.onSurface,
                                             maxLines = 1,
@@ -1043,7 +1123,7 @@ internal fun TheaterChapterCutoffPickerDialog(
                                     }
                                     InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                         Text(
-                                            text = stringResource(R.string.theater_ext_cutoff_none_desc),
+                                            text = stringResource(Res.string.theater_ext_cutoff_none_desc),
                                             style = typography.labelSmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -1075,7 +1155,7 @@ internal fun TheaterChapterCutoffPickerDialog(
                                     InfinityScrollingLine(Modifier.weight(1f)) {
                                         Text(
                                             text = stringResource(
-                                                R.string.theater_ext_cutoff_chapter_label,
+                                                Res.string.theater_ext_cutoff_chapter_label,
                                                 chapter.ordinal,
                                                 chapter.title,
                                             ),
@@ -1115,8 +1195,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
     onRoomCreated: (String) -> Unit,
     embeddedInWidePane: Boolean = false,
 ) {
-    val context = LocalContext.current
-    val app = remember(context) { context.applicationContext as InfinityApplication }
+    val host = rememberPlatformTheaterHost()
     val notice = LocalInfinityNoticeController.current
     val scope = rememberCoroutineScope()
     val palette = rememberTheaterObsidianPalette()
@@ -1147,7 +1226,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
     LaunchedEffect(Unit) {
         loadingCollections = true
         val loaded = withContext(Dispatchers.IO) {
-            runCatching { app.storyExternalKnowledgeService.listAvailableCollections() }.getOrDefault(emptyList())
+            runCatching { host.externalKnowledgeService.listAvailableCollections() }.getOrDefault(emptyList())
         }
         collections = loaded
         val preferred = loaded.firstOrNull { it.kind == "work" } ?: loaded.firstOrNull()
@@ -1166,7 +1245,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
         }
         loadingChapters = true
         val loadedChapters = withContext(Dispatchers.IO) {
-            runCatching { app.storyExternalKnowledgeService.listCollectionChapters(col.id) }.getOrDefault(emptyList())
+            runCatching { host.externalKnowledgeService.listCollectionChapters(col.id) }.getOrDefault(emptyList())
         }
         chapters = loadedChapters
         selectedCutoff = if (col.kind == "work") loadedChapters.lastOrNull() else null
@@ -1181,7 +1260,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
         }
         val loadedChars = withContext(Dispatchers.IO) {
             runCatching {
-                app.storyExternalKnowledgeService.listCutoffCharacters(
+                host.externalKnowledgeService.listCutoffCharacters(
                     collectionId = col.id,
                     cutoffDocId = selectedCutoff?.docId,
                     limit = 20,
@@ -1225,13 +1304,13 @@ internal fun TheaterNovelWhatIfWizardScreen(
                 onClick = onNavigateBack,
                 variant = InfinityIconButtonVariant.Ghost,
                 size = InfinityIconButtonSize.Compact,
-                contentDescription = stringResource(R.string.theater_action_cancel),
+                contentDescription = stringResource(Res.string.theater_action_cancel),
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = stringResource(R.string.theater_novel_wizard_title),
+                    text = stringResource(Res.string.theater_novel_wizard_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -1239,7 +1318,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = stringResource(R.string.theater_novel_wizard_subtitle),
+                    text = stringResource(Res.string.theater_novel_wizard_subtitle),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1248,7 +1327,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
             }
             if (embeddedInWidePane) {
                 TheaterTagBadge(
-                    text = stringResource(R.string.theater_novel_wizard_fast_badge),
+                    text = stringResource(Res.string.theater_novel_wizard_fast_badge),
                     accent = domain.success,
                     icon = Icons.Rounded.AutoAwesome,
                 )
@@ -1285,19 +1364,19 @@ internal fun TheaterNovelWhatIfWizardScreen(
                         modifier = Modifier.size(40.dp),
                     )
                     Text(
-                        text = stringResource(R.string.theater_novel_wizard_empty_library_title),
+                        text = stringResource(Res.string.theater_novel_wizard_empty_library_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
                     )
                     Text(
-                        text = stringResource(R.string.theater_novel_wizard_empty_library_desc),
+                        text = stringResource(Res.string.theater_novel_wizard_empty_library_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     InfinityButton(
-                        text = stringResource(R.string.theater_action_cancel),
+                        text = stringResource(Res.string.theater_action_cancel),
                         onClick = onNavigateBack,
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Standard,
@@ -1325,7 +1404,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                     // 1. 选择原著作品合集
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = stringResource(R.string.theater_novel_wizard_step1),
+                            text = stringResource(Res.string.theater_novel_wizard_step1),
                             style = MaterialTheme.typography.labelMedium,
                             color = scheme.primary,
                             fontWeight = FontWeight.SemiBold,
@@ -1362,15 +1441,15 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     val segments = buildList {
-                                        add(stringResource(R.string.theater_ext_meta_docs, activeCollection.documentCount))
+                                        add(stringResource(Res.string.theater_ext_meta_docs, activeCollection.documentCount))
                                         add(
                                             stringResource(
-                                                if (activeCollection.vectorizedCount > 0) R.string.theater_ext_meta_vector_ready
-                                                else R.string.theater_ext_meta_lexical_only,
+                                                if (activeCollection.vectorizedCount > 0) Res.string.theater_ext_meta_vector_ready
+                                                else Res.string.theater_ext_meta_lexical_only,
                                             ),
                                         )
                                         if (activeCollection.nodeCount > 0) {
-                                            add(stringResource(R.string.theater_ext_meta_entities, activeCollection.nodeCount))
+                                            add(stringResource(Res.string.theater_ext_meta_entities, activeCollection.nodeCount))
                                         }
                                     }
                                     InfinityScrollingLine(Modifier.fillMaxWidth()) {
@@ -1384,7 +1463,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                 }
                                 if (collections.size > 1) {
                                     InfinityButton(
-                                        text = stringResource(R.string.theater_novel_wizard_change_collection),
+                                        text = stringResource(Res.string.theater_novel_wizard_change_collection),
                                         onClick = { showCollectionPicker = true },
                                         variant = InfinityButtonVariant.Surface,
                                         size = InfinityButtonSize.Compact,
@@ -1396,7 +1475,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                         InfinityTextField(
                             value = roomTitle,
                             onValueChange = { roomTitle = it.take(80) },
-                            label = { Text(stringResource(R.string.theater_novel_wizard_room_title_label)) },
+                            label = { Text(stringResource(Res.string.theater_novel_wizard_room_title_label)) },
                             singleLine = true,
                             compact = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -1407,7 +1486,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                     if (isWork) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = stringResource(R.string.theater_novel_wizard_step2),
+                                text = stringResource(Res.string.theater_novel_wizard_step2),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = scheme.primary,
                                 fontWeight = FontWeight.SemiBold,
@@ -1437,9 +1516,9 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                             val cut = selectedCutoff
                                             Text(
                                                 text = if (cut != null) {
-                                                    stringResource(R.string.theater_ext_cutoff_set, cut.ordinal, cut.title)
+                                                    stringResource(Res.string.theater_ext_cutoff_set, cut.ordinal, cut.title)
                                                 } else {
-                                                    stringResource(R.string.theater_ext_cutoff_unset)
+                                                    stringResource(Res.string.theater_ext_cutoff_unset)
                                                 },
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
@@ -1450,9 +1529,9 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                             Text(
                                                 text = when {
                                                     cut != null && cut.ordinal < chapters.size ->
-                                                        stringResource(R.string.theater_ext_cutoff_desc_range, cut.ordinal + 1, chapters.size)
-                                                    cut != null -> stringResource(R.string.theater_ext_cutoff_desc_end)
-                                                    else -> stringResource(R.string.theater_ext_cutoff_desc_unset)
+                                                        stringResource(Res.string.theater_ext_cutoff_desc_range, cut.ordinal + 1, chapters.size)
+                                                    cut != null -> stringResource(Res.string.theater_ext_cutoff_desc_end)
+                                                    else -> stringResource(Res.string.theater_ext_cutoff_desc_unset)
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = scheme.onSurfaceVariant,
@@ -1461,7 +1540,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                             )
                                         }
                                         InfinityButton(
-                                            text = stringResource(R.string.theater_novel_wizard_pick_chapter),
+                                            text = stringResource(Res.string.theater_novel_wizard_pick_chapter),
                                             onClick = { showChapterPicker = true },
                                             variant = InfinityButtonVariant.Surface,
                                             size = InfinityButtonSize.Compact,
@@ -1473,15 +1552,15 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                             InfinitySegment(
                                                 StoryCanonSpoilerPolicy.STRICT_CUTOFF,
                                                 stringResource(
-                                                    if (embeddedInWidePane) R.string.theater_ext_spoiler_strict_full
-                                                    else R.string.theater_ext_spoiler_strict,
+                                                    if (embeddedInWidePane) Res.string.theater_ext_spoiler_strict_full
+                                                    else Res.string.theater_ext_spoiler_strict,
                                                 ),
                                             ),
                                             InfinitySegment(
                                                 StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA,
                                                 stringResource(
-                                                    if (embeddedInWidePane) R.string.theater_ext_spoiler_gm_inertia_full
-                                                    else R.string.theater_ext_spoiler_gm_inertia,
+                                                    if (embeddedInWidePane) Res.string.theater_ext_spoiler_gm_inertia_full
+                                                    else Res.string.theater_ext_spoiler_gm_inertia,
                                                 ),
                                             ),
                                         ),
@@ -1503,16 +1582,19 @@ internal fun TheaterNovelWhatIfWizardScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.theater_novel_wizard_step3),
+                                text = stringResource(Res.string.theater_novel_wizard_step3),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = scheme.primary,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f),
                             )
+                            val activeCutoff = selectedCutoff
                             Text(
-                                text = selectedCutoff?.let {
-                                    stringResource(R.string.theater_novel_wizard_chars_hint_cutoff, it.ordinal)
-                                } ?: stringResource(R.string.theater_novel_wizard_chars_hint_all),
+                                text = if (activeCutoff != null) {
+                                    stringResource(Res.string.theater_novel_wizard_chars_hint_cutoff, activeCutoff.ordinal)
+                                } else {
+                                    stringResource(Res.string.theater_novel_wizard_chars_hint_all)
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -1521,8 +1603,8 @@ internal fun TheaterNovelWhatIfWizardScreen(
                         if (characters.isNotEmpty()) {
                             InfinitySegmentedControl(
                                 segments = listOf(
-                                    InfinitySegment("CANON", stringResource(R.string.theater_novel_wizard_mode_canon)),
-                                    InfinitySegment("ORIGINAL", stringResource(R.string.theater_novel_wizard_mode_original)),
+                                    InfinitySegment("CANON", stringResource(Res.string.theater_novel_wizard_mode_canon)),
+                                    InfinitySegment("ORIGINAL", stringResource(Res.string.theater_novel_wizard_mode_original)),
                                 ),
                                 selected = identityMode,
                                 onSelect = { identityMode = it },
@@ -1562,7 +1644,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                         } else {
                             if (characters.isEmpty()) {
                                 Text(
-                                    text = stringResource(R.string.theater_novel_wizard_no_chars),
+                                    text = stringResource(Res.string.theater_novel_wizard_no_chars),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -1570,8 +1652,8 @@ internal fun TheaterNovelWhatIfWizardScreen(
                             InfinityTextField(
                                 value = customPlayerName,
                                 onValueChange = { customPlayerName = it.take(40) },
-                                label = { Text(stringResource(R.string.theater_novel_wizard_player_name_label)) },
-                                placeholder = { Text(stringResource(R.string.theater_novel_wizard_player_name_placeholder)) },
+                                label = { Text(stringResource(Res.string.theater_novel_wizard_player_name_label)) },
+                                placeholder = { Text(stringResource(Res.string.theater_novel_wizard_player_name_placeholder)) },
                                 singleLine = true,
                                 compact = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -1579,8 +1661,8 @@ internal fun TheaterNovelWhatIfWizardScreen(
                             InfinityTextField(
                                 value = customPlayerDesc,
                                 onValueChange = { customPlayerDesc = it.take(400) },
-                                label = { Text(stringResource(R.string.theater_novel_wizard_player_desc_label)) },
-                                placeholder = { Text(stringResource(R.string.theater_novel_wizard_player_desc_placeholder)) },
+                                label = { Text(stringResource(Res.string.theater_novel_wizard_player_desc_label)) },
+                                placeholder = { Text(stringResource(Res.string.theater_novel_wizard_player_desc_placeholder)) },
                                 minLines = 2,
                                 maxLines = 4,
                                 compact = true,
@@ -1589,7 +1671,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                         }
 
                         Text(
-                            text = stringResource(R.string.theater_novel_wizard_cast_hint),
+                            text = stringResource(Res.string.theater_novel_wizard_cast_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -1619,7 +1701,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                         Text(
-                                            text = stringResource(R.string.theater_novel_wizard_gm_name),
+                                            text = stringResource(Res.string.theater_novel_wizard_gm_name),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = scheme.onSurface,
                                             maxLines = 1,
@@ -1628,7 +1710,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                     }
                                     InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                         Text(
-                                            text = stringResource(R.string.theater_novel_wizard_gm_desc),
+                                            text = stringResource(Res.string.theater_novel_wizard_gm_desc),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -1637,7 +1719,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                     }
                                 }
                                 TheaterTagBadge(
-                                    text = stringResource(R.string.theater_novel_wizard_gm_badge),
+                                    text = stringResource(Res.string.theater_novel_wizard_gm_badge),
                                     accent = scheme.primary,
                                 )
                             }
@@ -1670,7 +1752,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                         }
                                         InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                             Text(
-                                                text = stringResource(R.string.theater_novel_wizard_npc_evidence, entity.evidenceCount),
+                                                text = stringResource(Res.string.theater_novel_wizard_npc_evidence, entity.evidenceCount),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = scheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -1708,7 +1790,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
             ) {
                 if (embeddedInWidePane) {
                     Text(
-                        text = stringResource(R.string.theater_novel_wizard_footer_hint),
+                        text = stringResource(Res.string.theater_novel_wizard_footer_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -1717,7 +1799,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                     )
                 }
                 InfinityButton(
-                    text = stringResource(R.string.theater_action_cancel),
+                    text = stringResource(Res.string.theater_action_cancel),
                     onClick = onNavigateBack,
                     enabled = !creating,
                     variant = InfinityButtonVariant.Surface,
@@ -1726,7 +1808,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                 )
                 InfinityButton(
                     text = stringResource(
-                        if (creating) R.string.theater_novel_wizard_creating else R.string.theater_novel_wizard_create_btn,
+                        if (creating) Res.string.theater_novel_wizard_creating else Res.string.theater_novel_wizard_create_btn,
                     ),
                     onClick = {
                         if (creating) return@InfinityButton
@@ -1792,7 +1874,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                         )
                         scope.launch {
                             runCatching {
-                                withContext(Dispatchers.IO) { app.storyRoomManager.createRoom(draft) }
+                                withContext(Dispatchers.IO) { host.roomManager.createRoom(draft) }
                             }.onSuccess { created ->
                                 creating = false
                                 onRoomCreated(created.sessionId)
@@ -1814,7 +1896,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                 TheaterCompactOptionSheet(
                     show = true,
                     onDismiss = { showCollectionPicker = false },
-                    title = stringResource(R.string.theater_novel_wizard_step1),
+                    title = stringResource(Res.string.theater_novel_wizard_step1),
                     centeredMaxWidth = 460.dp,
                 ) {
                     BettboxListGroup {
@@ -1822,7 +1904,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                             if (idx > 0) InfinityGroupDivider()
                             TheaterPickerOptionRow(
                                 label = col.title,
-                                subtitle = stringResource(R.string.theater_ext_meta_docs, col.documentCount),
+                                subtitle = stringResource(Res.string.theater_ext_meta_docs, col.documentCount),
                                 leadingIcon = if (col.kind == "work") Icons.Rounded.AutoStories else Icons.AutoMirrored.Rounded.LibraryBooks,
                                 selected = col.id == activeCollection.id,
                                 onClick = {

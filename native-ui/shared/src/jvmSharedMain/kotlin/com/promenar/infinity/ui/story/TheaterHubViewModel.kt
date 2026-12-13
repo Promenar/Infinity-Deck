@@ -3,7 +3,9 @@ package com.promenar.infinity.ui.story
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.promenar.infinity.InfinityApplication
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.promenar.infinity.platform.LegacyApplication
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
@@ -417,18 +419,28 @@ internal class TheaterHubViewModel(
         val pending: PendingCharacterImport?,
     )
 
-    class Factory(private val app: InfinityApplication) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = TheaterHubViewModel(
-            catalog = app.storyCatalogRepository,
-            roomManager = app.storyRoomManager,
-            snapshotService = app.storyRoomSnapshotService,
-            defaultModelStore = app.storyDefaultModelStore,
-            loadAgents = { app.database.agentDao().getAll() },
-            orchestrator = app.storyRoomOrchestrator,
-        ) as T
+    companion object {
+        fun factory(application: LegacyApplication): ViewModelProvider.Factory =
+            platformTheaterHubViewModelFactory(application)
+
+        fun factory(host: TheaterHostDependencies): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                TheaterHubViewModel(
+                    catalog = host.catalog,
+                    roomManager = host.roomManager,
+                    snapshotService = host.snapshotService,
+                    defaultModelStore = host.defaultModelStore,
+                    loadAgents = host.loadAgents,
+                    orchestrator = host.orchestrator,
+                )
+            }
+        }
     }
 }
+
+internal expect fun platformTheaterHubViewModelFactory(
+    application: LegacyApplication,
+): ViewModelProvider.Factory
 
 internal fun parseCardTags(tagsJson: String): List<String> = runCatching {
     Json.parseToJsonElement(tagsJson).jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
