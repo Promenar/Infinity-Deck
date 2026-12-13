@@ -1,0 +1,135 @@
+package com.promenar.infinity.ui.common.motion
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.asComposeShader
+import androidx.compose.ui.graphics.asSkiaBitmap
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.BlendMode as SkiaBlendMode
+import org.jetbrains.skia.Canvas as SkiaCanvas
+import org.jetbrains.skia.Color4f
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorFilter
+import org.jetbrains.skia.ColorMatrix as SkiaColorMatrix
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.Font
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.Gradient
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageFilter
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Matrix33
+import org.jetbrains.skia.Paint as SkiaPaint
+import org.jetbrains.skia.Shader as SkiaShader
+
+internal actual fun createArgbImageBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap {
+    val bytes = ByteArray(width * height * 4)
+    var out = 0
+    for (argb in pixels) {
+        val a = (argb ushr 24) and 0xFF
+        val r = (((argb ushr 16) and 0xFF) * a + 127) / 255
+        val g = (((argb ushr 8) and 0xFF) * a + 127) / 255
+        val b = ((argb and 0xFF) * a + 127) / 255
+        bytes[out++] = b.toByte()
+        bytes[out++] = g.toByte()
+        bytes[out++] = r.toByte()
+        bytes[out++] = a.toByte()
+    }
+    val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
+    val bitmap = Bitmap().apply {
+        allocPixels(info)
+        installPixels(info, bytes, width * 4)
+        setImmutable()
+    }
+    return bitmap.asComposeImageBitmap()
+}
+
+internal actual fun createFrostedRenderEffect(radiusPx: Float, saturation: Float): RenderEffect {
+    val sigma = skiaSigma(radiusPx).coerceAtLeast(0.5f)
+    val satValues = ComposeColorMatrix().apply { setToSaturation(saturation) }.values
+    val colorFilter = ImageFilter.makeColorFilter(
+        ColorFilter.makeMatrix(SkiaColorMatrix(satValues)),
+        null,
+        null,
+    )
+    val blur = ImageFilter.makeBlur(sigma, sigma, FilterTileMode.CLAMP, null, null)
+    return ImageFilter.makeCompose(colorFilter, blur).asComposeRenderEffect()
+}
+
+internal actual fun createAmbientGrainMaskedShader(
+    grain: ImageBitmap,
+    color: Color,
+    ox: Float,
+    oy: Float,
+    rx: Float,
+    ry: Float,
+): Shader? = runCatching {
+    val c0 = Color4f(color.red, color.green, color.blue, color.alpha)
+    val c1 = Color4f(color.red, color.green, color.blue, 0.52f)
+    val c2 = Color4f(color.red, color.green, color.blue, 0.14f)
+    val c3 = Color4f(color.red, color.green, color.blue, 0f)
+    val localMatrix = Matrix33.makeTranslate(ox, oy).makeConcat(Matrix33.makeScale(rx, ry))
+    val radial = SkiaShader.makeRadialGradient(
+        0f,
+        0f,
+        1f,
+        Gradient(
+            Gradient.Colors(
+                arrayOf(c0, c1, c2, c3),
+                floatArrayOf(0f, 0.32f, 0.70f, 1f),
+                FilterTileMode.CLAMP,
+                null,
+            ),
+        ),
+        localMatrix,
+    )
+    val grainImage = Image.makeFromBitmap(grain.asSkiaBitmap())
+    val grainShader = grainImage.makeShader(FilterTileMode.REPEAT, FilterTileMode.REPEAT, Matrix33.IDENTITY)
+    SkiaShader.makeBlend(SkiaBlendMode.DST_IN, grainShader, radial).asComposeShader()
+}.getOrNull()
+
+internal actual fun rasterizeWordmarkAlpha(
+    wordmark: String,
+    width: Int,
+    height: Int,
+    centerYDp: Float,
+    maxTextSizeDp: Float,
+    fitTextSize: (measure: (Float) -> Float, maxWidth: Float, maxSize: Float) -> Float,
+): ByteArray {
+    val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.NORMAL)
+    val font = Font(typeface, maxTextSizeDp)
+    val letterSpacingEm = 0.12f
+    fun measureSpaced(size: Float): Float {
+        font.size = size
+        if (wordmark.isEmpty()) return 0f
+        val extra = letterSpacingEm * size * (wordmark.length - 1).coerceAtLeast(0)
+        return font.measureTextWidth(wordmark) + extra
+    }
+    val fitted = fitTextSize(::measureSpaced, width * 0.78f, maxTextSizeDp)
+    font.size = fitted
+    val info = ImageInfo.makeA8(width, height)
+    val bitmap = Bitmap().apply { allocPixels(info) }
+    val metrics = font.metrics
+    val baseline = centerYDp - (metrics.ascent + metrics.descent) / 2f
+    val totalWidth = measureSpaced(fitted)
+    var x = width / 2f - totalWidth / 2f
+    val extraStep = letterSpacingEm * fitted
+    val paint = SkiaPaint().apply {
+        isAntiAlias = true
+        color = 0xFFFFFFFF.toInt()
+    }
+    val canvas = SkiaCanvas(bitmap)
+    for (ch in wordmark) {
+        val glyph = ch.toString()
+        canvas.drawString(glyph, x, baseline, font, paint)
+        x += font.measureTextWidth(glyph) + extraStep
+    }
+    return bitmap.readPixels(info, width, 0, 0) ?: ByteArray(width * height)
+}
