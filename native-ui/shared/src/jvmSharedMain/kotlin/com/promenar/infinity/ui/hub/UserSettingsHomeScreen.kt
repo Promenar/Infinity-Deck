@@ -344,7 +344,10 @@ fun UserSettingsHomeScreen(
         onExportDiagnostics = onExportDiagnostics ?: defaultExportDiagnostics,
         onCheckUpdate = onCheckUpdate,
         onOpenExternalUrl = { url -> uiActions.openExternalUrl(url) },
-        onNotify = onNotify ?: { msg -> noticeController?.show(InfinityNoticeSeverity.INFO, msg) },
+        onNotify = onNotify ?: { msg ->
+            noticeController?.show(InfinityNoticeSeverity.INFO, msg)
+            Unit
+        },
         environmentSectionSlot = environmentSectionSlot,
     )
 }

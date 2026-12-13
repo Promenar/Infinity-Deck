@@ -113,6 +113,7 @@ import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.ModelPicker
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
+import com.promenar.infinity.ui.common.parseAgentColor
 import com.promenar.infinity.ui.common.params.SamplingEditorActions
 import com.promenar.infinity.ui.common.params.samplingParamLayout
 import com.promenar.infinity.ui.common.toModelSelectionUiModel
