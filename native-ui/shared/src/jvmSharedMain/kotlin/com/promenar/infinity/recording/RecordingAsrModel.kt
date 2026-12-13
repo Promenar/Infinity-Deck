@@ -1,8 +1,5 @@
 package com.promenar.infinity.recording
 
-import android.content.Context
-import androidx.annotation.StringRes
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.inference.ModelDownloadIntegrityException
 import com.promenar.infinity.data.local.inference.ModelDownloader
 import kotlinx.coroutines.CancellationException
@@ -30,7 +27,7 @@ internal sealed interface RecordingAsrModelState {
     data class Downloading(val downloadedBytes: Long, val totalBytes: Long) : RecordingAsrModelState
     data object Installing : RecordingAsrModelState
     data object Installed : RecordingAsrModelState
-    data class Failed(@StringRes val message: Int) : RecordingAsrModelState
+    data class Failed(val message: Int) : RecordingAsrModelState
 }
 
 internal data class RecordingAsrFile(val name: String, val bytes: Long, val sha256: String)
@@ -70,8 +67,7 @@ internal interface RecordingAsrDownload {
     fun cancel()
 }
 
-private class RecordingAsrHttpDownload(context: Context) : RecordingAsrDownload {
-    private val downloader = ModelDownloader(context)
+internal class RecordingAsrHttpDownload(private val downloader: ModelDownloader) : RecordingAsrDownload {
     override suspend fun download(spec: RecordingAsrPackage, directory: File, progress: (Long, Long) -> Unit): File =
         downloader.downloadFile(spec.url, spec.archiveName, directory, spec.sha256, spec.bytes, onProgress = progress).getOrThrow()
     override fun cancel() = downloader.cancel()
@@ -85,10 +81,6 @@ internal class RecordingAsrModelManager(
     val spec: RecordingAsrPackage = RecordingAsrPackage.CURRENT,
     private val availableBytes: (File) -> Long = { it.usableSpace },
 ) {
-    constructor(context: Context, scope: CoroutineScope) : this(
-        File(context.filesDir, "asr-models"), scope, RecordingAsrHttpDownload(context), { context.assets.open(it) },
-    )
-
     private val _state = MutableStateFlow<RecordingAsrModelState>(RecordingAsrModelState.Missing)
     val state = _state.asStateFlow()
     private var job: Job? = null
@@ -197,10 +189,10 @@ internal class RecordingAsrModelManager(
                 File(downloads, "${spec.archiveName}.part").delete()
             }
             _state.value = RecordingAsrModelState.Failed(when {
-                e is AsrStorageException || storageFailure(e) -> R.string.recording_asr_storage
-                e is ModelDownloadIntegrityException -> R.string.recording_asr_integrity
-                e is IOException && _state.value is RecordingAsrModelState.Downloading -> R.string.recording_asr_network
-                else -> R.string.recording_asr_other
+                e is AsrStorageException || storageFailure(e) -> RecordingMessage.ASR_STORAGE.code
+                e is ModelDownloadIntegrityException -> RecordingMessage.ASR_INTEGRITY.code
+                e is IOException && _state.value is RecordingAsrModelState.Downloading -> RecordingMessage.ASR_NETWORK.code
+                else -> RecordingMessage.ASR_OTHER.code
             })
         } finally { temporary.deleteRecursively() }
     }
@@ -241,8 +233,10 @@ internal suspend fun copyVerifiedFile(
 
 internal fun isAsrStorageFailure(error: Throwable): Boolean = generateSequence(error) { it.cause }.any {
     it.message?.contains("ENOSPC", ignoreCase = true) == true ||
-        it is android.system.ErrnoException && it.errno == android.system.OsConstants.ENOSPC
+        isPlatformStorageExhausted(it)
 }
+
+internal expect fun isPlatformStorageExhausted(error: Throwable): Boolean
 
 internal data class RecordingRefinePackage(
     val version: String,
@@ -284,8 +278,7 @@ internal interface RecordingRefineDownload {
     fun cancel()
 }
 
-private class RecordingRefineHttpDownload(context: Context) : RecordingRefineDownload {
-    private val downloader = ModelDownloader(context)
+internal class RecordingRefineHttpDownload(private val downloader: ModelDownloader) : RecordingRefineDownload {
 
     override suspend fun downloadFile(
         url: String,
@@ -314,12 +307,6 @@ internal class RecordingRefineModelManager(
     val spec: RecordingRefinePackage = RecordingRefinePackage.CURRENT,
     private val availableBytes: (File) -> Long = { it.usableSpace },
 ) {
-    constructor(context: Context, scope: CoroutineScope) : this(
-        File(context.filesDir, "asr-models"),
-        scope,
-        RecordingRefineHttpDownload(context),
-    )
-
     private val _state = MutableStateFlow<RecordingAsrModelState>(RecordingAsrModelState.Missing)
     val state = _state.asStateFlow()
     private var job: Job? = null
@@ -423,10 +410,10 @@ internal class RecordingRefineModelManager(
             }
             _state.value = RecordingAsrModelState.Failed(
                 when {
-                    e is RefineStorageException || isAsrStorageFailure(e) -> R.string.recording_asr_storage
-                    e is ModelDownloadIntegrityException -> R.string.recording_asr_integrity
-                    e is IOException && _state.value is RecordingAsrModelState.Downloading -> R.string.recording_asr_network
-                    else -> R.string.recording_asr_other
+                    e is RefineStorageException || isAsrStorageFailure(e) -> RecordingMessage.ASR_STORAGE.code
+                    e is ModelDownloadIntegrityException -> RecordingMessage.ASR_INTEGRITY.code
+                    e is IOException && _state.value is RecordingAsrModelState.Downloading -> RecordingMessage.ASR_NETWORK.code
+                    else -> RecordingMessage.ASR_OTHER.code
                 },
             )
         } finally {

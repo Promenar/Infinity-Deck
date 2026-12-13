@@ -1,7 +1,5 @@
 package com.promenar.infinity.data.story.agent
 
-import android.content.Context
-import android.net.Uri
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.ui.avatar.NormalizedCropRect
@@ -16,10 +14,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal class TheaterWorkspaceMedia(
-    context: Context,
     private val resolver: WorkspaceMediaResolver,
     private val stagingDirectory: File,
-    private val inspectVideo: (File) -> StoryVideoMetadata = { readVideoMetadata(context, Uri.fromFile(it)) },
+    private val inspectVideo: (File) -> StoryVideoMetadata = ::readStoryVideoMetadata,
 ) : StoryWorkspaceMedia {
     override suspend fun <T> stage(sessionId: String, rawPath: String, use: suspend (File, ByteArray, StoryWorkspaceMediaProbe) -> T): T =
         withContext(Dispatchers.IO) {
@@ -73,11 +70,7 @@ internal class TheaterWorkspaceMedia(
             val duration = animation.durationMs
             return StoryWorkspaceMediaProbe(format.extension, animation.width, animation.height, duration, animation.hasAlpha, false, true, bytes.size)
         }
-        val bitmap = decodeStoryImage(bytes)
-        try {
-            return StoryWorkspaceMediaProbe(format.extension, bitmap.width, bitmap.height, null, bitmap.hasTransparentPixels(), false, false, bytes.size)
-        } finally {
-            bitmap.recycle()
-        }
+        val image = probeStoryImage(bytes)
+        return StoryWorkspaceMediaProbe(format.extension, image.width, image.height, null, image.hasAlpha, false, false, bytes.size)
     }
 }

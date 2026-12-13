@@ -1,7 +1,5 @@
 package com.promenar.infinity.recording
 
-import android.content.Context
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.inference.ModelDownloadIntegrityException
 import com.promenar.infinity.data.local.inference.ModelDownloader
 import com.promenar.infinity.utils.InfinityLogger
@@ -79,8 +77,7 @@ internal interface RecordingSpeakerDownload {
     fun cancel()
 }
 
-private class RecordingSpeakerHttpDownload(context: Context) : RecordingSpeakerDownload {
-    private val downloader = ModelDownloader(context)
+internal class RecordingSpeakerHttpDownload(private val downloader: ModelDownloader) : RecordingSpeakerDownload {
 
     override suspend fun downloadFile(
         url: String,
@@ -109,12 +106,6 @@ internal class RecordingSpeakerModelManager(
     val spec: RecordingSpeakerPackage = RecordingSpeakerPackage.CURRENT,
     private val availableBytes: (File) -> Long = { it.usableSpace },
 ) {
-    constructor(context: Context, scope: CoroutineScope) : this(
-        File(context.filesDir, "speaker-models/v1"),
-        scope,
-        RecordingSpeakerHttpDownload(context),
-    )
-
     private val files = RecordingSpeakerModels(
         segmentation = File(root, spec.segmentation.name),
         embedding = File(root, spec.embedding.name),
@@ -188,10 +179,10 @@ internal class RecordingSpeakerModelManager(
             if (error is ModelDownloadIntegrityException) downloads.deleteRecursively()
             stateValue.value = RecordingAsrModelState.Failed(
                 when {
-                    error is SpeakerStorageException || isAsrStorageFailure(error) -> R.string.recording_speaker_storage
-                    error is ModelDownloadIntegrityException -> R.string.recording_speaker_integrity
-                    error is IOException && stateValue.value is RecordingAsrModelState.Downloading -> R.string.recording_speaker_network
-                    else -> R.string.recording_speaker_download_failed
+                    error is SpeakerStorageException || isAsrStorageFailure(error) -> RecordingMessage.SPEAKER_STORAGE.code
+                    error is ModelDownloadIntegrityException -> RecordingMessage.SPEAKER_INTEGRITY.code
+                    error is IOException && stateValue.value is RecordingAsrModelState.Downloading -> RecordingMessage.SPEAKER_NETWORK.code
+                    else -> RecordingMessage.SPEAKER_DOWNLOAD_FAILED.code
                 },
             )
         } finally {

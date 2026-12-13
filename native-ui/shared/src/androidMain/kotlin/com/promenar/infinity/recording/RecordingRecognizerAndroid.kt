@@ -16,17 +16,6 @@ import com.k2fsa.sherpa.onnx.VadModelConfig
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 
-internal data class RecordingDecoderRequest(
-    val directory: File?,
-    val hotwords: List<RecordingHotword>,
-    val vocabulary: Set<Char>,
-    val assets: AssetManager,
-)
-
-internal fun interface RecordingDecoderFactory {
-    fun create(request: RecordingDecoderRequest): RecordingDecoder
-}
-
 // 已校验的 X-ASR encoder 按 48 个 10 ms 特征帧推进一次。Sherpa JNI 没有暴露已处理帧数。
 private const val X_ASR_DECODE_STEP_MS = 480L
 
@@ -72,7 +61,7 @@ internal fun createSenseVoiceRefiner(
     }
 }
 
-internal fun createRecordingDecoder(request: RecordingDecoderRequest): RecordingDecoder {
+internal fun createRecordingDecoder(request: RecordingDecoderRequest, assets: AssetManager): RecordingDecoder {
     val directory = request.directory ?: return RecordingTimedDecoder(EmptyRecordingDecoder, false, 0)
     val phrases = recordingRecognizerHotwords(request.hotwords, request.vocabulary)
     fun path(name: String) = File(directory, name).absolutePath
@@ -93,7 +82,7 @@ internal fun createRecordingDecoder(request: RecordingDecoderRequest): Recording
     val hotwordList = phrases.joinToString("/")
     val decoder = object : RecordingDecoder {
         private val vad = try {
-            Vad(request.assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
+            Vad(assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
                 model = "asr/silero_vad.onnx",
                 windowSize = RecordingSpeechBoundary.WINDOW_SAMPLES,
             )))

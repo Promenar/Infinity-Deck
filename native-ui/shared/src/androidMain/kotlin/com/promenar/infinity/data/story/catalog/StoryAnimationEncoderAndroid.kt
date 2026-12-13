@@ -16,7 +16,7 @@ private const val FRAME_RATE = 15
 private const val CODEC_WAIT_US = 10_000L
 private const val CODEC_STALL_NS = 10_000_000_000L
 
-internal suspend fun encodeStoryAnimation(
+internal actual suspend fun encodeStoryAnimation(
     frames: StoryAnimationFrames,
     crop: NormalizedCropRect,
     width: Int,

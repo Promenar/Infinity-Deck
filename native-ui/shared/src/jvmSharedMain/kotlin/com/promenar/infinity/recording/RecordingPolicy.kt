@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import java.util.Locale
 
 /** 录音资料可阅读和编辑，自动索引不得把原文交给向量或图谱提供商。 */
-internal const val LOCAL_RECORDING_MIME = "text/x-infinity-recording-markdown"
+const val LOCAL_RECORDING_MIME = "text/x-infinity-recording-markdown"
 
 /** 长时录音提醒周期（默认 30 分钟提醒一次，未操作默认继续）。 */
 internal const val RECORDING_CONTINUE_REMINDER_INTERVAL_MS = 30 * 60 * 1_000L

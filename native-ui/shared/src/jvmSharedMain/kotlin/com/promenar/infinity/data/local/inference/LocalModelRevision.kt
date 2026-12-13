@@ -1,6 +1,6 @@
 package com.promenar.infinity.data.local.inference
 
-import android.content.Context
+import com.promenar.infinity.platform.KeyValueStore
 import com.promenar.infinity.infra.util.Sha256Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,18 +18,17 @@ internal object RecordingModelPackage {
 
 internal data class LocalModelRevision(val path: String, val sha256: String)
 
-internal class LocalModelRevisionStore(private val context: Context) {
-    private val preferences = context.getSharedPreferences("local_model_revision", Context.MODE_PRIVATE)
+internal class LocalModelRevisionStore(private val modelsDir: File, private val preferences: KeyValueStore) {
 
     fun read(): LocalModelRevision? {
         val name = preferences.getString("name", null)?.takeIf { File(it).name == it } ?: return null
         val digest = preferences.getString("sha256", null) ?: return null
-        return LocalModelRevision(File(File(context.filesDir, "models"), name).absolutePath, digest)
+        return LocalModelRevision(File(modelsDir, name).absolutePath, digest)
     }
 
     suspend fun pin(path: String): LocalModelRevision = withContext(Dispatchers.IO) {
         val file = File(path).canonicalFile
-        require(file.parentFile == File(context.filesDir, "models").canonicalFile && file.isFile)
+        require(file.parentFile == modelsDir.canonicalFile && file.isFile)
         require(file.extension.equals("gguf", ignoreCase = true))
         GgufParser.parse(file.absolutePath)
         val digest = Sha256Utils.hashFile(file)
@@ -41,7 +40,7 @@ internal class LocalModelRevisionStore(private val context: Context) {
 
     suspend fun verify(revision: LocalModelRevision): Boolean = withContext(Dispatchers.IO) {
         val file = File(revision.path)
-        file.isFile && file.canonicalFile.parentFile == File(context.filesDir, "models").canonicalFile &&
+        file.isFile && file.canonicalFile.parentFile == modelsDir.canonicalFile &&
             Sha256Utils.hashFile(file) == revision.sha256
     }
 }
