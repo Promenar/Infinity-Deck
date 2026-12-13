@@ -18,13 +18,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.agentconfig.AgentConfigOp
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.model.AgentField
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_avatar_row_title
+import com.promenar.infinity.resources.agent_config_value_default
+import com.promenar.infinity.resources.agent_config_value_off
+import com.promenar.infinity.resources.agent_config_value_on
+import com.promenar.infinity.resources.agent_edit_conflict_adopt
+import com.promenar.infinity.resources.agent_edit_conflict_diff_caption
+import com.promenar.infinity.resources.agent_edit_conflict_field
+import com.promenar.infinity.resources.agent_edit_conflict_hide_diff
+import com.promenar.infinity.resources.agent_edit_conflict_keep
+import com.promenar.infinity.resources.agent_edit_conflict_mine
+import com.promenar.infinity.resources.agent_edit_conflict_other_setting
+import com.promenar.infinity.resources.agent_edit_conflict_prompt
+import com.promenar.infinity.resources.agent_edit_conflict_theirs
+import com.promenar.infinity.resources.agent_edit_conflict_view_diff
+import com.promenar.infinity.resources.agent_edit_notice_adopted
+import com.promenar.infinity.resources.agent_edit_notice_adopted_prompt
+import com.promenar.infinity.resources.agent_edit_notice_kept
+import com.promenar.infinity.resources.agent_edit_notice_kept_prompt
+import com.promenar.infinity.resources.agent_edit_notice_restored
+import com.promenar.infinity.resources.agent_edit_prompt_label
 import com.promenar.infinity.ui.chat.agentConfigFieldLabel
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -32,12 +51,13 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.PromptEditorHandle
 import com.promenar.infinity.ui.common.diff.FileDiffView
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /** 冲突提示条：琥珀色底，说明在上，操作按钮在下；按钮文字单行，放不下时整组竖排。 */
 @Composable
@@ -81,18 +101,18 @@ internal fun AgentFieldConflictBanner(
 ) {
     val names = conflict.fields.map { agentEditFieldName(it) }.distinct().joinToString("、")
     AgentConflictBanner(
-        message = stringResource(R.string.agent_edit_conflict_field, names),
+        message = stringResource(Res.string.agent_edit_conflict_field, names),
         modifier = modifier.testTag("agent_edit_conflict_banner"),
         details = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 conflict.fields.filter { it.toolKey != null }.forEach { field ->
                     Text(
-                        text = stringResource(R.string.agent_edit_conflict_mine, local(field)),
+                        text = stringResource(Res.string.agent_edit_conflict_mine, local(field)),
                         style = MaterialTheme.typography.bodySmall.forReading(),
                         color = MaterialTheme.infinityDomainColors.onWarningContainer,
                     )
                     Text(
-                        text = stringResource(R.string.agent_edit_conflict_theirs, agentFieldDisplay(field, conflict.remote)),
+                        text = stringResource(Res.string.agent_edit_conflict_theirs, agentFieldDisplay(field, conflict.remote)),
                         style = MaterialTheme.typography.bodySmall.forReading(),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.infinityDomainColors.onWarningContainer,
@@ -101,8 +121,13 @@ internal fun AgentFieldConflictBanner(
             }
         },
     ) {
-        InfinityPillButton(stringResource(R.string.agent_edit_conflict_adopt), onAdopt, Modifier.testTag("agent_edit_conflict_adopt"))
-        InfinityPillButton(stringResource(R.string.agent_edit_conflict_keep), onKeep, Modifier.testTag("agent_edit_conflict_keep"), tone = InfinityPillTone.PRIMARY)
+        InfinityPillButton(stringResource(Res.string.agent_edit_conflict_adopt), onAdopt, Modifier.testTag("agent_edit_conflict_adopt"))
+        InfinityPillButton(
+            stringResource(Res.string.agent_edit_conflict_keep),
+            onKeep,
+            Modifier.testTag("agent_edit_conflict_keep"),
+            tone = InfinityPillTone.PRIMARY,
+        )
     }
 }
 
@@ -138,7 +163,7 @@ internal fun AgentPromptConflictBanner(
         ) {
             lastConflict?.let { activeConflict ->
                 AgentConflictBanner(
-                    message = stringResource(R.string.agent_edit_conflict_prompt),
+                    message = stringResource(Res.string.agent_edit_conflict_prompt),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("agent_prompt_conflict_banner"),
                     details = {
                         AnimatedVisibility(
@@ -148,7 +173,7 @@ internal fun AgentPromptConflictBanner(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = stringResource(R.string.agent_edit_conflict_diff_caption),
+                                    text = stringResource(Res.string.agent_edit_conflict_diff_caption),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.infinityDomainColors.onWarningContainer,
                                 )
@@ -163,12 +188,12 @@ internal fun AgentPromptConflictBanner(
                     },
                 ) {
                     InfinityPillButton(
-                        stringResource(if (showDiff) R.string.agent_edit_conflict_hide_diff else R.string.agent_edit_conflict_view_diff),
+                        stringResource(if (showDiff) Res.string.agent_edit_conflict_hide_diff else Res.string.agent_edit_conflict_view_diff),
                         { showDiff = !showDiff },
                         Modifier.testTag("agent_prompt_conflict_diff_toggle"),
                     )
                     InfinityPillButton(
-                        stringResource(R.string.agent_edit_conflict_adopt),
+                        stringResource(Res.string.agent_edit_conflict_adopt),
                         {
                             if (!busy) {
                                 busy = true
@@ -185,7 +210,7 @@ internal fun AgentPromptConflictBanner(
                         enabled = !busy,
                     )
                     InfinityPillButton(
-                        stringResource(R.string.agent_edit_conflict_keep),
+                        stringResource(Res.string.agent_edit_conflict_keep),
                         {
                             if (!busy) {
                                 busy = true
@@ -223,11 +248,11 @@ internal fun AgentEditNoticeLine(notice: AgentEditNotice, onShown: () -> Unit, m
         Text(
             text = stringResource(
                 when (notice) {
-                    AgentEditNotice.ADOPTED_REMOTE_PROMPT -> R.string.agent_edit_notice_adopted_prompt
-                    AgentEditNotice.KEPT_MY_PROMPT -> R.string.agent_edit_notice_kept_prompt
-                    AgentEditNotice.ADOPTED_REMOTE -> R.string.agent_edit_notice_adopted
-                    AgentEditNotice.KEPT_MINE -> R.string.agent_edit_notice_kept
-                    AgentEditNotice.RESTORED -> R.string.agent_edit_notice_restored
+                    AgentEditNotice.ADOPTED_REMOTE_PROMPT -> Res.string.agent_edit_notice_adopted_prompt
+                    AgentEditNotice.KEPT_MY_PROMPT -> Res.string.agent_edit_notice_kept_prompt
+                    AgentEditNotice.ADOPTED_REMOTE -> Res.string.agent_edit_notice_adopted
+                    AgentEditNotice.KEPT_MINE -> Res.string.agent_edit_notice_kept
+                    AgentEditNotice.RESTORED -> Res.string.agent_edit_notice_restored
                 },
             ),
             style = MaterialTheme.typography.bodySmall.forReading(),
@@ -240,21 +265,23 @@ internal fun AgentEditNoticeLine(notice: AgentEditNotice, onShown: () -> Unit, m
 /** 冲突提示里的字段名；工具可写字段沿用审批卡的字段名，其余为界面设置。 */
 @Composable
 internal fun agentEditFieldName(field: AgentField): String = when (field) {
-    AgentField.ICON, AgentField.COLOR, AgentField.AVATAR_PATH -> stringResource(R.string.agent_avatar_row_title)
-    AgentField.SYSTEM_PROMPT -> stringResource(R.string.agent_edit_prompt_label)
+    AgentField.ICON, AgentField.COLOR, AgentField.AVATAR_PATH -> stringResource(Res.string.agent_avatar_row_title)
+    AgentField.SYSTEM_PROMPT -> stringResource(Res.string.agent_edit_prompt_label)
     else -> field.toolKey?.let { agentConfigFieldLabel(it, AgentConfigOp.UPDATE_AGENT) }
-        ?: stringResource(R.string.agent_edit_conflict_other_setting)
+        ?: stringResource(Res.string.agent_edit_conflict_other_setting)
 }
 
 /** 冲突提示里的字段值；名称与描述等文本原样显示，其余只给出简短文本。 */
 @Composable
 internal fun agentFieldDisplay(field: AgentField, agent: Agent): String {
-    val empty = stringResource(R.string.agent_config_value_default)
+    val empty = stringResource(Res.string.agent_config_value_default)
     return when (field) {
         AgentField.NAME -> agent.name
         AgentField.DESCRIPTION -> agent.description
         AgentField.SYSTEM_PROMPT -> agent.systemPrompt
-        AgentField.TOOLS_ENABLED_BY_DEFAULT -> stringResource(if (agent.toolsEnabledByDefault) R.string.agent_config_value_on else R.string.agent_config_value_off)
+        AgentField.TOOLS_ENABLED_BY_DEFAULT -> stringResource(
+            if (agent.toolsEnabledByDefault) Res.string.agent_config_value_on else Res.string.agent_config_value_off,
+        )
         AgentField.MCP_SERVER_IDS -> agent.mcpServerIds.joinToString("、")
         else -> field.read(agent)?.toString()
     }?.takeIf(String::isNotBlank) ?: empty

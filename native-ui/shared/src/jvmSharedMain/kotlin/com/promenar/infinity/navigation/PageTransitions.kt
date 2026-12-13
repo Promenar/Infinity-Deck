@@ -1,29 +1,17 @@
 package com.promenar.infinity.navigation
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.animation.core.rememberTransition
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -32,12 +20,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.PredictiveBackHandler
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -55,6 +54,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityPureBlack
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * 一次换页的种类：迁移初始层级时直接出现；栏内换根页面为同级叠化；其余为视差推入的前进与返回。
@@ -245,7 +247,7 @@ private fun PageFrame(scope: AnimatedContentScope, entryId: String, content: @Co
                     val width = InfinityMotion.PageEdgeShadowWidthDp.dp.toPx()
                     drawRect(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = shadowAlpha)),
+                            colors = listOf(Color.Transparent, InfinityPureBlack.copy(alpha = shadowAlpha)),
                             startX = -width,
                             endX = 0f,
                         ),
@@ -255,7 +257,7 @@ private fun PageFrame(scope: AnimatedContentScope, entryId: String, content: @Co
                 }
                 drawContent()
                 val amount = if (layer == PageLayer.UNDER) dim.value else 0f
-                if (amount > 0f) drawRect(Color.Black.copy(alpha = maxDim * amount))
+                if (amount > 0f) drawRect(InfinityPureBlack.copy(alpha = maxDim * amount))
             }
             .background(frameBackground),
         contentAlignment = Alignment.TopStart,
@@ -269,6 +271,7 @@ private fun PageFrame(scope: AnimatedContentScope, entryId: String, content: @Co
  * [pages] 为当前层级，末项为可见页。[popped] 非 null 时系统返回由本栈处理：手势跟手拖出顶层，
  * 松手后调用 [onPop]，宿主随后把 [pages] 更新为 [popped]；取消则回弹。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun <T> InfinityPageStack(
     pages: List<T>,
@@ -331,7 +334,12 @@ internal fun <T> InfinityPageStack(
                 val change = pageStackChange(initialState, targetState, predictive = gesture)
                 layers.record(pageStackId(targetState), pageStackId(initialState), change)
                 // 越深的页叠得越高：返回时被弹出的页留在上层滑出。
-                ContentTransform(pageEnterFor(change), pageExitFor(change), targetContentZIndex = targetState.size.toFloat(), sizeTransform = null)
+                ContentTransform(
+                    pageEnterFor(change),
+                    pageExitFor(change),
+                    targetContentZIndex = targetState.size.toFloat(),
+                    sizeTransform = null,
+                )
             },
         ) { state ->
             val id = pageStackId(state)

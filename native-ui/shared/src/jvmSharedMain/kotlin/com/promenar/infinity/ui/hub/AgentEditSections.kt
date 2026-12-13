@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.hub
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -25,17 +24,47 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.agent.AgentMemoryPolicy
 import com.promenar.infinity.data.agent.AgentRetrievalMode
 import com.promenar.infinity.data.agent.KnowledgeFileAccess
 import com.promenar.infinity.data.local.db.entity.McpServerEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.domain.model.ExecutionMode
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_edit_file_access
+import com.promenar.infinity.resources.agent_edit_file_access_always
+import com.promenar.infinity.resources.agent_edit_file_access_always_desc
+import com.promenar.infinity.resources.agent_edit_file_access_off
+import com.promenar.infinity.resources.agent_edit_file_access_off_desc
+import com.promenar.infinity.resources.agent_edit_file_access_on_request
+import com.promenar.infinity.resources.agent_edit_file_access_on_request_desc
+import com.promenar.infinity.resources.agent_edit_mcp
+import com.promenar.infinity.resources.agent_edit_mcp_empty
+import com.promenar.infinity.resources.agent_edit_mcp_none
+import com.promenar.infinity.resources.agent_edit_mcp_sheet_footer
+import com.promenar.infinity.resources.agent_edit_mcp_unavailable
+import com.promenar.infinity.resources.agent_edit_mcp_value
+import com.promenar.infinity.resources.agent_edit_retrieval_auto
+import com.promenar.infinity.resources.agent_edit_retrieval_auto_desc
+import com.promenar.infinity.resources.agent_edit_retrieval_both
+import com.promenar.infinity.resources.agent_edit_retrieval_both_desc
+import com.promenar.infinity.resources.agent_edit_retrieval_mode
+import com.promenar.infinity.resources.agent_edit_retrieval_tool
+import com.promenar.infinity.resources.agent_edit_retrieval_tool_desc
+import com.promenar.infinity.resources.agent_edit_section_knowledge_memory
+import com.promenar.infinity.resources.agent_edit_section_new_session
+import com.promenar.infinity.resources.agent_edit_skills
+import com.promenar.infinity.resources.agent_edit_skills_desc
+import com.promenar.infinity.resources.agent_edit_skills_value
+import com.promenar.infinity.resources.common_mode_full_access
+import com.promenar.infinity.resources.common_mode_full_access_desc
+import com.promenar.infinity.resources.common_mode_workspace
+import com.promenar.infinity.resources.common_mode_workspace_desc
+import com.promenar.infinity.resources.numeric_default_value
+import com.promenar.infinity.resources.sheet_tool_execution_mode
+import com.promenar.infinity.resources.ux2_agent_tools_default
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityOptionIconBadge
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
@@ -48,33 +77,36 @@ import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.workspace.AgentDefaultWorkspaceRow
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 单选面板的一项：标题、一句影响说明，默认项在标题后注明“（默认）”。 */
 internal data class AgentChoice<T>(
     val value: T,
-    @param:StringRes val labelRes: Int,
-    @param:StringRes val descriptionRes: Int,
+    val labelRes: StringResource,
+    val descriptionRes: StringResource,
     val isDefault: Boolean = false,
 )
 
 internal val executionModeChoices = listOf(
-    AgentChoice(ExecutionMode.WORKSPACE, R.string.common_mode_workspace, R.string.common_mode_workspace_desc, isDefault = true),
-    AgentChoice(ExecutionMode.FULL_ACCESS, R.string.common_mode_full_access, R.string.common_mode_full_access_desc),
+    AgentChoice(ExecutionMode.WORKSPACE, Res.string.common_mode_workspace, Res.string.common_mode_workspace_desc, isDefault = true),
+    AgentChoice(ExecutionMode.FULL_ACCESS, Res.string.common_mode_full_access, Res.string.common_mode_full_access_desc),
 )
 
 internal val retrievalModeChoices = listOf(
-    AgentChoice(AgentRetrievalMode.AUTO, R.string.agent_edit_retrieval_auto, R.string.agent_edit_retrieval_auto_desc, isDefault = true),
-    AgentChoice(AgentRetrievalMode.TOOL, R.string.agent_edit_retrieval_tool, R.string.agent_edit_retrieval_tool_desc),
-    AgentChoice(AgentRetrievalMode.BOTH, R.string.agent_edit_retrieval_both, R.string.agent_edit_retrieval_both_desc),
+    AgentChoice(AgentRetrievalMode.AUTO, Res.string.agent_edit_retrieval_auto, Res.string.agent_edit_retrieval_auto_desc, isDefault = true),
+    AgentChoice(AgentRetrievalMode.TOOL, Res.string.agent_edit_retrieval_tool, Res.string.agent_edit_retrieval_tool_desc),
+    AgentChoice(AgentRetrievalMode.BOTH, Res.string.agent_edit_retrieval_both, Res.string.agent_edit_retrieval_both_desc),
 )
 
 internal val fileAccessChoices = listOf(
-    AgentChoice(KnowledgeFileAccess.OFF, R.string.agent_edit_file_access_off, R.string.agent_edit_file_access_off_desc),
-    AgentChoice(KnowledgeFileAccess.ON_REQUEST, R.string.agent_edit_file_access_on_request, R.string.agent_edit_file_access_on_request_desc, isDefault = true),
-    AgentChoice(KnowledgeFileAccess.ALWAYS, R.string.agent_edit_file_access_always, R.string.agent_edit_file_access_always_desc),
+    AgentChoice(KnowledgeFileAccess.OFF, Res.string.agent_edit_file_access_off, Res.string.agent_edit_file_access_off_desc),
+    AgentChoice(KnowledgeFileAccess.ON_REQUEST, Res.string.agent_edit_file_access_on_request, Res.string.agent_edit_file_access_on_request_desc, isDefault = true),
+    AgentChoice(KnowledgeFileAccess.ALWAYS, Res.string.agent_edit_file_access_always, Res.string.agent_edit_file_access_always_desc),
 )
 
-private fun <T> List<AgentChoice<T>>.labelOf(value: T): Int = (firstOrNull { it.value == value } ?: first()).labelRes
+private fun <T> List<AgentChoice<T>>.labelOf(value: T): StringResource = (firstOrNull { it.value == value } ?: first()).labelRes
 
 /** MCP 面板的一行；已选但现已停用或不允许连接的服务器仍列出，便于取消选择。 */
 internal data class AgentMcpRow(val id: String, val name: String, val checked: Boolean, val available: Boolean)
@@ -111,51 +143,57 @@ internal fun AgentNewSessionDefaultsSection(
     onChooseWorkspace: () -> Unit,
     onOpenSkills: () -> Unit,
     onMcpToggle: (String, Boolean) -> Unit,
+    /** 可选技能入口槽位：由 Wave 4 `SkillCatalogViewModel` 接管时传入，未传入时显示标准技能摘要行。 */
+    skillBindingsSlot: (@Composable () -> Unit)? = null,
 ) {
     var showModePicker by remember { mutableStateOf(false) }
     val modeAnchor = rememberInfinityPopoverAnchor()
     var showMcp by remember { mutableStateOf(false) }
     val selectedMcp = mcpRows.count { it.checked && it.available }
     InfinitySettingsSection(
-        title = stringResource(R.string.agent_edit_section_new_session),
+        title = stringResource(Res.string.agent_edit_section_new_session),
     ) {
         InfinityValueRow(
             icon = Icons.Rounded.Shield,
-            title = stringResource(R.string.sheet_tool_execution_mode),
+            title = stringResource(Res.string.sheet_tool_execution_mode),
             value = stringResource(executionModeChoices.labelOf(executionMode)),
             onClick = { if (!modeAnchor.consumeRecentDismiss()) showModePicker = true },
             modifier = Modifier.infinityPopoverAnchor(modeAnchor).testTag("agent_edit_execution_mode"),
         )
         AgentDefaultWorkspaceRow(workspaceId = workspaceId, workspace = workspace, onChoose = onChooseWorkspace)
         SettingsToggle(
-            title = stringResource(R.string.ux2_agent_tools_default),
+            title = stringResource(Res.string.ux2_agent_tools_default),
             icon = Icons.Rounded.Build,
             checked = toolsEnabledByDefault,
             onCheckedChange = onToolsEnabledByDefaultChange,
             modifier = Modifier.testTag(UiTags.AGENT_EDIT_TOOLS_DEFAULT),
         )
-        // 会话的技能名单运行时不生效（用户技能按全局启用名单提供），这里只显示摘要并跳转全局技能包。
-        InfinitySettingsItem(
-            icon = Icons.Rounded.Extension,
-            title = stringResource(R.string.agent_edit_skills),
-            subtitle = enabledUserSkills?.let { pluralStringResource(R.plurals.agent_edit_skills_value, it, it) }
-                ?: stringResource(R.string.agent_edit_skills_desc),
-            onClick = onOpenSkills,
-            showChevron = true,
-            modifier = Modifier.testTag("agent_edit_skills"),
-        )
+        if (skillBindingsSlot != null) {
+            skillBindingsSlot()
+        } else {
+            // 会话的技能名单运行时不生效（用户技能按全局启用名单提供），这里只显示摘要并跳转全局技能包。
+            InfinitySettingsItem(
+                icon = Icons.Rounded.Extension,
+                title = stringResource(Res.string.agent_edit_skills),
+                subtitle = enabledUserSkills?.let { pluralStringResource(Res.plurals.agent_edit_skills_value, it, it) }
+                    ?: stringResource(Res.string.agent_edit_skills_desc),
+                onClick = onOpenSkills,
+                showChevron = true,
+                modifier = Modifier.testTag("agent_edit_skills"),
+            )
+        }
         InfinityValueRow(
             icon = Icons.Rounded.Hub,
-            title = stringResource(R.string.agent_edit_mcp),
-            value = if (selectedMcp == 0) stringResource(R.string.agent_edit_mcp_none)
-            else pluralStringResource(R.plurals.agent_edit_mcp_value, selectedMcp, selectedMcp),
+            title = stringResource(Res.string.agent_edit_mcp),
+            value = if (selectedMcp == 0) stringResource(Res.string.agent_edit_mcp_none)
+            else pluralStringResource(Res.plurals.agent_edit_mcp_value, selectedMcp, selectedMcp),
             onClick = { showMcp = true },
             modifier = Modifier.testTag("agent_edit_mcp"),
         )
     }
     AgentChoiceSheet(
         show = showModePicker,
-        title = stringResource(R.string.sheet_tool_execution_mode),
+        title = stringResource(Res.string.sheet_tool_execution_mode),
         choices = executionModeChoices,
         selected = executionMode,
         tagPrefix = "agent_edit_execution_mode",
@@ -181,18 +219,18 @@ internal fun AgentKnowledgeMemorySection(
     var showAccess by remember { mutableStateOf(false) }
     val accessAnchor = rememberInfinityPopoverAnchor()
     InfinitySettingsSection(
-        title = stringResource(R.string.agent_edit_section_knowledge_memory),
+        title = stringResource(Res.string.agent_edit_section_knowledge_memory),
     ) {
         InfinityValueRow(
             icon = Icons.Rounded.TravelExplore,
-            title = stringResource(R.string.agent_edit_retrieval_mode),
+            title = stringResource(Res.string.agent_edit_retrieval_mode),
             value = stringResource(retrievalModeChoices.labelOf(retrievalMode)),
             onClick = { if (!retrievalAnchor.consumeRecentDismiss()) showMode = true },
             modifier = Modifier.infinityPopoverAnchor(retrievalAnchor).testTag("agent_edit_retrieval_mode"),
         )
         InfinityValueRow(
             icon = Icons.Rounded.FolderSpecial,
-            title = stringResource(R.string.agent_edit_file_access),
+            title = stringResource(Res.string.agent_edit_file_access),
             value = stringResource(fileAccessChoices.labelOf(fileAccess)),
             onClick = { if (!accessAnchor.consumeRecentDismiss()) showAccess = true },
             modifier = Modifier.infinityPopoverAnchor(accessAnchor).testTag("agent_edit_file_access"),
@@ -200,7 +238,7 @@ internal fun AgentKnowledgeMemorySection(
     }
     AgentChoiceSheet(
         show = showMode,
-        title = stringResource(R.string.agent_edit_retrieval_mode),
+        title = stringResource(Res.string.agent_edit_retrieval_mode),
         choices = retrievalModeChoices,
         selected = retrievalMode,
         tagPrefix = "agent_edit_retrieval_mode",
@@ -210,7 +248,7 @@ internal fun AgentKnowledgeMemorySection(
     )
     AgentChoiceSheet(
         show = showAccess,
-        title = stringResource(R.string.agent_edit_file_access),
+        title = stringResource(Res.string.agent_edit_file_access),
         choices = fileAccessChoices,
         selected = fileAccess,
         tagPrefix = "agent_edit_file_access",
@@ -240,7 +278,7 @@ private fun <T> AgentChoiceSheet(
                 leadingContent = {
                     InfinityOptionIconBadge(icon = agentChoiceIcon(choice.value), selected = isSelected)
                 },
-                title = if (choice.isDefault) stringResource(R.string.numeric_default_value, label) else label,
+                title = if (choice.isDefault) stringResource(Res.string.numeric_default_value, label) else label,
                 subtitle = stringResource(choice.descriptionRes),
                 role = Role.RadioButton,
                 selected = isSelected,
@@ -273,21 +311,21 @@ private fun AgentMcpSheet(
     onToggle: (String, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    InfinityBottomSheet(show = show, onDismiss = onDismiss, title = stringResource(R.string.agent_edit_mcp), scrollContent = true) {
+    InfinityBottomSheet(show = show, onDismiss = onDismiss, title = stringResource(Res.string.agent_edit_mcp), scrollContent = true) {
         if (rows.isEmpty()) {
             Text(
-                stringResource(R.string.agent_edit_mcp_empty),
+                stringResource(Res.string.agent_edit_mcp_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 12.dp).testTag("agent_edit_mcp_empty"),
             )
             return@InfinityBottomSheet
         }
-        InfinitySettingsGroup(footer = stringResource(R.string.agent_edit_mcp_sheet_footer)) {
+        InfinitySettingsGroup(footer = stringResource(Res.string.agent_edit_mcp_sheet_footer)) {
             rows.forEach { row ->
                 SettingsToggle(
                     title = row.name,
-                    description = if (row.available) null else stringResource(R.string.agent_edit_mcp_unavailable),
+                    description = if (row.available) null else stringResource(Res.string.agent_edit_mcp_unavailable),
                     icon = Icons.Rounded.Sync,
                     checked = row.checked,
                     onCheckedChange = { onToggle(row.id, it) },

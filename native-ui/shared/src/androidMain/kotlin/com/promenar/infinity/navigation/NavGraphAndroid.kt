@@ -2,167 +2,61 @@ package com.promenar.infinity.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
-import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.BuildConfig
-import com.promenar.infinity.data.remote.protocol.ProtocolType
-import com.promenar.infinity.data.model.CredentialUpdate
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.onboarding.OnboardingLanguageSelectionCoordinator
 import com.promenar.infinity.onboarding.OnboardingStateStore
 import com.promenar.infinity.onboarding.OnboardingStep
-import com.promenar.infinity.onboarding.OnboardingLanguageSelectionCoordinator
 import com.promenar.infinity.onboarding.isSuccessfulOnboardingAssistant
+import com.promenar.infinity.ui.AppTab
+import com.promenar.infinity.ui.MainTabScaffold
 import com.promenar.infinity.ui.chat.ChatRoute
 import com.promenar.infinity.ui.hub.AgentEditScreen
+import com.promenar.infinity.ui.hub.hubThreePaneAvailable
 import com.promenar.infinity.ui.rag.DocEditorScreen
 import com.promenar.infinity.ui.rag.KnowledgeBaseSettingsScreen
 import com.promenar.infinity.ui.rag.KnowledgeDebugSettingsScreen
-import com.promenar.infinity.ui.rag.KnowledgeGraphSettingsScreen
 import com.promenar.infinity.ui.rag.KnowledgeGraphScreen
+import com.promenar.infinity.ui.rag.KnowledgeGraphSettingsScreen
 import com.promenar.infinity.ui.rag.RagDebugScreen
+import com.promenar.infinity.ui.rememberMainTabsState
+import com.promenar.infinity.ui.settings.AgentRuntimeSection
 import com.promenar.infinity.ui.settings.BackupSettingsScreen
+import com.promenar.infinity.ui.settings.DefaultModelsScreen
 import com.promenar.infinity.ui.settings.LocalModelsScreen
-import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.ui.settings.ProviderFormScreen
+import com.promenar.infinity.ui.settings.ProviderListScreen
 import com.promenar.infinity.ui.settings.ProviderModelsScreen
 import com.promenar.infinity.ui.settings.SettingsViewModel
-import com.promenar.infinity.ui.settings.ProviderListScreen
-import com.promenar.infinity.ui.settings.DefaultModelsScreen
-import com.promenar.infinity.ui.settings.mediaSettingsDestinations
-import com.promenar.infinity.ui.settings.MediaSettingsRoutes
-import com.promenar.infinity.ui.settings.AgentRuntimeSection
 import com.promenar.infinity.ui.settings.SkillsScreen
 import com.promenar.infinity.ui.settings.ThemeScreen
 import com.promenar.infinity.ui.settings.TokenUsageScreen
+import com.promenar.infinity.ui.settings.mediaSettingsDestinations
+import com.promenar.infinity.ui.settings.settingsTwoPaneAvailable
 import com.promenar.infinity.ui.welcome.OnboardingRoute
 import com.promenar.infinity.ui.welcome.offersOnboardingLinux
 import com.promenar.infinity.util.LocaleController
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-
-object NavDestinations {
-    const val RECORDING_SETUP = "recording_setup"
-    const val WELCOME = "welcome"
-    const val MAIN_TAB_SCAFFOLD = "main_tab_scaffold"
-    const val CHAT_HERO = "chat_hero/{sessionId}"
-    const val PROVIDER_FORM = "provider_form?providerId={providerId}"
-    const val PROVIDER_MODELS = "provider_models/{providerId}"
-    const val AGENT_EDIT = "agent_edit/{agentId}"
-    const val DOC_EDITOR = "doc_editor/{workspaceRootUuid}/{docId}"
-    const val LIBRARY_DOCUMENT = "library_document/{docId}"
-    const val KNOWLEDGE_GRAPH = "knowledge_graph"
-    const val KNOWLEDGE_GRAPH_ROUTE = "knowledge_graph?query={query}"
-    const val SUBAGENT_VIEWER_ROUTE = "subagent/{sessionId}/{stepId}/{index}"
-    const val RAG_ADVANCED_KG = "rag_advanced_kg"
-    const val RAG_GLOBAL_CONFIG = "rag_global_config"
-    const val LONG_TERM_MEMORY = "long_term_memory"
-    const val RAG_DEBUG = "rag_debug"
-    const val RAG_VECTOR_STATS = "rag_vector_stats"
-    const val TOKEN_USAGE = "token_usage"
-    const val SKILLS_CONFIG = "skills_config"
-    const val SKILL_STORE = "skill_store"
-    const val SKILL_STORE_SOURCES = "skill_store_sources"
-    const val AGENT_BUDGET = "agent_budget"
-    const val BUILTIN_TOOLS = "builtin_tools"
-    const val MCP_SERVERS = "mcp_servers"
-    const val SSH_CONFIG = "ssh_config"
-    const val TERMUX_CONFIG = "termux_config"
-    const val LINUX_ENVIRONMENT = "linux_environment"
-    const val LINUX_PACKAGES = "linux_packages"
-    const val LINUX_MIRRORS = "linux_mirrors"
-    const val LINUX_TERMINAL = "linux_terminal?session={session}&dir={dir}&cmd={cmd}"
-    const val LINUX_FILES = "linux_files?path={path}"
-    const val LINUX_SYSTEM_FILES = "linux_system_files?path={path}"
-    const val LINUX_FILE = "linux_file?path={path}"
-    const val COMMAND_OUTPUT = "command_output/{sessionId}/{messageId}/{toolCallId}"
-    const val NETWORK_ACCESS = "network_access"
-    const val TAILSCALE_CONFIG = "tailscale_config"
-    const val BUILT_IN_PROXY = "built_in_proxy"
-    const val SSH_TERMINAL = "ssh_terminal/{alias}"
-    const val KEYCHAIN = "keychain"
-    const val KEYCHAIN_SSH_KEYS = "keychain_ssh_keys"
-    const val KEYCHAIN_ENTRY = "keychain_entry/{ref}"
-    const val KEYCHAIN_EDIT = "keychain_edit?ref={ref}"
-    const val BACKGROUND_ACTIVITY = "background_activity"
-    const val THEME_CONFIG = "theme_config"
-    const val WALLPAPER_SETTINGS = "wallpaper_settings"
-    const val PET_SETTINGS = "pet_settings"
-    const val CROSS_DEVICE_SYNC = "cross_device_sync"
-    const val BACKUP_SETTINGS = "backup_settings"
-    const val LOCAL_MODELS = "local_models"
-    const val RECORDING_SETTINGS = "recording_settings"
-    const val PROVIDER_LIST = "provider_list"
-    const val DEFAULT_MODELS = "default_models"
-    const val COMFY_HUB = "comfy_hub"
-    /** 开发者页：版本号连点解锁后才在设置首页出现。 */
-    const val DEVELOPER = "developer"
-    /** 视觉实验室目录，path 为目录节点路径（如 chat/conversation），空为根目录。 */
-    const val VISUAL_LAB = "visual_lab?path={path}"
-    /** 视觉实验室的一个版本：整页渲染，不进设置右列；record 为 true 时以录制模式打开。 */
-    const val LAB_VERSION = "lab_version/{versionId}?record={record}"
-    const val THEATER_ROOM = "theater_room/{sessionId}"
-    const val THEATER_CREATE_ROOM = "theater_create_room"
-    const val THEATER_CREATE_NOVEL_ROOM = "theater_create_novel_room"
-    const val THEATER_CHARACTER_EDIT = "theater_character_edit?cardId={cardId}"
-    const val THEATER_PERSONA_EDIT = "theater_persona_edit?personaId={personaId}"
-    const val THEATER_LOREBOOK_EDIT = "theater_lorebook_edit?bookId={bookId}"
-
-    fun chatHero(sessionId: String) = "chat_hero/$sessionId"
-    fun theaterRoom(sessionId: String) = "theater_room/${android.net.Uri.encode(sessionId)}"
-    fun theaterCharacterEdit(cardId: String? = null) =
-        if (cardId == null) "theater_character_edit" else "theater_character_edit?cardId=${android.net.Uri.encode(cardId)}"
-    fun theaterPersonaEdit(personaId: String? = null) =
-        if (personaId == null) "theater_persona_edit" else "theater_persona_edit?personaId=${android.net.Uri.encode(personaId)}"
-    fun theaterLorebookEdit(bookId: String? = null) =
-        if (bookId == null) "theater_lorebook_edit" else "theater_lorebook_edit?bookId=${android.net.Uri.encode(bookId)}"
-    fun agentEdit(agentId: String) = "agent_edit/$agentId"
-    fun providerForm(providerId: String? = null) =
-        if (providerId != null) "provider_form?providerId=$providerId" else "provider_form"
-    fun providerModels(providerId: String) = "provider_models/$providerId"
-    fun keychainEntry(ref: String) = "keychain_entry/${android.net.Uri.encode(ref)}"
-    fun keychainEdit(ref: String? = null) = if (ref == null) "keychain_edit" else "keychain_edit?ref=${android.net.Uri.encode(ref)}"
-    fun docEditor(workspaceRootUuid: String, docId: String) = "doc_editor/$workspaceRootUuid/$docId"
-    fun libraryDocument(docId: String) = "library_document/${android.net.Uri.encode(docId)}"
-    @Suppress("UNUSED_PARAMETER")
-    fun knowledgeGraph(query: String) = "knowledge_graph?query=${android.net.Uri.encode(query)}"
-    fun linuxTerminal(sessionId: String? = null, directory: String? = null, command: String? = null) =
-        "linux_terminal" + query("session" to sessionId, "dir" to directory, "cmd" to command)
-    fun linuxFiles(path: String? = null) = "linux_files" + query("path" to path)
-    fun linuxSystemFiles(path: String? = null) = "linux_system_files" + query("path" to path)
-    fun linuxFile(path: String) = "linux_file" + query("path" to path)
-    fun commandOutput(sessionId: String, messageId: String, toolCallId: String) =
-        "command_output/${android.net.Uri.encode(sessionId)}/${android.net.Uri.encode(messageId)}/${android.net.Uri.encode(toolCallId)}"
-    private fun query(vararg params: Pair<String, String?>) = params.filter { it.second != null }
-        .joinToString("&", prefix = "?") { (key, value) -> "$key=${android.net.Uri.encode(value)}" }
-        .takeIf { it != "?" }.orEmpty()
-    fun visualLab(path: String = "") = if (path.isEmpty()) "visual_lab" else "visual_lab?path=${android.net.Uri.encode(path)}"
-    fun labVersion(versionId: String, record: Boolean = false) =
-        "lab_version/${android.net.Uri.encode(versionId)}" + if (record) "?record=true" else ""
-    fun subagentViewer(sessionId: String, stepId: String, index: Int) =
-        "subagent/${android.net.Uri.encode(sessionId)}/${android.net.Uri.encode(stepId)}/$index"
-}
-
-typealias ChatDestination = @Composable (
-    sessionId: String,
-    onNavigateBack: () -> Unit,
-    onNavigateToSession: (String) -> Unit,
-    onOpenDefaultModels: () -> Unit,
-    onOpenKnowledgeGraph: (String) -> Unit,
-    onOpenSubagent: (sessionId: String, stepId: String, index: Int) -> Unit,
-    onOpenTailscaleSettings: () -> Unit,
-) -> Unit
+import kotlinx.coroutines.withContext
 
 @Composable
 fun InfinityNavGraph(
@@ -212,7 +106,8 @@ fun InfinityNavGraph(
 
     LaunchedEffect(onboardingState.step) {
         if (onboardingState.step == OnboardingStep.RECORDING_SETUP &&
-            navController.currentDestination?.route != NavDestinations.RECORDING_SETUP) {
+            navController.currentDestination?.route != NavDestinations.RECORDING_SETUP
+        ) {
             navController.navigate(NavDestinations.RECORDING_SETUP) { launchSingleTop = true }
         }
     }
@@ -226,32 +121,32 @@ fun InfinityNavGraph(
         onOpenGenerationConsumed(request.requestId)
     }
 
-    val mainTabs = com.promenar.infinity.ui.rememberMainTabsState()
+    val mainTabs = rememberMainTabsState()
     val openLibraryMemory: () -> Unit = remember(mainTabs, navController) {
         {
-            mainTabs.openLibrary(com.promenar.infinity.ui.library.LibraryPageKeys.MEMORY)
+            mainTabs.openLibrary(LibraryPageKeys.MEMORY)
             navController.popBackStack(NavDestinations.MAIN_TAB_SCAFFOLD, inclusive = false)
         }
     }
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val settingsTwoPane = com.promenar.infinity.ui.settings.settingsTwoPaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
+    val configuration = LocalConfiguration.current
+    val settingsTwoPane = settingsTwoPaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
     // 窗口变宽：设置标签打开的整页设置子页收回到设置右列，主导航回到主标签页。
     LaunchedEffect(settingsTwoPane) {
-        if (!settingsTwoPane || mainTabs.selectedTab != com.promenar.infinity.ui.AppTab.SETTINGS) return@LaunchedEffect
+        if (!settingsTwoPane || mainTabs.selectedTab != AppTab.SETTINGS) return@LaunchedEffect
         val pages = NavControllerSettingsBackStack(navController).takeSettingsPagesAboveMainTabs() ?: return@LaunchedEffect
         mainTabs.settingsStack = pages
         mainTabs.settingsLastRoot = pages.first()
     }
-    val hubThreePane = com.promenar.infinity.ui.hub.hubThreePaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
+    val hubThreePane = hubThreePaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
     // 窗口变宽（展开折叠屏）：对话页打开的整页会话收进首页会话列，主导航回到主标签页。
     LaunchedEffect(hubThreePane) {
-        if (!hubThreePane || mainTabs.selectedTab != com.promenar.infinity.ui.AppTab.CHAT) return@LaunchedEffect
+        if (!hubThreePane || mainTabs.selectedTab != AppTab.CHAT) return@LaunchedEffect
         val pages = NavControllerSettingsBackStack(navController).takeHubPagesAboveMainTabs() ?: return@LaunchedEffect
         mainTabs.restoreHubStack(pages)
     }
     // 窗口变宽（展开折叠屏）：剧场打开的整页房间、建房页或角色/世界书编辑页收回剧场双栏右列。
     LaunchedEffect(settingsTwoPane) {
-        if (!settingsTwoPane || mainTabs.selectedTab != com.promenar.infinity.ui.AppTab.THEATER) return@LaunchedEffect
+        if (!settingsTwoPane || mainTabs.selectedTab != AppTab.THEATER) return@LaunchedEffect
         val route = NavControllerSettingsBackStack(navController).takeTheaterPageAboveMainTabs() ?: return@LaunchedEffect
         when (val target = parseTheaterPaneTarget(route)) {
             is TheaterPaneTarget.Room -> {
@@ -261,7 +156,8 @@ fun InfinityNavGraph(
             is TheaterPaneTarget.CreateRoom,
             is TheaterPaneTarget.CreateNovelRoom,
             is TheaterPaneTarget.EditCharacter,
-            is TheaterPaneTarget.EditLorebook -> {
+            is TheaterPaneTarget.EditLorebook,
+            -> {
                 mainTabs.theaterDetailRoute = route
             }
             null -> Unit
@@ -301,7 +197,7 @@ fun InfinityNavGraph(
         }
 
         composablePage(NavDestinations.MAIN_TAB_SCAFFOLD) {
-            com.promenar.infinity.ui.MainTabScaffold(
+            MainTabScaffold(
                 onNavigateToSecondary = { route ->
                     navController.navigate(route)
                 },
@@ -319,7 +215,7 @@ fun InfinityNavGraph(
 
         composablePage(
             route = NavDestinations.CHAT_HERO,
-            arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
+            arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
         ) { backStackEntry ->
             val sessionId = backStackEntry.arguments?.getString("sessionId") ?: ""
             ChatHeroDestination(
@@ -338,14 +234,14 @@ fun InfinityNavGraph(
 
         composablePage(
             route = NavDestinations.SUBAGENT_VIEWER_ROUTE,
-            arguments = SubagentViewerArguments,
+            arguments = SharedSubagentViewerArguments,
         ) { backStackEntry ->
             SubagentViewerDestination(app, backStackEntry, onBack = { navController.popBackStackFrom(backStackEntry) })
         }
 
         composablePage(
             route = NavDestinations.AGENT_EDIT,
-            arguments = listOf(navArgument("agentId") { type = NavType.StringType })
+            arguments = listOf(navArgument("agentId") { type = NavType.StringType }),
         ) { backStackEntry ->
             val agentId = backStackEntry.arguments?.getString("agentId") ?: ""
             AgentEditScreen(
@@ -363,14 +259,14 @@ fun InfinityNavGraph(
             arguments = listOf(
                 navArgument("workspaceRootUuid") { type = NavType.StringType },
                 navArgument("docId") { type = NavType.StringType },
-            )
+            ),
         ) { backStackEntry ->
             val workspaceRootUuid = backStackEntry.arguments?.getString("workspaceRootUuid") ?: ""
             val docId = backStackEntry.arguments?.getString("docId") ?: ""
             DocEditorScreen(
                 workspaceRootUuid = workspaceRootUuid,
                 docId = docId,
-                onNavigateBack = { navController.popBackStackFrom(backStackEntry) }
+                onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
             )
         }
 
@@ -433,6 +329,7 @@ fun InfinityNavGraph(
                 onOpenEnvironment = { navController.navigate(NavDestinations.LINUX_ENVIRONMENT) },
             )
         }
+
         composablePage(
             NavDestinations.COMMAND_OUTPUT,
             arguments = listOf("sessionId", "messageId", "toolCallId").map { navArgument(it) { type = NavType.StringType } },
@@ -478,7 +375,7 @@ fun InfinityNavGraph(
                 onRoomCreated = { roomId ->
                     mainTabs.theaterRoomId = roomId
                     mainTabs.theaterDetailRoute = null
-                    mainTabs.selectTab(com.promenar.infinity.ui.AppTab.THEATER)
+                    mainTabs.selectTab(AppTab.THEATER)
                     if (settingsTwoPane) {
                         navController.popBackStackFrom(backStackEntry)
                     } else {
@@ -497,7 +394,7 @@ fun InfinityNavGraph(
                 onRoomCreated = { roomId ->
                     mainTabs.theaterRoomId = roomId
                     mainTabs.theaterDetailRoute = null
-                    mainTabs.selectTab(com.promenar.infinity.ui.AppTab.THEATER)
+                    mainTabs.selectTab(AppTab.THEATER)
                     if (settingsTwoPane) {
                         navController.popBackStackFrom(backStackEntry)
                     } else {
@@ -541,7 +438,6 @@ fun InfinityNavGraph(
         }
     }
 }
-
 
 /** 会话页：整页与首页会话列共用，差别只在返回、打开别的会话与子代理查看页的去向。 */
 @Composable
@@ -606,14 +502,8 @@ private fun ChatHeroDestination(
     }
 }
 
-private val SubagentViewerArguments = listOf(
-    navArgument("sessionId") { type = NavType.StringType },
-    navArgument("stepId") { type = NavType.StringType },
-    navArgument("index") { type = NavType.IntType },
-)
-
 @Composable
-private fun SubagentViewerDestination(app: InfinityApplication, backStackEntry: androidx.navigation.NavBackStackEntry, onBack: () -> Unit) {
+private fun SubagentViewerDestination(app: InfinityApplication, backStackEntry: NavBackStackEntry, onBack: () -> Unit) {
     val owner = backStackEntry.arguments?.getString("sessionId").orEmpty()
     val stepId = backStackEntry.arguments?.getString("stepId").orEmpty()
     val index = backStackEntry.arguments?.getInt("index") ?: 0
@@ -622,8 +512,8 @@ private fun SubagentViewerDestination(app: InfinityApplication, backStackEntry: 
     var loaded by remember(owner, stepId) { mutableStateOf(initial != null) }
     val batch by remember(owner, stepId) { app.subagentRunStore.observe(owner, stepId).onEach { loaded = true } }
         .collectAsState(initial = initial)
-    val providerModels by com.promenar.infinity.data.manager.ProviderManager.getInstance().providerModels.collectAsState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val providerModels by ProviderManager.getInstance().providerModels.collectAsState()
+    val scope = rememberCoroutineScope()
     CompositionLocalProvider(com.promenar.infinity.ui.chat.LocalToolLiveOutput provides app.toolLiveOutputStore) {
         com.promenar.infinity.ui.chat.SubagentViewerScreen(
             batch = batch,
@@ -633,7 +523,7 @@ private fun SubagentViewerDestination(app: InfinityApplication, backStackEntry: 
                 com.promenar.infinity.ui.chat.resolveModelDisplayNames(modelId, emptyList(), providerModels)[modelId] ?: modelId
             },
             onBack = onBack,
-            onStop = { run -> scope.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { app.subagentControls.stop(owner, run.id) } } },
+            onStop = { run -> scope.launch { withContext(NonCancellable) { app.subagentControls.stop(owner, run.id) } } },
         )
     }
 }
@@ -659,15 +549,11 @@ private fun NavGraphBuilder.hubPaneDestinations(
             onOpenSubagent = { owner, stepId, index -> navigator.open(NavDestinations.subagentViewer(owner, stepId, index)) },
         )
     }
-    composablePage(route = NavDestinations.SUBAGENT_VIEWER_ROUTE, arguments = SubagentViewerArguments) { backStackEntry ->
+    composablePage(route = NavDestinations.SUBAGENT_VIEWER_ROUTE, arguments = SharedSubagentViewerArguments) { backStackEntry ->
         SubagentViewerDestination(app, backStackEntry, onBack = navigator::back)
     }
 }
 
-/**
- * 设置子页的注册：主导航（整页）与宽屏设置右列（[SettingsNavigator] 带 outside）共用。
- * 页面间跳转经 [navigator]，右列中打开终端、知识图谱与会话等整页内容时交给主导航；Linux 文件页留在右列。
- */
 /** “智能体运行”的四个页面：执行轮次与预算、内置工具、技能包、MCP 服务器。 */
 private fun NavGraphBuilder.agentRuntimeDestination(navigator: SettingsNavigator, route: String, section: AgentRuntimeSection) {
     composablePage(route) { entry ->
@@ -683,6 +569,10 @@ private fun NavGraphBuilder.agentRuntimeDestination(navigator: SettingsNavigator
     }
 }
 
+/**
+ * 设置子页的注册：主导航（整页）与宽屏设置右列（[SettingsNavigator] 带 outside）共用。
+ * 页面间跳转经 [navigator]，右列中打开终端、知识图谱与会话等整页内容时交给主导航；Linux 文件页留在右列。
+ */
 internal fun NavGraphBuilder.settingsDestinations(
     navigator: SettingsNavigator,
     /** 设置里长期记忆页的“在资料中管理”：切到资料页签的长期记忆。 */
@@ -737,8 +627,8 @@ internal fun NavGraphBuilder.settingsDestinations(
             navArgument("providerId") {
                 type = NavType.StringType
                 nullable = true
-            }
-        )
+            },
+        ),
     ) { backStackEntry ->
         navigator.Page(backStackEntry) {
             val app = LocalContext.current.applicationContext as InfinityApplication
@@ -775,7 +665,7 @@ internal fun NavGraphBuilder.settingsDestinations(
 
     composablePage(
         route = NavDestinations.PROVIDER_MODELS,
-        arguments = listOf(navArgument("providerId") { type = NavType.StringType })
+        arguments = listOf(navArgument("providerId") { type = NavType.StringType }),
     ) { backStackEntry ->
         navigator.Page(backStackEntry) {
             val providerId = backStackEntry.arguments?.getString("providerId") ?: ""
@@ -793,7 +683,7 @@ internal fun NavGraphBuilder.settingsDestinations(
     composablePage(NavDestinations.TOKEN_USAGE) { entry ->
         navigator.Page(entry) {
             TokenUsageScreen(
-                onNavigateBack = { navigator.back() }
+                onNavigateBack = { navigator.back() },
             )
         }
     }
@@ -966,7 +856,7 @@ internal fun NavGraphBuilder.settingsDestinations(
         navigator.Page(entry) {
             com.promenar.infinity.ui.settings.SshSettingsScreen(
                 onBack = { navigator.back() },
-                onOpenTerminal = { alias -> navigator.open("ssh_terminal/${android.net.Uri.encode(alias)}") },
+                onOpenTerminal = { alias -> navigator.open("ssh_terminal/${encodeRouteComponent(alias)}") },
                 onOpenTailscale = { navigator.open(NavDestinations.TAILSCALE_CONFIG) },
                 onOpenSshKeys = { navigator.open(NavDestinations.KEYCHAIN_SSH_KEYS) },
             )
@@ -1044,7 +934,7 @@ internal fun NavGraphBuilder.settingsDestinations(
         navigator.Page(entry) {
             ProviderListScreen(
                 onNavigateToSecondary = { route -> navigator.open(route) },
-                onNavigateBack = { navigator.back() }
+                onNavigateBack = { navigator.back() },
             )
         }
     }
@@ -1070,7 +960,7 @@ internal fun NavGraphBuilder.settingsDestinations(
     composablePage(NavDestinations.BACKUP_SETTINGS) { entry ->
         navigator.Page(entry) {
             BackupSettingsScreen(
-                onNavigateBack = { navigator.back() }
+                onNavigateBack = { navigator.back() },
             )
         }
     }
@@ -1089,7 +979,7 @@ internal fun NavGraphBuilder.settingsDestinations(
         composablePage(NavDestinations.LOCAL_MODELS) { entry ->
             navigator.Page(entry) {
                 LocalModelsScreen(
-                    onNavigateBack = { navigator.back() }
+                    onNavigateBack = { navigator.back() },
                 )
             }
         }

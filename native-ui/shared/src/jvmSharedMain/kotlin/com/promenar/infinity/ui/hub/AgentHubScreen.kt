@@ -1,40 +1,62 @@
 package com.promenar.infinity.ui.hub
 
-import com.promenar.infinity.ui.common.InfinityScrollingLine
-import androidx.compose.animation.Crossfade
-import com.promenar.infinity.domain.generation.GenerationPhase
-import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
-import com.promenar.infinity.ui.common.GenerationDots
-import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
-import com.promenar.infinity.ui.common.motion.generationMotionPhase
-import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
-import com.promenar.infinity.ui.theme.InfinityMotion
-
-import androidx.compose.runtime.key
-
-import androidx.compose.animation.core.tween
-
-import androidx.compose.animation.animateContentSize
-
 import androidx.compose.animation.AnimatedContent
-
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import com.promenar.infinity.ui.common.infinityContextClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import kotlinx.coroutines.launch
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,79 +67,165 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.material3.LocalTextStyle
-import com.promenar.infinity.R
 import com.promenar.infinity.data.agent.PresetAgentDisplay
-import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.LoopStatus
+import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.Session
-import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
+import com.promenar.infinity.domain.generation.GenerationPhase
+import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
 import com.promenar.infinity.domain.model.Agent
-import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.usecase.AgentCreationType
-import com.promenar.infinity.ui.settings.SettingsViewModel
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_edit_delete_confirm
+import com.promenar.infinity.resources.agent_edit_delete_title
+import com.promenar.infinity.resources.agent_edit_prompt_hint
+import com.promenar.infinity.resources.agent_edit_prompt_placeholder
+import com.promenar.infinity.resources.ask_card_status_queued
+import com.promenar.infinity.resources.ask_card_status_waiting
+import com.promenar.infinity.resources.branch_label
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.common_cd_pin
+import com.promenar.infinity.resources.common_cd_unpin
+import com.promenar.infinity.resources.common_search_no_results
+import com.promenar.infinity.resources.common_state_collapsed
+import com.promenar.infinity.resources.common_state_expanded
+import com.promenar.infinity.resources.hub_agent_session_count
+import com.promenar.infinity.resources.hub_btn_add_agent
+import com.promenar.infinity.resources.hub_cd_agent_actions
+import com.promenar.infinity.resources.hub_cd_session_actions
+import com.promenar.infinity.resources.hub_dialog_add_title
+import com.promenar.infinity.resources.hub_dialog_label_model
+import com.promenar.infinity.resources.hub_dialog_label_name
+import com.promenar.infinity.resources.hub_dialog_label_prompt
+import com.promenar.infinity.resources.hub_dialog_placeholder_select_model
+import com.promenar.infinity.resources.hub_empty_title
+import com.promenar.infinity.resources.hub_new_chat
+import com.promenar.infinity.resources.hub_section_agents
+import com.promenar.infinity.resources.hub_section_pinned
+import com.promenar.infinity.resources.hub_section_recent
+import com.promenar.infinity.resources.hub_section_sessions
+import com.promenar.infinity.resources.hub_session_awaiting_approval
+import com.promenar.infinity.resources.hub_session_untitled
+import com.promenar.infinity.resources.hub_sessions_empty
+import com.promenar.infinity.resources.nav_tab_chat
+import com.promenar.infinity.resources.sessions_operation_failed
+import com.promenar.infinity.resources.sessions_tag_pinned
+import com.promenar.infinity.resources.shared_btn_add
+import com.promenar.infinity.resources.shared_btn_delete
+import com.promenar.infinity.resources.shared_btn_edit
+import com.promenar.infinity.resources.ux2_agent_dialog_prompt_optional
+import com.promenar.infinity.resources.ux2_agent_dialog_type
+import com.promenar.infinity.resources.ux2_agent_type_agent
+import com.promenar.infinity.resources.ux2_agent_type_agent_desc
+import com.promenar.infinity.resources.ux2_agent_type_chat
+import com.promenar.infinity.resources.ux2_agent_type_chat_desc
+import com.promenar.infinity.startup.StartupIssue
+import com.promenar.infinity.ui.common.AgentAvatar
+import com.promenar.infinity.ui.common.EditorMode
+import com.promenar.infinity.ui.common.GenerationDots
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuDivider
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
+import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityTabHeader
+import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
+import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.ModelBrandIcon
+import com.promenar.infinity.ui.common.ModelPicker
+import com.promenar.infinity.ui.common.ModelSelectionUiModel
+import com.promenar.infinity.ui.common.ProvideGroupedPress
+import com.promenar.infinity.ui.common.UnifiedPromptEditor
+import com.promenar.infinity.ui.common.ambientGlassInfiltration
+import com.promenar.infinity.ui.common.infinityContextClickable
+import com.promenar.infinity.ui.common.infinityMenuHost
+import com.promenar.infinity.ui.common.infinityMenuTouch
+import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
+import com.promenar.infinity.ui.common.motion.generationMotionPhase
+import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
+import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
+import com.promenar.infinity.ui.common.toModelSelectionUiModel
+import com.promenar.infinity.ui.startup.LinuxUnavailableBanner
+import com.promenar.infinity.ui.startup.StartupIssuesBanner
 import com.promenar.infinity.ui.testing.UiTags
-import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.rememberLastPositive
+import com.promenar.infinity.ui.workspace.DeleteSessionDialog
+import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import com.promenar.infinity.ui.common.InfinityMenuItem
-import com.promenar.infinity.ui.common.InfinityDropdownMenu
-import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
-import com.promenar.infinity.ui.common.infinityMenuTouch
-import com.promenar.infinity.ui.common.infinityMenuHost
-import com.promenar.infinity.ui.common.InfinityMenuDivider
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 // =====================================================================================
-// Route —— 拥有 ViewModel、localized preset display 映射与 overlay 状态
+// 跨平台 Route —— 消费显式注入的 ViewModel、模型目录、生成态与平台操作回调
 // =====================================================================================
 
 @Composable
 fun AgentHubScreen(
+    viewModel: AgentHubViewModel,
+    sessionListViewModel: SessionListViewModel,
+    allModels: List<ModelInfo>,
+    activeGeneration: Map<String, GenerationTaskSnapshot>,
     onNavigateToChat: (String) -> Unit,
     onNavigateToAgentEdit: (String) -> Unit,
     onOpenLinuxEnvironment: () -> Unit = {},
     /** 内屏三列：点会话改为在右侧会话列选中；为 null 时打开整页会话。 */
     threePane: HubThreePaneHost? = null,
+    defaultModelId: String = "",
+    startupIssues: List<StartupIssue> = emptyList(),
+    linuxAffectedCount: Int = 0,
+    onRemoveBranchWorktree: (suspend (String) -> Unit)? = null,
+    loadWorkspaceSummary: (suspend (String) -> DeleteSessionFileSummary?)? = null,
+    loadWorktreeBranch: (suspend (String) -> String?)? = null,
+    startupIssuesSheetSlot: (@Composable (
+        onDismiss: () -> Unit,
+        diagnosisAgentId: (List<StartupIssue>) -> String?,
+        onOpenSession: (String) -> Unit,
+    ) -> Unit)? = null,
 ) {
-    val context = LocalContext.current
     val deleteScope = rememberCoroutineScope()
-    val viewModel: AgentHubViewModel = viewModel(
-        factory = AgentHubViewModel.factory(context.applicationContext as android.app.Application),
-    )
-    val sessionListViewModel: SessionListViewModel = viewModel(
-        factory = SessionListViewModel.factory(context.applicationContext as android.app.Application),
-    )
-    LaunchedEffect(Unit) {
+    val capabilities = LocalPlatformCapabilities.current
+    LaunchedEffect(sessionListViewModel) {
         // 全量刷新会话目录，供“置顶”“最近”、各助手会话计数与展开列表使用
         sessionListViewModel.loadSessions()
     }
     val operationFailed by sessionListViewModel.operationFailed.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
-    val operationFailedMessage = stringResource(R.string.sessions_operation_failed)
+    val operationFailedMessage = stringResource(Res.string.sessions_operation_failed)
     LaunchedEffect(operationFailed) {
         if (operationFailed) {
             snackbarHostState.showSnackbar(operationFailedMessage)
@@ -127,8 +235,6 @@ fun AgentHubScreen(
     val agents by viewModel.agents.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val allSessions by sessionListViewModel.sessions.collectAsState()
-    val activeGeneration by (context.applicationContext as com.promenar.infinity.InfinityApplication)
-        .generationCoordinator.sessions.collectAsState()
     val sessionsByAgent = remember(allSessions) {
         allSessions.groupBy { it.agentId }
     }
@@ -143,6 +249,7 @@ fun AgentHubScreen(
     val createSession: (String, (String) -> Unit) -> Unit = { agentId, open ->
         sessionListViewModel.createSession(agentId) { sessionId -> open(sessionId) }
     }
+
     // 列表本身与它的弹窗：三列时放在列表列里，点会话在会话列选中。
     @Composable
     fun HubListContent(openChat: (String) -> Unit, selectedSessionId: String?, closeSessions: (Set<String>) -> Unit = {}) {
@@ -155,6 +262,7 @@ fun AgentHubScreen(
         var agentToDelete by remember { mutableStateOf<String?>(null) }
         var pendingDeleteSessionId by remember { mutableStateOf<String?>(null) }
         var searchActive by rememberSaveable { mutableStateOf(false) }
+        var showStartupIssues by remember { mutableStateOf(false) }
 
         val state = AgentHubScreenState(
             displayAgents = displayAgents,
@@ -197,73 +305,67 @@ fun AgentHubScreen(
             onDeleteSession = { sessionId, retentionMode, removeWorktree ->
                 closeSessions(setOf(sessionId))
                 pendingDeleteSessionId = null
-                val branchApp = context.applicationContext as? com.promenar.infinity.InfinityApplication
-                if (removeWorktree && branchApp != null) {
+                // 未向用户展示文件保留选项时（如桌面端或无私有空间摘要），收口为直接删除，避免回传默认归档枚举触发保护异常。
+                val effectiveRetentionMode = if (loadWorkspaceSummary == null) {
+                    SessionFileRetentionMode.DELETE
+                } else {
+                    retentionMode
+                }
+                if (removeWorktree && onRemoveBranchWorktree != null) {
                     deleteScope.launch {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                            com.promenar.infinity.ui.workspace.removeBranchWorktree(context, branchApp.branchControls, sessionId)
+                        withContext(NonCancellable) {
+                            onRemoveBranchWorktree(sessionId)
                         }
-                        sessionListViewModel.deleteSession(sessionId, retentionMode)
+                        sessionListViewModel.deleteSession(sessionId, effectiveRetentionMode)
                     }
                 } else {
-                    sessionListViewModel.deleteSession(sessionId, retentionMode)
+                    sessionListViewModel.deleteSession(sessionId, effectiveRetentionMode)
                 }
             },
-            loadWorkspaceSummary = (LocalContext.current.applicationContext as? com.promenar.infinity.InfinityApplication)
-                ?.let { app -> app::privateWorkspaceSummary },
-            loadWorktreeBranch = (LocalContext.current.applicationContext as? com.promenar.infinity.InfinityApplication)
-                ?.let { app -> com.promenar.infinity.ui.workspace.worktreeBranchLoader(app) },
+            loadWorkspaceSummary = loadWorkspaceSummary,
+            loadWorktreeBranch = loadWorktreeBranch,
         )
 
-        // 启动自检问题：照常进入，列表顶部提示受影响的范围，点开处置或交给 Agent 诊断。
-        val app = LocalContext.current.applicationContext as? com.promenar.infinity.InfinityApplication
-        val startupIssues = app?.startupIssues?.collectAsState()?.value.orEmpty()
-        var showStartupIssues by remember { mutableStateOf(false) }
-        // 启动时的非阻断提示：Linux 不可用时列出受影响的 Linux 会话数；环境状态变化后重新统计。
-        val linuxState = app?.linux?.runtime?.state?.collectAsState()?.value
-        var linuxAffected by remember { mutableStateOf(0) }
-        LaunchedEffect(app, linuxState) {
-            linuxAffected = if (app == null || !com.promenar.infinity.distribution.DistributionCapabilities.linuxRuntimeAvailable) 0 else runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.sessionRunModes.startupCheck().affectedSessionCount }
-            }.getOrDefault(0)
-        }
+        val effectiveLinuxAffected = if (capabilities.supportsLocalLinuxRuntime) linuxAffectedCount else 0
         AgentHubScreenContent(
             state = state,
             actions = actions,
             snackbarHostState = snackbarHostState,
             startupBanner = {
-                val shownIssueCount = com.promenar.infinity.ui.theme.rememberLastPositive(startupIssues.size)
-                val shownLinuxAffected = com.promenar.infinity.ui.theme.rememberLastPositive(linuxAffected)
+                val shownIssueCount = rememberLastPositive(startupIssues.size)
+                val shownLinuxAffected = rememberLastPositive(effectiveLinuxAffected)
                 AnimatedVisibility(
                     visible = startupIssues.isNotEmpty(),
                     enter = InfinityMotion.expandIn,
                     exit = InfinityMotion.shrinkOut,
                 ) {
-                    com.promenar.infinity.ui.startup.StartupIssuesBanner(shownIssueCount, onOpen = { showStartupIssues = true })
+                    StartupIssuesBanner(shownIssueCount, onOpen = { showStartupIssues = true })
                 }
                 AnimatedVisibility(
-                    visible = linuxAffected > 0,
+                    visible = effectiveLinuxAffected > 0,
                     enter = InfinityMotion.expandIn,
                     exit = InfinityMotion.shrinkOut,
                 ) {
-                    com.promenar.infinity.ui.startup.LinuxUnavailableBanner(shownLinuxAffected, onOpen = onOpenLinuxEnvironment)
+                    LinuxUnavailableBanner(shownLinuxAffected, onOpen = onOpenLinuxEnvironment)
                 }
             },
         )
-        if (showStartupIssues && app != null) {
-            com.promenar.infinity.ui.startup.StartupIssuesSheet(
-                onDismiss = { showStartupIssues = false },
-                diagnosisAgentId = { issues ->
+        if (showStartupIssues && startupIssuesSheetSlot != null) {
+            startupIssuesSheetSlot(
+                { showStartupIssues = false },
+                { issues ->
                     issues.firstNotNullOfOrNull { issue ->
                         allSessions.firstOrNull { it.id == issue.scope.id }?.agentId
                     } ?: displayAgents.firstOrNull()?.agent?.id
                 },
-                onOpenSession = openChat,
+                openChat,
             )
         }
 
         if (state.showAddDialog) {
             AddAgentDialog(
+                allModels = allModels,
+                defaultModelId = defaultModelId,
                 onDismiss = actions.onCancelAdd,
                 onConfirm = actions.onCreateAgent,
             )
@@ -291,7 +393,7 @@ fun AgentHubScreen(
 }
 
 // =====================================================================================
-// AddAgentDialog —— overlay，依赖 ProviderManager / SettingsViewModel，由 Route 持有
+// AddAgentDialog —— overlay，仅消费显式模型列表与默认模型 ID
 // =====================================================================================
 
 internal data class AddAgentModelDisplay(
@@ -336,25 +438,19 @@ internal fun resolveAddAgentModelDisplay(
 
 @Composable
 private fun AddAgentDialog(
+    allModels: List<ModelInfo>,
+    defaultModelId: String,
     onDismiss: () -> Unit,
-    onConfirm: (String, AgentCreationType, String, String) -> Unit
+    onConfirm: (String, AgentCreationType, String, String) -> Unit,
 ) {
-    val pm = ProviderManager.getInstance()
-    val defaultModel by pm.summaryModelId.collectAsState()
-
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(AgentCreationType.CHAT) }
-    var model by remember { mutableStateOf(defaultModel) }
+    var model by remember { mutableStateOf(defaultModelId) }
     var selectedModelName by remember { mutableStateOf<String?>(null) }
     var systemPrompt by remember { mutableStateOf("") }
     var showPromptEditor by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
-    val settingsViewModel: SettingsViewModel = viewModel(
-        factory = SettingsViewModel.factory(context.applicationContext as android.app.Application)
-    )
-    val allModels by settingsViewModel.providerModels.collectAsState()
     val resolver = ModelCatalogRuntime.resolver
     val resolvedModels = remember(allModels, resolver) {
         allModels.map { it.toModelSelectionUiModel(resolver) }
@@ -375,10 +471,10 @@ private fun AddAgentDialog(
             systemPrompt = it
             Result.success(Unit)
         },
-        title = stringResource(R.string.hub_dialog_label_prompt),
+        title = stringResource(Res.string.hub_dialog_label_prompt),
         initialText = systemPrompt,
-        placeholder = stringResource(R.string.agent_edit_prompt_placeholder),
-        mode = EditorMode.DIALOG
+        placeholder = stringResource(Res.string.agent_edit_prompt_placeholder),
+        mode = EditorMode.DIALOG,
     )
 
     ModelPicker(
@@ -391,15 +487,15 @@ private fun AddAgentDialog(
             selectedModelName = modelName
             showModelPicker = false
         },
-        currentModelId = model
+        currentModelId = model,
     )
 
     InfinityConfirmDialog(
         onDismissRequest = onDismiss,
-        title = stringResource(R.string.hub_dialog_add_title),
+        title = stringResource(Res.string.hub_dialog_add_title),
         message = "",
-        confirmText = stringResource(R.string.shared_btn_add),
-        cancelText = stringResource(R.string.common_btn_cancel),
+        confirmText = stringResource(Res.string.shared_btn_add),
+        cancelText = stringResource(Res.string.common_btn_cancel),
         onConfirm = { onConfirm(name, type, model, systemPrompt) },
         onCancel = onDismiss,
         confirmEnabled = name.isNotBlank(),
@@ -409,8 +505,8 @@ private fun AddAgentDialog(
                     textStyle = LocalTextStyle.current.forInput(),
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.hub_dialog_label_name)) },
-                    modifier = Modifier.fillMaxWidth()
+                    label = { Text(stringResource(Res.string.hub_dialog_label_name)) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 AgentTypeSelector(type = type, onSelect = { type = it })
 
@@ -423,14 +519,14 @@ private fun AddAgentDialog(
                         .clickable { showModelPicker = true },
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         modelDisplay?.brandModelId?.let { brandId ->
                             ModelBrandIcon(
@@ -445,16 +541,16 @@ private fun AddAgentDialog(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.hub_dialog_label_model),
+                                text = stringResource(Res.string.hub_dialog_label_model),
                                 style = InfinityTypography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = modelDisplay?.displayName ?: stringResource(R.string.hub_dialog_placeholder_select_model),
+                                text = modelDisplay?.displayName ?: stringResource(Res.string.hub_dialog_placeholder_select_model),
                                 style = InfinityTypography.bodyMedium,
                                 color = if (modelDisplay != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
                             )
                             modelDisplay?.providerName?.let { providerLabel ->
                                 Text(
@@ -470,7 +566,7 @@ private fun AddAgentDialog(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -484,21 +580,21 @@ private fun AddAgentDialog(
                         .clickable { showPromptEditor = true },
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = stringResource(R.string.ux2_agent_dialog_prompt_optional),
+                            text = stringResource(Res.string.ux2_agent_dialog_prompt_optional),
                             style = InfinityTypography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = systemPrompt.ifBlank { stringResource(R.string.agent_edit_prompt_hint) },
+                            text = systemPrompt.ifBlank { stringResource(Res.string.agent_edit_prompt_hint) },
                             style = InfinityTypography.bodyMedium,
                             color = if (systemPrompt.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -518,14 +614,14 @@ private fun AgentTypeSelector(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = stringResource(R.string.ux2_agent_dialog_type),
+            text = stringResource(Res.string.ux2_agent_dialog_type),
             style = InfinityTypography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         InfinitySegmentedControl(
             segments = listOf(
-                InfinitySegment(AgentCreationType.CHAT, stringResource(R.string.ux2_agent_type_chat), tag = UiTags.HUB_ADD_DIALOG_TYPE_CHAT),
-                InfinitySegment(AgentCreationType.AGENT, stringResource(R.string.ux2_agent_type_agent), tag = UiTags.HUB_ADD_DIALOG_TYPE_AGENT),
+                InfinitySegment(AgentCreationType.CHAT, stringResource(Res.string.ux2_agent_type_chat), tag = UiTags.HUB_ADD_DIALOG_TYPE_CHAT),
+                InfinitySegment(AgentCreationType.AGENT, stringResource(Res.string.ux2_agent_type_agent), tag = UiTags.HUB_ADD_DIALOG_TYPE_AGENT),
             ),
             selected = type,
             onSelect = onSelect,
@@ -534,7 +630,7 @@ private fun AgentTypeSelector(
         )
         Text(
             text = stringResource(
-                if (type == AgentCreationType.CHAT) R.string.ux2_agent_type_chat_desc else R.string.ux2_agent_type_agent_desc,
+                if (type == AgentCreationType.CHAT) Res.string.ux2_agent_type_chat_desc else Res.string.ux2_agent_type_agent_desc,
             ),
             style = InfinityTypography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -604,10 +700,10 @@ internal data class AgentHubScreenActions(
     val onCancelDeleteSession: () -> Unit = {},
     val onDeleteSession: (
         sessionId: String,
-        retentionMode: com.promenar.infinity.domain.session.SessionFileRetentionMode,
+        retentionMode: SessionFileRetentionMode,
         removeWorktree: Boolean,
     ) -> Unit = { _, _, _ -> },
-    val loadWorkspaceSummary: (suspend (String) -> com.promenar.infinity.domain.workspace.PrivateWorkspaceSummary?)? = null,
+    val loadWorkspaceSummary: (suspend (String) -> DeleteSessionFileSummary?)? = null,
     val loadWorktreeBranch: (suspend (String) -> String?)? = null,
 )
 
@@ -733,141 +829,142 @@ internal fun AgentHubScreenContent(
                 },
             ),
     ) {
-    Scaffold(
-        modifier = Modifier.testTag(UiTags.HUB_ROOT),
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
-                InfinityTabHeader(
-                    title = stringResource(R.string.nav_tab_chat),
-                    searchActive = state.searchActive,
-                    query = state.searchQuery,
-                    onQueryChange = actions.onSearch,
-                    onSearchActiveChange = actions.onSearchActiveChange.takeIf { state.displayAgents.isNotEmpty() },
-                    searchFieldTag = UiTags.HUB_SEARCH,
-                ) {
-                    HubNewChatAction(
-                        agents = state.displayAgents,
-                        onCreateSession = actions.onCreateSession,
-                        onRequestAdd = actions.onRequestAdd,
-                    )
-                }
-                startupBanner()
-            }
-        },
-    ) { paddingValues ->
-        if (state.pendingDeleteAgentId != null) {
-            InfinityConfirmDialog(
-                title = stringResource(R.string.agent_edit_delete_title),
-                message = agentDeleteMessage(state.sessionsByAgent[state.pendingDeleteAgentId].orEmpty().size),
-                confirmText = stringResource(R.string.agent_edit_delete_confirm),
-                onConfirm = {
-                    state.pendingDeleteAgentId?.let(actions.onConfirmDelete)
-                },
-                onCancel = actions.onCancelDelete,
-                onDismissRequest = actions.onCancelDelete,
-                isDestructive = true,
-            )
-        }
-        state.pendingDeleteSessionId?.let { sessionId ->
-            com.promenar.infinity.ui.workspace.DeleteSessionDialog(
-                sessionId = sessionId,
-                loadSummary = actions.loadWorkspaceSummary,
-                onConfirm = { retentionMode, removeWorktree -> actions.onDeleteSession(sessionId, retentionMode, removeWorktree) },
-                loadWorktreeBranch = actions.loadWorktreeBranch,
-                onCancel = actions.onCancelDeleteSession,
-            )
-        }
-
-        // 无助手、搜索无结果与列表之间交叉淡入。
-        AnimatedContent(
-            targetState = when {
-                state.displayAgents.isEmpty() -> 0
-                searching && sections.isEmpty -> 1
-                else -> 2
-            },
-            transitionSpec = { InfinityMotion.fadeThrough() },
-            label = "hub_content_phase",
-        ) { phase ->
-            when (phase) {
-                0 -> EmptyAgentState(
-                    onCreateAgent = actions.onRequestAdd,
-                    modifier = Modifier.padding(paddingValues),
-                )
-
-                1 -> HubSearchEmptyState(modifier = Modifier.padding(paddingValues))
-
-                else -> ProvideGroupedPress {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag(UiTags.HUB_AGENT_LIST),
-                        contentPadding = PaddingValues(
-                            top = paddingValues.calculateTopPadding() + InfinitySpacing.Small,
-                            bottom = paddingValues.calculateBottomPadding() + InfinitySpacing.XLarge,
-                        ),
+        Scaffold(
+            modifier = Modifier.testTag(UiTags.HUB_ROOT),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
+                    InfinityTabHeader(
+                        title = stringResource(Res.string.nav_tab_chat),
+                        searchActive = state.searchActive,
+                        query = state.searchQuery,
+                        onQueryChange = actions.onSearch,
+                        onSearchActiveChange = actions.onSearchActiveChange.takeIf { state.displayAgents.isNotEmpty() },
+                        searchFieldTag = UiTags.HUB_SEARCH,
                     ) {
-                        if (sections.pinnedSessions.isNotEmpty()) {
-                            item(key = "pinned") {
-                                HubSessionSection(
-                                    modifier = Modifier.animateItem(),
-                                    title = stringResource(R.string.hub_section_pinned),
-                                    entries = sections.pinnedSessions,
-                                    activity = state.sessionActivity,
-                                    generation = state.sessionGeneration,
-                                    selectedSessionId = state.selectedSessionId,
-                                    actions = actions,
-                                )
+                        HubNewChatAction(
+                            agents = state.displayAgents,
+                            onCreateSession = actions.onCreateSession,
+                            onRequestAdd = actions.onRequestAdd,
+                        )
+                    }
+                    startupBanner()
+                }
+            },
+        ) { paddingValues ->
+            if (state.pendingDeleteAgentId != null) {
+                InfinityConfirmDialog(
+                    title = stringResource(Res.string.agent_edit_delete_title),
+                    message = agentDeleteMessage(state.sessionsByAgent[state.pendingDeleteAgentId].orEmpty().size),
+                    confirmText = stringResource(Res.string.agent_edit_delete_confirm),
+                    onConfirm = {
+                        state.pendingDeleteAgentId.let(actions.onConfirmDelete)
+                    },
+                    onCancel = actions.onCancelDelete,
+                    onDismissRequest = actions.onCancelDelete,
+                    isDestructive = true,
+                )
+            }
+            state.pendingDeleteSessionId?.let { sessionId ->
+                DeleteSessionDialog(
+                    sessionId = sessionId,
+                    loadSummary = actions.loadWorkspaceSummary,
+                    onConfirm = { retentionMode, removeWorktree -> actions.onDeleteSession(sessionId, retentionMode, removeWorktree) },
+                    loadWorktreeBranch = actions.loadWorktreeBranch,
+                    onCancel = actions.onCancelDeleteSession,
+                )
+            }
+
+            // 无助手、搜索无结果与列表之间交叉淡入。
+            AnimatedContent(
+                targetState = when {
+                    state.displayAgents.isEmpty() -> 0
+                    searching && sections.isEmpty -> 1
+                    else -> 2
+                },
+                transitionSpec = { InfinityMotion.fadeThrough() },
+                label = "hub_content_phase",
+            ) { phase ->
+                when (phase) {
+                    0 -> EmptyAgentState(
+                        onCreateAgent = actions.onRequestAdd,
+                        modifier = Modifier.padding(paddingValues),
+                    )
+
+                    1 -> HubSearchEmptyState(modifier = Modifier.padding(paddingValues))
+
+                    else -> ProvideGroupedPress {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag(UiTags.HUB_AGENT_LIST),
+                            contentPadding = PaddingValues(
+                                top = paddingValues.calculateTopPadding() + InfinitySpacing.Small,
+                                bottom = paddingValues.calculateBottomPadding() + InfinitySpacing.XLarge,
+                            ),
+                        ) {
+                            if (sections.pinnedSessions.isNotEmpty()) {
+                                item(key = "pinned") {
+                                    HubSessionSection(
+                                        modifier = Modifier.animateItem(),
+                                        title = stringResource(Res.string.hub_section_pinned),
+                                        entries = sections.pinnedSessions,
+                                        activity = state.sessionActivity,
+                                        generation = state.sessionGeneration,
+                                        selectedSessionId = state.selectedSessionId,
+                                        actions = actions,
+                                    )
+                                }
                             }
-                        }
-                        if (sections.sessions.isNotEmpty()) {
-                            item(key = "sessions") {
-                                HubSessionSection(
-                                    modifier = Modifier.animateItem(),
-                                    title = stringResource(if (searching) R.string.hub_section_sessions else R.string.hub_section_recent),
-                                    entries = sections.sessions,
-                                    activity = state.sessionActivity,
-                                    generation = state.sessionGeneration,
-                                    selectedSessionId = state.selectedSessionId,
-                                    actions = actions,
-                                )
+                            if (sections.sessions.isNotEmpty()) {
+                                item(key = "sessions") {
+                                    HubSessionSection(
+                                        modifier = Modifier.animateItem(),
+                                        title = stringResource(if (searching) Res.string.hub_section_sessions else Res.string.hub_section_recent),
+                                        entries = sections.sessions,
+                                        activity = state.sessionActivity,
+                                        generation = state.sessionGeneration,
+                                        selectedSessionId = state.selectedSessionId,
+                                        actions = actions,
+                                    )
+                                }
                             }
-                        }
-                        if (sections.agents.isNotEmpty() || !searching) {
-                            item(key = "agents") {
-                                InfinitySettingsSection(
-                                    title = stringResource(R.string.hub_section_agents),
-                                    headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                                    modifier = Modifier.animateItem(),
-                                ) {
-                                    sections.agents.forEach { entry ->
-                                        val agentId = entry.item.agent.id
-                                        key(agentId) {
-                                        val expanded = expandedAgentId == agentId
-                                        HubAgentRow(
-                                            entry = entry,
-                                            expanded = expanded,
-                                            onToggleExpand = {
-                                                // 展开与收起分别使用开/关两档轻振，与开关控件的触感一致。
-                                                haptics.toggle(!expanded)
-                                                expandedAgentId = if (expanded) null else agentId
-                                            },
-                                            onTogglePin = { actions.onTogglePin(agentId) },
-                                            onEdit = { actions.onEdit(agentId) },
-                                            onDelete = { actions.onRequestDelete(agentId) },
-                                        )
-                                        AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                                            HubAgentSessions(
-                                                sessions = state.sessionsByAgent[agentId].orEmpty(),
-                                                activity = state.sessionActivity,
-                                                generation = state.sessionGeneration,
-                                                selectedSessionId = state.selectedSessionId,
-                                                actions = actions,
-                                            )
-                                        }
+                            if (sections.agents.isNotEmpty() || !searching) {
+                                item(key = "agents") {
+                                    InfinitySettingsSection(
+                                        title = stringResource(Res.string.hub_section_agents),
+                                        headerStartPadding = InfinitySpacing.ScreenHorizontal,
+                                        modifier = Modifier.animateItem(),
+                                    ) {
+                                        sections.agents.forEach { entry ->
+                                            val agentId = entry.item.agent.id
+                                            key(agentId) {
+                                                val expanded = expandedAgentId == agentId
+                                                HubAgentRow(
+                                                    entry = entry,
+                                                    expanded = expanded,
+                                                    onToggleExpand = {
+                                                        // 展开与收起分别使用开/关两档轻振，与开关控件的触感一致。
+                                                        haptics.toggle(!expanded)
+                                                        expandedAgentId = if (expanded) null else agentId
+                                                    },
+                                                    onTogglePin = { actions.onTogglePin(agentId) },
+                                                    onEdit = { actions.onEdit(agentId) },
+                                                    onDelete = { actions.onRequestDelete(agentId) },
+                                                )
+                                                AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
+                                                    HubAgentSessions(
+                                                        sessions = state.sessionsByAgent[agentId].orEmpty(),
+                                                        activity = state.sessionActivity,
+                                                        generation = state.sessionGeneration,
+                                                        selectedSessionId = state.selectedSessionId,
+                                                        actions = actions,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -877,7 +974,6 @@ internal fun AgentHubScreenContent(
                 }
             }
         }
-    }
     }
 }
 
@@ -927,7 +1023,7 @@ private fun HubNewChatAction(
     onRequestAdd: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val actionLabel = stringResource(R.string.hub_new_chat)
+    val actionLabel = stringResource(Res.string.hub_new_chat)
     Box {
         InfinityTabHeaderCircleAction(
             icon = Icons.Rounded.Add,
@@ -960,7 +1056,7 @@ internal fun HubNewChatMenu(
         minWidth = 200.dp,
     ) {
         Text(
-            text = stringResource(R.string.hub_new_chat),
+            text = stringResource(Res.string.hub_new_chat),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.Small),
@@ -1001,7 +1097,7 @@ internal fun HubNewChatMenu(
                     modifier = Modifier.size(20.dp),
                 )
             },
-            text = { Text(stringResource(R.string.hub_btn_add_agent), style = InfinityTypography.labelLarge) },
+            text = { Text(stringResource(Res.string.hub_btn_add_agent), style = InfinityTypography.labelLarge) },
             onClick = {
                 onDismiss()
                 onRequestAdd()
@@ -1030,12 +1126,12 @@ private fun HubSessionRow(
     horizontalPadding: Dp = InfinitySpacing.RowHorizontal,
 ) {
     val isBranch = session.parentSessionId != null
-    val branchState = stringResource(R.string.branch_label)
+    val branchState = stringResource(Res.string.branch_label)
     var menuExpanded by remember { mutableStateOf(false) }
     val menuTouch = rememberInfinityMenuTouch()
-    val pinLabel = stringResource(if (session.isPinned) R.string.common_cd_unpin else R.string.common_cd_pin)
-    val deleteLabel = stringResource(R.string.shared_btn_delete)
-    val pinnedState = stringResource(R.string.sessions_tag_pinned)
+    val pinLabel = stringResource(if (session.isPinned) Res.string.common_cd_unpin else Res.string.common_cd_pin)
+    val deleteLabel = stringResource(Res.string.shared_btn_delete)
+    val pinnedState = stringResource(Res.string.sessions_tag_pinned)
     val activityState = activity?.let { stringResource(hubSessionActivityLabel(it)) }
     val time = remember(session.updatedAt) {
         formatHubSessionTime(session.updatedAt, System.currentTimeMillis())
@@ -1043,7 +1139,7 @@ private fun HubSessionRow(
     val chrome = LocalFrostedChromeMaterial.current
     Box {
         InfinitySettingsRowLayout(
-            title = session.title.ifBlank { stringResource(R.string.hub_session_untitled) },
+            title = session.title.ifBlank { stringResource(Res.string.hub_session_untitled) },
             subtitle = subtitle,
             // 会话行固定单行：长标题横滑查看，不折成两行撑高列表。
             singleLineTitle = true,
@@ -1067,7 +1163,7 @@ private fun HubSessionRow(
                 .infinityContextClickable(
                     onClick = onOpen,
                     onLongClick = { menuExpanded = true },
-                    onLongClickLabel = stringResource(R.string.hub_cd_session_actions),
+                    onLongClickLabel = stringResource(Res.string.hub_cd_session_actions),
                     touch = menuTouch,
                 ),
             leadingContent = if (!isBranch) null else {
@@ -1102,7 +1198,7 @@ private fun HubSessionRow(
                                 modifier = Modifier.testTag(UiTags.hubSessionGenerating(tag)),
                             )
                             HubSessionActivity.AWAITING_APPROVAL -> Text(
-                                text = stringResource(R.string.hub_session_awaiting_approval),
+                                text = stringResource(Res.string.hub_session_awaiting_approval),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.tertiary,
                                 maxLines = 1,
@@ -1110,16 +1206,16 @@ private fun HubSessionRow(
                             )
                             // 待回答与提问卡同用琥珀色；排队用中性色，表示尚未开始。
                             HubSessionActivity.AWAITING_ANSWER -> Text(
-                                text = stringResource(R.string.ask_card_status_waiting),
+                                text = stringResource(Res.string.ask_card_status_waiting),
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.infinityDomainColors.warning,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.testTag(UiTags.hubSessionAwaitingAnswer(tag)),
                             )
                             HubSessionActivity.QUEUED -> Text(
-                                text = stringResource(R.string.ask_card_status_queued),
+                                text = stringResource(Res.string.ask_card_status_queued),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1140,7 +1236,7 @@ private fun HubSessionRow(
         InfinityDropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
-            offset = androidx.compose.ui.unit.DpOffset(InfinitySpacing.RowHorizontal, 0.dp),
+            offset = DpOffset(InfinitySpacing.RowHorizontal, 0.dp),
             touch = menuTouch,
         ) {
             HubPinMenuItem(isPinned = session.isPinned) {
@@ -1169,12 +1265,12 @@ private fun HubAgentRow(
     val agent = entry.item.agent
     var menuExpanded by remember { mutableStateOf(false) }
     val menuTouch = rememberInfinityMenuTouch()
-    val pinLabel = stringResource(if (agent.isPinned) R.string.common_cd_unpin else R.string.common_cd_pin)
-    val editLabel = stringResource(R.string.shared_btn_edit)
-    val deleteLabel = stringResource(R.string.shared_btn_delete)
+    val pinLabel = stringResource(if (agent.isPinned) Res.string.common_cd_unpin else Res.string.common_cd_pin)
+    val editLabel = stringResource(Res.string.shared_btn_edit)
+    val deleteLabel = stringResource(Res.string.shared_btn_delete)
     val rowState = listOfNotNull(
-        stringResource(R.string.sessions_tag_pinned).takeIf { agent.isPinned },
-        stringResource(if (expanded) R.string.common_state_expanded else R.string.common_state_collapsed),
+        stringResource(Res.string.sessions_tag_pinned).takeIf { agent.isPinned },
+        stringResource(if (expanded) Res.string.common_state_expanded else Res.string.common_state_collapsed),
     ).joinToString(", ")
     Box {
         HubRowLayout(
@@ -1193,7 +1289,7 @@ private fun HubAgentRow(
                 .infinityContextClickable(
                     onClick = onToggleExpand,
                     onLongClick = { menuExpanded = true },
-                    onLongClickLabel = stringResource(R.string.hub_cd_agent_actions),
+                    onLongClickLabel = stringResource(Res.string.hub_cd_agent_actions),
                     touch = menuTouch,
                 ),
             leading = {
@@ -1218,9 +1314,9 @@ private fun HubAgentRow(
             title = entry.item.title,
             // 会话数放在副标题开头，右侧只留展开箭头，长名称与大字号下标题不被挤压。
             subtitle = listOf(
-                pluralStringResource(R.plurals.hub_agent_session_count, entry.sessionCount, entry.sessionCount),
+                pluralStringResource(Res.plurals.hub_agent_session_count, entry.sessionCount, entry.sessionCount),
                 entry.item.subtitle,
-            ).filter { it.isNotBlank() }.joinToString(" · "),  // wrap-check: allow 含可能很长的智能体说明，单行渐隐横滑
+            ).filter { it.isNotBlank() }.joinToString(" · "), // wrap-check: allow 含可能很长的智能体说明，单行渐隐横滑
             pinned = agent.isPinned,
             trailing = {
                 Icon(
@@ -1236,7 +1332,7 @@ private fun HubAgentRow(
         InfinityDropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
-            offset = androidx.compose.ui.unit.DpOffset(InfinitySpacing.RowHorizontal, 0.dp),
+            offset = DpOffset(InfinitySpacing.RowHorizontal, 0.dp),
             touch = menuTouch,
         ) {
             HubPinMenuItem(isPinned = agent.isPinned, modifier = Modifier.testTag(UiTags.HUB_AGENT_MENU_PIN)) {
@@ -1257,7 +1353,7 @@ private fun HubAgentRow(
                     menuExpanded = false
                     onEdit()
                 },
-                modifier = Modifier.testTag(UiTags.HUB_AGENT_MENU_EDIT)
+                modifier = Modifier.testTag(UiTags.HUB_AGENT_MENU_EDIT),
             )
             InfinityMenuDivider()
             HubDeleteMenuItem(modifier = Modifier.testTag(UiTags.HUB_AGENT_MENU_DELETE)) {
@@ -1298,7 +1394,7 @@ private fun HubAgentSessions(
     Column(Modifier.fillMaxWidth().animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))) {
         if (sessions.isEmpty()) {
             Text(
-                text = stringResource(R.string.hub_sessions_empty),
+                text = stringResource(Res.string.hub_sessions_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(
@@ -1414,7 +1510,7 @@ private fun HubRowLayout(
 @Composable
 private fun HubRowText(
     text: String,
-    style: androidx.compose.ui.text.TextStyle,
+    style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -1436,7 +1532,7 @@ private fun HubPinMenuItem(isPinned: Boolean, modifier: Modifier = Modifier, onC
         },
         text = {
             Text(
-                stringResource(if (isPinned) R.string.common_cd_unpin else R.string.common_cd_pin),
+                stringResource(if (isPinned) Res.string.common_cd_unpin else Res.string.common_cd_pin),
                 style = InfinityTypography.labelLarge,
             )
         },
@@ -1458,7 +1554,7 @@ private fun HubDeleteMenuItem(modifier: Modifier = Modifier, onClick: () -> Unit
         },
         text = {
             Text(
-                stringResource(R.string.shared_btn_delete),
+                stringResource(Res.string.shared_btn_delete),
                 style = InfinityTypography.labelLarge,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -1486,7 +1582,7 @@ private fun HubSearchEmptyState(modifier: Modifier = Modifier) {
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = stringResource(R.string.common_search_no_results),
+                text = stringResource(Res.string.common_search_no_results),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1501,33 +1597,33 @@ private fun HubSearchEmptyState(modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyAgentState(
     onCreateAgent: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag(UiTags.HUB_EMPTY_STATE),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp)
+            modifier = Modifier.padding(32.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.SmartToy,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(48.dp),
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = stringResource(R.string.hub_empty_title),
+                text = stringResource(Res.string.hub_empty_title),
                 style = InfinityTypography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(24.dp))
             InfinityButton(
-                text = stringResource(R.string.hub_btn_add_agent),
+                text = stringResource(Res.string.hub_btn_add_agent),
                 onClick = onCreateAgent,
                 variant = InfinityButtonVariant.AccentSurface,
                 icon = Icons.Rounded.Add,
@@ -1546,16 +1642,10 @@ private fun EmptyAgentState(
  * 实时求值，跟随语言切换重组，不写 DB。
  */
 @Composable
-private fun resolveAgentDisplay(
-    agent: Agent,
-): Pair<String, String> {
-    val fields = PresetAgentDisplay.resolve(agent)
-    @Composable
-    fun resolve(source: PresetAgentDisplay.TextSource): String = when (source) {
-        is PresetAgentDisplay.TextSource.Resource -> stringResource(source.res)
-        is PresetAgentDisplay.TextSource.Literal -> source.value
-    }
-    return resolve(fields.name) to resolve(fields.description)
+private fun resolveAgentDisplay(agent: Agent): Pair<String, String> {
+    val name = PresetAgentDisplay.nameResource(agent)?.let { stringResource(it) } ?: agent.name
+    val description = PresetAgentDisplay.descriptionResource(agent)?.let { stringResource(it) } ?: agent.description
+    return name to description
 }
 
 internal data class AgentDisplayItem(val agent: Agent, val title: String, val subtitle: String)

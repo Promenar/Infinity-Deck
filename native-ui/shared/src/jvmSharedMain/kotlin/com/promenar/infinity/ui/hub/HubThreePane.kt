@@ -1,10 +1,8 @@
 package com.promenar.infinity.ui.hub
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
@@ -38,11 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityIconButtonSize
-import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -56,7 +48,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -70,7 +64,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -84,7 +77,6 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.rememberNavController
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
@@ -97,11 +89,28 @@ import com.promenar.infinity.navigation.composablePage
 import com.promenar.infinity.navigation.concreteRoute
 import com.promenar.infinity.navigation.isPaneRootEntry
 import com.promenar.infinity.navigation.trackSettingsPaneStack
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.ask_card_status_queued
+import com.promenar.infinity.resources.ask_card_status_waiting
+import com.promenar.infinity.resources.chat_cd_generating_response
+import com.promenar.infinity.resources.hub_new_chat
+import com.promenar.infinity.resources.hub_pane_empty
+import com.promenar.infinity.resources.hub_pane_expand
+import com.promenar.infinity.resources.hub_pane_restore
+import com.promenar.infinity.resources.hub_session_awaiting_approval
+import com.promenar.infinity.resources.hub_session_untitled
+import com.promenar.infinity.resources.hub_strip_open_list
 import com.promenar.infinity.ui.MainTabsState
 import com.promenar.infinity.ui.chat.LocalChatNavigationIcon
 import com.promenar.infinity.ui.common.FrostedChromeBackdropLayer
 import com.promenar.infinity.ui.common.FrostedChromeRole
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
+import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
 import com.promenar.infinity.ui.common.ambientGlassInfiltration
 import com.promenar.infinity.ui.common.backdropSource
 import com.promenar.infinity.ui.common.motion.MotionPalette
@@ -118,6 +127,8 @@ import com.promenar.infinity.ui.theme.selectionIndicator
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlinx.coroutines.flow.first
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 三列时会话助手列表的宽度。 */
 internal val HubListPaneWidth = 296.dp
@@ -250,6 +261,7 @@ internal fun hubStripClusters(entries: List<HubStripEntry>): List<HubStripCluste
  * 会话列有自己的导航与返回栈，每个会话一个条目，ViewModel 随条目隔离；层级记在 [HubThreePaneHost.state]，开合屏时据此迁移。
  * 展开时会话列从一开始就按最终宽度布局，左侧各列与会话列只做平移和淡入淡出，不逐帧改宽度。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun HubThreePane(
     host: HubThreePaneHost,
@@ -325,7 +337,7 @@ internal fun HubThreePane(
 
     // 展开状态的系统返回先还原三列；会话列内部（检视器、子代理页）的返回在其后注册，优先处理。
     BackHandler(enabled = state.hubExpanded) { state.handleHubBack() }
-    com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance(
+    ReportInfinityNoticeHorizontalClearance(
         startOffset = HubSessionStripWidth,
         enabled = wideLayout && state.hubExpanded,
     )
@@ -489,7 +501,7 @@ internal fun HubExpandButton(expanded: Boolean, onClick: () -> Unit) {
     InfinityIconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(HubThreePaneTags.EXPAND)) {
         Icon(
             imageVector = if (expanded) Icons.Rounded.Menu else Icons.AutoMirrored.Rounded.MenuOpen,
-            contentDescription = stringResource(if (expanded) R.string.hub_pane_restore else R.string.hub_pane_expand),
+            contentDescription = stringResource(if (expanded) Res.string.hub_pane_restore else Res.string.hub_pane_expand),
             tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(22.dp),
         )
@@ -533,7 +545,7 @@ internal fun HubSessionStrip(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ViewSidebar,
-                contentDescription = stringResource(R.string.hub_strip_open_list),
+                contentDescription = stringResource(Res.string.hub_strip_open_list),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 // 侧栏图标的窄栏画在左侧，与会话条所在一致。
                 modifier = Modifier
@@ -629,7 +641,7 @@ private fun HubStripNodeRow(
     timeSeconds: () -> Float,
     onSelect: (String) -> Unit,
 ) {
-    val title = entry.session.title.ifBlank { stringResource(R.string.hub_session_untitled) }
+    val title = entry.session.title.ifBlank { stringResource(Res.string.hub_session_untitled) }
     val activityLabel = nodeActivity?.let { stringResource(hubSessionActivityLabel(it)) }
     val palette = rememberMotionPalette()
     val warningColor = MaterialTheme.infinityDomainColors.warning
@@ -857,11 +869,11 @@ private fun HubStripBadgeGlyph(
 }
 
 /** 会话状态的文字：与列表行右侧状态一致。 */
-internal fun hubSessionActivityLabel(activity: HubSessionActivity): Int = when (activity) {
-    HubSessionActivity.GENERATING -> R.string.chat_cd_generating_response
-    HubSessionActivity.AWAITING_APPROVAL -> R.string.hub_session_awaiting_approval
-    HubSessionActivity.AWAITING_ANSWER -> R.string.ask_card_status_waiting
-    HubSessionActivity.QUEUED -> R.string.ask_card_status_queued
+internal fun hubSessionActivityLabel(activity: HubSessionActivity): StringResource = when (activity) {
+    HubSessionActivity.GENERATING -> Res.string.chat_cd_generating_response
+    HubSessionActivity.AWAITING_APPROVAL -> Res.string.hub_session_awaiting_approval
+    HubSessionActivity.AWAITING_ANSWER -> Res.string.ask_card_status_waiting
+    HubSessionActivity.QUEUED -> Res.string.ask_card_status_queued
 }
 
 /** 会话列没有会话时：提示从左侧选择，或直接新建对话。 */
@@ -874,7 +886,7 @@ internal fun HubPaneEmpty(
     Box(Modifier.fillMaxSize().testTag(HubThreePaneTags.EMPTY), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
             Text(
-                text = stringResource(R.string.hub_pane_empty),
+                text = stringResource(Res.string.hub_pane_empty),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -883,7 +895,7 @@ internal fun HubPaneEmpty(
             var menuOpen by remember { mutableStateOf(false) }
             Box {
                 InfinityButton(
-                    text = stringResource(R.string.hub_new_chat),
+                    text = stringResource(Res.string.hub_new_chat),
                     onClick = { if (agents.isEmpty()) onRequestAdd() else menuOpen = true },
                     variant = InfinityButtonVariant.AccentSurface,
                     modifier = Modifier.testTag(HubThreePaneTags.EMPTY_NEW_CHAT),

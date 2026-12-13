@@ -15,13 +15,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.params.ParameterScheme
 import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.model.params.SamplingValues
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_edit_default_params
+import com.promenar.infinity.resources.agent_edit_params_count
+import com.promenar.infinity.resources.agent_edit_reasoning_effort
+import com.promenar.infinity.resources.agent_edit_scheme_shared_footer
+import com.promenar.infinity.resources.params_list_separator
+import com.promenar.infinity.resources.params_scheme_model_default
+import com.promenar.infinity.resources.params_section_reasoning
+import com.promenar.infinity.resources.params_section_sampling
 import com.promenar.infinity.ui.chat.ChatReasoningControl
 import com.promenar.infinity.ui.chat.ReasoningMenuContent
 import com.promenar.infinity.ui.chat.reasoningEffortLabel
@@ -34,6 +40,8 @@ import com.promenar.infinity.ui.common.params.SamplingEditorActions
 import com.promenar.infinity.ui.common.params.SamplingEditorState
 import com.promenar.infinity.ui.common.params.SamplingParamLayout
 import com.promenar.infinity.ui.common.params.SamplingParamRows
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** 助手默认参数的编辑器数据：助手是最上一层，未设置的项按模型默认。 */
 internal fun agentSamplingEditorState(
@@ -53,11 +61,11 @@ internal fun agentSamplingEditorState(
 internal fun agentDefaultParamsSummary(editor: SamplingEditorState, reasoning: ChatReasoningControl?): String {
     val effort = reasoning?.effective
     val count = editor.visible.count { editor.own.valueOf(it) != null }
-    if (effort == null && count == 0) return stringResource(R.string.params_scheme_model_default)
-    val separator = stringResource(R.string.params_list_separator)
+    if (effort == null && count == 0) return stringResource(Res.string.params_scheme_model_default)
+    val separator = stringResource(Res.string.params_list_separator)
     return listOfNotNull(
-        effort?.let { "${stringResource(R.string.agent_edit_reasoning_effort)} ${reasoningEffortLabel(it)}" },
-        count.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agent_edit_params_count, it, it) },
+        effort?.let { "${stringResource(Res.string.agent_edit_reasoning_effort)} ${reasoningEffortLabel(it)}" },
+        count.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.agent_edit_params_count, it, it) },
     ).joinToString(separator)
 }
 
@@ -74,18 +82,18 @@ internal fun AgentDefaultParamsContent(
     val scrollState = rememberScrollState()
     Column(modifier.fillMaxWidth().verticalScroll(scrollState)) {
         Text(
-            stringResource(R.string.agent_edit_default_params),
+            stringResource(Res.string.agent_edit_default_params),
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(bottom = 12.dp),
         )
         if (reasoning != null) {
             var menuOpen by remember { mutableStateOf(false) }
-            InfinitySettingsSection(title = stringResource(R.string.params_section_reasoning)) {
+            InfinitySettingsSection(title = stringResource(Res.string.params_section_reasoning)) {
                 Box {
                     InfinityValueRow(
-                        title = stringResource(R.string.agent_edit_reasoning_effort),
+                        title = stringResource(Res.string.agent_edit_reasoning_effort),
                         value = reasoning.effective?.let { reasoningEffortLabel(it) }
-                            ?: stringResource(R.string.params_scheme_model_default),
+                            ?: stringResource(Res.string.params_scheme_model_default),
                         onClick = { menuOpen = true },
                         modifier = Modifier.testTag("agent_params_reasoning"),
                     )
@@ -99,11 +107,11 @@ internal fun AgentDefaultParamsContent(
             }
         } else {
             // 模型不提供推理强度调节时保留该分组，灰显并说明原因。
-            InfinitySettingsSection(title = stringResource(R.string.params_section_reasoning)) {
+            InfinitySettingsSection(title = stringResource(Res.string.params_section_reasoning)) {
                 InfinityValueRow(
-                    title = stringResource(R.string.agent_edit_reasoning_effort),
-                    value = stringResource(R.string.params_scheme_model_default),
-                    subtitle = UnavailableReasons.reasoningEffort(modelSelected = modelName != null, reasoningAdjustable = false)
+                    title = stringResource(Res.string.agent_edit_reasoning_effort),
+                    value = stringResource(Res.string.params_scheme_model_default),
+                    subtitle = UnavailableReasons.reasoningEffortResource(modelSelected = modelName != null, reasoningAdjustable = false)
                         ?.let { stringResource(it) },
                     onClick = {},
                     enabled = false,
@@ -112,10 +120,13 @@ internal fun AgentDefaultParamsContent(
             }
         }
         ParameterSchemeSection(
-            editor, actions, modelName, scrollState = scrollState,
-            footer = stringResource(R.string.agent_edit_scheme_shared_footer),
+            editor,
+            actions,
+            modelName,
+            scrollState = scrollState,
+            footer = stringResource(Res.string.agent_edit_scheme_shared_footer),
         )
-        InfinitySettingsSection(title = stringResource(R.string.params_section_sampling)) {
+        InfinitySettingsSection(title = stringResource(Res.string.params_section_sampling)) {
             SamplingParamRows(editor, actions, ownLabel = null)
         }
     }

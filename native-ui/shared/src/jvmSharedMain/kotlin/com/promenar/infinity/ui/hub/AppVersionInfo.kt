@@ -1,12 +1,12 @@
 package com.promenar.infinity.ui.hub
 
-import com.promenar.infinity.BuildConfig
+import com.promenar.infinity.distribution.AppBuildInfo
 
-/** 设置页“关于”行与关于面板展示、复制的构建信息；全部取自 [BuildConfig]，不在界面写死。 */
+/** 设置页“关于”行与关于面板展示、复制的构建信息；全部取自 [AppBuildInfo]，不在界面写死。 */
 internal data class AppVersionInfo(
     val versionName: String,
     val versionCode: Int,
-    /** 与 `BuildConfig.DISTRIBUTION` 同值：`sideload` 或 `play`。 */
+    /** 与 `AppBuildInfo.distribution` 同值：`sideload`、`play` 或桌面发行标识。 */
     val channel: String,
     /** 构建时写入的提交短 SHA；取不到时为 `unknown` 或空串。 */
     val commit: String,
@@ -19,12 +19,14 @@ internal data class AppVersionInfo(
     companion object {
         const val UNKNOWN_COMMIT = "unknown"
         const val CHANNEL_SIDELOAD = "sideload"
+        const val CHANNEL_PLAY = "play"
+        const val CHANNEL_DESKTOP = "desktop"
 
         fun current() = AppVersionInfo(
-            versionName = BuildConfig.VERSION_NAME,
-            versionCode = BuildConfig.VERSION_CODE,
-            channel = BuildConfig.DISTRIBUTION,
-            commit = BuildConfig.GIT_COMMIT_SHORT,
+            versionName = AppBuildInfo.versionName,
+            versionCode = AppBuildInfo.versionCode,
+            channel = AppBuildInfo.distribution,
+            commit = AppBuildInfo.gitCommitShort,
         )
     }
 }

@@ -4,7 +4,7 @@ import androidx.navigation.NavHostController
 import com.promenar.infinity.onboarding.OnboardingStep
 
 /**
- * 启动目的地只由 Activity 创建时的持久化快照决定，不能随引导状态流变化而重建导航图。
+ * 启动目的地只由应用创建时的持久化快照决定，不能随引导状态流变化而重建导航图。
  */
 internal fun initialOnboardingDestination(step: OnboardingStep): String =
     when (step) {

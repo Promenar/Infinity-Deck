@@ -1,11 +1,10 @@
 package com.promenar.infinity.ui.hub
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.Alignment
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -19,18 +18,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.agent.AgentSubagentModelPolicy
 import com.promenar.infinity.data.model.catalog.ModelCapability
 import com.promenar.infinity.data.model.catalog.SupportState
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.subagent_model_add
+import com.promenar.infinity.resources.subagent_model_add_cd
+import com.promenar.infinity.resources.subagent_model_add_title
+import com.promenar.infinity.resources.subagent_model_allow_per_task
+import com.promenar.infinity.resources.subagent_model_allow_per_task_desc
+import com.promenar.infinity.resources.subagent_model_fixed
+import com.promenar.infinity.resources.subagent_model_fixed_desc
+import com.promenar.infinity.resources.subagent_model_follow
+import com.promenar.infinity.resources.subagent_model_missing
+import com.promenar.infinity.resources.subagent_model_picker_title
+import com.promenar.infinity.resources.subagent_model_remove_cd
+import com.promenar.infinity.resources.subagent_model_section
+import com.promenar.infinity.resources.subagent_model_section_footer
+import com.promenar.infinity.resources.subagent_model_selectable_empty
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -43,6 +55,7 @@ import com.promenar.infinity.ui.common.ModelPicker
 import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import org.jetbrains.compose.resources.stringResource
 
 /** 子代理要调用工具；只有模型目录明确标为不支持工具调用的模型被排除，未知按支持处理。 */
 internal fun List<ModelSelectionUiModel>.subagentCapable(): List<ModelSelectionUiModel> =
@@ -65,12 +78,12 @@ internal fun AgentSubagentModelSection(
     var picking by remember { mutableStateOf<SubagentModelPick?>(null) }
     val availableIds = remember(available) { available.mapTo(mutableSetOf()) { it.selectionId } }
     InfinitySettingsSection(
-        title = stringResource(R.string.subagent_model_section),
-        footer = stringResource(R.string.subagent_model_section_footer),
+        title = stringResource(Res.string.subagent_model_section),
+        footer = stringResource(Res.string.subagent_model_section_footer),
     ) {
         val fixed = policy.defaultModelId
         InfinitySettingsItem(
-            title = stringResource(R.string.subagent_model_follow),
+            title = stringResource(Res.string.subagent_model_follow),
             role = Role.RadioButton,
             selected = fixed == null,
             leadingContent = { RadioButton(selected = fixed == null, onClick = null) },
@@ -79,8 +92,8 @@ internal fun AgentSubagentModelSection(
         )
         // 选“指定模型”先打开选择器，选定后才切换；取消选择保持原状。
         InfinitySettingsItem(
-            title = stringResource(R.string.subagent_model_fixed),
-            subtitle = fixed?.let { modelLabel(it, it in availableIds, displayName) } ?: stringResource(R.string.subagent_model_fixed_desc),
+            title = stringResource(Res.string.subagent_model_fixed),
+            subtitle = fixed?.let { modelLabel(it, it in availableIds, displayName) } ?: stringResource(Res.string.subagent_model_fixed_desc),
             role = Role.RadioButton,
             selected = fixed != null,
             leadingContent = { RadioButton(selected = fixed != null, onClick = null) },
@@ -89,8 +102,8 @@ internal fun AgentSubagentModelSection(
             modifier = Modifier.testTag("agent_subagent_model_fixed"),
         )
         SettingsToggle(
-            title = stringResource(R.string.subagent_model_allow_per_task),
-            description = stringResource(R.string.subagent_model_allow_per_task_desc),
+            title = stringResource(Res.string.subagent_model_allow_per_task),
+            description = stringResource(Res.string.subagent_model_allow_per_task_desc),
             icon = Icons.Rounded.SwapHoriz,
             checked = policy.allowPerTaskModel,
             onCheckedChange = { allow -> onPolicyChange { it.copy(allowPerTaskModel = allow) } },
@@ -109,7 +122,7 @@ internal fun AgentSubagentModelSection(
     picking?.let { target ->
         ModelPicker(
             show = true,
-            title = stringResource(if (target == SubagentModelPick.Default) R.string.subagent_model_picker_title else R.string.subagent_model_add_title),
+            title = stringResource(if (target == SubagentModelPick.Default) Res.string.subagent_model_picker_title else Res.string.subagent_model_add_title),
             filterTag = "chat",
             currentModelId = if (target == SubagentModelPick.Default) policy.defaultModelId.orEmpty() else "",
             models = if (target == SubagentModelPick.Default) available
@@ -128,7 +141,7 @@ internal fun AgentSubagentModelSection(
 
 @Composable
 private fun modelLabel(id: String, available: Boolean, displayName: (String) -> String): String =
-    if (available) displayName(id) else stringResource(R.string.subagent_model_missing, displayName(id))
+    if (available) displayName(id) else stringResource(Res.string.subagent_model_missing, displayName(id))
 
 /** 已勾选的可选模型：每个一行，行尾移除；末尾“添加”打开只含可调用工具模型的选择器。 */
 @Composable
@@ -142,12 +155,16 @@ private fun SelectableModels(
     // 与开关标题左缘对齐：行内边距 + 图标位宽度。
     Column(
         Modifier.fillMaxWidth()
-            .padding(start = InfinitySpacing.RowHorizontal + InfinitySpacing.RowIconSize + InfinitySpacing.RowIconGap, end = InfinitySpacing.RowHorizontal, bottom = 8.dp)
+            .padding(
+                start = InfinitySpacing.RowHorizontal + InfinitySpacing.RowIconSize + InfinitySpacing.RowIconGap,
+                end = InfinitySpacing.RowHorizontal,
+                bottom = 8.dp,
+            )
             .testTag("agent_subagent_model_selectable"),
     ) {
         if (ids.isEmpty()) {
             Text(
-                stringResource(R.string.subagent_model_selectable_empty),
+                stringResource(Res.string.subagent_model_selectable_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -155,7 +172,7 @@ private fun SelectableModels(
         // 可选模型数量不限：每个模型占一行，行尾移除；末尾一行添加。
         ids.forEach { id ->
             val available = id in availableIds
-            val removeLabel = stringResource(R.string.subagent_model_remove_cd, displayName(id))
+            val removeLabel = stringResource(Res.string.subagent_model_remove_cd, displayName(id))
             Row(
                 Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag("agent_subagent_model_chip_$id"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -178,9 +195,9 @@ private fun SelectableModels(
                 )
             }
         }
-        val addLabel = stringResource(R.string.subagent_model_add_cd)
+        val addLabel = stringResource(Res.string.subagent_model_add_cd)
         InfinityButton(
-            text = stringResource(R.string.subagent_model_add),
+            text = stringResource(Res.string.subagent_model_add),
             onClick = onAdd,
             variant = InfinityButtonVariant.AccentSurface,
             size = InfinityButtonSize.Compact,

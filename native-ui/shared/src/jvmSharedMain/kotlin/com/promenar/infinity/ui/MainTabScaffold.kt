@@ -1,24 +1,41 @@
 package com.promenar.infinity.ui
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
-import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.onSelectionIndicator
-import com.promenar.infinity.ui.theme.selectionIndicator
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,40 +53,97 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import androidx.compose.ui.unit.offset
+import androidx.navigation.NavGraphBuilder
+import com.promenar.infinity.navigation.HUB_PANE_EMPTY
+import com.promenar.infinity.navigation.HubPaneNavigator
+import com.promenar.infinity.navigation.LibraryPageKeys
+import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.navigation.SettingsNavigator
+import com.promenar.infinity.navigation.hubPaneSessionId
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.nav_tab_chat
+import com.promenar.infinity.resources.nav_tab_library
+import com.promenar.infinity.resources.nav_tab_settings
+import com.promenar.infinity.resources.nav_tab_theater
 import com.promenar.infinity.ui.common.InfinityHapticEvent
-import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
+import com.promenar.infinity.ui.hub.HubNavigationRailWidth
+import com.promenar.infinity.ui.hub.HubThreePaneHost
+import com.promenar.infinity.ui.hub.hubPaneGeometry
+import com.promenar.infinity.ui.hub.hubThreePaneAvailable
+import com.promenar.infinity.ui.settings.SettingsTwoPane
+import com.promenar.infinity.ui.settings.settingsTwoPaneAvailable
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.onSelectionIndicator
+import com.promenar.infinity.ui.theme.selectionIndicator
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
-enum class AppTab(@StringRes val titleRes: Int, val icon: ImageVector) {
-    CHAT(R.string.nav_tab_chat, Icons.Rounded.ChatBubble),
-    THEATER(R.string.nav_tab_theater, Icons.Rounded.TheaterComedy),
-    LIBRARY(R.string.nav_tab_library, Icons.Rounded.Folder),
-    SETTINGS(R.string.nav_tab_settings, Icons.Rounded.Settings)
+enum class AppTab(val titleRes: StringResource, val icon: ImageVector) {
+    CHAT(Res.string.nav_tab_chat, Icons.Rounded.ChatBubble),
+    THEATER(Res.string.nav_tab_theater, Icons.Rounded.TheaterComedy),
+    LIBRARY(Res.string.nav_tab_library, Icons.Rounded.Folder),
+    SETTINGS(Res.string.nav_tab_settings, Icons.Rounded.Settings),
 }
 
-internal fun shouldUseNavigationRail(width: androidx.compose.ui.unit.Dp): Boolean = width >= 600.dp
+/**
+ * 主标签页的跨波次/平台内容槽位：解耦对话、剧场、资料与设置页签实现，使多栏主壳可直接在 Android 与桌面端共用。
+ * - [chatContent]：对话页签内容；宽屏满足三列条件且传入 `hubPaneGraph` 时接收 [HubThreePaneHost]；
+ * - [theaterContent]：剧场页签内容；宽屏时 `widePane = true` 并给出左侧导航轨宽度；
+ * - [libraryContent]：资料页签内容；宽屏两列时 `twoPane = true` 并给出导航轨宽度与展开进度；
+ * - [settingsHomeContent]：设置目录页内容（供宽屏 [SettingsTwoPane] 左栏与窄屏单列共用）；
+ * - [settingsContent]：若显式提供，则直接接管设置页签整体渲染。
+ */
+data class MainTabSlots(
+    val chatContent: @Composable (hubHost: HubThreePaneHost?) -> Unit,
+    val theaterContent: @Composable (widePane: Boolean, railWidth: Dp) -> Unit = { _, _ -> },
+    val libraryContent: @Composable (
+        twoPane: Boolean,
+        railWidth: Dp,
+        expansion: Animatable<Float, AnimationVector1D>,
+    ) -> Unit = { _, _, _ -> },
+    val settingsHomeContent: (@Composable (onNavigateToSecondary: (String) -> Unit, selectedRoute: String?) -> Unit)? = null,
+    val settingsContent: (@Composable (twoPane: Boolean) -> Unit)? = null,
+)
 
-internal fun constrainedBodyWidth(available: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
+internal fun shouldUseNavigationRail(width: Dp): Boolean = width >= 600.dp
+
+internal fun constrainedBodyWidth(available: Dp): Dp =
     minOf(available, 960.dp)
 
 internal fun bottomNavigationTabWeight(selected: Boolean): Float = if (selected) 2.2f else 1f
@@ -103,8 +177,10 @@ class MainTabsState(
     theaterDetailRoute: String? = null,
 ) {
     var selectedTab by mutableStateOf(selectedTab)
+
     /** 宽屏剧场分栏当前选中的房间 ID。 */
     var theaterRoomId by mutableStateOf(theaterRoomId)
+
     /** 宽屏剧场右列当前打开的编辑/建房目标路由（为 null 时显示房间）。 */
     var theaterDetailRoute by mutableStateOf(theaterDetailRoute)
 
@@ -126,7 +202,7 @@ class MainTabsState(
     var hubDrawerOpen by mutableStateOf(false)
 
     /**
-     * 资料页的页面层级（[com.promenar.infinity.ui.library.LibraryPageKeys] 的键，首项为根）。
+     * 资料页的页面层级（[LibraryPageKeys] 的键，首项为根）。
      * 内屏两列时为空表示右列显示概览；外屏单列时为空表示资料首页。内外屏共用同一层级，开合屏无需迁移。
      */
     var libraryStack by mutableStateOf(libraryStack)
@@ -176,12 +252,12 @@ class MainTabsState(
 
     /** 两列没有外屏的“文件”中转页：去掉后由下一层（某个位置）成为左列高亮的根页面。 */
     fun normalizeLibraryForTwoPane() {
-        val normalized = libraryStack.filterNot { it == com.promenar.infinity.ui.library.LibraryPageKeys.FILES }
+        val normalized = libraryStack.filterNot { it == LibraryPageKeys.FILES }
         if (normalized != libraryStack) libraryStack = normalized
     }
 
     /** 会话列当前的会话。 */
-    val hubSessionId: String? get() = com.promenar.infinity.navigation.hubPaneSessionId(hubStack.firstOrNull())
+    val hubSessionId: String? get() = hubPaneSessionId(hubStack.firstOrNull())
 
     /** 切换页签：展开状态只属于对话页，切到其它页签先还原三列。 */
     fun selectTab(tab: AppTab) {
@@ -216,7 +292,7 @@ class MainTabsState(
 
     /** 会话列层级变化（占位页不计入）：没有会话时不保留展开。 */
     fun updateHubStack(routes: List<String>) {
-        hubStack = routes.filterNot { it == com.promenar.infinity.navigation.HUB_PANE_EMPTY }
+        hubStack = routes.filterNot { it == HUB_PANE_EMPTY }
         if (hubSessionId == null) collapseHub()
     }
 
@@ -238,8 +314,15 @@ class MainTabsState(
         val Saver: Saver<MainTabsState, Any> = listSaver(
             save = {
                 listOf(
-                    it.selectedTab.name, it.settingsLastRoot, ArrayList(it.settingsStack), ArrayList(it.hubStack), it.hubExpanded,
-                    ArrayList(it.libraryStack), it.libraryExpanded, it.theaterRoomId, it.theaterDetailRoute,
+                    it.selectedTab.name,
+                    it.settingsLastRoot,
+                    ArrayList(it.settingsStack),
+                    ArrayList(it.hubStack),
+                    it.hubExpanded,
+                    ArrayList(it.libraryStack),
+                    it.libraryExpanded,
+                    it.theaterRoomId,
+                    it.theaterDetailRoute,
                 )
             },
             restore = {
@@ -262,106 +345,107 @@ class MainTabsState(
 
 @Composable
 fun rememberMainTabsState(): MainTabsState = rememberSaveable(saver = MainTabsState.Saver) {
-    MainTabsState(AppTab.CHAT, emptyList(), com.promenar.infinity.navigation.NavDestinations.THEME_CONFIG)
+    MainTabsState(AppTab.CHAT, emptyList(), NavDestinations.THEME_CONFIG)
 }
 
 @Composable
 fun MainTabScaffold(
     onNavigateToSecondary: (String) -> Unit,
-    onNavigateToAgentEdit: (String) -> Unit,
-    onNavigateToChat: (String) -> Unit,
+    slots: MainTabSlots,
     state: MainTabsState = rememberMainTabsState(),
     /** 设置子页的注册；给出且窗口足够宽时设置页分两列。 */
-    settingsPaneGraph: (androidx.navigation.NavGraphBuilder.(com.promenar.infinity.navigation.SettingsNavigator) -> Unit)? = null,
-    /** 首页会话列的页面注册；给出且窗口足够宽（折叠屏内屏）时对话页分三列。 */
-    hubPaneGraph: (androidx.navigation.NavGraphBuilder.(com.promenar.infinity.navigation.HubPaneNavigator) -> Unit)? = null,
+    settingsPaneGraph: (NavGraphBuilder.(SettingsNavigator) -> Unit)? = null,
+    /** 首页会话列的页面注册；给出且窗口足够宽（折叠屏内屏、平板或桌面宽窗）时对话页分三列。 */
+    hubPaneGraph: (NavGraphBuilder.(HubPaneNavigator) -> Unit)? = null,
 ) {
     val selectedTab = state.selectedTab
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val settingsTwoPane = settingsPaneGraph != null &&
-        com.promenar.infinity.ui.settings.settingsTwoPaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
-    // 窗口由宽变窄：右列层级改为主导航上的整页，返回仍逐层回到设置目录；单列显示目录时清空右列层级。
-    // 开合屏会重建 Activity，上一刻是否双列须跨重建保存，否则重建后看不出是从双列变来的。
-    var wasTwoPane by rememberSaveable { mutableStateOf(settingsTwoPane) }
-    LaunchedEffect(settingsTwoPane, selectedTab) {
-        if (!settingsTwoPane && selectedTab == AppTab.SETTINGS && state.settingsStack.isNotEmpty()) {
-            val pages = state.settingsStack
-            state.settingsStack = emptyList()
-            if (wasTwoPane) pages.forEach(onNavigateToSecondary)
-        }
-        wasTwoPane = settingsTwoPane
-    }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val windowWidthDp = maxWidth.value.toInt()
+        val windowHeightDp = maxHeight.value.toInt()
 
-    val hubThreePane = hubPaneGraph != null &&
-        com.promenar.infinity.ui.hub.hubThreePaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
-    // 窗口由宽变窄（合上折叠屏）：会话列的会话改为主导航上的整页；展开后的整页在窗口变宽时由导航图收回会话列。
-    var wasHubThreePane by rememberSaveable { mutableStateOf(hubThreePane) }
-    LaunchedEffect(hubThreePane) {
-        if (!hubThreePane && wasHubThreePane && selectedTab == AppTab.CHAT && state.hubStack.isNotEmpty()) {
-            state.takeHubStack().forEach(onNavigateToSecondary)
+        val settingsTwoPane = settingsPaneGraph != null &&
+            settingsTwoPaneAvailable(windowWidthDp, windowHeightDp)
+        // 窗口由宽变窄：右列层级改为主导航上的整页，返回仍逐层回到设置目录；单列显示目录时清空右列层级。
+        // 开合屏会重建 Activity，上一刻是否双列须跨重建保存，否则重建后看不出是从双列变来的。
+        var wasTwoPane by rememberSaveable { mutableStateOf(settingsTwoPane) }
+        LaunchedEffect(settingsTwoPane, selectedTab) {
+            if (!settingsTwoPane && selectedTab == AppTab.SETTINGS && state.settingsStack.isNotEmpty()) {
+                val pages = state.settingsStack
+                state.settingsStack = emptyList()
+                if (wasTwoPane) pages.forEach(onNavigateToSecondary)
+            }
+            wasTwoPane = settingsTwoPane
         }
-        wasHubThreePane = hubThreePane
-    }
-    val hubThreePaneShown = hubThreePane && selectedTab == AppTab.CHAT
-    // 展开进度：0 为三列，1 为展开。导航栏与首页各列都只按它平移、淡入淡出。
-    val hubExpansion = remember { androidx.compose.animation.core.Animatable(if (state.hubExpanded) 1f else 0f) }
-    LaunchedEffect(state.hubExpanded, hubThreePaneShown) {
-        val target = if (state.hubExpanded && hubThreePaneShown) 1f else 0f
-        if (hubThreePaneShown) {
-            hubExpansion.animateTo(target, tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
-        } else {
-            hubExpansion.snapTo(target)
+
+        val hubThreePane = hubPaneGraph != null &&
+            hubThreePaneAvailable(windowWidthDp, windowHeightDp)
+        // 窗口由宽变窄（合上折叠屏）：会话列的会话改为主导航上的整页；展开后的整页在窗口变宽时由导航图收回会话列。
+        var wasHubThreePane by rememberSaveable { mutableStateOf(hubThreePane) }
+        LaunchedEffect(hubThreePane) {
+            if (!hubThreePane && wasHubThreePane && selectedTab == AppTab.CHAT && state.hubStack.isNotEmpty()) {
+                state.takeHubStack().forEach(onNavigateToSecondary)
+            }
+            wasHubThreePane = hubThreePane
         }
-    }
-    val railWidth = com.promenar.infinity.ui.hub.HubNavigationRailWidth + WindowInsets.safeDrawing
-        .only(WindowInsetsSides.Start)
-        .asPaddingValues()
-        .calculateStartPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)
-    val hubHost = if (hubThreePane && hubPaneGraph != null) {
-        remember(state, hubExpansion, railWidth, hubPaneGraph) {
-            com.promenar.infinity.ui.hub.HubThreePaneHost(state, hubExpansion, railWidth, hubPaneGraph)
-        }
-    } else null
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // 资料页两列与展开：可用条件与设置两列相同；展开进度与对话页同样驱动导航栏推出。
-    val libraryTwoPane = com.promenar.infinity.ui.settings.settingsTwoPaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
-    val theaterWidePane = libraryTwoPane
-    var wasTheaterWidePane by rememberSaveable { mutableStateOf(theaterWidePane) }
-    LaunchedEffect(theaterWidePane, selectedTab) {
-        if (!theaterWidePane && wasTheaterWidePane && selectedTab == AppTab.THEATER) {
-            val detail = state.theaterDetailRoute
-            if (detail != null) {
-                state.theaterDetailRoute = null
-                onNavigateToSecondary(detail)
+        val hubThreePaneShown = hubThreePane && selectedTab == AppTab.CHAT
+        // 展开进度：0 为三列，1 为展开。导航栏与首页各列都只按它平移、淡入淡出。
+        val hubExpansion = remember { Animatable(if (state.hubExpanded) 1f else 0f) }
+        LaunchedEffect(state.hubExpanded, hubThreePaneShown) {
+            val target = if (state.hubExpanded && hubThreePaneShown) 1f else 0f
+            if (hubThreePaneShown) {
+                hubExpansion.animateTo(target, tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
             } else {
-                state.theaterRoomId?.let { roomId ->
-                    onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterRoom(roomId))
-                }
+                hubExpansion.snapTo(target)
             }
         }
-        wasTheaterWidePane = theaterWidePane
-    }
-    val libraryTwoPaneShown = libraryTwoPane && selectedTab == AppTab.LIBRARY
-    val libraryExpansion = remember { androidx.compose.animation.core.Animatable(if (state.libraryExpanded) 1f else 0f) }
-    LaunchedEffect(libraryTwoPane) { if (!libraryTwoPane) state.collapseLibrary() }
-    LaunchedEffect(state.libraryExpanded, libraryTwoPaneShown) {
-        val target = if (state.libraryExpanded && libraryTwoPaneShown) 1f else 0f
-        if (libraryTwoPaneShown) {
-            libraryExpansion.animateTo(target, tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
-        } else {
-            libraryExpansion.snapTo(target)
+        val railWidth = HubNavigationRailWidth + WindowInsets.safeDrawing
+            .only(WindowInsetsSides.Start)
+            .asPaddingValues()
+            .calculateStartPadding(LayoutDirection.Ltr)
+        val hubHost = if (hubThreePane && hubPaneGraph != null) {
+            remember(state, hubExpansion, railWidth, hubPaneGraph) {
+                HubThreePaneHost(state, hubExpansion, railWidth, hubPaneGraph)
+            }
+        } else null
+        val density = LocalDensity.current
+        // 资料页两列与展开：可用条件与设置两列相同；展开进度与对话页同样驱动导航栏推出。
+        val libraryTwoPane = settingsTwoPaneAvailable(windowWidthDp, windowHeightDp)
+        val theaterWidePane = libraryTwoPane
+        var wasTheaterWidePane by rememberSaveable { mutableStateOf(theaterWidePane) }
+        LaunchedEffect(theaterWidePane, selectedTab) {
+            if (!theaterWidePane && wasTheaterWidePane && selectedTab == AppTab.THEATER) {
+                val detail = state.theaterDetailRoute
+                if (detail != null) {
+                    state.theaterDetailRoute = null
+                    onNavigateToSecondary(detail)
+                } else {
+                    state.theaterRoomId?.let { roomId ->
+                        onNavigateToSecondary(NavDestinations.theaterRoom(roomId))
+                    }
+                }
+            }
+            wasTheaterWidePane = theaterWidePane
         }
-    }
-    val paneShiftPx = with(density) {
-        com.promenar.infinity.ui.hub.hubPaneGeometry(railWidth, railWidth, expanded = false).shift.toPx()
-    }
-    val railShift: (() -> Float)? = when {
-        hubThreePaneShown -> ({ -paneShiftPx * hubExpansion.value })
-        libraryTwoPaneShown -> ({ -paneShiftPx * libraryExpansion.value })
-        else -> null
-    }
+        val libraryTwoPaneShown = libraryTwoPane && selectedTab == AppTab.LIBRARY
+        val libraryExpansion = remember { Animatable(if (state.libraryExpanded) 1f else 0f) }
+        LaunchedEffect(libraryTwoPane) { if (!libraryTwoPane) state.collapseLibrary() }
+        LaunchedEffect(state.libraryExpanded, libraryTwoPaneShown) {
+            val target = if (state.libraryExpanded && libraryTwoPaneShown) 1f else 0f
+            if (libraryTwoPaneShown) {
+                libraryExpansion.animateTo(target, tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
+            } else {
+                libraryExpansion.snapTo(target)
+            }
+        }
+        val paneShiftPx = with(density) {
+            hubPaneGeometry(railWidth, railWidth, expanded = false).shift.toPx()
+        }
+        val railShift: (() -> Float)? = when {
+            hubThreePaneShown -> ({ -paneShiftPx * hubExpansion.value })
+            libraryTwoPaneShown -> ({ -paneShiftPx * libraryExpansion.value })
+            else -> null
+        }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val navigationRail = shouldUseNavigationRail(maxWidth)
         val reportRailClearance = navigationRail &&
             !(hubThreePaneShown && state.hubExpanded) &&
@@ -382,85 +466,39 @@ fun MainTabScaffold(
                 },
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 label = "main-tab-content",
-            ) { tab -> NavigationBody(fullBleed = (tab == AppTab.CHAT && hubThreePane) || (tab == AppTab.LIBRARY && libraryTwoPane) || (tab == AppTab.THEATER && theaterWidePane)) { when (tab) {
-                AppTab.CHAT -> com.promenar.infinity.ui.hub.AgentHubScreen(
-                    onNavigateToChat = onNavigateToChat,
-                    onNavigateToAgentEdit = onNavigateToAgentEdit,
-                    onOpenLinuxEnvironment = { onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.LINUX_ENVIRONMENT) },
-                    threePane = hubHost,
-                )
-                AppTab.THEATER -> Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (theaterWidePane) Modifier.padding(start = railWidth) else Modifier),
+            ) { tab ->
+                NavigationBody(
+                    fullBleed = (tab == AppTab.CHAT && hubThreePane) ||
+                        (tab == AppTab.LIBRARY && libraryTwoPane) ||
+                        (tab == AppTab.THEATER && theaterWidePane),
                 ) {
-                    com.promenar.infinity.ui.story.TheaterHubScreen(
-                        selectedRoomId = state.theaterRoomId,
-                        detailRoute = state.theaterDetailRoute,
-                        onSelectRoomInPane = { roomId ->
-                            state.theaterDetailRoute = null
-                            state.theaterRoomId = roomId
-                        },
-                        onSelectDetailInPane = { route -> state.theaterDetailRoute = route },
-                        onOpenRoomFullScreen = { roomId ->
-                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterRoom(roomId))
-                        },
-                        onCreateRoom = {
-                            if (theaterWidePane) {
-                                state.theaterDetailRoute = com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_ROOM
-                            } else {
-                                onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_ROOM)
+                    when (tab) {
+                        AppTab.CHAT -> slots.chatContent(hubHost)
+                        AppTab.THEATER -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (theaterWidePane) Modifier.padding(start = railWidth) else Modifier),
+                        ) {
+                            slots.theaterContent(theaterWidePane, railWidth)
+                        }
+                        AppTab.LIBRARY -> slots.libraryContent(libraryTwoPane, railWidth, libraryExpansion)
+                        AppTab.SETTINGS -> {
+                            val customSettings = slots.settingsContent
+                            val settingsHome = slots.settingsHomeContent
+                            when {
+                                customSettings != null -> customSettings(settingsTwoPane)
+                                settingsTwoPane && settingsPaneGraph != null && settingsHome != null -> SettingsTwoPane(
+                                    state = state,
+                                    onNavigateToSecondary = onNavigateToSecondary,
+                                    paneGraph = settingsPaneGraph,
+                                    homeContent = settingsHome,
+                                )
+                                settingsHome != null -> settingsHome(onNavigateToSecondary, null)
                             }
-                        },
-                        onCreateNovelRoom = {
-                            if (theaterWidePane) {
-                                state.theaterDetailRoute = com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_NOVEL_ROOM
-                            } else {
-                                onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_NOVEL_ROOM)
-                            }
-                        },
-                        onEditCharacter = { cardId ->
-                            val route = com.promenar.infinity.navigation.NavDestinations.theaterCharacterEdit(cardId)
-                            if (theaterWidePane) {
-                                state.theaterDetailRoute = route
-                            } else {
-                                onNavigateToSecondary(route)
-                            }
-                        },
-                        onEditLorebook = { bookId ->
-                            val route = com.promenar.infinity.navigation.NavDestinations.theaterLorebookEdit(bookId)
-                            if (theaterWidePane) {
-                                state.theaterDetailRoute = route
-                            } else {
-                                onNavigateToSecondary(route)
-                            }
-                        },
-                        onOpenDefaultModels = {
-                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.DEFAULT_MODELS)
-                        },
-                        widePaneMode = theaterWidePane,
-                    )
+                        }
+                    }
                 }
-                AppTab.LIBRARY -> com.promenar.infinity.ui.library.LibraryScreen(
-                    state = state,
-                    layout = if (libraryTwoPane) {
-                        com.promenar.infinity.ui.library.LibraryLayout.TwoPane(railWidth, libraryExpansion)
-                    } else {
-                        com.promenar.infinity.ui.library.LibraryLayout.Single
-                    },
-                    onNavigateToSecondary = onNavigateToSecondary,
-                    onOpenSession = onNavigateToChat,
-                )
-                AppTab.SETTINGS -> if (settingsTwoPane) {
-                    com.promenar.infinity.ui.settings.SettingsTwoPane(
-                        state = state,
-                        onNavigateToSecondary = onNavigateToSecondary,
-                        paneGraph = settingsPaneGraph,
-                    )
-                } else {
-                    com.promenar.infinity.ui.hub.UserSettingsHomeScreen(onNavigateToSecondary = onNavigateToSecondary)
-                }
-            } } }
+            }
         }
     }
 }
@@ -505,58 +543,58 @@ internal fun AdaptiveNavigationFrame(
     if (expanded) {
         val haptics = LocalInfinityHaptics.current
         val railInset = remember { mutableIntStateOf(0) }
-        val railInsetDp = with(androidx.compose.ui.platform.LocalDensity.current) { railInset.intValue.toDp() }
+        val railInsetDp = with(LocalDensity.current) { railInset.intValue.toDp() }
         ReportInfinityNoticeHorizontalClearance(
             startOffset = railInsetDp,
             enabled = reportRailClearance && railInset.intValue > 0,
         )
-        androidx.compose.ui.layout.Layout(
+        Layout(
             modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
             content = {
-            NavigationRail(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .graphicsLayer { translationX = railShift?.invoke() ?: 0f }
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .testTag("main_navigation_rail"),
-                containerColor = MaterialTheme.colorScheme.surface,
-            ) {
-                Spacer(modifier = Modifier.height(12.dp))
-                AppTab.entries.forEach { tab ->
-                    NavigationRailItem(
-                        selected = selectedTab == tab,
-                        onClick = {
-                            haptics.select(alreadySelected = selectedTab == tab)
-                            onTabSelected(tab)
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(stringResource(tab.titleRes)) },
-                        colors = NavigationRailItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onSelectionIndicator,
-                            selectedTextColor = MaterialTheme.colorScheme.onSelectionIndicator,
-                            indicatorColor = MaterialTheme.colorScheme.selectionIndicator(MaterialTheme.colorScheme.surface),
-                        ),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .semantics { role = Role.Tab }
-                            .testTag(navigationTabTag(tab)),
-                    )
+                NavigationRail(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .graphicsLayer { translationX = railShift?.invoke() ?: 0f }
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .testTag("main_navigation_rail"),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    AppTab.entries.forEach { tab ->
+                        NavigationRailItem(
+                            selected = selectedTab == tab,
+                            onClick = {
+                                haptics.select(alreadySelected = selectedTab == tab)
+                                onTabSelected(tab)
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = null,
+                                )
+                            },
+                            label = { Text(stringResource(tab.titleRes)) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onSelectionIndicator,
+                                selectedTextColor = MaterialTheme.colorScheme.onSelectionIndicator,
+                                indicatorColor = MaterialTheme.colorScheme.selectionIndicator(MaterialTheme.colorScheme.surface),
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .semantics { role = Role.Tab }
+                                .testTag(navigationTabTag(tab)),
+                        )
+                    }
                 }
-            }
-            Box(Modifier.fillMaxSize().testTag("main_navigation_content")) {
-                CompositionLocalProvider(LocalNavigationRailInset provides railInset, content = content)
-            }
+                Box(Modifier.fillMaxSize().testTag("main_navigation_content")) {
+                    CompositionLocalProvider(LocalNavigationRailInset provides railInset, content = content)
+                }
             },
         ) { measurables, constraints ->
             val rail = measurables[0].measure(constraints.copy(minWidth = 0))
             // 先于内容区测量写入：内容区的页面在同一次测量中读到导航轨宽度。
             railInset.intValue = rail.width
-            val body = measurables[1].measure(androidx.compose.ui.unit.Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
+            val body = measurables[1].measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 body.place(0, 0)
                 rail.place(0, 0, zIndex = 1f)
@@ -624,7 +662,7 @@ internal fun NavigationBody(
             modifier = Modifier
                 .then(if (fullBleed) Modifier else Modifier.widthIn(max = 960.dp))
                 .fillMaxHeight()
-                .fillMaxWidth()
+                .fillMaxWidth(),
         ) { content() }
     }
 }
