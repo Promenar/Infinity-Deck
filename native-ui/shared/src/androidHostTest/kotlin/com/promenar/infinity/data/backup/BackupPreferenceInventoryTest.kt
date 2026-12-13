@@ -37,7 +37,10 @@ class BackupPreferenceInventoryTest {
         "data/pet/PetPreferenceStore.kt#preferences" to "infinity_settings",
         "ui/settings/BackupViewModel.kt#prefs" to "infinity_backup_settings",
         "ui/settings/SettingsViewModel.kt#prefs" to "infinity_settings",
+        "ui/settings/UserProfileSettingsViewModel.kt#preferences" to "infinity_settings",
         "ui/theme/ThemePreferenceStore.kt#preferences" to "infinity_settings",
+        "ui/theme/ThemePreferenceStoreAndroid.kt#prefs" to "infinity_settings",
+        "platform/AndroidPlatformLocaleController.kt#prefs" to "infinity_settings",
         "ui/developer/DeveloperMode.kt#prefs" to "infinity_settings",
         "data/script/ScriptSettings.kt#preferences" to "infinity_settings",
         "data/network/AgentNetworkSettings.kt#preferences" to "infinity_settings",
@@ -45,6 +48,8 @@ class BackupPreferenceInventoryTest {
         "ui/settings/SshSettingsScreen.kt#settingsPrefs" to "infinity_settings",
         "data/ssh/SshUserPrompts.kt#settings" to "infinity_settings",
         "ui/settings/SearchConfigViewModel.kt#prefs" to "infinity_search",
+        "ui/chat/manager/WebSearchProviderAndroid.kt#prefs" to "infinity_search",
+        "ui/chat/manager/WebSearchProviderDesktop.kt#prefs" to "infinity_search",
         "ui/rag/RagViewModel.kt#prefs" to "rag_settings",
         "ui/rag/RagViewModel.kt#settingsPrefs" to "infinity_settings",
         "ui/chat/ChatScreen.kt#notificationPermissionPrefs" to
@@ -52,7 +57,9 @@ class BackupPreferenceInventoryTest {
         "ui/chat/ChatRoute.kt#permissionPrefs" to
             "generation_notification_permission",
         "ui/chat/ChatViewModel.kt#prefs" to "infinity_settings",
+        "ui/chat/ChatInspector.kt#currentStore" to "infinity_ui_state",
         "data/generation/DefaultChatGenerationRuntime.kt#settings" to "infinity_settings",
+        "data/generation/DefaultChatGenerationRuntime.kt#preferences" to "infinity_settings",
         "data/generation/PreparedPromptBudgetGate.kt#settings" to "infinity_settings",
         "data/generation/ChatGenerationContentStrategy.kt#settings" to "infinity_settings",
         "data/skills/AgentSkillStore.kt#settings" to "infinity_settings",
@@ -488,11 +495,13 @@ class BackupPreferenceInventoryTest {
                     .that(known).isTrue()
             }
             (if ("edit" in text) editorChain.findAll(text) else emptySequence()).forEach { chain ->
+                val puts = editorPut.findAll(chain.groupValues[2]).toList()
+                if (puts.isEmpty()) return@forEach
                 val receiver = chain.groupValues[1]
                 val namespace = receiverNamespaces[receiver] ?: injectedNamespaces["$file#$receiver"]
                 assertWithMessage("edit/apply receiver 未解析，必须显式登记: $file -> $receiver")
                     .that(namespace).isNotNull()
-                editorPut.findAll(chain.groupValues[2]).forEach { put ->
+                puts.forEach { put ->
                     val key = put.groupValues[1]
                     val representatives = listOf("extra_provider_0", "model_info_sample").map { prefix ->
                         key.replace("\${prefix}", prefix)

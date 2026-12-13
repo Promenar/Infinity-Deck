@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class AndroidPlatformLocaleController(context: Context) : PlatformLocaleController {
-    private val context = context.applicationContext
+    private val context = context.safeApplicationContext()
     private val prefs = this.context.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)
     private val language = MutableStateFlow(prefs.getString("language", "zh") ?: "zh")
     override val languageTag = language.asStateFlow()

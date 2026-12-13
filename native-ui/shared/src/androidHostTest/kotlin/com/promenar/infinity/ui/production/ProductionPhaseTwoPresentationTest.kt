@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.production
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.production.*
+import com.promenar.infinity.resources.*
 import com.promenar.infinity.domain.mediagen.CharacterReferenceMode
 import com.promenar.infinity.domain.mediagen.GenerationMode
 import com.promenar.infinity.domain.mediagen.MediaCapabilities
@@ -304,8 +305,8 @@ class ProductionPhaseTwoPresentationTest {
         val pendingIds = setOf("pending", "active", "other-project")
         assertThat(pending.awaitingRegistration(pendingIds)).isTrue()
         assertThat(active.awaitingRegistration(pendingIds)).isFalse()
-        assertThat(pending.taskStatusRes(pendingIds)).isEqualTo(com.promenar.infinity.R.string.production_wire_pending_registration)
-        assertThat(done.taskStatusRes(pendingIds)).isEqualTo(com.promenar.infinity.R.string.p2_task_completed)
+        assertThat(pending.taskStatusRes(pendingIds)).isEqualTo(Res.string.production_wire_pending_registration)
+        assertThat(done.taskStatusRes(pendingIds)).isEqualTo(Res.string.p2_task_completed)
         assertThat(listOf(pending, done, active).overviewQueueTasks(pendingIds)).containsExactly(pending, active).inOrder()
         assertThat(listOf(pending, done, active).recentQueueTasks(pendingIds)).containsExactly(done)
         assertThat(listOf(pending, done).recentQueueTasks(emptySet())).containsExactly(done, pending).inOrder()
@@ -416,32 +417,30 @@ class ProductionPhaseTwoPresentationTest {
     @Test fun `非角色视觉资产单图参考文案避免误标多视角整卡且角色资产保留整卡文案`() {
         val characterCopy = singleImageCopyFor(AssetKind.CHARACTER)
         assertThat(characterCopy.isMultiViewSheet).isTrue()
-        assertThat(characterCopy.sectionTitleRes).isEqualTo(com.promenar.infinity.R.string.p2_mode_sheet_title)
-        assertThat(characterCopy.readyBadgeRes).isEqualTo(com.promenar.infinity.R.string.p2_mode_sheet_ready_badge)
-        assertThat(characterCopy.overlayTagRes).isEqualTo(com.promenar.infinity.R.string.p2_mode_sheet_tag)
-        assertThat(characterCopy.defaultSubtitleRes).isEqualTo(com.promenar.infinity.R.string.p2_mode_sheet_default_subtitle)
-        assertThat(characterCopy.emptyHintRes).isEqualTo(com.promenar.infinity.R.string.p2_mode_sheet_unregistered_hint)
-        assertThat(characterCopy.usingReferenceRes).isEqualTo(com.promenar.infinity.R.string.p2_using_sheet_image)
+        assertThat(characterCopy.sectionTitleRes).isEqualTo(Res.string.p2_mode_sheet_title)
+        assertThat(characterCopy.readyBadgeRes).isEqualTo(Res.string.p2_mode_sheet_ready_badge)
+        assertThat(characterCopy.overlayTagRes).isEqualTo(Res.string.p2_mode_sheet_tag)
+        assertThat(characterCopy.defaultSubtitleRes).isEqualTo(Res.string.p2_mode_sheet_default_subtitle)
+        assertThat(characterCopy.emptyHintRes).isEqualTo(Res.string.p2_mode_sheet_unregistered_hint)
+        assertThat(characterCopy.usingReferenceRes).isEqualTo(Res.string.p2_using_sheet_image)
 
         listOf(AssetKind.LOCATION, AssetKind.PROP, AssetKind.STYLE).forEach { kind ->
             val singleCopy = singleImageCopyFor(kind)
             assertThat(singleCopy.isMultiViewSheet).isFalse()
-            assertThat(singleCopy.sectionTitleRes).isEqualTo(com.promenar.infinity.R.string.p2_single_reference_title)
-            assertThat(singleCopy.readyBadgeRes).isEqualTo(com.promenar.infinity.R.string.p2_single_concept_tag)
-            assertThat(singleCopy.overlayTagRes).isEqualTo(com.promenar.infinity.R.string.p2_single_concept_tag)
-            assertThat(singleCopy.defaultSubtitleRes).isEqualTo(com.promenar.infinity.R.string.p2_single_reference_subtitle)
-            assertThat(singleCopy.emptyHintRes).isEqualTo(com.promenar.infinity.R.string.p2_single_reference_subtitle)
-            assertThat(singleCopy.usingReferenceRes).isEqualTo(com.promenar.infinity.R.string.p2_single_reference_using)
+            assertThat(singleCopy.sectionTitleRes).isEqualTo(Res.string.p2_single_reference_title)
+            assertThat(singleCopy.readyBadgeRes).isEqualTo(Res.string.p2_single_concept_tag)
+            assertThat(singleCopy.overlayTagRes).isEqualTo(Res.string.p2_single_concept_tag)
+            assertThat(singleCopy.defaultSubtitleRes).isEqualTo(Res.string.p2_single_reference_subtitle)
+            assertThat(singleCopy.emptyHintRes).isEqualTo(Res.string.p2_single_reference_subtitle)
+            assertThat(singleCopy.usingReferenceRes).isEqualTo(Res.string.p2_single_reference_using)
         }
 
-        val moduleRoot = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
-            if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
-        }
-        val characterSource = Files.readString(
-            moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/production/ProductionCharacter.kt"),
-        )
-        assertThat(characterSource).contains("R.string.p2_optional_reference_slot")
-        assertThat(characterSource).doesNotContain("R.string.p2_optional_stage")
+        val characterSource = com.promenar.infinity.util.resolveSharedSource(
+            com.promenar.infinity.util.findNativeUiRoot(),
+            "ui/production/ProductionCharacter.kt",
+        ).readText()
+        assertThat(characterSource).contains("Res.string.p2_optional_reference_slot")
+        assertThat(characterSource).doesNotContain("Res.string.p2_optional_stage")
         assertThat(characterSource).contains("singleImageCopyFor(asset.kind)")
     }
 
@@ -496,14 +495,12 @@ class ProductionPhaseTwoPresentationTest {
         assertThat(prod.boundCharactersForSoundAsset(bgmSound)).isEmpty()
         assertThat(prod.boundCharactersForSoundAsset(nonSoundSamePath)).isEmpty()
 
-        val moduleRoot = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
-            if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
-        }
-        val shotDetailSource = Files.readString(
-            moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/production/ProductionShotDetail.kt"),
-        )
+        val shotDetailSource = com.promenar.infinity.util.resolveSharedSource(
+            com.promenar.infinity.util.findNativeUiRoot(),
+            "ui/production/ProductionShotDetail.kt",
+        ).readText()
         assertThat(shotDetailSource).contains("production.boundCharactersForSoundAsset(asset)")
-        assertThat(shotDetailSource).contains("R.string.p2_sound_bound_character")
+        assertThat(shotDetailSource).contains("Res.string.p2_sound_bound_character")
     }
 
 }

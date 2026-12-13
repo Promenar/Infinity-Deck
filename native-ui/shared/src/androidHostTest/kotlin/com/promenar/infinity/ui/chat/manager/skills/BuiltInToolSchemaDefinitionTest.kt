@@ -34,11 +34,15 @@ class BuiltInToolSchemaDefinitionTest {
     private val validator = ToolSchemaValidator()
 
     private val sources by lazy {
-        val root = listOf("src/androidMain/kotlin", "shared/src/androidMain/kotlin", "native-ui/shared/src/androidMain/kotlin")
-            .map(::File).firstOrNull { it.resolve("com/promenar/infinity").isDirectory }
-            ?: error("未找到 app 主源码目录：${File("").absolutePath}")
-        root.walkTopDown().filter { it.isFile && it.extension == "kt" }
-            .associate { it.relativeTo(root).invariantSeparatorsPath.removePrefix("com/promenar/infinity/") to it.readText() }
+        val nativeUiRoot = com.promenar.infinity.util.findNativeUiRoot()
+        buildMap<String, String> {
+            com.promenar.infinity.util.sharedPackageRoots(nativeUiRoot).forEach { root ->
+                root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+                    val rel = file.relativeTo(root).invariantSeparatorsPath
+                    putIfAbsent(rel, file.readText())
+                }
+            }
+        }
     }
 
     private val schemaAssignment = Regex("""\bparametersSchema\s*(?::\s*String\??\s*)?=(?!=)\s*""")
@@ -203,10 +207,10 @@ class BuiltInToolSchemaDefinitionTest {
         cover("PetSkill.kt", tools = listOf(PetSkill(mockk()) { unused() }))
         cover("data/skills/InstallApprovedSkillTool.kt", tools = listOf(InstallApprovedSkillTool(mockk())))
         cover("CalculatorSkill.kt", tools = listOf(CalculatorSkill()))
-        cover("WebSearchSkill.kt", tools = listOf(WebSearchSkill(mockk(), mockk(), mockk())))
+        cover("WebSearchSkill.kt", tools = listOf(WebSearchSkill(mockk(relaxed = true), mockk(), mockk())))
         cover("WebFetchSkill.kt", tools = listOf(WebFetchSkill(mockk(), networkPolicy = mockk(), tailnetRouting = mockk())))
         cover("ViewMediaSkill.kt", tools = listOf(ViewMediaSkill(mockk()) { unused() }))
-        cover("ImageGenerationSkill.kt", tools = listOf(ImageGenerationSkill(mockk(), mockk(), providerRequestRouter = mockk())))
+        cover("ImageGenerationSkill.kt", tools = listOf(ImageGenerationSkill(providerManager = mockk(), mediaStore = mockk(), providerRequestRouter = mockk())))
         cover("SpeechGenerationSkill.kt", tools = listOf(SpeechGenerationSkill(mockk(), mockk(), ::unused)))
         cover("MusicGenerationSkill.kt", tools = listOf(MusicGenerationSkill(mockk(), mockk(), mockk(), ::unused)))
         cover("MediaFetchSkill.kt", tools = listOf(MediaFetchSkill(mockk(), mockk())))

@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -130,20 +129,19 @@ internal actual fun MotionComposerPreview(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
         )
         Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 18.dp)) {
+            if (generating && style != ComposerGlowStyle.MATERIAL_ONLY) {
+                Canvas(Modifier.matchParentSize()) {
+                    drawOuterStyleHalo(
+                        style = style,
+                        timeSeconds = timeSeconds,
+                        breatheIntensity = breatheIntensity,
+                        palette = palette,
+                        accent = accent,
+                    )
+                }
+            }
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        if (generating && style != ComposerGlowStyle.MATERIAL_ONLY) {
-                            drawOuterStyleHalo(
-                                style = style,
-                                timeSeconds = timeSeconds,
-                                breatheIntensity = breatheIntensity,
-                                palette = palette,
-                                accent = accent,
-                            )
-                        }
-                    },
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(PREVIEW_CORNER_RADIUS),
                 color = containerColor,
                 border = quietBorder,

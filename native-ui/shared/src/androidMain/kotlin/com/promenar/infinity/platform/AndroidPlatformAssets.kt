@@ -5,7 +5,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 
 class AndroidPlatformAssets(context: Context) : PlatformAssets {
-    private val assets = context.applicationContext.assets
+    private val assets = context.safeApplicationContext().assets
     override fun open(relativePath: String) = assets.open(normalizedAssetPath(relativePath))
     override fun list(relativeDir: String) = assets.list(normalizedAssetPath(relativeDir)).orEmpty().sorted()
     override fun exists(relativePath: String): Boolean {

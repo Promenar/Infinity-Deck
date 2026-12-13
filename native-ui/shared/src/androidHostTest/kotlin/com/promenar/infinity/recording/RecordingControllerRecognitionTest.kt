@@ -235,7 +235,7 @@ class RecordingControllerRecognitionTest {
             f.seed(item)
             val captured = CompletableDeferred<RecordingDecoderRequest>()
             val firstCheckpoint = CompletableDeferred<Unit>()
-            val factory = RecordingDecoderFactory { request -> captured.complete(request); createRecordingDecoder(request) }
+            val factory = RecordingDecoderFactory { request -> captured.complete(request); createRecordingDecoder(request, ApplicationProvider.getApplicationContext<Context>().assets) }
             val capture: RecordingAudioCapture = { _, store, session, _, withDecoder, onCaptureStarted, waveform, frame ->
                 var blocks = 0
                 val source = object : RecordingAudioSource {

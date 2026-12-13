@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** 在主线程创建及关闭，观察应用进程生命周期而不是单个页面。 */
 class AndroidPlatformLifecycleBridge(context: Context) : PlatformLifecycleBridge, AutoCloseable {
-    private val context = context.applicationContext
+    private val context = context.safeApplicationContext()
     private val lifecycle = ProcessLifecycleOwner.get().lifecycle
     private val foreground = MutableStateFlow(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     override val isForeground = foreground.asStateFlow()

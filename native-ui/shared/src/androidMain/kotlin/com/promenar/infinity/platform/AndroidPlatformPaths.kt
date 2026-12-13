@@ -3,7 +3,7 @@ package com.promenar.infinity.platform
 import android.content.Context
 
 class AndroidPlatformPaths(context: Context) : PlatformPaths {
-    private val context = context.applicationContext
+    private val context = context.safeApplicationContext()
     override val dataDir get() = context.dataDir
     override val cacheDir get() = context.cacheDir
     override val filesDir get() = context.filesDir

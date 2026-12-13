@@ -20,7 +20,7 @@ class MonospaceFontContractTest {
                 sourceRoot.walkTopDown().filter {
                     it.isFile &&
                         it.extension in setOf("kt", "java") &&
-                        it.relativeTo(sourceRoot).invariantSeparatorsPath != "ui/theme/Type.kt"
+                        it.relativeTo(sourceRoot).invariantSeparatorsPath !in setOf("ui/theme/Type.kt", "ui/theme/TypePlatformAndroid.kt")
                 }
             }
             .flatMap { file ->

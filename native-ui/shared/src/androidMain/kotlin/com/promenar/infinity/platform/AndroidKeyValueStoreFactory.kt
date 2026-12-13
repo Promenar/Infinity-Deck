@@ -1,13 +1,22 @@
 package com.promenar.infinity.platform
 
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
+/**
+ * 安全获取应用级 Context：
+ * - `Application.attachBaseContext()` 早期阶段 `base.applicationContext` 为 null，此时回退为原 Context；
+ * - 若入参本身已是 `Application`（含单测替身），直接复用，避免多余的 `getApplicationContext()` 调用。
+ */
+internal fun Context.safeApplicationContext(): Context =
+    if (this is Application) this else runCatching { applicationContext }.getOrNull() ?: this
+
 class AndroidKeyValueStoreFactory(context: Context) : KeyValueStoreFactory {
-    private val context = context.applicationContext
+    private val context = context.safeApplicationContext()
     private val stores = mutableMapOf<String, KeyValueStore>()
     override fun open(name: String): KeyValueStore = synchronized(stores) {
         require(name.isNotBlank()) { "偏好名称不能为空" }

@@ -65,7 +65,7 @@ class SearchConfigViewModelTest {
     @Test
     fun `production factory creates the dependency injected AndroidViewModel`() {
         val created = SearchConfigViewModel.factory(app, secrets, dispatcher)
-            .create(SearchConfigViewModel::class.java)
+            .create(SearchConfigViewModel::class, androidx.lifecycle.viewmodel.CreationExtras.Empty)
 
         assertThat(created).isInstanceOf(SearchConfigViewModel::class.java)
     }

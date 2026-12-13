@@ -19,6 +19,7 @@ class PythonSandboxSkill(
     private val runner: ScriptToolRunner,
     private val desktop: Boolean = false,
 ) : SkillDefinition {
+    constructor(runner: ScriptToolRunner) : this(runner, desktop = false)
     override val id = "python_sandbox"
     override val name = id
     override val mcpServerId: String? = null
