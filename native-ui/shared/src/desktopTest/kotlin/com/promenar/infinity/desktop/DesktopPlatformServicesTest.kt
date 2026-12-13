@@ -32,8 +32,8 @@ class DesktopPlatformServicesTest {
 
     @Test
     fun `桌面目录可注入且能重复创建`() {
-        val root = directory.toFile()
-        val paths = DesktopAppPaths.fromBaseDir(root.resolve("instance/../instance"))
+        val root = directory.toFile().canonicalFile
+        val paths = DesktopAppPaths.fromBaseDir(directory.toFile().resolve("instance/../instance"))
         paths.ensureCreated()
         paths.ensureCreated()
 

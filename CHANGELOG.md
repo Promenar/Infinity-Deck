@@ -14,14 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- 集中共享 MCP、技能目录、定时任务、更新检查、v3 备份、WebDAV 和局域网同步后端。新增桌面运行时装配入口、Room 定时任务重排与基于钥匙串的加密恢复暂存，供桌面应用总装接入。
-
-- macOS 与 Android 共享工作区文件、Git 检查、会话导出、画布、Artifact、非视频制作与媒体队列后端。桌面应用图接入本地目录、PDFKit 和 WKWebView。
-
-- **macOS 移植 M4 首版完整桌面应用与 Apple Silicon `.dmg` 闭环**：
-  - 在 `:shared/desktopMain` 完整落地 9 个桌面端业务服务与控制器（`DesktopSettingsStore`、`DesktopProviderStore`、`DesktopUsageStore`、`DesktopLlmRouter`、`DesktopChatService`、`DesktopTheaterService`、`DesktopRecordingService`、`DesktopEncryptedBackupReader`、`DesktopSyncService`）并装配进 `DesktopAppGraph`，打通 Room v41 持久化、macOS 系统钥匙串凭据隔离、Seatbelt 三档审批沙盒、多协议流式 LLM/用量监控、剧场全量能力（含 v0.117 全部 8 项）、离线录音/Sherpa-ONNX v2.0.1 `arm64`/热词与声纹库以及 TLS 1.3 局域网扫码直连同步与 v3 `.idbk` 加密互导；新增端到端服务测试套件 `DesktopM4ServicesTest`（`:shared:desktopTest` 扩至 11 套件 66 项全绿），并修复剧场 `rollDice` 暗骰席位绑定与快照并发投影竞态。
-  - 在 `:desktopApp` 以正式生产级五工作区桌面界面（`DesktopAppRoot` + `DesktopDesignPrimitives` + `对话 / 剧场 / 录音 / 同步 / 设置` 五工作区 + `⌘K` 全局命令面板 + 真实 Room v41 无头验收渲染器）完整替换 M3 占位骨架：1:1 对齐已确认原型 `macos-desktop-v1` 与 `DESIGN_SYSTEM.md`（68dp 原生毛玻璃导航轨、深色黑曜石纯黑与浅色云白 11 色 HCT 主题、与 Android 共用 `HaloShaders.kt` 的 SkSL 流光浮岛与 LED 点阵示波器、剧场「房间 / 角色 / 设定」三级架构与「状态[状态|判定|存档] / 演员[4×2 换装] / 图谱[双向态度矩阵+实体图谱] / 设置」常驻四页签检视器、离线 16 kHz 波形与 Sherpa 模型检查、纯白静区 ZXing 二维码与 6 位安全核对码）。
-  - 产出并端到端挂载实测 Apple Silicon 原生 `.dmg` 安装包（`Infinity Deck-1.0.117.dmg`，Mach-O `arm64` 可执行体、校验 `Info.plist` / 3 个 `.dylib` / Sherpa `arm64` 依赖并由包内可执行体成功渲染 6 张 Retina 2x 生产帧）；Android 侧载全量门禁（静态检查、12,327 项共享单测、侧载单测、91 类 994 张截图基线与 Lint）零退化通过。
+- **macOS 单代码库 CMP 全量对齐重构与 Apple Silicon `.dmg` 闭环**：
+  - **全量后端与界面单代码库共享（`:shared/jvmSharedMain`）**：将工作区文件、Git 检查、会话导出、画布/Artifact、非视频制作与媒体队列、RAG/知识图谱/长期记忆、MCP/技能目录/定时任务/v3 加密备份/WebDAV/局域网跨设备同步、剧场全量引擎与界面（含 24 文件与 Skiko 动态立绘）、离线录音 10 屏共享 UI（Sherpa-ONNX v2.0.1 `arm64`）、首次初始化向导、提供商/模型/用量监控/外观壁纸/钥匙串/SSH（VT100 自绘终端）及会话主界面（`AgentHubScreen`、`HubThreePane`、`ChatScreen`、`ComposerIsland`、`ChatInspector`）全部上浮至 `:shared/jvmSharedMain`，由 `PlatformCapabilities` 精确门控隐藏 Android 专属项（proot/Linux/Termux、内置 Tailscale/Go Proxy、本地 GGUF、桌宠与 FFmpeg 剪辑）。
+  - **统一桌面壳总装与真实 7+1 检视器（`:desktopApp` + `shared/desktopMain/.../desktop/shell/`）**：移除旧版 5 套平行简化工作区实现，在 `76dp` 原生毛玻璃导航轨（居中红绿灯 `(12.0, 14.0)`、白名单拖动热区、`⌘1–⌘5` / `⌘N` / `⌘K` / `⌘,` 快捷键与动态 `setMaterialRect`）内直接挂载全量共享生产 UI；在宽屏会话右侧检视器与边缘条接入第 8 页签真实 `MacPtySession` Seatbelt 沙箱终端（零模拟输出），并在 `DesktopAppEnvironment` 统一提供 `WKWebView` 浏览器/画布/富文本渲染、远端 SFTP 下载路径穿越防护与原子诊断导出。
+  - **跨端 `composeResources` 与视觉零差异修复**：规范化 `commonMain/composeResources/values*/*.xml` 中 135 个文件的 690 处 Compose Resources 占位符、双百分号、反斜杠转义与外层引号缺陷，修复 Android 端 `Context.safeApplicationContext()` 冷启空指针、头像墨迹外框居中、系统短文件大小与日期本地化、LED 光晕无损绘制与趋势图基线对齐，以及 Desktop Skia `INFINITY` LED 字标 N32 光栅化。
+  - **验证与安装包交付**：完成 8 张 Retina 2x（2880×1800）生产帧逐帧目视验收与隔离临时实例真机窗口实测；全量门禁零退化通过（`android-static-checks.sh`、16KB 页对齐、`:shared:desktopTest` 125/125、`:desktopApp:test` 7/7、`:shared:testAndroidHostTest` 12,327/12,327、`:app:testSideloadDebugUnitTest`、全量并行 Android 截图 91 类 994 项零基线改动通过、`:app:lintSideloadDebug` 零错误），产出并挂载核验 Apple Silicon 原生 `.dmg` 安装包（`Infinity Deck-1.0.117.dmg`，内含 3 个已签名 `arm64` `.dylib` 与 Sherpa-ONNX 2.0.1 原生库）。
 - **macOS 移植 M3 桌面应用骨架、原生桥与自绘终端**：
   - 新增 `:desktopApp` 模块（CMP `1.12.2`、macOS 13+ / Apple Silicon `arm64` DMG 打包配置与 `NSMicrophoneUsageDescription`），接入 `DesktopAppGraph`、系统菜单栏快捷键与无头 Retina 2x 原型样张导出入口（`--render-prototypes`）。
   - 在 `:shared` 落地桌面端 `InfinityTheme`、`com.materialkolor:material-color-utilities:6.1.0` HCT 种子色板（`SPEC_2021` 与 Android 位级对齐）、`JetBrains Mono NL` / `infinity_avatar_symbols` 字体资源与中英双语 `composeResources`。

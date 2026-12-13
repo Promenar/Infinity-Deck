@@ -1,16 +1,17 @@
 # Infinity Deck Architecture 全景
 
-> **最后更新**: 2026-09-22
+> **最后更新**: 2026-12-14
 > **注意**: 本文档为快速参考。完整架构设计见 [ARCHITECTURE_DESIGN.md](./ARCHITECTURE_DESIGN.md)（理想架构 + 技术路线择优），实现进度与差距分析见 [IMPLEMENTATION_ANALYSIS.md](./IMPLEMENTATION_ANALYSIS.md)。
 
 ## 核心架构
-本项目是一个基于 Kotlin/Jetpack Compose 的原生 AI 助手应用，采用了典型的 MVVM 架构。
+本项目是一个基于 Kotlin / Compose Multiplatform（CMP 1.12.2）的原生跨端 AI 工作台，Android（`:app`）与 macOS（`:desktopApp`）共享单一 `:shared` 模块的核心业务与界面代码库。
 
-### macOS 与 Android 的 JVM 共享后端
+### macOS 与 Android 的单代码库共享架构（`:shared/jvmSharedMain`）
 
-`jvmSharedMain` 承载会话工作区解析、文件操作、资源登记、Git 检查、会话导出、浏览器协议、画布、Artifact、非视频制作及媒体任务队列。Android 通过平台适配保持 SAF 授权、Room 事务、WebView 导出、Media3 编码及前台服务。桌面应用图复用同一仓储和队列，使用注册目录与本地挂载、PDFKit 文本提取、WKWebView 网页和导出，以及 ImageIO 和 Java Sound 媒体元数据。
+`jvmSharedMain` 同时承载全量共享后端（Room v41 实体/DAO/迁移、多提供商 LLM 路由、工作区文件与挂载、Git 检查、会话导出、画布/Artifact、非视频制作与媒体队列、RAG/知识图谱/长期记忆、MCP/技能目录/定时任务、剧场全量引擎、离线录音与 v3 加密备份/WebDAV/局域网同步）以及全量共享 Compose UI（初始化向导、智能体中心与三栏对话、`ComposerIsland` 与 7+1 检视器、剧场 24 文件界面、资料库四分组工作台、离线录音 10 屏界面、跨设备同步及双栏设置体系）。
 
-桌面 Git 检查使用宿主 `PATH` 中的 Python 3 和该解释器的 Dulwich 库。Git 检查脚本随桌面资源分发，输出走只读 Seatbelt 进程的标准输出。桌面浏览器提供会话隔离的离屏页面，敏感字段交由可交互的浏览器窗口处理。Android Linux 文件根、SAF 元数据、Media3 视频处理及 ComfyUI 本地认证代理由 Android 装配。
+- **Android（`androidMain` + `:app`）**：保留 SAF 授权、Room Android 事务、WebView 导出、Media3 视频编码、前台服务以及侧载专属能力（proot/Alpine Linux、Termux、内置 Tailscale/Go Proxy、本地 GGUF、桌宠与 FFmpeg 剪辑）。
+- **macOS（`desktopMain` + `:desktopApp`）**：通过 `PlatformCapabilities` 门控隐藏 Android 专属项；`:desktopApp` 提供 `76dp` 原生毛玻璃导航轨、居中红绿灯与 `⌘` 快捷键壳层，并经 `shared/desktopMain/.../desktop/shell/` 薄桥接直连真实共享生产 UI。底层通过三大已签名 `arm64` JNI 桥（`libmacchrome.dylib`、`libmacpty.dylib`、`libwkbridge.dylib`）提供窗口毛玻璃/拖动热区、真实 Seatbelt 沙箱 PTY 终端（接入会话检视器第 8 页签）与 `WKWebView` 浏览器/画布/富文本渲染，配合 `BundledSQLiteDriver`、`MacKeychainSecretStore`、PDFKit、JavaSound 与 Sherpa-ONNX v2.0.1 `arm64` 原生库完整运行。桌面 Git 检查复用宿主 Python 3 + Dulwich 脚本在只读 Seatbelt 进程中执行。
 
 ### 模块依赖关系
 ```mermaid
