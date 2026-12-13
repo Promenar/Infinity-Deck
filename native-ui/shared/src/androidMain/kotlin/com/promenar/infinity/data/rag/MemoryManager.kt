@@ -8,6 +8,7 @@ import com.promenar.infinity.data.model.RagOptions
 import com.promenar.infinity.data.model.RagReference
 import com.promenar.infinity.data.model.RagReferenceKind
 import com.promenar.infinity.data.model.RagRetrievalTrace
+import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.local.db.entity.VectorEntity
 import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.CancellationException
