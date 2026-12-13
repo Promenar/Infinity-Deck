@@ -1106,12 +1106,15 @@ internal fun TheaterCharacterEditorScreen(
 
     // Expression Slot Action Sheet (Preview / Replace / Clear)
     val activeSlotMood = slotActionMood
+    val activeSlotSheetTitle = if (activeSlotMood != null) {
+        stringResource(Res.string.theater_portrait_slot_sheet_title, stringResource(storyMoodLabelRes(activeSlotMood.key)))
+    } else {
+        null
+    }
     TheaterCompactOptionSheet(
         show = activeSlotMood != null,
         onDismiss = { slotActionMood = null },
-        title = activeSlotMood?.let {
-            stringResource(Res.string.theater_portrait_slot_sheet_title, stringResource(storyMoodLabelRes(it.key)))
-        },
+        title = activeSlotSheetTitle,
         centeredMaxWidth = 420.dp,
     ) {
         if (activeSlotMood != null) {

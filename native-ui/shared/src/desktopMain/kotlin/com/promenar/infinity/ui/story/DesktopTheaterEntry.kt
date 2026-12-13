@@ -122,8 +122,8 @@ internal class DesktopTheaterRuntimeHost(
         embed = { null },
         gateway = storyLlmGateway,
         summaryModelId = {
-            graph.providerManager.summaryModelId.value?.takeIf {
-                graph.providerRouter.resolve(it) is ProviderResolution.Success
+            graph.providerManager.summaryModelId.value.takeIf {
+                it.isNotBlank() && graph.providerRouter.resolve(it) is ProviderResolution.Success
             }
         },
         lore = null,

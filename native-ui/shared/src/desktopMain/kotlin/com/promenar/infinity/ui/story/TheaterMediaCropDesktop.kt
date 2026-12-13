@@ -71,7 +71,8 @@ internal actual fun rememberTheaterPortraitCropLauncher(
     val currentOnError by rememberUpdatedState(onError)
     var activeSourcePath by remember { mutableStateOf<String?>(null) }
 
-    activeSourcePath?.let { initialPath ->
+    val initialPath = activeSourcePath
+    if (initialPath != null) {
         TheaterMediaCropDialog(
             initialPathOrUri = initialPath,
             catalog = host.catalog,

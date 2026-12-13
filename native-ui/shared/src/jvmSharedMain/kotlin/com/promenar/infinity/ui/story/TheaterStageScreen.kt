@@ -2285,7 +2285,9 @@ private fun TheaterStageScreen(
     }
 
     // 高清立绘查看器
-    lightboxTarget?.let { (seat, moodKey) ->
+    val activeLightbox = lightboxTarget
+    if (activeLightbox != null) {
+        val (seat, moodKey) = activeLightbox
         TheaterPortraitLightbox(
             actorName = seat.displayName,
             subtitle = snapshot?.session?.title,
@@ -2302,7 +2304,9 @@ private fun TheaterStageScreen(
         )
     }
 
-    creatingBookmarkAnchor?.let { (anchorId, defaultTitle) ->
+    val activeBookmarkAnchor = creatingBookmarkAnchor
+    if (activeBookmarkAnchor != null) {
+        val (anchorId, defaultTitle) = activeBookmarkAnchor
         TheaterCreateOrEditBookmarkDialog(
             existing = null,
             defaultTitle = defaultTitle,
@@ -2314,30 +2318,32 @@ private fun TheaterStageScreen(
         )
     }
 
-    editingBookmarkTarget?.let { bookmark ->
+    val activeEditingBookmark = editingBookmarkTarget
+    if (activeEditingBookmark != null) {
         TheaterCreateOrEditBookmarkDialog(
-            existing = bookmark,
-            defaultTitle = bookmark.title,
+            existing = activeEditingBookmark,
+            defaultTitle = activeEditingBookmark.title,
             onDismiss = { editingBookmarkTarget = null },
             onSave = { title, note ->
                 editingBookmarkTarget = null
-                onRenameChapterBookmark(bookmark.id, title, note)
+                onRenameChapterBookmark(activeEditingBookmark.id, title, note)
             },
             onDelete = {
                 editingBookmarkTarget = null
-                onDeleteChapterBookmark(bookmark.id)
+                onDeleteChapterBookmark(activeEditingBookmark.id)
             },
         )
     }
 
-    restoringBookmarkTarget?.let { bookmark ->
+    val activeRestoringBookmark = restoringBookmarkTarget
+    if (activeRestoringBookmark != null) {
         TheaterRestoreBookmarkConfirmDialog(
-            bookmark = bookmark,
+            bookmark = activeRestoringBookmark,
             palette = palette,
             onDismiss = { restoringBookmarkTarget = null },
             onConfirm = {
                 restoringBookmarkTarget = null
-                onRestoreChapterBookmark(bookmark)
+                onRestoreChapterBookmark(activeRestoringBookmark)
             },
         )
     }
@@ -2422,8 +2428,9 @@ private fun TheaterStageScreen(
         )
     }
 
-    deleteMessageTarget?.let { target ->
-        val isSyncGroup = target.syncGroupId != null
+    val activeDeleteMessage = deleteMessageTarget
+    if (activeDeleteMessage != null) {
+        val isSyncGroup = activeDeleteMessage.syncGroupId != null
         InfinityConfirmDialog(
             title = stringResource(
                 if (isSyncGroup) Res.string.theater_sync_delete_title else Res.string.theater_msg_delete_title,
@@ -2434,7 +2441,7 @@ private fun TheaterStageScreen(
             confirmText = stringResource(Res.string.theater_action_delete),
             onConfirm = {
                 deleteMessageTarget = null
-                onDeleteMessage(target.messageId)
+                onDeleteMessage(activeDeleteMessage.messageId)
             },
             onCancel = { deleteMessageTarget = null },
             isDestructive = true,
@@ -2487,9 +2494,10 @@ private fun TheaterStageScreen(
         )
     }
 
-    editingSyncTurnTarget?.let { target ->
-        val editable = remember(target.messageId, target.syncSegments, presentActors) {
-            target.syncSegments.toEditableSyncActions(presentActors)
+    val activeEditingSyncTurn = editingSyncTurnTarget
+    if (activeEditingSyncTurn != null) {
+        val editable = remember(activeEditingSyncTurn.messageId, activeEditingSyncTurn.syncSegments, presentActors) {
+            activeEditingSyncTurn.syncSegments.toEditableSyncActions(presentActors)
         }
         TheaterSyncTurnManageSheet(
             editMode = true,
@@ -2503,17 +2511,18 @@ private fun TheaterStageScreen(
                 pendingBranchSwitch = null
                 activeBranchTransition = null
                 autoFollowState = ChatAutoFollowState.FOLLOWING
-                onEditAndRegenerateSyncTurn(target.messageId, submitted)
+                onEditAndRegenerateSyncTurn(activeEditingSyncTurn.messageId, submitted)
             },
             defaultInputMode = state.inputMode,
         )
     }
 
-    selectTextTarget?.let { target ->
+    val activeSelectText = selectTextTarget
+    if (activeSelectText != null) {
         MessageTextSelectionSheet(
             show = true,
-            text = target.content,
-            sourceMessageId = target.messageId,
+            text = activeSelectText.content,
+            sourceMessageId = activeSelectText.messageId,
             fontSize = sessionFontSize,
             onDismiss = { selectTextTarget = null },
         )

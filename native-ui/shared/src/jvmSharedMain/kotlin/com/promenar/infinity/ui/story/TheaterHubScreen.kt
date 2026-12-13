@@ -617,10 +617,15 @@ internal fun TheaterHubScreen(
 
     // SillyTavern Card Import Preview BottomSheet (compact 460dp on wide screens)
     val pending = state.pendingImport
+    val pendingImportTitle = if (pending != null) {
+        stringResource(Res.string.theater_import_preview_title, pending.decoded.card.name)
+    } else {
+        null
+    }
     InfinityBottomSheet(
         show = pending != null,
         onDismiss = vm::dismissImportPreview,
-        title = pending?.let { stringResource(Res.string.theater_import_preview_title, it.decoded.card.name) },
+        title = pendingImportTitle,
         height = InfinitySheetHeight.Content,
         centeredMaxWidth = 460.dp,
     ) {
@@ -797,19 +802,20 @@ internal fun TheaterHubScreen(
         onDismiss = { showGlobalPortraitModePicker = false },
     )
 
-    cloningRoomTarget?.let { target ->
+    val activeCloneTarget = cloningRoomTarget
+    if (activeCloneTarget != null) {
         val hubPalette = rememberTheaterObsidianPalette()
         TheaterCloneRoomDialog(
-            sourceTitle = target.title,
+            sourceTitle = activeCloneTarget.title,
             palette = hubPalette,
             onDismiss = { cloningRoomTarget = null },
             onConfirm = { newTitle, keepPortraits ->
                 cloningRoomTarget = null
                 vm.cloneRoomAsDraft(
-                    sourceSessionId = target.sessionId,
+                    sourceSessionId = activeCloneTarget.sessionId,
                     newTitle = newTitle,
                     includePortraitOverrides = keepPortraits,
-                    viewerIsDirector = target.perspectiveMode == "DIRECTOR",
+                    viewerIsDirector = activeCloneTarget.perspectiveMode == "DIRECTOR",
                     onSuccess = { cloned ->
                         pagerScope.launch {
                             notice?.show(

@@ -15,7 +15,7 @@ import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.storage.StoryArtifactDao
 import com.promenar.infinity.data.story.storage.StoryRoomDao
-import com.promenar.infinity.ui.theme.ThemePreferences
+import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -37,7 +37,7 @@ internal class TheaterHostDependencies(
     val externalKnowledgeService: StoryExternalKnowledgeService,
     val avatarFiles: StoryAvatarFiles,
     val providerManager: ProviderManager,
-    val themePreferencesFlow: StateFlow<ThemePreferences>,
+    val themePreferencesFlow: StateFlow<InfinityThemePreferences>,
     val readAloudBackend: () -> GeminiMediaGenerationBackend,
     val loadAgents: suspend () -> List<AgentEntity>,
     val roomDao: StoryRoomDao,

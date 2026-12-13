@@ -1588,10 +1588,13 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f),
                             )
+                            val activeCutoff = selectedCutoff
                             Text(
-                                text = selectedCutoff?.let {
-                                    stringResource(Res.string.theater_novel_wizard_chars_hint_cutoff, it.ordinal)
-                                } ?: stringResource(Res.string.theater_novel_wizard_chars_hint_all),
+                                text = if (activeCutoff != null) {
+                                    stringResource(Res.string.theater_novel_wizard_chars_hint_cutoff, activeCutoff.ordinal)
+                                } else {
+                                    stringResource(Res.string.theater_novel_wizard_chars_hint_all)
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                             )

@@ -711,9 +711,8 @@ internal fun TheaterStageVisibleRow(
             val useInlineCard = !isGm && portraitMode == StoryPortraitDisplayMode.INLINE_CARD && portraitAsset != null
             val useCardBackdrop = !isGm && portraitMode == StoryPortraitDisplayMode.CARD_BACKDROP && portraitAsset != null
             val useReadingSurface = frostedReadable || wallpaper.effectiveAssistantCard
-            val moodLabel = item.expressionMood?.takeIf { !isGm && it != StoryMood.NEUTRAL.key }?.let {
-                stringResource(storyMoodLabelRes(it))
-            }
+            val activeMoodKey = item.expressionMood?.takeIf { !isGm && it != StoryMood.NEUTRAL.key }
+            val moodLabel = if (activeMoodKey != null) stringResource(storyMoodLabelRes(activeMoodKey)) else null
             val speakerDisplayName = if (isGm) {
                 stringResource(Res.string.theater_host_display_name)
             } else {

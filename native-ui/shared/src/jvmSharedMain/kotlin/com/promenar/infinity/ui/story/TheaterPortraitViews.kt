@@ -346,7 +346,8 @@ internal fun TheaterAmbientPortraitBackdrop(
     val scheme = MaterialTheme.colorScheme
     val animationsEnabled = rememberAnimationsEnabled()
     val accent = theaterActorAccent(actorSeed, actorColor, isGm)
-    val moodLabel = moodKey?.takeIf { it != StoryMood.NEUTRAL.key }?.let { stringResource(storyMoodLabelRes(it)) }
+    val activeMoodKey = moodKey?.takeIf { it != StoryMood.NEUTRAL.key }
+    val moodLabel = if (activeMoodKey != null) stringResource(storyMoodLabelRes(activeMoodKey)) else null
     val pillBg = if (palette.isDark) {
         InfinityObsidianDialogContainer.copy(alpha = 0.76f)
     } else {

@@ -26,6 +26,7 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -37,22 +38,41 @@ import org.jetbrains.skia.Data
 internal actual val theaterSupportsLoopVideoPlayback: Boolean = false
 
 private class DesktopDecodedAnimatedPortrait(
-    val codec: Codec,
+    private val codec: Codec,
     val durationsMs: List<Long>,
 ) : AutoCloseable {
-    fun decodeFrame(index: Int): ImageBitmap? = runCatching {
-        val bitmap = SkiaBitmap()
-        if (!bitmap.allocN32Pixels(codec.width, codec.height, false)) {
-            bitmap.close()
-            return null
+    private val lock = Any()
+    private var closed = false
+
+    fun decodeFrame(index: Int): ImageBitmap? {
+        return synchronized(lock) {
+            if (closed) return@synchronized null
+            var bitmap: SkiaBitmap? = null
+            try {
+                val next = SkiaBitmap()
+                bitmap = next
+                if (!next.allocN32Pixels(codec.width, codec.height, false)) {
+                    next.close()
+                    bitmap = null
+                    return@synchronized null
+                }
+                codec.readPixels(next, index)
+                next.setImmutable()
+                bitmap = null
+                next.asComposeImageBitmap()
+            } catch (_: Throwable) {
+                runCatching { bitmap?.close() }
+                null
+            }
         }
-        codec.readPixels(bitmap, index)
-        bitmap.setImmutable()
-        bitmap.asComposeImageBitmap()
-    }.getOrNull()
+    }
 
     override fun close() {
-        runCatching { codec.close() }
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+            runCatching { codec.close() }
+        }
     }
 }
 
@@ -72,10 +92,10 @@ internal actual fun TheaterAnimatedPortraitSurface(
     LaunchedEffect(path) {
         failed = false
         val loaded = withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val file = File(path)
                 val filePath = file.toPath()
-                if (!Files.isRegularFile(filePath, LinkOption.NOFOLLOW_LINKS)) return@runCatching null
+                if (!Files.isRegularFile(filePath, LinkOption.NOFOLLOW_LINKS)) return@withContext null
                 val bytes = Files.newInputStream(filePath, LinkOption.NOFOLLOW_LINKS).use { input ->
                     readBoundedStreamBytes(
                         input = input,
@@ -96,7 +116,7 @@ internal actual fun TheaterAnimatedPortraitSurface(
                     val infos = codec.framesInfo
                     if (infos.isEmpty()) {
                         codec.close()
-                        return@runCatching null
+                        return@withContext null
                     }
                     val durations = infos.map { frame ->
                         val raw = frame.duration
@@ -107,12 +127,21 @@ internal actual fun TheaterAnimatedPortraitSurface(
                     codec.close()
                     throw error
                 }
-            }.getOrNull()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
         }
         if (loaded == null) {
             failed = true
         } else {
-            val first = withContext(Dispatchers.IO) { loaded.decodeFrame(0) }
+            val first = try {
+                withContext(Dispatchers.IO) { loaded.decodeFrame(0) }
+            } catch (cancelled: CancellationException) {
+                loaded.close()
+                throw cancelled
+            }
             if (first == null) {
                 loaded.close()
                 failed = true

@@ -2853,7 +2853,9 @@ private fun TheaterRoomSettingsTab(
         )
     }
 
-    cutoffPickerTarget?.let { (collectionId, currentDocId) ->
+    val activeCutoffPicker = cutoffPickerTarget
+    if (activeCutoffPicker != null) {
+        val (collectionId, currentDocId) = activeCutoffPicker
         TheaterChapterCutoffPickerDialog(
             chapters = cutoffChapters,
             selectedDocId = currentDocId,
@@ -3505,7 +3507,9 @@ private fun TheaterGraphTab(
         }
     }
 
-    editingRelationPair?.let { (fromId, toId) ->
+    val activeRelationPair = editingRelationPair
+    if (activeRelationPair != null) {
+        val (fromId, toId) = activeRelationPair
         TheaterRelationEditorSheet(
             actors = relationActors,
             edges = snapshot.relations,

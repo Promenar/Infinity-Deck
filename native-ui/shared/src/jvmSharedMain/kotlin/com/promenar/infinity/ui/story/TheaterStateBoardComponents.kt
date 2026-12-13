@@ -2235,10 +2235,10 @@ private fun ActorTieredStateCard(
                             label = stringResource(Res.string.theater_state_group_public),
                             icon = Icons.Rounded.Public,
                             accent = scheme.onSurfaceVariant,
-                            trailingAction = onRequestNarrowPublic?.let { onNarrow ->
+                            trailingAction = if (onRequestNarrowPublic != null) {
                                 {
                                     Surface(
-                                        onClick = { onNarrow(publicFields) },
+                                        onClick = { onRequestNarrowPublic(publicFields) },
                                         shape = CircleShape,
                                         color = scheme.primary.copy(alpha = 0.12f),
                                         border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.34f)),
@@ -2265,6 +2265,8 @@ private fun ActorTieredStateCard(
                                         }
                                     }
                                 }
+                            } else {
+                                null
                             },
                         )
                     }
