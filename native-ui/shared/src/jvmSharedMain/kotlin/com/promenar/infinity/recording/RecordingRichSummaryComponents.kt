@@ -1,27 +1,20 @@
 package com.promenar.infinity.recording
 
-import android.net.Uri
-import android.text.format.Formatter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,20 +24,16 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Functions
-import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schema
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -58,33 +47,60 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFormat
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_cancel
+import com.promenar.infinity.resources.recording_editor_mode_edit
+import com.promenar.infinity.resources.recording_editor_mode_preview
+import com.promenar.infinity.resources.recording_export_estimate_pages
+import com.promenar.infinity.resources.recording_export_estimate_pdf_label
+import com.promenar.infinity.resources.recording_export_estimate_png_label
+import com.promenar.infinity.resources.recording_export_estimate_png_min_width
+import com.promenar.infinity.resources.recording_export_scope_both
+import com.promenar.infinity.resources.recording_export_scope_organized
+import com.promenar.infinity.resources.recording_export_scope_raw
+import com.promenar.infinity.resources.recording_export_section_scope
+import com.promenar.infinity.resources.recording_export_sheet_title
+import com.promenar.infinity.resources.recording_export_subtitle
+import com.promenar.infinity.resources.recording_preview_sample_echarts
+import com.promenar.infinity.resources.recording_preview_sample_latex
+import com.promenar.infinity.resources.recording_preview_sample_mermaid
+import com.promenar.infinity.resources.recording_rich_diagram_preview
+import com.promenar.infinity.resources.recording_rich_preview_empty
+import com.promenar.infinity.resources.recording_save
+import com.promenar.infinity.resources.session_export_cancel
+import com.promenar.infinity.resources.session_export_estimate_files
+import com.promenar.infinity.resources.session_export_estimate_loading
+import com.promenar.infinity.resources.session_export_estimate_size
+import com.promenar.infinity.resources.session_export_estimate_title
+import com.promenar.infinity.resources.session_export_estimate_unavailable
+import com.promenar.infinity.resources.session_export_format_html
+import com.promenar.infinity.resources.session_export_format_markdown
+import com.promenar.infinity.resources.session_export_format_pdf
+import com.promenar.infinity.resources.session_export_format_png
+import com.promenar.infinity.resources.session_export_format_txt
+import com.promenar.infinity.resources.session_export_running
+import com.promenar.infinity.resources.session_export_save
+import com.promenar.infinity.resources.session_export_section_format
+import com.promenar.infinity.resources.session_export_share
 import com.promenar.infinity.ui.common.ContentSegment
-import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -93,27 +109,34 @@ import com.promenar.infinity.ui.common.InfinityPopoverSpec
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.common.SettingsSectionHeader
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.normalizeLatexDelimiters
 import com.promenar.infinity.ui.common.splitRichSegments
-import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
-import com.promenar.infinity.ui.common.InfinityTextField
-import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.InfinityTheme
-import com.promenar.infinity.ui.theme.InfinityThemeMode
-import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
+import java.net.URI
 import kotlin.math.max
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 private val StandaloneSeekLineRegex = Regex("""^\s*(?:\[([^\]\n]+)\]\(recording://seek/(\d+)\)\s*)+$""")
 private val SingleSeekLinkRegex = Regex("""\[([^\]\n]+)\]\(recording://seek/(\d+)\)""")
 private val FenceStartRegex = Regex("""^\s*(```|~~~).*""")
+
+private val DefaultRecordingExportFormats = listOf(
+    SessionExportFormat.PNG,
+    SessionExportFormat.PDF,
+    SessionExportFormat.MARKDOWN,
+    SessionExportFormat.HTML,
+    SessionExportFormat.TXT,
+)
 
 internal sealed interface RecordingBodyBlock {
     data class MarkdownChunk(val markdown: String) : RecordingBodyBlock
@@ -173,8 +196,8 @@ private fun parseRecordingSeekMs(uri: String): Long? {
 
 /**
  * 录音整理稿富格式渲染正文：
- * - 真机/运行态直接使用 [MarkdownText] 承载 GFM 表格、ECharts、Mermaid、KaTeX 与时间戳链接；
- * - Android Studio 预览及 `@PreviewTest`（JVM LayoutLib）环境因不可实例化 `WebView`，自动将图表与公式降级为纯 Compose 矢量卡片。
+ * - 运行态直接使用 [MarkdownText] 承载 GFM 表格、ECharts、Mermaid、KaTeX 与时间戳链接；
+ * - 预览及截图测试环境自动将图表与公式降级为纯 Compose 矢量卡片。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -197,7 +220,7 @@ internal fun RecordingRichSummaryBody(
                     }
                     return
                 }
-                val scheme = runCatching { Uri.parse(uri).scheme?.lowercase() }.getOrNull()
+                val scheme = runCatching { URI(uri).scheme?.lowercase() }.getOrNull()
                 if (scheme == "http" || scheme == "https" || scheme == "mailto") {
                     runCatching { baseUriHandler.openUri(uri) }
                 }
@@ -276,7 +299,7 @@ private fun InspectionRichMarkdownChunk(markdown: String) {
                 is ContentSegment.PlantUml -> RecordingDiagramFallbackCard(
                     icon = Icons.Rounded.Schema,
                     badge = "PlantUML",
-                    title = stringResource(R.string.recording_rich_diagram_preview),
+                    title = stringResource(Res.string.recording_rich_diagram_preview),
                     source = segment.content,
                 )
             }
@@ -350,7 +373,7 @@ private fun RecordingEChartsPreviewCard(json: String) {
     RecordingRichCardShell(
         icon = Icons.Rounded.BarChart,
         badge = "ECharts",
-        title = parsed.title ?: stringResource(R.string.recording_preview_sample_echarts),
+        title = parsed.title ?: stringResource(Res.string.recording_preview_sample_echarts),
     ) {
         val values = parsed.values.ifEmpty { listOf(42f, 78f, 64f, 92f) }
         val labels = if (parsed.labels.size == values.size) parsed.labels else values.indices.map { "T${it + 1}" }
@@ -423,7 +446,7 @@ private fun RecordingMermaidPreviewCard(code: String) {
     RecordingRichCardShell(
         icon = Icons.Rounded.AccountTree,
         badge = "Mermaid",
-        title = stringResource(R.string.recording_preview_sample_mermaid),
+        title = stringResource(Res.string.recording_preview_sample_mermaid),
     ) {
         val scroll = rememberScrollState()
         Row(
@@ -472,7 +495,7 @@ private fun RecordingLatexPreviewCard(formula: String) {
     RecordingRichCardShell(
         icon = Icons.Rounded.Functions,
         badge = "KaTeX",
-        title = stringResource(R.string.recording_preview_sample_latex),
+        title = stringResource(Res.string.recording_preview_sample_latex),
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -601,11 +624,11 @@ internal fun RecordingRichInlineEditor(
             segments = listOf(
                 InfinitySegment(
                     value = RecordingEditorTab.EDIT,
-                    label = stringResource(R.string.recording_editor_mode_edit),
+                    label = stringResource(Res.string.recording_editor_mode_edit),
                 ),
                 InfinitySegment(
                     value = RecordingEditorTab.PREVIEW,
-                    label = stringResource(R.string.recording_editor_mode_preview),
+                    label = stringResource(Res.string.recording_editor_mode_preview),
                 ),
             ),
             selected = tab,
@@ -646,7 +669,7 @@ internal fun RecordingRichInlineEditor(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = stringResource(R.string.recording_rich_preview_empty),
+                            text = stringResource(Res.string.recording_rich_preview_empty),
                             style = InfinityTypography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -673,12 +696,12 @@ internal fun RecordingRichInlineEditor(
             stackedSpacing = InfinitySpacing.XSmall,
         ) {
             InfinityPillButton(
-                text = stringResource(R.string.recording_cancel),
+                text = stringResource(Res.string.recording_cancel),
                 onClick = onCancel,
                 tone = InfinityPillTone.NEUTRAL,
             )
             InfinityPillButton(
-                text = stringResource(R.string.recording_save),
+                text = stringResource(Res.string.recording_save),
                 onClick = onSave,
                 enabled = draft.isNotBlank(),
                 tone = InfinityPillTone.PRIMARY,
@@ -714,11 +737,19 @@ internal fun RecordingExportSheet(
     onShare: () -> Unit,
     onCancelExport: () -> Unit,
     popover: InfinityPopoverSpec? = null,
+    availableFormats: List<SessionExportFormat> = DefaultRecordingExportFormats,
+    saveLabel: String? = null,
+    shareLabel: String? = null,
+    shareIcon: ImageVector = Icons.Rounded.Share,
+    showShareAction: Boolean = true,
+    extraActionLabel: String? = null,
+    extraActionIcon: ImageVector? = null,
+    onExtraAction: (() -> Unit)? = null,
 ) {
     InfinityBottomSheet(
         show = state.visible,
         onDismiss = onDismiss,
-        title = stringResource(R.string.recording_export_sheet_title),
+        title = stringResource(Res.string.recording_export_sheet_title),
         height = InfinitySheetHeight.Content,
         scrollContent = false,
         dragGesturesEnabled = !state.exporting,
@@ -732,6 +763,14 @@ internal fun RecordingExportSheet(
             onSave = onSave,
             onShare = onShare,
             onCancelExport = onCancelExport,
+            availableFormats = availableFormats,
+            saveLabel = saveLabel,
+            shareLabel = shareLabel,
+            shareIcon = shareIcon,
+            showShareAction = showShareAction,
+            extraActionLabel = extraActionLabel,
+            extraActionIcon = extraActionIcon,
+            onExtraAction = onExtraAction,
         )
     }
 }
@@ -745,6 +784,14 @@ internal fun RecordingExportSheetContent(
     onShare: () -> Unit,
     onCancelExport: () -> Unit,
     modifier: Modifier = Modifier,
+    availableFormats: List<SessionExportFormat> = DefaultRecordingExportFormats,
+    saveLabel: String? = null,
+    shareLabel: String? = null,
+    shareIcon: ImageVector = Icons.Rounded.Share,
+    showShareAction: Boolean = true,
+    extraActionLabel: String? = null,
+    extraActionIcon: ImageVector? = null,
+    onExtraAction: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -755,7 +802,7 @@ internal fun RecordingExportSheetContent(
         if (state.sessionTitle.isNotBlank()) {
             Text(
                 text = stringResource(
-                    R.string.recording_export_subtitle,
+                    Res.string.recording_export_subtitle,
                     state.sessionTitle,
                     state.durationLabel.ifBlank { "00:00" },
                     state.segmentCount,
@@ -767,15 +814,9 @@ internal fun RecordingExportSheetContent(
             )
         }
 
-        ExportSectionCard(title = stringResource(R.string.session_export_section_format)) {
+        ExportSectionCard(title = stringResource(Res.string.session_export_section_format)) {
             InfinitySegmentedControl(
-                segments = listOf(
-                    SessionExportFormat.PNG,
-                    SessionExportFormat.PDF,
-                    SessionExportFormat.MARKDOWN,
-                    SessionExportFormat.HTML,
-                    SessionExportFormat.TXT,
-                ).map { fmt ->
+                segments = availableFormats.map { fmt ->
                     InfinitySegment(value = fmt, label = recordingExportFormatShortLabel(fmt))
                 },
                 selected = state.format,
@@ -786,7 +827,7 @@ internal fun RecordingExportSheetContent(
             )
         }
 
-        ExportSectionCard(title = stringResource(R.string.recording_export_section_scope)) {
+        ExportSectionCard(title = stringResource(Res.string.recording_export_section_scope)) {
             InfinitySegmentedControl(
                 segments = RecordingExportScope.entries.map { scope ->
                     val enabledScope = when (scope) {
@@ -810,7 +851,8 @@ internal fun RecordingExportSheetContent(
 
         RecordingExportEstimateBox(state = state)
 
-        state.error?.let { message ->
+        val errorMessage = state.error
+        if (errorMessage != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -827,17 +869,31 @@ internal fun RecordingExportSheetContent(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = message,
+                    text = errorMessage,
                     style = InfinityTypography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
         }
 
+        if (!state.exporting && extraActionLabel != null && onExtraAction != null) {
+            InfinityButton(
+                text = extraActionLabel,
+                onClick = onExtraAction,
+                variant = InfinityButtonVariant.Surface,
+                icon = extraActionIcon,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
         RecordingExportFooterActions(
             exporting = state.exporting,
             format = state.format,
             enabled = state.hasOrganized || state.hasRaw,
+            saveLabel = saveLabel,
+            shareLabel = shareLabel,
+            shareIcon = shareIcon,
+            showShareAction = showShareAction,
             onSave = onSave,
             onShare = onShare,
             onCancel = onCancelExport,
@@ -867,35 +923,34 @@ private fun ExportSectionCard(
 
 @Composable
 private fun RecordingExportEstimateBox(state: RecordingExportSheetState) {
-    val context = LocalContext.current
     val segments: List<String> = when {
-        state.estimating -> listOf(stringResource(R.string.session_export_estimate_loading))
-        state.estimate == null -> listOf(stringResource(R.string.session_export_estimate_unavailable))
+        state.estimating -> listOf(stringResource(Res.string.session_export_estimate_loading))
+        state.estimate == null -> listOf(stringResource(Res.string.session_export_estimate_unavailable))
         else -> {
             val approxBytes = state.estimate.approxBytes
-            val sizeText = Formatter.formatShortFileSize(context, approxBytes)
+            val sizeText = formatRecordingShortFileSize(approxBytes)
             when (state.format) {
                 SessionExportFormat.PNG -> listOf(
-                    stringResource(R.string.recording_export_estimate_png_label),
-                    stringResource(R.string.recording_export_estimate_png_min_width, EXPORT_BASE_WIDTH_PX),
-                    stringResource(R.string.session_export_estimate_size, sizeText),
+                    stringResource(Res.string.recording_export_estimate_png_label),
+                    stringResource(Res.string.recording_export_estimate_png_min_width, EXPORT_BASE_WIDTH_PX),
+                    stringResource(Res.string.session_export_estimate_size, sizeText),
                 )
                 SessionExportFormat.PDF -> {
                     val pages = (state.estimate.approxPages ?: 1).coerceAtLeast(1)
                     listOf(
-                        stringResource(R.string.recording_export_estimate_pdf_label),
-                        pluralStringResource(R.plurals.recording_export_estimate_pages, pages, pages),
-                        stringResource(R.string.session_export_estimate_size, sizeText),
+                        stringResource(Res.string.recording_export_estimate_pdf_label),
+                        pluralStringResource(Res.plurals.recording_export_estimate_pages, pages, pages),
+                        stringResource(Res.string.session_export_estimate_size, sizeText),
                     )
                 }
                 else -> listOf(
                     pluralStringResource(
-                        R.plurals.session_export_estimate_files,
+                        Res.plurals.session_export_estimate_files,
                         state.estimate.primaryFileCount,
                         state.estimate.primaryFileCount,
                         state.format.extension,
                     ),
-                    stringResource(R.string.session_export_estimate_size, sizeText),
+                    stringResource(Res.string.session_export_estimate_size, sizeText),
                 )
             }
         }
@@ -911,7 +966,7 @@ private fun RecordingExportEstimateBox(state: RecordingExportSheetState) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = stringResource(R.string.session_export_estimate_title),
+                text = stringResource(Res.string.session_export_estimate_title),
                 style = InfinityTypography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -929,6 +984,10 @@ private fun RecordingExportFooterActions(
     exporting: Boolean,
     format: SessionExportFormat,
     enabled: Boolean,
+    saveLabel: String?,
+    shareLabel: String?,
+    shareIcon: ImageVector,
+    showShareAction: Boolean,
     onSave: () -> Unit,
     onShare: () -> Unit,
     onCancel: () -> Unit,
@@ -941,13 +1000,13 @@ private fun RecordingExportFooterActions(
         ) {
             InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             Text(
-                text = stringResource(R.string.session_export_running, recordingExportFormatLongLabel(format)),
+                text = stringResource(Res.string.session_export_running, recordingExportFormatLongLabel(format)),
                 style = InfinityTypography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
             InfinityButton(
-                text = stringResource(R.string.session_export_cancel),
+                text = stringResource(Res.string.session_export_cancel),
                 onClick = onCancel,
                 variant = InfinityButtonVariant.Outline,
                 size = InfinityButtonSize.Compact,
@@ -960,21 +1019,23 @@ private fun RecordingExportFooterActions(
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
             InfinityButton(
-                text = stringResource(R.string.session_export_save),
+                text = saveLabel ?: stringResource(Res.string.session_export_save),
                 onClick = onSave,
-                variant = InfinityButtonVariant.Outline,
+                variant = if (showShareAction) InfinityButtonVariant.Outline else InfinityButtonVariant.Primary,
                 icon = Icons.Rounded.FolderOpen,
                 enabled = enabled,
                 modifier = Modifier.weight(1f),
             )
-            InfinityButton(
-                text = stringResource(R.string.session_export_share),
-                onClick = onShare,
-                variant = InfinityButtonVariant.Primary,
-                icon = Icons.Rounded.Share,
-                enabled = enabled,
-                modifier = Modifier.weight(1f),
-            )
+            if (showShareAction) {
+                InfinityButton(
+                    text = shareLabel ?: stringResource(Res.string.session_export_share),
+                    onClick = onShare,
+                    variant = InfinityButtonVariant.Primary,
+                    icon = shareIcon,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -990,353 +1051,21 @@ private fun recordingExportFormatShortLabel(format: SessionExportFormat): String
 @Composable
 private fun recordingExportFormatLongLabel(format: SessionExportFormat): String = stringResource(
     when (format) {
-        SessionExportFormat.MARKDOWN -> R.string.session_export_format_markdown
-        SessionExportFormat.TXT -> R.string.session_export_format_txt
-        SessionExportFormat.HTML -> R.string.session_export_format_html
-        SessionExportFormat.PDF -> R.string.session_export_format_pdf
-        SessionExportFormat.PNG -> R.string.session_export_format_png
+        SessionExportFormat.MARKDOWN -> Res.string.session_export_format_markdown
+        SessionExportFormat.TXT -> Res.string.session_export_format_txt
+        SessionExportFormat.HTML -> Res.string.session_export_format_html
+        SessionExportFormat.PDF -> Res.string.session_export_format_pdf
+        SessionExportFormat.PNG -> Res.string.session_export_format_png
     },
 )
 
 @Composable
 private fun recordingExportScopeLabel(scope: RecordingExportScope): String = stringResource(
     when (scope) {
-        RecordingExportScope.ORGANIZED_ONLY -> R.string.recording_export_scope_organized
-        RecordingExportScope.ORGANIZED_AND_RAW -> R.string.recording_export_scope_both
-        RecordingExportScope.RAW_ONLY -> R.string.recording_export_scope_raw
+        RecordingExportScope.ORGANIZED_ONLY -> Res.string.recording_export_scope_organized
+        RecordingExportScope.ORGANIZED_AND_RAW -> Res.string.recording_export_scope_both
+        RecordingExportScope.RAW_ONLY -> Res.string.recording_export_scope_raw
     },
 )
 
 private const val EXPORT_BASE_WIDTH_PX = 1440
-
-private val ProtoRichMarkdown = """
-    ## 架构评审结论
-
-    本次评审确认：工作区授权启用后，Agent 可直接读写录音文档 `.md` 并只读访问原始 `.wav` 音频；导出支持 `1440px` 基准宽度无上限 `1:1` 长图与自适应矢量 PDF。
-
-    [00:12](recording://seek/12000) [02:48](recording://seek/168000) [05:30](recording://seek/330000)
-
-    ### 模块分工与交付指标
-
-    | 模块 | 状态 | 规格 |
-    |---|---|---|
-    | 资料库同步 | 已就绪 | CAS 写 |
-    | 长图编码 | 已验证 | `1440px+` |
-    | 矢量 PDF | 已验证 | 不拆块 |
-
-    ```mermaid
-    flowchart LR
-        A[录音听写] --> B[云端富格式整理]
-        B --> C[资料库双向同步]
-        C --> D[无上限 1:1 导出]
-    ```
-
-    ```echarts
-    {
-      "title": { "text": "各环节耗时分布（ms）" },
-      "tooltip": {},
-      "xAxis": { "type": "category", "data": ["转写", "整理", "同步", "导出"] },
-      "yAxis": { "type": "value" },
-      "series": [{ "type": "bar", "data": [180, 420, 95, 260] }]
-    }
-    ```
-
-    $$\text{ScaleRatio} = \frac{\text{CanvasWidth}_{\text{px}}}{720} \times 1.0, \quad W_{\text{base}} = 1440\text{px}$$
-""".trimIndent()
-
-private val ProtoEditorMarkdown = """
-    ### 核心预算核算
-
-    已核对 Q4 音频处理链路吞吐量，见 [01:15](recording://seek/75000)。
-
-    | 指标 | 当前 | 目标 |
-    |---|---|---|
-    | 基准宽 | `1440px` | 无上限 |
-    | 完整度 | 单文件 | `1:1` |
-
-    $$\text{Memory}_{\text{band}} \approx 4 \times W \times 256\text{ B}$$
-""".trimIndent()
-
-private val ProtoSegmentStarts = setOf(12_000L, 75_000L, 168_000L, 330_000L)
-
-private val ProtoOrganizeSource = RecordingOrganizeSource(
-    cloud = true,
-    provider = "OpenAI",
-    model = "gpt-5.4",
-    completedAt = 1_760_000_000_000L,
-)
-
-@Composable
-private fun RecordingRichProtoFrame(dark: Boolean, content: @Composable () -> Unit) {
-    InfinityTheme(
-        preferences = InfinityThemePreferences(
-            mode = if (dark) InfinityThemeMode.DARK else InfinityThemeMode.LIGHT,
-            colorSource = InfinityColorSource.INFINITY,
-        ),
-        content = content,
-    )
-}
-
-@Preview(name = "1. 富格式整理稿 窄屏深色中文", widthDp = 360, heightDp = 1220, locale = "zh-rCN")
-@Composable
-internal fun ProtoRichSummaryNarrowDarkPreview() {
-    RecordingRichProtoFrame(dark = true) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "录音整理与导出升级评审",
-                        style = InfinityTypography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InfinityIconButton(
-                        icon = Icons.Rounded.Edit,
-                        contentDescription = "编辑整理稿",
-                        onClick = {},
-                        size = InfinityIconButtonSize.Compact,
-                    )
-                    InfinityIconButton(
-                        icon = Icons.Rounded.IosShare,
-                        contentDescription = "导出文档",
-                        onClick = {},
-                        size = InfinityIconButtonSize.Compact,
-                    )
-                }
-                RecordingProvenanceRow(
-                    source = ProtoOrganizeSource,
-                    justUpdated = false,
-                    manualEdit = false,
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                RecordingRichSummaryBody(
-                    markdown = ProtoRichMarkdown,
-                    validSegmentStarts = ProtoSegmentStarts,
-                    onPlayAtMs = {},
-                )
-            }
-        }
-    }
-}
-
-@Preview(name = "2. 富格式整理稿 宽屏双栏浅色中文", widthDp = 840, heightDp = 960, locale = "zh-rCN")
-@Composable
-internal fun ProtoRichSummaryWideLightPreview() {
-    RecordingRichProtoFrame(dark = false) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Row(Modifier.fillMaxSize()) {
-                Column(
-                    Modifier.weight(0.95f).fillMaxHeight().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-                ) {
-                    Text("原始转写（共 4 段）", style = InfinityTypography.titleSmall)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    val transcripts = listOf(
-                        Triple("00:12", "架构师", "授权开启后 Agent 应该能按作用域读取录音文档，并且同步只读访问原始音频。"),
-                        Triple("02:48", "客户端", "导出图像基准宽度升到 1440px，长内容直接放开高度和宽度的双向上限。"),
-                        Triple("05:30", "渲染组", "通过分带流式 PNG 编码与自适应分页 PDF，确保图表与数学公式不截断。"),
-                    )
-                    transcripts.forEachIndexed { idx, (time, speaker, text) ->
-                        Surface(
-                            shape = InfinityShapeTokens.Field,
-                            color = if (idx == 1) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    InfinityPillButton(
-                                        text = time,
-                                        onClick = {},
-                                        tone = InfinityPillTone.NEUTRAL,
-                                        icon = Icons.Rounded.PlayArrow,
-                                        compact = true,
-                                    )
-                                    Text(
-                                        text = speaker,
-                                        style = InfinityTypography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                }
-                                Text(text = text, style = InfinityTypography.bodyMedium)
-                            }
-                        }
-                    }
-                }
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(
-                    Modifier.weight(1.15f).fillMaxHeight().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("整理稿", style = InfinityTypography.titleSmall, modifier = Modifier.weight(1f))
-                        InfinityPillButton(
-                            text = "导出文档",
-                            onClick = {},
-                            tone = InfinityPillTone.NEUTRAL,
-                            icon = Icons.Rounded.IosShare,
-                            compact = true,
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    RecordingProvenanceRow(
-                        source = ProtoOrganizeSource,
-                        justUpdated = true,
-                        manualEdit = false,
-                    )
-                    RecordingRichSummaryBody(
-                        markdown = ProtoRichMarkdown,
-                        validSegmentStarts = ProtoSegmentStarts,
-                        onPlayAtMs = {},
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Preview(name = "3. 整理稿内联编辑器与预览 窄屏大字深色", widthDp = 360, heightDp = 900, locale = "zh-rCN", fontScale = 1.3f)
-@Composable
-internal fun ProtoRichInlineEditorPreview() {
-    RecordingRichProtoFrame(dark = true) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-            ) {
-                Text("编辑整理稿", style = InfinityTypography.titleLarge)
-                RecordingRichInlineEditor(
-                    draft = ProtoEditorMarkdown,
-                    onDraftChange = {},
-                    validSegmentStarts = ProtoSegmentStarts,
-                    onPlayAtMs = {},
-                    onCancel = {},
-                    onSave = {},
-                    initialPreviewMode = true,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecordingExportProtoShell(
-    title: String,
-    state: RecordingExportSheetState,
-    dark: Boolean,
-) {
-    RecordingRichProtoFrame(dark = dark) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = 24.dp),
-                ) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier
-                                .padding(vertical = 14.dp)
-                                .width(40.dp)
-                                .height(4.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                        )
-                    }
-                    Text(
-                        text = title,
-                        style = InfinityTypography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    RecordingExportSheetContent(
-                        state = state,
-                        onFormatChange = {},
-                        onScopeChange = {},
-                        onSave = {},
-                        onShare = {},
-                        onCancelExport = {},
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Preview(name = "4. 录音导出面板 PNG长图 浅色中文", widthDp = 360, heightDp = 760, locale = "zh-rCN")
-@Composable
-internal fun ProtoRecordingExportPngLightZhPreview() {
-    RecordingExportProtoShell(
-        title = "导出录音文档",
-        dark = false,
-        state = RecordingExportSheetState(
-            visible = true,
-            sessionTitle = "产品架构与音频权限评审会",
-            durationLabel = "14:32",
-            segmentCount = 48,
-            hasOrganized = true,
-            hasRaw = true,
-            format = SessionExportFormat.PNG,
-            scope = RecordingExportScope.ORGANIZED_AND_RAW,
-            estimate = SessionExportEstimate(
-                primaryFileCount = 1,
-                attachmentArchive = false,
-                approxBytes = 2_650_000L,
-            ),
-        ),
-    )
-}
-
-@Preview(name = "5. Recording Export Sheet PDF Dark EN", widthDp = 360, heightDp = 760, locale = "en")
-@Composable
-internal fun ProtoRecordingExportPdfDarkEnPreview() {
-    RecordingExportProtoShell(
-        title = "Export recording",
-        dark = true,
-        state = RecordingExportSheetState(
-            visible = true,
-            sessionTitle = "Audio Pipeline & Canvas Design Sync",
-            durationLabel = "14:32",
-            segmentCount = 48,
-            hasOrganized = true,
-            hasRaw = true,
-            format = SessionExportFormat.PDF,
-            scope = RecordingExportScope.ORGANIZED_AND_RAW,
-            estimate = SessionExportEstimate(
-                primaryFileCount = 1,
-                attachmentArchive = false,
-                approxBytes = 420_000L,
-                approxPages = 4,
-            ),
-        ),
-    )
-}

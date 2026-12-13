@@ -1,0 +1,214 @@
+package com.promenar.infinity.recording
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon as AndroidIcon
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.R
+import com.promenar.infinity.platform.LocalAppLocale
+import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySettingsSection
+import java.util.Locale
+import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+internal actual fun recordingUiMessageCode(message: RecordingUiMessage): Int = when (message) {
+    RecordingUiMessage.PERMISSION_DENIED -> R.string.recording_permission_denied
+    RecordingUiMessage.PLAY_FAILED -> R.string.recording_play_failed
+    RecordingUiMessage.MODE_RAW -> R.string.recording_mode_raw
+    RecordingUiMessage.ROUTE_UNAVAILABLE -> R.string.recording_route_unavailable
+}
+
+@Composable
+internal actual fun recordingMessageText(code: Int): String = stringResource(code)
+
+@Composable
+internal actual fun rememberRecordingLocale(): Locale {
+    val appLocaleTag = LocalAppLocale.current
+    val configuration = LocalConfiguration.current
+    return remember(appLocaleTag, configuration) {
+        if (appLocaleTag != "system" && appLocaleTag.isNotBlank()) {
+            if (appLocaleTag == "zh") Locale.forLanguageTag("zh-CN")
+            else Locale.forLanguageTag(appLocaleTag).takeUnless { it.language.isBlank() }
+                ?: configuration.locales[0]
+                ?: Locale.getDefault()
+        } else {
+            configuration.locales[0] ?: Locale.getDefault()
+        }
+    }
+}
+
+@Composable
+internal actual fun formatRecordingShortFileSize(bytes: Long): String =
+    Formatter.formatShortFileSize(LocalContext.current, bytes)
+
+@Composable
+internal actual fun rememberMicrophonePermissionRequester(onResult: (Boolean) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        onResult(granted)
+    }
+    return {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            onResult(true)
+        } else {
+            launcher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+}
+
+@SuppressLint("MissingPermission")
+internal actual suspend fun captureRecordingVoiceprint(
+    durationSeconds: Int,
+    onProgress: suspend (Int, Float) -> Unit,
+): FloatArray = withContext(Dispatchers.IO) {
+    val rate = RecordingCapturePolicy.SAMPLE_RATE
+    val bufferSize = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    require(bufferSize > 0)
+    val recorder = AudioRecord(
+        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+        rate,
+        AudioFormat.CHANNEL_IN_MONO,
+        AudioFormat.ENCODING_PCM_16BIT,
+        bufferSize * 2,
+    )
+    try {
+        check(recorder.state == AudioRecord.STATE_INITIALIZED)
+        recorder.startRecording()
+        check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        val input = FloatArray(rate * durationSeconds)
+        val buffer = ShortArray(rate / 20)
+        var cursor = 0
+        while (cursor < input.size) {
+            ensureActive()
+            val length = recorder.read(buffer, 0, minOf(buffer.size, input.size - cursor), AudioRecord.READ_BLOCKING)
+            check(length > 0)
+            var peak = 0f
+            for (index in 0 until length) {
+                val value = buffer[index] / 32768f
+                input[cursor++] = value
+                peak = maxOf(peak, abs(value))
+            }
+            onProgress(cursor * 1_000 / rate, peak)
+        }
+        input
+    } finally {
+        if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) runCatching(recorder::stop)
+        recorder.release()
+    }
+}
+
+private fun Context.recordingShortcut() = ShortcutInfo.Builder(this, "open_recording")
+    .setShortLabel(getString(R.string.recording_start))
+    .setIcon(AndroidIcon.createWithResource(this, R.drawable.ic_recording_mic))
+    .setIntent(recordingIntent(this, autoStart = true))
+    .build()
+
+internal fun registerRecordingShortcut(context: Context) {
+    val manager = context.getSystemService(ShortcutManager::class.java) ?: return
+    runCatching {
+        if (manager.dynamicShortcuts.none { it.id == "open_recording" }) {
+            manager.addDynamicShortcuts(listOf(context.recordingShortcut()))
+        }
+    }
+}
+
+/** 兼容既有 Android 导航与 Activity 调用签名，透传至共享 [RecordingSetupPage]。 */
+@Composable
+internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) {
+    val app = LocalContext.current.applicationContext as InfinityApplication
+    RecordingSetupPage(
+        controller = app.recordings,
+        onFinish = onFinish,
+        firstRun = firstRun,
+        supportsLocalInference = app.localInferenceRuntimeGate.isAvailable,
+    )
+}
+
+/** 兼容既有 Android 导航调用签名，保留快捷磁贴与桌面固定快捷方式分区。 */
+@Composable
+internal fun RecordingSettingsScreen(
+    onBack: () -> Unit,
+    onQuickModels: () -> Unit,
+    onLocalModels: () -> Unit,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as InfinityApplication
+    val shortcuts = context.getSystemService(ShortcutManager::class.java)
+    RecordingSettingsScreen(
+        controller = app.recordings,
+        onBack = onBack,
+        onQuickModels = onQuickModels,
+        onLocalModels = onLocalModels,
+        localInferenceAvailable = app.localInferenceRuntimeGate.isAvailable,
+        shortcutsSection = {
+            InfinitySettingsSection(title = stringResource(R.string.recording_shortcuts)) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    InfinitySettingsItem(
+                        title = stringResource(R.string.recording_add_tile),
+                        onClick = { requestAddRecordingTile(context) },
+                    )
+                } else {
+                    InfinitySettingsItem(
+                        title = stringResource(R.string.recording_add_tile),
+                        subtitle = stringResource(R.string.recording_tile_manual),
+                        onClick = {},
+                        enabled = false,
+                    )
+                }
+                if (shortcuts?.isRequestPinShortcutSupported == true) {
+                    InfinitySettingsItem(
+                        title = stringResource(R.string.recording_pin_shortcut),
+                        onClick = {
+                            runCatching { shortcuts.requestPinShortcut(context.recordingShortcut(), null) }
+                        },
+                    )
+                }
+            }
+        },
+    )
+}
+
+/** 兼容既有 Android [RecordingActivity] 传入 `R.string.*` 资源 ID 的确认弹层重载。 */
+@Composable
+internal fun RecordingConfirm(
+    title: Int,
+    message: String,
+    confirm: Int,
+    dismiss: () -> Unit,
+    action: () -> Unit,
+    cancel: String = stringResource(R.string.recording_cancel),
+    icon: ImageVector = Icons.Rounded.Info,
+    note: String? = null,
+) = RecordingConfirm(
+    title = stringResource(title),
+    message = message,
+    confirm = stringResource(confirm),
+    dismiss = dismiss,
+    action = action,
+    cancel = cancel,
+    icon = icon,
+    note = note,
+)

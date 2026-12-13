@@ -25,14 +25,42 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_retry
+import com.promenar.infinity.resources.recording_asr_audio_only
+import com.promenar.infinity.resources.recording_asr_download
+import com.promenar.infinity.resources.recording_asr_downloading
+import com.promenar.infinity.resources.recording_asr_installed
+import com.promenar.infinity.resources.recording_asr_installing
+import com.promenar.infinity.resources.recording_asr_missing
+import com.promenar.infinity.resources.recording_asr_size
+import com.promenar.infinity.resources.recording_asr_title
+import com.promenar.infinity.resources.recording_cancel
+import com.promenar.infinity.resources.recording_progress_label
+import com.promenar.infinity.resources.recording_refine_active_deferred
+import com.promenar.infinity.resources.recording_refine_active_off
+import com.promenar.infinity.resources.recording_refine_active_realtime
+import com.promenar.infinity.resources.recording_refine_active_uninstalled
+import com.promenar.infinity.resources.recording_refine_degraded_notice
+import com.promenar.infinity.resources.recording_refine_description
+import com.promenar.infinity.resources.recording_refine_downloading
+import com.promenar.infinity.resources.recording_refine_hardware_recommended
+import com.promenar.infinity.resources.recording_refine_installing
+import com.promenar.infinity.resources.recording_refine_mode_always
+import com.promenar.infinity.resources.recording_refine_mode_auto
+import com.promenar.infinity.resources.recording_refine_mode_off
+import com.promenar.infinity.resources.recording_refine_size
+import com.promenar.infinity.resources.recording_refine_strategy_title
+import com.promenar.infinity.resources.recording_refine_title
+import com.promenar.infinity.resources.recording_speaker_model
+import com.promenar.infinity.resources.recording_speaker_model_missing
+import com.promenar.infinity.resources.recording_speaker_model_size
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -45,6 +73,8 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import com.promenar.infinity.ui.theme.rememberLastNonNull
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun RecordingAsrControls(
@@ -55,14 +85,14 @@ internal fun RecordingAsrControls(
     speaker: Boolean = false,
 ) {
     val spec = RecordingAsrPackage.CURRENT
-    val modelTitle = if (speaker) R.string.recording_speaker_model else R.string.recording_asr_title
-    val modelMissing = if (speaker) R.string.recording_speaker_model_missing else R.string.recording_asr_missing
+    val modelTitle = if (speaker) Res.string.recording_speaker_model else Res.string.recording_asr_title
+    val modelMissing = if (speaker) Res.string.recording_speaker_model_missing else Res.string.recording_asr_missing
     val installedBytes = if (speaker) RecordingSpeakerModelManager.INSTALLED_BYTES else spec.installedBytes
     val installed = state == RecordingAsrModelState.Installed
     val titleRes = if (inTranscript && !installed) modelMissing else modelTitle
-    val sizeRes = if (speaker) R.string.recording_speaker_model_size else R.string.recording_asr_size
+    val sizeRes = if (speaker) Res.string.recording_speaker_model_size else Res.string.recording_asr_size
     val noteText = if (inTranscript && !speaker && state == RecordingAsrModelState.Missing) {
-        stringResource(R.string.recording_asr_audio_only)
+        stringResource(Res.string.recording_asr_audio_only)
     } else {
         null
     }
@@ -75,8 +105,8 @@ internal fun RecordingAsrControls(
         ),
         description = noteText,
         state = state,
-        downloadingLabel = R.string.recording_asr_downloading,
-        installingLabel = R.string.recording_asr_installing,
+        downloadingLabel = Res.string.recording_asr_downloading,
+        installingLabel = Res.string.recording_asr_installing,
         onDownload = onDownload,
         onCancel = onCancel,
     )
@@ -91,19 +121,19 @@ internal fun RecordingRefineControls(
 ) {
     val sizeMb = ((RecordingRefinePackage.CURRENT.bytes + 500_000) / 1_000_000).toInt()
     val badge = if (capability != RecordingRefineCapability.STREAMING_ONLY) {
-        stringResource(R.string.recording_refine_hardware_recommended)
+        stringResource(Res.string.recording_refine_hardware_recommended)
     } else {
         null
     }
     RecordingModelPackageCard(
         icon = Icons.Rounded.AutoAwesome,
-        title = stringResource(R.string.recording_refine_title),
-        sizeLine = stringResource(R.string.recording_refine_size, sizeMb),
-        description = stringResource(R.string.recording_refine_description),
+        title = stringResource(Res.string.recording_refine_title),
+        sizeLine = stringResource(Res.string.recording_refine_size, sizeMb),
+        description = stringResource(Res.string.recording_refine_description),
         badge = badge,
         state = state,
-        downloadingLabel = R.string.recording_refine_downloading,
-        installingLabel = R.string.recording_refine_installing,
+        downloadingLabel = Res.string.recording_refine_downloading,
+        installingLabel = Res.string.recording_refine_installing,
         onDownload = onDownload,
         onCancel = onCancel,
     )
@@ -125,13 +155,13 @@ internal fun RecordingRefineStrategyControls(
     )
     val isDegradedNotice = runtimeDegraded && selectedMode == RecordingRefineMode.AUTO && refineInstalled
     val footnoteText = when {
-        !refineInstalled -> stringResource(R.string.recording_refine_active_uninstalled)
-        isDegradedNotice -> stringResource(R.string.recording_refine_degraded_notice)
+        !refineInstalled -> stringResource(Res.string.recording_refine_active_uninstalled)
+        isDegradedNotice -> stringResource(Res.string.recording_refine_degraded_notice)
         effectiveStrategy == RecordingRefineStrategy.REALTIME_AND_DEFERRED ->
-            stringResource(R.string.recording_refine_active_realtime)
+            stringResource(Res.string.recording_refine_active_realtime)
         effectiveStrategy == RecordingRefineStrategy.DEFERRED_ONLY ->
-            stringResource(R.string.recording_refine_active_deferred)
-        else -> stringResource(R.string.recording_refine_active_off)
+            stringResource(Res.string.recording_refine_active_deferred)
+        else -> stringResource(Res.string.recording_refine_active_off)
     }
     Column(
         Modifier
@@ -140,14 +170,14 @@ internal fun RecordingRefineStrategyControls(
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
         Text(
-            text = stringResource(R.string.recording_refine_strategy_title),
+            text = stringResource(Res.string.recording_refine_strategy_title),
             style = InfinityTypography.titleSmall,
         )
         InfinitySegmentedControl(
             segments = listOf(
-                InfinitySegment(RecordingRefineMode.AUTO, stringResource(R.string.recording_refine_mode_auto)),
-                InfinitySegment(RecordingRefineMode.ALWAYS_ON, stringResource(R.string.recording_refine_mode_always)),
-                InfinitySegment(RecordingRefineMode.OFF, stringResource(R.string.recording_refine_mode_off)),
+                InfinitySegment(RecordingRefineMode.AUTO, stringResource(Res.string.recording_refine_mode_auto)),
+                InfinitySegment(RecordingRefineMode.ALWAYS_ON, stringResource(Res.string.recording_refine_mode_always)),
+                InfinitySegment(RecordingRefineMode.OFF, stringResource(Res.string.recording_refine_mode_off)),
             ),
             selected = selectedMode,
             onSelect = onSelectMode,
@@ -181,8 +211,8 @@ private fun RecordingModelPackageCard(
     description: String? = null,
     badge: String? = null,
     state: RecordingAsrModelState,
-    downloadingLabel: Int,
-    installingLabel: Int,
+    downloadingLabel: StringResource,
+    installingLabel: StringResource,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -206,7 +236,7 @@ private fun RecordingModelPackageCard(
     val subtitleText = when (state) {
         is RecordingAsrModelState.Downloading -> {
             val pct = (((state.downloadedBytes.toFloat() / state.totalBytes.coerceAtLeast(1)).coerceIn(0f, 1f)) * 100).toInt()
-            stringResource(R.string.recording_progress_label, stringResource(downloadingLabel), pct)
+            stringResource(Res.string.recording_progress_label, stringResource(downloadingLabel), pct)
         }
         RecordingAsrModelState.Installing -> stringResource(installingLabel)
         else -> sizeLine
@@ -282,21 +312,21 @@ private fun RecordingModelPackageCard(
             ) { slot ->
                 when (slot) {
                     RecordingModelCardSlot.DOWNLOAD -> InfinityPillButton(
-                        text = stringResource(R.string.recording_asr_download),
+                        text = stringResource(Res.string.recording_asr_download),
                         onClick = onDownload,
                         tone = InfinityPillTone.PRIMARY,
                         icon = Icons.Rounded.Download,
                         compact = true,
                     )
                     RecordingModelCardSlot.RETRY -> InfinityPillButton(
-                        text = stringResource(R.string.common_retry),
+                        text = stringResource(Res.string.common_retry),
                         onClick = onDownload,
                         tone = InfinityPillTone.PRIMARY,
                         icon = Icons.Rounded.Download,
                         compact = true,
                     )
                     RecordingModelCardSlot.WORKING -> InfinityPillButton(
-                        text = stringResource(R.string.recording_cancel),
+                        text = stringResource(Res.string.recording_cancel),
                         onClick = onCancel,
                         tone = InfinityPillTone.NEUTRAL,
                         compact = true,
@@ -313,7 +343,7 @@ private fun RecordingModelPackageCard(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            stringResource(R.string.recording_asr_installed),
+                            stringResource(Res.string.recording_asr_installed),
                             style = InfinityTypography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -329,9 +359,9 @@ private fun RecordingModelPackageCard(
             enter = InfinityMotion.expandIn,
             exit = InfinityMotion.shrinkOut,
         ) {
-            lastDescription?.let { note ->
+            if (lastDescription != null) {
                 Text(
-                    text = note,
+                    text = lastDescription,
                     style = InfinityTypography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -342,9 +372,9 @@ private fun RecordingModelPackageCard(
             enter = InfinityMotion.expandIn,
             exit = InfinityMotion.shrinkOut,
         ) {
-            lastFailed?.let { failed ->
+            if (lastFailed != null) {
                 Text(
-                    stringResource(failed.message),
+                    recordingMessageText(lastFailed.message),
                     style = InfinityTypography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -363,7 +393,7 @@ private fun RecordingModelPackageCard(
 }
 
 @Composable
-internal fun RecordingWorkProgress(label: Int, progress: Float?, onCancel: () -> Unit) {
+internal fun RecordingWorkProgress(label: StringResource, progress: Float?, onCancel: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -379,14 +409,14 @@ internal fun RecordingWorkProgress(label: Int, progress: Float?, onCancel: () ->
         ) {
             InfinityScrollingLine(Modifier.weight(1f)) {
                 Text(
-                    text = if (progress == null) stringResource(label) else stringResource(R.string.recording_progress_label, stringResource(label), (progress * 100).toInt()),
+                    text = if (progress == null) stringResource(label) else stringResource(Res.string.recording_progress_label, stringResource(label), (progress * 100).toInt()),
                     style = InfinityTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     softWrap = false,
                 )
             }
             InfinityPillButton(
-                text = stringResource(R.string.recording_cancel),
+                text = stringResource(Res.string.recording_cancel),
                 onClick = onCancel,
                 tone = InfinityPillTone.NEUTRAL,
                 compact = true,

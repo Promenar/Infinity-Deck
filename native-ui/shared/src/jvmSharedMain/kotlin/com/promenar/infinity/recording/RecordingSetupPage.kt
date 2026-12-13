@@ -1,6 +1,5 @@
 package com.promenar.infinity.recording
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -18,31 +17,65 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.inference.RecordingModelPackage
+import com.promenar.infinity.distribution.AppBuildInfo
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_setup_asr
+import com.promenar.infinity.resources.recording_setup_asr_detail
+import com.promenar.infinity.resources.recording_setup_continue
+import com.promenar.infinity.resources.recording_setup_download
+import com.promenar.infinity.resources.recording_setup_download_action
+import com.promenar.infinity.resources.recording_setup_enter
+import com.promenar.infinity.resources.recording_setup_heading
+import com.promenar.infinity.resources.recording_setup_intro
+import com.promenar.infinity.resources.recording_setup_local
+import com.promenar.infinity.resources.recording_setup_local_detail
+import com.promenar.infinity.resources.recording_setup_mb
+import com.promenar.infinity.resources.recording_setup_pause
+import com.promenar.infinity.resources.recording_setup_paused
+import com.promenar.infinity.resources.recording_setup_percent
+import com.promenar.infinity.resources.recording_setup_preparing
+import com.promenar.infinity.resources.recording_setup_ready
+import com.promenar.infinity.resources.recording_setup_recommended
+import com.promenar.infinity.resources.recording_setup_refine
+import com.promenar.infinity.resources.recording_setup_refine_detail
+import com.promenar.infinity.resources.recording_setup_retry
+import com.promenar.infinity.resources.recording_setup_skip
+import com.promenar.infinity.resources.recording_setup_speakers
+import com.promenar.infinity.resources.recording_setup_speakers_detail
+import com.promenar.infinity.resources.recording_setup_title
+import com.promenar.infinity.resources.recording_setup_total_ready
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
-import androidx.compose.ui.draw.alpha
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.rememberLastNonNull
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+private enum class SetupModelId {
+    ASR,
+    REFINE,
+    SPEAKERS,
+    LOCAL,
+}
 
 private data class SetupModel(
-    val title: Int,
-    val detail: Int,
+    val id: SetupModelId,
+    val title: StringResource,
+    val detail: StringResource,
     val bytes: Long,
     val installed: Boolean,
     val downloaded: Long,
@@ -52,15 +85,18 @@ private data class SetupModel(
 )
 
 @Composable
-internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) {
-    val app = LocalContext.current.applicationContext as InfinityApplication
-    val controller = app.recordings
+internal fun RecordingSetupPage(
+    controller: RecordingController,
+    onFinish: () -> Unit,
+    firstRun: Boolean = true,
+    supportsLocalInference: Boolean = AppBuildInfo.localInferenceAvailable,
+) {
     val screenState by controller.state.collectAsStateWithLifecycle()
     val asr by controller.asrModel.collectAsStateWithLifecycle()
     val refine by controller.refineModel.collectAsStateWithLifecycle()
     val speaker by controller.speakerModel.collectAsStateWithLifecycle()
     val gguf by controller.recommendedModel.state.collectAsStateWithLifecycle()
-    val supportsLocal = app.localInferenceRuntimeGate.isAvailable
+    val supportsLocal = supportsLocalInference
     val recommendRefine = screenState.refineCapability != RecordingRefineCapability.STREAMING_ONLY
     var useAsr by rememberSaveable { mutableStateOf(true) }
     var useRefineOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -69,7 +105,7 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
     var useLocal by rememberSaveable { mutableStateOf(false) }
     var started by rememberSaveable { mutableStateOf(false) }
     var paused by rememberSaveable { mutableStateOf(false) }
-    val localInstalled = remember(gguf) { supportsLocal && controller.recommendedModel.installed() }
+    val localInstalled = remember(gguf, supportsLocal) { supportsLocal && controller.recommendedModel.installed() }
     val running = asr.busy() || refine.busy() || speaker.busy() || gguf?.isDownloading == true
     val failed = asr is RecordingAsrModelState.Failed ||
         refine is RecordingAsrModelState.Failed ||
@@ -78,8 +114,9 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
     val models = buildList {
         add(
             SetupModel(
-                title = R.string.recording_setup_asr,
-                detail = R.string.recording_setup_asr_detail,
+                id = SetupModelId.ASR,
+                title = Res.string.recording_setup_asr,
+                detail = Res.string.recording_setup_asr_detail,
                 bytes = controller.asrModelDownloadBytes,
                 installed = asr == RecordingAsrModelState.Installed,
                 downloaded = asr.bytes(controller.asrModelDownloadBytes),
@@ -88,8 +125,9 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
         )
         add(
             SetupModel(
-                title = R.string.recording_setup_refine,
-                detail = R.string.recording_setup_refine_detail,
+                id = SetupModelId.REFINE,
+                title = Res.string.recording_setup_refine,
+                detail = Res.string.recording_setup_refine_detail,
                 bytes = controller.refineModelDownloadBytes,
                 installed = refine == RecordingAsrModelState.Installed,
                 downloaded = refine.bytes(controller.refineModelDownloadBytes),
@@ -99,8 +137,9 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
         )
         add(
             SetupModel(
-                title = R.string.recording_setup_speakers,
-                detail = R.string.recording_setup_speakers_detail,
+                id = SetupModelId.SPEAKERS,
+                title = Res.string.recording_setup_speakers,
+                detail = Res.string.recording_setup_speakers_detail,
                 bytes = RecordingSpeakerModelManager.DOWNLOAD_BYTES,
                 installed = speaker == RecordingAsrModelState.Installed,
                 downloaded = speaker.bytes(RecordingSpeakerModelManager.DOWNLOAD_BYTES),
@@ -110,8 +149,9 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
         if (supportsLocal) {
             add(
                 SetupModel(
-                    title = R.string.recording_setup_local,
-                    detail = R.string.recording_setup_local_detail,
+                    id = SetupModelId.LOCAL,
+                    title = Res.string.recording_setup_local,
+                    detail = Res.string.recording_setup_local_detail,
                     bytes = RecordingModelPackage.bytes,
                     installed = localInstalled,
                     downloaded = if (localInstalled) RecordingModelPackage.bytes else gguf?.downloadedBytes ?: 0,
@@ -121,27 +161,27 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
         }
     }
     val selected = models.filter { model ->
-        model.selected || when (model.title) {
-            R.string.recording_setup_asr -> asr.busy()
-            R.string.recording_setup_refine -> refine.busy()
-            R.string.recording_setup_speakers -> speaker.busy()
-            else -> gguf?.isDownloading == true
+        model.selected || when (model.id) {
+            SetupModelId.ASR -> asr.busy()
+            SetupModelId.REFINE -> refine.busy()
+            SetupModelId.SPEAKERS -> speaker.busy()
+            SetupModelId.LOCAL -> gguf?.isDownloading == true
         }
     }
     val pendingBytes = selected.filterNot { it.installed }.sumOf { it.bytes }
     val complete = started && pendingBytes == 0L
     val totalBytes = selected.sumOf { it.bytes }
     val progress = (selected.sumOf { it.downloaded }.toFloat() / totalBytes.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val status = when {
-        complete -> R.string.recording_setup_total_ready
-        running -> R.string.recording_setup_preparing
-        paused -> R.string.recording_setup_paused
-        failed || started -> R.string.recording_setup_retry
+    val status: StringResource? = when {
+        complete -> Res.string.recording_setup_total_ready
+        running -> Res.string.recording_setup_preparing
+        paused -> Res.string.recording_setup_paused
+        failed || started -> Res.string.recording_setup_retry
         else -> null
     }
     BackHandler(enabled = firstRun, onBack = onFinish)
     InfinityPageLayout(
-        title = stringResource(if (firstRun) R.string.recording_setup_heading else R.string.recording_setup_title),
+        title = stringResource(if (firstRun) Res.string.recording_setup_heading else Res.string.recording_setup_title),
         onBack = onFinish,
         scrollable = false,
         bodyPadding = PaddingValues(),
@@ -156,10 +196,10 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                             }
                         }
                         Spacer(Modifier.height(13.dp))
-                        Text(stringResource(R.string.recording_setup_title), style = InfinityTypography.headlineSmall)
+                        Text(stringResource(Res.string.recording_setup_title), style = InfinityTypography.headlineSmall)
                     }
                     Text(
-                        text = stringResource(R.string.recording_setup_intro),
+                        text = stringResource(Res.string.recording_setup_intro),
                         style = InfinityTypography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = if (firstRun) 6.dp else 0.dp, bottom = 14.dp),
@@ -202,7 +242,7 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                                                     color = MaterialTheme.colorScheme.primaryContainer,
                                                 ) {
                                                     Text(
-                                                        text = stringResource(R.string.recording_setup_recommended),
+                                                        text = stringResource(Res.string.recording_setup_recommended),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         maxLines = 1,
@@ -223,8 +263,8 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                                         }
                                     }
                                     Text(
-                                        text = if (model.installed) stringResource(R.string.recording_setup_ready)
-                                        else stringResource(R.string.recording_setup_mb, (model.bytes + 500_000) / 1_000_000),
+                                        text = if (model.installed) stringResource(Res.string.recording_setup_ready)
+                                        else stringResource(Res.string.recording_setup_mb, (model.bytes + 500_000) / 1_000_000),
                                         style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         maxLines = 1,
                                         softWrap = false,
@@ -242,7 +282,7 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                         exit = InfinityMotion.shrinkOut,
                         modifier = Modifier.padding(top = 12.dp),
                     ) {
-                        lastStatus?.let { shownStatus ->
+                        if (lastStatus != null) {
                             Surface(shape = InfinityShapeTokens.Field, color = MaterialTheme.colorScheme.surfaceContainer) {
                                 Column(
                                     Modifier
@@ -251,7 +291,7 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                                         .padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(stringResource(shownStatus), style = InfinityTypography.titleSmall)
+                                    Text(stringResource(lastStatus), style = InfinityTypography.titleSmall)
                                     AnimatedVisibility(
                                         visible = !complete,
                                         enter = InfinityMotion.expandIn,
@@ -259,7 +299,7 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                                     ) {
                                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             InfinityLinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                                            Text(stringResource(R.string.recording_setup_percent, (progress * 100).toInt()), style = InfinityTypography.bodySmall)
+                                            Text(stringResource(Res.string.recording_setup_percent, (progress * 100).toInt()), style = InfinityTypography.bodySmall)
                                         }
                                     }
                                 }
@@ -283,7 +323,7 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                 ) {
                     InfinityPillButton(
-                        text = stringResource(if (!firstRun || running) R.string.recording_setup_enter else R.string.recording_setup_skip),
+                        text = stringResource(if (!firstRun || running) Res.string.recording_setup_enter else Res.string.recording_setup_skip),
                         onClick = onFinish,
                         tone = InfinityPillTone.NEUTRAL,
                         enabled = !complete,
@@ -297,13 +337,13 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                     ) { slot ->
                         when (slot) {
                             RecordingSetupPrimarySlot.ENTER -> InfinityPillButton(
-                                text = stringResource(R.string.recording_setup_enter),
+                                text = stringResource(Res.string.recording_setup_enter),
                                 onClick = onFinish,
                                 tone = InfinityPillTone.PRIMARY,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             RecordingSetupPrimarySlot.PAUSE -> InfinityPillButton(
-                                text = stringResource(R.string.recording_setup_pause),
+                                text = stringResource(Res.string.recording_setup_pause),
                                 onClick = {
                                     paused = true
                                     if (asr.busy()) { useAsr = true; controller.cancelAsrModelDownload() }
@@ -315,12 +355,13 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                             )
                             RecordingSetupPrimarySlot.DOWNLOAD -> InfinityPillButton(
                                 text = when {
-                                    paused || failed -> stringResource(R.string.recording_setup_continue)
-                                    pendingBytes == 0L -> stringResource(R.string.recording_setup_download_action)
-                                    else -> stringResource(R.string.recording_setup_download, (pendingBytes + 500_000) / 1_000_000)
+                                    paused || failed -> stringResource(Res.string.recording_setup_continue)
+                                    pendingBytes == 0L -> stringResource(Res.string.recording_setup_download_action)
+                                    else -> stringResource(Res.string.recording_setup_download, (pendingBytes + 500_000) / 1_000_000)
                                 },
                                 onClick = {
-                                    started = true; paused = false
+                                    started = true
+                                    paused = false
                                     if (useAsr && asr != RecordingAsrModelState.Installed) controller.downloadAsrModel()
                                     if (useRefine && refine != RecordingAsrModelState.Installed) controller.downloadRefineModel()
                                     if (useSpeaker && speaker != RecordingAsrModelState.Installed) controller.downloadSpeakerModel()

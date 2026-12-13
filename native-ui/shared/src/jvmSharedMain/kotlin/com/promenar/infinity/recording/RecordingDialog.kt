@@ -25,18 +25,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.promenar.infinity.R
+import com.promenar.infinity.platform.PlatformDialogWindowEffect
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_cd_back
+import com.promenar.infinity.resources.recording_cancel
+import com.promenar.infinity.resources.recording_dialog_close
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -55,6 +57,8 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun RecordingDialog(
@@ -90,9 +94,9 @@ internal fun RecordingDialog(
             dismissOnBackPress = dismissEnabled,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
         ),
     ) {
+        PlatformDialogWindowEffect(dimAmount = 0f, fullscreen = true)
         InfinityWindowBackScope {
             val scheme = MaterialTheme.colorScheme
             val scrim = scheme.scrim
@@ -192,7 +196,7 @@ internal fun RecordingDialog(
                                     InfinityIconButton(
                                         icon = if (back == null) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
                                         contentDescription = stringResource(
-                                            if (back == null) R.string.recording_dialog_close else R.string.common_cd_back,
+                                            if (back == null) Res.string.recording_dialog_close else Res.string.common_cd_back,
                                         ),
                                         onClick = close,
                                         enabled = dismissEnabled,
@@ -210,7 +214,7 @@ internal fun RecordingDialog(
                                     if (back != null) {
                                         InfinityIconButton(
                                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = stringResource(R.string.common_cd_back),
+                                            contentDescription = stringResource(Res.string.common_cd_back),
                                             onClick = back,
                                             enabled = dismissEnabled,
                                             tint = scheme.onSurfaceVariant,
@@ -277,7 +281,7 @@ internal fun RecordingDialogActions(
     confirm: String,
     onConfirm: () -> Unit,
     dismiss: () -> Unit,
-    cancel: String = stringResource(R.string.recording_cancel),
+    cancel: String = stringResource(Res.string.recording_cancel),
     destructive: Boolean = false,
     confirmEnabled: Boolean = true,
     enabled: Boolean = true,
@@ -288,7 +292,9 @@ internal fun RecordingDialogActions(
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        extra?.invoke()
+        if (extra != null) {
+            extra()
+        }
         InfinityButton(
             text = cancel,
             onClick = dismiss,
@@ -417,12 +423,17 @@ internal fun RecordingConfirm(
     confirm: String,
     dismiss: () -> Unit,
     action: () -> Unit,
-    cancel: String = stringResource(R.string.recording_cancel),
+    cancel: String = stringResource(Res.string.recording_cancel),
     icon: ImageVector = Icons.Rounded.Info,
     destructive: Boolean = false,
     note: String? = null,
     warning: Boolean = false,
 ) {
+    val noteContent: (@Composable () -> Unit)? = if (note != null) {
+        { RecordingDialogNote(note, warning) }
+    } else {
+        null
+    }
     InfinityConfirmDialog(
         title = title,
         message = message,
@@ -433,13 +444,18 @@ internal fun RecordingConfirm(
         isDestructive = destructive,
         modifier = Modifier.semantics { testTag = "recording_dialog" },
         icon = if (destructive) Icons.Rounded.Delete else icon,
-        content = note?.let { { RecordingDialogNote(it, warning) } },
+        content = noteContent,
     )
 }
 
 @Composable
 internal fun RecordingConfirm(
-    title: Int, message: String, confirm: Int, dismiss: () -> Unit, action: () -> Unit,
-    cancel: String = stringResource(R.string.recording_cancel), icon: ImageVector = Icons.Rounded.Info, note: String? = null,
+    title: StringResource,
+    message: String,
+    confirm: StringResource,
+    dismiss: () -> Unit,
+    action: () -> Unit,
+    cancel: String = stringResource(Res.string.recording_cancel),
+    icon: ImageVector = Icons.Rounded.Info,
+    note: String? = null,
 ) = RecordingConfirm(stringResource(title), message, stringResource(confirm), dismiss, action, cancel, icon, note = note)
-
