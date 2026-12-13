@@ -86,7 +86,6 @@ import com.promenar.infinity.startup.diagnostics.TraceSessionSummary
 import com.promenar.infinity.startup.diagnostics.diagnosticBuildFields
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
@@ -413,7 +412,6 @@ fun DeveloperScreen(
                                     )
                                 },
                                 variant = InfinityButtonVariant.Primary,
-                                size = InfinityButtonSize.Default,
                                 enabled = !effectiveExporting,
                                 icon = Icons.Rounded.FileDownload,
                                 modifier = Modifier
