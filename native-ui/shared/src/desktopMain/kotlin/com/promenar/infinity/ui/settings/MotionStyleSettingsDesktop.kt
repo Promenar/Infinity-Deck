@@ -35,7 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.platform.platformBlurEffect
@@ -225,6 +225,13 @@ private fun rememberPhaseBreath(phase: GenerationMotionPhase, timeSeconds: Float
     GenerationMotionPhase.RETRY -> 0.40f * evenBlink(timeSeconds)
 }
 
+private fun sampleCyclicPalette(colors: List<Color>, position: Float): Color {
+    val u = fract(position) * colors.size
+    val idx = u.toInt().coerceIn(0, colors.lastIndex)
+    val next = (idx + 1) % colors.size
+    return lerp(colors[idx], colors[next], u - idx)
+}
+
 private fun DrawScope.drawOuterStyleHalo(
     style: ComposerGlowStyle,
     timeSeconds: Float,
@@ -232,31 +239,29 @@ private fun DrawScope.drawOuterStyleHalo(
     palette: MotionPalette,
     accent: Color,
 ) {
+    if (size.width <= 1f || size.height <= 1f) return
     val corner = PREVIEW_CORNER_RADIUS.toPx()
     when (style) {
         ComposerGlowStyle.AURORA -> {
-            // 极光流光：多色光谱绕圆角浮岛旋转扫掠。
-            val angle = (timeSeconds * 72f) % 360f
-            rotate(degrees = angle, pivot = center) {
-                val sweep = Brush.sweepGradient(
-                    colors = listOf(palette.a, palette.mid, accent, palette.hot, palette.a),
-                    center = center,
-                )
-                drawRoundRect(
-                    brush = sweep,
-                    topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
-                    size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
-                    cornerRadius = CornerRadius(corner + 3.dp.toPx()),
-                    alpha = 0.34f,
-                    style = Stroke(width = 6.dp.toPx()),
-                )
-                drawRoundRect(
-                    brush = sweep,
-                    cornerRadius = CornerRadius(corner),
-                    alpha = 0.92f,
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-            }
+            // 极光流光：静止圆角外框上用相位连续滚动的环向色带模拟多色光谱流转。
+            val phase = fract(timeSeconds * 0.22f)
+            val ringColors = listOf(palette.a, palette.mid, accent, palette.hot)
+            val sweepColors = List(9) { idx -> sampleCyclicPalette(ringColors, idx / 8f - phase) }
+            val sweep = Brush.sweepGradient(colors = sweepColors, center = center)
+            drawRoundRect(
+                brush = sweep,
+                topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
+                size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
+                cornerRadius = CornerRadius(corner + 3.dp.toPx()),
+                alpha = 0.34f,
+                style = Stroke(width = 6.dp.toPx()),
+            )
+            drawRoundRect(
+                brush = sweep,
+                cornerRadius = CornerRadius(corner),
+                alpha = 0.92f,
+                style = Stroke(width = 2.dp.toPx()),
+            )
         }
 
         ComposerGlowStyle.BREATHE -> {
@@ -332,6 +337,7 @@ private fun DrawScope.drawSurfaceInfiltration(
     palette: MotionPalette,
     accent: Color,
 ) {
+    if (size.width <= 1f || size.height <= 1f) return
     val corner = PREVIEW_CORNER_RADIUS.toPx()
     if (frosted) {
         if (infiltration) {
@@ -391,6 +397,7 @@ private fun DrawScope.drawInnerStyleLights(
     palette: MotionPalette,
     accent: Color,
 ) {
+    if (size.width <= 1f || size.height <= 1f) return
     when (style) {
         ComposerGlowStyle.AURORA -> {
             // 极光：顶部弧形流光带横向漂移。
