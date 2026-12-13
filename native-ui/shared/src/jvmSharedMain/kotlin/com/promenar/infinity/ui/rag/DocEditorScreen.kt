@@ -90,6 +90,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.shared_btn_retry
 import com.promenar.infinity.resources.common_cd_back
 import com.promenar.infinity.resources.common_cd_save
 import com.promenar.infinity.resources.doc_editor_conflict_description
