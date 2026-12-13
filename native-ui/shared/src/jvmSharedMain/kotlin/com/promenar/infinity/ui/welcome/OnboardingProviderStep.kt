@@ -1166,7 +1166,7 @@ private fun ConnectionWire(status: OnboardingConnectStatus) {
         }
         Box {
             WireEnd { Icon(Icons.Rounded.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = ok || failed,
                 enter = scaleIn(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)),
                 exit = scaleOut(tween(InfinityMotion.DurationShort)),

@@ -118,9 +118,9 @@ internal suspend fun verifySharedOnboardingModel(
                     .baseUrl(config.baseUrl)
                     .apiKey(config.apiKey)
                     .model(resolved.remoteModelId)
-                    .serviceAccountJson(config.vertexServiceAccountJson)
-                    .projectId("")
-                    .location(VERTEX_DEFAULT_LOCATION)
+                    .serviceAccountJson(config.serviceAccountJson)
+                    .projectId(config.projectId)
+                    .location(config.location)
                     .useBuiltInProxy(config.useBuiltInProxy, resolved.providerId)
                     .build()
                 protocol.sendPromptSync(
