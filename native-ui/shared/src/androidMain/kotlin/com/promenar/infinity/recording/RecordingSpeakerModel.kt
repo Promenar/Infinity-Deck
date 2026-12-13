@@ -26,8 +26,6 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 private const val SPEAKER_SEGMENTATION_BYTES = 1_540_506L
 private const val SPEAKER_EMBEDDING_BYTES = 28_281_139L
 
-internal data class RecordingSpeakerModels(val segmentation: File, val embedding: File)
-
 internal data class RecordingSpeakerPackage(
     val segmentation: RecordingAsrFile,
     val segmentationUrl: String,

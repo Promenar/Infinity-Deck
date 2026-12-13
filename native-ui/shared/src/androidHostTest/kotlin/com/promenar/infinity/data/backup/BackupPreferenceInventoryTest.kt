@@ -83,7 +83,7 @@ class BackupPreferenceInventoryTest {
         // 外部文档查看器“存入存储空间”上次用过的文件夹：本机界面状态，独立偏好文件，不参与备份。
         "ui/document/external/AppExternalDocumentTargets.kt#preferences" to "external_document_viewer",
         // 录音默认模式与回退：本机设备配置，独立偏好文件，不参与备份。
-        "recording/RecordingStore.kt#prefs" to "recording_defaults",
+        "recording/RecordingStoreAndroid.kt#prefs" to "recording_defaults",
         // 本地模型固定版本与三槽位上次加载记录：随本机模型文件走，独立或设备专属偏好，不参与备份。
         "data/local/inference/LocalModelRevision.kt#preferences" to "local_model_revision",
         "data/local/inference/LocalModelSlotStore.kt#settingsPrefs" to "infinity_settings",

@@ -1,6 +1,6 @@
 package com.promenar.infinity.recording
 
-import android.util.AtomicFile
+import com.promenar.infinity.utils.AtomicFileOps.writeBytesAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -31,12 +31,12 @@ internal data class RecordingVoicePerson(
     val samples: List<RecordingVoiceSample> = emptyList(),
 )
 
-internal class RecordingVoiceStore(file: File) {
-    private val atomic = AtomicFile(file)
+internal class RecordingVoiceStore(private val file: File) {
 
     fun read(): List<RecordingVoicePerson> = synchronized(lock) {
-        if (!atomic.baseFile.exists() && !File("${atomic.baseFile.path}.bak").exists()) return@synchronized emptyList()
-        atomic.openRead().use { input ->
+        val source = recoverLegacyRecordingFile(file)
+        if (!source.exists()) return@synchronized emptyList()
+        source.inputStream().use { input ->
             val length = input.channel.size()
             require(length in 2..MAX_BYTES.toLong())
             val bytes = ByteArray(length.toInt())
@@ -50,14 +50,9 @@ internal class RecordingVoiceStore(file: File) {
 
     fun write(people: List<RecordingVoicePerson>) = synchronized(lock) {
         val payload = encode(people).encodeToByteArray()
-        require(payload.size <= MAX_BYTES)
-        val stream = atomic.startWrite()
         try {
-            stream.write(payload)
-            atomic.finishWrite(stream)
-        } catch (failure: Throwable) {
-            atomic.failWrite(stream)
-            throw failure
+            require(payload.size <= MAX_BYTES)
+            writeBytesAtomically(recoverLegacyRecordingFile(file), payload)
         } finally {
             payload.fill(0)
         }

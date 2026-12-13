@@ -27,25 +27,8 @@ internal fun interface RecordingDecoderFactory {
     fun create(request: RecordingDecoderRequest): RecordingDecoder
 }
 
-internal interface RecordingRefiner : AutoCloseable {
-    fun refine(pcm: ShortArray): String?
-    override fun close() = Unit
-}
-
-internal fun interface RecordingRefinerFactory {
-    fun create(directory: File, hotwords: List<RecordingHotword>): RecordingRefiner
-}
-
 // 已校验的 X-ASR encoder 按 48 个 10 ms 特征帧推进一次。Sherpa JNI 没有暴露已处理帧数。
 private const val X_ASR_DECODE_STEP_MS = 480L
-private val senseVoiceControlTagRegex = Regex("<\\|[^|]+\\|>")
-
-internal fun sanitizeSenseVoiceOutput(raw: String, hotwords: List<RecordingHotword>): String? {
-    val cleaned = normalizeRecordingText(senseVoiceControlTagRegex.replace(raw, ""))
-    if (cleaned.isBlank()) return null
-    val replaced = if (hotwords.isEmpty()) cleaned else RecordingHotwordReplacer(hotwords).replace(cleaned)
-    return normalizeRecordingText(replaced).takeIf { it.isNotBlank() }
-}
 
 internal fun createSenseVoiceRefiner(
     directory: File,
@@ -87,12 +70,6 @@ internal fun createSenseVoiceRefiner(
             recognizer.release()
         }
     }
-}
-
-internal object EmptyRecordingDecoder : RecordingDecoder {
-    override fun accept(pcm: ShortArray) = RecordingRecognition("")
-    override fun reset() = Unit
-    override fun finish() = ""
 }
 
 internal fun createRecordingDecoder(request: RecordingDecoderRequest): RecordingDecoder {
@@ -215,17 +192,6 @@ internal fun createRecordingDecoder(request: RecordingDecoderRequest): Recording
         }
     }
     return RecordingReplacingDecoder(RecordingTimedDecoder(decoder, beamSearch, phrases.size), request.hotwords)
-}
-
-internal class RecordingReplacingDecoder(
-    private val delegate: RecordingDecoder,
-    entries: List<RecordingHotword>,
-) : RecordingDecoder by delegate {
-    private val replacer = RecordingHotwordReplacer(entries)
-    override fun accept(pcm: ShortArray): RecordingRecognition = delegate.accept(pcm).let { it.copy(text = replacer.replace(it.text)) }
-    override fun restartAtOnset(onset: Int, pcm: ShortArray): RecordingRecognition =
-        delegate.restartAtOnset(onset, pcm).let { it.copy(text = replacer.replace(it.text)) }
-    override fun finish() = replacer.replace(delegate.finish())
 }
 
 private class RecordingTimedDecoder(

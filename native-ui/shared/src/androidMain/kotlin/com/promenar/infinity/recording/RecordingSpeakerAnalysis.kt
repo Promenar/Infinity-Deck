@@ -12,11 +12,6 @@ import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.roundToLong
 
-internal data class RecordingSpeakerResult(
-    val turns: List<RecordingSpeakerTurn>,
-    val speakers: List<RecordingSpeaker>,
-)
-
 internal object RecordingSpeakerAnalysis {
     private const val RATE = RecordingCapturePolicy.SAMPLE_RATE
     private const val WINDOW_MS = 60_000L

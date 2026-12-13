@@ -1,60 +1,67 @@
 package com.promenar.infinity.recording
 
-import android.content.Context
-import android.util.AtomicFile
+import com.promenar.infinity.utils.AtomicFileOps.writeBytesAtomically
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import com.promenar.infinity.util.LocaleHelper
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 
-// Android 的 filesDir 位于 /data/user/0 系统符号链接下；先取 filesDir 真实路径，录音子目录与音频文件仍按不跟随链接核验。
-private fun recordingRoot(context: Context) = File(context.filesDir.canonicalFile, "recording-sessions")
+internal interface RecordingDefaults {
+    fun getString(key: String): String?
+    fun putString(key: String, value: String)
+    fun getBoolean(key: String, fallback: Boolean): Boolean
+    fun putBoolean(key: String, value: Boolean)
+    fun language(): RecordingLanguage
+}
 
-/** 本机是否存有这些 id 中任一条录音；只读目录，不创建录音控制器。 */
-internal fun hasRecordingSessions(context: Context, ids: Collection<String>): Boolean {
-    val root = recordingRoot(context)
-    return ids.any { id -> runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false) && File(root, id).isDirectory }
+private class InMemoryRecordingDefaults : RecordingDefaults {
+    private val values = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    override fun getString(key: String): String? = values[key] as? String
+    override fun putString(key: String, value: String) { values[key] = value }
+    override fun getBoolean(key: String, fallback: Boolean): Boolean = values[key] as? Boolean ?: fallback
+    override fun putBoolean(key: String, value: Boolean) { values[key] = value }
+    override fun language(): RecordingLanguage = RecordingLanguage.fromLocale(java.util.Locale.getDefault().toLanguageTag())
 }
 
 internal class RecordingStore(
-    private val context: Context,
+    private val rootDir: File,
     private val beforeWrite: () -> Unit = {},
+    private val prefs: RecordingDefaults = InMemoryRecordingDefaults(),
 ) {
-    private val root = recordingRoot(context)
     private val json = Json { ignoreUnknownKeys = true }
-    private val prefs = context.getSharedPreferences("recording_defaults", Context.MODE_PRIVATE)
 
     var mode: RecordingMode
-        get() = RecordingMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: RecordingMode.Auto
-        set(value) { prefs.edit().putString("mode", value.name).apply() }
+        get() = RecordingMode.entries.firstOrNull { it.name == prefs.getString("mode") } ?: RecordingMode.Auto
+        set(value) { prefs.putString("mode", value.name) }
 
     var fallback: Boolean
         get() = prefs.getBoolean("fallback", true)
-        set(value) { prefs.edit().putBoolean("fallback", value).apply() }
+        set(value) { prefs.putBoolean("fallback", value) }
 
     var distinguishSpeakers: Boolean
         get() = prefs.getBoolean("distinguish_speakers", false)
-        set(value) { prefs.edit().putBoolean("distinguish_speakers", value).apply() }
+        set(value) { prefs.putBoolean("distinguish_speakers", value) }
 
     var outputLanguage: RecordingLanguage
-        get() = RecordingLanguage.entries.firstOrNull { it.name == prefs.getString("summary_language", null) }
-            ?: RecordingLanguage.fromLocale(LocaleHelper.getSavedLanguage(context))
-        set(value) { prefs.edit().putString("summary_language", value.name).apply() }
+        get() = RecordingLanguage.entries.firstOrNull { it.name == prefs.getString("summary_language") }
+            ?: prefs.language()
+        set(value) { prefs.putString("summary_language", value.name) }
 
     var liveOrganization: Boolean
         get() = prefs.getBoolean("live_organization", true)
-        set(value) { prefs.edit().putBoolean("live_organization", value).apply() }
+        set(value) { prefs.putBoolean("live_organization", value) }
 
     var refineMode: RecordingRefineMode
-        get() = RecordingRefineMode.entries.firstOrNull { it.name == prefs.getString("refine_mode", null) }
+        get() = RecordingRefineMode.entries.firstOrNull { it.name == prefs.getString("refine_mode") }
             ?: RecordingRefineMode.AUTO
-        set(value) { prefs.edit().putString("refine_mode", value.name).apply() }
+        set(value) { prefs.putString("refine_mode", value.name) }
 
     fun newSession(title: String) = RecordingSession(
         id = UUID.randomUUID().toString(),
@@ -70,12 +77,12 @@ internal class RecordingStore(
     @Serializable
     private data class CaptureJournal(val original: RecordingSession?, val discarding: Boolean = false)
 
-    private fun journal(id: String) = AtomicFile(File(File(root, id), "capture.json"))
+    private fun journal(id: String) = File(File(rootDir, id), "capture.json")
 
     private fun readJournal(id: String): CaptureJournal? {
-        val file = journal(id)
-        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return null
-        return json.decodeFromString<CaptureJournal>(file.readFully().decodeToString())
+        val file = recoverLegacyRecordingFile(journal(id))
+        if (!file.exists()) return null
+        return json.decodeFromString<CaptureJournal>(file.readText())
             .also { check(it.original == null || it.original.id == id) }
     }
 
@@ -93,13 +100,13 @@ internal class RecordingStore(
     }
 
     suspend fun pendingDiscardIds(): List<String> = withContext(Dispatchers.IO) {
-        root.listFiles().orEmpty().asSequence().filter { it.isDirectory && validSessionId(it.name) }
+        rootDir.listFiles().orEmpty().asSequence().filter { it.isDirectory && validSessionId(it.name) }
             .map { it.name }.filter { runCatching { readJournal(it)?.discarding == true }.getOrDefault(false) }.toList()
     }
 
     suspend fun originalCapture(id: String): RecordingSession? = withContext(Dispatchers.IO) { readJournal(id)?.original }
 
-    suspend fun clearCapture(id: String) = withContext(Dispatchers.IO) { journal(id).delete() }
+    suspend fun clearCapture(id: String) = withContext(Dispatchers.IO) { deleteRecordingAtomicFile(journal(id)) }
 
     suspend fun rollbackCapture(id: String): RecordingSession? = withContext(Dispatchers.IO) {
         require(validSessionId(id))
@@ -109,7 +116,7 @@ internal class RecordingStore(
             // 在目录删除完成前保留事务文件，重启时继续清理。
             val directory = audio(id).parentFile!!
             check(!audio(id).exists() || audio(id).delete())
-            metadata(id).delete()
+            deleteRecordingAtomicFile(metadata(id))
             clearCapture(id)
             directory.delete()
         } else {
@@ -125,7 +132,7 @@ internal class RecordingStore(
         original
     }
 
-    private fun metadata(id: String) = AtomicFile(File(File(root, id), "transcript.json"))
+    private fun metadata(id: String) = File(File(rootDir, id), "transcript.json")
 
     suspend fun write(session: RecordingSession) = withContext(Dispatchers.IO) {
         require(validSessionId(session.id))
@@ -133,19 +140,12 @@ internal class RecordingStore(
         writeAtomic(metadata(session.id), json.encodeToString(session))
     }
 
-    private fun writeAtomic(file: AtomicFile, value: String) {
-        val stream = file.startWrite()
-        try {
-            stream.write(value.toByteArray())
-            file.finishWrite(stream)
-        } catch (failure: Throwable) {
-            file.failWrite(stream)
-            throw failure
-        }
+    private fun writeAtomic(file: File, value: String) {
+        writeBytesAtomically(recoverLegacyRecordingFile(file), value.encodeToByteArray())
     }
 
     suspend fun restore(): List<RecordingSession> = withContext(Dispatchers.IO) {
-        root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { dir ->
+        rootDir.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { dir ->
             if (dir.name.startsWith(DELETED_PREFIX) && validSessionId(dir.name.removePrefix(DELETED_PREFIX))) {
                 dir.deleteRecursively()
                 return@mapNotNull null
@@ -162,7 +162,7 @@ internal class RecordingStore(
             }
             var migration = false
             val session = try {
-                val text = metadata(dir.name).readFully().decodeToString()
+                val text = recoverLegacyRecordingFile(metadata(dir.name)).readText()
                 migration = "glossary" in json.parseToJsonElement(text).jsonObject
                 decodeRecordingSession(text)
                     .takeIf { it.id == dir.name && validSessionId(it.id) }
@@ -193,8 +193,8 @@ internal class RecordingStore(
     /** 原子移出可见目录后再清理内容。若清理中断，恢复时继续清理。 */
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         require(validSessionId(id))
-        val directory = File(root, id)
-        val deleted = File(root, "$DELETED_PREFIX$id")
+        val directory = File(rootDir, id)
+        val deleted = File(rootDir, "$DELETED_PREFIX$id")
         if (directory.exists()) {
             check(!deleted.exists() && directory.renameTo(deleted))
         }
@@ -216,7 +216,7 @@ internal class RecordingStore(
         return recoverRecordingTranscript(session, bytes)
     }
 
-    fun audio(id: String) = File(File(root, id), "audio.wav")
+    fun audio(id: String) = File(File(rootDir, id), "audio.wav")
 
     fun playbackEnvelope(id: String, audioBytes: Long): List<Float> {
         val sampleCount = audioBytes / 2
@@ -252,3 +252,19 @@ internal class RecordingStore(
 }
 
 private const val DELETED_PREFIX = ".deleted-"
+
+// 旧版 Android AtomicFile 的备份优先于主文件，未提交的 .new 文件可以清理。
+internal fun recoverLegacyRecordingFile(file: File): File {
+    val backup = File(file.path + ".bak")
+    if (backup.exists()) {
+        Files.move(backup.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+    if (file.exists()) File(file.path + ".new").delete()
+    return file
+}
+
+private fun deleteRecordingAtomicFile(file: File) {
+    file.delete()
+    File(file.path + ".bak").delete()
+    File(file.path + ".new").delete()
+}

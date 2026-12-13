@@ -14,12 +14,6 @@ internal enum class RecordingRefineCapability {
     STREAMING_ONLY,
 }
 
-internal enum class RecordingRefineMode {
-    AUTO,
-    ALWAYS_ON,
-    OFF,
-}
-
 internal enum class RecordingRefineStrategy {
     NONE,
     DEFERRED_ONLY,
