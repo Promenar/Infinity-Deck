@@ -686,3 +686,8 @@ internal interface RichTraceRecords {
     fun precedingAssistant(session: String, receipt: String): String?
     fun receipts(session: String, owner: String, call: String, parentLinked: Boolean): List<MessageEntity>
 }
+
+internal fun dumpStatus(event: String, reason: String): String = buildJsonObject {
+    put("event", event)
+    put("reason", reason)
+}.toString()

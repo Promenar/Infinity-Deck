@@ -277,8 +277,3 @@ internal class DiagnosticDump(
         put("defaultLimit", 200)
     }.toString()
 }
-
-internal fun dumpStatus(event: String, reason: String): String = buildJsonObject {
-    put("event", event)
-    put("reason", reason)
-}.toString()
