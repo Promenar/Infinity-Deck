@@ -6,7 +6,7 @@ package com.promenar.infinity.ui.chat
  * - 运行、画布、状态面板：只作为宽窗口检视器的页签；窄窗口仍用运行详情面板与画布列表，不进入层级。
  * - 制作面板：宽窗口为检视器页签；窄窗口整页进入层级。
  * 宽窗口下层级的根即检视器当前页签，层级为空表示检视器收起。
- * 声明顺序即功能面板入口（[chatPanelHubEntries]）中可用条目的固定顺序，也是检视器换页签的过渡方向。
+ * 声明顺序即功能面板入口中可用条目的固定顺序，也是检视器换页签的过渡方向。
  */
 enum class ChatPage(val token: String, val isPage: Boolean) {
     Run("run", isPage = false),

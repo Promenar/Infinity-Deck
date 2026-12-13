@@ -9,6 +9,13 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import com.promenar.infinity.domain.media.ImageAnnotationKind
 import java.io.ByteArrayOutputStream
 import kotlin.math.atan2
@@ -18,17 +25,17 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** 选区在画板与预览图里的显示色，导出蒙版时不使用。 */
-const val MaskTint: Int = 0xFFFF5A8C.toInt()
+internal actual class AnnotationPlatformBitmap(val bitmap: Bitmap) {
+    actual val width: Int get() = bitmap.width
+    actual val height: Int get() = bitmap.height
+    actual fun asComposeImageBitmap(): ImageBitmap = bitmap.asImageBitmap()
+    actual fun encodePng(): ByteArray = bitmap.encodePng()
+    actual fun release() {
+        if (!bitmap.isRecycled) bitmap.recycle()
+    }
+}
 
-/** 预览图长边上限，与发送时的图片重编码上限一致。 */
-const val AnnotationPreviewMaxEdge = 1568
-
-/**
- * 同一套绘制同时用于屏幕显示与原始像素导出，保证所见即所得。
- * [scale] 把画板像素换算到目标画布像素。
- */
-class AnnotationRenderer {
+actual class AnnotationRenderer actual constructor() {
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -53,9 +60,54 @@ class AnnotationRenderer {
     }
     private val path = Path()
 
-    val measurer = LabelMeasurer { text, size ->
+    actual val measurer = LabelMeasurer { text, size ->
         textPaint.textSize = size
         textPaint.measureText(text)
+    }
+
+    internal actual fun drawStageOverlay(
+        drawScope: DrawScope,
+        board: AnnotationBoard,
+        ops: List<BoardOp>,
+        scale: Float,
+        origin: Offset,
+        drawnSize: Size,
+        hasSourceImage: Boolean,
+    ) {
+        drawScope.drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            val saved = native.save()
+            native.translate(origin.x, origin.y)
+            native.clipRect(0f, 0f, drawnSize.width, drawnSize.height)
+            if (!hasSourceImage) drawPaper(native)
+            if (board.kind == ImageAnnotationKind.MASK) drawMask(native, ops, scale, MaskTint, 128)
+            else drawOps(native, ops, scale)
+            native.restoreToCount(saved)
+        }
+    }
+
+    internal actual fun exportLayerPng(kind: ImageAnnotationKind, ops: List<BoardOp>, width: Int, height: Int): ByteArray {
+        val layer = exportLayer(kind, ops, width, height)
+        return try {
+            layer.encodePng()
+        } finally {
+            layer.recycle()
+        }
+    }
+
+    internal actual fun exportPreviewPng(
+        kind: ImageAnnotationKind,
+        source: AnnotationPlatformBitmap?,
+        ops: List<BoardOp>,
+        width: Int,
+        height: Int,
+    ): ByteArray {
+        val preview = exportPreview(kind, source?.bitmap, ops, width, height)
+        return try {
+            preview.encodePng()
+        } finally {
+            preview.recycle()
+        }
     }
 
     fun drawOps(canvas: Canvas, ops: List<BoardOp>, scale: Float) {
@@ -101,7 +153,7 @@ class AnnotationRenderer {
                 if (op.outline) {
                     outlinePaint.textSize = size
                     outlinePaint.strokeWidth = size * 0.18f
-                    outlinePaint.color = if (isLightColor(op.color)) 0xD9000000.toInt() else 0xF2FFFFFF.toInt()
+                    outlinePaint.color = if (isLightArgbColor(op.color)) 0xD9000000.toInt() else 0xF2FFFFFF.toInt()
                     canvas.drawText(op.text, op.at.x * scale, baseline, outlinePaint)
                 }
                 canvas.drawText(op.text, op.at.x * scale, baseline, textPaint)
@@ -156,7 +208,11 @@ class AnnotationRenderer {
     /** 给对话模型看的合成预览：原图＋标注或半透明选区，草图即草图；长边不超过 [AnnotationPreviewMaxEdge]。 */
     fun exportPreview(kind: ImageAnnotationKind, source: Bitmap?, ops: List<BoardOp>, width: Int, height: Int): Bitmap {
         val scale = min(1f, AnnotationPreviewMaxEdge.toFloat() / max(width, height))
-        val bitmap = Bitmap.createBitmap((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(
+            (width * scale).roundToInt().coerceAtLeast(1),
+            (height * scale).roundToInt().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888,
+        )
         val canvas = Canvas(bitmap)
         if (source != null) {
             canvas.drawBitmap(source, null, RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
@@ -186,11 +242,6 @@ class AnnotationRenderer {
         path.lineTo(last.x * scale, last.y * scale)
         return path
     }
-}
-
-private fun isLightColor(color: Int): Boolean {
-    val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
-    return 0.299 * r + 0.587 * g + 0.114 * b > 150
 }
 
 fun Bitmap.encodePng(): ByteArray = ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()

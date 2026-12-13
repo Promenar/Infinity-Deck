@@ -1,14 +1,5 @@
 package com.promenar.infinity.ui.renderer
 
-import android.content.ContentValues
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -65,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,33 +70,54 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import coil3.ImageLoader
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
-import com.promenar.infinity.R
+import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.annotation_cd_edit_image
+import com.promenar.infinity.resources.media_action_close
+import com.promenar.infinity.resources.media_action_next
+import com.promenar.infinity.resources.media_action_open_with
+import com.promenar.infinity.resources.media_action_previous
+import com.promenar.infinity.resources.media_action_reset_zoom
+import com.promenar.infinity.resources.media_action_rotate
+import com.promenar.infinity.resources.media_action_save
+import com.promenar.infinity.resources.media_action_set_wallpaper
+import com.promenar.infinity.resources.media_action_share
+import com.promenar.infinity.resources.media_carousel_page
+import com.promenar.infinity.resources.media_lightbox_action_annotate
+import com.promenar.infinity.resources.media_lightbox_action_open_with
+import com.promenar.infinity.resources.media_lightbox_action_reset
+import com.promenar.infinity.resources.media_lightbox_action_rotate
+import com.promenar.infinity.resources.media_lightbox_action_save
+import com.promenar.infinity.resources.media_lightbox_action_share
+import com.promenar.infinity.resources.media_lightbox_action_wallpaper
+import com.promenar.infinity.resources.media_share_image_chooser
+import com.promenar.infinity.resources.media_toast_load_image_failed
+import com.promenar.infinity.resources.media_toast_save_failed
+import com.promenar.infinity.resources.media_toast_saved_to_photos
+import com.promenar.infinity.resources.media_toast_share_failed
+import com.promenar.infinity.resources.wallpaper_notice_import_failed
+import com.promenar.infinity.resources.wallpaper_notice_set_success
+import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.ReportInfinityNoticeTopOffset
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.hypot
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 /** 查看器底部操作；提供时替代按地址重新下载图片的旧保存与分享。 */
 data class ImageLightboxActions(
@@ -124,6 +137,34 @@ data class ImageLightboxPage(
     val title: String? = null,
     val subtitle: String? = null,
 )
+
+/** 平台默认保存、分享与设壁纸提示文案集合。 */
+internal data class LightboxDefaultFeedback(
+    val loadFailed: String,
+    val savedToPhotos: String,
+    val saveFailed: String,
+    val shareChooserTitle: String,
+    val shareFailed: String,
+)
+
+/** 图片灯箱“设为壁纸”默认动作所需的共享仓储注入点（桌面端由应用宿主提供）。 */
+data class LightboxWallpaperTarget(
+    val themePreferenceStore: ThemePreferenceStore,
+    val wallpaperAssetStore: WallpaperAssetStore,
+)
+
+val LocalLightboxWallpaperTarget = staticCompositionLocalOf<LightboxWallpaperTarget?> { null }
+
+/** 跨平台默认图片灯箱动作桥：调用方未传入 [ImageLightboxActions] 时使用。 */
+internal interface PlatformImageLightboxDefaultActions {
+    val canSetAsWallpaper: Boolean
+    suspend fun saveImage(imageUrl: String, feedback: LightboxDefaultFeedback)
+    suspend fun shareImage(imageUrl: String, feedback: LightboxDefaultFeedback)
+    suspend fun setAsWallpaper(model: Any, dark: Boolean, successMessage: String, failureMessage: String)
+}
+
+@Composable
+internal expect fun rememberPlatformImageLightboxDefaultActions(): PlatformImageLightboxDefaultActions
 
 /** 大图查看器缩放、边界夹紧拖拽与 90° 旋转纯数学计算辅助（便于独立单测验证）。 */
 internal object ImageLightboxGestureMath {
@@ -157,8 +198,6 @@ internal object ImageLightboxGestureMath {
         return if (parts.isEmpty()) null else parts.joinToString(" · ") // wrap-check: allow 顶部固定单行变换摘要标签
     }
 }
-
-/** 查看器缩放、旋转状态，供单张与多图看图复用。 */
 
 private data class LightboxActionItem(
     val icon: ImageVector,
@@ -206,13 +245,16 @@ fun ImageLightboxGallery(
     overlay: (@Composable BoxScope.(Int) -> Unit)? = null,
 ) {
     if (pages.isEmpty()) return
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val reduceMotion = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
-    }
+    val reduceMotion = !rememberAnimationsEnabled()
+    val defaultActions = rememberPlatformImageLightboxDefaultActions()
+    val defaultFeedback = LightboxDefaultFeedback(
+        loadFailed = stringResource(Res.string.media_toast_load_image_failed),
+        savedToPhotos = stringResource(Res.string.media_toast_saved_to_photos),
+        saveFailed = stringResource(Res.string.media_toast_save_failed),
+        shareChooserTitle = stringResource(Res.string.media_share_image_chooser),
+        shareFailed = stringResource(Res.string.media_toast_share_failed),
+    )
 
     val safeStart = startIndex.coerceIn(0, pages.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeStart, pageCount = { pages.size })
@@ -256,11 +298,11 @@ fun ImageLightboxGallery(
     val overlayTint = MaterialTheme.infinityDomainColors.overlayContent
     val pillSurface = scheme.scrim.copy(alpha = 0.6f)
 
-    Dialog(
+    InfinityFullscreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        systemBarColor = scheme.scrim,
     ) {
-        com.promenar.infinity.ui.common.ReportInfinityNoticeTopOffset(12.dp)
+        ReportInfinityNoticeTopOffset(12.dp)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -316,7 +358,7 @@ fun ImageLightboxGallery(
                 ) {
                     InfinityIconButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = stringResource(R.string.media_action_previous),
+                        contentDescription = stringResource(Res.string.media_action_previous),
                         onClick = { scope.launch { pagerState.animateScrollToPage((currentIndex - 1).coerceAtLeast(0)) } },
                         tint = overlayTint,
                         modifier = Modifier.clip(CircleShape).background(pillSurface),
@@ -330,7 +372,7 @@ fun ImageLightboxGallery(
                 ) {
                     InfinityIconButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = stringResource(R.string.media_action_next),
+                        contentDescription = stringResource(Res.string.media_action_next),
                         onClick = { scope.launch { pagerState.animateScrollToPage((currentIndex + 1).coerceAtMost(pages.lastIndex)) } },
                         tint = overlayTint,
                         modifier = Modifier.clip(CircleShape).background(pillSurface),
@@ -348,8 +390,8 @@ fun ImageLightboxGallery(
                     add(
                         LightboxActionItem(
                             icon = Icons.Rounded.RestartAlt,
-                            shortLabel = stringResource(R.string.media_lightbox_action_reset),
-                            description = stringResource(R.string.media_action_reset_zoom),
+                            shortLabel = stringResource(Res.string.media_lightbox_action_reset),
+                            description = stringResource(Res.string.media_action_reset_zoom),
                             enabled = resetEnabled,
                             onClick = resetTransform,
                         ),
@@ -357,30 +399,30 @@ fun ImageLightboxGallery(
                     add(
                         LightboxActionItem(
                             icon = Icons.Rounded.RotateRight,
-                            shortLabel = stringResource(R.string.media_lightbox_action_rotate),
-                            description = stringResource(R.string.media_action_rotate),
+                            shortLabel = stringResource(Res.string.media_lightbox_action_rotate),
+                            description = stringResource(Res.string.media_action_rotate),
                             onClick = { quarterTurns = ImageLightboxGestureMath.nextQuarterTurns(quarterTurns) },
                         ),
                     )
                     add(
                         LightboxActionItem(
                             icon = Icons.Rounded.SaveAlt,
-                            shortLabel = stringResource(R.string.media_lightbox_action_save),
-                            description = stringResource(R.string.media_action_save),
+                            shortLabel = stringResource(Res.string.media_lightbox_action_save),
+                            description = stringResource(Res.string.media_action_save),
                             onClick = {
                                 if (currentActions != null) currentActions.onSave()
-                                else scope.launch { saveImageToGallery(context, currentPage.imageUrl) }
+                                else scope.launch { defaultActions.saveImage(currentPage.imageUrl, defaultFeedback) }
                             },
                         ),
                     )
                     add(
                         LightboxActionItem(
                             icon = Icons.Rounded.Share,
-                            shortLabel = stringResource(R.string.media_lightbox_action_share),
-                            description = stringResource(R.string.media_action_share),
+                            shortLabel = stringResource(Res.string.media_lightbox_action_share),
+                            description = stringResource(Res.string.media_action_share),
                             onClick = {
                                 if (currentActions != null) currentActions.onShare()
-                                else scope.launch { shareImage(context, currentPage.imageUrl) }
+                                else scope.launch { defaultActions.shareImage(currentPage.imageUrl, defaultFeedback) }
                             },
                         ),
                     )
@@ -388,8 +430,8 @@ fun ImageLightboxGallery(
                         add(
                             LightboxActionItem(
                                 icon = Icons.Rounded.Draw,
-                                shortLabel = stringResource(R.string.media_lightbox_action_annotate),
-                                description = stringResource(R.string.annotation_cd_edit_image),
+                                shortLabel = stringResource(Res.string.media_lightbox_action_annotate),
+                                description = stringResource(Res.string.annotation_cd_edit_image),
                                 testTag = UiTags.IMAGE_LIGHTBOX_ANNOTATE,
                                 onClick = annotate,
                             ),
@@ -399,39 +441,40 @@ fun ImageLightboxGallery(
                         add(
                             LightboxActionItem(
                                 icon = Icons.Rounded.OpenInNew,
-                                shortLabel = stringResource(R.string.media_lightbox_action_open_with),
-                                description = stringResource(R.string.media_action_open_with),
+                                shortLabel = stringResource(Res.string.media_lightbox_action_open_with),
+                                description = stringResource(Res.string.media_action_open_with),
                                 onClick = openWith,
                             ),
                         )
                     }
-                    val wallpaperOkMsg = stringResource(R.string.wallpaper_notice_set_success)
-                    val wallpaperFailMsg = stringResource(R.string.wallpaper_notice_import_failed)
-                    val darkForWallpaper = scheme.background.luminance() < 0.5f
-                    add(
-                        LightboxActionItem(
-                            icon = Icons.Rounded.Wallpaper,
-                            shortLabel = stringResource(R.string.media_lightbox_action_wallpaper),
-                            description = stringResource(R.string.media_action_set_wallpaper),
-                            testTag = "IMAGE_LIGHTBOX_SET_WALLPAPER",
-                            onClick = {
-                                val customHandler = currentActions?.onSetAsWallpaper
-                                if (customHandler != null) {
-                                    customHandler()
-                                } else {
-                                    scope.launch {
-                                        applyLightboxImageAsWallpaper(
-                                            context = context,
-                                            model = currentPage.model ?: currentPage.imageUrl,
-                                            dark = darkForWallpaper,
-                                            successMessage = wallpaperOkMsg,
-                                            failureMessage = wallpaperFailMsg,
-                                        )
+                    if (currentActions?.onSetAsWallpaper != null || defaultActions.canSetAsWallpaper) {
+                        val wallpaperOkMsg = stringResource(Res.string.wallpaper_notice_set_success)
+                        val wallpaperFailMsg = stringResource(Res.string.wallpaper_notice_import_failed)
+                        val darkForWallpaper = scheme.background.luminance() < 0.5f
+                        add(
+                            LightboxActionItem(
+                                icon = Icons.Rounded.Wallpaper,
+                                shortLabel = stringResource(Res.string.media_lightbox_action_wallpaper),
+                                description = stringResource(Res.string.media_action_set_wallpaper),
+                                testTag = "IMAGE_LIGHTBOX_SET_WALLPAPER",
+                                onClick = {
+                                    val customHandler = currentActions?.onSetAsWallpaper
+                                    if (customHandler != null) {
+                                        customHandler()
+                                    } else {
+                                        scope.launch {
+                                            defaultActions.setAsWallpaper(
+                                                model = currentPage.model ?: currentPage.imageUrl,
+                                                dark = darkForWallpaper,
+                                                successMessage = wallpaperOkMsg,
+                                                failureMessage = wallpaperFailMsg,
+                                            )
+                                        }
                                     }
-                                }
-                            },
-                        ),
-                    )
+                                },
+                            ),
+                        )
+                    }
                 }
                 LightboxBottomBar(
                     currentIndex = currentIndex,
@@ -595,7 +638,7 @@ private fun LightboxTopBar(
             if (pageCount > 1) {
                 Surface(shape = CircleShape, color = pillSurface) {
                     Text(
-                        text = stringResource(R.string.media_carousel_page, currentIndex + 1, pageCount),
+                        text = stringResource(Res.string.media_carousel_page, currentIndex + 1, pageCount),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = overlayTint,
@@ -645,7 +688,7 @@ private fun LightboxTopBar(
             }
             InfinityIconButton(
                 icon = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.media_action_close),
+                contentDescription = stringResource(Res.string.media_action_close),
                 onClick = onDismiss,
                 tint = overlayTint,
                 modifier = Modifier.clip(CircleShape).background(pillSurface),
@@ -746,165 +789,5 @@ private fun LightboxBottomBar(
                 }
             }
         }
-    }
-}
-
-private suspend fun loadImageBitmap(context: Context, model: Any): Bitmap? {
-    return withContext(Dispatchers.IO) {
-        try {
-            val loader = ImageLoader(context)
-            val request = ImageRequest.Builder(context)
-                .data(model)
-                .allowHardware(false)
-                .build()
-            val result = loader.execute(request)
-            result.image?.toBitmap()
-        } catch (_: Exception) {
-            null
-        }
-    }
-}
-
-private suspend fun applyLightboxImageAsWallpaper(
-    context: Context,
-    model: Any,
-    dark: Boolean,
-    successMessage: String,
-    failureMessage: String,
-) {
-    val app = context.applicationContext as? com.promenar.infinity.InfinityApplication
-    val bitmap = loadImageBitmap(context, model)
-    if (app == null || bitmap == null) {
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
-        }
-        return
-    }
-    val imported = try {
-        app.wallpaperAssetStore.importFromBitmap(bitmap)
-    } finally {
-        bitmap.recycle()
-    }
-    imported.onSuccess { result ->
-        val config = com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig.forImportedImage(
-            fileName = result.fileName,
-            extractedAccentArgb = result.extractedAccentArgb,
-            dark = dark,
-        )
-        app.themePreferenceStore.setWallpaper(config)
-        app.wallpaperAssetStore.resolveDisplayFile(result.fileName, config.clampedBlurDp)
-        app.wallpaperAssetStore.enforceLibraryLimit(keepFileName = result.fileName)
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, successMessage, Toast.LENGTH_SHORT).show()
-        }
-    }.onFailure {
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
-        }
-    }
-}
-
-private suspend fun saveImageToGallery(context: Context, imageUrl: String) {
-    val bitmap = loadImageBitmap(context, imageUrl)
-    if (bitmap == null) {
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, context.getString(R.string.media_toast_load_image_failed), Toast.LENGTH_SHORT).show()
-        }
-        return
-    }
-
-    withContext(Dispatchers.IO) {
-        val filename = "infinity_${System.currentTimeMillis()}.png"
-        val contentValues = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Infinity Deck",
-                )
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-        }
-
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-
-        if (uri != null) {
-            resolver.openOutputStream(uri)?.use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                contentValues.clear()
-                contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, contentValues, null, null)
-            }
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, context.getString(R.string.media_toast_saved_to_photos), Toast.LENGTH_SHORT).show()
-            }
-        } else {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, context.getString(R.string.media_toast_save_failed), Toast.LENGTH_SHORT).show()
-            }
-        }
-        bitmap.recycle()
-    }
-}
-
-private suspend fun shareImage(context: Context, imageUrl: String) {
-    val bitmap = loadImageBitmap(context, imageUrl)
-    if (bitmap == null) {
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, context.getString(R.string.media_toast_load_image_failed), Toast.LENGTH_SHORT).show()
-        }
-        return
-    }
-
-    withContext(Dispatchers.IO) {
-        val filename = "infinity_share_${System.currentTimeMillis()}.png"
-        val contentValues = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Infinity Deck",
-                )
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-        }
-
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-
-        if (uri != null) {
-            resolver.openOutputStream(uri)?.use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                contentValues.clear()
-                contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, contentValues, null, null)
-            }
-
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            withContext(Dispatchers.Main) {
-                context.startActivity(
-                    Intent.createChooser(shareIntent, context.getString(R.string.media_share_image_chooser))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-        } else {
-            bitmap.recycle()
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, context.getString(R.string.media_toast_share_failed), Toast.LENGTH_SHORT).show()
-            }
-            return@withContext
-        }
-        bitmap.recycle()
     }
 }

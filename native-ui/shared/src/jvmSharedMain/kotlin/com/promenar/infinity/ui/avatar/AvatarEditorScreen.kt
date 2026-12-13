@@ -1,11 +1,9 @@
 package com.promenar.infinity.ui.avatar
 
-import android.graphics.Paint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -13,6 +11,7 @@ import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,13 +45,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.infinityPointerHand
-import com.promenar.infinity.ui.common.obsidianTopGlint
-import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
-import com.promenar.infinity.ui.theme.InfinityIndication
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,17 +61,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -90,13 +78,42 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.ui.common.InfinityHeaderTitle
-import com.promenar.infinity.R
-import com.promenar.infinity.ui.common.InfinitySlider
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.avatar_editor_close
+import com.promenar.infinity.resources.avatar_editor_done
+import com.promenar.infinity.resources.avatar_editor_hint
+import com.promenar.infinity.resources.avatar_editor_mirror
+import com.promenar.infinity.resources.avatar_editor_mirror_description
+import com.promenar.infinity.resources.avatar_editor_preview_chat
+import com.promenar.infinity.resources.avatar_editor_preview_list
+import com.promenar.infinity.resources.avatar_editor_preview_profile
+import com.promenar.infinity.resources.avatar_editor_replace
+import com.promenar.infinity.resources.avatar_editor_replace_description
+import com.promenar.infinity.resources.avatar_editor_reset
+import com.promenar.infinity.resources.avatar_editor_reset_description
+import com.promenar.infinity.resources.avatar_editor_rotate
+import com.promenar.infinity.resources.avatar_editor_rotate_description
+import com.promenar.infinity.resources.avatar_editor_saving
+import com.promenar.infinity.resources.avatar_editor_title
+import com.promenar.infinity.resources.avatar_editor_viewport
+import com.promenar.infinity.resources.avatar_editor_zoom
+import com.promenar.infinity.resources.avatar_editor_zoom_in
+import com.promenar.infinity.resources.avatar_editor_zoom_out
+import com.promenar.infinity.resources.avatar_editor_zoom_percent
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityHeaderTitle
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinitySlider
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
+import com.promenar.infinity.ui.theme.InfinityIndication
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.abs
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /** 裁剪圆直径占方形取景区边长的比例。 */
 private const val CROP_FRACTION = 0.84f
@@ -148,7 +165,7 @@ internal fun AvatarEditorContent(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.avatar_editor_hint),
+                        text = stringResource(Res.string.avatar_editor_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -184,14 +201,14 @@ private fun EditorTopBar(saving: Boolean, doneEnabled: Boolean, onClose: () -> U
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InfinityIconButton(onClick = onClose) {
-            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.avatar_editor_close))
+            Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.avatar_editor_close))
         }
         InfinityHeaderTitle(
-            text = stringResource(R.string.avatar_editor_title),
+            text = stringResource(Res.string.avatar_editor_title),
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.weight(1f).padding(start = 4.dp, end = 12.dp),
         )
-        val savingDescription = stringResource(R.string.avatar_editor_saving)
+        val savingDescription = stringResource(Res.string.avatar_editor_saving)
         InfinityButton(
             onClick = onDone,
             variant = InfinityButtonVariant.Primary,
@@ -202,7 +219,7 @@ private fun EditorTopBar(saving: Boolean, doneEnabled: Boolean, onClose: () -> U
                 InfinityCircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
             }
-            Text(stringResource(R.string.avatar_editor_done), maxLines = 1, softWrap = false)
+            Text(stringResource(Res.string.avatar_editor_done), maxLines = 1, softWrap = false)
         }
     }
 }
@@ -219,7 +236,7 @@ private fun CropViewport(
     var dragging by remember { mutableStateOf(initiallyDragging) }
     val gridAlpha by animateFloatAsState(if (dragging) 1f else 0f, label = "avatarGridAlpha")
     val currentOnChange by rememberUpdatedState(onChange)
-    val description = stringResource(R.string.avatar_editor_viewport)
+    val description = stringResource(Res.string.avatar_editor_viewport)
     val backdrop = MaterialTheme.colorScheme.surfaceContainerHighest
     val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.58f)
     val overlay = MaterialTheme.infinityDomainColors.overlayContent
@@ -327,9 +344,9 @@ private fun PreviewRow(image: AvatarEditorImage?, state: AvatarCropState) {
         horizontalArrangement = Arrangement.spacedBy(22.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        AvatarPreview(image, state, 72.dp, stringResource(R.string.avatar_editor_preview_profile))
-        AvatarPreview(image, state, 48.dp, stringResource(R.string.avatar_editor_preview_list))
-        AvatarPreview(image, state, 28.dp, stringResource(R.string.avatar_editor_preview_chat))
+        AvatarPreview(image, state, 72.dp, stringResource(Res.string.avatar_editor_preview_profile))
+        AvatarPreview(image, state, 48.dp, stringResource(Res.string.avatar_editor_preview_list))
+        AvatarPreview(image, state, 28.dp, stringResource(Res.string.avatar_editor_preview_chat))
     }
 }
 
@@ -359,8 +376,8 @@ private fun ZoomRow(
     enabled: Boolean,
     onChange: ((AvatarCropGeometry, AvatarCropState) -> AvatarCropState) -> Unit,
 ) {
-    val percent = stringResource(R.string.avatar_editor_zoom_percent, AvatarCropGeometry.zoomPercent(state.zoom))
-    val sliderDescription = stringResource(R.string.avatar_editor_zoom)
+    val percent = stringResource(Res.string.avatar_editor_zoom_percent, AvatarCropGeometry.zoomPercent(state.zoom))
+    val sliderDescription = stringResource(Res.string.avatar_editor_zoom)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -369,7 +386,7 @@ private fun ZoomRow(
             onClick = { onChange { geometry, current -> geometry.zoomBy(current, 1f / AvatarCropGeometry.ZOOM_STEP) } },
             enabled = enabled && state.zoom > 1f,
         ) {
-            Icon(Icons.Rounded.ZoomOut, contentDescription = stringResource(R.string.avatar_editor_zoom_out))
+            Icon(Icons.Rounded.ZoomOut, contentDescription = stringResource(Res.string.avatar_editor_zoom_out))
         }
         InfinitySlider(
             value = AvatarCropGeometry.zoomToSlider(state.zoom),
@@ -386,7 +403,7 @@ private fun ZoomRow(
             onClick = { onChange { geometry, current -> geometry.zoomBy(current, AvatarCropGeometry.ZOOM_STEP) } },
             enabled = enabled && state.zoom < AvatarCropGeometry.MAX_ZOOM,
         ) {
-            Icon(Icons.Rounded.ZoomIn, contentDescription = stringResource(R.string.avatar_editor_zoom_in))
+            Icon(Icons.Rounded.ZoomIn, contentDescription = stringResource(Res.string.avatar_editor_zoom_in))
         }
         Text(
             text = percent,
@@ -418,23 +435,23 @@ private fun ToolRow(
     val tools = listOf(
         EditorTool(
             Icons.Rounded.Rotate90DegreesCw,
-            stringResource(R.string.avatar_editor_rotate),
-            stringResource(R.string.avatar_editor_rotate_description),
+            stringResource(Res.string.avatar_editor_rotate),
+            stringResource(Res.string.avatar_editor_rotate_description),
         ) { onChange { geometry, current -> geometry.rotateClockwise(current) } },
         EditorTool(
             Icons.Rounded.Flip,
-            stringResource(R.string.avatar_editor_mirror),
-            stringResource(R.string.avatar_editor_mirror_description),
+            stringResource(Res.string.avatar_editor_mirror),
+            stringResource(Res.string.avatar_editor_mirror_description),
         ) { onChange { geometry, current -> geometry.mirrorHorizontally(current) } },
         EditorTool(
             Icons.Rounded.RestartAlt,
-            stringResource(R.string.avatar_editor_reset),
-            stringResource(R.string.avatar_editor_reset_description),
+            stringResource(Res.string.avatar_editor_reset),
+            stringResource(Res.string.avatar_editor_reset_description),
         ) { onChange { geometry, _ -> geometry.initialState() } },
         EditorTool(
             Icons.Rounded.AddPhotoAlternate,
-            stringResource(R.string.avatar_editor_replace),
-            stringResource(R.string.avatar_editor_replace_description),
+            stringResource(Res.string.avatar_editor_replace),
+            stringResource(Res.string.avatar_editor_replace_description),
             onReplace,
         ),
     )
@@ -529,10 +546,5 @@ private fun DrawScope.drawCroppedImage(image: AvatarEditorImage, state: AvatarCr
         translateX = 0f,
         translateY = 0f,
     ).then(geometry.transform(state, cropSide, cropCenter.x, cropCenter.y))
-    val matrix = android.graphics.Matrix().apply { setValues(transform.toMatrixValues()) }
-    drawIntoCanvas { canvas ->
-        canvas.nativeCanvas.drawBitmap(bitmap.asAndroidBitmap(), matrix, BitmapPaint)
-    }
+    drawAvatarTransformedBitmap(bitmap, transform)
 }
-
-private val BitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

@@ -65,7 +65,7 @@ class ImageLightboxGestureMathTest {
             if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
         }
         val lightboxSource = Files.readString(
-            moduleRoot.resolve("src/androidMain/kotlin/com/promenar/infinity/ui/renderer/ImageLightbox.kt"),
+            moduleRoot.resolve("src/jvmSharedMain/kotlin/com/promenar/infinity/ui/renderer/ImageLightbox.kt"),
         )
         val bottomBar = lightboxSource
             .substringAfter("private fun LightboxBottomBar(")

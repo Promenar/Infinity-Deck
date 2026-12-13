@@ -11,21 +11,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.stringResource
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.util.LocaleHelper
 
@@ -35,7 +27,7 @@ import com.promenar.infinity.util.LocaleHelper
  */
 class AvatarEditorActivity : ComponentActivity() {
     private val viewModel: AvatarEditorViewModel by viewModels {
-        viewModelFactory { initializer { AvatarEditorViewModel(application, createSavedStateHandle()) } }
+        viewModelFactory { initializer { createAndroidAvatarEditorViewModel(application, createSavedStateHandle()) } }
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -61,61 +53,24 @@ class AvatarEditorActivity : ComponentActivity() {
         setContent {
             val preferences by themeStore.state.collectAsStateWithLifecycle()
             InfinityTheme(preferences = preferences) {
+                val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) viewModel.replace(uri)
+                }
+                val finishWithCode: (Int) -> Unit = { resultCode ->
+                    setResult(resultCode, AvatarEditorContract.resultIntent(destination))
+                    finish()
+                }
                 AvatarEditorRoute(
                     viewModel = viewModel,
                     destination = destination,
-                    onFinish = { resultCode ->
-                        setResult(resultCode, AvatarEditorContract.resultIntent(destination))
-                        finish()
+                    onPickReplacement = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
+                    onSaved = { finishWithCode(Activity.RESULT_OK) },
+                    onFailed = { finishWithCode(AvatarEditorContract.RESULT_FAILED) },
+                    onCancelled = { finishWithCode(Activity.RESULT_CANCELED) },
                 )
             }
         }
     }
-}
-
-@Composable
-private fun AvatarEditorRoute(
-    viewModel: AvatarEditorViewModel,
-    destination: Uri,
-    onFinish: (Int) -> Unit,
-) {
-    val currentOnFinish by rememberUpdatedState(onFinish)
-    val snackbarHostState = remember { SnackbarHostState() }
-    val replaceFailedMessage = stringResource(R.string.avatar_editor_replace_failed)
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) viewModel.replace(uri)
-    }
-
-    LaunchedEffect(viewModel.outcome) {
-        when (viewModel.outcome) {
-            AvatarEditorOutcome.SAVED -> currentOnFinish(Activity.RESULT_OK)
-            AvatarEditorOutcome.FAILED -> currentOnFinish(AvatarEditorContract.RESULT_FAILED)
-            null -> Unit
-        }
-    }
-    LaunchedEffect(viewModel) {
-        viewModel.replaceFailed.collect { snackbarHostState.showSnackbar(replaceFailedMessage) }
-    }
-
-    val source = viewModel.image
-    val image = remember(source) {
-        source?.let { AvatarEditorImage(it.preview.asImageBitmap(), it.geometry) }
-    }
-    AvatarEditorContent(
-        image = image,
-        state = viewModel.cropState,
-        saving = viewModel.saving,
-        snackbarHostState = snackbarHostState,
-        actions = remember(viewModel, destination) {
-            AvatarEditorActions(
-                onClose = { currentOnFinish(Activity.RESULT_CANCELED) },
-                onDone = { viewModel.save(destination) },
-                onChange = viewModel::update,
-                onReplace = {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-            )
-        },
-    )
 }
