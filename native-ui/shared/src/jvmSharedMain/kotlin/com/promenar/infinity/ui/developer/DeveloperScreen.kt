@@ -54,6 +54,7 @@ import com.promenar.infinity.resources.devmode_adb_bridge_title
 import com.promenar.infinity.resources.devmode_adb_copy_cmd_copied
 import com.promenar.infinity.resources.devmode_adb_copy_cmd_desc
 import com.promenar.infinity.resources.devmode_adb_copy_cmd_title
+import com.promenar.infinity.resources.devmode_diag_chooser
 import com.promenar.infinity.resources.devmode_diag_pack_seg_scope
 import com.promenar.infinity.resources.devmode_diag_pack_seg_size
 import com.promenar.infinity.resources.devmode_diag_pack_seg_snapshot
@@ -148,17 +149,18 @@ fun DeveloperRoute(
     }
 
     suspend fun buildRedactedNdjson(sessionId: String?): String? = withContext(Dispatchers.IO) {
-        if (sessionId != null && database != null) {
+        if (sessionId != null) {
+            val db = database ?: return@withContext null
             val lines = SessionTraceExporter(
-                sessions = database.sessionDao(),
-                messages = database.messageDao(),
-                ledger = database.toolExecutionLedgerDao(),
+                sessions = db.sessionDao(),
+                messages = db.messageDao(),
+                ledger = db.toolExecutionLedgerDao(),
                 mode = DiagnosticTraceMode.STRICT_SHAREABLE,
-                snapshotTransaction = { read -> database.runInDatabaseTransaction { read() } },
+                snapshotTransaction = { read -> db.runInDatabaseTransaction { read() } },
             ).export(sessionId)
-            if (!lines.isNullOrEmpty()) {
-                return@withContext lines.joinToString(separator = "\n", postfix = "\n")
-            }
+            return@withContext lines
+                ?.takeIf { it.isNotEmpty() }
+                ?.joinToString(separator = "\n", postfix = "\n")
         }
         buildGlobalDiagnosticsNdjson(startupIssuesSummary())
     }
@@ -387,17 +389,27 @@ fun DeveloperScreen(
                     )
                     if (capabilities.isDesktop) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        val quickExportLabel = if (latest != null) {
+                            "${stringResource(Res.string.devmode_trace_chooser)} (NDJSON)"
+                        } else {
+                            "${stringResource(Res.string.devmode_diag_chooser)} (NDJSON)"
+                        }
+                        val quickExportFileName = if (latest != null) {
+                            "infinity-session-trace.ndjson"
+                        } else {
+                            "infinity-diagnostics.ndjson"
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
                             InfinityButton(
-                                text = stringResource(Res.string.devmode_trace_chooser),
+                                text = quickExportLabel,
                                 onClick = {
                                     exportDesktopNdjsonToFile(
                                         sessionId = latest?.sessionId,
-                                        suggestedName = "infinity-diagnostics-trace.ndjson",
+                                        suggestedName = quickExportFileName,
                                     )
                                 },
                                 variant = InfinityButtonVariant.Primary,

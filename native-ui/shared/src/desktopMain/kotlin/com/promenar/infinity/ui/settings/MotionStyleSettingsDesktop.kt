@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,13 +18,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.platform.platformBlurEffect
@@ -32,14 +44,35 @@ import com.promenar.infinity.resources.chat_progress_running
 import com.promenar.infinity.resources.motion_preview_backdrop
 import com.promenar.infinity.resources.motion_preview_placeholder
 import com.promenar.infinity.ui.common.GenerationDots
+import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
+import com.promenar.infinity.ui.common.motion.MotionPalette
+import com.promenar.infinity.ui.common.motion.breath
+import com.promenar.infinity.ui.common.motion.clamp01
+import com.promenar.infinity.ui.common.motion.evenBlink
+import com.promenar.infinity.ui.common.motion.fract
+import com.promenar.infinity.ui.common.motion.heartbeat
+import com.promenar.infinity.ui.common.motion.pingPong
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
+import com.promenar.infinity.ui.common.motion.slowBlink
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.sin
 import org.jetbrains.compose.resources.stringResource
 
-/** 桌面端浮岛样式预览：纯跨端 Compose 实现，实时反映流光风格、毛玻璃/环境光材质与运行坞状态。 */
+private const val STATIC_PREVIEW_TIME_SECONDS = 0.65f
+private val PREVIEW_CORNER_RADIUS = 24.dp
+
+/**
+ * 桌面端浮岛样式预览：纯跨端 Compose 实现，为 6 种流光样式提供实时动画与独立视觉特征，
+ * 响应 `rememberAnimationsEnabled()` / `LocalDesktopReduceMotion`，并在毛玻璃材质下反映光效浸润开关。
+ */
 @Composable
 internal actual fun MotionComposerPreview(
     style: ComposerGlowStyle,
@@ -50,26 +83,41 @@ internal actual fun MotionComposerPreview(
         composer = style,
         runDockScope = showRunDockScope && LocalInfinityMotionStyles.current.runDockScope,
     )
+    val animationsEnabled = rememberAnimationsEnabled() && !LocalDesktopReduceMotion.current
     val palette = rememberMotionPalette()
     val scheme = MaterialTheme.colorScheme
     val frosted = styles.surface == ComposerSurfaceStyle.FROSTED
-    val phase = LocalGenerationMotion.current.displayed
-    val accent = if (phase != null) palette.phaseAccent(phase) else palette.b
+    val infiltration = frosted && styles.glassLightInfiltration
+    val phase = LocalGenerationMotion.current.displayed ?: GenerationMotionPhase.STREAM
+    val accent = palette.phaseAccent(phase)
 
-    val containerColor = if (frosted) {
-        scheme.surfaceContainerHigh.copy(alpha = 0.72f)
-    } else {
-        scheme.surfaceContainerHigh
+    var timeSeconds by remember(style, generating, animationsEnabled) {
+        mutableFloatStateOf(STATIC_PREVIEW_TIME_SECONDS)
     }
-    val borderBrush = when (style) {
-        ComposerGlowStyle.MATERIAL_ONLY -> Brush.linearGradient(listOf(scheme.outlineVariant, scheme.outlineVariant))
-        ComposerGlowStyle.BOTTOM_STRIP -> Brush.verticalGradient(listOf(scheme.outlineVariant.copy(alpha = 0.5f), accent))
-        ComposerGlowStyle.BREATHE -> Brush.linearGradient(listOf(palette.a.copy(alpha = 0.75f), palette.mid.copy(alpha = 0.75f)))
-        ComposerGlowStyle.AURORA,
-        ComposerGlowStyle.MESH,
-        ComposerGlowStyle.SWEEP_GRID,
-        -> Brush.horizontalGradient(listOf(palette.a, palette.mid, accent))
+    LaunchedEffect(style, generating, animationsEnabled) {
+        if (!generating || !animationsEnabled) {
+            timeSeconds = STATIC_PREVIEW_TIME_SECONDS
+            return@LaunchedEffect
+        }
+        var startNanos = -1L
+        while (true) {
+            withInfiniteAnimationFrameNanos { frameNanos ->
+                if (startNanos < 0L) startNanos = frameNanos
+                timeSeconds = (frameNanos - startNanos) / 1_000_000_000f
+            }
+        }
     }
+
+    val breatheIntensity = rememberPhaseBreath(phase, timeSeconds)
+    val containerColor = when {
+        !frosted -> scheme.surfaceContainerHigh
+        infiltration -> scheme.surfaceContainerHigh.copy(alpha = 0.66f)
+        else -> scheme.surfaceContainerHigh.copy(alpha = 0.76f)
+    }
+    val quietBorder = BorderStroke(
+        width = 1.dp,
+        color = if (infiltration) palette.a.copy(alpha = 0.34f) else scheme.outlineVariant.copy(alpha = 0.65f),
+    )
 
     Box(Modifier.fillMaxWidth().clipToBounds()) {
         Text(
@@ -78,88 +126,394 @@ internal actual fun MotionComposerPreview(
             color = scheme.onSurface,
             modifier = Modifier
                 .matchParentSize()
-                .then(if (frosted) Modifier.platformBlurEffect(6.dp) else Modifier)
+                .then(if (frosted) Modifier.platformBlurEffect(if (infiltration) 8.dp else 6.dp) else Modifier)
                 .padding(horizontal = 20.dp, vertical = 10.dp),
         )
         Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 18.dp)) {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = containerColor,
-                border = BorderStroke(if (generating && style != ComposerGlowStyle.MATERIAL_ONLY) 1.5.dp else 1.dp, borderBrush),
-            ) {
-                Column {
-                    if (styles.runDockScope) {
-                        Row(
-                            Modifier.fillMaxWidth().height(44.dp).padding(start = 16.dp, end = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.chat_progress_running),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            GenerationDots(style = styles.indicator)
-                        }
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
-                    }
-                    Box(Modifier.fillMaxWidth().height(88.dp)) {
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
                         if (generating && style != ComposerGlowStyle.MATERIAL_ONLY) {
-                            Canvas(Modifier.matchParentSize()) {
-                                when (style) {
-                                    ComposerGlowStyle.BOTTOM_STRIP -> {
-                                        drawRect(
-                                            brush = Brush.horizontalGradient(listOf(palette.a, palette.mid, accent)),
-                                            topLeft = Offset(0f, size.height - 3.dp.toPx()),
-                                            size = size.copy(height = 3.dp.toPx()),
-                                        )
-                                    }
-                                    ComposerGlowStyle.SWEEP_GRID -> {
-                                        val step = 14.dp.toPx()
-                                        var x = step
-                                        while (x < size.width) {
-                                            drawLine(palette.a.copy(alpha = 0.10f), Offset(x, 0f), Offset(x, size.height), 1f)
-                                            x += step
-                                        }
-                                        drawRect(
-                                            brush = Brush.horizontalGradient(listOf(Color.Transparent, palette.a.copy(alpha = 0.16f), accent.copy(alpha = 0.14f), Color.Transparent)),
-                                        )
-                                    }
-                                    else -> {
-                                        drawRect(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(palette.a.copy(alpha = 0.18f), accent.copy(alpha = 0.08f), Color.Transparent),
-                                                center = Offset(size.width * 0.25f, size.height * 0.85f),
-                                                radius = size.width * 0.75f,
-                                            ),
-                                        )
-                                    }
+                            drawOuterStyleHalo(
+                                style = style,
+                                timeSeconds = timeSeconds,
+                                breatheIntensity = breatheIntensity,
+                                palette = palette,
+                                accent = accent,
+                            )
+                        }
+                    },
+                shape = RoundedCornerShape(PREVIEW_CORNER_RADIUS),
+                color = containerColor,
+                border = quietBorder,
+            ) {
+                Box {
+                    // 浮岛材质与浸润层：毛玻璃开启光效浸润时沿顶缘与角隅透入柔和折光，关闭时仅保留干净冷玻璃面。
+                    Canvas(Modifier.matchParentSize()) {
+                        drawSurfaceInfiltration(
+                            frosted = frosted,
+                            infiltration = infiltration,
+                            generating = generating,
+                            style = style,
+                            timeSeconds = timeSeconds,
+                            breatheIntensity = breatheIntensity,
+                            palette = palette,
+                            accent = accent,
+                        )
+                    }
+                    Column {
+                        if (styles.runDockScope) {
+                            Row(
+                                Modifier.fillMaxWidth().height(44.dp).padding(start = 16.dp, end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.chat_progress_running),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                GenerationDots(style = styles.indicator)
+                            }
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+                        }
+                        Box(Modifier.fillMaxWidth().height(88.dp)) {
+                            if (generating && style != ComposerGlowStyle.MATERIAL_ONLY) {
+                                Canvas(Modifier.matchParentSize()) {
+                                    drawInnerStyleLights(
+                                        style = style,
+                                        timeSeconds = timeSeconds,
+                                        breatheIntensity = breatheIntensity,
+                                        palette = palette,
+                                        accent = accent,
+                                    )
                                 }
                             }
-                        }
-                        Text(
-                            text = stringResource(Res.string.motion_preview_placeholder),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, top = 14.dp),
-                        )
-                        Box(
-                            Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 10.dp, bottom = 10.dp)
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(scheme.onSurface),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(scheme.surface))
+                            Text(
+                                text = stringResource(Res.string.motion_preview_placeholder),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, top = 14.dp),
+                            )
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 10.dp, bottom = 10.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.onSurface),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(scheme.surface))
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun rememberPhaseBreath(phase: GenerationMotionPhase, timeSeconds: Float): Float = when (phase) {
+    GenerationMotionPhase.WAIT -> breath(timeSeconds, 3.6f) * 0.78f
+    GenerationMotionPhase.STREAM -> breath(timeSeconds, 2.0f)
+    GenerationMotionPhase.TOOL -> min(1f, heartbeat(timeSeconds))
+    GenerationMotionPhase.APPROVAL -> slowBlink(timeSeconds) * 0.88f
+    GenerationMotionPhase.RETRY -> 0.40f * evenBlink(timeSeconds)
+}
+
+private fun DrawScope.drawOuterStyleHalo(
+    style: ComposerGlowStyle,
+    timeSeconds: Float,
+    breatheIntensity: Float,
+    palette: MotionPalette,
+    accent: Color,
+) {
+    val corner = PREVIEW_CORNER_RADIUS.toPx()
+    when (style) {
+        ComposerGlowStyle.AURORA -> {
+            // 极光流光：多色光谱绕圆角浮岛旋转扫掠。
+            val angle = (timeSeconds * 72f) % 360f
+            rotate(degrees = angle, pivot = center) {
+                val sweep = Brush.sweepGradient(
+                    colors = listOf(palette.a, palette.mid, accent, palette.hot, palette.a),
+                    center = center,
+                )
+                drawRoundRect(
+                    brush = sweep,
+                    topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
+                    size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
+                    cornerRadius = CornerRadius(corner + 3.dp.toPx()),
+                    alpha = 0.34f,
+                    style = Stroke(width = 6.dp.toPx()),
+                )
+                drawRoundRect(
+                    brush = sweep,
+                    cornerRadius = CornerRadius(corner),
+                    alpha = 0.92f,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+
+        ComposerGlowStyle.BREATHE -> {
+            // 潮汐呼吸：均匀外环随阶段节奏起伏缩放，无旋转色带。
+            val spread = (2f + 4.5f * breatheIntensity).dp.toPx()
+            val haloAlpha = 0.14f + 0.30f * breatheIntensity
+            val borderAlpha = 0.35f + 0.55f * breatheIntensity
+            val gradient = Brush.linearGradient(listOf(palette.a, accent))
+            drawRoundRect(
+                brush = gradient,
+                topLeft = Offset(-spread, -spread),
+                size = Size(size.width + spread * 2f, size.height + spread * 2f),
+                cornerRadius = CornerRadius(corner + spread),
+                alpha = haloAlpha,
+                style = Stroke(width = (3f + 3f * breatheIntensity).dp.toPx()),
+            )
+            drawRoundRect(
+                brush = gradient,
+                cornerRadius = CornerRadius(corner),
+                alpha = borderAlpha,
+                style = Stroke(width = 1.6.dp.toPx()),
+            )
+        }
+
+        ComposerGlowStyle.MESH -> {
+            // 多极流体网格：三极交错漂移的柔和边晕。
+            val drift = sin(timeSeconds * 1.4f) * size.width * 0.12f
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(palette.a.copy(alpha = 0.45f), palette.mid.copy(alpha = 0.55f), accent.copy(alpha = 0.45f)),
+                    startX = drift,
+                    endX = size.width + drift,
+                ),
+                cornerRadius = CornerRadius(corner),
+                style = Stroke(width = 1.5.dp.toPx()),
+            )
+        }
+
+        ComposerGlowStyle.BOTTOM_STRIP -> {
+            // 底边灯带：底部向外渗出一道定向柔光，顶侧保持克制。
+            val focusX = size.width * (0.16f + 0.68f * pingPong(timeSeconds * 0.42f))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.36f), palette.a.copy(alpha = 0.16f), Color.Transparent),
+                    center = Offset(focusX, size.height),
+                    radius = size.width * 0.42f,
+                ),
+                radius = size.width * 0.42f,
+                center = Offset(focusX, size.height),
+            )
+        }
+
+        ComposerGlowStyle.SWEEP_GRID -> {
+            val scanAlpha = 0.25f + 0.35f * breath(timeSeconds, 1.8f)
+            drawRoundRect(
+                color = palette.a.copy(alpha = scanAlpha),
+                cornerRadius = CornerRadius(corner),
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+        }
+
+        ComposerGlowStyle.MATERIAL_ONLY -> Unit
+    }
+}
+
+private fun DrawScope.drawSurfaceInfiltration(
+    frosted: Boolean,
+    infiltration: Boolean,
+    generating: Boolean,
+    style: ComposerGlowStyle,
+    timeSeconds: Float,
+    breatheIntensity: Float,
+    palette: MotionPalette,
+    accent: Color,
+) {
+    val corner = PREVIEW_CORNER_RADIUS.toPx()
+    if (frosted) {
+        if (infiltration) {
+            // 厚玻璃光效浸润：顶缘高光折射 + 左上/右下玻璃内漫散射，开/关对比清晰可辨。
+            val shimmerX = size.width * (0.20f + 0.60f * pingPong(timeSeconds * 0.28f))
+            val boost = if (generating) 1f else 0.65f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.a.copy(alpha = 0.24f * boost), palette.mid.copy(alpha = 0.08f * boost), Color.Transparent),
+                    center = Offset(shimmerX, 0f),
+                    radius = size.width * 0.72f,
+                ),
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.18f * boost), Color.Transparent),
+                    center = Offset(size.width * 0.82f, size.height * 0.92f),
+                    radius = size.width * 0.58f,
+                ),
+            )
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        palette.hot.copy(alpha = 0.42f * boost),
+                        palette.a.copy(alpha = 0.14f * boost),
+                        Color.Transparent,
+                    ),
+                ),
+                cornerRadius = CornerRadius(corner),
+                style = Stroke(width = 1.4.dp.toPx()),
+            )
+        } else {
+            // 关闭浸润：仅保留中性顶缘高光，无彩色玻璃光渗入。
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(palette.outline.copy(alpha = 0.35f), Color.Transparent),
+                ),
+                cornerRadius = CornerRadius(corner),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+    } else if (generating && style != ComposerGlowStyle.MATERIAL_ONLY) {
+        // 环境光材质：生成中内部保留温和漫射底光。
+        val alpha = 0.06f + 0.07f * breatheIntensity
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(palette.a.copy(alpha = alpha), Color.Transparent),
+            ),
+        )
+    }
+}
+
+private fun DrawScope.drawInnerStyleLights(
+    style: ComposerGlowStyle,
+    timeSeconds: Float,
+    breatheIntensity: Float,
+    palette: MotionPalette,
+    accent: Color,
+) {
+    when (style) {
+        ComposerGlowStyle.AURORA -> {
+            // 极光：顶部弧形流光带横向漂移。
+            val x = size.width * (0.18f + 0.64f * pingPong(timeSeconds * 0.35f))
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.a.copy(alpha = 0.22f), palette.mid.copy(alpha = 0.10f), Color.Transparent),
+                    center = Offset(x, size.height * 0.10f),
+                    radius = size.width * 0.62f,
+                ),
+            )
+        }
+
+        ComposerGlowStyle.BREATHE -> {
+            // 潮汐呼吸：整块画布随呼吸脉冲轻柔明暗起伏。
+            val alpha = 0.04f + 0.16f * breatheIntensity
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.a.copy(alpha = alpha), accent.copy(alpha = alpha * 0.55f), Color.Transparent),
+                    center = Offset(size.width * 0.5f, size.height * 0.92f),
+                    radius = size.width * 0.78f,
+                ),
+            )
+        }
+
+        ComposerGlowStyle.MESH -> {
+            // 多极流体网格：三个不同相位与轨道的彩色光团在浮岛内缓慢游走交融。
+            val p1 = Offset(
+                x = size.width * (0.24f + 0.22f * cos(timeSeconds * 1.15f)),
+                y = size.height * (0.35f + 0.28f * sin(timeSeconds * 0.85f)),
+            )
+            val p2 = Offset(
+                x = size.width * (0.72f + 0.20f * sin(timeSeconds * 0.95f)),
+                y = size.height * (0.62f + 0.25f * cos(timeSeconds * 1.25f)),
+            )
+            val p3 = Offset(
+                x = size.width * (0.48f + 0.28f * cos(timeSeconds * 0.72f + 1.8f)),
+                y = size.height * (0.76f + 0.18f * sin(timeSeconds * 1.10f + 0.9f)),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(listOf(palette.a.copy(alpha = 0.30f), Color.Transparent), p1, size.width * 0.44f),
+                radius = size.width * 0.44f,
+                center = p1,
+            )
+            drawCircle(
+                brush = Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent), p2, size.width * 0.42f),
+                radius = size.width * 0.42f,
+                center = p2,
+            )
+            drawCircle(
+                brush = Brush.radialGradient(listOf(palette.mid.copy(alpha = 0.24f), Color.Transparent), p3, size.width * 0.38f),
+                radius = size.width * 0.38f,
+                center = p3,
+            )
+        }
+
+        ComposerGlowStyle.BOTTOM_STRIP -> {
+            // 底边灯带：底部高亮度细灯条 + 往返游走的高光亮芯与向上溢光。
+            val stripHeight = 3.5.dp.toPx()
+            val headX = size.width * (0.12f + 0.76f * pingPong(timeSeconds * 0.55f))
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, palette.a.copy(alpha = 0.18f), accent.copy(alpha = 0.30f)),
+                    startY = size.height * 0.58f,
+                    endY = size.height,
+                ),
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(listOf(palette.a.copy(alpha = 0.45f), palette.mid, accent.copy(alpha = 0.45f))),
+                topLeft = Offset(0f, size.height - stripHeight),
+                size = Size(size.width, stripHeight),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.hot, accent.copy(alpha = 0.65f), Color.Transparent),
+                    center = Offset(headX, size.height - stripHeight * 0.5f),
+                    radius = 28.dp.toPx(),
+                ),
+                radius = 28.dp.toPx(),
+                center = Offset(headX, size.height - stripHeight * 0.5f),
+            )
+        }
+
+        ComposerGlowStyle.SWEEP_GRID -> {
+            // 扫描网格：矩阵点阵配合左→右行进的高亮扫描波前。
+            val cell = 12.dp.toPx()
+            val waveX = size.width * (-0.18f + 1.36f * fract(timeSeconds * 0.48f))
+            val sigma = (size.width * 0.16f).coerceAtLeast(18f)
+            var x = cell * 0.5f
+            while (x < size.width) {
+                val dx = (x - waveX) / sigma
+                val energy = clamp01(exp(-dx * dx))
+                drawLine(
+                    color = palette.a.copy(alpha = 0.06f + 0.22f * energy),
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1f,
+                )
+                var y = cell * 0.5f
+                while (y < size.height) {
+                    if (energy > 0.08f) {
+                        drawCircle(
+                            color = if (energy > 0.65f) palette.hot.copy(alpha = 0.85f * energy) else accent.copy(alpha = 0.55f * energy),
+                            radius = (1.1f + 1.2f * energy).dp.toPx(),
+                            center = Offset(x, y),
+                        )
+                    }
+                    y += cell
+                }
+                x += cell
+            }
+            var y = cell * 0.5f
+            while (y < size.height) {
+                drawLine(
+                    color = palette.a.copy(alpha = 0.06f),
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1f,
+                )
+                y += cell
+            }
+        }
+
+        ComposerGlowStyle.MATERIAL_ONLY -> Unit
     }
 }

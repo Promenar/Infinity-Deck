@@ -210,8 +210,9 @@ fun ThemeScreenContent(
     onGlassLightInfiltrationChange: (Boolean) -> Unit = {},
 ) {
     val capabilities = LocalPlatformCapabilities.current
+    val showDynamicColorOption = !capabilities.isDesktop || capabilities.supportsSystemDynamicColor
     val preferences = state.preferences
-    val dynamicColorChecked = capabilities.supportsSystemDynamicColor &&
+    val dynamicColorChecked = showDynamicColorOption &&
         state.dynamicColorAvailable &&
         preferences.colorSource == InfinityColorSource.DYNAMIC
 
@@ -249,7 +250,7 @@ fun ThemeScreenContent(
                         enabled = !dynamicColorChecked,
                         onSelect = onSchemeStyleSelect,
                     )
-                    if (capabilities.supportsSystemDynamicColor) {
+                    if (showDynamicColorOption) {
                         SettingsToggle(
                             title = stringResource(Res.string.theme_dynamic_color),
                             description = stringResource(
