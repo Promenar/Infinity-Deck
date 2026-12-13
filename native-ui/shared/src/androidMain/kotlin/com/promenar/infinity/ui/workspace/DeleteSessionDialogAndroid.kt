@@ -28,11 +28,12 @@ fun DeleteSessionDialog(
     onCancel: () -> Unit,
     loadWorktreeBranch: (suspend (String) -> String?)? = null,
 ) {
+    val adaptedLoadSummary: (suspend (String) -> DeleteSessionFileSummary?)? = loadSummary?.let { loader ->
+        { id -> loader(id)?.toDeleteSessionFileSummary() }
+    }
     DeleteSessionDialog(
         sessionId = sessionId,
-        loadSummary = loadSummary?.let { loader ->
-            { id -> loader(id)?.toDeleteSessionFileSummary() }
-        },
+        loadSummary = adaptedLoadSummary,
         onConfirm = onConfirm,
         onCancel = onCancel,
         loadWorktreeBranch = loadWorktreeBranch,
