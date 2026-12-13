@@ -7,10 +7,14 @@ import org.junit.Test
 
 /** 工作区状态与切换放在会话标题下方的状态行，文件页只负责浏览文件。 */
 class WorkspaceStatusLineContractTest {
-    private val sourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
+    private val androidSourceRoot = Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui")
+    private val sharedSourceRoot = Path.of("shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui")
 
-    private fun source(relativePath: String): String =
-        Files.readAllBytes(sourceRoot.resolve(relativePath)).toString(Charsets.UTF_8)
+    private fun source(relativePath: String): String {
+        val shared = sharedSourceRoot.resolve(relativePath)
+        val target = if (Files.isRegularFile(shared)) shared else androidSourceRoot.resolve(relativePath)
+        return Files.readAllBytes(target).toString(Charsets.UTF_8)
+    }
 
     @Test
     fun `顶栏状态行显示工作区并打开工作区选择器`() {

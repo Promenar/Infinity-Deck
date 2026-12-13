@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -18,28 +19,38 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.model.ExecutionMode
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_reach_permission_full_access
+import com.promenar.infinity.resources.agent_reach_permission_workspace
+import com.promenar.infinity.resources.agent_reach_run_mode_builtin
+import com.promenar.infinity.resources.agent_reach_run_mode_linux
+import com.promenar.infinity.resources.agent_reach_stop_generation
+import com.promenar.infinity.resources.agent_reach_switch_busy_hint
+import com.promenar.infinity.resources.workspace_picker_reach_link
+import com.promenar.infinity.resources.workspace_switch_failed
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 会话中打开工作区选择器时的会话状态：运行模式与权限模式两个只读标签、通往“智能体可达范围”的链接，
@@ -83,22 +94,22 @@ internal fun WorkspaceSessionBar(status: WorkspaceSwitchStatus, runMode: Session
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (runMode != null) {
-                ReachPill(
-                    stringResource(if (runMode == SessionRunMode.LINUX) R.string.agent_reach_run_mode_linux else R.string.agent_reach_run_mode_builtin),
+                SwitchStatusPill(
+                    stringResource(if (runMode == SessionRunMode.LINUX) Res.string.agent_reach_run_mode_linux else Res.string.agent_reach_run_mode_builtin),
                     Modifier.testTag("workspace_picker_run_mode"),
                 )
             }
-            ReachPill(
+            SwitchStatusPill(
                 stringResource(
                     when (status.executionMode) {
-                        ExecutionMode.WORKSPACE -> R.string.agent_reach_permission_workspace
-                        ExecutionMode.FULL_ACCESS -> R.string.agent_reach_permission_full_access
+                        ExecutionMode.WORKSPACE -> Res.string.agent_reach_permission_workspace
+                        ExecutionMode.FULL_ACCESS -> Res.string.agent_reach_permission_full_access
                     },
                 ),
             )
             Spacer(Modifier.weight(1f))
             InfinityButton(
-                text = stringResource(R.string.workspace_picker_reach_link),
+                text = stringResource(Res.string.workspace_picker_reach_link),
                 onClick = status.onOpenReach,
                 variant = InfinityButtonVariant.Subtle,
                 size = InfinityButtonSize.Compact,
@@ -138,7 +149,7 @@ private fun WorkspaceSwitchHintStrip(hint: SwitchHint, onStop: (() -> Unit)?) {
             modifier = Modifier.size(18.dp),
         )
         Text(
-            text = stringResource(if (failed) R.string.workspace_switch_failed else R.string.agent_reach_switch_busy_hint).keepCjkTailTogether(),
+            text = stringResource(if (failed) Res.string.workspace_switch_failed else Res.string.agent_reach_switch_busy_hint).keepCjkTailTogether(),
             style = MaterialTheme.typography.bodySmall.forReading(),
             color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
@@ -146,11 +157,30 @@ private fun WorkspaceSwitchHintStrip(hint: SwitchHint, onStop: (() -> Unit)?) {
         if (hint.showStop && onStop != null) {
             InfinityIconButton(
                 icon = Icons.Rounded.Stop,
-                contentDescription = stringResource(R.string.agent_reach_stop_generation),
+                contentDescription = stringResource(Res.string.agent_reach_stop_generation),
                 onClick = onStop,
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.testTag("workspace_picker_stop_generation"),
             )
         }
+    }
+}
+
+@Composable
+private fun SwitchStatusPill(label: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = CircleShape,
+        modifier = modifier,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = InfinitySpacing.Small + 2.dp, vertical = 2.dp),
+        )
     }
 }

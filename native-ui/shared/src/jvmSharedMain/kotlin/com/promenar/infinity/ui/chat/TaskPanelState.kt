@@ -53,7 +53,7 @@ fun taskPanelUiState(
         appendLeaves(tree)
     }
     if (leaves.isEmpty()) return null
-    val unfinished = leaves.filter { it.status !in FINISHED_STEP_STATUSES }
+    val unfinished = leaves.filter { it.status !in FinishedStepStatuses }
     val current = unfinished.firstOrNull { it.status == "doing" } ?: unfinished.firstOrNull()
     val isCompleted = current == null
     return TaskPanelUiState(
@@ -121,3 +121,5 @@ private fun panelStatus(raw: String): TaskPanelStepStatus = when (raw) {
     "dropped" -> TaskPanelStepStatus.DROPPED
     else -> TaskPanelStepStatus.TODO
 }
+
+private val FinishedStepStatuses = setOf("done", "dropped")

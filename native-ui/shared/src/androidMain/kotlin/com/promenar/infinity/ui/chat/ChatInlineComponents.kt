@@ -859,65 +859,6 @@ internal fun ApprovalKindBand(
     }
 }
 
-/** 琥珀色小标签：风险类别、“等你批准”等需要留意但不是错误的状态。 */
-@Composable
-internal fun ApprovalTag(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.infinityDomainColors.onWarningContainer,
-        maxLines = 1,
-        softWrap = false,
-        modifier = modifier
-            .background(MaterialTheme.infinityDomainColors.warningContainer, InfinityShapeTokens.Chip)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
-}
-
-/** 卡片标题：待批准时写成“需要批准：动作”；仅 MCP 泛化标题保留原始工具 ID。 */
-@Composable
-internal fun ApprovalCallTitle(
-    name: String,
-    pending: Boolean,
-    titleOverride: String? = null,
-    trailingBadge: (@Composable () -> Unit)? = null,
-) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val title = titleOverride ?: approvalToolTitle(name)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = if (pending) stringResource(R.string.chat_approval_title_required, title) else title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (trailingBadge != null) Modifier.weight(1f) else Modifier,
-            )
-            if (trailingBadge != null) {
-                Spacer(Modifier.width(8.dp))
-                trailingBadge()
-            }
-        }
-        if (titleOverride == null && name.startsWith("mcp__")) {
-            SelectionContainer {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
 private fun isComfyFixedOverride(toolName: String, executionTarget: String?): Boolean =
     toolName == "comfy_run_workflow" &&
         com.promenar.infinity.data.mediagen.comfy.ComfyFixedOverrideApprovalPlanner.isOverrideTarget(executionTarget)
@@ -981,20 +922,6 @@ internal fun ApprovalKindDetail(toolName: String, executionTarget: String? = nul
         style = MaterialTheme.typography.bodySmall.forReading(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-/** 风险事实只占一行图标加文字，不使用整块红底。 */
-@Composable
-internal fun ApprovalRiskLine(text: String) {
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(
-            imageVector = Icons.Rounded.Warning,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 2.dp).size(14.dp),
-        )
-        Text(text.keepCjkTailTogether(), style = MaterialTheme.typography.bodySmall.forReading(), color = MaterialTheme.colorScheme.error)
-    }
 }
 
 @Composable

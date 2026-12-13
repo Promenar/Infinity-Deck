@@ -5,20 +5,26 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
-import com.promenar.infinity.InfinityApplication
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.promenar.infinity.data.model.ApprovalCallIdentity
 import com.promenar.infinity.data.model.Message
+import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.repository.WorkspaceLinePatchResult
 import com.promenar.infinity.data.repository.applyWorkspaceLinePatch
 import com.promenar.infinity.data.storage.ExternalMountPaths
 import com.promenar.infinity.data.storage.isUserSkills
+import com.promenar.infinity.domain.agentconfig.AgentConfigOp
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
+import com.promenar.infinity.domain.repository.PatchOperation
 import com.promenar.infinity.domain.storage.ExternalWorkspaceAccess
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_config_untitled_session
+import com.promenar.infinity.resources.agent_config_value_off
+import com.promenar.infinity.resources.agent_config_value_on
+import com.promenar.infinity.resources.common_mode_workspace
 import com.promenar.infinity.ui.chat.ApprovalPreview
-import com.promenar.infinity.ui.chat.manager.skills.FilePatchSkill
-import com.promenar.infinity.ui.chat.manager.skills.MountedWorkspaceRepository
-import com.promenar.infinity.ui.chat.manager.skills.normalizeWorkspaceToolPath
+import com.promenar.infinity.ui.chat.reasoningEffortLabel
+import com.promenar.infinity.ui.common.LocalLabSandbox
 import com.promenar.infinity.ui.common.diff.FileChangeKind
 import com.promenar.infinity.ui.common.diff.FileDiffContent
 import com.promenar.infinity.ui.common.diff.FileDiffLimits
@@ -30,6 +36,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import org.jetbrains.compose.resources.stringResource
+
+/** 平台侧制作项锁定审批预检载荷；Android 端直接映射为 `ProductionLockPreflight`。 */
+expect class ApprovalProductionLockPreflight
+
+/** 平台侧 ComfyUI 固定字段覆写审批预检载荷；Android 端直接映射为 `ComfyFixedOverridePreflight`。 */
+expect class ApprovalComfyFixedOverridePreflight
 
 /** 审批卡的差异预览；为空时界面回退到参数文本片段。 */
 @Immutable
@@ -41,7 +55,7 @@ sealed interface ApprovalDiffPreview {
     data class Deletion(val lines: Int) : ApprovalDiffPreview
 
     /** `production_update` 涉及已锁定制作项：结构化前后差异与自动退回待审影响。 */
-    data class ProductionLock(val preflight: com.promenar.infinity.data.production.ProductionLockPreflight) : ApprovalDiffPreview
+    data class ProductionLock(val preflight: ApprovalProductionLockPreflight) : ApprovalDiffPreview
 
     /**
      * `agents_write`：操作与对象、有变化的字段（旧值 → 新值）、提示词差异与影响说明。
@@ -49,7 +63,7 @@ sealed interface ApprovalDiffPreview {
      * [promptDiff] 为空表示提示词未改；[sessionPrompt] 区分会话提示词与 Agent 提示词。
      */
     data class AgentConfig(
-        val op: com.promenar.infinity.domain.agentconfig.AgentConfigOp,
+        val op: AgentConfigOp,
         val targetName: String,
         val ownerAgentName: String? = null,
         val isCurrentTarget: Boolean = false,
@@ -83,7 +97,7 @@ sealed interface ApprovalDiffPreview {
 
     /** ComfyUI 固定字段单次实验覆写审批（仅当偏离基线时触发，且仅当次生效）。 */
     data class ComfyFixedOverride(
-        val preflight: com.promenar.infinity.data.mediagen.comfy.ComfyFixedOverridePreflight,
+        val preflight: ApprovalComfyFixedOverridePreflight,
         val contentSummary: String,
         val chainContextSummary: String? = null,
     ) : ApprovalDiffPreview
@@ -151,13 +165,13 @@ class ApprovalDiffPreviewLoader(
         val reader = reader(sessionId, privateWorkspaceRootUuid) ?: return null
         val uuid = args.string("uuid")?.trim()
         val path = if (uuid != null) reader.pathOf(uuid) ?: return null
-            else args.string("path")?.let(::normalizeWorkspaceToolPath) ?: return null
+            else args.string("path")?.let(::normalizePreviewToolPath) ?: return null
         val current = (reader.read(path).snapshot as? FileSnapshot.Text)?.text ?: return null
         return when (toolName) {
             "write_file" -> diff(current, args.string("content") ?: return null, FileChangeKind.MODIFIED)
             "patch_file" -> {
                 val operations = (args["operations"] as? JsonArray)
-                    ?.let(FilePatchSkill::parsePatchOperations)
+                    ?.let(::parsePreviewPatchOperations)
                     ?.takeIf { it.isNotEmpty() }
                     ?: return null
                 val patched = withContext(Dispatchers.Default) {
@@ -176,7 +190,7 @@ class ApprovalDiffPreviewLoader(
         val rootUuid = workspaceMount?.let { ExternalMountPaths.uuid(it, "/") } ?: privateWorkspaceRootUuid
             ?: mounts?.visible(sessionId)?.firstOrNull { it.isUserSkills }?.let { ExternalMountPaths.uuid(it, "/") }
             ?: return null
-        val namespace = mounts?.let { MountedWorkspaceRepository(workspace, it, sessionId, rooted) } ?: workspace
+        val namespace = mounts?.let { mountedWorkspaceNamespace(workspace, it, sessionId, rooted) } ?: workspace
         return WorkspaceSnapshotReader(namespace, workspace, mounts, sessionId, rootUuid, rooted, privateReader = privateReader)
     }
 
@@ -189,11 +203,55 @@ class ApprovalDiffPreviewLoader(
 
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
+
+    private fun normalizePreviewToolPath(raw: String): String {
+        val segments = raw.trim().replace('\\', '/').split('/').filter { it.isNotEmpty() }
+        return "/" + segments.joinToString("/")
+    }
+
+    private fun parsePreviewPatchOperations(raw: JsonArray): List<PatchOperation>? = raw.map { element ->
+        val obj = element as? JsonObject ?: return null
+        fun rawString(key: String): String? = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        fun rawInt(key: String): Int? = (obj[key] as? JsonPrimitive)?.intOrNull
+        PatchOperation(
+            action = rawString("action") ?: return null,
+            startLine = rawInt("startLine"),
+            endLine = rawInt("endLine"),
+            afterLine = rawInt("afterLine"),
+            newContent = rawString("newContent"),
+            expectedContent = rawString("expectedContent"),
+        )
+    }
 }
+
+internal expect fun mountedWorkspaceNamespace(
+    workspace: IWorkspaceRepository,
+    mounts: ExternalWorkspaceAccess,
+    sessionId: String,
+    rooted: Boolean,
+): IWorkspaceRepository
+
+/** 跨端审批差异预览宿主：由 Android 默认桥接或桌面宿主按工具路由生成结构化差异预览。 */
+interface ApprovalDiffPreviewHost {
+    suspend fun load(
+        call: ApprovalCallIdentity,
+        arguments: JsonObject,
+        assistantMessageId: String?,
+        sessionId: String,
+        privateWorkspaceRootUuid: String?,
+        approvalReason: String,
+        agentConfigLabels: AgentConfigValueLabels,
+    ): ApprovalDiffPreview?
+}
+
+val LocalApprovalDiffPreviewHost = staticCompositionLocalOf<ApprovalDiffPreviewHost?> { null }
+
+@Composable
+internal expect fun rememberDefaultApprovalDiffPreviewHost(): ApprovalDiffPreviewHost?
 
 /**
  * 审批卡的差异预览状态：首次组合为空（显示文本片段），后台计算完成后切换为差异预览。
- * 只在应用为 [InfinityApplication] 时读取工作区（预览与截图环境回退到文本片段）。
+ * 实验室沙箱或预览/截图环境中不读工作区，回退到文本片段。
  */
 @Composable
 internal fun rememberApprovalDiffPreview(
@@ -205,51 +263,37 @@ internal fun rememberApprovalDiffPreview(
     approvalReason: String = "",
 ): ApprovalDiffPreview? {
     // 实验室沙箱里不读工作区，审批卡回退为参数片段。
-    val sandboxed = com.promenar.infinity.ui.common.LocalLabSandbox.current
-    val application = (LocalContext.current.applicationContext as? InfinityApplication)?.takeUnless { sandboxed }
-    val loader = remember(application) {
-        application?.let { ApprovalDiffPreviewLoader(it.workspaceRepository, it.externalFolderManager) }
-    }
+    val sandboxed = LocalLabSandbox.current
+    val host = (LocalApprovalDiffPreviewHost.current ?: rememberDefaultApprovalDiffPreviewHost())
+        ?.takeUnless { sandboxed }
     val arguments = remember(call, messages, assistantMessageId) {
         ApprovalPreview.arguments(call, messages, assistantMessageId)
     }
     val agentConfigLabels = rememberAgentConfigValueLabels()
-    val preview by produceState<ApprovalDiffPreview?>(null, loader, call.toolName, call.executionTarget, assistantMessageId, arguments, sessionId, privateWorkspaceRootUuid, approvalReason) {
-        value = when {
-            loader == null || application == null || arguments == null || sessionId == null -> null
-            call.toolName == com.promenar.infinity.domain.agentconfig.AgentConfigTools.WRITE -> try {
-                com.promenar.infinity.domain.agentconfig.AgentsWriteRequest.parse(arguments)?.let { request ->
-                    AgentConfigPreviewBuilder.build(request, sessionId, AppAgentConfigPreviewSources(application), agentConfigLabels)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            call.toolName == "comfy_define_template" ->
-                ComfyTemplatePreviewLoader(AppComfyTemplatePreviewSources(application.comfyMedia.repository))
-                    .load(arguments, approvalReason)
-            call.toolName in setOf("comfy_save_submitter", "comfy_delete_submitter", "comfy_save_workflow", "comfy_delete_workflow") ->
-                ComfyWorkflowApprovalPreviewLoader(application.comfyMedia.repository)
-                    .loadManagement(call.toolName, arguments, approvalReason)
-            call.toolName == "comfy_run_workflow" &&
-                com.promenar.infinity.data.mediagen.comfy.ComfyFixedOverrideApprovalPlanner.isOverrideTarget(call.executionTarget) ->
-                ComfyWorkflowApprovalPreviewLoader(application.comfyMedia.repository)
-                    .loadFixedOverride(arguments, approvalReason)
-            call.toolName == "production_update" && com.promenar.infinity.data.production.ProductionLockApprovalPlanner.isLockTarget(call.executionTarget) -> try {
-                val ops = arguments["operations"] as? JsonArray ?: return@produceState
-                val reason = runCatching {
-                    com.promenar.infinity.data.production.ProductionLockApprovalPlanner.extractReason(arguments)
-                }.getOrDefault("")
-                application.productionRepository
-                    .preflightLockApproval(sessionId, assistantMessageId.orEmpty(), ops, reason, expectedTarget = call.executionTarget)
-                    ?.let(ApprovalDiffPreview::ProductionLock)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            else -> loader.load(call.toolName, arguments, sessionId, privateWorkspaceRootUuid)
+    val preview by produceState<ApprovalDiffPreview?>(
+        null,
+        host,
+        call.toolName,
+        call.executionTarget,
+        assistantMessageId,
+        arguments,
+        sessionId,
+        privateWorkspaceRootUuid,
+        approvalReason,
+        agentConfigLabels,
+    ) {
+        value = if (host == null || arguments == null || sessionId == null) {
+            null
+        } else {
+            host.load(
+                call = call,
+                arguments = arguments,
+                assistantMessageId = assistantMessageId,
+                sessionId = sessionId,
+                privateWorkspaceRootUuid = privateWorkspaceRootUuid,
+                approvalReason = approvalReason,
+                agentConfigLabels = agentConfigLabels,
+            )
         }
     }
     return preview
@@ -257,12 +301,12 @@ internal fun rememberApprovalDiffPreview(
 
 @Composable
 private fun rememberAgentConfigValueLabels(): AgentConfigValueLabels {
-    val on = androidx.compose.ui.res.stringResource(com.promenar.infinity.R.string.agent_config_value_on)
-    val off = androidx.compose.ui.res.stringResource(com.promenar.infinity.R.string.agent_config_value_off)
-    val workspace = androidx.compose.ui.res.stringResource(com.promenar.infinity.R.string.common_mode_workspace)
-    val untitled = androidx.compose.ui.res.stringResource(com.promenar.infinity.R.string.agent_config_untitled_session)
-    val efforts = com.promenar.infinity.data.model.params.ReasoningEffort.entries.associate {
-        it.wireName to com.promenar.infinity.ui.chat.reasoningEffortLabel(it)
+    val on = stringResource(Res.string.agent_config_value_on)
+    val off = stringResource(Res.string.agent_config_value_off)
+    val workspace = stringResource(Res.string.common_mode_workspace)
+    val untitled = stringResource(Res.string.agent_config_untitled_session)
+    val efforts = ReasoningEffort.entries.associate {
+        it.wireName to reasoningEffortLabel(it)
     }
     return remember(on, off, workspace, untitled, efforts) {
         AgentConfigValueLabels(on, off, workspace, untitled) { wire -> efforts[wire] ?: wire }

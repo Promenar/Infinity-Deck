@@ -1,9 +1,15 @@
 package com.promenar.infinity.ui.workspace
 
 import com.google.common.truth.Truth.assertThat
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.workspace_tag_backed_up
+import com.promenar.infinity.resources.workspace_tag_cleared_on_reset
+import com.promenar.infinity.resources.workspace_tag_gone_on_uninstall
+import com.promenar.infinity.resources.workspace_tag_kept_on_delete
+import com.promenar.infinity.resources.workspace_tag_kept_on_uninstall
+import com.promenar.infinity.resources.workspace_tag_not_backed_up
 import java.io.File
 import org.junit.Test
 
@@ -38,20 +44,20 @@ class SessionWorkspaceUiTest {
     @Test fun `每类工作区两条标签依次说备份与何时消失，只有会被清掉的用提醒色`() {
         fun tags(kind: String?) = workspaceKindTags(kind).map { it.label to it.tone }
         assertThat(tags(null)).containsExactly(
-            R.string.workspace_tag_backed_up to WorkspaceTagTone.NEUTRAL,
-            R.string.workspace_tag_kept_on_delete to WorkspaceTagTone.NEUTRAL,
+            Res.string.workspace_tag_backed_up to WorkspaceTagTone.NEUTRAL,
+            Res.string.workspace_tag_kept_on_delete to WorkspaceTagTone.NEUTRAL,
         ).inOrder()
         assertThat(tags(WorkspaceEntity.KIND_PROJECT)).containsExactly(
-            R.string.workspace_tag_not_backed_up to WorkspaceTagTone.NEUTRAL,
-            R.string.workspace_tag_gone_on_uninstall to WorkspaceTagTone.CAUTION,
+            Res.string.workspace_tag_not_backed_up to WorkspaceTagTone.NEUTRAL,
+            Res.string.workspace_tag_gone_on_uninstall to WorkspaceTagTone.CAUTION,
         ).inOrder()
         assertThat(tags(WorkspaceEntity.KIND_LINUX_HOME)).containsExactly(
-            R.string.workspace_tag_not_backed_up to WorkspaceTagTone.NEUTRAL,
-            R.string.workspace_tag_cleared_on_reset to WorkspaceTagTone.CAUTION,
+            Res.string.workspace_tag_not_backed_up to WorkspaceTagTone.NEUTRAL,
+            Res.string.workspace_tag_cleared_on_reset to WorkspaceTagTone.CAUTION,
         ).inOrder()
         assertThat(tags(WorkspaceEntity.KIND_SHARED)).containsExactly(
-            R.string.workspace_tag_not_backed_up to WorkspaceTagTone.NEUTRAL,
-            R.string.workspace_tag_kept_on_uninstall to WorkspaceTagTone.NEUTRAL,
+            Res.string.workspace_tag_not_backed_up to WorkspaceTagTone.NEUTRAL,
+            Res.string.workspace_tag_kept_on_uninstall to WorkspaceTagTone.NEUTRAL,
         ).inOrder()
     }
 }

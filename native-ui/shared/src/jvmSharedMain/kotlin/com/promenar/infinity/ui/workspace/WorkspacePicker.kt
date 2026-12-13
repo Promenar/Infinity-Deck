@@ -1,27 +1,13 @@
 package com.promenar.infinity.ui.workspace
 
-import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import com.promenar.infinity.domain.model.SessionRunMode
-import com.promenar.infinity.ui.common.LocalInfinityHaptics
-import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.breakableIdentifier
-import com.promenar.infinity.ui.common.InfinitySheetHeight
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,18 +15,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
@@ -48,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,31 +43,59 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
-import com.promenar.infinity.data.storage.RealPathMountSupport
-import com.promenar.infinity.data.workspace.CreateFolderResult
-import com.promenar.infinity.data.workspace.FolderNameError
-import com.promenar.infinity.data.workspace.LinuxHomeAvailability
-import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
-import com.promenar.infinity.data.workspace.WorkspaceFolder
+import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.storage.ExternalFolderException
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_retry
+import com.promenar.infinity.resources.mount_operation_error
+import com.promenar.infinity.resources.workspace_kind_private
+import com.promenar.infinity.resources.workspace_picker_create
+import com.promenar.infinity.resources.workspace_picker_folder_empty
+import com.promenar.infinity.resources.workspace_picker_folder_name
+import com.promenar.infinity.resources.workspace_picker_grant
+import com.promenar.infinity.resources.workspace_picker_linux_builtin_session
+import com.promenar.infinity.resources.workspace_picker_linux_home
+import com.promenar.infinity.resources.workspace_picker_linux_home_desc
+import com.promenar.infinity.resources.workspace_picker_linux_home_name
+import com.promenar.infinity.resources.workspace_picker_linux_not_ready
+import com.promenar.infinity.resources.workspace_picker_linux_root
+import com.promenar.infinity.resources.workspace_picker_load_failed
+import com.promenar.infinity.resources.workspace_picker_new_folder
+import com.promenar.infinity.resources.workspace_picker_new_project
+import com.promenar.infinity.resources.workspace_picker_private_desc
+import com.promenar.infinity.resources.workspace_picker_private_desc_linux
+import com.promenar.infinity.resources.workspace_picker_project_name
+import com.promenar.infinity.resources.workspace_picker_projects_empty
+import com.promenar.infinity.resources.workspace_picker_register_failed
+import com.promenar.infinity.resources.workspace_picker_root
+import com.promenar.infinity.resources.workspace_picker_shared_folder
+import com.promenar.infinity.resources.workspace_picker_shared_folder_desc
+import com.promenar.infinity.resources.workspace_picker_shared_permission_title
+import com.promenar.infinity.resources.workspace_picker_shared_volume
+import com.promenar.infinity.resources.workspace_picker_shared_volume_desc
+import com.promenar.infinity.resources.workspace_picker_shared_volume_named
+import com.promenar.infinity.resources.workspace_picker_title
+import com.promenar.infinity.resources.workspace_picker_use_folder
+import com.promenar.infinity.resources.workspace_picker_use_named
 import com.promenar.infinity.ui.common.FolderBreadcrumbsBar
 import com.promenar.infinity.ui.common.FolderCrumb
 import com.promenar.infinity.ui.common.InfinityBottomSheet
@@ -88,21 +103,68 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
-import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.hierarchicalTransition
+import com.promenar.infinity.ui.theme.breakableIdentifier
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.hierarchicalTransition
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** 选择器中可进入或选定的一个目录（跨端模型，解耦尚未上浮的 S3 `WorkspaceFolder`）。 */
+data class WorkspacePickerFolder(val name: String, val path: File)
+
+/** Linux 主目录入口可用状态（跨端模型，解耦尚未上浮的 S3 `LinuxHomeAvailability`）。 */
+enum class WorkspaceLinuxHomeAvailability { UNSUPPORTED, NOT_READY, READY }
+
+/** 选择器内新建项目或子目录的结果（跨端模型，解耦尚未上浮的 S3 `CreateFolderResult`）。 */
+sealed interface WorkspaceCreateFolderResult {
+    data class Created(val folder: WorkspacePickerFolder) : WorkspaceCreateFolderResult
+    data class Rejected(val error: WorkspaceFolderNameError) : WorkspaceCreateFolderResult
+}
+
+/** 工作区选择器的跨端数据源宿主；Android 由默认宿主桥接 `WorkspaceDirectoryBrowser` 与 `WorkspaceDao`，Desktop 通过 [LocalWorkspacePickerHost] 或入参提供。 */
+interface WorkspacePickerHost {
+    val registeredWorkspaces: Flow<List<WorkspaceEntity>>
+    val sharedSupported: Boolean
+    fun hasSharedPermission(): Boolean
+    fun sharedRoots(): List<File>
+    suspend fun linuxHomeAvailability(): WorkspaceLinuxHomeAvailability = WorkspaceLinuxHomeAvailability.UNSUPPORTED
+    suspend fun linuxRoots(): List<WorkspacePickerFolder> = emptyList()
+    suspend fun listLinux(directory: String): List<WorkspacePickerFolder> = emptyList()
+    suspend fun createLinuxFolder(parent: String, rawName: String): WorkspaceCreateFolderResult =
+        WorkspaceCreateFolderResult.Rejected(WorkspaceFolderNameError.INVALID)
+    suspend fun registerLinux(directory: String, displayName: String? = null): WorkspaceEntity =
+        throw ExternalFolderException("UNSUPPORTED", "当前平台不支持 Linux 主目录")
+    suspend fun listProjects(): List<WorkspacePickerFolder>
+    suspend fun createProject(rawName: String): WorkspaceCreateFolderResult
+    suspend fun registerProject(name: String): WorkspaceEntity
+    suspend fun listShared(directory: File): List<WorkspacePickerFolder>
+    suspend fun createSharedFolder(parent: File, rawName: String): WorkspaceCreateFolderResult
+    suspend fun registerShared(directory: File): WorkspaceEntity
+    /** 请求共享存储权限；失败时返回错误提示，否则返回 null。 */
+    fun requestSharedPermission(fallbackError: String): String? = null
+}
+
+val LocalWorkspacePickerHost = staticCompositionLocalOf<WorkspacePickerHost?> { null }
+
+@Composable
+internal expect fun rememberDefaultWorkspacePickerHost(): WorkspacePickerHost?
+
+@Composable
+internal expect fun WorkspacePickerPermissionResumeEffect(onResume: () -> Unit)
 
 /** 选择器当前所在层级：起始页、项目根、某个共享卷内的目录或 Linux 环境内的目录。 */
 sealed interface WorkspacePickerPage {
@@ -137,14 +199,14 @@ data class WorkspacePickerUiState(
     val sharedSupported: Boolean = false,
     val sharedPermission: Boolean = false,
     val sharedRoots: List<File> = emptyList(),
-    val folders: List<WorkspaceFolder> = emptyList(),
+    val folders: List<WorkspacePickerFolder> = emptyList(),
     val loading: Boolean = false,
     val loadError: String? = null,
     val selectedProject: String? = null,
     val busy: Boolean = false,
     val error: String? = null,
     /** 侧载渠道才有 Linux 主目录；未就绪时入口可见但不可选。 */
-    val linuxHome: LinuxHomeAvailability = LinuxHomeAvailability.UNSUPPORTED,
+    val linuxHome: WorkspaceLinuxHomeAvailability = WorkspaceLinuxHomeAvailability.UNSUPPORTED,
     /** 会话保存的运行模式；内置模式下 Linux 中的文件夹灰显，null 表示不针对具体会话。 */
     val runMode: SessionRunMode? = null,
     /** 只浏览共享存储卷（挂载外部文件夹选路径）：首页只列存储卷，不列工作区登记、项目与 Linux。 */
@@ -162,7 +224,7 @@ private const val LINUX_HOME_DIRECTORY = "/root"
 /** 本会话文件夹在 Linux 中的挂载点。 */
 private const val LINUX_SESSION_DIRECTORY = "/home/session"
 
-/** 选定后由 [WorkspaceDirectoryBrowser] 登记；共享卷之下的路径段转成面包屑，根级“位置”回到起始页。 */
+/** 选定后由 [WorkspacePickerHost] 登记；共享卷之下的路径段转成面包屑，根级“位置”回到起始页。 */
 internal fun WorkspacePickerPage.crumbs(volumeLabel: (File) -> String, projectsLabel: String, linuxLabel: String = "Linux"): List<FolderCrumb> = when (this) {
     WorkspacePickerPage.Home -> emptyList()
     is WorkspacePickerPage.Linux -> {
@@ -213,13 +275,14 @@ internal fun WorkspacePickerPage.parent(): WorkspacePickerPage = when (this) {
 
 @Composable
 internal fun sharedVolumeLabel(roots: List<File>, volume: File): String =
-    if (roots.indexOf(volume) <= 0) stringResource(R.string.workspace_picker_shared_volume)
-    else stringResource(R.string.workspace_picker_shared_volume_named, volume.name)
+    if (roots.indexOf(volume) <= 0) stringResource(Res.string.workspace_picker_shared_volume)
+    else stringResource(Res.string.workspace_picker_shared_volume_named, volume.name)
 
 /**
  * 可复用的工作区选择器：列出已登记的工作区，并可逐级浏览 Infinity Deck 项目文件夹与（仅侧载渠道的）共享存储卷。
  * 选定目录后登记并回调 [onPicked]；未授权时共享存储一栏显示授权引导。
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun WorkspacePickerSheet(
     show: Boolean,
@@ -234,21 +297,19 @@ fun WorkspacePickerSheet(
     runMode: SessionRunMode? = null,
     /** 从会话打开时的会话状态：首页顶部显示标签、可达范围链接与切换说明；非会话场景为 null。 */
     switchStatus: WorkspaceSwitchStatus? = null,
+    /** 可选跨端数据源宿主；默认读取 [LocalWorkspacePickerHost] 或平台默认宿主。 */
+    host: WorkspacePickerHost? = null,
 ) {
     if (!show) return
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val app = context.applicationContext as? InfinityApplication ?: return
-    val browser = app.workspaceDirectoryBrowser
-    val registeredFlow = remember(app) { runCatching { app.database.workspaceDao().observeAll() }.getOrElse { flowOf(emptyList()) } }
-    val registered by registeredFlow.collectAsState(initial = emptyList())
+    val resolvedHost = host ?: LocalWorkspacePickerHost.current ?: rememberDefaultWorkspacePickerHost() ?: return
+    val capabilities = LocalPlatformCapabilities.current
+    val registered by resolvedHost.registeredWorkspaces.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
-    val lifecycleOwner = LocalLifecycleOwner.current
 
     var page by remember { mutableStateOf<WorkspacePickerPage>(WorkspacePickerPage.Home) }
-    var permission by remember { mutableStateOf(browser.hasSharedPermission()) }
-    var roots by remember { mutableStateOf(browser.sharedRoots()) }
-    var folders by remember { mutableStateOf<List<WorkspaceFolder>>(emptyList()) }
+    var permission by remember(resolvedHost) { mutableStateOf(resolvedHost.hasSharedPermission()) }
+    var roots by remember(resolvedHost) { mutableStateOf(resolvedHost.sharedRoots()) }
+    var folders by remember { mutableStateOf<List<WorkspacePickerFolder>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var selectedProject by remember { mutableStateOf<String?>(null) }
@@ -256,19 +317,21 @@ fun WorkspacePickerSheet(
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var creating by remember { mutableStateOf(false) }
-    var createError by remember { mutableStateOf<FolderNameError?>(null) }
-    var linuxHome by remember { mutableStateOf(LinuxHomeAvailability.UNSUPPORTED) }
-    LaunchedEffect(browser) { linuxHome = browser.linuxHomeAvailability() }
-    val linuxHomeName = stringResource(R.string.workspace_picker_linux_home_name)
-
-    val refreshPermission by rememberUpdatedState {
-        permission = browser.hasSharedPermission()
-        roots = browser.sharedRoots()
+    var createError by remember { mutableStateOf<WorkspaceFolderNameError?>(null) }
+    var linuxHome by remember { mutableStateOf(WorkspaceLinuxHomeAvailability.UNSUPPORTED) }
+    LaunchedEffect(resolvedHost, capabilities.supportsLocalLinuxRuntime) {
+        linuxHome = if (capabilities.supportsLocalLinuxRuntime) {
+            resolvedHost.linuxHomeAvailability()
+        } else {
+            WorkspaceLinuxHomeAvailability.UNSUPPORTED
+        }
     }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshPermission() }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    val linuxHomeName = stringResource(Res.string.workspace_picker_linux_home_name)
+    val mountOperationError = stringResource(Res.string.mount_operation_error)
+
+    WorkspacePickerPermissionResumeEffect {
+        permission = resolvedHost.hasSharedPermission()
+        roots = resolvedHost.sharedRoots()
     }
 
     LaunchedEffect(page, reload, permission) {
@@ -279,9 +342,9 @@ fun WorkspacePickerSheet(
         loading = true
         try {
             folders = when (current) {
-                WorkspacePickerPage.Projects -> browser.listProjects()
-                is WorkspacePickerPage.Shared -> browser.listShared(current.path)
-                is WorkspacePickerPage.Linux -> current.path?.let { browser.listLinux(it) } ?: browser.linuxRoots()
+                WorkspacePickerPage.Projects -> resolvedHost.listProjects()
+                is WorkspacePickerPage.Shared -> resolvedHost.listShared(current.path)
+                is WorkspacePickerPage.Linux -> current.path?.let { resolvedHost.listLinux(it) } ?: resolvedHost.linuxRoots()
                 WorkspacePickerPage.Home -> emptyList()
             }
         } catch (cancelled: CancellationException) {
@@ -312,7 +375,7 @@ fun WorkspacePickerSheet(
     val state = WorkspacePickerUiState(
         page = page, registered = registered, currentWorkspaceId = currentWorkspaceId, showPrivate = onPickPrivate != null,
         privateTitle = privateTitle,
-        sharedSupported = browser.sharedSupported, sharedPermission = permission, sharedRoots = roots,
+        sharedSupported = resolvedHost.sharedSupported, sharedPermission = permission, sharedRoots = roots,
         folders = folders, loading = loading, loadError = loadError, selectedProject = selectedProject,
         busy = busy, error = error, linuxHome = linuxHome, runMode = runMode,
         switchLocked = switchStatus?.busy == true,
@@ -321,7 +384,7 @@ fun WorkspacePickerSheet(
     InfinityBottomSheet(
         show = true,
         onDismiss = onDismiss,
-        title = stringResource(R.string.workspace_picker_title),
+        title = stringResource(Res.string.workspace_picker_title),
         height = InfinitySheetHeight.Large,
         dismissEnabled = !busy,
     ) {
@@ -349,20 +412,16 @@ fun WorkspacePickerSheet(
             },
             onUseFolder = {
                 when (val current = page) {
-                    WorkspacePickerPage.Projects -> selectedProject?.let { name -> register { browser.registerProject(name) } }
-                    is WorkspacePickerPage.Shared -> register { browser.registerShared(current.path) }
+                    WorkspacePickerPage.Projects -> selectedProject?.let { name -> register { resolvedHost.registerProject(name) } }
+                    is WorkspacePickerPage.Shared -> register { resolvedHost.registerShared(current.path) }
                     is WorkspacePickerPage.Linux -> current.path?.let { path ->
-                        register { browser.registerLinux(path, linuxHomeName.takeIf { path == LINUX_HOME_DIRECTORY }) }
+                        register { resolvedHost.registerLinux(path, linuxHomeName.takeIf { path == LINUX_HOME_DIRECTORY }) }
                     }
                     WorkspacePickerPage.Home -> Unit
                 }
             },
             onGrantPermission = {
-                try {
-                    RealPathMountSupport.permissionIntent(context)?.let(context::startActivity)
-                } catch (_: Exception) {
-                    error = resources.getString(R.string.mount_operation_error)
-                }
+                resolvedHost.requestSharedPermission(mountOperationError)?.let { error = it }
             },
             onRetry = { reload++ },
         )
@@ -371,9 +430,9 @@ fun WorkspacePickerSheet(
     if (creating) {
         val project = page == WorkspacePickerPage.Projects
         WorkspaceNameDialog(
-            title = stringResource(if (project) R.string.workspace_picker_new_project else R.string.workspace_picker_new_folder),
-            label = stringResource(if (project) R.string.workspace_picker_project_name else R.string.workspace_picker_folder_name),
-            confirmLabel = stringResource(R.string.workspace_picker_create),
+            title = stringResource(if (project) Res.string.workspace_picker_new_project else Res.string.workspace_picker_new_folder),
+            label = stringResource(if (project) Res.string.workspace_picker_project_name else Res.string.workspace_picker_folder_name),
+            confirmLabel = stringResource(Res.string.workspace_picker_create),
             error = createError?.let { folderNameErrorText(it, project) },
             busy = busy,
             onValueChange = { createError = null },
@@ -384,20 +443,20 @@ fun WorkspacePickerSheet(
                 scope.launch {
                     try {
                         val result = when (current) {
-                            WorkspacePickerPage.Projects -> browser.createProject(name)
-                            is WorkspacePickerPage.Shared -> browser.createSharedFolder(current.path, name)
-                            is WorkspacePickerPage.Linux -> current.path?.let { browser.createLinuxFolder(it, name) }
+                            WorkspacePickerPage.Projects -> resolvedHost.createProject(name)
+                            is WorkspacePickerPage.Shared -> resolvedHost.createSharedFolder(current.path, name)
+                            is WorkspacePickerPage.Linux -> current.path?.let { resolvedHost.createLinuxFolder(it, name) }
                             WorkspacePickerPage.Home -> null
                         }
                         when (result) {
-                            is CreateFolderResult.Created -> {
+                            is WorkspaceCreateFolderResult.Created -> {
                                 creating = false
                                 reload++
                                 if (current == WorkspacePickerPage.Projects) selectedProject = result.folder.name
                                 else if (current is WorkspacePickerPage.Shared) page = current.copy(path = result.folder.path)
                                 else if (current is WorkspacePickerPage.Linux) page = WorkspacePickerPage.Linux(result.folder.path.path)
                             }
-                            is CreateFolderResult.Rejected -> createError = result.error
+                            is WorkspaceCreateFolderResult.Rejected -> createError = result.error
                             null -> creating = false
                         }
                     } catch (cancelled: CancellationException) {
@@ -436,13 +495,13 @@ fun WorkspacePickerContent(
     switchStatus: WorkspaceSwitchStatus? = null,
 ) = Column(modifier.fillMaxSize()) {
     val page = state.page
-    val projectsLabel = stringResource(R.string.workspace_picker_shared_folder)
+    val projectsLabel = stringResource(Res.string.workspace_picker_shared_folder)
     val volumeLabels = state.sharedRoots.associateWith { sharedVolumeLabel(state.sharedRoots, it) }
     if (page != WorkspacePickerPage.Home || onExitRoot != null) {
-        val crumbs = page.crumbs({ volumeLabels[it] ?: it.name }, projectsLabel, stringResource(R.string.workspace_picker_linux_root)).collapsedForDisplay()
+        val crumbs = page.crumbs({ volumeLabels[it] ?: it.name }, projectsLabel, stringResource(Res.string.workspace_picker_linux_root)).collapsedForDisplay()
         FolderBreadcrumbsBar(
             folderStack = crumbs,
-            rootTitle = rootTitle ?: stringResource(R.string.workspace_picker_root),
+            rootTitle = rootTitle ?: stringResource(Res.string.workspace_picker_root),
             onNavigateBack = { onNavigate(page.parent()) },
             onNavigateToCrumb = { index -> onNavigate(page.navigateToCrumb(crumbs.getOrNull(index - 1)?.id)) },
             modifier = Modifier.testTag("workspace_picker_breadcrumbs"),
@@ -455,7 +514,7 @@ fun WorkspacePickerContent(
                     InfinityIconButton(
                         icon = Icons.Rounded.CreateNewFolder,
                         contentDescription = stringResource(
-                            if (page == WorkspacePickerPage.Projects) R.string.workspace_picker_new_project else R.string.workspace_picker_new_folder,
+                            if (page == WorkspacePickerPage.Projects) Res.string.workspace_picker_new_project else Res.string.workspace_picker_new_folder,
                         ),
                         onClick = onCreate,
                         variant = InfinityIconButtonVariant.Surface,
@@ -490,7 +549,7 @@ fun WorkspacePickerContent(
             ) {
                 when (page) {
                     WorkspacePickerPage.Home -> homeItems(state, volumeLabels, onNavigate, onPickRegistered, onPickPrivate, onPickLinuxHome, onGrantPermission)
-                    WorkspacePickerPage.Projects -> folderItems(state, onRetry, emptyText = R.string.workspace_picker_projects_empty) { folder ->
+                    WorkspacePickerPage.Projects -> folderItems(state, onRetry, emptyText = Res.string.workspace_picker_projects_empty) { folder ->
                         InfinitySettingsItem(
                             title = folder.name,
                             singleLineTitle = true,
@@ -505,7 +564,7 @@ fun WorkspacePickerContent(
                             modifier = Modifier.testTag("workspace_picker_project_${folder.name}"),
                         )
                     }
-                    is WorkspacePickerPage.Shared -> folderItems(state, onRetry, emptyText = R.string.workspace_picker_folder_empty) { folder ->
+                    is WorkspacePickerPage.Shared -> folderItems(state, onRetry, emptyText = Res.string.workspace_picker_folder_empty) { folder ->
                         InfinitySettingsItem(
                             title = folder.name,
                             singleLineTitle = true,
@@ -515,7 +574,7 @@ fun WorkspacePickerContent(
                             leadingContent = { Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary) },
                         )
                     }
-                    is WorkspacePickerPage.Linux -> folderItems(state, onRetry, emptyText = R.string.workspace_picker_folder_empty) { folder ->
+                    is WorkspacePickerPage.Linux -> folderItems(state, onRetry, emptyText = Res.string.workspace_picker_folder_empty) { folder ->
                         val path = folder.path.path
                         InfinitySettingsItem(
                             // 起点列表显示完整路径（/root、/home），子目录只显示名称。
@@ -543,15 +602,15 @@ fun WorkspacePickerContent(
         Column(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
             state.error?.let {
                 Text(
-                    stringResource(R.string.workspace_picker_register_failed, it),
+                    stringResource(Res.string.workspace_picker_register_failed, it),
                     style = MaterialTheme.typography.bodySmall.forReading(),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
             InfinityButton(
                 text = state.selectedProject?.takeIf { page is WorkspacePickerPage.Projects }
-                    ?.let { stringResource(R.string.workspace_picker_use_named, it) }
-                    ?: stringResource(R.string.workspace_picker_use_folder),
+                    ?.let { stringResource(Res.string.workspace_picker_use_named, it) }
+                    ?: stringResource(Res.string.workspace_picker_use_folder),
                 onClick = onUseFolder,
                 variant = InfinityButtonVariant.Primary,
                 enabled = ready && state.pickable() && state.loadError == null,
@@ -581,10 +640,10 @@ private fun LazyListScope.homeItems(
     if (state.showPrivate) {
         item(key = "private") {
             WorkspaceOptionRow(
-                title = state.privateTitle ?: stringResource(R.string.workspace_kind_private),
+                title = state.privateTitle ?: stringResource(Res.string.workspace_kind_private),
                 subtitle = if (state.runMode == SessionRunMode.LINUX) {
-                    monospaceArgument(R.string.workspace_picker_private_desc_linux, LINUX_SESSION_DIRECTORY)
-                } else AnnotatedString(stringResource(R.string.workspace_picker_private_desc)),
+                    monospaceArgument(Res.string.workspace_picker_private_desc_linux, LINUX_SESSION_DIRECTORY)
+                } else AnnotatedString(stringResource(Res.string.workspace_picker_private_desc)),
                 tagsKind = null,
                 selected = state.currentWorkspaceId == null,
                 enabled = state.pickable(selected = state.currentWorkspaceId == null),
@@ -597,8 +656,8 @@ private fun LazyListScope.homeItems(
     items(projects, key = { "registered:" + it.id }) { workspace -> RegisteredRow(state, workspace, onPickRegistered) }
     item(key = "projects") {
         WorkspaceOptionRow(
-            title = stringResource(R.string.workspace_picker_shared_folder),
-            subtitle = AnnotatedString(stringResource(R.string.workspace_picker_shared_folder_desc)),
+            title = stringResource(Res.string.workspace_picker_shared_folder),
+            subtitle = AnnotatedString(stringResource(Res.string.workspace_picker_shared_folder_desc)),
             tagsKind = WorkspaceEntity.KIND_PROJECT,
             onClick = { onNavigate(WorkspacePickerPage.Projects) },
             enabled = state.pickable(),
@@ -614,13 +673,13 @@ private fun LazyListScope.homeItems(
     if (!state.sharedPermission) {
         item(key = "shared_permission") {
             InfinitySettingsItem(
-                title = stringResource(R.string.workspace_picker_shared_permission_title),
+                title = stringResource(Res.string.workspace_picker_shared_permission_title),
                 onClick = onGrantPermission,
                 horizontalPadding = 0.dp,
                 leadingContent = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = {
                     Text(
-                        stringResource(R.string.workspace_picker_grant),
+                        stringResource(Res.string.workspace_picker_grant),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
@@ -643,7 +702,7 @@ private fun LazyListScope.sharedVolumeItems(
     items(state.sharedRoots, key = { "volume:" + it.path }) { volume ->
         WorkspaceOptionRow(
             title = volumeLabels[volume] ?: volume.name,
-            subtitle = AnnotatedString(stringResource(R.string.workspace_picker_shared_volume_desc)),
+            subtitle = AnnotatedString(stringResource(Res.string.workspace_picker_shared_volume_desc)),
             tagsKind = WorkspaceEntity.KIND_SHARED,
             // 挂载选路径时不涉及工作区的备份与留存，标签不适用。
             showTags = !state.sharedOnly,
@@ -664,8 +723,8 @@ private fun LazyListScope.linuxItems(
     onNavigate: (WorkspacePickerPage) -> Unit,
     onPickCurrent: (WorkspaceEntity) -> Unit,
 ) {
-    if (state.linuxHome == LinuxHomeAvailability.UNSUPPORTED) return
-    val ready = state.linuxHome == LinuxHomeAvailability.READY
+    if (state.linuxHome == WorkspaceLinuxHomeAvailability.UNSUPPORTED) return
+    val ready = state.linuxHome == WorkspaceLinuxHomeAvailability.READY
     val builtinSession = state.runMode == SessionRunMode.BUILTIN
     item(key = "linux_header") { WorkspaceStorageHeader(WorkspaceEntity.KIND_LINUX_HOME) }
     state.registered.firstOrNull { it.kind == WorkspaceEntity.KIND_LINUX_HOME && it.id == state.currentWorkspaceId }?.let { current ->
@@ -685,11 +744,11 @@ private fun LazyListScope.linuxItems(
     }
     item(key = "linux_browse") {
         WorkspaceOptionRow(
-            title = stringResource(R.string.workspace_picker_linux_home),
+            title = stringResource(Res.string.workspace_picker_linux_home),
             subtitle = when {
-                builtinSession -> AnnotatedString(stringResource(R.string.workspace_picker_linux_builtin_session))
-                !ready -> AnnotatedString(stringResource(R.string.workspace_picker_linux_not_ready))
-                else -> monospaceArgument(R.string.workspace_picker_linux_home_desc, LINUX_HOME_DIRECTORY)
+                builtinSession -> AnnotatedString(stringResource(Res.string.workspace_picker_linux_builtin_session))
+                !ready -> AnnotatedString(stringResource(Res.string.workspace_picker_linux_not_ready))
+                else -> monospaceArgument(Res.string.workspace_picker_linux_home_desc, LINUX_HOME_DIRECTORY)
             },
             tagsKind = WorkspaceEntity.KIND_LINUX_HOME,
             showTags = !builtinSession,
@@ -722,7 +781,7 @@ private fun RegisteredRow(state: WorkspacePickerUiState, workspace: WorkspaceEnt
 
 /** 格式串中的路径参数用等宽字体显示。 */
 @Composable
-private fun monospaceArgument(@StringRes template: Int, path: String): AnnotatedString {
+private fun monospaceArgument(template: StringResource, path: String): AnnotatedString {
     val text = stringResource(template, path)
     val start = text.indexOf(path)
     return buildAnnotatedString {
@@ -850,21 +909,21 @@ private fun WorkspaceOptionRow(
 private fun LazyListScope.folderItems(
     state: WorkspacePickerUiState,
     onRetry: () -> Unit,
-    emptyText: Int,
-    row: @Composable (WorkspaceFolder) -> Unit,
+    emptyText: StringResource,
+    row: @Composable (WorkspacePickerFolder) -> Unit,
 ) {
     val loadError = state.loadError
     when {
         loadError != null -> item(key = "error") {
             Column(Modifier.fillMaxWidth().padding(vertical = InfinitySpacing.Medium)) {
                 Text(
-                    stringResource(R.string.workspace_picker_load_failed, loadError),
+                    stringResource(Res.string.workspace_picker_load_failed, loadError),
                     style = MaterialTheme.typography.bodyMedium.forReading(),
                     color = MaterialTheme.colorScheme.error,
                 )
                 InfinityRetryButton(
                     onClick = onRetry,
-                    text = stringResource(R.string.common_retry),
+                    text = stringResource(Res.string.common_retry),
                     modifier = Modifier.padding(top = InfinitySpacing.Small),
                 )
             }

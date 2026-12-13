@@ -33,8 +33,37 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_step_summary_separator
+import com.promenar.infinity.resources.file_change_badge_binary
+import com.promenar.infinity.resources.file_change_badge_large
+import com.promenar.infinity.resources.file_change_file_count
+import com.promenar.infinity.resources.file_change_moved_from
+import com.promenar.infinity.resources.file_change_moved_path
+import com.promenar.infinity.resources.file_change_open_diff_action
+import com.promenar.infinity.resources.file_change_reason_binary
+import com.promenar.infinity.resources.file_change_reason_directory
+import com.promenar.infinity.resources.file_change_reason_large
+import com.promenar.infinity.resources.file_change_reason_missing
+import com.promenar.infinity.resources.file_change_reason_size_limit
+import com.promenar.infinity.resources.file_change_reason_too_complex
+import com.promenar.infinity.resources.file_change_reason_unavailable
+import com.promenar.infinity.resources.file_change_reason_unchanged
+import com.promenar.infinity.resources.file_change_row_a11y
+import com.promenar.infinity.resources.file_change_title_with_counts
+import com.promenar.infinity.resources.file_change_type_created
+import com.promenar.infinity.resources.file_change_type_deleted
+import com.promenar.infinity.resources.file_change_type_modified
+import com.promenar.infinity.resources.file_change_type_moved
+import com.promenar.infinity.resources.file_change_workspace_changes_title
+import com.promenar.infinity.resources.file_change_workspace_changes_truncated
+import com.promenar.infinity.resources.file_diff_added_lines_a11y
+import com.promenar.infinity.resources.file_diff_counts_a11y
+import com.promenar.infinity.resources.file_diff_removed_lines_a11y
+import com.promenar.infinity.resources.permanent_delete_diff_omitted
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -48,7 +77,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.FileChangeHunkOmission
 import com.promenar.infinity.data.model.FileChangeSummary
 import com.promenar.infinity.data.model.FileChangeType
@@ -72,11 +100,11 @@ internal fun fileChangesTitle(changes: List<FileChangeSummary>): String {
     val subject = if (paths.size == 1) {
         paths.single().trimEnd('/').substringAfterLast('/').ifEmpty { paths.single() }
     } else {
-        pluralStringResource(R.plurals.file_change_file_count, paths.size, paths.size)
+        pluralStringResource(Res.plurals.file_change_file_count, paths.size, paths.size)
     }
     val (added, removed) = changes.totalCounts()
     val counts = countsLabel(added, removed) ?: return subject
-    return stringResource(R.string.file_change_title_with_counts, subject, counts)
+    return stringResource(Res.string.file_change_title_with_counts, subject, counts)
 }
 
 /** [fileChangesTitle] 的着色版：`+N` 用成功色、`−M` 用错误色，与文件行和差异头部一致。 */
@@ -117,11 +145,11 @@ internal fun FileChangeRow(change: FileChangeSummary, onClick: () -> Unit, modif
     val typeLabel = fileChangeTypeLabel(change.change)
     val description = listOfNotNull(
         typeLabel,
-        change.fromPath?.let { stringResource(R.string.file_change_moved_path, it, change.path) } ?: change.path,
+        change.fromPath?.let { stringResource(Res.string.file_change_moved_path, it, change.path) } ?: change.path,
         countsDescription(change.shownAdded, change.shownRemoved),
-        stringResource(R.string.file_change_badge_binary).takeIf { change.binary },
-        stringResource(R.string.file_change_badge_large).takeIf { change.large },
-    ).joinToString(stringResource(R.string.chat_step_summary_separator))
+        stringResource(Res.string.file_change_badge_binary).takeIf { change.binary },
+        stringResource(Res.string.file_change_badge_large).takeIf { change.large },
+    ).joinToString(stringResource(Res.string.chat_step_summary_separator))
     val pathStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace)
     val fromStyle = MaterialTheme.typography.labelSmall
     // 双行高 = 上下内边距 6dp×2 + 路径一行 + “移自”一行，默认字号下 12 + 18 + 16 = 46dp；行高随字号实算。
@@ -133,7 +161,7 @@ internal fun FileChangeRow(change: FileChangeSummary, onClick: () -> Unit, modif
             .clip(InfinityShapeTokens.Small)
             .clickable(
                 role = Role.Button,
-                onClickLabel = stringResource(R.string.file_change_open_diff_action),
+                onClickLabel = stringResource(Res.string.file_change_open_diff_action),
                 onClick = onClick,
             )
             .clearAndSetSemantics { contentDescription = description }
@@ -159,7 +187,7 @@ internal fun FileChangeRow(change: FileChangeSummary, onClick: () -> Unit, modif
             )
             change.fromPath?.let { from ->
                 InfinityIdentifierText(
-                    text = stringResource(R.string.file_change_moved_from, from),
+                    text = stringResource(Res.string.file_change_moved_from, from),
                     style = fromStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -175,8 +203,8 @@ internal fun FileChangeRow(change: FileChangeSummary, onClick: () -> Unit, modif
 @Composable
 private fun FileChangeBadges(change: FileChangeSummary) {
     val badge = when {
-        change.binary -> stringResource(R.string.file_change_badge_binary)
-        change.large -> stringResource(R.string.file_change_badge_large)
+        change.binary -> stringResource(Res.string.file_change_badge_binary)
+        change.large -> stringResource(Res.string.file_change_badge_large)
         else -> return
     }
     Text(
@@ -210,23 +238,23 @@ internal fun FileChangeCounts(added: Int?, removed: Int?, modifier: Modifier = M
 @Composable
 private fun countsDescription(added: Int?, removed: Int?): String? {
     val parts = listOfNotNull(
-        added?.let { pluralStringResource(R.plurals.file_diff_added_lines_a11y, it, it) },
-        removed?.let { pluralStringResource(R.plurals.file_diff_removed_lines_a11y, it, it) },
+        added?.let { pluralStringResource(Res.plurals.file_diff_added_lines_a11y, it, it) },
+        removed?.let { pluralStringResource(Res.plurals.file_diff_removed_lines_a11y, it, it) },
     )
     return when (parts.size) {
         0 -> null
         1 -> parts.single()
-        else -> stringResource(R.string.file_diff_counts_a11y, parts[0], parts[1])
+        else -> stringResource(Res.string.file_diff_counts_a11y, parts[0], parts[1])
     }
 }
 
 @Composable
 internal fun fileChangeTypeLabel(type: FileChangeType): String = stringResource(
     when (type) {
-        FileChangeType.CREATED -> R.string.file_change_type_created
-        FileChangeType.MODIFIED -> R.string.file_change_type_modified
-        FileChangeType.DELETED -> R.string.file_change_type_deleted
-        FileChangeType.MOVED -> R.string.file_change_type_moved
+        FileChangeType.CREATED -> Res.string.file_change_type_created
+        FileChangeType.MODIFIED -> Res.string.file_change_type_modified
+        FileChangeType.DELETED -> Res.string.file_change_type_deleted
+        FileChangeType.MOVED -> Res.string.file_change_type_moved
     },
 )
 
@@ -298,7 +326,7 @@ internal fun FileChangeDiffSheetContent(
             )
             change.fromPath?.let { from ->
                 InfinityIdentifierText(
-                    text = stringResource(R.string.file_change_moved_from, from),
+                    text = stringResource(Res.string.file_change_moved_from, from),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -326,19 +354,19 @@ internal fun FileChangeDiffSheetContent(
     }
 }
 
-private fun omissionReason(change: FileChangeSummary): Int = when {
-    change.binary -> R.string.file_change_reason_binary
-    change.directory -> R.string.file_change_reason_directory
+private fun omissionReason(change: FileChangeSummary): StringResource = when {
+    change.binary -> Res.string.file_change_reason_binary
+    change.directory -> Res.string.file_change_reason_directory
     else -> when (change.hunksOmitted) {
-        FileChangeHunkOmission.PERMANENT_DELETE -> R.string.permanent_delete_diff_omitted
-        FileChangeHunkOmission.BINARY -> R.string.file_change_reason_binary
-        FileChangeHunkOmission.LARGE -> R.string.file_change_reason_large
-        FileChangeHunkOmission.TOO_COMPLEX -> R.string.file_change_reason_too_complex
-        FileChangeHunkOmission.SIZE_LIMIT -> R.string.file_change_reason_size_limit
-        FileChangeHunkOmission.UNAVAILABLE -> R.string.file_change_reason_unavailable
-        FileChangeHunkOmission.DIRECTORY -> R.string.file_change_reason_directory
-        FileChangeHunkOmission.UNCHANGED -> R.string.file_change_reason_unchanged
-        null -> if (change.large) R.string.file_change_reason_large else R.string.file_change_reason_missing
+        FileChangeHunkOmission.PERMANENT_DELETE -> Res.string.permanent_delete_diff_omitted
+        FileChangeHunkOmission.BINARY -> Res.string.file_change_reason_binary
+        FileChangeHunkOmission.LARGE -> Res.string.file_change_reason_large
+        FileChangeHunkOmission.TOO_COMPLEX -> Res.string.file_change_reason_too_complex
+        FileChangeHunkOmission.SIZE_LIMIT -> Res.string.file_change_reason_size_limit
+        FileChangeHunkOmission.UNAVAILABLE -> Res.string.file_change_reason_unavailable
+        FileChangeHunkOmission.DIRECTORY -> Res.string.file_change_reason_directory
+        FileChangeHunkOmission.UNCHANGED -> Res.string.file_change_reason_unchanged
+        null -> if (change.large) Res.string.file_change_reason_large else Res.string.file_change_reason_missing
     }
 }
 
@@ -350,15 +378,15 @@ internal fun WorkspaceChangesList(changes: WorkspaceChangeList, modifier: Modifi
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            text = stringResource(R.string.file_change_workspace_changes_title),
+            text = stringResource(Res.string.file_change_workspace_changes_title),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { heading() },
         )
         changes.entries.forEach { entry ->
-            val path = entry.fromPath?.let { stringResource(R.string.file_change_moved_path, it, entry.path) } ?: entry.path
+            val path = entry.fromPath?.let { stringResource(Res.string.file_change_moved_path, it, entry.path) } ?: entry.path
             val typeLabel = fileChangeTypeLabel(entry.change)
-            val description = stringResource(R.string.file_change_row_a11y, typeLabel, path)
+            val description = stringResource(Res.string.file_change_row_a11y, typeLabel, path)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -386,7 +414,7 @@ internal fun WorkspaceChangesList(changes: WorkspaceChangeList, modifier: Modifi
         }
         if (changes.truncated) {
             Text(
-                text = stringResource(R.string.file_change_workspace_changes_truncated),
+                text = stringResource(Res.string.file_change_workspace_changes_truncated),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = InfinitySpacing.XSmall),

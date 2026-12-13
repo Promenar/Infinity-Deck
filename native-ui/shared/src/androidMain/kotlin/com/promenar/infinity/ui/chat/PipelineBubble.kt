@@ -193,10 +193,6 @@ fun buildPipelineGroups(allMessages: List<Message>): List<PipelineGroup> {
     return groups
 }
 
-/** 只在会话记录中显示的会话消息条目与暂停标记。 */
-internal val Message.isSessionTimelineRecord: Boolean
-    get() = com.promenar.infinity.data.branch.SessionMessageStore.isTimelineRecord(name)
-
 internal fun messageCopyOverride(
     onCopy: ((String) -> Unit)?,
     content: String
