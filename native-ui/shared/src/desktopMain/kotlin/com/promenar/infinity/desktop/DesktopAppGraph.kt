@@ -361,6 +361,9 @@ class DesktopAppGraph private constructor(
                 skillRepository = skillRepository,
             )
         }
+        runCatching {
+            com.promenar.infinity.onboarding.settleStaleOnboardingFirstChat(onboardingStateStore, database)
+        }
         ragRuntime = DesktopWave3RagLibraryRuntime.create(
             database, platformPaths, preferences, providerManager, providerRouter, sessionExecutionGate,
             ensureLibraryRoot = ::ensureLibraryRoot,
@@ -468,6 +471,20 @@ class DesktopAppGraph private constructor(
 
     private suspend fun afterRestore() {
         wave1.reloadAfterRestore()
+        runCatching {
+            com.promenar.infinity.onboarding.settleOnboardingRestore(
+                store = onboardingStateStore,
+                committed = true,
+                persistLanguage = { tag -> localeStore.apply(tag, platformServices.localeController) },
+            )
+            com.promenar.infinity.onboarding.settleStaleOnboardingFirstChat(onboardingStateStore, database)
+        }
+        runCatching {
+            DesktopChromeMcpPreset.ensureSeeded(
+                preferences = preferences.open(com.promenar.infinity.util.LocaleStore.PREFERENCES_NAME),
+                skillRepository = skillRepository,
+            )
+        }
         providerStore.reload()
         wave2S2.reloadAfterRestore()
         wave4StoryRecording.reloadRecording()

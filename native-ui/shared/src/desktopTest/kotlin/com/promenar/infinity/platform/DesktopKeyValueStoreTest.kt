@@ -110,4 +110,38 @@ class DesktopKeyValueStoreTest {
         assertEquals(1, store.getInt("old"))
         assertEquals(2, store.getInt("new"))
     }
+
+    @Test fun `大型偏好文件高频读取走内存缓存且外部原子替换立即失效`() {
+        val store = DesktopKeyValueStoreFactory(directory).open("large_settings")
+        store.edit(commit = true) {
+            repeat(1_200) { i ->
+                putString("model_info_provider::$i::name", "Model Name $i with descriptive metadata")
+                putInt("model_info_provider::$i::context", 128_000 + i)
+                putBoolean("model_info_provider::$i::enabled", i % 2 == 0)
+            }
+        }
+        val file = directory.resolve("large_settings.json")
+        assertTrue(file.length() > 250_000L, "期望测试偏好文件超过 250 KB，实际=${file.length()}")
+
+        val startNanos = System.nanoTime()
+        repeat(10_000) { idx ->
+            val i = idx % 1_200
+            assertEquals(128_000 + i, store.getInt("model_info_provider::$i::context", -1))
+        }
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
+        assertTrue(elapsedMs < 3_000L, "10,000 次大型偏好读取耗时过高：${elapsedMs}ms（疑似退化为逐次读盘解析）")
+
+        // 外部跨工厂或备份恢复原子替换文件后，旧句柄必须立即可见新内容。
+        val secondHandle = DesktopKeyValueStoreFactory(directory).open("large_settings")
+        assertTrue(secondHandle.edit().putString("external_marker", "after_restore").commit())
+        assertEquals("after_restore", store.getString("external_marker"))
+
+        // 绕过工厂直接对磁盘文件做原子替换，同样必须通过 fileKey/mtime/size 立即失效缓存。
+        com.promenar.infinity.utils.AtomicFileOps.writeTextAtomically(
+            file,
+            """{"raw_override":{"type":"string","value":"from_disk"}}""",
+        )
+        assertEquals("from_disk", store.getString("raw_override"))
+        assertNull(store.getString("external_marker"))
+    }
 }

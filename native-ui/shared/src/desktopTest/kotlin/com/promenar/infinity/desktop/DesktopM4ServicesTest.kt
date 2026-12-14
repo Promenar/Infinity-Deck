@@ -86,7 +86,11 @@ class DesktopM4ServicesTest {
             assertEquals(2, messages.size)
             eventually { chat.sessions.value.single { it.id == session }.isGenerating.not() }
             chat.regenerateLast(session)
-            eventually { graph.database.messageDao().getBySession(session).lastOrNull()?.status == "completed" && chat.sessions.value.none { it.isGenerating } }
+            eventually {
+                val rows = graph.database.messageDao().getBySession(session)
+                rows.size == 2 && rows.last().role == "assistant" && rows.last().status == "completed" &&
+                    chat.sessions.value.none { it.isGenerating }
+            }
             assertEquals(2, graph.database.messageDao().countBySession(session))
             val agent = chat.agents.value.first { it.name == "测试助手" }
             chat.upsertAgent(agent.copy(systemPrompt = "合成系统提示"))

@@ -276,7 +276,8 @@ class DesktopPlatformServicesTest {
                 } finally {
                     bytes.fill(0)
                 }
-                assertEquals(recording, it.recordingStore.restore().single())
+                // 后台录音库同步会异步填充 pendingDocumentHash，断言持久化的录音核心字段完整回读。
+                assertEquals(recording, it.recordingStore.restore().single().copy(pendingDocumentHash = null))
             }
         } finally {
             secrets.close()

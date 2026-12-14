@@ -39,6 +39,7 @@ class SyncSessionController internal constructor(
     private val mutable = MutableStateFlow(SyncUiSnapshot())
     val state: StateFlow<SyncUiSnapshot> = mutable.asStateFlow()
     private var active: Operation? = null
+    private var restarting = false
     private var estimation: Job? = null
     private var selectedLayers = SyncDefaults.DEFAULT_LAYERS
     private var selectedChannel = SyncChannelMode.LAN
@@ -117,15 +118,19 @@ class SyncSessionController internal constructor(
 
     fun requestPendingRestart(): Boolean = synchronized(lock) {
         val snapshot = mutable.value
-        if (active != null || snapshot.role != SyncRole.RECEIVER ||
+        if (active != null || restarting || snapshot.role != SyncRole.RECEIVER ||
             snapshot.session != SyncSessionState.ReadyToRestart && snapshot.session != SyncSessionState.Completed
         ) return false
+        restarting = true
         scope.launch {
             try {
                 restart()
                 mutable.update { if (it.operationId == snapshot.operationId) it.copy(session = SyncSessionState.Completed) else it }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                logSyncFailure("restart_apply", error.syncError(SyncError.RESTORE), error)
                 // 保留已授权的恢复，等待下次进入应用或再次发起重启。
+            } finally {
+                synchronized(lock) { restarting = false }
             }
         }
         true
@@ -195,7 +200,13 @@ class SyncSessionController internal constructor(
                 directory?.let { if (runCatching { BackupStreams.deleteTree(it) }.isFailure) error = SyncError.RESTORE }
                 if (role == SyncRole.RECEIVER && operation.durable) {
                     publish(operation, SyncSessionState.ReadyToRestart)
-                    val result = if (runCatching { restart() }.isSuccess) SyncSessionState.Completed else SyncSessionState.ReadyToRestart
+                    val result = try {
+                        restart()
+                        SyncSessionState.Completed
+                    } catch (restartError: Exception) {
+                        logSyncFailure("restart_apply", restartError.syncError(SyncError.RESTORE), restartError)
+                        SyncSessionState.ReadyToRestart
+                    }
                     finish(operation, result)
                 } else {
                     val failure = error ?: operation.failure

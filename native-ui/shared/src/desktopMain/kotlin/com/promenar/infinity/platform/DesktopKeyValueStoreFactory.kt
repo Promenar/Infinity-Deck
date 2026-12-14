@@ -2,9 +2,13 @@ package com.promenar.infinity.platform
 
 import com.promenar.infinity.utils.AtomicFileOps
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,9 +33,21 @@ class DesktopKeyValueStoreFactory(private val prefsDir: File) : KeyValueStoreFac
     }
 }
 
+private data class DesktopPrefsFileStamp(
+    val fileKey: Any?,
+    val lastModifiedNanos: Long,
+    val size: Long,
+)
+
+private data class DesktopPrefsCachedState(
+    val stamp: DesktopPrefsFileStamp?,
+    val values: MutableMap<String, Any>,
+)
+
 private class DesktopKeyValueStore(override val name: String, private val file: File) : KeyValueStore {
-    private val lock = locks.computeIfAbsent(file.canonicalPath) { Any() }
-    private val changes = notifications.computeIfAbsent(file.canonicalPath) {
+    private val canonicalPath = file.canonicalPath
+    private val lock = locks.computeIfAbsent(canonicalPath) { Any() }
+    private val changes = notifications.computeIfAbsent(canonicalPath) {
         MutableSharedFlow<String?>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     }
     override fun observeKeys(): Flow<String?> = changes
@@ -53,10 +69,39 @@ private class DesktopKeyValueStore(override val name: String, private val file: 
     }
     override fun edit(): KeyValueEditor = Editor()
 
+    private fun readFileStamp(): DesktopPrefsFileStamp? {
+        val attrs = try {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+        } catch (_: NoSuchFileException) {
+            return null
+        }
+        if (!attrs.isRegularFile) {
+            throw IOException("偏好文件不是常规文件：${file.name}")
+        }
+        return DesktopPrefsFileStamp(
+            fileKey = attrs.fileKey(),
+            lastModifiedNanos = attrs.lastModifiedTime().to(TimeUnit.NANOSECONDS),
+            size = attrs.size(),
+        )
+    }
+
+    /**
+     * 基于文件元数据（inode/fileKey + 修改纳秒 + 字节数）校验的内存缓存：
+     * 消除大型偏好文件（如数 MB 的模型元数据）逐键重复读盘与反序列化，同时对外部原子替换、删除与损坏零延迟失效。
+     */
     private fun readState(): MutableMap<String, Any> {
-        if (!file.exists()) return linkedMapOf()
+        val stamp = readFileStamp()
+        if (stamp == null) {
+            val empty = linkedMapOf<String, Any>()
+            states[canonicalPath] = DesktopPrefsCachedState(null, empty)
+            return empty
+        }
+        val cached = states[canonicalPath]
+        if (cached != null && cached.stamp == stamp) {
+            return cached.values
+        }
         val text = file.readText()
-        return try {
+        val parsed = try {
             Json.parseToJsonElement(text).jsonObject.mapValuesTo(linkedMapOf()) { (_, node) ->
                 val entry = node.jsonObject
                 val value = entry.getValue("value")
@@ -71,17 +116,22 @@ private class DesktopKeyValueStore(override val name: String, private val file: 
                 }
             }
         } catch (_: IllegalArgumentException) {
-            quarantine()
+            return quarantine()
         } catch (_: IllegalStateException) {
-            quarantine()
+            return quarantine()
         } catch (_: NoSuchElementException) {
-            quarantine()
+            return quarantine()
         }
+        states[canonicalPath] = DesktopPrefsCachedState(stamp, parsed)
+        return parsed
     }
+
     private fun quarantine(): MutableMap<String, Any> {
         // 保留损坏原件以供人工恢复，不把原始内容写进日志。
         Files.move(file.toPath(), file.resolveSibling("${file.name}.${UUID.randomUUID()}.corrupt").toPath())
-        return linkedMapOf()
+        val empty = linkedMapOf<String, Any>()
+        states[canonicalPath] = DesktopPrefsCachedState(null, empty)
+        return empty
     }
     private fun encode(values: Map<String, Any>): String = buildJsonObject {
         values.toSortedMap().forEach { (key, value) ->
@@ -118,20 +168,22 @@ private class DesktopKeyValueStore(override val name: String, private val file: 
         override fun commit(): Boolean = synchronized(lock) {
             try {
                 val before = readState()
-                val after = if (clearFirst) linkedMapOf() else before.toMutableMap()
+                val after = if (clearFirst) linkedMapOf() else LinkedHashMap(before)
                 updates.forEach { (key, value) -> if (value == null) after.remove(key) else after[key] = value }
                 AtomicFileOps.writeTextAtomically(file, encode(after))
+                states[canonicalPath] = DesktopPrefsCachedState(readFileStamp(), after)
                 if (clearFirst) changes.tryEmit(null)
                 updates.keys.filter { before[it] != after[it] }.forEach { changes.tryEmit(it) }
                 updates.clear()
                 clearFirst = false
                 true
-            } catch (_: java.io.IOException) { false }
+            } catch (_: IOException) { false }
         }
     }
     private fun copyValue(value: Any): Any = if (value is Set<*>) value.toSet() else value
     companion object {
         private val locks = ConcurrentHashMap<String, Any>()
         private val notifications = ConcurrentHashMap<String, MutableSharedFlow<String?>>()
+        private val states = ConcurrentHashMap<String, DesktopPrefsCachedState>()
     }
 }
