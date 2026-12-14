@@ -9,6 +9,7 @@ import java.io.OutputStream
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -55,13 +56,8 @@ internal class SyncEphemeralTls private constructor(
     companion object {
         fun create(): SyncEphemeralTls {
             val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-            val name = X500Principal("CN=Infinity Deck Sync")
             val now = System.currentTimeMillis()
-            val builder = JcaX509v3CertificateBuilder(name, BigInteger(1, syncRandomBytes(16)).setBit(127),
-                Date(now - 60_000), Date(now + 60L * 60 * 1000), name, pair.public)
-            val holder = builder.build(EcdsaContentSigner(pair.private))
-            val cert = CertificateFactory.getInstance("X.509")
-                .generateCertificate(ByteArrayInputStream(holder.encoded)) as X509Certificate
+            val cert = buildSelfSignedEcCertificate(pair, "Infinity Deck Sync", now - 60_000, now + 60L * 60 * 1000)
             val password = CharArray(0)
             val ks = KeyStore.getInstance("PKCS12").apply {
                 load(null, null)
@@ -93,22 +89,6 @@ internal class SyncEphemeralTls private constructor(
         }
     }
 
-    private class EcdsaContentSigner(privateKey: PrivateKey) : ContentSigner {
-        private val signature = Signature.getInstance("SHA256withECDSA").apply { initSign(privateKey) }
-        private val stream = object : OutputStream() {
-            override fun write(value: Int) = signature.update(value.toByte())
-
-            override fun write(bytes: ByteArray, offset: Int, length: Int) =
-                signature.update(bytes, offset, length)
-        }
-
-        override fun getAlgorithmIdentifier() = AlgorithmIdentifier(X9ObjectIdentifiers.ecdsa_with_SHA256)
-
-        override fun getOutputStream(): OutputStream = stream
-
-        override fun getSignature(): ByteArray = signature.sign()
-    }
-
     /** 点对点临时自签名证书强制校验二维码公钥 SHA-256 指纹，不走公共 CA 链。 */
     private class PinnedPublicKeyTrust(private val expected: ByteArray) : X509TrustManager {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -125,3 +105,35 @@ internal class SyncEphemeralTls private constructor(
 }
 
 internal fun syncSha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+internal fun buildSelfSignedEcCertificate(
+    pair: KeyPair,
+    subjectCn: String,
+    notBeforeMillis: Long,
+    notAfterMillis: Long,
+): X509Certificate {
+    val name = X500Principal("CN=$subjectCn")
+    val builder = JcaX509v3CertificateBuilder(
+        name, BigInteger(1, syncRandomBytes(16)).setBit(127),
+        Date(notBeforeMillis), Date(notAfterMillis), name, pair.public,
+    )
+    val holder = builder.build(EcdsaContentSigner(pair.private))
+    return CertificateFactory.getInstance("X.509")
+        .generateCertificate(ByteArrayInputStream(holder.encoded)) as X509Certificate
+}
+
+private class EcdsaContentSigner(privateKey: PrivateKey) : ContentSigner {
+    private val signature = Signature.getInstance("SHA256withECDSA").apply { initSign(privateKey) }
+    private val stream = object : OutputStream() {
+        override fun write(value: Int) = signature.update(value.toByte())
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) =
+            signature.update(bytes, offset, length)
+    }
+
+    override fun getAlgorithmIdentifier() = AlgorithmIdentifier(X9ObjectIdentifiers.ecdsa_with_SHA256)
+
+    override fun getOutputStream(): OutputStream = stream
+
+    override fun getSignature(): ByteArray = signature.sign()
+}

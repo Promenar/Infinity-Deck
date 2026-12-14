@@ -466,6 +466,7 @@ kotlin {
             implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
             implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
             implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
+            implementation("org.jmdns:jmdns:3.6.5")
         }
 
         androidMain {
