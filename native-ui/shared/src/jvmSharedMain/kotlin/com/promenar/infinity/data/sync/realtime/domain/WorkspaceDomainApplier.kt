@@ -11,7 +11,11 @@ import java.security.MessageDigest
 import kotlinx.serialization.json.*
 
 internal val workspaceTable = SyncTable("workspaces", listOf("id"), fields("id:s kind:s display_name:s location:s created_at:i"))
-private val externalWorkspaceKinds = setOf(WorkspaceEntity.KIND_SHARED, WorkspaceEntity.KIND_LINUX_HOME)
+internal val externalWorkspaceKinds = setOf(WorkspaceEntity.KIND_SHARED, WorkspaceEntity.KIND_LINUX_HOME)
+internal val portableWorkspaceKinds = setOf(WorkspaceEntity.KIND_PROJECT, "branch_shared")
+
+internal fun isSyncWorkspaceId(id: String): Boolean =
+    safeWorkspaceId(id) || id.startsWith("branch-shared:") && safeWorkspaceId(id.removePrefix("branch-shared:"))
 
 internal fun workspacePayload(row: JsonObject): JsonObject = buildJsonObject {
     put("workspaceId", row.getValue("id"))
@@ -23,13 +27,6 @@ internal fun workspacePayload(row: JsonObject): JsonObject = buildJsonObject {
 
 internal fun digestHex(bytes: ByteArray): String =
     bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-
-private fun unboundWorkspaceLocation(kind: String, id: String): String {
-    val placeholder = "/.infinity-unbound-remote/$id"
-    if (kind == WorkspaceEntity.KIND_SHARED) return placeholder
-    // Linux 工作区需要合法容器根目录和环境代次，零代次永远无法匹配真实环境。
-    return "/home$placeholder#nx1:00000000-0000-0000-0000-000000000000|${"0".repeat(64)}"
-}
 
 internal fun isUnboundWorkspacePath(path: String) =
     path.startsWith("/.infinity-unbound-remote/") || path.startsWith("/home/.infinity-unbound-remote/")
@@ -45,7 +42,7 @@ class WorkspaceDomainApplier : DomainApplier {
 
     override fun validate(mutation: Mutation) {
         mutation.requireDomain(domain)
-        require(safeWorkspaceId(mutation.entityId) && mutation.recordKey == "meta") { "工作区记录键无效" }
+        require(isSyncWorkspaceId(mutation.entityId) && mutation.recordKey == "meta") { "工作区记录键无效" }
         if (mutation.deletedAtMs != null) return
         val row = mutation.json().objectValue()
         row.requireKeys("workspaceId", "kind", "displayName", "createdAt", "portableLocation")
@@ -54,7 +51,7 @@ class WorkspaceDomainApplier : DomainApplier {
         require(row["workspaceId"].requiredText() == mutation.entityId &&
             when (kind) {
                 in externalWorkspaceKinds -> location == null
-                WorkspaceEntity.KIND_PROJECT, "branch_shared" -> location != null &&
+                in portableWorkspaceKinds -> location != null &&
                     WorkspaceEntity.isValidLocation(kind, location) && location != "." && location != ".."
                 else -> false
             }) { "工作区位置不符合可移植格式" }
@@ -67,24 +64,20 @@ class WorkspaceDomainApplier : DomainApplier {
         if (mutation.isCapturedLocalWrite()) return MergeResult.MERGED
         val db = tx.database
         val id = mutation.entityId
+        val currentKind = db.workspaceKind(id)
+        if (currentKind in externalWorkspaceKinds) return MergeResult.IDEMPOTENT_NOOP
         if (mutation.deletedAtMs != null) {
             workspaceTable.delete(db, id)
             return MergeResult.MERGED
         }
         val value = mutation.json().objectValue()
         val kind = value["kind"].requiredText()
-        val location = value["portableLocation"].textValue()
-        val current = workspaceTable.read(db, id)
-        if (current != null && (kind in externalWorkspaceKinds || current["kind"].textValue() in externalWorkspaceKinds)) {
-            db.executeBoundSql("UPDATE workspaces SET display_name = ? WHERE id = ?", arrayOf(value["displayName"].requiredText(), id))
-        } else {
-            val target = if (location != null) chooseLocation(db, id, kind, location)
-                else unboundWorkspaceLocation(kind, id)
-            workspaceTable.upsert(db, JsonObject(mapOf(
-                "id" to JsonPrimitive(id), "kind" to JsonPrimitive(kind), "location" to JsonPrimitive(target),
-                "displayName" to value.getValue("displayName"), "createdAt" to value.getValue("createdAt"),
-            )))
-        }
+        if (kind in externalWorkspaceKinds) return MergeResult.IDEMPOTENT_NOOP
+        val location = chooseLocation(db, id, kind, value["portableLocation"].requiredText())
+        workspaceTable.upsert(db, JsonObject(mapOf(
+            "id" to JsonPrimitive(id), "kind" to JsonPrimitive(kind), "location" to JsonPrimitive(location),
+            "displayName" to value.getValue("displayName"), "createdAt" to value.getValue("createdAt"),
+        )))
         return MergeResult.MERGED
     }
 
@@ -109,6 +102,19 @@ class WorkspaceDomainApplier : DomainApplier {
         }
 }
 
+internal suspend fun InfinityDatabase.workspaceKind(id: String): String? =
+    withReadSql("SELECT kind FROM workspaces WHERE id = ?", arrayOf(id)) { row ->
+        if (row.step()) row.getString(0) else null
+    }
+
+internal suspend fun InfinityDatabase.hasLocalExternalWorkspace(id: String?): Boolean {
+    if (id == null) return false
+    return withReadSql("SELECT kind, location FROM workspaces WHERE id = ?", arrayOf(id)) { row ->
+        row.step() && row.getString(0) in externalWorkspaceKinds &&
+            WorkspaceEntity.isValidLocation(row.getString(0), row.getString(1)) && !isUnboundWorkspacePath(row.getString(1))
+    }
+}
+
 class LocalWorkspaceBindingStore(private val database: InfinityDatabase) {
     suspend fun read(sessionId: String): SessionLocalWorkspaceBindingEntity? =
         database.realtimeSyncDao().workspaceBinding(sessionId)
@@ -120,14 +126,33 @@ class LocalWorkspaceBindingStore(private val database: InfinityDatabase) {
 
     suspend fun remove(sessionId: String) = database.realtimeSyncDao().deleteWorkspaceBinding(sessionId)
 
+    internal suspend fun switch(sessionId: String, target: WorkspaceEntity?, persist: suspend () -> Unit) =
+        database.runInDatabaseTransaction {
+            check(database.sessionDao().getById(sessionId) != null) { "会话不存在" }
+            val workspace = target?.let {
+                checkNotNull(database.workspaceDao().getById(it.id)) { "工作区登记已删除" }.also { current ->
+                    check(current.kind == it.kind && current.location == it.location) { "工作区登记已变化" }
+                }
+            }
+            if (workspace != null && workspace.kind in externalWorkspaceKinds) {
+                put(SessionLocalWorkspaceBindingEntity(sessionId, workspace.id, workspace.location, System.currentTimeMillis()))
+            } else {
+                database.executeBoundSql(
+                    "UPDATE session_local_workspace_bindings SET workspace_id = NULL WHERE session_id = ? AND workspace_id IS NOT NULL",
+                    arrayOf(sessionId),
+                )
+            }
+            persist()
+        }
+
     suspend fun initializeExisting() = database.runInDatabaseTransaction {
         database.executeBoundSql(
             """INSERT OR IGNORE INTO session_local_workspace_bindings (session_id, workspace_id, local_path, updated_at_ms)
-               SELECT s.id, s.workspace_id, COALESCE(NULLIF(s.workspace_path, ''), w.location), s.updated_at
+               SELECT s.id, w.id, COALESCE(w.location, NULLIF(s.workspace_path, '')), s.updated_at
                FROM sessions s LEFT JOIN workspaces w ON s.workspace_id = w.id AND w.kind IN ('shared', 'linux_home')
-               WHERE COALESCE(NULLIF(s.workspace_path, ''), w.location) IS NOT NULL
-                 AND COALESCE(NULLIF(s.workspace_path, ''), w.location) NOT LIKE '/.infinity-unbound-remote/%'
-                 AND COALESCE(NULLIF(s.workspace_path, ''), w.location) NOT LIKE '/home/.infinity-unbound-remote/%'""",
+               WHERE COALESCE(w.location, NULLIF(s.workspace_path, '')) IS NOT NULL
+                 AND COALESCE(w.location, NULLIF(s.workspace_path, '')) NOT LIKE '/.infinity-unbound-remote/%'
+                 AND COALESCE(w.location, NULLIF(s.workspace_path, '')) NOT LIKE '/home/.infinity-unbound-remote/%'""",
         )
     }
 }

@@ -70,6 +70,7 @@ import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.DesktopWorkspaceFiles
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
+import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
 import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
 import com.promenar.infinity.desktop.service.*
 import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
@@ -177,7 +178,17 @@ class DesktopAppGraph private constructor(
     // 与现有桌面服务使用同一 Room 句柄，仓储写入会进入既有会话观察流。
     val agentRepository = AgentRepository(database.agentDao(), database.agentRuleRevisionDao(), database)
     val parameterSchemeRepository = ParameterSchemeRepository(database.parameterSchemeDao())
-    val sessionRepository = SessionRepository(database.sessionDao(), database.messageDao(), database = database)
+    private val localWorkspaceBindings = LocalWorkspaceBindingStore(database)
+    val sessionRepository: SessionRepository = object :
+        SessionRepository(database.sessionDao(), database.messageDao(), database = database) {
+        override suspend fun updatePartial(id: String, updates: Map<String, Any?>) {
+            if ("workspaceId" !in updates) return super.updatePartial(id, updates)
+            val workspace = (updates["workspaceId"] as? String)?.let {
+                checkNotNull(this@DesktopAppGraph.database.workspaceDao().getById(it)) { "工作区登记已删除" }
+            }
+            localWorkspaceBindings.switch(id, workspace) { super.updatePartial(id, updates) }
+        }
+    }
     val messageRepository = MessageRepository(database.messageDao())
     val skillRepository get() = wave4SysSync.skillRepository
     val stateBoardRepository = StateBoardRepository(database)
@@ -208,7 +219,10 @@ class DesktopAppGraph private constructor(
             database.fileEntryDao().getActiveByUuid(source, source)?.takeIf {
                 it.isDirectory && it.parentUuid == null && it.materializedPath == "/"
             }?.physicalRootPath?.let(::File)
-        })
+        }, localWorkspaceBindings = localWorkspaceBindings)
+
+    internal fun observeWorkspaceChanges() =
+        database.invalidationTracker.createFlow("sessions", "workspaces", "session_local_workspace_bindings")
 
     private val sessionDeletion by lazy { DesktopSessionDeletion(this, sessionExecutionGate) }
 
@@ -234,14 +248,20 @@ class DesktopAppGraph private constructor(
         messageRepository, sessionRepository, s2WorkspaceFiles, agentName = { agentRepository.getById(it)?.name })
 
     private val gitDirectory = paths.cachesDir.resolve("git-inspect")
-    private val gitRunner = DesktopGitInspection(platformAssets, seatbeltExecutor, gitDirectory)
+    private val gitRunner = DesktopGitInspection(seatbeltExecutor, gitDirectory)
     private val gitInspector = GitInspector(gitRunner, gitRunner, { gitDirectory })
     private val gitLocator = SessionGitWorkspaceLocator(
-        sessionWorkspaceResolver::resolve,
-        privateRoot = { id -> requireNotNull(database.sessionDao().getById(id)?.workspacePath) { "会话缺少工作区目录" } },
+        ::resolveS2Workspace,
+        privateRoot = { id ->
+            database.sessionDao().getById(id)?.workspacePath?.takeIf(String::isNotBlank)
+                ?: ensurePrivateRoot(id).physicalRootPath
+        },
     )
     val gitChangesService = GitChangesService(gitLocator::locate, gitInspector)
-    val gitStatusCache = DefaultGitStatusCache(gitLocator::locate, gitChangesService::statusTarget, workspaceServicesScope)
+    val gitStatusCache = DefaultGitStatusCache(
+        gitLocator::locate, gitChangesService::statusTarget, workspaceServicesScope,
+        workspaceChanges = { observeWorkspaceChanges() },
+    )
 
     private val mediaLock = Mutex()
     private val workspaceHttp = OkHttpClient()
@@ -289,8 +309,7 @@ class DesktopAppGraph private constructor(
         val target = row?.worktreeDirectory ?: return sessionWorkspaceResolver.resolve(sessionId)
         val id = "branch-worktree:$sessionId"
         return try {
-            val workspaceId = requireNotNull(row.workspaceId) { "分支缺少已授权工作区" }
-            val parent = sessionWorkspaceResolver.resolveWorkspace(workspaceId) as? SessionWorkspace.Directory
+            val parent = sessionWorkspaceResolver.resolveBinding(row.id, row.workspaceId) as? SessionWorkspace.Directory
                 ?: error("分支的授权工作区不可用")
             val root = DesktopWorkspaceAccess.root(target)
             require(root.toPath().startsWith(parent.root.toPath()) && root != parent.root) { "分支目录越出授权工作区" }
@@ -370,6 +389,7 @@ class DesktopAppGraph private constructor(
     private fun currentEmbeddingSpaceKey() = if (::ragRuntime.isInitialized) wave3.embeddingSpaceKey() else null
 
     private suspend fun assemble(embeddingHttp: HttpClient?) {
+        if (backupRuntime.state.value == BackupStartupState.Ready) LegacyForeignWorkspaceCleanup(database).recover()
         platformRuntime = DesktopPlatformServices(
             paths, database, secretStore, platformPaths, platformAssets, preferences, installGlobalTimeouts,
         )
@@ -432,8 +452,9 @@ class DesktopAppGraph private constructor(
                 }) { "会话工作区根引用无效" }
             }
             if (existing == null) wave4SysSync.requireWritable()
+            val legacyPath = row.workspacePath?.takeIf { it.isNotBlank() && row.workspaceId == null }
             val root = if (existing != null) DesktopWorkspaceAccess.root(existing.physicalRootPath)
-            else if (row.workspacePath != null && row.workspaceId == null) DesktopWorkspaceAccess.root(row.workspacePath)
+            else if (legacyPath != null) DesktopWorkspaceAccess.root(legacyPath)
             else paths.workspacesDir.resolve(Sha256Utils.hash(sessionId)).let {
                 Files.createDirectories(it.toPath())
                 DesktopWorkspaceAccess.root(it.path)

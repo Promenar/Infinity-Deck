@@ -6,12 +6,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileLocationCapabilities
 import com.promenar.infinity.domain.files.FileLocationKind
+import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileManagerServices
 import com.promenar.infinity.domain.files.FileOpCode
 import com.promenar.infinity.domain.files.FileOpException
@@ -32,11 +34,13 @@ import java.security.MessageDigest
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import java.util.zip.ZipEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 internal val LocalDesktopResourceExplorerGraph = staticCompositionLocalOf<DesktopAppGraph?> { null }
@@ -67,15 +71,16 @@ internal actual fun rememberPlatformResourceExplorerServices(sessionId: String):
     val graph = LocalDesktopResourceExplorerGraph.current
     return remember(graph, sessionId) {
         ResourceExplorerPlatformServices(
-            fileManagerServices = DesktopSessionFileManagerServices(graph),
+            fileManagerServices = DesktopSessionFileManagerServices(graph, sessionId),
             externalFolderManager = null,
         )
     }
 }
 
 /** 桌面端会话资源管理器：直连 [DesktopAppGraph] 对应的真实工作区目录，支持浏览、搜索、预览与常规文件操作。 */
-private class DesktopSessionFileManagerServices(
+internal class DesktopSessionFileManagerServices(
     private val graph: DesktopAppGraph?,
+    private val ownerSessionId: String,
 ) : FileManagerServices {
     private val pinned = MutableStateFlow<List<FileRef>>(emptyList())
 
@@ -83,50 +88,19 @@ private class DesktopSessionFileManagerServices(
         object : com.promenar.infinity.domain.files.FileLocationsSource {
             override fun observeLibraryLocations(): Flow<List<FileLocation>> = flowOf(emptyList())
             override fun observeLinuxHome(): Flow<FileLocation?> = flowOf(null)
-            override fun observeSessionLocations(sessionId: String): Flow<List<FileLocation>> = flow {
-                val active = graph ?: run { emit(emptyList()); return@flow }
-                val root = resolveRootDir(active, sessionId)
-                if (root == null) {
-                    emit(emptyList())
-                    return@flow
-                }
-                val workspace = runCatching { active.resolveS2Workspace(sessionId) }.getOrNull()
-                val title = when (workspace) {
-                    is SessionWorkspace.Directory -> workspace.workspace.displayName
-                    else -> root.name.ifBlank { "会话工作区" }
-                }
-                val kind = when (workspace) {
-                    is SessionWorkspace.Directory -> FileLocationKind.PROJECT
-                    else -> FileLocationKind.SESSION_WORKSPACE
-                }
-                emit(
-                    listOf(
-                        FileLocation(
-                            id = "desktop-session:$sessionId",
-                            kind = kind,
-                            title = title,
-                            capabilities = FileLocationCapabilities(
-                                writable = true,
-                                deletable = true,
-                                archive = true,
-                                git = true,
-                                terminal = true,
-                                editable = true,
-                            ),
-                            sessionId = sessionId,
-                            displayPath = root.absolutePath,
-                            builtinExecutionPath = root.absolutePath,
-                        ),
-                    ),
-                )
+            override fun observeSessionLocations(sessionId: String): Flow<List<FileLocation>> {
+                val active = graph?.takeIf { sessionId == ownerSessionId } ?: return flowOf(emptyList())
+                return active.observeWorkspaceChanges()
+                    .map { resolveLocations(active, sessionId).map { it.location } }
+                    .distinctUntilChanged()
             }
         }
 
     override val operations: FileOperations = object : FileOperations {
         private suspend fun rootOf(locationId: String): File {
             val active = graph ?: throw FileOpException(FileOpCode.UNSUPPORTED, "未注入桌面应用图")
-            val sessionId = locationId.removePrefix("desktop-session:")
-            return resolveRootDir(active, sessionId) ?: throw FileOpException(FileOpCode.NOT_FOUND, "会话工作区不可用")
+            return resolveLocations(active, ownerSessionId).firstOrNull { it.location.id == locationId }?.root
+                ?: throw FileOpException(FileOpCode.NOT_FOUND, "会话工作区不可用")
         }
 
         private fun resolveWithin(root: File, relativePath: String): File {
@@ -459,13 +433,70 @@ private class DesktopSessionFileManagerServices(
         }
     }
 
-    private suspend fun resolveRootDir(graph: DesktopAppGraph, sessionId: String): File? = withContext(Dispatchers.IO) {
-        when (val resolved = runCatching { graph.resolveS2Workspace(sessionId) }.getOrNull()) {
-            is SessionWorkspace.Directory -> resolved.root
-            SessionWorkspace.Private -> runCatching { File(graph.ensurePrivateRoot(sessionId).physicalRootPath) }.getOrNull()
-            else -> null
+    private data class ResolvedLocation(val location: FileLocation, val root: File)
+
+    private suspend fun resolveLocations(active: DesktopAppGraph, sessionId: String): List<ResolvedLocation> =
+        withContext(Dispatchers.IO) {
+            val session = active.database.sessionDao().getById(sessionId) ?: return@withContext emptyList()
+            val workspace = active.resolveS2Workspace(sessionId)
+            val current = workspace as? SessionWorkspace.Directory
+            val privateRoot = if (workspace == SessionWorkspace.Private || session.workspaceRootUuid != null) {
+                try {
+                    File(active.ensurePrivateRoot(sessionId).physicalRootPath)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            buildList {
+                if (current != null) {
+                    val identity = Sha256Utils.hash(current.workspace.id + "\u0000" + current.root.path)
+                    val branch = session.worktreeDirectory != null
+                    add(location(
+                        sessionId, "desktop-workspace:$identity", current.root, current.workspace.displayName,
+                        if (branch) FileLocationKind.BRANCH_WORKTREE else FileLocationKind.PROJECT, secondary = false,
+                        workspace = current.workspace.takeUnless { branch },
+                    ))
+                }
+                if (privateRoot != null) {
+                    val secondary = workspace != SessionWorkspace.Private
+                    val id = if (secondary) {
+                        val scope = current?.root?.path ?: (workspace as? SessionWorkspace.Unavailable)?.workspaceId.orEmpty()
+                        "desktop-private:${Sha256Utils.hash(sessionId + "\u0000" + scope)}"
+                    } else "desktop-session:$sessionId"
+                    add(location(sessionId, id, privateRoot, session.title, FileLocationKind.SESSION_WORKSPACE, secondary))
+                }
+            }
         }
-    }
+
+    private fun location(
+        sessionId: String,
+        id: String,
+        root: File,
+        title: String,
+        kind: FileLocationKind,
+        secondary: Boolean,
+        workspace: WorkspaceEntity? = null,
+    ) = ResolvedLocation(
+        FileLocation(
+            id = id, kind = kind, title = title, sessionId = sessionId,
+            displayPath = root.absolutePath, builtinExecutionPath = root.absolutePath,
+            workspaceId = workspace?.id,
+            storageKind = when {
+                kind == FileLocationKind.BRANCH_WORKTREE -> FileLocationStorageKind.BRANCH_WORKTREE
+                workspace?.kind == WorkspaceEntity.KIND_SHARED -> FileLocationStorageKind.SHARED_STORAGE
+                workspace != null -> FileLocationStorageKind.APP_PROJECT
+                else -> FileLocationStorageKind.BUILTIN
+            },
+            isSecondarySessionPrivate = secondary,
+            capabilities = FileLocationCapabilities(
+                writable = true, deletable = true, archive = true, editable = true,
+                git = !secondary, terminal = !secondary,
+            ),
+        ),
+        root,
+    )
 
     private fun uniqueSibling(dir: File, name: String): File {
         var candidate = File(dir, name)

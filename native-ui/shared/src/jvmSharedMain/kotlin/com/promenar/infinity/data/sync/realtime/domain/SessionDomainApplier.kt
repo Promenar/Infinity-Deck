@@ -124,7 +124,12 @@ class SessionDomainApplier : DomainApplier {
                     arrayOf(meta["agentId"].requiredText(), meta["createdAt"].integerValue(), id))
             } else {
                 val columns = sessionFields.associate { field ->
-                    field.name to normalizeSessionField(field.column, meta[field.name] ?: defaultSessionField(field, meta.getValue("createdAt")))
+                    val incoming = meta[field.name] ?: defaultSessionField(field, meta.getValue("createdAt"))
+                    val projected = if (field.column == "workspace_id") {
+                        val kind = incoming.textValue()?.let { db.workspaceKind(it) }
+                        if (kind in portableWorkspaceKinds) incoming else JsonNull
+                    } else normalizeSessionField(field.column, incoming)
+                    field.name to projected
                 }
                 val staleParent = db.isDeletedParent(columns["parentSessionId"])
                 val detached = columns["parentSessionDeleted"] == JsonPrimitive(true) || staleParent
@@ -148,7 +153,28 @@ class SessionDomainApplier : DomainApplier {
             if (field.column in parentFields && sessionTable.read(db, id)?.get("parentSessionDeleted") == JsonPrimitive(true)) {
                 return MergeResult.IDEMPOTENT_NOOP
             }
-            val value = field.bind(normalizeSessionField(field.column, incoming))
+            val normalized = if (field.column == "workspace_id") {
+                val reference = incoming.textValue()
+                val kind = reference?.let { db.workspaceKind(it) }
+                if (reference != null && kind == null) {
+                    // 新端的项目登记可能晚到，旧端的外部目录 ID 则不会覆盖本机空间。
+                    return db.awaitDependency(mutation, recordDependency(SyncDomain.WORKSPACE, reference, "meta"))
+                }
+                val portable = if (kind in portableWorkspaceKinds) incoming else JsonNull
+                val local = db.realtimeSyncDao().workspaceBinding(id)?.workspaceId
+                val current = sessionTable.read(db, id)?.get("workspaceId").textValue()
+                if (portable == JsonNull && (db.hasLocalExternalWorkspace(local) || db.hasLocalExternalWorkspace(current))) {
+                    return MergeResult.MERGED
+                }
+                if (portable != JsonNull) {
+                    db.executeBoundSql(
+                        "UPDATE session_local_workspace_bindings SET workspace_id = NULL WHERE session_id = ? AND workspace_id IS NOT NULL",
+                        arrayOf(id),
+                    )
+                }
+                portable
+            } else normalizeSessionField(field.column, incoming)
+            val value = field.bind(normalized)
             db.executeBoundSql("UPDATE sessions SET ${field.column} = ? WHERE id = ?", arrayOf(value, id))
         }
         return MergeResult.MERGED

@@ -5,6 +5,8 @@ import com.promenar.infinity.data.local.db.dao.SessionDao
 import com.promenar.infinity.data.local.db.dao.WorkspaceDao
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
+import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
 import com.promenar.infinity.domain.storage.ExternalFolderBackend
 import com.promenar.infinity.domain.storage.ExternalFolderException
 import io.mockk.coEvery
@@ -38,6 +40,24 @@ class SessionWorkspaceResolverTest {
 
     private fun bind(workspaceId: String?) {
         sessions["s"] = SessionEntity("s", "agent", workspaceId = workspaceId, createdAt = 1, updatedAt = 1)
+    }
+
+    @Test fun `有效本机绑定优先于受管项目而失效时回退`() = runBlocking<Unit> {
+        val external = WorkspaceEntity("local", "shared", "共享", "/storage/emulated/0/Code", 1)
+        val project = WorkspaceEntity("project", "project", "项目", "repo", 1)
+        records[external.id] = external
+        records[project.id] = project
+        File(projects, project.location).mkdirs()
+        bind(project.id)
+        val local = mockk<LocalWorkspaceBindingStore> {
+            coEvery { read("s") } returns SessionLocalWorkspaceBindingEntity("s", external.id, external.location, 1)
+        }
+        val resolver = SessionWorkspaceResolver(sessionDao, workspaceDao, projects, shared, localWorkspaceBindings = local)
+        assertThat((resolver.resolve("s") as SessionWorkspace.Directory).workspace.id).isEqualTo(external.id)
+        shared.failure = ExternalFolderException("UNAVAILABLE", "共享目录不可达")
+        assertThat((resolver.resolve("s") as SessionWorkspace.Directory).workspace.id).isEqualTo(project.id)
+        bind(external.id)
+        assertThat(resolver.resolve("s")).isInstanceOf(SessionWorkspace.Unavailable::class.java)
     }
 
     @Test fun `未绑定或会话不存在时使用私有工作区`() = runBlocking<Unit> {

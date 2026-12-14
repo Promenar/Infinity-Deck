@@ -1,7 +1,9 @@
 package com.promenar.infinity.data.sync.realtime
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
@@ -14,6 +16,7 @@ import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerIntentClaimer
 import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerKey
 import com.promenar.infinity.data.sync.realtime.domain.syncJson
 import com.promenar.infinity.data.sync.realtime.store.RoomSyncOpLogStore
+import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -27,6 +30,39 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ConfigurationSessionStoryDomainTest {
+    @Test
+    fun `远端空值保留本机外部绑定而受管项目可以切换`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            val db = f.database
+            val external = WorkspaceEntity("local", "shared", "本机目录", "/local/workspace", 1)
+            val project = WorkspaceEntity("project", "project", "受管项目", "demo", 1)
+            db.workspaceDao().insert(external)
+            db.workspaceDao().insert(project)
+            db.agentDao().insert(AgentEntity("a", "助手", createdAt = 1, defaultWorkspaceId = external.id))
+            db.sessionDao().insert(SessionEntity("s", "a", workspaceId = external.id, createdAt = 1, updatedAt = 1))
+            db.realtimeSyncDao().putWorkspaceBinding(SessionLocalWorkspaceBindingEntity("s", external.id, external.location, 1))
+            suspend fun receive(workspace: JsonElement, clock: Long) {
+                f.receive(f.mutation(SyncDomain.SESSION, "s", "workspace_id", workspace.toString().encodeToByteArray(), clock))
+                f.receive(f.mutation(SyncDomain.CONFIGURATION, "agent:a", "default_workspace_id", workspace.toString().encodeToByteArray(), clock))
+            }
+
+            receive(JsonNull, 10)
+            assertThat(db.sessionDao().getById("s")?.workspaceId).isEqualTo(external.id)
+            assertThat(db.realtimeSyncDao().workspaceBinding("s")?.workspaceId).isEqualTo(external.id)
+            assertThat(db.agentDao().getById("a")?.defaultWorkspaceId).isEqualTo(external.id)
+
+            receive(JsonPrimitive("legacy-external"), 11)
+            assertThat(db.sessionDao().getById("s")?.workspaceId).isEqualTo(external.id)
+            assertThat(db.agentDao().getById("a")?.defaultWorkspaceId).isEqualTo(external.id)
+
+            receive(JsonPrimitive(project.id), 12)
+            assertThat(db.sessionDao().getById("s")?.workspaceId).isEqualTo(project.id)
+            assertThat(db.realtimeSyncDao().workspaceBinding("s")?.workspaceId).isNull()
+            assertThat(db.agentDao().getById("a")?.defaultWorkspaceId).isEqualTo(project.id)
+        }
+    }
+
     @Test
     fun `配置字段独立收敛并保护凭据和本机主机信任`(): Unit = runBlocking {
         DomainFixture().use { f ->

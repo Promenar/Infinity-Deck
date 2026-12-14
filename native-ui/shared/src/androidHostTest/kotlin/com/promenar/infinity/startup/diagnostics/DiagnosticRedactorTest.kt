@@ -6,6 +6,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class DiagnosticRedactorTest {
+    @Test fun `跨端目录清理诊断只导出动作和计数`() {
+        val allowed = mapOf(
+            "action" to JsonPrimitive("清理跨端遗留外部工作区"),
+            "cleanedCount" to JsonPrimitive(3),
+        )
+        val safe = DiagnosticRedactor.projectStructuredFields(
+            "realtime_sync.event", allowed + ("workspacePath" to JsonPrimitive("/storage/emulated/0/W1B")),
+        )
+        assertThat(safe).containsExactlyEntriesIn(allowed)
+    }
+
     @Test fun `运行环境交接诊断只暴露平台模式和换机标志`() {
         val event = "generation.runtime_handoff"
         val fields = mapOf(

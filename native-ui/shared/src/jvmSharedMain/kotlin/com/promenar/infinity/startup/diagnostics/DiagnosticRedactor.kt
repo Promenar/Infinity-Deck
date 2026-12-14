@@ -180,7 +180,7 @@ object DiagnosticRedactor {
     private val structuredFields = mapOf(
         "app.uncaught" to keys("exception"),
         SYNC_FAILURE_EVENT to keys("stage code backupReason backupDetail exception rule cause"),
-        "realtime_sync.event" to keys("action peerPrefix lane outcome lanInterface errorCode appliedSeq pairedCount nearbyCount"),
+        "realtime_sync.event" to keys("action peerPrefix lane outcome lanInterface errorCode appliedSeq pairedCount nearbyCount cleanedCount"),
         "llm.route" to keys("sessionId providerId protocol sessionHeaderInjected sessionHeaderName"),
         "llm.complete" to llmFields,
         "llm.error" to llmFields,
@@ -326,7 +326,7 @@ object DiagnosticRedactor {
         "启动", "停止", "启动失败", "运行失败", "恢复交接失败", "全局凭据策略", "对端凭据策略",
         "暂停对端", "恢复对端", "撤销", "收到撤销", "撤销通知未送达", "本机变更捕获失败",
         "同步维护失败", "建链失败", "发布局域网服务", "局域网服务发布失败", "发现变化", "局域网服务发现失败",
-        "清除旧版同步私有根引用",
+        "清除旧版同步私有根引用", "清理跨端遗留外部工作区",
         "等待配对确认", "配对激活", "配对失败", "复制链路已建立", "复制链路中断", "确认", "增量", "基准",
     )
     private val realtimePeerPrefix = Regex("[0-9a-f]{8}")
@@ -346,7 +346,7 @@ object DiagnosticRedactor {
             "outcome" -> value.takeIf { it.isString && (text == "成功" || text == "失败" || text == "开启" || text == "关闭") }
             "lanInterface" -> value.takeIf { it.isString && realtimeInterfaceName.matches(text) && safeLabel(text) == text }
             "errorCode" -> value.takeIf { it.isString && text in realtimeErrors }
-            "appliedSeq", "pairedCount", "nearbyCount" -> value.longOrNull?.takeIf { it >= 0 }?.let(::JsonPrimitive)
+            "appliedSeq", "pairedCount", "nearbyCount", "cleanedCount" -> value.longOrNull?.takeIf { it >= 0 }?.let(::JsonPrimitive)
             else -> null
         }
     }

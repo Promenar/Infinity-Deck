@@ -2,6 +2,7 @@ package com.promenar.infinity.desktop
 
 import com.promenar.infinity.data.document.DocumentWorkspaceBytesSaveResult
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageDocumentAttachment
 import com.promenar.infinity.data.model.MessageRole
@@ -18,6 +19,9 @@ import com.promenar.infinity.data.remote.protocol.PromptRequest
 import com.promenar.infinity.data.remote.protocol.PromptResponse
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.protocol.StreamChunk
+import com.promenar.infinity.domain.files.FileLocation
+import com.promenar.infinity.domain.files.FileOpCode
+import com.promenar.infinity.domain.files.FileOpException
 import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationRequest
@@ -30,12 +34,18 @@ import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.infra.util.Sha256Utils
+import com.promenar.infinity.ui.chat.DesktopSessionFileManagerServices
 import com.promenar.infinity.utils.InfinityLogger
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -47,6 +57,46 @@ import org.junit.jupiter.api.io.TempDir
 
 class DesktopWave2S2Test {
     @TempDir lateinit var temporary: Path
+
+    @Test
+    fun `检视器在初始不可用后订阅新绑定且定位到各自物理根`() = runBlocking<Unit> {
+        DesktopAppGraph.createEphemeral(paths()).use { graph ->
+            val sessionId = "inspector"
+            val session = SessionEntity(sessionId, "agent", workspaceId = "missing", createdAt = 1, updatedAt = 1)
+            graph.database.sessionDao().insert(session)
+            val manager = DesktopSessionFileManagerServices(graph, sessionId)
+            val updates = Channel<List<FileLocation>>(Channel.UNLIMITED)
+            val observer = launch { manager.locations.observeSessionLocations(sessionId).collect { updates.send(it) } }
+            val locations = updates.receiveAsFlow()
+            try {
+                assertTrue(withTimeout(5_000) { locations.first() }.isEmpty())
+                val sharedRoot = Files.createDirectory(temporary.resolve("外部目录")).toRealPath()
+                Files.writeString(sharedRoot.resolve("外部文件.txt"), "外部")
+                val shared = WorkspaceEntity("shared", WorkspaceEntity.KIND_SHARED, "目录", sharedRoot.toString(), 1)
+                graph.database.workspaceDao().insert(shared)
+                val privateRoot = graph.ensurePrivateRoot(sessionId)
+                Files.writeString(Path.of(privateRoot.physicalRootPath).resolve("私有文件.txt"), "私有")
+                graph.sessionRepository.updatePartial(sessionId, mapOf("workspaceId" to shared.id))
+                val (primary, secondary) = withTimeout(5_000) {
+                    locations.first { it.firstOrNull()?.workspaceId == shared.id && it.size == 2 }
+                }
+                assertEquals(shared.id, graph.database.realtimeSyncDao().workspaceBinding(sessionId)?.workspaceId)
+                assertTrue(secondary.isSecondarySessionPrivate)
+                assertEquals("外部文件.txt", manager.operations.list(primary.id, "/").single().name)
+                assertTrue(manager.operations.list(secondary.id, "/").any { it.name == "私有文件.txt" })
+
+                graph.sessionRepository.updatePartial(sessionId, mapOf("workspaceId" to null))
+                val privateOnly = withTimeout(5_000) { locations.first { it.singleOrNull()?.isSecondarySessionPrivate == false } }
+                assertTrue(manager.operations.list(privateOnly.single().id, "/").any { it.name == "私有文件.txt" })
+                assertEquals(null, graph.database.realtimeSyncDao().workspaceBinding(sessionId)?.workspaceId)
+                val stale = runCatching { manager.operations.list(primary.id, "/") }.exceptionOrNull()
+                assertEquals(FileOpCode.NOT_FOUND, (stale as? FileOpException)?.code)
+            } finally {
+                observer.cancelAndJoin()
+                updates.cancel()
+            }
+        }
+    }
 
     @Test
     fun `桌面拒绝悬空根且不提前创建目录`() = runBlocking<Unit> {

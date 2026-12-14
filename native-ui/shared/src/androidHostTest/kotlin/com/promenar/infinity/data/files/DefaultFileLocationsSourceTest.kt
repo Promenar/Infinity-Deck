@@ -32,6 +32,30 @@ import org.junit.rules.TemporaryFolder
 
 class DefaultFileLocationsSourceTest {
     @get:Rule val temp = TemporaryFolder()
+    @Test fun `桌面位置过滤旧占位并标记不可达的共享目录`() = runBlocking {
+        val lost = WorkspaceEntity("lost", WorkspaceEntity.KIND_SHARED, "共享", "/not-available", 1)
+        val placeholder = lost.copy(id = "placeholder", location = "/.infinity-unbound-remote/legacy")
+        val source = DefaultFileLocationsSource(
+            sessions = flowOf(listOf(SessionEntity("s", "a", createdAt = 1, updatedAt = 1))),
+            workspaces = flowOf(listOf(lost, placeholder)),
+            linuxReady = flowOf(false),
+            mounts = { flowOf(emptyList()) },
+            resolveSession = { SessionWorkspace.Private },
+            resolveWorkspace = { SessionWorkspace.Unavailable(it, lost, "目录不可用") },
+            mountAvailable = { false },
+            gitStatus = { GitInspectResult.Failure(GitInspectError.NotRepository) },
+            workspaceGitStatus = { GitInspectResult.Failure(GitInspectError.NotRepository) },
+            titles = LocationTitles("资料", "会话", "Linux"),
+            includeLinuxExecutionPaths = false,
+        )
+        val locations = source.observeLibraryLocations().first().associateBy { it.id }
+        assertTrue(locations.getValue("workspace:lost").accessLost)
+        assertFalse("workspace:placeholder" in locations)
+        assertFalse("workspace:placeholder" in source.observePinnableLocationIds().first())
+        assertNull(locations.getValue("skills:user").linuxExecutionPath)
+        assertNull(source.observeSessionLocations("s").first().single().linuxExecutionPath)
+    }
+
     @Test fun `存储空间挂载优先于同源会话引用且保留其他会话位置`() = runBlocking {
         val library = ExternalMount("lib", "docs", "real_path", "/fictional/docs", ExternalMountPaths.LIBRARY_SCOPE, 1)
         val reference = library.copy(id = "ref", sessionId = "session")

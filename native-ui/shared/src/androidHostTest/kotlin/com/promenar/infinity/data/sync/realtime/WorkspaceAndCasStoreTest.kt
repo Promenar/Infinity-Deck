@@ -1,7 +1,11 @@
 package com.promenar.infinity.data.sync.realtime
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
+import com.promenar.infinity.data.workspace.WorkspaceSwitchResult
+import com.promenar.infinity.data.workspace.switchSessionWorkspace
 import com.promenar.infinity.data.sync.realtime.cas.CasObjectState
 import com.promenar.infinity.data.sync.realtime.cas.CasObjectTooLargeException
 import com.promenar.infinity.data.sync.realtime.cas.CasPathPolicy
@@ -25,7 +29,39 @@ class WorkspaceAndCasStoreTest {
     val temp = TemporaryFolder()
 
     @Test
-    fun `远端工作区只能创建占位值且不会覆盖本机绑定`(): Unit = runBlocking {
+    fun `本机切换时工作区与绑定原子写入并能回退私有空间`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            val db = f.database
+            val store = LocalWorkspaceBindingStore(db)
+            val shared = WorkspaceEntity("shared", "shared", "本机", "/local/shared", 1)
+            db.workspaceDao().insert(shared)
+            db.sessionDao().insert(SessionEntity("s", "agent", createdAt = 1, updatedAt = 1))
+            suspend fun switch(target: String?, fail: Boolean = false): WorkspaceSwitchResult =
+                switchSessionWorkspace(
+                    sessionId = "s", currentWorkspaceId = db.sessionDao().getById("s")?.workspaceId,
+                    targetWorkspaceId = target, busy = false,
+                    persist = {
+                        if (fail) error("模拟写入失败")
+                        val row = checkNotNull(db.sessionDao().getById("s"))
+                        db.sessionDao().update(row.copy(workspaceId = it))
+                    },
+                    lookup = db.workspaceDao()::getById, localWorkspaceBindings = store,
+                )
+
+            assertThat(switch(shared.id, fail = true)).isInstanceOf(WorkspaceSwitchResult.Failed::class.java)
+            assertThat(store.read("s")).isNull()
+            assertThat(db.sessionDao().getById("s")?.workspaceId).isNull()
+            assertThat(switch(shared.id)).isInstanceOf(WorkspaceSwitchResult.Switched::class.java)
+            assertThat(store.read("s")?.workspaceId).isEqualTo(shared.id)
+            assertThat(db.sessionDao().getById("s")?.workspaceId).isEqualTo(shared.id)
+            assertThat(switch(null)).isInstanceOf(WorkspaceSwitchResult.Switched::class.java)
+            assertThat(store.read("s")?.workspaceId).isNull()
+            assertThat(db.sessionDao().getById("s")?.workspaceId).isNull()
+        }
+    }
+
+    @Test
+    fun `旧端外部工作区被忽略且远端墓碑不删除本机目录`(): Unit = runBlocking {
         DomainFixture().use { f ->
             f.ready()
             f.database.workspaceDao().insert(WorkspaceEntity("bound", WorkspaceEntity.KIND_SHARED, "本机", "/local/bound", 1))
@@ -38,11 +74,15 @@ class WorkspaceAndCasStoreTest {
             f.receive(record("unbound", "null"))
             f.receive(record("bound", "null"))
             f.receive(record("linux", "null", WorkspaceEntity.KIND_LINUX_HOME))
-            assertThat(f.database.workspaceDao().getById("unbound")?.location).isEqualTo("/.infinity-unbound-remote/unbound")
+            f.receive(f.deleted(record("bound", "null"), 20, "meta"))
+            f.receive(record("project", "\"demo\"", WorkspaceEntity.KIND_PROJECT))
+            f.receive(record("branch-shared:root", "\"root\"", "branch_shared"))
+            assertThat(f.database.workspaceDao().getById("unbound")).isNull()
             assertThat(f.database.workspaceDao().getById("bound")?.location).isEqualTo("/local/bound")
-            assertThat(f.database.workspaceDao().getById("bound")?.displayName).isEqualTo("对端")
-            val linux = checkNotNull(f.database.workspaceDao().getById("linux"))
-            assertThat(WorkspaceEntity.isValidLocation(linux.kind, linux.location)).isTrue()
+            assertThat(f.database.workspaceDao().getById("bound")?.displayName).isEqualTo("本机")
+            assertThat(f.database.workspaceDao().getById("linux")).isNull()
+            assertThat(f.database.workspaceDao().getById("project")?.location).isEqualTo("demo")
+            assertThat(f.database.workspaceDao().getById("branch-shared:root")?.location).isEqualTo("root")
             assertThat(f.scalar("SELECT COUNT(*) FROM session_local_workspace_bindings")).isEqualTo(0)
         }
     }
