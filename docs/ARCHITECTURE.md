@@ -8,7 +8,7 @@
 
 ### macOS 与 Android 的单代码库共享架构（`:shared/jvmSharedMain`）
 
-`jvmSharedMain` 同时承载全量共享后端（Room v41 实体/DAO/迁移、多提供商 LLM 路由、工作区文件与挂载、Git 检查、会话导出、画布/Artifact、非视频制作与媒体队列、RAG/知识图谱/长期记忆、MCP/技能目录/定时任务、剧场全量引擎、离线录音与 v3 加密备份/WebDAV/局域网同步）以及全量共享 Compose UI（初始化向导、智能体中心与三栏对话、`ComposerIsland` 与自适应会话检视器、剧场 24 文件界面、资料库四分组工作台、离线录音 10 屏界面、跨设备同步及双栏设置体系）。
+`jvmSharedMain` 同时承载全量共享后端（Room v42 实体/DAO/迁移、多提供商 LLM 路由、工作区文件与挂载、Git 检查、会话导出、画布/Artifact、非视频制作与媒体队列、RAG/知识图谱/长期记忆、MCP/技能目录/定时任务、剧场全量引擎、离线录音、v3 加密备份/WebDAV、一次性扫码迁移及物理局域网实时自动同步）以及全量共享 Compose UI（初始化向导、智能体中心与三栏对话、`ComposerIsland` 与自适应会话检视器、剧场 24 文件界面、资料库四分组工作台、离线录音 10 屏界面、跨设备同步及双栏设置体系）。
 
 - **Android（`androidMain` + `:app`）**：保留 SAF 授权、Room Android 事务、内置交互式 WebView 浏览器与导出、Media3 视频编码、前台服务、纯 HTTP MCP 策略以及侧载专属能力（proot/Alpine Linux、Termux、内置 Tailscale/Go Proxy、本地 GGUF、桌宠与 FFmpeg 剪辑）。
 - **macOS（`desktopMain` + `:desktopApp`）**：通过 `PlatformCapabilities` 门控隐藏 Android 专属项与内置交互式浏览器（会话检视器保留 6 项共享面板加第 7 项原生终端，浏览器操控由桌面专属本地 `stdio` MCP 客户端 `DesktopStdioMcpPool` 与首次软预置的 `Chrome DevTools` 承载）；`:desktopApp` 提供 `76dp` 原生毛玻璃导航轨、居中红绿灯、`⌘` 快捷键壳层、运行时双语切换与低内存 JVM/Java2D 配置，并经 `shared/desktopMain/.../desktop/shell/` 薄桥接直连真实共享生产 UI。底层通过四枚已签名 `arm64` JNI 桥（`libmacchrome.dylib`、`libmacpty.dylib`、`libwkbridge.dylib`、`libmaccamera.dylib`）提供窗口毛玻璃/拖动热区、真实 Seatbelt 沙箱 PTY 终端、离屏画布/图表/富文本渲染与前置摄像头 + Apple Vision 跨设备同步扫码，配合 `BundledSQLiteDriver`、`MacKeychainSecretStore`、PDFKit、JavaSound 与 Sherpa-ONNX v2.0.1 `arm64` 原生库完整运行。桌面 Git 检查复用宿主 Python 3 + Dulwich 脚本在只读 Seatbelt 进程中执行。
