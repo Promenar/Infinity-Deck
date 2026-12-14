@@ -4,16 +4,28 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.security.SecretId
+import com.promenar.infinity.data.security.SecretMutationRevision
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.sync.realtime.*
 import com.promenar.infinity.data.sync.realtime.cas.CasManifestDomainApplier
 import com.promenar.infinity.data.sync.realtime.cas.DEFAULT_MAX_OBJECT_BYTES
+import com.promenar.infinity.data.sync.realtime.store.MAX_SYNC_PAYLOAD_BYTES
 import com.promenar.infinity.data.sync.realtime.store.RoomPeerTrustStore
 import com.promenar.infinity.data.sync.realtime.store.RoomSyncOpLogStore
 import com.promenar.infinity.data.sync.realtime.store.SecretPayloadAead
+import com.promenar.infinity.data.sync.realtime.store.SyncOpLogEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncRecordEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncReplicaStateEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncStoryCommitNodeEntity
-import com.promenar.infinity.data.sync.realtime.store.MAX_SYNC_PAYLOAD_BYTES
+import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
+import com.promenar.infinity.data.sync.realtime.store.nextSyncCounter
+import com.promenar.infinity.data.sync.realtime.store.writeMutationBody
+import com.promenar.infinity.data.sync.realtime.store.writeSyncBytes
+import com.promenar.infinity.data.sync.realtime.store.writeSyncText
+import com.promenar.infinity.data.sync.realtime.store.writeSyncVersion
 import com.promenar.infinity.platform.KeyValueStoreFactory
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
@@ -44,31 +56,43 @@ class RealtimeSyncDomainRegistry(
         peerTrust: RoomPeerTrustStore,
         isCurrentConnection: (PeerFence) -> Boolean,
         clockMillis: () -> Long = System::currentTimeMillis,
-    ) = RoomSyncOpLogStore(database, peerTrust, aead, appliers, isCurrentConnection, clockMillis)
+    ) = RoomSyncOpLogStore(database, peerTrust, aead, appliers.mapValues { (_, applier) ->
+        object : DomainApplier by applier {
+            override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
+                coroutineContext[LocalCapture]?.validateInTransaction(mutation)
+                return applier.merge(tx, mutation)
+            }
+        }
+    }, isCurrentConnection, clockMillis)
 
     fun seeder(store: RoomSyncOpLogStore, localDeviceId: DeviceId): RealtimeSyncSeeder =
         RealtimeSyncSeeder(database, store, localDeviceId, preferences, secrets, appliers)
 
-    fun localBridge(store: RoomSyncOpLogStore, localDeviceId: DeviceId): RealtimeSyncLocalBridge =
-        RealtimeSyncLocalBridge(database, store, localDeviceId, preferences, secrets, aead, this)
+    fun localBridge(
+        store: RoomSyncOpLogStore,
+        localDeviceId: DeviceId,
+        debounceMillis: Long = 250L,
+    ): RealtimeSyncLocalBridge =
+        RealtimeSyncLocalBridge(database, store, localDeviceId, preferences, secrets, aead, this, debounceMillis = debounceMillis)
 
     /** 复制入口在持久确认后完成平台投影，启动也可单独重放。 */
     fun withProjection(store: RoomSyncOpLogStore, localBridge: RealtimeSyncLocalBridge? = null): SyncOpLogStore = object : SyncOpLogStore by store {
         override suspend fun applyDelta(peer: PeerFence, batch: DeltaBatch): DurableAck =
-            applyAndProject(localBridge) { store.applyDelta(peer, batch) }
+            applyAndProject(localBridge, batch.lane) { store.applyDelta(peer, batch) }
 
         override suspend fun applyBaseline(peer: PeerFence, baseline: VerifiedBaseline): DurableAck =
-            applyAndProject(localBridge) { store.applyBaseline(peer, baseline) }
+            applyAndProject(localBridge, baseline.lane) { store.applyBaseline(peer, baseline) }
     }
 
-    private suspend fun applyAndProject(localBridge: RealtimeSyncLocalBridge?, apply: suspend () -> DurableAck): DurableAck = withContext(Dispatchers.IO) {
+    private suspend fun applyAndProject(
+        localBridge: RealtimeSyncLocalBridge?,
+        lane: SyncLane,
+        apply: suspend () -> DurableAck,
+    ): DurableAck = withContext(Dispatchers.IO) {
         database.projectionScope().mutex.withLock {
             val ack = if (localBridge == null) apply() else {
                 projectInScope()
-                database.runInDatabaseTransaction {
-                    localBridge.captureInScope()
-                    apply()
-                }.also { localBridge.markLocalDeletionProjections() }
+                localBridge.captureBeforeRemoteApply(lane, apply)
             }
             projectInScope()
             ack
@@ -93,8 +117,20 @@ internal data class RecordKey(val lane: SyncLane, val domain: SyncDomain, val en
 }
 
 /** 扫描到的源数据已经落盘。局部标记只作用于该次提交的本机载荷，挂起的远端记录继续正常合并。 */
-private class LocalCapture(val changes: Map<RecordKey, Mutation>) : AbstractCoroutineContextElement(Key) {
+private class LocalCapture(
+    val changes: Map<RecordKey, Mutation>,
+    private val validate: suspend () -> Unit,
+) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<LocalCapture>
+
+    private var validated = false
+
+    suspend fun validateInTransaction(mutation: Mutation) {
+        if (validated) return
+        check(mutation.isCapturedLocalWrite()) { "本机同步作者与扫描身份不一致" }
+        validate()
+        validated = true
+    }
 }
 
 internal suspend fun Mutation.isCapturedLocalWrite(): Boolean =
@@ -123,7 +159,7 @@ class RealtimeSyncSeeder internal constructor(
                     var page: List<SnapshotRecord>?
                     do {
                         currentCoroutineContext().ensureActive()
-                        page = database.runInDatabaseTransaction { reader.next() }
+                        page = reader.next()?.records
                         previous = page.orEmpty().mapNotNull { it.mutation }
                     } while (page != null && previous.isEmpty())
                     previous = previous.mapIndexed { index, mutation ->
@@ -142,9 +178,10 @@ class RealtimeSyncSeeder internal constructor(
     }
 }
 
-private data class SnapshotRecord(val key: RecordKey, val mutation: Mutation?)
+private typealias SnapshotCheck = suspend () -> Boolean
+private data class SnapshotRecord(val key: RecordKey, val mutation: Mutation?, val check: SnapshotCheck? = null)
 
-/** Room 页以 rowid 为锚点，字段键按声明顺序输出，凭据值只保留在当前处理页。 */
+/** Room 页以 rowid 为锚点，字段键按声明顺序输出。 */
 private class BusinessSnapshot(
     private val database: InfinityDatabase,
     private val device: DeviceId,
@@ -172,12 +209,12 @@ private class BusinessSnapshot(
         private var sourceIndex = 0
         private var anchor = Long.MIN_VALUE
 
-        suspend fun next(): List<SnapshotRecord>? {
+        suspend fun next(): Page? {
             while (sourceIndex < sources.size) {
                 val page = sources[sourceIndex].read(anchor)
                 if (page != null) {
                     anchor = page.anchor
-                    return page.records
+                    return page
                 }
                 sourceIndex++
                 anchor = Long.MIN_VALUE
@@ -189,13 +226,51 @@ private class BusinessSnapshot(
     data class Page(val anchor: Long, val records: List<SnapshotRecord>)
     fun interface PageSource { suspend fun read(after: Long): Page? }
 
-    private fun table(source: SyncTable, convert: suspend (JsonObject) -> List<SnapshotRecord>) = PageSource { after ->
-        val rows = source.page(database, after)
-        if (rows.isEmpty()) null else Page(rows.last().first, rows.flatMap { convert(it.second) })
+    private fun table(
+        source: SyncTable,
+        onRead: ((SnapshotCheck) -> Unit)? = null,
+        storyMessagesOnly: Boolean = false,
+        convert: suspend (JsonObject) -> List<SnapshotRecord>,
+    ) = PageSource { after ->
+        val rows = if (storyMessagesOnly) storyMessagePage(after) else source.page(database, after)
+        onRead?.invoke {
+            val current = if (storyMessagesOnly) storyMessagePage(after) else source.page(database, after)
+            current == rows
+        }
+        if (rows.isEmpty()) null else {
+            val records = rows.flatMap { (_, row) ->
+                val ids = source.keys.map { key -> row.getValue(source.fields.first { it.column == key }.name).requiredText() }
+                val sourceMatches: SnapshotCheck = { source.read(database, *ids.toTypedArray()) == row }
+                convert(row).map { record ->
+                    val dependencies = record.check
+                    record.copy(check = if (dependencies == null) sourceMatches else { sourceMatches() && dependencies() })
+                }
+            }
+            Page(rows.last().first, records)
+        }
     }
 
-    fun readPages(includeSecrets: Boolean): Reader = Reader(buildList {
-        add(table(workspaceTable) { row ->
+    private suspend fun storyMessagePage(after: Long): List<Pair<Long, JsonObject>> {
+        val columns = messageTable.fields.joinToString(",") { "m.${it.column}" }
+        return database.withReadSql(
+            """SELECT m.rowid, $columns FROM messages m JOIN story_rooms r ON r.session_id = m.session_id
+               WHERE m.rowid > ? ORDER BY m.rowid LIMIT $PAGE_SIZE""", arrayOf(after),
+        ) { rows ->
+            buildList {
+                while (rows.step()) {
+                    val values = messageTable.fields.mapIndexed { index, field -> field.name to field.read(rows, index + 1) }
+                    add(rows.getLong(0) to JsonObject(values.toMap()))
+                }
+            }
+        }
+    }
+
+    fun readPages(
+        includeSecrets: Boolean,
+        domains: Set<SyncDomain> = SyncDomain.entries.toSet(),
+        onRead: ((SnapshotCheck) -> Unit)? = null,
+    ): Reader = Reader(buildList {
+        if (SyncDomain.WORKSPACE in domains) add(table(workspaceTable, onRead) { row ->
             val id = row["id"].requiredText()
             var value = workspacePayload(row)
             val previous = previous(SyncDomain.WORKSPACE, id, "meta")?.objectValue()
@@ -205,7 +280,7 @@ private class BusinessSnapshot(
             }
             listOf(record(SyncDomain.WORKSPACE, id, "meta", value))
         })
-        for (spec in configurationTables) add(table(spec.table) { row ->
+        if (SyncDomain.CONFIGURATION in domains) for (spec in configurationTables) add(table(spec.table, onRead) { row ->
             val id = row["id"].requiredText()
             val entity = "${spec.prefix}:$id"
             var value = row
@@ -222,7 +297,7 @@ private class BusinessSnapshot(
             }
             spec.entries(value).map { (key, payload) -> record(SyncDomain.CONFIGURATION, entity, key, payload) }
         })
-        add(table(sessionTable) { row ->
+        if (SyncDomain.SESSION in domains) add(table(sessionTable, onRead) { row ->
             val id = row["id"].requiredText()
             val meta = dao.record(SyncLane.DATA.code, SyncDomain.SESSION.code, id, ENTITY_META)
             val fromPeer = meta != null && meta.writerId != device.value
@@ -238,7 +313,7 @@ private class BusinessSnapshot(
                 }
             }
         })
-        for (spec in storyCatalogTables) add(table(spec.table) { row ->
+        if (SyncDomain.STORY_CATALOG in domains) for (spec in storyCatalogTables) add(table(spec.table, onRead) { row ->
             val session = row["sessionId"].textValue()
             val id = if (spec.prefix == "room") checkNotNull(session) { "房间缺少会话标识" } else row["id"].requiredText()
             val entity = "${spec.prefix}:$id"
@@ -266,7 +341,7 @@ private class BusinessSnapshot(
             }
             listOf(record(SyncDomain.STORY_CATALOG, entity, "body", value, dependency))
         })
-        add(table(messageTable) { row ->
+        if (SyncDomain.MESSAGE in domains) add(table(messageTable, onRead) { row ->
             val session = row["sessionId"].requiredText()
             val id = row["id"].requiredText()
             val parent = row["parentMessageId"].textValue()
@@ -276,10 +351,12 @@ private class BusinessSnapshot(
                 listOf(dormant(SyncDomain.MESSAGE, session, id))
             } else {
                 val prior = previous(SyncDomain.MESSAGE, session, id)?.objectValue()
-                listOf(record(SyncDomain.MESSAGE, session, id, projectedMessage(row, prior), dependency))
+                listOf(record(SyncDomain.MESSAGE, session, id, projectedMessage(row, prior), dependency).let {
+                    if (parent == null) it else it.copy(check = { committedAncestorChain(session, parent) })
+                })
             }
         })
-        add(table(ledgerTable) { row ->
+        if (SyncDomain.TOOL_LEDGER in domains) add(table(ledgerTable, onRead) { row ->
             val session = row["sessionId"].requiredText()
             val assistant = row["assistantMessageId"].requiredText()
             val entity = ToolLedgerKey.encode(session, assistant, row["toolCallId"].requiredText())
@@ -294,11 +371,17 @@ private class BusinessSnapshot(
             } else {
                 val revision = prior?.get("requestRevision")?.integerValue() ?: 0L
                 val next = if (prior != null && prior["status"] != row["status"]) revision + 1 else revision
-                listOf(record(SyncDomain.TOOL_LEDGER, entity, "state", ledgerPayload(row, device, next), messageDependency(session, assistant)))
+                listOf(record(SyncDomain.TOOL_LEDGER, entity, "state", ledgerPayload(row, device, next), messageDependency(session, assistant))
+                    .copy(check = { committedAncestorChain(session, assistant) }))
             }
         })
-        add(table(messageTable) { row -> storyTurn(row) })
-        for ((namespace, name) in preferenceStores) add(PageSource { after ->
+        if (SyncDomain.STORY_TURN in domains) {
+            if (onRead != null) for (sidecar in listOf(turnTable, boardTable, diceTable, artifactTable)) {
+                add(table(sidecar, onRead) { emptyList() })
+            }
+            add(table(messageTable, onRead, storyMessagesOnly = true) { row -> storyTurn(row) })
+        }
+        if (SyncDomain.SETTINGS in domains) for ((namespace, name) in preferenceStores) add(PageSource { after ->
             val all = preferences.open(name).all().toSortedMap().entries.drop(pageOffset(after)).take(PAGE_SIZE)
             if (all.isEmpty()) null else Page(pageOffset(after).toLong() + all.size, all.map { (key, value) ->
                 val identity = RecordKey(SyncLane.DATA, SyncDomain.SETTINGS, namespace, key)
@@ -314,7 +397,7 @@ private class BusinessSnapshot(
                 })
             })
         })
-        if (includeSecrets) {
+        if (includeSecrets && SyncDomain.CREDENTIALS in domains) {
             var ids: List<SecretId>? = null
             add(PageSource { after ->
                 val selected = (ids ?: secrets.ids().filter(::isSyncEligibleSecretId).sortedBy { it.value }.also { ids = it })
@@ -356,7 +439,7 @@ private class BusinessSnapshot(
         val id = row["id"].requiredText()
         val session = row["sessionId"].requiredText()
         val key = "commit:$id"
-        if (!database.roomPresent(session) || !committedAncestorChain(session, id)) {
+        if (!committedAncestorChain(session, id)) {
             return listOf(dormant(SyncDomain.STORY_TURN, session, key))
         }
         val turn = turnTable.read(database, id)
@@ -379,7 +462,13 @@ private class BusinessSnapshot(
             put("diceRolls", JsonArray(dice))
             put("artifacts", JsonArray(artifacts))
         }
-        return listOf(record(SyncDomain.STORY_TURN, session, key, payload, roomDependency(session)))
+        return listOf(record(SyncDomain.STORY_TURN, session, key, payload, roomDependency(session)).copy(check = {
+            database.roomPresent(session) && committedAncestorChain(session, id) &&
+                turnTable.read(database, id) == turn &&
+                boardTable.related(database, "anchor_message_id", id).singleOrNull() == board &&
+                diceTable.related(database, "anchor_message_id", id) == dice &&
+                artifactTable.related(database, "anchor_message_id", id) == artifacts
+        }))
     }
 
     private suspend fun projectedMessage(row: JsonObject, prior: JsonObject?): JsonObject {
@@ -409,6 +498,42 @@ internal suspend fun indexStoryCommit(database: InfinityDatabase, mutation: Muta
 
 private fun List<Mutation>.wipeSecrets() = forEach { if (it.lane == SyncLane.SECRET) it.payload?.fill(0) }
 
+internal class LocalCaptureRequests(private val debounceMillis: Long) {
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val pending = mutableSetOf<SyncDomain>()
+
+    init {
+        require(debounceMillis >= 0) { "本机同步捕获的防抖窗口不能为负数" }
+    }
+
+    fun request(domains: Set<SyncDomain>) {
+        synchronized(pending) {
+            pending.addAll(domains)
+            if (pending.isNotEmpty()) wake.trySend(Unit)
+        }
+    }
+
+    suspend fun next(): Set<SyncDomain> {
+        while (true) {
+            wake.receive()
+            if (debounceMillis > 0) {
+                // 连续流式写入时也应定期捕获，避免等待静默窗口而一直推迟。
+                withTimeoutOrNull(maxOf(1_000L, debounceMillis)) {
+                    while (withTimeoutOrNull(debounceMillis) { wake.receive() } != null) {
+                        currentCoroutineContext().ensureActive()
+                    }
+                }
+            }
+            val domains = synchronized(pending) { pending.toSet().also { pending.clear() } }
+            if (domains.isNotEmpty()) return domains
+        }
+    }
+
+    fun close() {
+        wake.close()
+    }
+}
+
 class RealtimeSyncLocalBridge internal constructor(
     private val database: InfinityDatabase,
     private val store: RoomSyncOpLogStore,
@@ -418,39 +543,261 @@ class RealtimeSyncLocalBridge internal constructor(
     private val aead: SecretPayloadAead,
     private val registry: RealtimeSyncDomainRegistry,
     private val clockMillis: () -> Long = System::currentTimeMillis,
+    private val debounceMillis: Long = 250L,
 ) {
     private val dao = database.realtimeSyncDao()
     private var observation: Job? = null
 
-    suspend fun captureLocalChangesOnce(): List<CommitReceipt> = withContext(Dispatchers.IO) {
+    suspend fun captureLocalChangesOnce(): List<CommitReceipt> = captureLocalChangesOnce(allDomains)
+
+    private suspend fun captureLocalChangesOnce(domains: Set<SyncDomain>): List<CommitReceipt> = withContext(Dispatchers.IO) {
         database.projectionScope().mutex.withLock {
-            registry.projectInScope()
-            captureInScope().also { markLocalDeletionProjections() }
+            if (domains.any { it in projectedDomains }) registry.projectInScope()
+            captureInScope(domains).first
         }
     }
 
-    internal suspend fun captureInScope(): List<CommitReceipt> {
-        val replica = store.ensureInitialized()
-        if (replica.seedState != RoomSyncOpLogStore.SEED_READY) return emptyList()
-        val reader = BusinessSnapshot(database, localDeviceId, preferences, secrets, registry.appliers)
-            .readPages(replica.secretsEnabled)
-        val seen = hashSetOf<RecordKey>()
+    internal suspend fun captureBeforeRemoteApply(lane: SyncLane, apply: suspend () -> DurableAck): DurableAck {
+        val domains = if (lane == SyncLane.SECRET) setOf(SyncDomain.CREDENTIALS) else allDomains - SyncDomain.CREDENTIALS
+        return checkNotNull(captureInScope(domains, apply).second)
+    }
+
+    private data class CapturePage(val changes: List<Mutation>, val checks: Map<RecordKey, SnapshotCheck>)
+
+    private class SnapshotChanged : Exception()
+
+    private suspend fun captureInScope(
+        domains: Set<SyncDomain>,
+        remoteApply: (suspend () -> DurableAck)? = null,
+    ): Pair<List<CommitReceipt>, DurableAck?> {
         val receipts = mutableListOf<CommitReceipt>()
-        database.runInDatabaseTransaction {
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            var replica = dao.replicaState()?.takeIf { it.seedState == RoomSyncOpLogStore.SEED_READY }
+                ?: return receipts to remoteApply?.invoke()
+            val secretRevision = SecretMutationRevision.current().takeIf {
+                replica.secretsEnabled && SyncDomain.CREDENTIALS in domains
+            }
+            val remoteChecks = mutableListOf<SnapshotCheck>()
+            val onRead: ((SnapshotCheck) -> Unit)? = if (remoteApply == null) null else { check -> remoteChecks.add(check) }
+            val pages = prepareChanges(replica, domains, onRead)
+            try {
+                for ((changes, checks) in pages) {
+                    for ((key, group) in changes.groupBy { it.lane to it.domain }) {
+                        for (batch in frameBatches(group)) {
+                            val expected = replica
+                            val receipt = if (key.first == SyncLane.SECRET) {
+                                commitCredentials(batch, expected, checkNotNull(secretRevision))
+                            } else {
+                                val byKey = batch.associateBy(::RecordKey)
+                                withContext(LocalCapture(byKey) {
+                                    validateSnapshot(expected) { byKey.keys.mapNotNull(checks::get).distinct().all { it() } }
+                                }) {
+                                    store.commitLocal(LocalMutationBatch(key.first, key.second, batch))
+                                }
+                            }
+                            receipts += receipt
+                            replica = expected.copy(
+                                lamport = receipt.version.lamport,
+                                writerSeq = receipt.version.writerSeq,
+                                dataSeq = if (receipt.lane == SyncLane.DATA) receipt.seq else expected.dataSeq,
+                                secretSeq = if (receipt.lane == SyncLane.SECRET) receipt.seq else expected.secretSeq,
+                            )
+                            if (batch.any { it.deletedAtMs != null && it.domain in projectedDomains }) {
+                                withContext(NonCancellable) { markLocalDeletionProjections() }
+                            }
+                        }
+                    }
+                }
+                val ack = remoteApply?.let { apply ->
+                    database.runInDatabaseTransaction {
+                        validateSnapshot(replica)
+                        validateSecretRevision(secretRevision)
+                        if (!remoteChecks.all { it() }) throw SnapshotChanged()
+                        apply()
+                    }
+                }
+                return receipts to ack
+            } catch (_: SnapshotChanged) {
+                // 舍弃扫描期间失效的快照，已经独立提交的批次由下一轮按版本去重。
+            } finally {
+                pages.forEach { it.changes.wipeSecrets() }
+            }
+            delay(10)
+        }
+    }
+
+    private suspend fun prepareChanges(
+        replica: SyncReplicaStateEntity,
+        domains: Set<SyncDomain>,
+        onRead: ((SnapshotCheck) -> Unit)?,
+    ): List<CapturePage> {
+        val reader = BusinessSnapshot(database, localDeviceId, preferences, secrets, registry.appliers)
+            .readPages(replica.secretsEnabled, domains, onRead)
+        val seen = hashSetOf<RecordKey>()
+        val pages = mutableListOf<CapturePage>()
+        try {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val page = reader.next() ?: break
-                val mutations = page.mapNotNull { it.mutation }
+                val retained = mutableListOf<Mutation>()
                 try {
-                    seen.addAll(page.map { it.key })
-                    receipts += commitChanged(mutations.filter { changed(it) })
+                    for (record in page.records) {
+                        seen += record.key
+                        val mutation = record.mutation ?: continue
+                        if (changed(mutation)) retained += mutation
+                    }
+                    if (retained.isNotEmpty()) {
+                        val keys = retained.mapTo(hashSetOf(), ::RecordKey)
+                        val checks = page.records.mapNotNull { record ->
+                            record.check?.takeIf { record.key in keys }?.let { record.key to it }
+                        }.toMap()
+                        pages += CapturePage(retained, checks)
+                    }
+                } catch (failure: Throwable) {
+                    retained.wipeSecrets()
+                    retained.clear()
+                    throw failure
                 } finally {
-                    mutations.wipeSecrets()
+                    for (record in page.records) {
+                        val mutation = record.mutation ?: continue
+                        if (mutation.lane == SyncLane.SECRET && mutation !in retained) mutation.payload?.fill(0)
+                    }
                 }
             }
-            receipts += commitChanged(deletions(seen, replica.secretsEnabled))
+            val removed = deletions(seen, replica.secretsEnabled, domains)
+            if (removed.isNotEmpty()) {
+                val checks = removed.filter { it.lane == SyncLane.DATA && it.domain != SyncDomain.SETTINGS }.associate {
+                    val check: SnapshotCheck = { !deletionSourceExists(it) }
+                    RecordKey(it) to check
+                }
+                pages += CapturePage(removed, checks)
+            }
+            return pages
+        } catch (failure: Throwable) {
+            pages.forEach { it.changes.wipeSecrets() }
+            throw failure
         }
-        return receipts
+    }
+
+    private suspend fun validateSnapshot(expected: SyncReplicaStateEntity, check: SnapshotCheck? = null): SyncReplicaStateEntity {
+        val current = dao.replicaState() ?: throw SnapshotChanged()
+        if (current.replicaEpoch != expected.replicaEpoch || current.seedState != expected.seedState ||
+            current.policyEpoch != expected.policyEpoch || current.secretsEnabled != expected.secretsEnabled ||
+            current.lamport != expected.lamport ||
+            current.writerSeq != expected.writerSeq || current.dataSeq != expected.dataSeq ||
+            current.secretSeq != expected.secretSeq || check?.invoke() == false
+        ) throw SnapshotChanged()
+        return current
+    }
+
+    private fun validateSecretRevision(expected: Long?) {
+        if (expected != null && ((expected and 1L) != 0L || SecretMutationRevision.current() != expected)) throw SnapshotChanged()
+    }
+
+    private suspend fun commitCredentials(
+        batch: List<Mutation>,
+        expected: SyncReplicaStateEntity,
+        secretRevision: Long,
+    ): CommitReceipt {
+        validateSecretRevision(secretRevision)
+        var lamport = expected.lamport
+        var writerSeq = expected.writerSeq
+        val assigned = batch.map { proposed ->
+            lamport = nextSyncCounter(lamport)
+            writerSeq = nextSyncCounter(writerSeq)
+            proposed.copy(version = LamportVersion(lamport, localDeviceId, writerSeq)).also {
+                registry.appliers.getValue(SyncDomain.CREDENTIALS).validate(it)
+                require(it.dependencyKey == null && (it.payload?.size ?: 0) <= MAX_SYNC_PAYLOAD_BYTES) {
+                    "本机凭据存在无效的同步依赖或载荷"
+                }
+            }
+        }
+        val records = assigned.map { mutation -> mutation.payload?.let { aead.encrypt(mutation, it) } }
+        val seq = nextSyncCounter(expected.secretSeq)
+        val first = assigned.first()
+        val entry = SyncOpLogEntity(
+            SyncLane.SECRET.code, seq, localDeviceId.value, first.version.writerSeq, first.version.lamport,
+            SyncDomain.CREDENTIALS.code, encodeCredentialFrame(assigned), clockMillis(),
+        )
+        return database.runInDatabaseTransaction {
+            val current = validateSnapshot(expected)
+            if (!current.secretsEnabled) throw SnapshotChanged()
+            validateSecretRevision(secretRevision)
+            // 凭据领域没有依赖投影。记录、墓碑、日志和副本计数在同一事务提交。
+            for ((index, mutation) in assigned.withIndex()) {
+                val lane = mutation.lane.code
+                val domain = mutation.domain.code
+                val entity = mutation.entityId
+                val key = mutation.recordKey
+                val version = mutation.version
+                val deletedAt = mutation.deletedAtMs
+                if (deletedAt == null) {
+                    dao.putRecord(SyncRecordEntity(
+                        lane, domain, entity, key, version.lamport, version.writerId.value, version.writerSeq,
+                        checkNotNull(records[index]), RoomSyncOpLogStore.PROJECTED,
+                    ))
+                    dao.deleteTombstone(lane, domain, entity, key)
+                } else {
+                    dao.putTombstone(SyncTombstoneEntity(
+                        lane, domain, entity, key, version.lamport, version.writerId.value, version.writerSeq, deletedAt,
+                    ))
+                    dao.deleteRecord(lane, domain, entity, key)
+                }
+                dao.deleteSupersededPending(lane, domain, entity, key, version.lamport, version.writerId.value, version.writerSeq)
+            }
+            dao.appendLog(entry)
+            dao.putReplicaState(current.copy(lamport = lamport, writerSeq = writerSeq, secretSeq = seq))
+            validateSecretRevision(secretRevision)
+            CommitReceipt(current.replicaEpoch, SyncLane.SECRET, seq, assigned.last().version)
+        }
+    }
+
+    /** 沿用 RoomSyncOpLogStore 的日志头与变更体格式，密文按实际分配版本绑定。 */
+    private fun encodeCredentialFrame(assigned: List<Mutation>): ByteArray {
+        val encoded = ByteArrayOutputStream()
+        DataOutputStream(encoded).use { wire ->
+            wire.writeInt(assigned.size)
+            for (mutation in assigned) {
+                wire.writeInt(mutation.domain.code)
+                wire.writeSyncText(mutation.entityId)
+                wire.writeSyncText(mutation.recordKey)
+                wire.writeSyncVersion(mutation.version)
+                val body = object : ByteArrayOutputStream(mutation.payload?.size?.plus(6) ?: 10) {
+                    fun wipe() = buf.fill(0)
+                }
+                try {
+                    DataOutputStream(body).writeMutationBody(mutation)
+                    val plain = body.toByteArray()
+                    try {
+                        wire.writeSyncBytes(aead.encrypt(mutation, plain), MAX_SYNC_PAYLOAD_BYTES + 128 * 1024)
+                    } finally {
+                        plain.fill(0)
+                    }
+                } finally {
+                    body.wipe()
+                }
+            }
+        }
+        return encoded.toByteArray()
+    }
+
+    private suspend fun deletionSourceExists(mutation: Mutation): Boolean {
+        val entity = mutation.entityId
+        return when (mutation.domain) {
+            SyncDomain.SESSION -> sessionTable.read(database, entity) != null
+            SyncDomain.MESSAGE -> database.exists("SELECT 1 FROM messages WHERE session_id = ? AND id = ?", entity, mutation.recordKey)
+            SyncDomain.WORKSPACE -> workspaceTable.read(database, entity) != null
+            SyncDomain.CONFIGURATION -> configurationTables.firstOrNull { it.prefix == entity.substringBefore(':') }
+                ?.table?.read(database, entity.substringAfter(':')) != null
+            SyncDomain.STORY_CATALOG -> storyCatalogTables.firstOrNull { it.prefix == entity.substringBefore(':') }
+                ?.table?.read(database, entity.substringAfter(':')) != null
+            SyncDomain.TOOL_LEDGER -> {
+                val (session, assistant, call) = ToolLedgerKey.decode(entity)
+                ledgerTable.read(database, session, assistant, call) != null
+            }
+            else -> false
+        }
     }
 
     internal suspend fun markLocalDeletionProjections() {
@@ -466,25 +813,36 @@ class RealtimeSyncLocalBridge internal constructor(
         observation?.takeIf { it.isActive }?.let { return it }
         return scope.launch(Dispatchers.IO) {
             coroutineScope {
-                val signals = Channel<Unit>(Channel.CONFLATED)
-                val secretObserver = secrets.observeChanges { id -> if (isSyncEligibleSecretId(id)) signals.trySend(Unit) }
+                val signals = LocalCaptureRequests(debounceMillis)
+                val secretObserver = secrets.observeChanges { id ->
+                    if (isSyncEligibleSecretId(id)) signals.request(setOf(SyncDomain.CREDENTIALS))
+                }
                 try {
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        database.invalidationTracker.createFlow(*observedTables).collect { signals.trySend(Unit) }
+                    launch {
+                        database.invalidationTracker.createFlow(*observedTables).collect { tables ->
+                            signals.request(tables.flatMap { domainsByTable.getValue(it) }.toSet())
+                        }
                     }
-                    for (name in preferenceStores.values) launch(start = CoroutineStart.UNDISPATCHED) {
-                        preferences.open(name).observeKeys().collect { signals.trySend(Unit) }
+                    for (name in preferenceStores.values) launch {
+                        preferences.open(name).observeKeys().collect { signals.request(setOf(SyncDomain.SETTINGS)) }
                     }
-                    signals.trySend(Unit)
-                    for (signal in signals) {
+                    launch {
+                        while (isActive) {
+                            delay(FULL_CAPTURE_INTERVAL_MS)
+                            signals.request(allDomains)
+                        }
+                    }
+                    signals.request(allDomains)
+                    while (isActive) {
+                        val domains = signals.next()
                         try {
-                            captureLocalChangesOnce()
+                            captureLocalChangesOnce(domains)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
                             onFailure(failure)
                             delay(1_000)
-                            signals.trySend(Unit)
+                            signals.request(allDomains)
                         }
                     }
                 } finally {
@@ -565,17 +923,6 @@ class RealtimeSyncLocalBridge internal constructor(
         }
     }
 
-    private suspend fun commitChanged(changes: List<Mutation>): List<CommitReceipt> = buildList {
-        for ((key, group) in changes.groupBy { it.lane to it.domain }) {
-            for (batch in frameBatches(group)) {
-                currentCoroutineContext().ensureActive()
-                withContext(LocalCapture(batch.associateBy(::RecordKey))) {
-                    add(store.commitLocal(LocalMutationBatch(key.first, key.second, batch)))
-                }
-            }
-        }
-    }
-
     private fun frameBatches(mutations: List<Mutation>): List<List<Mutation>> = buildList {
         var batch = mutableListOf<Mutation>()
         var bytes = 0L
@@ -593,17 +940,22 @@ class RealtimeSyncLocalBridge internal constructor(
         if (batch.isNotEmpty()) add(batch)
     }
 
-    private suspend fun deletions(seen: Set<RecordKey>, includeSecrets: Boolean): List<Mutation> {
+    private suspend fun deletions(seen: Set<RecordKey>, includeSecrets: Boolean, domains: Set<SyncDomain>): List<Mutation> {
+        val selected = domains.filter { it != SyncDomain.CREDENTIALS || includeSecrets }
+        if (selected.isEmpty()) return emptyList()
+        val placeholders = selected.joinToString(",") { "?" }
+        val seenEntities = seen.mapTo(hashSetOf()) { it.domain to it.entity }
         val live = database.withReadSql(
             """SELECT lane, domain, entity_id, record_key FROM sync_records
-               WHERE projection_state = 0 OR domain NOT IN (?, ?) ORDER BY lane, domain, entity_id, record_key""",
-            arrayOf(SyncDomain.SETTINGS.code, SyncDomain.CREDENTIALS.code),
+               WHERE domain IN ($placeholders) AND (projection_state = 0 OR domain NOT IN (?, ?))
+               ORDER BY lane, domain, entity_id, record_key""",
+            (selected.map { it.code } + listOf(SyncDomain.SETTINGS.code, SyncDomain.CREDENTIALS.code)).toTypedArray(),
         ) { rows ->
             buildList {
                 while (rows.step()) {
                     val key = RecordKey(SyncLane.entries.first { it.code == rows.getInt(0) },
                         SyncDomain.entries.first { it.code == rows.getInt(1) }, rows.getString(2), rows.getString(3))
-                    if (key !in seen && (includeSecrets || key.lane != SyncLane.SECRET)) add(key)
+                    if (key !in seen) add(key)
                 }
             }
         }
@@ -611,7 +963,7 @@ class RealtimeSyncLocalBridge internal constructor(
         return live.mapNotNull { missing ->
             val key = when (missing.domain) {
                 SyncDomain.CONFIGURATION, SyncDomain.SESSION, SyncDomain.STORY_CATALOG -> {
-                    if (seen.any { it.domain == missing.domain && it.entity == missing.entity }) return@mapNotNull null
+                    if ((missing.domain to missing.entity) in seenEntities) return@mapNotNull null
                     ENTITY_DELETE
                 }
                 SyncDomain.TOOL_LEDGER -> {
@@ -629,8 +981,19 @@ class RealtimeSyncLocalBridge internal constructor(
 
     private companion object {
         const val COMMIT_BATCH_SIZE = 32
+        const val FULL_CAPTURE_INTERVAL_MS = 30_000L
+        val allDomains = SyncDomain.entries.toSet()
+        val projectedDomains = setOf(SyncDomain.SETTINGS, SyncDomain.CREDENTIALS)
         val entityTombstoneDomains = setOf(SyncDomain.CONFIGURATION, SyncDomain.SESSION, SyncDomain.STORY_CATALOG)
-        val observedTables = (configurationTables.map { it.table.name } + storyCatalogTables.map { it.table.name } +
-            listOf(workspaceTable, sessionTable, messageTable, ledgerTable, turnTable, boardTable, diceTable, artifactTable).map { it.name }).toTypedArray()
+        val domainsByTable = buildMap {
+            for (spec in configurationTables) put(spec.table.name, setOf(SyncDomain.CONFIGURATION))
+            for (spec in storyCatalogTables) put(spec.table.name, setOf(SyncDomain.STORY_CATALOG, SyncDomain.STORY_TURN, SyncDomain.MESSAGE))
+            put(workspaceTable.name, setOf(SyncDomain.WORKSPACE))
+            put(sessionTable.name, setOf(SyncDomain.SESSION))
+            put(messageTable.name, setOf(SyncDomain.MESSAGE, SyncDomain.TOOL_LEDGER, SyncDomain.STORY_TURN))
+            put(ledgerTable.name, setOf(SyncDomain.TOOL_LEDGER, SyncDomain.SESSION))
+            for (table in listOf(turnTable, boardTable, diceTable, artifactTable)) put(table.name, setOf(SyncDomain.STORY_TURN))
+        }
+        val observedTables = domainsByTable.keys.toTypedArray()
     }
 }
