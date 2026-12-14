@@ -95,6 +95,8 @@ compose.desktop.application {
         macOS {
             bundleID = "com.promenar.infinity.desktop"
             iconFile.set(rootProject.layout.projectDirectory.file("../assets/branding/infinity-deck-macos.icns"))
+            entitlementsFile.set(project.file("entitlements.plist"))
+            runtimeEntitlementsFile.set(project.file("entitlements.plist"))
             // CMP 自行写入 LSMinimumSystemVersion，保持生成的 plist 只有一个对应键。
             minimumSystemVersion = "13.0"
             infoPlist {

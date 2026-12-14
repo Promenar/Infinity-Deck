@@ -145,7 +145,7 @@ internal object DesktopSherpaAsrEngine {
 }
 
 private fun requireModelFile(file: File) {
-    require(file.isFile && file.canRead()) { "无法读取 Sherpa-ONNX 模型文件：file" }
+    require(file.isFile && file.canRead()) { "无法读取 Sherpa-ONNX 模型文件：$file" }
 }
 
 private fun featureConfig() = FeatureConfig.builder().setSampleRate(RATE).setFeatureDim(80).build()
