@@ -83,9 +83,19 @@ import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.data.story.lore.LorebookFormat
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.desktop.dragdrop.classifyDesktopTheaterDrop
+import com.promenar.infinity.resources.desktop_drop_notice_unsupported
+import com.promenar.infinity.resources.desktop_drop_pill_browser_image
+import com.promenar.infinity.resources.desktop_drop_pill_images
+import com.promenar.infinity.resources.desktop_drop_theater_editor_hint
+import com.promenar.infinity.resources.desktop_drop_theater_editor_title
 import com.promenar.infinity.ui.avatar.rememberAvatarCropFromUriLauncher
 import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.DesktopDropOverlay
+import com.promenar.infinity.ui.common.DesktopDropOverlayPill
+import com.promenar.infinity.ui.common.DesktopDropPreview
+import com.promenar.infinity.ui.common.RegisterDesktopDropTarget
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -426,7 +436,28 @@ internal fun TheaterCharacterEditorScreen(
 
     val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     val speechModels = remember(providerModels) { providerModels.theaterSpeechModels() }
+    var editorDropPreview by remember(cardId) { mutableStateOf<DesktopDropPreview?>(null) }
 
+    RegisterDesktopDropTarget(
+        enabled = !showModelPicker && !showSpeechPicker && !showDeleteConfirm && !showLightbox,
+        priority = 20,
+        onDragChanged = { editorDropPreview = it },
+        onDrop = { droppedFiles ->
+            scope.launch {
+                val plan = withContext(Dispatchers.IO) {
+                    classifyDesktopTheaterDrop(droppedFiles, acceptsPortraitDrop = true)
+                }
+                val portraitFile = plan.portraitImageFiles.firstOrNull()
+                if (portraitFile != null && mainPortraitCropLauncher.launchWithPathOrUri(portraitFile.absolutePath)) {
+                    return@launch
+                }
+                notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported))
+            }
+            true
+        },
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1082,6 +1113,24 @@ internal fun TheaterCharacterEditorScreen(
                 modifier = if (embeddedInWidePane) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp).fillMaxWidth(),
             )
         }
+    }
+
+    val editorPreviewFiles = editorDropPreview?.files.orEmpty()
+    val portraitCount = editorPreviewFiles.count { !it.isDirectory && it.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif") }
+    val editorDropPills = buildList {
+        if (portraitCount > 0) {
+            add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_images, portraitCount), accent = true))
+        } else if (editorDropPreview?.hasImageFlavor == true) {
+            add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_browser_image), accent = true))
+        }
+    }
+    DesktopDropOverlay(
+        visible = editorDropPreview != null,
+        icon = Icons.Rounded.Image,
+        title = stringResource(Res.string.desktop_drop_theater_editor_title),
+        subtitle = stringResource(Res.string.desktop_drop_theater_editor_hint),
+        pills = editorDropPills,
+    )
     }
 
     TheaterModelPickerSheet(

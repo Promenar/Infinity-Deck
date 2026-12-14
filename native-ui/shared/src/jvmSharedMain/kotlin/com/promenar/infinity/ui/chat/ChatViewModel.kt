@@ -99,8 +99,14 @@ import com.promenar.infinity.data.model.RagMetadata
 import com.promenar.infinity.data.model.RagPhase
 import com.promenar.infinity.data.model.RagProgress
 import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.document.AGENT_INLINE_DOCUMENT_BYTES
 import com.promenar.infinity.data.document.DocumentReadRejectReason
 import com.promenar.infinity.data.document.DocumentReadResult
+import com.promenar.infinity.data.document.DocumentTextDecoding
+import com.promenar.infinity.data.document.DocumentWorkspaceBytesSaveResult
+import com.promenar.infinity.data.document.DocumentWorkspaceSaveFailure
+import com.promenar.infinity.data.document.MAX_RAW_WORKSPACE_ATTACHMENT_BYTES
+import com.promenar.infinity.data.document.RawAttachmentReadResult
 import com.promenar.infinity.utils.InfinityLogger
 import com.promenar.infinity.data.model.PhaseStatus
 import com.promenar.infinity.data.model.findModelSpec
@@ -192,6 +198,7 @@ import kotlinx.serialization.json.JsonElement
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -264,6 +271,13 @@ fun interface ChatDocumentReader {
     suspend fun read(uri: PlatformChatUri): DocumentReadResult
 }
 
+fun interface ChatRawAttachmentReader {
+    suspend fun readRaw(uri: PlatformChatUri, maxBytes: Long): RawAttachmentReadResult
+
+    suspend fun readRaw(uri: PlatformChatUri): RawAttachmentReadResult =
+        readRaw(uri, MAX_RAW_WORKSPACE_ATTACHMENT_BYTES)
+}
+
 /** 跨端文案解析器，避免 ViewModel 层强依赖 Android Context/Resources。 */
 interface ChatViewModelStringResolver {
     fun resolve(resource: StringResource): String
@@ -328,7 +342,21 @@ class ChatViewModelHost(
     val stringResolver: ChatViewModelStringResolver,
     val providerManager: () -> ProviderManager? = { runCatching { ProviderManager.getInstance() }.getOrNull() },
     val onCleared: () -> Unit = {},
+    val rawAttachmentReader: ChatRawAttachmentReader? = null,
 )
+
+private val RAW_FALLBACK_REASONS = setOf(
+    DocumentReadRejectReason.DocumentTooLarge,
+    DocumentReadRejectReason.UnsupportedDocument,
+    DocumentReadRejectReason.BinaryContent,
+    DocumentReadRejectReason.InvalidTextEncoding,
+)
+private val RAW_TEXT_APPLICATION_TYPES = setOf("application/json", "application/xml", "application/yaml")
+
+private sealed interface RawWorkspaceImport {
+    data class Success(val attachment: MessageDocumentAttachment) : RawWorkspaceImport
+    data class Failure(val message: String) : RawWorkspaceImport
+}
 
 private const val MAX_ANNOTATED_PREVIEW_BYTES = 50 * 1024 * 1024
 
@@ -613,6 +641,8 @@ class ChatViewModel(
     /** 待还原到输入框的图片 URI；界面取用后调用 [consumeRestoredDraftImages]。 */
     val restoredDraftImages: StateFlow<List<String>?> = _restoredDraftImages
     private val _isImportingDocument = MutableStateFlow(false)
+    private val documentImportMutex = Mutex()
+    private var pendingDocumentImports = 0
     val isImportingDocument: StateFlow<Boolean> = _isImportingDocument
 
     private val _currentSessionId = MutableStateFlow<String?>(null)
@@ -1498,24 +1528,110 @@ class ChatViewModel(
 
     fun importFullContextDocuments(uris: List<PlatformChatUri>) {
         if (uris.isEmpty()) return
+        val selectedSessionId = _currentSessionId.value
+        pendingDocumentImports++
         _isImportingDocument.value = true
         viewModelScope.launch {
             try {
-                val imported = buildList {
-                    uris.forEach { uri ->
-                        when (val result = fullContextDocumentReader.read(uri)) {
-                            is DocumentReadResult.Success -> add(result.attachment)
-                            is DocumentReadResult.Rejected ->
-                                _error.value = result.reason.userMessage(stringResourceResolver)
+                documentImportMutex.withLock {
+                    if (_currentSessionId.value == selectedSessionId) importDocuments(selectedSessionId, uris)
+                }
+            } finally {
+                pendingDocumentImports--
+                _isImportingDocument.value = pendingDocumentImports > 0
+            }
+        }
+    }
+
+    private suspend fun importDocuments(selectedSessionId: String?, uris: List<PlatformChatUri>) {
+        val session = selectedSessionId?.let { store.getSession(it) }
+            ?: uiState.value.session?.takeIf { it.id == selectedSessionId }
+        val sessionId = session?.id ?: selectedSessionId
+        val toolsEnabled = session?.options?.toolsEnabled != false
+        val workspaceSessionId = sessionId?.takeIf { toolsEnabled && host.rawAttachmentReader != null }
+        var importError: String? = null
+        val imported = buildList {
+            for (uri in uris) {
+                if (_currentSessionId.value != selectedSessionId) break
+                when (val result = fullContextDocumentReader.read(uri)) {
+                    is DocumentReadResult.Success -> {
+                        val attachment = result.attachment
+                        val oversized = attachment.sizeBytes > AGENT_INLINE_DOCUMENT_BYTES ||
+                            attachment.content.length > AGENT_INLINE_DOCUMENT_BYTES
+                        val saved = if (workspaceSessionId != null && oversized) importRawToWorkspace(workspaceSessionId, uri) else null
+                        add((saved as? RawWorkspaceImport.Success)?.attachment ?: attachment)
+                    }
+                    is DocumentReadResult.Rejected -> {
+                        if (workspaceSessionId != null && result.reason in RAW_FALLBACK_REASONS) {
+                            when (val saved = importRawToWorkspace(workspaceSessionId, uri)) {
+                                is RawWorkspaceImport.Success -> add(saved.attachment)
+                                is RawWorkspaceImport.Failure -> importError = saved.message
+                            }
+                        } else {
+                            importError = result.reason.userMessage(stringResourceResolver)
                         }
                     }
                 }
-                if (imported.isNotEmpty()) {
-                    _draftDocuments.update { current -> com.promenar.infinity.data.document.mergeDraftDocuments(current, imported) }
-                    if (imported.size == uris.size) _error.value = null
-                }
-            } finally {
-                _isImportingDocument.value = false
+            }
+        }
+        if (_currentSessionId.value != selectedSessionId) return
+        addDraftDocuments(imported)
+        _error.value = importError
+    }
+
+    private suspend fun importRawToWorkspace(sessionId: String, uri: PlatformChatUri): RawWorkspaceImport {
+        fun canSave() = _currentSessionId.value == sessionId && store.getSession(sessionId)?.options?.toolsEnabled != false
+        val unavailable = RawWorkspaceImport.Failure("当前会话的工作区不可用，无法保存文件。")
+        if (!canSave()) return unavailable
+        val reader = host.rawAttachmentReader ?: return unavailable
+        val read = try {
+            reader.readRaw(uri)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            RawAttachmentReadResult.Rejected(DocumentReadRejectReason.ReadFailed)
+        }
+        val payload = when (read) {
+            is RawAttachmentReadResult.Success -> read.payload
+            is RawAttachmentReadResult.Rejected -> return RawWorkspaceImport.Failure(
+                if (read.reason == DocumentReadRejectReason.DocumentTooLarge) "文件过大，工作区附件上限为 50 MiB。"
+                else read.reason.userMessage(stringResourceResolver),
+            )
+        }
+        val mimeType = payload.mimeType
+        val (lineCount, estimatedTokens) = if (mimeType.startsWith("text/") || mimeType in RAW_TEXT_APPLICATION_TYPES) {
+            withContext(Dispatchers.Default) { DocumentTextDecoding.countUtf8LinesAndTokens(payload.bytes) }
+        } else {
+            0 to 0
+        }
+        if (!canSave()) return unavailable
+        val saved = try {
+            documentWorkspaceSaver.saveBytes(sessionId, payload.name, mimeType, payload.bytes, lineCount, estimatedTokens)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            DocumentWorkspaceBytesSaveResult.Failure(DocumentWorkspaceSaveFailure.SaveFailed)
+        }
+        return when (saved) {
+            is DocumentWorkspaceBytesSaveResult.Success -> RawWorkspaceImport.Success(
+                MessageDocumentAttachment(
+                    id = UUID.randomUUID().toString(),
+                    name = payload.name,
+                    mimeType = mimeType,
+                    content = "",
+                    sizeBytes = payload.sizeBytes,
+                    sha256 = payload.sha256,
+                    estimatedTokens = 0,
+                    workspaceReference = saved.reference,
+                    inlineInCurrentTurn = false,
+                ),
+            )
+            is DocumentWorkspaceBytesSaveResult.Failure -> when (saved.reason) {
+                DocumentWorkspaceSaveFailure.WorkspaceUnavailable -> unavailable
+                DocumentWorkspaceSaveFailure.ReadOnly -> RawWorkspaceImport.Failure("当前工作区为只读，无法保存文件。")
+                DocumentWorkspaceSaveFailure.InvalidPath -> RawWorkspaceImport.Failure("文件名或工作区路径无效，无法保存文件。")
+                DocumentWorkspaceSaveFailure.NameConflict -> RawWorkspaceImport.Failure("工作区中存在同名文件，无法保存附件。")
+                else -> RawWorkspaceImport.Failure("无法将文件保存到当前工作区，请检查工作区访问权限或存储空间。")
             }
         }
     }

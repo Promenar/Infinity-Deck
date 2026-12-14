@@ -6,6 +6,7 @@ import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
+import com.promenar.infinity.data.model.MessageDocumentEnvelope
 import com.promenar.infinity.data.model.ToolCall
 import com.promenar.infinity.domain.model.SessionRunMode
 import java.time.Instant
@@ -324,6 +325,18 @@ internal class RichSessionTrace(
             val turn = traceRecord("trace.turn") {
                 put("messageId", ref(row.id))
                 put("role", row.role.takeIf { it in ROLES })
+                if (row.role == "user") {
+                    val envelope = traceJson(row.files, deadline) as? JsonObject
+                    if (envelope != null && envelope.text("schema") == MessageDocumentEnvelope.SCHEMA) {
+                        (envelope["documents"] as? JsonArray)?.let { documents ->
+                            put("documentCount", documents.size)
+                            put("workspaceOnlyDocumentCount", documents.count { document ->
+                                document is JsonObject && document["content"] == JsonPrimitive("") &&
+                                    document["workspaceReference"] is JsonObject
+                            })
+                        }
+                    }
+                }
                 if (session.isTheaterTrace()) {
                     row.traceStoryAuthorKind()?.let { put("storyAuthorKind", it) }
                     if (row.visibleToJson != null) put("isPrivate", true)

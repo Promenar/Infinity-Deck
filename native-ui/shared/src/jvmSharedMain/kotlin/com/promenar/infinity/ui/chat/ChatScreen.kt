@@ -2,6 +2,8 @@
 
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.promenar.infinity.ui.common.InfinityButtonGroup
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.horizontalFadingEdges
@@ -111,6 +113,7 @@ import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.common.reportInfinityNoticeHeaderBottom
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -123,6 +126,10 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MoreVert
@@ -315,6 +322,7 @@ import com.promenar.infinity.resources.chat_context_usage_total
 import com.promenar.infinity.resources.chat_dialog_rename_placeholder
 import com.promenar.infinity.resources.chat_dialog_rename_title
 import com.promenar.infinity.resources.chat_document_only_prompt
+import com.promenar.infinity.resources.chat_document_inline_badge
 import com.promenar.infinity.resources.chat_document_workspace_badge
 import com.promenar.infinity.resources.chat_draft_budget_combined
 import com.promenar.infinity.resources.chat_draft_budget_compactable
@@ -4044,46 +4052,101 @@ internal fun ChatComposerAttachments(
         items(documents, key = MessageDocumentAttachment::id) { document ->
             val flagged = budgetNotice?.flaggedDocumentIds?.contains(document.id) == true
             val inWorkspace = document.workspaceReference != null
+            val scheme = MaterialTheme.colorScheme
+            val borderColor = when {
+                flagged -> domainColors.warning
+                inWorkspace -> scheme.primary.copy(alpha = 0.42f)
+                else -> scheme.outlineVariant.copy(alpha = 0.45f)
+            }
+            val iconVisual = draftDocumentIconVisual(document, flagged, scheme, domainColors)
+            val badgeBg = if (inWorkspace) scheme.primary.copy(alpha = 0.16f) else domainColors.successContainer
+            val badgeFg = if (inWorkspace) scheme.primary else domainColors.onSuccessContainer
+            val maxCardWidth = if (LocalDensity.current.fontScale > 1.3f) 280.dp else 224.dp
             Box(
-                modifier = Modifier.animateItem().size(56.dp).clip(InfinityShapeTokens.Medium)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .then(if (flagged) Modifier.border(1.5.dp, domainColors.warning, InfinityShapeTokens.Medium) else Modifier)
+                modifier = Modifier
+                    .animateItem()
+                    .heightIn(min = 56.dp)
+                    .widthIn(min = 164.dp, max = maxCardWidth)
+                    .clip(InfinityShapeTokens.Medium)
+                    .background(scheme.surfaceContainerLow)
+                    .border(if (flagged) 1.5.dp else 1.dp, borderColor, InfinityShapeTokens.Medium)
                     .clickable(role = Role.Button, onClickLabel = removeDescription) { onRemoveDocument(document.id) }
                     .testTag(UiTags.chatDocumentChip(document.id)),
             ) {
-                if (inWorkspace) {
-                    // 角标压在瓦片顶边一条，不与中部的移除键重叠。
-                    Text(
-                        stringResource(Res.string.chat_document_workspace_badge),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 2.dp)
-                            .background(MaterialTheme.colorScheme.secondaryContainer, InfinityShapeTokens.XSmall)
-                            .padding(horizontal = 4.dp)
-                            .testTag(UiTags.chatDocumentWorkspaceBadge(document.id)),
-                    )
-                }
-                Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.Bottom) {
-                    Icon(
-                        when {
-                            flagged -> Icons.Rounded.Warning
-                            inWorkspace -> Icons.Rounded.Folder
-                            else -> Icons.Rounded.Description
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = if (flagged) domainColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(document.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 34.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(iconVisual.container),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = iconVisual.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = iconVisual.tint,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = document.name,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (inWorkspace) Res.string.chat_document_workspace_badge
+                                    else Res.string.chat_document_inline_badge,
+                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                                color = badgeFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .background(badgeBg, InfinityShapeTokens.XSmall)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    .then(
+                                        if (inWorkspace) Modifier.testTag(UiTags.chatDocumentWorkspaceBadge(document.id))
+                                        else Modifier,
+                                    ),
+                            )
+                            Text(
+                                text = formatCompactAttachmentSize(document.sizeBytes),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 InfinityIconButton(
                     onClick = { onRemoveDocument(document.id) },
                     variant = InfinityIconButtonVariant.Ghost,
                     size = InfinityIconButtonSize.Compact,
                     contentDescription = removeDescription,
-                    modifier = Modifier.size(48.dp).align(Alignment.TopEnd).testTag(UiTags.chatDocumentRemove(document.id)),
+                    modifier = Modifier.size(48.dp).align(Alignment.CenterEnd).testTag(UiTags.chatDocumentRemove(document.id)),
                 ) { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp)) }
             }
         }
@@ -4099,6 +4162,52 @@ internal fun ChatComposerAttachments(
         DraftBudgetNoticeBar(budgetNotice, budgetNoticeFlashes, onSaveDocument, onSwitchModel)
     }
     }
+}
+
+private data class DraftDocumentIconVisual(
+    val icon: ImageVector,
+    val container: Color,
+    val tint: Color,
+)
+
+private fun draftDocumentIconVisual(
+    document: MessageDocumentAttachment,
+    flagged: Boolean,
+    scheme: ColorScheme,
+    domainColors: com.promenar.infinity.ui.theme.InfinityDomainColors,
+): DraftDocumentIconVisual {
+    if (flagged) {
+        return DraftDocumentIconVisual(Icons.Rounded.Warning, domainColors.warningContainer, domainColors.warning)
+    }
+    val mime = document.mimeType.lowercase()
+    val ext = document.name.substringAfterLast('.', "").lowercase()
+    return when {
+        mime.startsWith("video/") || ext in setOf("mp4", "mov", "mkv", "webm", "avi") ->
+            DraftDocumentIconVisual(Icons.Rounded.Movie, scheme.errorContainer.copy(alpha = 0.72f), scheme.error)
+        mime.startsWith("audio/") || ext in setOf("mp3", "wav", "m4a", "flac", "ogg", "aac") ->
+            DraftDocumentIconVisual(Icons.Rounded.AudioFile, domainColors.infoContainer, domainColors.info)
+        mime == "application/pdf" || ext == "pdf" ->
+            DraftDocumentIconVisual(Icons.Rounded.PictureAsPdf, domainColors.warningContainer, domainColors.warning)
+        ext in setOf("zip", "tar", "gz", "tgz", "7z", "rar", "bz2", "xz") || mime.contains("zip") || mime.contains("archive") ->
+            DraftDocumentIconVisual(Icons.Rounded.FolderZip, domainColors.warningContainer, domainColors.warning)
+        mime.startsWith("text/") || mime in setOf("application/json", "application/xml", "application/yaml") ||
+            ext in setOf("md", "markdown", "txt", "json", "yaml", "yml", "xml", "csv", "kt", "java", "py", "ts", "js", "doc", "docx", "xls", "xlsx", "ppt", "pptx") ->
+            DraftDocumentIconVisual(Icons.Rounded.Description, scheme.primary.copy(alpha = 0.14f), scheme.primary)
+        document.workspaceReference != null ->
+            DraftDocumentIconVisual(Icons.Rounded.InsertDriveFile, scheme.primary.copy(alpha = 0.14f), scheme.primary)
+        else ->
+            DraftDocumentIconVisual(Icons.Rounded.Description, scheme.surfaceContainerHigh, scheme.onSurfaceVariant)
+    }
+}
+
+private fun formatCompactAttachmentSize(bytes: Long): String {
+    if (bytes < 1024L) return "${bytes.coerceAtLeast(0L)} B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(java.util.Locale.US, if (kb < 10.0) "%.1f KB" else "%.0f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024.0) return String.format(java.util.Locale.US, if (mb < 10.0) "%.1f MB" else "%.1f MB", mb)
+    val gb = mb / 1024.0
+    return String.format(java.util.Locale.US, "%.2f GB", gb)
 }
 
 /** 附件超限提示：一行说明加“存入工作区 / 换模型”两个出路。 */

@@ -13,6 +13,7 @@ import com.promenar.infinity.background.generation.NotificationPermissionGateway
 import com.promenar.infinity.background.generation.NotificationPermissionPromptState
 import com.promenar.infinity.data.chat.queue.ComposerDraftRecoveryStore
 import com.promenar.infinity.data.chat.queue.ComposerQueueStore
+import com.promenar.infinity.data.document.AndroidRawAttachmentReader
 import com.promenar.infinity.data.document.DocumentWorkspaceSaver
 import com.promenar.infinity.data.document.FullContextDocumentReader
 import com.promenar.infinity.data.generation.ContextCompactionService
@@ -200,7 +201,7 @@ private fun androidStringResId(resource: StringResource): Int = when (resource) 
 }
 
 /**
- * Android 兼容构造入口：100% 保留既有 `ChatViewModel(application, ...)` 参数签名与行为，
+ * Android 构造入口兼容既有 `ChatViewModel(application, ...)` 调用，
  * 确保 `ChatViewModelTest`、`MainActivity` 与 `NavGraphAndroid` 零断裂。
  */
 fun ChatViewModel(
@@ -266,6 +267,7 @@ fun ChatViewModel(
         (application as InfinityApplication).documentWorkspaceSaver,
     tokenEstimateDispatcher: CoroutineDispatcher = Dispatchers.Default,
     tokenEstimateDebounceMs: Long = 80L,
+    rawAttachmentReader: ChatRawAttachmentReader? = null,
 ): ChatViewModel {
     val app = application as InfinityApplication
     val store = app.chatStore
@@ -436,6 +438,7 @@ fun ChatViewModel(
         panelMessageScope = { panelMessageScopeOverride ?: app.productionReviewScope },
         documentReader = ChatDocumentReader { uri -> fullContextDocumentReader.read(uri) },
         documentWorkspaceSaver = documentWorkspaceSaver,
+        rawAttachmentReader = rawAttachmentReader,
         contextCompactionService = contextCompactionService,
         contextUsageEstimator = contextUsageEstimator,
         draftDocumentBudgetEstimator = draftDocumentBudgetEstimator,
@@ -493,6 +496,7 @@ internal actual fun platformChatViewModelFactory(
             providerRequestRouter = app.providerRequestRouter,
             configResolver = app.configResolver,
             providerResolutionDispatcher = Dispatchers.IO,
+            rawAttachmentReader = AndroidRawAttachmentReader(application.contentResolver),
             localLlmProviderFactory = { modelId ->
                 app.generationLocalProviders.create(modelId)
             },

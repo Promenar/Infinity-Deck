@@ -14,6 +14,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.119.0-beta] - 2026-12-15
+
+- **分级智能附件管线与纯会话多轮保留（Android + macOS 共享，Room 保持 v42 零迁移）**：
+  - **纯会话模式多轮保留**：`DefaultChatGenerationRuntime`、`UserAttachmentModelContent`、`FullContextDocumentFormatter` 与 `DraftDocumentBudgetEvaluator` 在未开启工具（`toolsEnabled == false`）的会话中，历史图片与内联文档永不自动折叠为智能体不可达的 `view_media` / `read_file` 工作区路径，也不触发发送期工作区自动落盘；
+  - **智能体模式分级直存与 50 MiB 原样入库**：新增 `AndroidRawAttachmentReader`、`DesktopRawAttachmentReader` 与 `DesktopWorkspaceFiles.saveRawAttachmentBytes`，放宽双端文件选择器至 `*/*`；在工具模式下，图片沿用首轮直传 + 工作区去重复用，可提取文本/小文档（`≤ 64 KiB`）首轮全文直传并去重落盘，大文档（`> 64 KiB`）与音视频/PDF/Office/压缩包等任意二进制附件（单文件上限 `50 MiB`）直接原样落盘工作区 `attachments/<yyyy-MM-dd>/` 并以结构化路径与工具指引通知模型，零首轮上下文膨胀；
+  - **统一 56dp 等高附件卡**：升级 `ChatScreen` 草稿附件条为 `56dp` 等高卡片（与图片缩略图严格齐平，2.0× 超大字号自适应放宽防截断），按文件类型区分圆角图标徽章，并展示中间省略文件名、`工作区`/`全文` 微标与等宽体积数值。
+- **macOS 桌面端三工作区原生文件拖放（对话 + 资料库 + 剧场）**：
+  - 在 `Main.kt` 挂载窗口级 AWT `DropTarget` 桥接 `DesktopWindowDropTarget` 与 `LocalDesktopDropRegistry`（支持 `javaFileListFlavor`、`text/uri-list` 与浏览器/截图位图 `imageFlavor` 临时 PNG 落盘及 24h 自动清理），新增 `DesktopDropClassifier` 与高保真毛玻璃 `DesktopDropOverlay`；
+  - **对话页**：拖入文件夹始终向输入框贴入安全转义路径（不挂载或切换工作区）；智能体模式下拖入工作区内非图片文件直接贴入工作区相对路径零拷贝复用，图片直入图片草稿条，外部文件 `≤ 50 MiB` 走分级智能附件管线，`> 50 MiB` 自动降级贴入宿主机路径并提示；
+  - **资料库**：支持拖入单/多文件与文件夹（递归限额 200 文件 / 10,000 条目，过滤隐藏项与 `.DS_Store`）直入当前目录并自动触发 RAG 索引；
+  - **剧场**：角色编辑器拖入图片直开 Skiko 无损裁剪弹窗；剧场房间拖入文件夹贴入草稿路径、拖入 `.png`/`.json` 角色卡与世界书无缝转交导入器；剧场中心支持拖入 SillyTavern 角色卡与世界书自动识别导入。
+- **双端输入浮岛红色错误光晕卡死修复与 ADB 诊断覆盖**：
+  - 修复 `ComposerIsland` 在错误光晕 2.2 秒淡出窗口内重发或编辑导致协程取消、光晕值永久冻结的跨端缺陷（新增 `runComposerErrorGlowEffect` 在进入生成态或清除错误时 220ms 平滑归零），补齐 `ComposerIslandGlowTest` 回归测试；
+  - 同步在 `RichSessionTrace`、`RichTraceStore` 与 `scripts/dev/adb_session_trace.py` 补充脱敏 `documentCount` / `workspaceOnlyDocumentCount` 轮次附件计数。
+
 ## [0.118.2-beta] - 2026-12-14
 
 - **跨设备/跨运行环境上下文连续性与聊天流平台分割线（Android + macOS 共享，Room 保持 v42 零迁移）**：

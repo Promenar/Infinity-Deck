@@ -3,6 +3,7 @@ package com.promenar.infinity.data.generation
 import com.promenar.infinity.data.model.FullContextDocumentFormatter
 import com.promenar.infinity.data.model.MessageDocumentAttachment
 import com.promenar.infinity.data.model.Session
+import com.promenar.infinity.data.model.shouldInlineDocument
 import com.promenar.infinity.data.remote.protocol.PromptRequest
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 
@@ -39,13 +40,15 @@ object DraftDocumentBudgetEvaluator {
         val used = PromptUsageCalibration.estimate(session, model.prompt, model.modelId)
         val base = total(emptyList())
         val estimated = if (draftText.isEmpty() && documents.isEmpty()) used else total(documents)
+        val canUseWorkspaceTools = session.options.toolsEnabled
         val estimates = documents.map { document -> DraftDocumentTokens(document.id,
             (ApproximateTokenEstimator.estimate(FullContextDocumentFormatter.appendToUserContent("", listOf(document), session))),
-            document.workspaceReference == null || document.inlineInCurrentTurn) }
+            document.shouldInlineDocument(session, isCurrentTurn = true, canUseWorkspaceTools = canUseWorkspaceTools)) }
         val budget = model.window.inputBudgetTokens
         val excess = budget?.let { (estimated - it).coerceAtLeast(0) } ?: 0
-        val individual = if (budget == null) emptySet() else documents.filter { (it.workspaceReference == null || it.inlineInCurrentTurn) && total(listOf(it)) > budget }
-            .mapTo(linkedSetOf()) { it.id }
+        val individual = if (budget == null) emptySet() else documents.zip(estimates)
+            .filter { (document, estimate) -> estimate.inline && total(listOf(document)) > budget }
+            .mapTo(linkedSetOf()) { (document, _) -> document.id }
         val contributors = if (excess > 0) estimates.filter { it.inline && it.tokens > 0 }.mapTo(linkedSetOf()) { it.documentId } else emptySet()
         return DraftDocumentBudget(
             when { budget == null -> DraftBudgetStatus.UNKNOWN_WINDOW; excess > 0 -> DraftBudgetStatus.EXCEEDED; else -> DraftBudgetStatus.FITS },

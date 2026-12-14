@@ -96,8 +96,16 @@ import org.jetbrains.compose.resources.stringResource
 
 internal class TheaterPortraitCropLauncher internal constructor(
     private val launchPicker: () -> Unit,
+    private val launchWithSource: ((String) -> Unit)? = null,
 ) {
     fun launch() = launchPicker()
+
+    /** 桌面端拖入图片时直接进入裁切对话框，无需再次弹出系统文件选择器。 */
+    fun launchWithPathOrUri(pathOrUri: String): Boolean {
+        val handler = launchWithSource ?: return false
+        handler(pathOrUri)
+        return true
+    }
 }
 
 /** 剧场统一立绘选材与裁切启动器：Android 启动原生裁切 Activity（含视频时长裁剪），Desktop 打开跨端静态/动图裁切对话框。 */

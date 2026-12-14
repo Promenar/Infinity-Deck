@@ -1,11 +1,16 @@
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.graphics.Color
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ui.common.motion.GenerationMotion
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Test
 
 class ComposerIslandGlowTest {
@@ -69,6 +74,34 @@ class ComposerIslandGlowTest {
         assertThat(speedIn(GenerationMotionPhase.STREAM, 1f)).isGreaterThan(speedIn(GenerationMotionPhase.STREAM, 0.3f))
         assertThat(speedIn(GenerationMotionPhase.TOOL, 1f)).isEqualTo(0f)
         assertThat(speedIn(GenerationMotionPhase.APPROVAL, 1f)).isEqualTo(0f)
+    }
+
+    @Test
+    fun `错误红光淡出中途被打断并解除错误态时会平滑归零不滞留`() = runTest {
+        var nowNanos = 0L
+        val clock = object : MonotonicFrameClock {
+            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                nowNanos += 16_000_000L
+                return onFrame(nowNanos)
+            }
+        }
+        withContext(clock) {
+            val errorLevel = Animatable(0f)
+            // 模拟错误触发拉满到 1.0，并在 2.2s 淡出进行中（残留约 0.85）被新一轮生成或打字取消。
+            errorLevel.snapTo(0.85f)
+            runComposerErrorGlowEffect(errorLevel, activeError = false, animate = true)
+            assertThat(errorLevel.value).isEqualTo(0f)
+
+            // 模拟动画中途切换为减少动态效果：立即归零。
+            errorLevel.snapTo(0.6f)
+            runComposerErrorGlowEffect(errorLevel, activeError = true, animate = false)
+            assertThat(errorLevel.value).isEqualTo(0f)
+
+            // 模拟正常进入错误态并走完 2.2s 自然淡出，最终归零。
+            val job = launch { runComposerErrorGlowEffect(errorLevel, activeError = true, animate = true) }
+            job.join()
+            assertThat(errorLevel.value).isEqualTo(0f)
+        }
     }
 
     private fun value(color: Color) = max(color.red, max(color.green, color.blue))

@@ -258,12 +258,7 @@ fun DesktopChatRoute(
                         scope.launch {
                             val picked = withContext(Dispatchers.IO) {
                                 latestUiActions.pickFiles(
-                                    mimeTypes = listOf(
-                                        "text/plain",
-                                        "text/markdown",
-                                        "text/x-markdown",
-                                        "application/octet-stream",
-                                    ),
+                                    mimeTypes = listOf("*/*"),
                                     allowMultiple = true,
                                 )
                             }

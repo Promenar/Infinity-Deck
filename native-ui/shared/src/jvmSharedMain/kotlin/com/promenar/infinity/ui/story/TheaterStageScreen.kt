@@ -49,6 +49,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -122,7 +124,21 @@ import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
 import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.desktop.dragdrop.appendDroppedPathsToDraft
+import com.promenar.infinity.desktop.dragdrop.classifyDesktopTheaterDrop
 import com.promenar.infinity.domain.generation.GenerationFailureCode
+import com.promenar.infinity.resources.desktop_drop_notice_paths_pasted
+import com.promenar.infinity.resources.desktop_drop_notice_unsupported
+import com.promenar.infinity.resources.desktop_drop_pill_files
+import com.promenar.infinity.resources.desktop_drop_pill_folders
+import com.promenar.infinity.resources.desktop_drop_theater_hub_hint
+import com.promenar.infinity.resources.desktop_drop_theater_hub_title
+import com.promenar.infinity.resources.desktop_drop_theater_stage_hint
+import com.promenar.infinity.resources.desktop_drop_theater_stage_title
+import com.promenar.infinity.ui.common.DesktopDropOverlay
+import com.promenar.infinity.ui.common.DesktopDropOverlayPill
+import com.promenar.infinity.ui.common.DesktopDropPreview
+import com.promenar.infinity.ui.common.RegisterDesktopDropTarget
 import com.promenar.infinity.domain.generation.GenerationRetry
 import com.promenar.infinity.ui.chat.ChatAutoFollowPolicy
 import com.promenar.infinity.ui.chat.ChatAutoFollowResumeTolerance
@@ -365,7 +381,40 @@ internal fun TheaterRoomRoute(
         }
     }
 
+    val cardDropImporter = LocalTheaterCardDropImporter.current
+    val latestStageDraft by rememberUpdatedState(state.draftText)
+    var stageDropPreview by remember(sessionId) { mutableStateOf<DesktopDropPreview?>(null) }
+
+    RegisterDesktopDropTarget(
+        enabled = true,
+        priority = 15,
+        onDragChanged = { stageDropPreview = it },
+        onDrop = { droppedFiles ->
+            routeScope.launch {
+                val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    classifyDesktopTheaterDrop(droppedFiles, acceptsPortraitDrop = false)
+                }
+                var handled = false
+                if (plan.folderPathsToPaste.isNotEmpty()) {
+                    vm.setDraftText(appendDroppedPathsToDraft(latestStageDraft, plan.folderPathsToPaste))
+                    showSuccess(getString(Res.string.desktop_drop_notice_paths_pasted, plan.folderPathsToPaste.size))
+                    handled = true
+                }
+                val importFiles = plan.characterCardPngFiles + plan.characterOrLoreJsonFiles
+                if (importFiles.isNotEmpty() && cardDropImporter != null) {
+                    cardDropImporter(importFiles)
+                    handled = true
+                }
+                if (!handled) {
+                    notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported))
+                }
+            }
+            true
+        },
+    )
+
     CompositionLocalProvider(LocalInfinitySurfaceMood provides InfinitySurfaceMood.Obsidian) {
+        Box(modifier = Modifier.fillMaxSize()) {
         TheaterStageScreen(
             roomSessionId = sessionId,
             state = state,
@@ -759,6 +808,35 @@ internal fun TheaterRoomRoute(
             },
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
         )
+
+        val stagePreviewFiles = stageDropPreview?.files.orEmpty()
+        val folderCount = stagePreviewFiles.count { it.isDirectory }
+        val cardFileCount = stagePreviewFiles.count {
+            !it.isDirectory && (it.extension.equals("png", ignoreCase = true) || it.extension.equals("json", ignoreCase = true))
+        }
+        val showHubImportHint = cardFileCount > 0 && folderCount == 0 && cardDropImporter != null
+        val stageDropPills = buildList {
+            if (folderCount > 0) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Folder, stringResource(Res.string.desktop_drop_pill_folders, folderCount), accent = true))
+            }
+            if (cardFileCount > 0 && cardDropImporter != null) {
+                add(DesktopDropOverlayPill(Icons.Rounded.UploadFile, stringResource(Res.string.desktop_drop_pill_files, cardFileCount), accent = true))
+            }
+        }
+        DesktopDropOverlay(
+            visible = stageDropPreview != null,
+            icon = if (showHubImportHint) Icons.Rounded.UploadFile else Icons.Rounded.Folder,
+            title = stringResource(
+                if (showHubImportHint) Res.string.desktop_drop_theater_hub_title
+                else Res.string.desktop_drop_theater_stage_title,
+            ),
+            subtitle = stringResource(
+                if (showHubImportHint) Res.string.desktop_drop_theater_hub_hint
+                else Res.string.desktop_drop_theater_stage_hint,
+            ),
+            pills = stageDropPills,
+        )
+        }
     }
 }
 

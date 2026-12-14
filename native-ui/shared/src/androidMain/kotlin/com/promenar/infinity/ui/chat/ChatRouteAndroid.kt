@@ -177,9 +177,7 @@ fun ChatRoute(
                 ) { uris -> onPicked(uris) }
                 remember(launcher) {
                     {
-                        launcher.launch(
-                            arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/octet-stream"),
-                        )
+                        launcher.launch(arrayOf("*/*"))
                     }
                 }
             },

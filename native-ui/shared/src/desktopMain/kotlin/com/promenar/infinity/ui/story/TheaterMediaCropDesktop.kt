@@ -98,17 +98,22 @@ internal actual fun rememberTheaterPortraitCropLauncher(
     }
 
     return remember(scope) {
-        TheaterPortraitCropLauncher {
-            scope.launch {
-                val picked = withContext(Dispatchers.IO) {
-                    latestUiActions.pickFiles(
-                        mimeTypes = DESKTOP_CROP_IMAGE_MIME_TYPES,
-                        allowMultiple = false,
-                    ).firstOrNull()
-                } ?: return@launch
-                activeSourcePath = picked.pathOrUri
-            }
-        }
+        TheaterPortraitCropLauncher(
+            launchPicker = {
+                scope.launch {
+                    val picked = withContext(Dispatchers.IO) {
+                        latestUiActions.pickFiles(
+                            mimeTypes = DESKTOP_CROP_IMAGE_MIME_TYPES,
+                            allowMultiple = false,
+                        ).firstOrNull()
+                    } ?: return@launch
+                    activeSourcePath = picked.pathOrUri
+                }
+            },
+            launchWithSource = { pathOrUri ->
+                activeSourcePath = pathOrUri
+            },
+        )
     }
 }
 

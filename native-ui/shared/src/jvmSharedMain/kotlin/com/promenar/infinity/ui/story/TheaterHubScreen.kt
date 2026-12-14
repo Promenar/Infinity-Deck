@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
@@ -59,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,8 +70,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,11 +97,16 @@ import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.desktop.dragdrop.classifyDesktopTheaterDrop
 import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.navigation.TheaterPaneTarget
 import com.promenar.infinity.navigation.parseTheaterPaneTarget
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.DesktopDropOverlay
+import com.promenar.infinity.ui.common.DesktopDropOverlayPill
+import com.promenar.infinity.ui.common.DesktopDropPreview
+import com.promenar.infinity.ui.common.RegisterDesktopDropTarget
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -127,6 +138,11 @@ import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.desktop_drop_notice_unsupported
+import com.promenar.infinity.resources.desktop_drop_pill_files
+import com.promenar.infinity.resources.desktop_drop_pill_images
+import com.promenar.infinity.resources.desktop_drop_theater_hub_hint
+import com.promenar.infinity.resources.desktop_drop_theater_hub_title
 import com.promenar.infinity.resources.theater_action_new_character
 import com.promenar.infinity.resources.theater_action_new_lorebook
 import com.promenar.infinity.resources.theater_action_new_persona
@@ -205,6 +221,8 @@ import com.promenar.infinity.resources.theater_tab_settings
 import com.promenar.infinity.resources.theater_title
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.getString
+
+internal val LocalTheaterCardDropImporter = staticCompositionLocalOf<((List<File>) -> Unit)?> { null }
 
 @Composable
 internal fun TheaterHubScreen(
@@ -492,6 +510,72 @@ internal fun TheaterHubScreen(
         }
     }
 
+    val importDroppedTheaterFiles: (List<File>) -> Unit = remember(vm, pagerScope, notice) {
+        { droppedFiles ->
+            pagerScope.launch {
+                val plan = withContext(Dispatchers.IO) {
+                    classifyDesktopTheaterDrop(droppedFiles, acceptsPortraitDrop = false)
+                }
+                val pngCard = plan.characterCardPngFiles.firstOrNull()
+                val jsonFile = plan.characterOrLoreJsonFiles.firstOrNull()
+                when {
+                    pngCard != null -> {
+                        val bytes = withContext(Dispatchers.IO) {
+                            runCatching { pngCard.takeIf { it.length() <= 32L * 1024L * 1024L }?.readBytes() }.getOrNull()
+                        }
+                        if (bytes == null || bytes.isEmpty()) {
+                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, pngCard.name))
+                        } else {
+                            vm.previewImportBytes(bytes, isPng = true) { err ->
+                                pagerScope.launch {
+                                    notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err))
+                                }
+                            }
+                        }
+                    }
+                    jsonFile != null -> {
+                        val bytes = withContext(Dispatchers.IO) {
+                            runCatching { jsonFile.takeIf { it.length() <= 16L * 1024L * 1024L }?.readBytes() }.getOrNull()
+                        }
+                        if (bytes == null || bytes.isEmpty()) {
+                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, jsonFile.name))
+                        } else {
+                            // 优先按角色卡 JSON 预览导入；不匹配角色卡结构时自动回落为世界书 JSON 导入。
+                            vm.previewImportBytes(bytes, isPng = false) {
+                                vm.importLorebookJson(
+                                    json = bytes.toString(Charsets.UTF_8),
+                                    onSuccess = { title ->
+                                        pagerScope.launch {
+                                            notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_import_success, title))
+                                        }
+                                    },
+                                    onError = { err ->
+                                        pagerScope.launch {
+                                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err))
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    else -> notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported))
+                }
+            }
+        }
+    }
+
+    var hubDropPreview by remember { mutableStateOf<DesktopDropPreview?>(null) }
+    RegisterDesktopDropTarget(
+        enabled = state.pendingImport == null && !showAgentImportSheet && !showPersonaEditorSheet && cloningRoomTarget == null,
+        priority = 10,
+        onDragChanged = { hubDropPreview = it },
+        onDrop = { droppedFiles ->
+            importDroppedTheaterFiles(droppedFiles)
+            true
+        },
+    )
+
+    CompositionLocalProvider(LocalTheaterCardDropImporter provides importDroppedTheaterFiles) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (widePaneMode && maxWidth >= 680.dp) {
             val activeRoomId = selectedRoomId?.takeIf { id -> state.rooms.any { it.sessionId == id } }
@@ -613,6 +697,26 @@ internal fun TheaterHubScreen(
         } else {
             listPane(Modifier.fillMaxWidth())
         }
+
+        val hubPreviewFiles = hubDropPreview?.files.orEmpty()
+        val pngCount = hubPreviewFiles.count { !it.isDirectory && it.extension.equals("png", ignoreCase = true) }
+        val jsonCount = hubPreviewFiles.count { !it.isDirectory && it.extension.equals("json", ignoreCase = true) }
+        val hubDropPills = buildList {
+            if (pngCount > 0) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_images, pngCount), accent = true))
+            }
+            if (jsonCount > 0) {
+                add(DesktopDropOverlayPill(Icons.Rounded.AutoStories, stringResource(Res.string.desktop_drop_pill_files, jsonCount), accent = true))
+            }
+        }
+        DesktopDropOverlay(
+            visible = hubDropPreview != null,
+            icon = Icons.Rounded.UploadFile,
+            title = stringResource(Res.string.desktop_drop_theater_hub_title),
+            subtitle = stringResource(Res.string.desktop_drop_theater_hub_hint),
+            pills = hubDropPills,
+        )
+    }
     }
 
     // SillyTavern Card Import Preview BottomSheet (compact 460dp on wide screens)

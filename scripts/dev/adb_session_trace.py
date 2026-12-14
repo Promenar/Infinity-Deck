@@ -244,7 +244,15 @@ def text_lines(rows):
         elif event == "trace.turn":
             author = row.get("storyAuthorKind") or row.get("role")
             private = " · 私聊" if row.get("isPrivate") is True else ""
-            yield f"[{time_label(row.get('createdAt'))}] {author}{private} · {row.get('messageId')}"
+            doc_count = row.get("documentCount")
+            ws_count = row.get("workspaceOnlyDocumentCount")
+            docs = ""
+            if isinstance(doc_count, int) and doc_count > 0:
+                if isinstance(ws_count, int) and ws_count > 0:
+                    docs = f" · 附件 {doc_count}（工作区直存 {ws_count}）"
+                else:
+                    docs = f" · 附件 {doc_count}"
+            yield f"[{time_label(row.get('createdAt'))}] {author}{private}{docs} · {row.get('messageId')}"
         elif event in {"trace.tool_call", "trace.call_candidate"}:
             elapsed = f" · {row['durationMs']} ms" if row.get("durationMs") is not None else ""
             attempt = f" · 尝试 {row['attempt']}" if row.get("attempt") is not None else ""

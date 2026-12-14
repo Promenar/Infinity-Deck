@@ -39,9 +39,16 @@ internal class DesktopWorkspaceFiles(
     private val sources = WeakHashMap<MediaResolution.Available, Binding>()
     private val local = MediaLocalAccess(defaultRealPathFileSystem())
 
-    private suspend fun target(session: String, raw: String): Target {
+    private suspend fun target(session: String, raw: String, mediaRead: Boolean = false): Target {
         val path = ExternalFolderPaths.normalize(raw)
         val row = database.sessionDao().getById(session) ?: fail("NOT_FOUND", "会话不存在")
+        if (mediaRead) {
+            SessionPrivateWorkspacePaths.relative(path)?.let { relative ->
+                val root = row.workspaceRootUuid?.let { database.fileEntryDao().getActiveByUuid(it, it) }
+                    ?: fail("UNAVAILABLE", "会话私有工作区不可用")
+                return Target(DesktopWorkspaceAccess.root(root.physicalRootPath), relative, true, root.uuid)
+            }
+        }
         val mountPath = ExternalMountPaths.parse(path)
         if (mountPath != null) {
             val (alias, relative) = mountPath
@@ -147,7 +154,7 @@ internal class DesktopWorkspaceFiles(
 
     override suspend fun resolve(sessionId: String, path: String): MediaResolution = withContext(Dispatchers.IO) {
         try {
-            val target = target(sessionId, path)
+            val target = target(sessionId, path, mediaRead = true)
             val backend = target.backend()
             val entry = backend.stat(target.path)
                 ?: return@withContext MediaResolution.Unavailable(path, MediaUnavailableReason.NOT_FOUND)
@@ -173,7 +180,7 @@ internal class DesktopWorkspaceFiles(
     override suspend fun open(resolution: MediaResolution.Available): InputStream = withContext(Dispatchers.IO) {
         val binding = synchronized(sources) { sources[resolution] }
             ?: fail("CONFLICT", "请重新解析当前会话媒体")
-        val target = target(binding.session, resolution.ref.path)
+        val target = target(binding.session, resolution.ref.path, mediaRead = true)
         val current = target.backend().stat(target.path)
         if (target != binding.target || current != binding.receipt) fail("CONFLICT", "媒体来源已变化")
         val stream = local.open(target.root, target.path)

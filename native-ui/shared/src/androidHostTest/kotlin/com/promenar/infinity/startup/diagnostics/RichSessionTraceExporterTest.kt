@@ -11,6 +11,7 @@ import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
+import com.promenar.infinity.data.model.MessageDocumentEnvelope
 import com.promenar.infinity.data.model.ToolCall
 import com.promenar.infinity.data.story.orchestration.StoryPlayerIntentCodec
 import com.promenar.infinity.data.story.orchestration.StorySyncSegmentContext
@@ -41,6 +42,23 @@ class RichSessionTraceExporterTest {
     }
 
     @After fun close() = db.close()
+
+    @Test fun `用户附件轨迹只输出文档数和仅工作区文档数`() = runBlocking {
+        val files = """{"schema":"${MessageDocumentEnvelope.SCHEMA}","documents":[
+            {"name":"private-filename.txt","content":"fixture-private-document-body","sizeBytes":35},
+            {"name":"archive.zip","content":"","workspaceReference":{"path":"/private/workspace-file.zip"}}
+        ]}"""
+        db.messageDao().insert(MessageEntity("attachment-user", "chat", "user", "参考附件", files = files, createdAt = 10))
+
+        val rows = records("--message", "chat", "attachment-user")
+        val turn = rows.single { it.field("event") == "trace.turn" }
+
+        assertThat(turn.field("documentCount")).isEqualTo("2")
+        assertThat(turn.field("workspaceOnlyDocumentCount")).isEqualTo("1")
+        assertThat(rows.toString()).doesNotContain("private-filename")
+        assertThat(rows.toString()).doesNotContain("fixture-private-document-body")
+        assertThat(rows.toString()).doesNotContain("/private/workspace-file.zip")
+    }
 
     @Test fun `本地状态工具保留业务入参 步骤和回执并清洗凭据`() = runBlocking {
         val names = listOf("state_get", "state_define", "state_update", "state_remove", "submit_host_settlement", "theater_room")

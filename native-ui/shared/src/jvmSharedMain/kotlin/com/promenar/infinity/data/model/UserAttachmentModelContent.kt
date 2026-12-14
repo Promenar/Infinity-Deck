@@ -9,6 +9,7 @@ object UserAttachmentModelContent {
     data class Result(val content: String, val imageUrls: List<ImageInput>?)
 
     fun format(message: Message, session: Session?, isCurrentTurn: Boolean): Result {
+        val canUseWorkspaceTools = session?.options?.toolsEnabled != false
         val content = FullContextDocumentFormatter.appendToUserContent(
             MessageQuoteFormatter.formatUserContent(message.content, message.quotes),
             message.userDocuments.orEmpty(), session, isCurrentTurn,
@@ -16,7 +17,7 @@ object UserAttachmentModelContent {
         val notes = mutableListOf<String>()
         val images = message.userImages.orEmpty().mapIndexedNotNull { index, dataUrl ->
             val reference = message.userImageReferences?.getOrNull(index)
-            val image = if (isCurrentTurn || reference == null) {
+            val image = if (isCurrentTurn || reference == null || !canUseWorkspaceTools) {
                 val base64Index = dataUrl.indexOf("base64,")
                 val mimeEnd = dataUrl.indexOf(';')
                 ImageInput(
@@ -40,7 +41,7 @@ object UserAttachmentModelContent {
 
     /** 摘要的附件清单独立于正文截断；只收录用户消息中通过来源核验的引用路径。 */
     fun summaryReferences(message: Message, session: Session?): String {
-        if (message.role != MessageRole.USER) return ""
+        if (message.role != MessageRole.USER || session?.options?.toolsEnabled == false) return ""
         val lines = buildList {
             message.userImageReferences.orEmpty().forEachIndexed { index, reference ->
                 if (reference != null) add(if (reference.isBoundTo(session)) {
@@ -49,9 +50,14 @@ object UserAttachmentModelContent {
             }
             message.userDocuments.orEmpty().forEachIndexed { index, document ->
                 document.workspaceReference?.let { reference ->
-                    add(if (reference.isBoundTo(session)) {
-                        "- 文档 ${index + 1}：${reference.path}；用途：本条用户消息的参考文档，使用 read_file 分页或按行范围读取。"
-                    } else "- 文档 ${index + 1}：工作区引用已失效，请在对应会话与工作区重新确认。")
+                    add(when {
+                        !reference.isBoundTo(session) ->
+                            "- 文档 ${index + 1}：工作区引用已失效，请在对应会话与工作区重新确认。"
+                        reference.lineCount > 0 ->
+                            "- 文档 ${index + 1}：${reference.path}；用途：本条用户消息的参考文档，使用 read_file 分页或按行范围读取。"
+                        else ->
+                            "- 文件 ${index + 1}：${reference.path}；用途：本条用户消息的工作区原始文件（${document.mimeType}，${formatAttachmentBytes(document.sizeBytes)}），按类型使用 view_media / read_file / python_exec 处理。"
+                    })
                 }
             }
         }

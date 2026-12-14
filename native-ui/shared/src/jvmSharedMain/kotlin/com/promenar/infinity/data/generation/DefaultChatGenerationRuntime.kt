@@ -747,6 +747,7 @@ internal class DefaultChatGenerationRuntime(
     private suspend fun persistCurrentUserAttachments(request: GenerationRequest) {
         val saver = attachmentWorkspaceStore ?: return
         val session = store.getSession(request.sessionId) ?: return
+        if (!session.options.toolsEnabled) return
         val user = session.messages.firstOrNull { it.id == request.userMessageId && it.role == MessageRole.USER } ?: return
         if (user.userImages.isNullOrEmpty() && user.userDocuments.isNullOrEmpty()) return
         if (!attachmentPersistenceAttempts.add(user.id)) return

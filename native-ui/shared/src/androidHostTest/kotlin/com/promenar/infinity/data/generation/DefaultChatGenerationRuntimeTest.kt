@@ -212,6 +212,24 @@ class DefaultChatGenerationRuntimeTest {
         }
     }
 
+    @Test fun `纯会话发送附件时跳过工作区存储并保留请求中的附件`() = runTest {
+        val image = "data:image/png;base64,AA=="
+        val document = MessageDocumentAttachment("d", "reference.txt", "text/plain", "纯会话参考正文", 18, "hash", 5)
+        val saver = mockk<com.promenar.infinity.data.document.UserAttachmentWorkspaceStore>()
+        val (prompts, _, _) = runThreeRoundToolScenario(
+            toolRoundCount = 0,
+            contextTokens = 128000,
+            attachmentStore = saver,
+            toolsEnabled = false,
+            initialUser = Message("u1", MessageRole.USER, "纯会话问题", userImages = listOf(image), userDocuments = listOf(document)),
+        )
+
+        io.mockk.coVerify(exactly = 0) { saver.save(any(), any(), any(), any()) }
+        val user = prompts.single().messages.last { it.role == "user" }
+        assertThat(user.imageUrls!!.single().url).isEqualTo(image)
+        assertThat(user.content).contains(document.content)
+    }
+
     @Test fun `附件写入失败不阻断请求且图片文档仍内联`() = runTest {
         val image = "data:image/png;base64,AA=="
         val document = MessageDocumentAttachment("d", "reference.txt", "text/plain", "失败后原文", 15, "hash", 5)
@@ -3053,6 +3071,7 @@ class DefaultChatGenerationRuntimeTest {
         replacementIds: Set<String> = emptySet(),
         contextTokens: Int? = null,
         onToolBuildCountAtSend: (Int) -> Unit = {},
+        toolsEnabled: Boolean = true,
     ): Triple<List<PromptRequest>, Int, List<List<ProtocolTool>>> {
         val settings = mockk<SharedPreferences>()
         every { settings.all } returns emptyMap()
@@ -3074,7 +3093,7 @@ class DefaultChatGenerationRuntimeTest {
                             agentId = "agent",
                             modelId = "local::model",
                             executionMode = "auto",
-                            options = SessionOptions(toolsEnabled = true, webSearch = true),
+                            options = SessionOptions(toolsEnabled = toolsEnabled, webSearch = true),
                             messages = listOf(user) + initialReplies + initialAssistant,
                         ),
                     ),

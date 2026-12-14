@@ -235,7 +235,8 @@ internal class RichTraceStore(
     private fun read(where: String, vararg args: Any?): List<MessageEntity> = query(
         """SELECT m.id, m.session_id, m.role, ${bounded("content")}, m.model_id, $reasoning,
             ${bounded("execution_steps")}, ${bounded("tool_calls")}, m.tool_call_id, $parentMessageId,
-            m.name, m.is_error, m.created_at, m.story_author_kind, $theaterTurnContext, $theaterAudience
+            m.name, m.is_error, m.created_at, m.story_author_kind, $theaterTurnContext, $theaterAudience,
+            CASE WHEN m.role = 'user' THEN ${bounded("files")} END
             FROM $messageTable m WHERE $where""",
         *args,
     ) {
@@ -244,6 +245,7 @@ internal class RichTraceStore(
             modelId = getString(4), reasoning = getString(5), executionSteps = getString(6), toolCalls = getString(7),
             toolCallId = getString(8), parentMessageId = getString(9), name = getString(10), isError = getInt(11),
             createdAt = getLong(12), storyAuthorKind = getString(13), turnContext = getString(14), visibleToJson = getString(15),
+            files = getString(16),
         )
     }
 

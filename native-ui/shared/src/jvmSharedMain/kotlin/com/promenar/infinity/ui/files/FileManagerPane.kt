@@ -38,7 +38,9 @@ import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SearchOff
@@ -70,9 +72,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.desktop.dragdrop.classifyDesktopLibraryDrop
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileOpException
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_drop_library_imported
+import com.promenar.infinity.resources.desktop_drop_library_hint
+import com.promenar.infinity.resources.desktop_drop_library_title
+import com.promenar.infinity.resources.desktop_drop_library_truncated
+import com.promenar.infinity.resources.desktop_drop_notice_unsupported
+import com.promenar.infinity.resources.desktop_drop_pill_files
+import com.promenar.infinity.resources.desktop_drop_pill_folders
 import com.promenar.infinity.resources.fm_clipboard_empty
 import com.promenar.infinity.resources.fm_empty_folder
 import com.promenar.infinity.resources.fm_empty_sessions
@@ -110,6 +120,10 @@ import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
+import com.promenar.infinity.ui.common.DesktopDropOverlay
+import com.promenar.infinity.ui.common.DesktopDropOverlayPill
+import com.promenar.infinity.ui.common.DesktopDropPreview
+import com.promenar.infinity.ui.common.RegisterDesktopDropTarget
 import com.promenar.infinity.ui.files.state.FileManagerController
 import com.promenar.infinity.ui.files.state.FileManagerUiState
 import com.promenar.infinity.ui.files.state.FileSearchState
@@ -183,6 +197,8 @@ fun FileManagerPane(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<FileManagerDialog?>(null) }
+    val inInspector = LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector
+    var desktopDropPreview by remember { mutableStateOf<DesktopDropPreview?>(null) }
 
     val message: (String) -> Unit = remember(scope, snackbar) {
         { text ->
@@ -265,6 +281,33 @@ fun FileManagerPane(
         }
     }
 
+    RegisterDesktopDropTarget(
+        enabled = !inInspector &&
+            state.location?.capabilities?.writable == true &&
+            state.targetPicker == null &&
+            dialog == null,
+        priority = 10,
+        onDragChanged = { desktopDropPreview = it },
+        onDrop = { droppedFiles ->
+            scope.launch {
+                val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    classifyDesktopLibraryDrop(droppedFiles)
+                }
+                if (plan.importableFiles.isEmpty()) {
+                    message(getString(Res.string.desktop_drop_notice_unsupported))
+                    return@launch
+                }
+                controller.importUris(plan.importableFiles.map { it.toURI().toString() })
+                if (plan.truncatedCount > 0) {
+                    message(getString(Res.string.desktop_drop_library_truncated, plan.importableFiles.size, plan.truncatedCount))
+                } else {
+                    message(getString(Res.string.desktop_drop_library_imported, plan.importableFiles.size))
+                }
+            }
+            true
+        },
+    )
+
     BoxWithConstraints(modifier.fillMaxSize().testTag(UiTags.FM_ROOT)) {
         val dual = maxWidth >= FileManagerDualPaneMinWidth
         val compactPreview = !dual && state.compactPreviewItem() != null
@@ -318,6 +361,27 @@ fun FileManagerPane(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Large),
+        )
+
+        val folderLabel = state.crumbs.lastOrNull()?.title?.takeIf { it.isNotBlank() }
+            ?: state.location?.title.orEmpty()
+        val libraryPreviewFiles = desktopDropPreview?.files.orEmpty()
+        val previewDirCount = libraryPreviewFiles.count { it.isDirectory }
+        val previewFileCount = libraryPreviewFiles.size - previewDirCount
+        val libraryDropPills = buildList {
+            if (previewFileCount > 0) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Description, stringResource(Res.string.desktop_drop_pill_files, previewFileCount), accent = true))
+            }
+            if (previewDirCount > 0) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Folder, stringResource(Res.string.desktop_drop_pill_folders, previewDirCount)))
+            }
+        }
+        DesktopDropOverlay(
+            visible = desktopDropPreview != null,
+            icon = Icons.Rounded.UploadFile,
+            title = stringResource(Res.string.desktop_drop_library_title, folderLabel),
+            subtitle = stringResource(Res.string.desktop_drop_library_hint),
+            pills = libraryDropPills,
         )
     }
 

@@ -7,12 +7,9 @@ import com.promenar.infinity.background.generation.GenerationForegroundControlle
 import com.promenar.infinity.data.approval.TimedApprovalGrantStore
 import com.promenar.infinity.data.chat.queue.ComposerDraftRecoveryStore
 import com.promenar.infinity.data.document.ComposerDocumentInbox
+import com.promenar.infinity.data.document.DesktopRawAttachmentReader
 import com.promenar.infinity.data.document.DocumentReadRejectReason
 import com.promenar.infinity.data.document.DocumentReadResult
-import com.promenar.infinity.data.document.DocumentWorkspaceBytesSaveResult
-import com.promenar.infinity.data.document.DocumentWorkspaceSaveFailure
-import com.promenar.infinity.data.document.DocumentWorkspaceSaveResult
-import com.promenar.infinity.data.document.DocumentWorkspaceSaver
 import com.promenar.infinity.data.exec.ToolLiveOutputStore
 import com.promenar.infinity.data.generation.ApproximateTokenEstimator
 import com.promenar.infinity.data.generation.ContextUsageEstimate
@@ -29,7 +26,6 @@ import com.promenar.infinity.data.media.annotation.ImageAnnotationStore
 import com.promenar.infinity.data.model.MessageDocumentAttachment
 import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.model.Session
-import com.promenar.infinity.data.model.WorkspaceDocumentReference
 import com.promenar.infinity.data.model.contentForModel
 import com.promenar.infinity.data.remote.protocol.PromptRequest
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
@@ -45,7 +41,6 @@ import com.promenar.infinity.data.session.BranchSessionUseCase
 import com.promenar.infinity.data.subagent.SubagentApprovalBroker
 import com.promenar.infinity.data.subagent.SubagentControls
 import com.promenar.infinity.data.subagent.SubagentRunStore
-import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.domain.generation.GenerationCoordinator
 import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
@@ -54,7 +49,6 @@ import com.promenar.infinity.domain.secret.SecretOutputController
 import com.promenar.infinity.domain.usecase.AgentConfigResolver
 import com.promenar.infinity.domain.usecase.ExportSessionUseCase
 import com.promenar.infinity.domain.usecase.RagConfigPersistence
-import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.platform.LegacyApplication
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_branch_title
@@ -62,8 +56,6 @@ import com.promenar.infinity.ui.browser.AgentBrowserHost
 import java.io.File
 import java.io.InputStream
 import java.net.URI
-import java.nio.file.Files
-import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -150,90 +142,6 @@ private object DesktopChatStringResolver : ChatViewModelStringResolver {
     override fun resolve(resource: StringResource): String = runBlocking { getString(resource) }
     override fun format(resource: StringResource, vararg args: Any): String = runBlocking {
         if (args.isEmpty()) getString(resource) else getString(resource, *args)
-    }
-}
-
-private fun desktopDocumentWorkspaceSaver(graph: DesktopAppGraph): DocumentWorkspaceSaver = object : DocumentWorkspaceSaver {
-    override suspend fun save(
-        sessionId: String,
-        document: MessageDocumentAttachment,
-        relativeDirectory: String?,
-    ): DocumentWorkspaceSaveResult = withContext(Dispatchers.IO) {
-        if (document.workspaceReference != null) {
-            return@withContext DocumentWorkspaceSaveResult.Failure(DocumentWorkspaceSaveFailure.AlreadySaved)
-        }
-        val bytes = document.content.toByteArray(Charsets.UTF_8)
-        val lineCount = if (document.content.isEmpty()) 0 else document.content.lineSequence().count()
-        when (val saved = saveBytes(sessionId, document.name, document.mimeType, bytes, lineCount, document.estimatedTokens, relativeDirectory)) {
-            is DocumentWorkspaceBytesSaveResult.Success -> DocumentWorkspaceSaveResult.Success(
-                document.copy(content = "", workspaceReference = saved.reference, inlineInCurrentTurn = false),
-            )
-            is DocumentWorkspaceBytesSaveResult.Failure -> DocumentWorkspaceSaveResult.Failure(saved.reason)
-        }
-    }
-
-    override suspend fun saveBytes(
-        sessionId: String,
-        name: String,
-        mimeType: String,
-        bytes: ByteArray,
-        lineCount: Int,
-        estimatedTokens: Int,
-        relativeDirectory: String?,
-    ): DocumentWorkspaceBytesSaveResult = withContext(Dispatchers.IO) {
-        val safeName = name.substringAfterLast('/').substringAfterLast('\\').trim()
-            .takeIf { it.isNotEmpty() && it != "." && it != ".." }
-            ?: return@withContext DocumentWorkspaceBytesSaveResult.Failure(DocumentWorkspaceSaveFailure.InvalidPath)
-        val resolved = runCatching { graph.resolveS2Workspace(sessionId) }.getOrNull()
-        val (rootDir, workspaceId, isPrivate) = when (resolved) {
-            is SessionWorkspace.Directory -> Triple(resolved.root, resolved.workspace.id, false)
-            SessionWorkspace.Private -> {
-                val privateRoot = runCatching { File(graph.ensurePrivateRoot(sessionId).physicalRootPath) }.getOrNull()
-                    ?: return@withContext DocumentWorkspaceBytesSaveResult.Failure(DocumentWorkspaceSaveFailure.WorkspaceUnavailable)
-                Triple(privateRoot, null, true)
-            }
-            else -> return@withContext DocumentWorkspaceBytesSaveResult.Failure(DocumentWorkspaceSaveFailure.WorkspaceUnavailable)
-        }
-        val subDir = relativeDirectory?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }
-            ?: "attachments/${LocalDate.now()}"
-        val targetDir = File(rootDir, subDir).canonicalFile
-        if (!targetDir.toPath().startsWith(rootDir.canonicalFile.toPath())) {
-            return@withContext DocumentWorkspaceBytesSaveResult.Failure(DocumentWorkspaceSaveFailure.InvalidPath)
-        }
-        runCatching {
-            Files.createDirectories(targetDir.toPath())
-            val candidate = uniqueChildFile(targetDir, safeName)
-            Files.write(candidate.toPath(), bytes)
-            val relative = rootDir.canonicalFile.toPath().relativize(candidate.canonicalFile.toPath())
-                .toString().replace('\\', '/')
-            DocumentWorkspaceBytesSaveResult.Success(
-                WorkspaceDocumentReference(
-                    path = "/$relative",
-                    lineCount = lineCount,
-                    estimatedTokens = estimatedTokens,
-                    sourceSessionId = sessionId,
-                    workspaceId = workspaceId,
-                    isPrivate = isPrivate,
-                    linuxNamespace = false,
-                    sha256 = Sha256Utils.hash(bytes),
-                ),
-            )
-        }.getOrElse {
-            DocumentWorkspaceBytesSaveResult.Failure(DocumentWorkspaceSaveFailure.SaveFailed)
-        }
-    }
-
-    private fun uniqueChildFile(dir: File, name: String): File {
-        val initial = File(dir, name)
-        if (!initial.exists()) return initial
-        val dot = name.lastIndexOf('.')
-        val stem = if (dot > 0) name.substring(0, dot) else name
-        val ext = if (dot > 0) name.substring(dot) else ""
-        for (i in 1..999) {
-            val candidate = File(dir, "${stem}_$i$ext")
-            if (!candidate.exists()) return candidate
-        }
-        return File(dir, "${stem}_${System.currentTimeMillis()}$ext")
     }
 }
 
@@ -345,7 +253,7 @@ internal fun createDesktopChatViewModel(
     val timedGrants = overrides.timedApprovalGrants ?: wave2.grants
     val presentationStore = overrides.presentationStore ?: wave2.presentations
     val draftRecovery = ComposerDraftRecoveryStore()
-    val documentSaver = desktopDocumentWorkspaceSaver(graph)
+    val documentSaver = graph.wave2S2.documentWorkspaceSaver
     val citationRepo = RoomKnowledgeCitationRepository(graph.database)
     val askUserLedger = AskUserLedgerRepository(graph.database)
     val taskRepository = TaskRepository(graph.database.taskNodeDao(), graph.database)
@@ -420,6 +328,7 @@ internal fun createDesktopChatViewModel(
             graph.documentReader.read(file)
         },
         documentWorkspaceSaver = documentSaver,
+        rawAttachmentReader = DesktopRawAttachmentReader(),
         contextCompactionService = graph.contextCompactionService,
         contextUsageEstimator = overrides.contextUsageEstimator
             ?: { sessionId -> estimateDesktopContextUsage(graph, configResolver, sessionId) },

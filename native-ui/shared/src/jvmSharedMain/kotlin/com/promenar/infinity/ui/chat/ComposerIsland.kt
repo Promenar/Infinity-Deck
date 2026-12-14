@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
@@ -249,12 +250,13 @@ internal fun rememberComposerGlowState(generating: Boolean, error: Boolean): Com
         val target = if (generating) 1f else 0f
         if (animate) state.generating.animateTo(target, tween(if (generating) 400 else 600)) else state.generating.snapTo(target)
     }
-    LaunchedEffect(error, animate) {
-        if (!error) return@LaunchedEffect
-        if (animate) {
-            state.error.snapTo(1f)
-            state.error.animateTo(0f, tween(2_200, easing = LinearEasing))
-        }
+    val activeError = error && !generating
+    LaunchedEffect(activeError, animate) {
+        runComposerErrorGlowEffect(
+            errorLevel = state.error,
+            activeError = activeError,
+            animate = animate,
+        )
     }
     LaunchedEffect(animate, motion) {
         if (!animate) {
@@ -277,6 +279,28 @@ internal fun rememberComposerGlowState(generating: Boolean, error: Boolean): Com
             }
     }
     return state
+}
+
+/**
+ * 驱动浮岛错误红光：进入错误态时拉满并在 2.2 秒内自然淡出；
+ * 若在淡出中途用户打字、重试或开启新一轮生成（[activeError] 变为 false），必须平滑回落到 0，
+ * 避免旧淡出协程被取消后残留红光长期卡在界面上；关闭动画时立即归零。
+ */
+internal suspend fun runComposerErrorGlowEffect(
+    errorLevel: Animatable<Float, AnimationVector1D>,
+    activeError: Boolean,
+    animate: Boolean,
+) {
+    if (!animate) {
+        if (errorLevel.value != 0f) errorLevel.snapTo(0f)
+        return
+    }
+    if (activeError) {
+        errorLevel.snapTo(1f)
+        errorLevel.animateTo(0f, tween(2_200, easing = LinearEasing))
+    } else if (errorLevel.value > 0f) {
+        errorLevel.animateTo(0f, tween(220, easing = LinearEasing))
+    }
 }
 
 /**

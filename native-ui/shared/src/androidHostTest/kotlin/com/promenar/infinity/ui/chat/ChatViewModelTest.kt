@@ -30,8 +30,18 @@ import com.promenar.infinity.data.backup.BackupRuntime
 import com.promenar.infinity.data.backup.BackupSnapshot
 import com.promenar.infinity.data.backup.ValidatedBackup
 import com.promenar.infinity.data.generation.ChatProviderRouteGate
+import com.promenar.infinity.data.document.AGENT_INLINE_DOCUMENT_BYTES
+import com.promenar.infinity.data.document.DocumentReadRejectReason
 import com.promenar.infinity.data.document.DocumentReadResult
+import com.promenar.infinity.data.document.DocumentTokenEstimator
+import com.promenar.infinity.data.document.DocumentWorkspaceBytesSaveResult
+import com.promenar.infinity.data.document.DocumentWorkspaceSaveFailure
 import com.promenar.infinity.data.document.FullContextDocumentReader
+import com.promenar.infinity.data.document.MAX_RAW_WORKSPACE_ATTACHMENT_BYTES
+import com.promenar.infinity.data.document.RawAttachmentPayload
+import com.promenar.infinity.data.document.RawAttachmentReadResult
+import com.promenar.infinity.data.model.SessionOptions
+import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.domain.ask.AskUserAnswer
 import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.model.Agent
@@ -683,6 +693,10 @@ class ChatViewModelTest {
     private lateinit var compactionService: com.promenar.infinity.data.generation.ContextCompactionService
     private var contextEstimateFails = false
     private var documentSaveGate: CompletableDeferred<Unit>? = null
+    private val rawReads = mutableListOf<Pair<PlatformChatUri, Long>>()
+    private val rawResults = mutableMapOf<PlatformChatUri, RawAttachmentReadResult>()
+    private var rawSaveFailure: DocumentWorkspaceSaveFailure? = null
+    private val rawWrites = mutableListOf<Pair<String, ByteArray>>()
     private var compactionOperation: suspend (String) -> com.promenar.infinity.data.generation.ContextCompactionResult = {
         com.promenar.infinity.data.generation.ContextCompactionResult(PromptRequest(model = "model", messages = emptyList()), 0, 0, 0, 0)
     }
@@ -1444,6 +1458,10 @@ class ChatViewModelTest {
             configResolver = configResolver,
             sessionToolResolver = generationToolResolver,
             fullContextDocumentReader = documentReader,
+            rawAttachmentReader = ChatRawAttachmentReader { uri, maxBytes ->
+                rawReads += uri to maxBytes
+                rawResults[uri] ?: RawAttachmentReadResult.Rejected(DocumentReadRejectReason.ReadFailed)
+            },
             branchSessionUseCase = messageBranchUseCase,
             generationCoordinatorOverride = generationCoordinator,
             generationPresentationStoreOverride = presentationStore,
@@ -1539,6 +1557,23 @@ class ChatViewModelTest {
                         workspaceReference = WorkspaceDocumentReference("/session/attachments/${document.name}", 1, 8000,
                             sourceSessionId = sessionId, isPrivate = true, linuxNamespace = false)))
                 }
+
+                override suspend fun saveBytes(
+                    sessionId: String,
+                    name: String,
+                    mimeType: String,
+                    bytes: ByteArray,
+                    lineCount: Int,
+                    estimatedTokens: Int,
+                    relativeDirectory: String?,
+                ): DocumentWorkspaceBytesSaveResult {
+                    rawWrites += sessionId to bytes
+                    rawSaveFailure?.let { return DocumentWorkspaceBytesSaveResult.Failure(it) }
+                    return DocumentWorkspaceBytesSaveResult.Success(WorkspaceDocumentReference(
+                        "/session/attachments/$name", lineCount, estimatedTokens, sourceSessionId = sessionId,
+                        isPrivate = true, linuxNamespace = false, sha256 = Sha256Utils.hash(bytes),
+                    ))
+                }
             },
             workspaceLookupOverride = { id -> workspaceRecords[id] },
             workspaceSwitchNoticeTextOverride = { from, to -> "切换：$from → $to" },
@@ -1549,6 +1584,125 @@ class ChatViewModelTest {
     }
 
     private val workspaceRecords = mutableMapOf<String, com.promenar.infinity.data.local.db.entity.WorkspaceEntity>()
+
+    @Test fun `工具模式在 64 KiB 边界保留小文档并直存大文本和原始文件`() = runTest {
+        seedSession()
+        advanceUntilIdle()
+        val small = "a".repeat(AGENT_INLINE_DOCUMENT_BYTES.toInt())
+        val large = small + "\r\n第二行\n"
+        val smallUri = stageTieredText("small.txt", small)
+        val largeUri = stageTieredText("large.txt", large)
+        val rawFiles = listOf(
+            stageTieredRaw("demo.mp4", "video/mp4", byteArrayOf(0, 1)),
+            stageTieredRaw("report.pdf", "application/pdf", byteArrayOf(0, 2)),
+            stageTieredRaw("archive.zip", "application/zip", byteArrayOf(0, 3)),
+            stageTieredRaw("invalid.txt", "text/plain", byteArrayOf(-1, 4), DocumentReadRejectReason.InvalidTextEncoding),
+            stageTieredRaw("control.txt", "text/plain", byteArrayOf(0, 5), DocumentReadRejectReason.BinaryContent),
+        )
+
+        viewModel.importFullContextDocuments(listOf(smallUri, largeUri) + rawFiles)
+        awaitReal { !viewModel.isImportingDocument.value }
+
+        assertThat(rawReads).containsExactlyElementsIn((listOf(largeUri) + rawFiles).map { it to MAX_RAW_WORKSPACE_ATTACHMENT_BYTES }).inOrder()
+        assertThat(rawWrites.map { it.first }).containsExactlyElementsIn(List(6) { "s1" })
+        assertThat(rawWrites.first().second.contentEquals(large.encodeToByteArray())).isTrue()
+        val documents = viewModel.draftDocuments.value
+        assertThat(documents).hasSize(7)
+        assertThat(documents.first().content).isEqualTo(small)
+        assertThat(documents.first().workspaceReference).isNull()
+        val largeAttachment = documents[1]
+        assertThat(largeAttachment.workspaceReference!!.lineCount).isEqualTo(3)
+        assertThat(largeAttachment.workspaceReference!!.estimatedTokens).isEqualTo(DocumentTokenEstimator.estimate(large))
+        documents.drop(1).forEachIndexed { index, document ->
+            val payload = (rawResults.getValue((listOf(largeUri) + rawFiles)[index]) as RawAttachmentReadResult.Success).payload
+            assertThat(rawWrites[index].second.contentEquals(payload.bytes)).isTrue()
+            assertThat(document.mimeType).isEqualTo(payload.mimeType)
+            assertThat(document.sizeBytes).isEqualTo(payload.sizeBytes)
+            assertThat(document.sha256).isEqualTo(payload.sha256)
+            assertThat(document.content).isEmpty()
+            assertThat(document.inlineInCurrentTurn).isFalse()
+            assertThat(document.estimatedTokens).isEqualTo(0)
+            assertThat(document.workspaceReference!!.sha256).isEqualTo(document.sha256)
+        }
+        assertThat(documents.drop(2).map { it.workspaceReference!!.lineCount }).containsExactlyElementsIn(List(5) { 0 })
+        assertThat(viewModel.uiState.value.error).isNull()
+    }
+
+    @Test fun `工作区只读时保留可读大文档并为原始文件报告失败`() = runTest {
+        seedSession()
+        advanceUntilIdle()
+        viewModel.updateInputText("已有草稿")
+        rawSaveFailure = DocumentWorkspaceSaveFailure.ReadOnly
+        val text = "x".repeat(AGENT_INLINE_DOCUMENT_BYTES.toInt() + 1)
+        val large = stageTieredText("large.txt", text)
+        val media = stageTieredRaw("demo.mp4", "video/mp4", byteArrayOf(0, 1))
+
+        viewModel.importFullContextDocuments(listOf(large, media))
+        awaitReal { !viewModel.isImportingDocument.value }
+
+        assertThat(rawWrites).hasSize(2)
+        assertThat(viewModel.draftDocuments.value.single().content).isEqualTo(text)
+        assertThat(viewModel.draftDocuments.value.single().workspaceReference).isNull()
+        assertThat(viewModel.inputText.value).isEqualTo("已有草稿")
+        assertThat(viewModel.uiState.value.error).contains("只读")
+    }
+
+    @Test fun `纯会话保留可读大文本并沿用无法内联文件的拒绝原因`() = runTest {
+        seedSession(options = SessionOptions(toolsEnabled = false))
+        advanceUntilIdle()
+        val text = "x".repeat(AGENT_INLINE_DOCUMENT_BYTES.toInt() + 1)
+        val large = stageTieredText("large.txt", text)
+        val binary = stageTieredRaw("archive.zip", "application/zip", byteArrayOf(0, 1))
+        val oversized = stageTieredRaw("oversized.txt", "text/plain", byteArrayOf(2), DocumentReadRejectReason.DocumentTooLarge)
+
+        viewModel.importFullContextDocuments(listOf(large, binary))
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.error).isEqualTo("unsupported document")
+
+        viewModel.importFullContextDocument(oversized)
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.error).isEqualTo("document too large")
+        assertThat(viewModel.draftDocuments.value.single().content).isEqualTo(text)
+        assertThat(rawReads).isEmpty()
+        assertThat(rawWrites).isEmpty()
+    }
+
+    @Test fun `工具模式原始读取超限时提示 50 MiB 上限`() = runTest {
+        seedSession()
+        advanceUntilIdle()
+        val uri = stageTieredRaw("oversized.zip", "application/zip", byteArrayOf(0))
+        rawResults[uri] = RawAttachmentReadResult.Rejected(DocumentReadRejectReason.DocumentTooLarge)
+
+        viewModel.importFullContextDocument(uri)
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.error).contains("50 MiB")
+        assertThat(viewModel.draftDocuments.value).isEmpty()
+        assertThat(rawWrites).isEmpty()
+    }
+
+    private fun stageTieredText(name: String, content: String): PlatformChatUri {
+        val uri = stageTieredRaw(name, "text/plain", content.encodeToByteArray())
+        val payload = (rawResults.getValue(uri) as RawAttachmentReadResult.Success).payload
+        io.mockk.coEvery { documentReader.read(uri) } returns DocumentReadResult.Success(MessageDocumentAttachment(
+            name, name, payload.mimeType, content, payload.sizeBytes, payload.sha256, DocumentTokenEstimator.estimate(content),
+        ))
+        return uri
+    }
+
+    private fun stageTieredRaw(
+        name: String,
+        mimeType: String,
+        bytes: ByteArray,
+        reason: DocumentReadRejectReason = DocumentReadRejectReason.UnsupportedDocument,
+    ): PlatformChatUri {
+        val uri = android.net.Uri.parse("content://tiered/$name")
+        io.mockk.coEvery { documentReader.read(uri) } returns DocumentReadResult.Rejected(reason)
+        rawResults[uri] = RawAttachmentReadResult.Success(
+            RawAttachmentPayload(name, mimeType, bytes, bytes.size.toLong(), Sha256Utils.hash(bytes)),
+        )
+        return uri
+    }
 
     @Test fun `草稿预算随文本文档模型和会话变化且转存后只计引用`() = runTest {
         seedSession(); advanceUntilIdle()
@@ -1762,6 +1916,7 @@ class ChatViewModelTest {
         id: String = "s1",
         messages: List<Message> = emptyList(),
         approvalRequest: ApprovalRequest? = null,
+        options: SessionOptions = SessionOptions(),
     ) {
         val session = Session(
             id = id,
@@ -1770,6 +1925,7 @@ class ChatViewModelTest {
             modelId = "gpt-4o",
             messages = messages,
             approvalRequest = approvalRequest,
+            options = options,
             loopStatus = if (approvalRequest != null) LoopStatus.WAITING_FOR_APPROVAL else LoopStatus.IDLE,
             workspaceRootUuid = "test-workspace-root",
             workspacePath = "/test/workspace",

@@ -116,6 +116,29 @@ class FullContextDocumentReaderTest {
         assertReject(reader.read(streamedOversize.uri), DocumentReadRejectReason.DocumentTooLarge)
     }
 
+    @Test fun `安卓原始读取清洗文件名并保留提供器类型和原始字节`() = runTest {
+        val input = fixture("folder/other\\audio.bin", "audio/aiff", byteArrayOf(0, 1, 2))
+        val reader = AndroidRawAttachmentReader(resolver(listOf(input)))
+        val result = reader.readRaw(input.uri, input.bytes.size.toLong()) as RawAttachmentReadResult.Success
+
+        assertThat(result.payload.name).isEqualTo("audio.bin")
+        assertThat(result.payload.mimeType).isEqualTo("audio/aiff")
+        assertThat(result.payload.bytes.contentEquals(input.bytes)).isTrue()
+        assertThat(result.payload.sha256).isEqualTo(sha256(input.bytes))
+    }
+
+    @Test fun `安卓原始读取在大小缺失或失准时只读取上限加一个字节`() = runTest {
+        val input = fixture("archive.zip", "application/zip", ByteArray(32), reportedSize = 2)
+        val stream = ByteArrayInputStream(input.bytes)
+        val resolver = resolver(listOf(input))
+        every { resolver.openInputStream(input.uri) } returns stream
+
+        val result = AndroidRawAttachmentReader(resolver).readRaw(input.uri, 4)
+
+        assertThat(result).isEqualTo(RawAttachmentReadResult.Rejected(DocumentReadRejectReason.DocumentTooLarge))
+        assertThat(stream.available()).isEqualTo(27)
+    }
+
     private fun assertReject(result: DocumentReadResult, reason: DocumentReadRejectReason) {
         assertThat(result).isEqualTo(DocumentReadResult.Rejected(reason))
     }

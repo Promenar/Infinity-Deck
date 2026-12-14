@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.document
 
+import java.io.InputStreamReader
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
@@ -33,9 +34,37 @@ object DocumentTextDecoding {
     }
 
     /** 含 NUL 或换行、回车、制表符以外的控制字符时视为二进制内容。 */
-    fun hasBinaryControlCharacters(text: String): Boolean = text.any { character ->
-        character == '\u0000' || (character.isISOControl() && character !in "\n\r\t")
+    fun hasBinaryControlCharacters(text: String): Boolean = text.any(::isBinaryControlCharacter)
+
+    /** 检查原始工作区文本的 UTF-8 编码，并按正文换行计算行数。 */
+    internal fun countUtf8LinesAndTokens(bytes: ByteArray): Pair<Int, Int> {
+        val offset = if (bytes.hasPrefix(UTF8_BOM)) UTF8_BOM.size else 0
+        val textBytes = bytes.size - offset
+        if (textBytes == 0) return 0 to 0
+        var lines = 1
+        var afterCarriageReturn = false
+        val buffer = CharArray(8192)
+        try {
+            InputStreamReader(bytes.inputStream(offset, textBytes), Charsets.UTF_8.newDecoder()).use { reader ->
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    for (index in 0 until count) {
+                        val character = buffer[index]
+                        if (isBinaryControlCharacter(character)) return 0 to 0
+                        if (character == '\r' || character == '\n' && !afterCarriageReturn) lines++
+                        afterCarriageReturn = character == '\r'
+                    }
+                }
+            }
+        } catch (_: CharacterCodingException) {
+            return 0 to 0
+        }
+        return lines to ConservativeContextTokenEstimator.estimateBytes(textBytes.toLong())
     }
+
+    private fun isBinaryControlCharacter(character: Char): Boolean =
+        character.isISOControl() && character !in "\n\r\t"
 
     fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(bytes)

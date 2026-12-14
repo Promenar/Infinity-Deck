@@ -1,7 +1,14 @@
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -63,6 +70,8 @@ import com.promenar.infinity.data.subagent.SubagentControls
 import com.promenar.infinity.data.subagent.SubagentRunStore
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.WorkspaceSwitchResult
+import com.promenar.infinity.desktop.dragdrop.appendDroppedPathsToDraft
+import com.promenar.infinity.desktop.dragdrop.classifyDesktopChatDrop
 import com.promenar.infinity.domain.branch.BranchControls
 import com.promenar.infinity.domain.generation.GenerationCoordinator
 import com.promenar.infinity.domain.jobs.BackgroundJobController
@@ -97,6 +106,25 @@ import com.promenar.infinity.resources.chat_title_new
 import com.promenar.infinity.resources.chat_undo_delete_count
 import com.promenar.infinity.resources.chat_undo_delete_with_memory
 import com.promenar.infinity.resources.common_btn_confirm
+import com.promenar.infinity.resources.desktop_drop_chat_pure_hint
+import com.promenar.infinity.resources.desktop_drop_chat_pure_title
+import com.promenar.infinity.resources.desktop_drop_chat_hint
+import com.promenar.infinity.resources.desktop_drop_chat_title
+import com.promenar.infinity.resources.desktop_drop_chat_workspace_hint
+import com.promenar.infinity.resources.desktop_drop_chat_workspace_title
+import com.promenar.infinity.resources.desktop_drop_notice_oversized_paths
+import com.promenar.infinity.resources.desktop_drop_notice_paths_pasted
+import com.promenar.infinity.resources.desktop_drop_notice_unsupported
+import com.promenar.infinity.resources.desktop_drop_pill_browser_image
+import com.promenar.infinity.resources.desktop_drop_pill_external_paths
+import com.promenar.infinity.resources.desktop_drop_pill_files
+import com.promenar.infinity.resources.desktop_drop_pill_folders
+import com.promenar.infinity.resources.desktop_drop_pill_images
+import com.promenar.infinity.resources.desktop_drop_pill_workspace_refs
+import com.promenar.infinity.ui.common.DesktopDropOverlay
+import com.promenar.infinity.ui.common.DesktopDropOverlayPill
+import com.promenar.infinity.ui.common.DesktopDropPreview
+import com.promenar.infinity.ui.common.RegisterDesktopDropTarget
 import com.promenar.infinity.resources.generation_failure_provider_detail
 import com.promenar.infinity.resources.generation_notification_stop
 import com.promenar.infinity.resources.interactive_submitting_ask_queued
@@ -1328,6 +1356,111 @@ private fun SharedChatRouteBody(
                         }
                     }
                 }
+                val toolsEnabled = uiState.session?.options?.toolsEnabled != false
+                var desktopDropPreview by remember(sessionId) { mutableStateOf<DesktopDropPreview?>(null) }
+                val latestInputText by rememberUpdatedState(inputText)
+                val latestSelectedImages by rememberUpdatedState(selectedImageUriStrings)
+                val latestWorkspaceDir by rememberUpdatedState(terminalWorkspaceDir)
+                val latestToolsEnabled by rememberUpdatedState(toolsEnabled)
+
+                RegisterDesktopDropTarget(
+                    enabled = activeOverlay == null && annotationTarget == null && !pickingWorkspace && !showSecretGitHubLogin,
+                    priority = 10,
+                    onDragChanged = { desktopDropPreview = it },
+                    onDrop = { droppedFiles ->
+                        scope.launch {
+                            val plan = withContext(Dispatchers.IO) {
+                                classifyDesktopChatDrop(
+                                    files = droppedFiles,
+                                    activeWorkspaceRoot = latestWorkspaceDir,
+                                    toolsEnabled = latestToolsEnabled,
+                                )
+                            }
+                            if (plan.imageFiles.isNotEmpty()) {
+                                val addedUris = plan.imageFiles.map { fileToPlatformChatUri(it).toString() }
+                                selectedImageUriStrings = (latestSelectedImages + addedUris).distinct()
+                            }
+                            if (plan.externalFiles.isNotEmpty()) {
+                                chatViewModel.importFullContextDocuments(plan.externalFiles.map(::fileToPlatformChatUri))
+                            }
+                            val pathsToPaste = buildList {
+                                addAll(plan.folderPathsToPaste)
+                                addAll(plan.workspaceFilePathsToPaste)
+                                addAll(plan.oversizedExternalPathsToPaste)
+                            }
+                            if (pathsToPaste.isNotEmpty()) {
+                                chatViewModel.updateInputText(appendDroppedPathsToDraft(latestInputText, pathsToPaste))
+                            }
+                            when {
+                                plan.oversizedExternalPathsToPaste.isNotEmpty() -> showNotice(
+                                    InfinityNoticeSeverity.INFO,
+                                    getString(Res.string.desktop_drop_notice_oversized_paths, plan.oversizedExternalPathsToPaste.size),
+                                    null, null, null,
+                                )
+                                pathsToPaste.isNotEmpty() && plan.imageFiles.isEmpty() && plan.externalFiles.isEmpty() -> showNotice(
+                                    InfinityNoticeSeverity.SUCCESS,
+                                    getString(Res.string.desktop_drop_notice_paths_pasted, pathsToPaste.size),
+                                    null, null, null,
+                                )
+                                plan.imageFiles.isEmpty() && plan.externalFiles.isEmpty() && pathsToPaste.isEmpty() -> showNotice(
+                                    InfinityNoticeSeverity.WARNING,
+                                    getString(Res.string.desktop_drop_notice_unsupported),
+                                    null, null, null,
+                                )
+                            }
+                        }
+                        true
+                    },
+                )
+
+                val previewPlan by produceState<com.promenar.infinity.desktop.dragdrop.DesktopChatDropPlan?>(
+                    null, desktopDropPreview, terminalWorkspaceDir, toolsEnabled,
+                ) {
+                    val files = desktopDropPreview?.files
+                    value = if (files.isNullOrEmpty()) null else withContext(Dispatchers.IO) {
+                        classifyDesktopChatDrop(files, terminalWorkspaceDir, toolsEnabled)
+                    }
+                }
+                val onlyWorkspaceRefs = previewPlan != null &&
+                    previewPlan!!.workspaceFilePathsToPaste.isNotEmpty() &&
+                    previewPlan!!.imageFiles.isEmpty() &&
+                    previewPlan!!.externalFiles.isEmpty() &&
+                    previewPlan!!.folderPathsToPaste.isEmpty() &&
+                    previewPlan!!.oversizedExternalPathsToPaste.isEmpty()
+                val dropTitle = when {
+                    onlyWorkspaceRefs -> stringResource(Res.string.desktop_drop_chat_workspace_title)
+                    !toolsEnabled -> stringResource(Res.string.desktop_drop_chat_pure_title)
+                    else -> stringResource(Res.string.desktop_drop_chat_title)
+                }
+                val dropSubtitle = when {
+                    onlyWorkspaceRefs -> stringResource(Res.string.desktop_drop_chat_workspace_hint)
+                    !toolsEnabled -> stringResource(Res.string.desktop_drop_chat_pure_hint)
+                    else -> stringResource(Res.string.desktop_drop_chat_hint)
+                }
+                val dropPills = buildList {
+                    val plan = previewPlan
+                    if (plan != null) {
+                        if (plan.imageFiles.isNotEmpty()) {
+                            add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_images, plan.imageFiles.size), accent = true))
+                        }
+                        if (plan.externalFiles.isNotEmpty()) {
+                            add(DesktopDropOverlayPill(Icons.Rounded.Description, stringResource(Res.string.desktop_drop_pill_files, plan.externalFiles.size), accent = true))
+                        }
+                        if (plan.workspaceFilePathsToPaste.isNotEmpty()) {
+                            add(DesktopDropOverlayPill(Icons.Rounded.Folder, stringResource(Res.string.desktop_drop_pill_workspace_refs, plan.workspaceFilePathsToPaste.size), accent = true))
+                        }
+                        if (plan.folderPathsToPaste.isNotEmpty()) {
+                            add(DesktopDropOverlayPill(Icons.Rounded.Folder, stringResource(Res.string.desktop_drop_pill_folders, plan.folderPathsToPaste.size)))
+                        }
+                        if (plan.oversizedExternalPathsToPaste.isNotEmpty()) {
+                            add(DesktopDropOverlayPill(Icons.Rounded.Description, stringResource(Res.string.desktop_drop_pill_external_paths, plan.oversizedExternalPathsToPaste.size)))
+                        }
+                    } else if (desktopDropPreview?.hasImageFlavor == true) {
+                        add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_browser_image), accent = true))
+                    }
+                }
+
+                Box(Modifier.fillMaxSize()) {
                 ChatScreenContent(
                     state = ChatScreenState(
                         sessionId = sessionId,
@@ -1543,6 +1676,14 @@ private fun SharedChatRouteBody(
                     snackbarData = snackbarData,
                     inspectorPageSlot = inspectorPageSlot,
                 )
+                DesktopDropOverlay(
+                    visible = desktopDropPreview != null,
+                    icon = if (onlyWorkspaceRefs) Icons.Rounded.Folder else Icons.Rounded.UploadFile,
+                    title = dropTitle,
+                    subtitle = dropSubtitle,
+                    pills = dropPills,
+                )
+                }
             }
         }
     }

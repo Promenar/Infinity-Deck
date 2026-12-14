@@ -113,6 +113,18 @@ class AdbSessionTraceTest(TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([json.loads(line) for line in output.splitlines()[1:-1]], [partial])
 
+    def test_user_turn_renders_document_counts_in_text(self):
+        rows = wrapped(
+            {"event": "trace.header", "sessionId": "s1"},
+            {"event": "trace.turn", "messageId": "u1", "role": "user", "documentCount": 3, "workspaceOnlyDocumentCount": 2},
+            {"event": "trace.turn", "messageId": "u2", "role": "user", "documentCount": 1, "workspaceOnlyDocumentCount": 0},
+            {"event": "trace.end"},
+        )
+        code, output, _, _ = self.invoke(["timeline", "s1", "--format", "text"], rows)
+        self.assertEqual(code, 0)
+        self.assertIn("附件 3（工作区直存 2）", output)
+        self.assertIn("附件 1 · u2", output)
+
     def test_story_snapshots_are_rendered_with_safe_metadata(self):
         rows = wrapped(
             {"event": "trace.header", "sessionId": "room"},

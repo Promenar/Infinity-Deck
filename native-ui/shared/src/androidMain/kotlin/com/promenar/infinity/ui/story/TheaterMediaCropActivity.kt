@@ -208,9 +208,9 @@ internal actual fun rememberTheaterPortraitCropLauncher(
     }
 
     return remember(pickerLauncher) {
-        TheaterPortraitCropLauncher {
-            pickerLauncher.launch(THEATER_PORTRAIT_MIME_TYPES)
-        }
+        TheaterPortraitCropLauncher(
+            launchPicker = { pickerLauncher.launch(THEATER_PORTRAIT_MIME_TYPES) },
+        )
     }
 }
 

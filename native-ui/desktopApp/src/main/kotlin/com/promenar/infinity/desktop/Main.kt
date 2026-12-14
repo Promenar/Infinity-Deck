@@ -26,6 +26,7 @@ import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.promenar.infinity.desktop.dragdrop.DesktopWindowDropTarget
 import com.promenar.infinity.desktop.nativebridge.MacChromeBridge
 import com.promenar.infinity.desktop.nativebridge.MacPtyBridge
 import com.promenar.infinity.desktop.nativebridge.WkBridgeNative
@@ -36,6 +37,8 @@ import com.promenar.infinity.desktop.ui.DesktopAppRoot
 import com.promenar.infinity.desktop.ui.DesktopRootUiState
 import com.promenar.infinity.desktop.ui.DesktopWorkspace
 import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.ui.common.DesktopDropRegistry
+import com.promenar.infinity.ui.common.LocalDesktopDropRegistry
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.awt.Color as AwtColor
 import java.awt.Component
@@ -584,6 +587,12 @@ private fun FrameWindowScope.DesktopWindowContent(
     var createNewChatTrigger by remember { mutableIntStateOf(0) }
     var toggleDarkTrigger by remember { mutableIntStateOf(0) }
     var handledExternalNewChat by remember { mutableIntStateOf(externalNewChatTrigger) }
+    val dropRegistry = remember { DesktopDropRegistry() }
+
+    DisposableEffect(window, chromeReady) {
+        val handle = DesktopWindowDropTarget.attach(window, dropRegistry)
+        onDispose { handle.close() }
+    }
 
     LaunchedEffect(externalNewChatTrigger) {
         if (externalNewChatTrigger != handledExternalNewChat) {
@@ -725,7 +734,10 @@ private fun FrameWindowScope.DesktopWindowContent(
         toggleDark = toggleDark,
         toggleCommands = toggleCommands,
     )
-    CompositionLocalProvider(LocalDesktopReduceMotion provides reduceMotion) {
+    CompositionLocalProvider(
+        LocalDesktopReduceMotion provides reduceMotion,
+        LocalDesktopDropRegistry provides dropRegistry,
+    ) {
         DesktopAppRoot(
             graph = graph,
             uiState = uiState,

@@ -1,8 +1,12 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.document.DocumentWorkspaceBytesSaveResult
 import com.promenar.infinity.data.model.Message
+import com.promenar.infinity.data.model.MessageDocumentAttachment
 import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.model.Session
+import com.promenar.infinity.data.model.UserAttachmentModelContent
+import com.promenar.infinity.data.model.isBoundTo
 import com.promenar.infinity.data.remote.ProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.ResolvedProviderModel
@@ -20,9 +24,11 @@ import com.promenar.infinity.domain.generation.GenerationRuntimePolicy
 import com.promenar.infinity.domain.generation.StartGenerationResult
 import com.promenar.infinity.domain.jobs.BackgroundJobExitAction
 import com.promenar.infinity.domain.jobs.BackgroundJobRunner
+import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.model.effectiveForPlatform
+import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.utils.InfinityLogger
 import java.nio.file.Files
 import java.nio.file.Path
@@ -62,12 +68,45 @@ class DesktopWave2S2Test {
     }
 
     @Test
+    fun `桌面保存原始附件后私有引用可绑定并按媒体路径打开`() = runBlocking {
+        DesktopAppGraph.createEphemeral(paths()).use { graph ->
+            seedSession(graph, SessionRunMode.LINUX)
+            val session = graph.wave2S2.prepareSession("s2-session")
+            val bytes = byteArrayOf(0, 0, 0, 20) + "ftypisom".encodeToByteArray() +
+                byteArrayOf(0, 0, 0, 0) + "mp41".encodeToByteArray()
+            val hash = Sha256Utils.hash(bytes)
+
+            val saver = graph.wave2S2.documentWorkspaceSaver
+            val saved = saver.saveBytes(session.id, "demo.mp4", "video/mp4", bytes)
+                as DocumentWorkspaceBytesSaveResult.Success
+            val path = saved.reference.path
+
+            assertTrue(path.startsWith("/session/attachments/"))
+            assertTrue(saved.reference.isBoundTo(session))
+            assertEquals(hash, saved.reference.sha256)
+            assertEquals(0, saved.reference.lineCount)
+            assertEquals(hash, graph.indexedWorkspace.getByMaterializedPath(
+                requireNotNull(session.workspaceRootUuid), path.removePrefix("/session"),
+            )?.hash)
+            assertTrue(saver.isReusable(session, saved.reference, hash, bytes.size.toLong()))
+            val resolved = graph.s2WorkspaceFiles.resolve(session.id, path) as MediaResolution.Available
+            assertEquals("video/mp4", resolved.ref.mimeType)
+            graph.s2WorkspaceFiles.open(resolved).use { assertTrue(it.readBytes().contentEquals(bytes)) }
+        }
+    }
+
+    @Test
     fun `同步 Linux 会话生成使用桌面路径且工具起止诊断模式一致`() = runBlocking {
         val calls = AtomicInteger()
         val sessionId = "s2-session"
         val callId = "calculator-${UUID.randomUUID()}"
         val appPaths = paths()
         val expectedSkills = appPaths.dataDir.resolve("agent_skills").canonicalPath
+        val text = "附带的计算参考"
+        val document = MessageDocumentAttachment(
+            "reference", "calculation.txt", "text/plain", text, text.encodeToByteArray().size.toLong(),
+            Sha256Utils.hash(text), 20,
+        )
         lateinit var expectedWorkspace: String
         val protocol = object : LlmProtocol {
             override val protocolType = ProtocolType.OpenAI_ChatCompletions
@@ -75,7 +114,7 @@ class DesktopWave2S2Test {
             override suspend fun sendPrompt(request: PromptRequest) = flow {
                 when (calls.getAndIncrement()) {
                     0 -> {
-                        assertTrue(request.messages.any { it.role == "user" && it.content.contains("6 * 7") })
+                        assertTrue(request.messages.any { it.role == "user" && it.content.contains("6 * 7") && it.content.contains(text) })
                         assertTrue(request.tools.orEmpty().any { it.function.name == "calculator" })
                         val system = request.messages.filter { it.role == "system" }.joinToString("\n") { it.content }
                         assertTrue("macOS 桌面内置（默认使用 Seatbelt 沙箱）" in system)
@@ -109,23 +148,36 @@ class DesktopWave2S2Test {
         }
 
         DesktopAppGraph.create(appPaths, InMemoryEphemeralSecretStore(), s2Router = router).use { graph ->
+            graph.platformServices.preferences.open("infinity_settings").edit(commit = true) {
+                putInt("model_info_arithmetic_context", 128_000)
+            }
             seedSession(graph, SessionRunMode.LINUX)
             graph.wave2S2.prepareSession(sessionId)
             expectedWorkspace = graph.wave2S2.workingDirectory(sessionId).canonicalPath
-            graph.messageManager.addMessage(sessionId, Message("user-s2", MessageRole.USER, "计算 6 * 7"))
+            graph.messageManager.addMessage(sessionId, Message(
+                "user-s2", MessageRole.USER, "计算 6 * 7", userDocuments = listOf(document),
+            ))
             graph.messageManager.addMessage(sessionId, Message("assistant-s2", MessageRole.ASSISTANT, ""))
             val request = GenerationRequest(
                 sessionId, "assistant-s2", "user-s2", "计算 6 * 7", emptyList(), GenerationRuntimePolicy.BACKGROUND_ALLOWED,
             )
             val started = graph.wave2S2.start(request) as StartGenerationResult.Started
             val terminal = withTimeout(10_000) { graph.generationCoordinator.awaitTaskCompletion(request.sessionId, started.taskId) }
-            assertEquals(GenerationPhase.COMPLETED, terminal?.phase)
+            assertEquals(GenerationPhase.COMPLETED, terminal?.phase, "terminal=$terminal")
             val persistedSession = checkNotNull(graph.sessionRepository.getById(request.sessionId))
             assertEquals("LINUX", graph.database.sessionDao().getById(sessionId)?.runMode)
             assertEquals(SessionRunMode.LINUX, persistedSession.runMode)
             assertEquals(SessionRunMode.BUILTIN, persistedSession.runMode.effectiveForPlatform())
             val messages = persistedSession.messages
-            assertTrue(messages.any { it.id == "user-s2" && it.content.contains("6 * 7") })
+            val user = messages.single { it.id == "user-s2" }
+            val saved = requireNotNull(user.userDocuments).single()
+            val reference = requireNotNull(saved.workspaceReference)
+            assertEquals(document.content, saved.content)
+            assertTrue(saved.inlineInCurrentTurn)
+            assertTrue(reference.isBoundTo(persistedSession))
+            val history = UserAttachmentModelContent.format(user, persistedSession, isCurrentTurn = false).content
+            assertTrue(reference.path in history)
+            assertFalse(document.content in history)
             assertTrue(messages.any { it.role == MessageRole.ASSISTANT && it.content.contains("答案是 42。") })
             assertTrue(messages.flatMap { it.executionSteps.orEmpty() }.any {
                 it.toolName == "calculator" && (it.content?.contains("42") == true)

@@ -8,6 +8,8 @@ import com.promenar.infinity.data.branch.SessionListTool
 import com.promenar.infinity.data.branch.SessionMessageStore
 import com.promenar.infinity.data.exec.BuiltinCommandControl
 import com.promenar.infinity.data.exec.BuiltinCommandRequest
+import com.promenar.infinity.data.document.DefaultUserAttachmentWorkspaceStore
+import com.promenar.infinity.data.document.WorkspaceDocumentSaver
 import com.promenar.infinity.data.exec.ExecForegroundState
 import com.promenar.infinity.data.exec.ExecHeld
 import com.promenar.infinity.data.exec.ExecKeepAlive
@@ -73,6 +75,7 @@ import com.promenar.infinity.data.trigger.DefaultSystemTurnRuntime
 import com.promenar.infinity.data.trigger.SubagentCompletionSteering
 import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.data.workspace.WorkspaceFileTargetResolver
 import com.promenar.infinity.domain.generation.GenerationRequest
 import com.promenar.infinity.domain.generation.GenerationRuntimePolicy
 import com.promenar.infinity.domain.model.SessionRunMode
@@ -160,6 +163,19 @@ class DesktopWave2S2Runtime internal constructor(
     private val search = WebSearchContextProvider(graph.platformServices.preferences.open("infinity_search"), searchClient, graph.secretStore)
     private val workspace = graph.indexedWorkspace
     internal val mounts = DesktopS2Mounts(graph, ssh, workspace)
+    internal val documentWorkspaceSaver by lazy {
+        val targets = WorkspaceFileTargetResolver(
+            sessions = graph.sessionRepository,
+            workspace = workspace,
+            mounts = mounts,
+            sessionWorkspace = graph::resolveS2Workspace,
+            userSkillsDirectory = userSkillsDir,
+            directoryBackend = { graph.desktopExternalFolderBackend(it.root) },
+        )
+        WorkspaceDocumentSaver(
+            targets, workspace, mounts, graph.indexEvents, sessionFor = graph.sessionRepository::getById,
+        )
+    }
     internal suspend fun visibleMounts(id: String) = mounts.visible(id)
     private val remoteMountTargets = RemoteMountTargetResolver(
         mounts, { graph.sshHostStore.find(it)?.executionIdentity() },
@@ -464,6 +480,7 @@ class DesktopWave2S2Runtime internal constructor(
             subagentCompletions = subagentCompletions, branchService = { graph.branchSessionService },
             branchPlans = graph.s2BranchPlans, sessionMailbox = mailbox, timedGrants = grants,
             cleanupGate = gate, comfyRepository = graph.comfyModule.repository,
+            attachmentWorkspaceStore = DefaultUserAttachmentWorkspaceStore(documentWorkspaceSaver),
         )
     }
     val generationCoordinator: DefaultGenerationCoordinator by lazy {
