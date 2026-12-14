@@ -769,13 +769,16 @@ private fun ChatScreenContentBody(
     }
     val agentName = uiState.agentName
 
-    val pipelineGroups = remember(uiState.messages) { buildPipelineGroups(uiState.messages) }
+    // 计划工具结果不带清单，按完整会话顺序回放出每次调用前后的计划，跨窗口翻阅时同样准确。
+    val fullSessionMessages = uiState.session?.messages?.takeIf { it.isNotEmpty() } ?: uiState.messages
+    val pipelineGroups = remember(uiState.messages, fullSessionMessages) {
+        val priorRuntime = lastRuntimeSnapshotBefore(fullSessionMessages, uiState.messages.firstOrNull()?.id)
+        buildPipelineGroups(uiState.messages, initialRuntimeSnapshot = priorRuntime)
+    }
     val pipelineGroupKeys = remember(pipelineGroups) { pipelineGroups.map { it.messages.first().id } }
     val showHistoryHeader = uiState.historyWindow.hasOlder || uiState.historyWindow.loadingOlder
     val leadingItemCount = if (showHistoryHeader) 1 else 0
     val lastGroupListIndex = if (pipelineGroups.isEmpty()) -1 else leadingItemCount + pipelineGroups.lastIndex
-    // 计划工具结果不带清单，按完整会话顺序回放出每次调用前后的计划，跨窗口翻阅时同样准确。
-    val fullSessionMessages = uiState.session?.messages?.takeIf { it.isNotEmpty() } ?: uiState.messages
     val planSnapshots = remember(fullSessionMessages) { planCallSnapshots(fullSessionMessages) }
     // 本轮唯一的进行中元素：只在最后一个助手分组上判定，动画与计时挂在它身上（工具行、思考行、正文末尾、等待行或审批与提问卡）。
     val liveToolKeys = LocalToolLiveOutput.current?.activeKeys?.collectAsState()?.value.orEmpty()

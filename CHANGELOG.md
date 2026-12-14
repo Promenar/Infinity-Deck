@@ -14,6 +14,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.118.2-beta] - 2026-12-14
+
+- **跨设备/跨运行环境上下文连续性与聊天流平台分割线（Android + macOS 共享，Room 保持 v42 零迁移）**：
+  - 在 `SystemPromptSections` 新增静态多端同步续作预期与长期记忆按平台标注归属规范，防止智能体在切换设备后将另一端环境记忆误判为作废或沿用他端旧结论；
+  - 在既有 `messages.turn_context` 的 `TurnContextMetadata` 中持久化轻量 `TurnRuntimeSnapshot`（复用实时同步公开指纹且不提前拉起同步服务），并在 `DefaultChatGenerationRuntime` 与 `ContextBuilder` 中仅于跨设备、跨平台或跨运行模式切换轮次自动注入 `<runtime_handoff>` 动态交接块（含当前工作区可用性提示，模型历史自动剥离内部快照元数据），同步登记 `generation.runtime_handoff` 脱敏诊断事件；
+  - 在聊天流 `PipelineBubble` 与 `ChatScreen` 中按用户轮次快照纯派生渲染轻量居中平台分割线（复用 36dp 发丝分割轨，呈现 `macOS → Android Linux`、`Android Linux → macOS`、`已切换设备 · Android Linux` 与 `运行环境已切换 · Android 内置`，支持分页历史窗口且零额外数据库消息行）。
+- **macOS 左侧导航栏偶发全透明无毛玻璃根治**：
+  - 重构 `MacChrome.m` 原生材质层级：将不透明内容底板 `gBase` 严格收窄至毛玻璃右侧内容区（消除与 `BehindWindow` `NSVisualEffectView` 的重叠冲突），修正视图层级与 `zPosition`、在切屏/失焦激活/隐藏重显/全屏退出/外观切换时自动重申 `CABackdropLayer` 与 `CAMetalLayer` 非不透明状态，并补齐系统「降低透明度」监听；
+  - 在 `MacChromeBridge` 与 `Main.kt` 增加原生毛玻璃在线原子状态与确定性回退守卫，仅当原生 `NSVisualEffectView` 实测就绪且未开启「降低透明度」时才放行 Compose 透明叠层，否则回退实色底杜绝无模糊透底。
+
 ## [0.118.1-beta] - 2026-12-14
 
 - **移动端实时同步卡片窄屏排版精修**：在 `RealtimeLanSyncComponents` 附近设备卡片直接展示完整等宽 `IP:端口`（消除窄屏下网卡前缀挤掉地址的截断）、去除「尚未配对」空状态卡与顶栏重复的扫码按钮使说明行单行完整呈现，并收紧二维码配对提示文案消除两行孤尾。

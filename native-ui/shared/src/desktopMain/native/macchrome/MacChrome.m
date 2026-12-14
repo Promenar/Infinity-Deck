@@ -7,6 +7,7 @@
 #include <jni.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <sys/time.h>
 
 #define JFN(name) Java_com_promenar_infinity_desktop_nativebridge_MacChromeBridge_##name
@@ -33,8 +34,15 @@ static NSString *toNs(JNIEnv *env, jstring s) {
 @end
 
 static NSWindow *findWindow(NSString *title) {
-    for (NSWindow *w in NSApp.windows) if ([w.title isEqualToString:title]) return w;
-    return nil;
+    NSWindow *fallbackAwt = nil;
+    for (NSWindow *w in NSApp.windows) {
+        if ([w.title isEqualToString:title]) return w;
+        if (!fallbackAwt && w.level == NSNormalWindowLevel &&
+            [NSStringFromClass(w.class) containsString:@"AWTWindow"]) {
+            fallbackAwt = w;
+        }
+    }
+    return fallbackAwt;
 }
 
 static __weak NSWindow *gWin;
@@ -45,10 +53,15 @@ static NSArray<NSValue *> *gDragRects;
 static NSArray<NSValue *> *gNoDragRects;
 static id gMouseMonitor;
 static NSArray *gWindowObservers;
+static id gWorkspaceObserver;
 static CGFloat gLastRadius = -1;
 static BOOL gDragging;
 static BOOL gPendingDrag;
 static NSPoint gPendingDragStart;
+static double gMatX = 0, gMatY = 0, gMatW = 0, gMatH = 0, gMatRadius = 0;
+static BOOL gMatRequestedVisible = NO;
+static _Atomic BOOL gChromeInstalled = NO;
+static _Atomic BOOL gMaterialActive = NO;
 
 static NSImage *roundedMask(CGFloat r) {
     if (r <= 0) return nil;
@@ -136,13 +149,137 @@ static void layoutLights(NSWindow *w) {
     for (int i = 0; i < 3; i++) [b[i] setFrameOrigin:NSMakePoint(gLightsX + i * spacing, yInBar)];
 }
 
+static NSColor *effectiveOpaqueBaseColor(void) {
+    if (gBaseColor) return gBaseColor;
+    NSAppearanceName best = [NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[
+        NSAppearanceNameDarkAqua,
+        NSAppearanceNameAqua,
+    ]];
+    if ([best isEqualToString:NSAppearanceNameAqua]) {
+        return [NSColor colorWithSRGBRed:0.961 green:0.965 blue:0.973 alpha:1.0];
+    }
+    return [NSColor colorWithSRGBRed:0.039 green:0.039 blue:0.047 alpha:1.0];
+}
+
+static void syncChromeLayout(NSWindow *w, BOOL forceBackdropRefresh) {
+    if (!w || !w.contentView) {
+        atomic_store(&gMaterialActive, NO);
+        return;
+    }
+    NSView *content = w.contentView;
+    content.wantsLayer = YES;
+    NSColor *opaqueColor = effectiveOpaqueBaseColor();
+
+    if (!gBase) {
+        gBase = [[ChromeBackdrop alloc] initWithFrame:content.bounds];
+        gBase.wantsLayer = YES;
+        gBase.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    }
+    if (gBase.superview != content) {
+        [gBase removeFromSuperview];
+        [content addSubview:gBase positioned:NSWindowBelow relativeTo:nil];
+    }
+    if (!gFx) {
+        gFx = [[ChromeMaterial alloc] initWithFrame:NSZeroRect];
+        gFx.material = NSVisualEffectMaterialSidebar;
+        gFx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+        gFx.state = NSVisualEffectStateFollowsWindowActiveState;
+        gFx.wantsLayer = YES;
+        gFx.autoresizingMask = NSViewHeightSizable;
+        gFx.hidden = YES;
+    }
+    if (gFx.superview != content) {
+        [gFx removeFromSuperview];
+        [content addSubview:gFx positioned:NSWindowAbove relativeTo:gBase];
+    }
+
+    BOOL reduceTransparency = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+    BOOL validRect = isfinite(gMatX) && isfinite(gMatY) && isfinite(gMatW) && isfinite(gMatH) && isfinite(gMatRadius)
+        && gMatW > 0.0 && gMatH > 0.0;
+    BOOL shouldShowGlass = gMatRequestedVisible && validRect && !reduceTransparency;
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+
+    gBase.layer.backgroundColor = opaqueColor.CGColor;
+    gBase.layer.opaque = YES;
+    gBase.layer.zPosition = -2;
+    gFx.layer.zPosition = -1;
+
+    // Skiko/AWT 可能在切屏、全屏、隐藏重显或缩放变化后重建 CAMetalLayer，每次同步都重申非不透明与层级顺序。
+    for (CALayer *l in content.layer.sublayers) {
+        if (l == gBase.layer || l == gFx.layer) continue;
+        l.opaque = NO;
+        if (l.zPosition < 0) l.zPosition = 0;
+    }
+
+    NSRect bounds = content.bounds;
+    if (shouldShowGlass) {
+        w.opaque = NO;
+        w.backgroundColor = NSColor.clearColor;
+        content.layer.opaque = NO;
+        content.layer.backgroundColor = NSColor.clearColor.CGColor;
+
+        CGFloat fxWidth = fmin(gMatW, NSWidth(bounds));
+        CGFloat fxHeight = fmin(gMatH, NSHeight(bounds));
+        if (fxHeight <= 0) fxHeight = NSHeight(bounds);
+        // 左侧全高导航轨在窗口实时缩放瞬间直接贴齐内容区高度，避免 Compose 布局异步回传前出现短暂露底缝隙。
+        if (gMatX <= 1.0 && gMatY <= 1.0 && fabs(gMatH - NSHeight(bounds)) <= 64.0) {
+            fxHeight = NSHeight(bounds);
+        }
+        CGFloat fxY = content.isFlipped ? gMatY : (NSHeight(bounds) - gMatY - fxHeight);
+        NSRect fxFrame = NSMakeRect(gMatX, fxY, fxWidth, fxHeight);
+        gFx.frame = fxFrame;
+        if (gMatRadius != gLastRadius) {
+            gFx.maskImage = roundedMask(gMatRadius);
+            gLastRadius = gMatRadius;
+        }
+        gFx.material = NSVisualEffectMaterialSidebar;
+        gFx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+        gFx.state = NSVisualEffectStateFollowsWindowActiveState;
+        gFx.hidden = NO;
+
+        // 关键修复：不透明底板 gBase 仅覆盖毛玻璃右侧的内容区，绝不压在 BehindWindow NSVisualEffectView 下方互搏。
+        CGFloat rightX = NSMaxX(fxFrame);
+        CGFloat rightW = fmax(0.0, NSWidth(bounds) - rightX);
+        gBase.frame = NSMakeRect(rightX, 0.0, rightW, NSHeight(bounds));
+
+        if (forceBackdropRefresh) {
+            // 窗口从 orderOut 恢复、切外观或切屏后强制 WindowServer 重新绑定后窗 CABackdropLayer。
+            gFx.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+            gFx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+            gFx.needsDisplay = YES;
+        }
+        atomic_store(&gMaterialActive, YES);
+    } else {
+        gFx.hidden = YES;
+        gBase.frame = bounds;
+        w.opaque = YES;
+        w.backgroundColor = opaqueColor;
+        content.layer.opaque = NO;
+        content.layer.backgroundColor = NSColor.clearColor.CGColor;
+        atomic_store(&gMaterialActive, NO);
+    }
+
+    [CATransaction commit];
+}
+
 static void detach(void) {
+    NSWindow *oldWin = gWin;
     if (gMouseMonitor) [NSEvent removeMonitor:gMouseMonitor];
     gMouseMonitor = nil;
     for (id observer in gWindowObservers) [NSNotificationCenter.defaultCenter removeObserver:observer];
     gWindowObservers = nil;
+    if (gWorkspaceObserver) {
+        [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:gWorkspaceObserver];
+        gWorkspaceObserver = nil;
+    }
     [gFx removeFromSuperview];
     [gBase removeFromSuperview];
+    if (oldWin) {
+        oldWin.opaque = YES;
+        oldWin.backgroundColor = effectiveOpaqueBaseColor();
+    }
     gFx = nil;
     gBase = nil;
     gWin = nil;
@@ -150,6 +287,64 @@ static void detach(void) {
     gDragRects = nil;
     gNoDragRects = nil;
     gPendingDrag = NO;
+    atomic_store(&gChromeInstalled, NO);
+    atomic_store(&gMaterialActive, NO);
+}
+
+static void installOnWindow(NSString *title) {
+    NSWindow *w = findWindow(title);
+    if (!w || !w.contentView) return;
+    if (gWin == w && gFx && gBase && gFx.superview == w.contentView && gBase.superview == w.contentView) {
+        atomic_store(&gChromeInstalled, YES);
+        syncChromeLayout(w, YES);
+        layoutLights(w);
+        return;
+    }
+    if (gWin || gWindowObservers) detach();
+    gWin = w;
+    w.titleVisibility = NSWindowTitleHidden;
+    w.titlebarAppearsTransparent = YES;
+    w.styleMask |= NSWindowStyleMaskFullSizeContentView;
+    w.movableByWindowBackground = NO;
+
+    NSEventMask dragMask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp;
+    gMouseMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:dragMask
+                                                         handler:^NSEvent *(NSEvent *event) {
+        return handleMouseEvent(event);
+    }];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    NSMutableArray *observers = [NSMutableArray array];
+    for (NSNotificationName name in @[NSWindowDidResizeNotification, NSWindowDidEndLiveResizeNotification,
+                                       NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
+                                       NSWindowDidChangeScreenNotification, NSWindowDidChangeBackingPropertiesNotification,
+                                       NSWindowDidExitFullScreenNotification, NSWindowDidDeminiaturizeNotification]) {
+        BOOL needsRefresh = [name isEqualToString:NSWindowDidBecomeKeyNotification] ||
+            [name isEqualToString:NSWindowDidChangeScreenNotification] ||
+            [name isEqualToString:NSWindowDidChangeBackingPropertiesNotification] ||
+            [name isEqualToString:NSWindowDidExitFullScreenNotification] ||
+            [name isEqualToString:NSWindowDidDeminiaturizeNotification];
+        [observers addObject:[center addObserverForName:name object:w queue:nil usingBlock:^(NSNotification *note) {
+            if (note.object == gWin) {
+                layoutLights(gWin);
+                syncChromeLayout(gWin, needsRefresh);
+            }
+        }]];
+    }
+    [observers addObject:[center addObserverForName:NSWindowWillCloseNotification object:w queue:nil
+                                       usingBlock:^(NSNotification *note) {
+        if (note.object == gWin) detach();
+    }]];
+    gWindowObservers = observers;
+    gWorkspaceObserver = [NSWorkspace.sharedWorkspace.notificationCenter
+        addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) {
+        if (gWin) syncChromeLayout(gWin, YES);
+    }];
+    atomic_store(&gChromeInstalled, YES);
+    syncChromeLayout(w, YES);
+    layoutLights(w);
 }
 
 JNIEXPORT void JNICALL JFN(setTrafficLights)(JNIEnv *env, jclass cls, jdouble x, jdouble y) {
@@ -165,80 +360,44 @@ JNIEXPORT void JNICALL JFN(install)(JNIEnv *env, jclass cls, jstring title) {
     @autoreleasepool {
         NSString *t = toNs(env, title);
         dispatch_async(dispatch_get_main_queue(), ^{
-            NSWindow *w = findWindow(t);
-            if (!w || !w.contentView || gWin == w) return;
-            if (gWin || gWindowObservers) detach();
-            gWin = w;
-            NSView *content = w.contentView;
-            w.titleVisibility = NSWindowTitleHidden;
-            w.titlebarAppearsTransparent = YES;
-            w.styleMask |= NSWindowStyleMaskFullSizeContentView;
-            w.movableByWindowBackground = NO;
-            w.opaque = NO;
-            w.backgroundColor = NSColor.clearColor;
-            content.wantsLayer = YES;
-            content.layer.opaque = NO;
-            content.layer.backgroundColor = NSColor.clearColor.CGColor;
-            for (CALayer *l in content.layer.sublayers) l.opaque = NO;
-            if (!gBase) {
-                gBase = [[ChromeBackdrop alloc] initWithFrame:content.bounds];
-                gBase.wantsLayer = YES;
-                gBase.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-                gBase.layer.backgroundColor = (gBaseColor ?: w.backgroundColor).CGColor;
-                [content addSubview:gBase positioned:NSWindowBelow relativeTo:nil];
-                gBase.layer.zPosition = -2;
-            }
-            if (!gFx) {
-                gFx = [[ChromeMaterial alloc] initWithFrame:NSZeroRect];
-                gFx.material = NSVisualEffectMaterialSidebar;
-                gFx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-                gFx.state = NSVisualEffectStateFollowsWindowActiveState;
-                gFx.wantsLayer = YES;
-                gFx.hidden = YES;
-                [content addSubview:gFx positioned:NSWindowBelow relativeTo:nil];
-                gFx.layer.zPosition = -1;
-            }
-            NSEventMask dragMask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp;
-            gMouseMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:dragMask
-                                                                 handler:^NSEvent *(NSEvent *event) {
-                return handleMouseEvent(event);
-            }];
-            NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-            NSMutableArray *observers = [NSMutableArray array];
-            for (NSNotificationName name in @[NSWindowDidResizeNotification, NSWindowDidEndLiveResizeNotification,
-                                               NSWindowDidBecomeKeyNotification, NSWindowDidExitFullScreenNotification]) {
-                [observers addObject:[center addObserverForName:name object:w queue:nil usingBlock:^(NSNotification *note) {
-                    if (note.object == gWin) layoutLights(gWin);
-                }]];
-            }
-            [observers addObject:[center addObserverForName:NSWindowWillCloseNotification object:w queue:nil
-                                               usingBlock:^(NSNotification *note) {
-                if (note.object == gWin) detach();
-            }]];
-            gWindowObservers = observers;
-            layoutLights(w);
+            installOnWindow(t);
         });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(refreshChrome)(JNIEnv *env, jclass cls, jstring title) {
+    @autoreleasepool {
+        NSString *t = toNs(env, title);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            installOnWindow(t);
+        });
+    }
+}
+
+JNIEXPORT jboolean JNICALL JFN(isMaterialActive)(JNIEnv *env, jclass cls) {
+    return (atomic_load(&gChromeInstalled) && atomic_load(&gMaterialActive)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL JFN(systemReduceTransparency)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency ? JNI_TRUE : JNI_FALSE;
     }
 }
 
 JNIEXPORT void JNICALL JFN(setMaterialRect)(JNIEnv *env, jclass cls, jdouble x, jdouble y, jdouble wd, jdouble ht, jdouble radius, jboolean visible) {
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
-            NSWindow *w = gWin;
-            if (!w || !gFx) return;
-            NSView *content = w.contentView;
-            if (!isfinite(x) || !isfinite(y) || !isfinite(wd) || !isfinite(ht) || !isfinite(radius)
-                    || wd <= 0 || ht <= 0 || !visible) {
-                gFx.hidden = YES;
-                return;
+            gMatX = x;
+            gMatY = y;
+            gMatW = wd;
+            gMatH = ht;
+            gMatRadius = radius;
+            gMatRequestedVisible = (visible == JNI_TRUE);
+            if (gWin) {
+                syncChromeLayout(gWin, NO);
+            } else {
+                atomic_store(&gMaterialActive, NO);
             }
-            NSRect f = NSMakeRect(x, content.isFlipped ? y : NSHeight(content.bounds) - y - ht, wd, ht);
-            [CATransaction begin];
-            [CATransaction setDisableActions:YES];
-            gFx.frame = f;
-            if (radius != gLastRadius) { gFx.maskImage = roundedMask(radius); gLastRadius = radius; }
-            gFx.hidden = NO;
-            [CATransaction commit];
         });
     }
 }
@@ -247,11 +406,9 @@ JNIEXPORT void JNICALL JFN(setBaseColor)(JNIEnv *env, jclass cls, jint argb) {
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
             gBaseColor = [NSColor colorWithSRGBRed:((argb >> 16) & 0xFF) / 255.0 green:((argb >> 8) & 0xFF) / 255.0 blue:(argb & 0xFF) / 255.0 alpha:1];
-            if (!gBase) return;
-            [CATransaction begin];
-            [CATransaction setDisableActions:YES];
-            gBase.layer.backgroundColor = gBaseColor.CGColor;
-            [CATransaction commit];
+            if (gWin) {
+                syncChromeLayout(gWin, NO);
+            }
         });
     }
 }
@@ -261,6 +418,9 @@ JNIEXPORT void JNICALL JFN(setAppearance)(JNIEnv *env, jclass cls, jint mode) {
         dispatch_async(dispatch_get_main_queue(), ^{
             NSApp.appearance = mode == 1 ? [NSAppearance appearanceNamed:NSAppearanceNameAqua]
                              : mode == 2 ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : nil;
+            if (gWin) {
+                syncChromeLayout(gWin, YES);
+            }
         });
     }
 }
@@ -288,7 +448,11 @@ JNIEXPORT void JNICALL JFN(activate)(JNIEnv *env, jclass cls) {
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
             [NSApp activateIgnoringOtherApps:YES];
-            [gWin makeKeyAndOrderFront:nil];
+            if (gWin) {
+                [gWin makeKeyAndOrderFront:nil];
+                syncChromeLayout(gWin, YES);
+                layoutLights(gWin);
+            }
         });
     }
 }

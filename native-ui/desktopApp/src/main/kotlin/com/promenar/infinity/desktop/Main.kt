@@ -575,7 +575,9 @@ private fun FrameWindowScope.DesktopWindowContent(
     var sidebarBounds by remember { mutableStateOf(Rect.Zero) }
     var dragRegionsSpec by remember { mutableStateOf("") }
     var chromeReady by remember { mutableStateOf(false) }
+    var materialActive by remember { mutableStateOf(false) }
     var reduceMotion by remember { mutableStateOf(MacChromeBridge.systemReduceMotion()) }
+    var reduceTransparency by remember { mutableStateOf(MacChromeBridge.systemReduceTransparency()) }
     var chromeDark by remember { mutableStateOf(true) }
     var chromeBaseColor by remember { mutableIntStateOf(0xFF0A0A0C.toInt()) }
     var overlayActive by remember { mutableStateOf(false) }
@@ -620,25 +622,28 @@ private fun FrameWindowScope.DesktopWindowContent(
     LaunchedEffect(Unit) {
         while (true) {
             reduceMotion = MacChromeBridge.systemReduceMotion()
+            reduceTransparency = MacChromeBridge.systemReduceTransparency()
+            val live = MacChromeBridge.isMaterialActive()
+            if (live != materialActive) materialActive = live
+            // 若用户开启毛玻璃且窗口可见但原生毛玻璃脱钩（例如隐藏重开或窗口句柄延迟），自动幂等重挂。
+            if (chromeReady && windowVisible && desktopSettings.frostedSidebar && !reduceTransparency &&
+                sidebarBounds.width > 0f && sidebarBounds.height > 0f && !live
+            ) {
+                EventQueue.invokeLater { enableTransparentSkiaLayer(window.contentPane) }
+                MacChromeBridge.refreshChrome(strings.title)
+            }
             delay(1000)
         }
     }
 
-    LaunchedEffect(chromeReady, windowVisible) {
+    LaunchedEffect(chromeReady, windowVisible, strings.title) {
         if (chromeReady && windowVisible) {
-            MacChromeBridge.activate()
-            MacChromeBridge.setTrafficLights(12.0, 14.0)
-        }
-    }
-    LaunchedEffect(chromeReady, chromeDark, chromeBaseColor) {
-        if (chromeReady) {
+            EventQueue.invokeLater { enableTransparentSkiaLayer(window.contentPane) }
+            MacChromeBridge.refreshChrome(strings.title)
             MacChromeBridge.setBaseColor(chromeBaseColor)
             MacChromeBridge.setAppearance(if (chromeDark) 2 else 1)
-        }
-    }
-    LaunchedEffect(chromeReady, sidebarBounds, desktopSettings.frostedSidebar) {
-        if (chromeReady) {
-            val enabled = desktopSettings.frostedSidebar && sidebarBounds.width > 0f && sidebarBounds.height > 0f
+            val enabled = desktopSettings.frostedSidebar && !reduceTransparency &&
+                sidebarBounds.width > 0f && sidebarBounds.height > 0f
             MacChromeBridge.setMaterialRect(
                 sidebarBounds.left.toDouble(),
                 sidebarBounds.top.toDouble(),
@@ -647,6 +652,44 @@ private fun FrameWindowScope.DesktopWindowContent(
                 0.0,
                 enabled,
             )
+            MacChromeBridge.activate()
+            MacChromeBridge.setTrafficLights(12.0, 14.0)
+            repeat(5) {
+                delay(60)
+                val live = MacChromeBridge.isMaterialActive()
+                if (live != materialActive) materialActive = live
+                if (live || !enabled) return@LaunchedEffect
+            }
+        }
+    }
+    LaunchedEffect(chromeReady, chromeDark, chromeBaseColor) {
+        if (chromeReady) {
+            MacChromeBridge.setBaseColor(chromeBaseColor)
+            MacChromeBridge.setAppearance(if (chromeDark) 2 else 1)
+        }
+    }
+    LaunchedEffect(chromeReady, sidebarBounds, desktopSettings.frostedSidebar, reduceTransparency, windowVisible) {
+        if (chromeReady) {
+            val enabled = windowVisible && desktopSettings.frostedSidebar && !reduceTransparency &&
+                sidebarBounds.width > 0f && sidebarBounds.height > 0f
+            MacChromeBridge.setMaterialRect(
+                sidebarBounds.left.toDouble(),
+                sidebarBounds.top.toDouble(),
+                sidebarBounds.width.toDouble(),
+                sidebarBounds.height.toDouble(),
+                0.0,
+                enabled,
+            )
+            if (!enabled) {
+                materialActive = false
+            } else {
+                repeat(5) {
+                    delay(50)
+                    val live = MacChromeBridge.isMaterialActive()
+                    if (live != materialActive) materialActive = live
+                    if (live) return@LaunchedEffect
+                }
+            }
         }
     }
     LaunchedEffect(chromeReady, dragRegionsSpec) {
@@ -688,7 +731,8 @@ private fun FrameWindowScope.DesktopWindowContent(
             uiState = uiState,
             onUiStateChange = { uiState = it },
             windowTitle = strings.title,
-            nativeSidebar = chromeReady,
+            // 仅当原生 NSVisualEffectView 实测在线且系统未开启「降低透明度」时才放行 Compose 透明叠层，杜绝无毛玻璃透底。
+            nativeSidebar = chromeReady && materialActive && !reduceTransparency,
             bypassOnboarding = bypassOnboarding,
             initialSessionId = initialSessionId,
             initialTheaterRoomId = initialTheaterRoomId,

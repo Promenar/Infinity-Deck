@@ -533,6 +533,13 @@
     <string name="chat_context_compacting">Compacting context…</string>
     <string name="chat_context_compacted_title">Context compacted</string>
     <string name="chat_context_compacted_delta">%1$s → %2$s</string>
+    <string name="chat_runtime_handoff_platform_transition">%1$s → %2$s</string>
+    <string name="chat_runtime_handoff_device_switched">Device switched</string>
+    <string name="chat_runtime_handoff_mode_switched">Runtime switched</string>
+    <string name="chat_runtime_label_macos">macOS</string>
+    <string name="chat_runtime_label_android_linux">Android Linux</string>
+    <string name="chat_runtime_label_android_builtin">Android Built-in</string>
+    <string name="chat_runtime_label_android">Android</string>
     <string name="chat_context_compaction_result">Folded %1$d tool results and summarized %2$d turns; estimated context: %3$d → %4$d tokens</string>
     <string name="chat_context_compaction_failed_title">Compaction failed</string>
     <string name="chat_context_compaction_retry">Retry</string>

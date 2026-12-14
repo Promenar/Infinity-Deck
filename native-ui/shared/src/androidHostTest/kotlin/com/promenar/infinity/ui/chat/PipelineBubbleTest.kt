@@ -321,4 +321,65 @@ class PipelineBubbleTest {
         assertThat(matchedContents.map { it.messageId }).containsExactly("ai-1", "ai-2").inOrder()
         assertThat(matchedContents.last().content).isEmpty()
     }
+
+    @Test
+    fun `buildPipelineGroups 仅在跨端或跨模式切换轮次挂载 runtimeHandoff 且不增减分组数`() {
+        fun turnCtx(deviceId: String, label: String, platform: String, mode: String): String =
+            """<turn_context>
+<snapshot_metadata>{"stateRevision":0,"assistantMessageId":"a","runtime":{"deviceId":"$deviceId","deviceLabel":"$label","platform":"$platform","runMode":"$mode"}}</snapshot_metadata>
+</turn_context>"""
+
+        val u1 = Message("u1", MessageRole.USER, "在电脑发问", turnContext = turnCtx("mac-1", "MacBook Pro", "macos", "desktop_seatbelt"))
+        val a1 = Message("a1", MessageRole.ASSISTANT, "电脑回答")
+        val u2 = Message("u2", MessageRole.USER, "继续在电脑发问", turnContext = turnCtx("mac-1", "MacBook Pro", "macos", "desktop_seatbelt"))
+        val a2 = Message("a2", MessageRole.ASSISTANT, "电脑继续回答")
+        val u3 = Message("u3", MessageRole.USER, "切到手机发问", turnContext = turnCtx("phone-1", "PKH110", "android", "linux"))
+        val a3 = Message("a3", MessageRole.ASSISTANT, "手机回答")
+        val u4 = Message("u4", MessageRole.USER, "换另一台手机", turnContext = turnCtx("phone-2", "Pixel 7", "android", "linux"))
+        val u5 = Message("u5", MessageRole.USER, "同手机切内置模式", turnContext = turnCtx("phone-2", "Pixel 7", "android", "builtin"))
+
+        val all = listOf(u1, a1, u2, a2, u3, a3, u4, u5)
+        val groups = buildPipelineGroups(all)
+        assertThat(groups.map { it.messages.first().id }).containsExactly("u1", "a1", "u2", "a2", "u3", "a3", "u4", "u5").inOrder()
+        assertThat(groups[0].runtimeHandoff).isNull()
+        assertThat(groups[2].runtimeHandoff).isNull()
+        assertThat(groups[4].runtimeHandoff?.platformChanged).isTrue()
+        assertThat(groups[6].runtimeHandoff?.deviceChanged).isTrue()
+        assertThat(groups[6].runtimeHandoff?.platformChanged).isFalse()
+        assertThat(groups[7].runtimeHandoff?.runModeChanged).isTrue()
+        assertThat(groups[7].runtimeHandoff?.deviceChanged).isFalse()
+
+        // 分页窗口从 u3 开始截取时，仍可通过 lastRuntimeSnapshotBefore 准确派生首条可见消息的跨端分割线。
+        val prior = lastRuntimeSnapshotBefore(all, "u3")
+        assertThat(prior?.platform).isEqualTo("macos")
+        val paged = buildPipelineGroups(listOf(u3, a3), initialRuntimeSnapshot = prior)
+        assertThat(paged.first().runtimeHandoff?.platformChanged).isTrue()
+    }
+
+    @Test
+    fun `formatRuntimeHandoffSegments 按纯平台规范输出四种切换文案且不含设备型号`() {
+        val mac = com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot("mac-1", "MacBook-Pro-2", "macos", "desktop_seatbelt")
+        val oppoLinux = com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot("phone-1", "PKH110", "android", "linux")
+        val pixelLinux = com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot("phone-2", "Pixel 7", "android", "linux")
+        val pixelBuiltin = com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot("phone-2", "Pixel 7", "android", "builtin")
+
+        fun fmt(prev: com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot, curr: com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot): List<String> {
+            val handoff = checkNotNull(com.promenar.infinity.ui.chat.manager.detectRuntimeHandoff(prev, curr))
+            return formatRuntimeHandoffSegments(
+                handoff = handoff,
+                platformTransition = { from, to -> "$from → $to" },
+                deviceSwitchedLabel = "已切换设备",
+                modeSwitchedLabel = "运行环境已切换",
+                macosLabel = "macOS",
+                androidLinuxLabel = "Android Linux",
+                androidBuiltinLabel = "Android 内置",
+                androidLabel = "Android",
+            )
+        }
+
+        assertThat(fmt(mac, oppoLinux)).containsExactly("macOS → Android Linux")
+        assertThat(fmt(oppoLinux, mac)).containsExactly("Android Linux → macOS")
+        assertThat(fmt(oppoLinux, pixelLinux)).containsExactly("已切换设备", "Android Linux").inOrder()
+        assertThat(fmt(pixelLinux, pixelBuiltin)).containsExactly("运行环境已切换", "Android 内置").inOrder()
+    }
 }

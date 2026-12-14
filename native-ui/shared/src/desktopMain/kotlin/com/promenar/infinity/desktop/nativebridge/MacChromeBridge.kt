@@ -8,6 +8,9 @@ object MacChromeBridge {
     fun load() = NativeDylibLoader.load("macchrome")
 
     @JvmStatic external fun install(title: String)
+    @JvmStatic external fun refreshChrome(title: String)
+    @JvmStatic external fun isMaterialActive(): Boolean
+    @JvmStatic external fun systemReduceTransparency(): Boolean
     @JvmStatic external fun setTrafficLights(x: Double, y: Double)
     @JvmStatic external fun setMaterialRect(x: Double, y: Double, width: Double, height: Double, radius: Double, visible: Boolean)
     @JvmStatic external fun setBaseColor(argb: Int)

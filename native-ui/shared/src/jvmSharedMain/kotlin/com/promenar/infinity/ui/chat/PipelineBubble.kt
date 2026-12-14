@@ -16,6 +16,13 @@ import com.promenar.infinity.resources.chat_cd_remove_document
 import com.promenar.infinity.resources.chat_cd_remove_image
 import com.promenar.infinity.resources.chat_cd_tool_image
 import com.promenar.infinity.resources.chat_context_compacted_title
+import com.promenar.infinity.resources.chat_runtime_handoff_device_switched
+import com.promenar.infinity.resources.chat_runtime_handoff_mode_switched
+import com.promenar.infinity.resources.chat_runtime_handoff_platform_transition
+import com.promenar.infinity.resources.chat_runtime_label_android
+import com.promenar.infinity.resources.chat_runtime_label_android_builtin
+import com.promenar.infinity.resources.chat_runtime_label_android_linux
+import com.promenar.infinity.resources.chat_runtime_label_macos
 import com.promenar.infinity.resources.chat_edit_branch_and_generate
 import com.promenar.infinity.resources.chat_edit_message_title
 import com.promenar.infinity.resources.chat_edit_regenerate_here
@@ -169,6 +176,10 @@ import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.data.generation.isContextCompactionNotice
 import com.promenar.infinity.data.workspace.isWorkspaceSwitchNotice
+import com.promenar.infinity.ui.chat.manager.RuntimeHandoff
+import com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot
+import com.promenar.infinity.ui.chat.manager.detectRuntimeHandoff
+import com.promenar.infinity.ui.chat.manager.turnContextMetadata
 import androidx.compose.animation.*
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.forInput
@@ -314,16 +325,40 @@ data class PipelineGroup(
     val isUser: Boolean,
     /** 工作区切换提示：独立成组，居中显示为一行说明。 */
     val isNotice: Boolean = false,
+    /** 由用户轮次 `turn_context` 派生的跨平台/跨设备/跨运行模式切换锚点；非空时在用户气泡上方渲染细分割线。 */
+    val runtimeHandoff: RuntimeHandoff? = null,
 ) {
     /** 组内所有 ASSISTANT 消息 */
     val assistantMessages: List<Message>
         get() = messages.filter { it.role == MessageRole.ASSISTANT }
 }
 
-fun buildPipelineGroups(allMessages: List<Message>): List<PipelineGroup> {
+/** 在分页窗口截断之前的完整会话消息中，逆序查找首条可见消息之前的最近一次运行环境快照。 */
+internal fun lastRuntimeSnapshotBefore(
+    allMessages: List<Message>,
+    firstVisibleMessageId: String?,
+): TurnRuntimeSnapshot? {
+    if (firstVisibleMessageId.isNullOrBlank()) return null
+    val cutoff = allMessages.indexOfFirst { it.id == firstVisibleMessageId }
+    if (cutoff <= 0) return null
+    for (index in cutoff - 1 downTo 0) {
+        val candidate = allMessages[index]
+        if (candidate.role == MessageRole.USER && !candidate.isSessionTimelineRecord) {
+            val snapshot = turnContextMetadata(candidate.turnContext)?.runtime
+            if (snapshot != null) return snapshot
+        }
+    }
+    return null
+}
+
+fun buildPipelineGroups(
+    allMessages: List<Message>,
+    initialRuntimeSnapshot: TurnRuntimeSnapshot? = null,
+): List<PipelineGroup> {
     // 送达回执、唤醒与 worktree 授权等内部记录不显示。
     val messages = allMessages.filterNot { com.promenar.infinity.data.branch.SessionMessageStore.isInternal(it.name) }
     val groups = mutableListOf<PipelineGroup>()
+    var lastRuntime = initialRuntimeSnapshot
     var i = 0
     while (i < messages.size) {
         val msg = messages[i]
@@ -332,7 +367,10 @@ fun buildPipelineGroups(allMessages: List<Message>): List<PipelineGroup> {
             i++
         } else if (msg.role == MessageRole.USER && !msg.isSessionTimelineRecord) {
             // USER 消息：每个独立成组（与后续 AI 回复分离以保持锚定语义）
-            groups.add(PipelineGroup(listOf(msg), isUser = true))
+            val currentRuntime = turnContextMetadata(msg.turnContext)?.runtime
+            val handoff = detectRuntimeHandoff(lastRuntime, currentRuntime)
+            if (currentRuntime != null) lastRuntime = currentRuntime
+            groups.add(PipelineGroup(listOf(msg), isUser = true, runtimeHandoff = handoff))
             i++
         } else {
             // ASSISTANT / TOOL：视作同一轮 AI 响应，全部合并到一组
@@ -452,18 +490,39 @@ fun PipelineBubble(
             )
             return
         }
-        UserMessageBubble(
-            message = msg,
-            fontSize = fontSize,
-            modifier = modifier,
-            subsequentUserTurns = subsequentUserTurns,
-            onDelete = { onDelete?.invoke(msg.id) },
-            onCopy = messageCopyOverride(onCopy, msg.content),
-            onRegenerate = onRegenerate?.let { handler -> { handler(msg.id) } },
-            onBranch = onBranch?.let { handler -> { handler(msg.id) } },
-            onEditSubmit = onEditUserMessage?.let { handler -> { payload -> handler(msg.id, payload) } },
-            onBranchWithEdit = onBranchWithEdit?.let { handler -> { payload -> handler(msg.id, payload) } },
-        )
+        val handoff = group.runtimeHandoff
+        if (handoff != null) {
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+            ) {
+                RuntimeHandoffTimelineDivider(handoff = handoff)
+                UserMessageBubble(
+                    message = msg,
+                    fontSize = fontSize,
+                    subsequentUserTurns = subsequentUserTurns,
+                    onDelete = { onDelete?.invoke(msg.id) },
+                    onCopy = messageCopyOverride(onCopy, msg.content),
+                    onRegenerate = onRegenerate?.let { handler -> { handler(msg.id) } },
+                    onBranch = onBranch?.let { handler -> { handler(msg.id) } },
+                    onEditSubmit = onEditUserMessage?.let { handler -> { payload -> handler(msg.id, payload) } },
+                    onBranchWithEdit = onBranchWithEdit?.let { handler -> { payload -> handler(msg.id, payload) } },
+                )
+            }
+        } else {
+            UserMessageBubble(
+                message = msg,
+                fontSize = fontSize,
+                modifier = modifier,
+                subsequentUserTurns = subsequentUserTurns,
+                onDelete = { onDelete?.invoke(msg.id) },
+                onCopy = messageCopyOverride(onCopy, msg.content),
+                onRegenerate = onRegenerate?.let { handler -> { handler(msg.id) } },
+                onBranch = onBranch?.let { handler -> { handler(msg.id) } },
+                onEditSubmit = onEditUserMessage?.let { handler -> { payload -> handler(msg.id, payload) } },
+                onBranchWithEdit = onBranchWithEdit?.let { handler -> { payload -> handler(msg.id, payload) } },
+            )
+        }
         return
     }
 
@@ -3976,6 +4035,118 @@ internal fun ContextCompactionTimelineDivider(
                 style = InfinityTypography.labelSmall.copy(
                     fontSize = 12.sp,
                     fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+internal fun formatRuntimeLabel(
+    platform: String,
+    runMode: String,
+    macosLabel: String,
+    androidLinuxLabel: String,
+    androidBuiltinLabel: String,
+    androidLabel: String,
+): String = when {
+    platform == "macos" || runMode == "desktop_seatbelt" -> macosLabel
+    platform == "android" && runMode == "linux" -> androidLinuxLabel
+    platform == "android" && runMode == "builtin" -> androidBuiltinLabel
+    platform == "android" -> androidLabel
+    else -> platform.ifBlank { androidLabel }
+}
+
+internal fun formatRuntimeHandoffSegments(
+    handoff: RuntimeHandoff,
+    platformTransition: (String, String) -> String,
+    deviceSwitchedLabel: String,
+    modeSwitchedLabel: String,
+    macosLabel: String,
+    androidLinuxLabel: String,
+    androidBuiltinLabel: String,
+    androidLabel: String,
+): List<String> {
+    val previousLabel = formatRuntimeLabel(
+        platform = handoff.previous.platform,
+        runMode = handoff.previous.runMode,
+        macosLabel = macosLabel,
+        androidLinuxLabel = androidLinuxLabel,
+        androidBuiltinLabel = androidBuiltinLabel,
+        androidLabel = androidLabel,
+    )
+    val currentLabel = formatRuntimeLabel(
+        platform = handoff.current.platform,
+        runMode = handoff.current.runMode,
+        macosLabel = macosLabel,
+        androidLinuxLabel = androidLinuxLabel,
+        androidBuiltinLabel = androidBuiltinLabel,
+        androidLabel = androidLabel,
+    )
+    return when {
+        handoff.platformChanged -> listOf(platformTransition(previousLabel, currentLabel))
+        handoff.deviceChanged -> listOf(deviceSwitchedLabel, currentLabel)
+        else -> listOf(modeSwitchedLabel, currentLabel)
+    }
+}
+
+/**
+ * 跨平台/跨设备/跨运行环境续作的轻量时间线分割线：仅展示平台与运行环境标签，
+ * 与上下文压缩分割线共用同一 36dp 居中极简细轨，由用户轮次 `turn_context` 派生渲染，零额外数据库消息行。
+ */
+@Composable
+internal fun RuntimeHandoffTimelineDivider(
+    handoff: RuntimeHandoff,
+    modifier: Modifier = Modifier,
+) {
+    val macosLabel = stringResource(Res.string.chat_runtime_label_macos)
+    val androidLinuxLabel = stringResource(Res.string.chat_runtime_label_android_linux)
+    val androidBuiltinLabel = stringResource(Res.string.chat_runtime_label_android_builtin)
+    val androidLabel = stringResource(Res.string.chat_runtime_label_android)
+    val deviceSwitchedLabel = stringResource(Res.string.chat_runtime_handoff_device_switched)
+    val modeSwitchedLabel = stringResource(Res.string.chat_runtime_handoff_mode_switched)
+    val segments = if (handoff.platformChanged) {
+        val previousLabel = formatRuntimeLabel(
+            handoff.previous.platform, handoff.previous.runMode,
+            macosLabel, androidLinuxLabel, androidBuiltinLabel, androidLabel,
+        )
+        val currentLabel = formatRuntimeLabel(
+            handoff.current.platform, handoff.current.runMode,
+            macosLabel, androidLinuxLabel, androidBuiltinLabel, androidLabel,
+        )
+        listOf(stringResource(Res.string.chat_runtime_handoff_platform_transition, previousLabel, currentLabel))
+    } else {
+        formatRuntimeHandoffSegments(
+            handoff = handoff,
+            platformTransition = { _, _ -> "" },
+            deviceSwitchedLabel = deviceSwitchedLabel,
+            modeSwitchedLabel = modeSwitchedLabel,
+            macosLabel = macosLabel,
+            androidLinuxLabel = androidLinuxLabel,
+            androidBuiltinLabel = androidBuiltinLabel,
+            androidLabel = androidLabel,
+        )
+    }
+    CompactionTimelineDividerFrame(
+        modifier = modifier
+            .testTag("runtime_handoff_timeline_divider")
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Devices,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                modifier = Modifier.size(13.dp),
+            )
+            InfinityMetaLine(
+                segments = segments,
+                style = InfinityTypography.labelSmall.copy(
+                    fontSize = 12.sp,
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f),
                 maxLines = 1,

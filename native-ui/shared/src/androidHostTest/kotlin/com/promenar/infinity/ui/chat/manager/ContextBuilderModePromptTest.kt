@@ -63,7 +63,7 @@ class ContextBuilderModePromptTest {
             "/workspace", "/home/session", "/mnt/media", "EXEC_BLOCKED_CATASTROPHIC_COMMAND",
             "activate_skill(name=\"infinity-deck\")", "[source=builtin", HISTORY_RECALL_HINT,
         ).forEach { assertThat(prompt).contains(it) }
-        assertThat(prompt.length).isAtMost(6400)
+        assertThat(prompt.length).isAtMost(6550)
     }
 
     private fun assertChatPrompt(result: ContextBuilderResult, withToolUse: Boolean) {
@@ -75,7 +75,8 @@ class ContextBuilderModePromptTest {
         assertThat(result.systemPromptSections.map { it.id }).containsExactlyElementsIn(expectedSections).inOrder()
         assertThat(result.systemPromptSections.single { it.id == "runtime" }.content.trim()).isEqualTo(
             "## Runtime Environment\n- Environment: Infinity Deck\n" +
-                "- 你是 Infinity Deck 的助手，运行在 Android 应用内。\n- Model: test-model",
+                "- 你是 Infinity Deck 的助手，运行在 Android 应用内。\n- Model: test-model\n" +
+                "- 本应用支持多端实时同步，会话可在 Android、macOS 等设备与运行环境间续作。",
         )
         val prompt = result.finalSystemPrompt
         listOf("示例人设", "会话指令示例", "<history_summary>\n历史摘要示例\n</history_summary>").forEach {

@@ -532,6 +532,13 @@
     <string name="chat_context_compacting">正在压缩上下文…</string>
     <string name="chat_context_compacted_title">上下文已压缩</string>
     <string name="chat_context_compacted_delta">%1$s → %2$s</string>
+    <string name="chat_runtime_handoff_platform_transition">%1$s → %2$s</string>
+    <string name="chat_runtime_handoff_device_switched">已切换设备</string>
+    <string name="chat_runtime_handoff_mode_switched">运行环境已切换</string>
+    <string name="chat_runtime_label_macos">macOS</string>
+    <string name="chat_runtime_label_android_linux">Android Linux</string>
+    <string name="chat_runtime_label_android_builtin">Android 内置</string>
+    <string name="chat_runtime_label_android">Android</string>
     <string name="chat_context_compaction_result">已折叠 %1$d 条工具结果，总结 %2$d 轮；估算上下文 %3$d → %4$d Token</string>
     <string name="chat_context_compaction_failed_title">上下文压缩失败</string>
     <string name="chat_context_compaction_retry">重试</string>
