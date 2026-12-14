@@ -1,0 +1,90 @@
+package com.promenar.infinity.desktop
+
+import com.promenar.infinity.data.security.SecretId
+import java.io.IOException
+import java.nio.file.Path
+import java.util.HexFormat
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+
+class MacKeychainSecretStoreCacheTest {
+    @TempDir lateinit var directory: Path
+    private val id = SecretId("cache-test")
+
+    @Test
+    fun `缓存命中和写入均隔离数组 副本实例的删除失效`() {
+        val runner = TestSecurityCli()
+        val index = directory.resolve("index.json").toFile()
+        val store = MacKeychainSecretStore(index, null, runner)
+        val other = MacKeychainSecretStore(index, null, runner)
+        assertNull(store.get(id))
+        assertNull(other.get(id))
+        assertEquals(1, runner.reads)
+
+        val input = byteArrayOf(3, 5)
+        store.put(id, input)
+        input.fill(0)
+        checkNotNull(other.get(id)).fill(0)
+        assertArrayEquals(byteArrayOf(3, 5), store.get(id))
+        assertEquals(2, runner.reads)
+
+        other.put(id, byteArrayOf(8))
+        assertArrayEquals(byteArrayOf(8), store.get(id))
+        assertEquals(3, runner.reads)
+        other.remove(id)
+        assertNull(store.get(id))
+        assertNull(other.get(id))
+        assertEquals(3, runner.reads)
+    }
+
+    @Test
+    fun `临时读取故障可以重试 写入回执校验绕过缓存`() {
+        val runner = TestSecurityCli()
+        val store = MacKeychainSecretStore(directory.resolve("index.json").toFile(), null, runner)
+        store.put(id, byteArrayOf(1))
+        runner.ignoreWrite = true
+        assertThrows<IllegalStateException> { store.put(id, byteArrayOf(2)) }
+        runner.failRead = true
+        assertNull(store.get(id))
+        runner.failRead = false
+        assertArrayEquals(byteArrayOf(1), store.get(id))
+        assertEquals(4, runner.reads)
+    }
+
+    private class TestSecurityCli : SecurityCliRunner {
+        var reads = 0
+        var ignoreWrite = false
+        var failRead = false
+        private var password: ByteArray? = null
+
+        override fun run(args: List<String>, stdin: ByteArray?): SecurityCliResult = when (args.first()) {
+            "-i" -> {
+                if (!ignoreWrite) {
+                    password?.fill(0)
+                    val hex = checkNotNull(stdin).decodeToString().substringAfter(" -X \"").substringBefore('"')
+                    password = HexFormat.of().parseHex(hex)
+                }
+                SecurityCliResult(0)
+            }
+            "find-generic-password" -> {
+                if ("-w" in args) {
+                    reads++
+                    if (failRead) throw IOException("模拟读取故障")
+                }
+                val stored = password
+                if (stored == null) SecurityCliResult(44)
+                else SecurityCliResult(0, if ("-w" in args) stored.copyOf() else ByteArray(0))
+            }
+            "delete-generic-password" -> {
+                password?.fill(0)
+                password = null
+                SecurityCliResult(0)
+            }
+            else -> error("未预期的钥匙串命令")
+        }
+    }
+}

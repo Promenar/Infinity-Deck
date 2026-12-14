@@ -143,20 +143,11 @@ class MessageManager(
         private const val DB_DEBOUNCE_MS = 500L
     }
 
-    override suspend fun addMessage(sessionId: String, message: Message) = store.messageInsertionLock(sessionId).withLock {
+    override suspend fun addMessage(sessionId: String, message: Message): Unit = store.messageInsertionLock(sessionId).withLock {
         if (store.getSession(sessionId)?.messages?.any { it.id == message.id } == true) return@withLock
         messageRepository.insert(message, sessionId)
         val preview = message.role != MessageRole.SYSTEM &&
             !com.promenar.infinity.data.branch.SessionMessageStore.isInternal(message.name)
-        if (preview) {
-            // 首页按最近消息时间排序，预览写入失败时仍同步已持久化的消息。
-            try {
-                sessionRepository.updatePartial(sessionId, mapOf("lastMessage" to message.content))
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-            }
-        }
         store.updateSession(sessionId) { session ->
             if (session.messages.any { it.id == message.id }) return@updateSession session
             val messages = session.messages.insertInTimelineOrder(message)
@@ -169,6 +160,15 @@ class MessageManager(
                     updatedAt = maxOf(session.updatedAt, message.createdAt),
                 )
             } else session.copy(messages = messages)
+        }
+        if (preview) {
+            // 消息落库后先更新聊天流，同一会话的预览仍按插入顺序写入。
+            try {
+                sessionRepository.updatePartial(sessionId, mapOf("lastMessage" to message.content))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            }
         }
     }
 

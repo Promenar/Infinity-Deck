@@ -74,6 +74,7 @@ class MacKeychainSecretStore internal constructor(
 
     private val revision = MutableStateFlow(0L)
     private val listeners = CopyOnWriteArrayList<(SecretId) -> Unit>()
+    private val cacheScope = CacheScope(service, keychainFile?.absoluteFile?.normalize(), runner)
     override val changes = revision.asStateFlow()
 
     override fun put(id: SecretId, value: ByteArray) = SecretMutationRevision.blocking {
@@ -83,14 +84,16 @@ class MacKeychainSecretStore internal constructor(
                 val ids = readIndex()
                 // 先登记标识，确保写入进程意外退出后仍可定位对应钥匙串项。
                 if (id !in ids) writeIndex(ids + id)
+                invalidate(id)
                 try {
                     val result = runner.run(listOf("-i"), stdin)
                     result.stdout.fill(0)
                     check(result.exitCode == 0) { "写入 macOS 钥匙串失败" }
                     // 交互模式的退出码可能只代表会话结束，借读取回执确认实际写入。
-                    val written = get(id)
+                    val written = readKeychain(id, cacheMissing = false)
                     try {
                         check(written != null && written.contentEquals(value)) { "无法确认 macOS 钥匙串写入" }
+                        cache(id, written)
                     } finally {
                         written?.fill(0)
                     }
@@ -109,30 +112,51 @@ class MacKeychainSecretStore internal constructor(
     }
 
     override fun get(id: SecretId): ByteArray? = synchronized(mutationLock) {
+        cached(id)?.let { return@synchronized it.value?.copyOf() }
+        val value = readKeychain(id, cacheMissing = true)
+        if (value != null) cache(id, value)
+        value
+    }
+
+    private fun readKeychain(id: SecretId, cacheMissing: Boolean): ByteArray? {
         val result = try {
             runner.run(itemArgs("find-generic-password", id, passwordOnly = true))
         } catch (_: IOException) {
-            return@synchronized null
+            return null
         } catch (_: SecurityException) {
-            return@synchronized null
+            return null
         }
-        try {
-            if (result.exitCode == 0) decodePassword(result.stdout) else null
+        return try {
+            when (result.exitCode) {
+                0 -> decodePassword(result.stdout)
+                ITEM_NOT_FOUND -> {
+                    if (cacheMissing) cache(id, null)
+                    null
+                }
+                else -> null
+            }
         } finally {
             result.stdout.fill(0)
         }
     }
 
-    override fun contains(id: SecretId): Boolean = synchronized(mutationLock) { findStatus(id) == 0 }
+    override fun contains(id: SecretId): Boolean = synchronized(mutationLock) {
+        cached(id)?.let { return@synchronized it.value != null }
+        val status = findStatus(id)
+        if (status == ITEM_NOT_FOUND) cache(id, null)
+        status == 0
+    }
 
     override fun ids(): Set<SecretId> = synchronized(mutationLock) { readIndex() }
 
     override fun remove(id: SecretId) = SecretMutationRevision.blocking {
         synchronized(mutationLock) {
             val ids = readIndex()
+            invalidate(id)
             val result = runner.run(itemArgs("delete-generic-password", id))
             result.stdout.fill(0)
             check(result.exitCode == 0 || result.exitCode == ITEM_NOT_FOUND) { "删除 macOS 钥匙串项失败" }
+            cache(id, null)
             if (id in ids) writeIndex(ids - id)
             notifyChanged(id)
         }
@@ -146,6 +170,21 @@ class MacKeychainSecretStore internal constructor(
     private fun notifyChanged(id: SecretId) {
         revision.value += 1
         listeners.forEach { listener -> runCatching { listener(id) } }
+    }
+
+    private fun cached(id: SecretId): CachedSecret? {
+        val entry = readCache[cacheScope to id] ?: return null
+        if (System.nanoTime() - entry.readAt < CACHE_TTL_NANOS) return entry
+        invalidate(id)
+        return null
+    }
+
+    private fun cache(id: SecretId, value: ByteArray?) {
+        readCache.put(cacheScope to id, CachedSecret(value?.copyOf(), System.nanoTime()))?.value?.fill(0)
+    }
+
+    private fun invalidate(id: SecretId) {
+        readCache.remove(cacheScope to id)?.value?.fill(0)
     }
 
     private fun readIndex(): Set<SecretId> {
@@ -214,12 +253,24 @@ class MacKeychainSecretStore internal constructor(
         }
     }
 
+    private data class CacheScope(val service: String, val keychain: File?, val runner: SecurityCliRunner)
+    private data class CachedSecret(val value: ByteArray?, val readAt: Long)
+
     companion object {
         private const val DEFAULT_SERVICE = "work.infinityware.infinity-deck.secrets"
         private const val ITEM_NOT_FOUND = 44
         private const val HEX = "0123456789abcdef"
         private val FORMAT = "InfinityDeck:1:".encodeToByteArray()
         private val mutationLock = Any()
+        // 限制进程内副本数量，条目过期后由下一次读取确认进程外改动。
+        private const val CACHE_TTL_NANOS = 30_000_000_000L
+        private val readCache = object : LinkedHashMap<Pair<CacheScope, SecretId>, CachedSecret>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<CacheScope, SecretId>, CachedSecret>): Boolean {
+                if (size <= 256) return false
+                eldest.value.value?.fill(0)
+                return true
+            }
+        }
     }
 }
 

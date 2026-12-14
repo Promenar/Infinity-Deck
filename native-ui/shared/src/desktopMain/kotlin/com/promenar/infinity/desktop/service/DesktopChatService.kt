@@ -44,7 +44,8 @@ class DesktopChatService internal constructor(
     private val messageDao = database.messageDao()
     private val jobs = mutableMapOf<String, Job>()
     private val jobLock = Any()
-    private val generating = MutableStateFlow<Set<String>>(emptySet())
+    private val generating = MutableStateFlow<Map<String, DesktopChatSessionSummary>>(emptyMap())
+    private var summarySample: Job? = null
     private val selected = MutableStateFlow<String?>(null)
     val activeSessionId: StateFlow<String?> = selected.asStateFlow()
     private val generation = MutableStateFlow(DesktopChatGenerationState())
@@ -56,16 +57,53 @@ class DesktopChatService internal constructor(
     private var decision: CompletableDeferred<Int>? = null
     private val leases = mutableMapOf<String, Long>()
     private val mutations = Mutex()
+    private val sessionOrder = compareByDescending<DesktopChatSessionSummary> { it.pinned }.thenByDescending { it.updatedAt }
 
-    val sessions: StateFlow<List<DesktopChatSessionSummary>> = combine(
+    private val sessionSummaries = combine(
         database.invalidationTracker.createFlow("sessions", "messages", "agents", "workspaces"), generating,
     ) { _, running ->
         sessionDao.getAll().filter { it.sessionMode != "theater" }.map { row ->
-            DesktopChatSessionSummary(row.id, row.title, row.isPinned != 0, row.updatedAt,
-                database.agentDao().getById(row.agentId)?.name.orEmpty(), row.workspacePath, row.modelId,
-                messageDao.countBySession(row.id), row.id in running)
-        }.sortedWith(compareByDescending<DesktopChatSessionSummary> { it.pinned }.thenByDescending { it.updatedAt })
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+            summarizeSession(row, row.id in running)
+        }.sortedWith(sessionOrder)
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val sessions: StateFlow<List<DesktopChatSessionSummary>> =
+        object : StateFlow<List<DesktopChatSessionSummary>> by sessionSummaries {
+            // 恢复流程同步读取 value，生成状态直接取自作业表，避免依赖列表订阅或 SQL 刷新时机。
+            override val value: List<DesktopChatSessionSummary>
+                get() {
+                    requestSummarySample()
+                    val running = generating.value
+                    val summaries = sessionSummaries.value
+                    if (running.isEmpty() && summaries.none { it.isGenerating }) return summaries
+                    val updated = summaries.map { row ->
+                        val active = row.id in running
+                        if (active == row.isGenerating) row else row.copy(isGenerating = active)
+                    }
+                    val missing = running.values.filter { active -> summaries.none { it.id == active.id } }
+                    return if (missing.isEmpty()) updated else (updated + missing).sortedWith(sessionOrder)
+                }
+
+            override val replayCache: List<List<DesktopChatSessionSummary>>
+                get() = listOf(value)
+        }
+
+    // 兼容只读取 value 的调用方。显式读取按需激活共享查询，服务空闲后自动停止。
+    private fun requestSummarySample() {
+        synchronized(jobLock) {
+            if (summarySample?.isActive == true) return
+            summarySample = scope.launch {
+                withTimeoutOrNull(1_000) { sessionSummaries.collect() }
+            }
+        }
+    }
+
+    private suspend fun summarizeSession(row: SessionEntity, isGenerating: Boolean) =
+        DesktopChatSessionSummary(
+            row.id, row.title, row.isPinned != 0, row.updatedAt,
+            database.agentDao().getById(row.agentId)?.name.orEmpty(), row.workspacePath, row.modelId,
+            messageDao.countBySession(row.id), isGenerating,
+        )
 
     val agents: StateFlow<List<DesktopChatAgent>> = database.agentDao().observeAll().map { rows ->
         rows.filterNot { it.id == "__theater__" }.map { DesktopChatAgent(it.id, it.name, it.systemPrompt, it.model) }
@@ -162,9 +200,21 @@ class DesktopChatService internal constructor(
                     require(user >= 0) { "没有可重试的消息" }
                     rows.drop(user + 1).forEach { messageDao.deleteById(it.id) }
                 }
+                val runningSummary = sessionSummaries.value.firstOrNull { it.id == sessionId }?.copy(isGenerating = true)
+                    ?: summarizeSession(session, isGenerating = true)
                 val job = scope.launch(start = CoroutineStart.LAZY) { generate(session, modelId, tier) }
-                synchronized(jobLock) { jobs[sessionId] = job; generating.value = jobs.keys.toSet() }
-                job.invokeOnCompletion { synchronized(jobLock) { if (jobs[sessionId] === job) jobs.remove(sessionId); generating.value = jobs.keys.toSet() } }
+                synchronized(jobLock) {
+                    jobs[sessionId] = job
+                    generating.value += sessionId to runningSummary
+                }
+                job.invokeOnCompletion {
+                    synchronized(jobLock) {
+                        if (jobs[sessionId] === job) {
+                            jobs.remove(sessionId)
+                            generating.value -= sessionId
+                        }
+                    }
+                }
                 job.start()
             }
         }

@@ -10,9 +10,12 @@ import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.security.SecretCatalog
+import com.promenar.infinity.data.security.SecretId
+import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import com.promenar.infinity.data.story.storage.StoryTurnCommitEntity
 import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
+import com.promenar.infinity.data.sync.realtime.domain.LocalCaptureRequests
 import com.promenar.infinity.data.sync.realtime.domain.RealtimeSyncDomainRegistry
 import com.promenar.infinity.data.sync.realtime.store.RoomPeerTrustStore
 import com.promenar.infinity.data.sync.realtime.store.RoomSyncOpLogStore
@@ -24,7 +27,12 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +41,81 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class RealtimeSyncBridgeAndSeederTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `防抖合并连续失效的领域并保留全量兜底`() = runTest {
+        val requests = LocalCaptureRequests(250)
+        val capture = async { requests.next() }
+        requests.request(setOf(SyncDomain.MESSAGE))
+        advanceTimeBy(100)
+        requests.request(setOf(SyncDomain.SESSION))
+        advanceTimeBy(100)
+        requests.request(setOf(SyncDomain.MESSAGE))
+        advanceTimeBy(249)
+        runCurrent()
+        assertThat(capture.isCompleted).isFalse()
+        advanceTimeBy(1)
+        runCurrent()
+        assertThat(capture.await()).containsExactly(SyncDomain.MESSAGE, SyncDomain.SESSION)
+
+        val immediate = LocalCaptureRequests(0)
+        immediate.request(setOf(SyncDomain.MESSAGE))
+        immediate.request(SyncDomain.entries.toSet())
+        assertThat(immediate.next()).containsExactlyElementsIn(SyncDomain.entries)
+    }
+
+    @Test
+    fun `本机凭据首次捕获和更新的密钥存取均在写事务外`(): Unit = runBlocking {
+        var checkTransaction = {}
+        val backing = MemoryRealtimeSecrets()
+        val secrets = object : SecretStore by backing {
+            override fun ids(): Set<SecretId> {
+                checkTransaction()
+                return backing.ids()
+            }
+            override fun get(id: SecretId): ByteArray? {
+                checkTransaction()
+                return backing.get(id)
+            }
+            override fun put(id: SecretId, value: ByteArray) {
+                checkTransaction()
+                backing.put(id, value)
+            }
+        }
+        DomainFixture(secrets = secrets).use { fixture ->
+            fixture.ready()
+            val bridge = fixture.registry.localBridge(fixture.store, fixture.device(), debounceMillis = 0)
+            checkTransaction = { assertThat(fixture.database.inTransaction()).isFalse() }
+            fixture.database.agentDao().insert(AgentEntity("本机助手", "本机助手", createdAt = 1))
+            secrets.put(SecretCatalog.embeddingApiKey, byteArrayOf(1))
+            assertThat(bridge.captureLocalChangesOnce().map { it.lane }).containsExactly(SyncLane.DATA, SyncLane.SECRET)
+            secrets.put(SecretCatalog.embeddingApiKey, byteArrayOf(2))
+            assertThat(bridge.captureLocalChangesOnce()).hasSize(1)
+            assertThat(bridge.captureLocalChangesOnce()).isEmpty()
+        }
+    }
+
+    @Test
+    fun `远端应用前捕获本机未扫描的消息编辑`(): Unit = runBlocking {
+        DomainFixture().use { fixture ->
+            fixture.ready()
+            val database = fixture.database
+            val bridge = fixture.registry.localBridge(fixture.store, fixture.device(), debounceMillis = 0)
+            database.agentDao().insert(AgentEntity("助手", "助手", createdAt = 1))
+            database.sessionDao().insert(SessionEntity("会话", "助手", title = "会话", createdAt = 1, updatedAt = 1))
+            database.messageDao().insert(MessageEntity("消息", "会话", "user", "本机初稿", createdAt = 2))
+            bridge.captureLocalChangesOnce()
+            database.executeBoundSql("UPDATE messages SET content = ? WHERE id = ?", arrayOf("本机编辑", "消息"))
+
+            val incoming = fixture.message("会话", "消息", clock = 1)
+            val target = fixture.registry.withProjection(fixture.store, bridge)
+            val ack = target.applyDelta(fixture.fence, DeltaBatch("对端副本", SyncLane.DATA, listOf(DeltaEntry(1, listOf(incoming)))))
+            assertThat(ack.appliedSeq).isEqualTo(1L)
+            assertThat(database.messageDao().getById("消息")?.content).isEqualTo("本机编辑")
+            assertThat(bridge.captureLocalChangesOnce()).isEmpty()
+        }
+    }
+
     @Test
     fun `双向播种和增量保留各端私有根`(): Unit = runBlocking {
         DomainFixture().use { left ->
@@ -286,9 +369,11 @@ class RealtimeSyncBridgeAndSeederTest {
     }
 }
 
-internal class DomainFixture(maxObjectBytes: Long = 8L * 1024 * 1024) : AutoCloseable {
+internal class DomainFixture(
+    maxObjectBytes: Long = 8L * 1024 * 1024,
+    val secrets: SecretStore = MemoryRealtimeSecrets(),
+) : AutoCloseable {
     val database = realtimeTestDatabase()
-    val secrets = MemoryRealtimeSecrets()
     private val android = AndroidKeyValueStoreFactory(ApplicationProvider.getApplicationContext())
     private val prefix = UUID.randomUUID().toString()
     val preferences = object : KeyValueStoreFactory {
