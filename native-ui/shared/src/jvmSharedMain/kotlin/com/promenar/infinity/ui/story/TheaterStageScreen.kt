@@ -1349,7 +1349,16 @@ private fun TheaterStageScreen(
             // 宽屏（内屏/平板）：右缘独立 20dp 圆角悬浮/固定分栏卡片 + 收起态 24dp 可拖拽边缘条；
             // 竖屏外屏：同窗口 93% 熏黑毛玻璃上滑抽屉 + HorizontalPager 跟手横滑。
             val wideInspectorMode = LocalInfinityInspectorLayout.current || maxWidth >= 680.dp
-            val inspectorWidth = infinityInspectorWidth(maxWidth, inspectorWidened)
+            val hostMaxWidth = maxWidth
+            val inspectorResize = com.promenar.infinity.ui.common.LocalInfinityInspectorResize.current
+            var draggingInspectorWidth by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
+            val customInspectorWidth = draggingInspectorWidth ?: inspectorResize?.persistedWidthDp?.dp
+            val isResizingInspector = draggingInspectorWidth != null
+            val inspectorWidth = com.promenar.infinity.ui.common.resolveDesktopInspectorWidth(
+                windowWidth = hostMaxWidth,
+                customWidth = customInspectorWidth,
+                widened = inspectorWidened,
+            )
             val inspectorFloats = infinityInspectorPlacement(maxWidth, inspectorWidth) == InfinityInspectorPlacement.Float
             val wideInspectorDockedOpen = wideInspectorMode && inspectorOpen && !inspectorFloats && inspectorHostReady
             val wideInspectorOverlayOpen = wideInspectorMode && inspectorOpen && inspectorFloats && inspectorHostReady
@@ -1359,11 +1368,16 @@ private fun TheaterStageScreen(
                 if (canRestoreToDocked) inspectorWidened = false else inspectorOpen = false
             }
 
-            val stageEndReserved by animateDpAsState(
+            val animatedStageEndReserved by animateDpAsState(
                 targetValue = if (wideInspectorDockedOpen) inspectorWidth + InfinityInspectorGutter else 0.dp,
                 animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
                 label = "theater_inspector_reserved",
             )
+            val stageEndReserved = if (isResizingInspector && wideInspectorDockedOpen) {
+                inspectorWidth + InfinityInspectorGutter
+            } else {
+                animatedStageEndReserved
+            }
             val stageStripInset by animateDpAsState(
                 targetValue = if (wideInspectorMode && !wideInspectorDockedOpen && inspectorHostReady) {
                     infinityInspectorStripInset(maxWidth, InfinitySpacing.ChatMaxWidth, InfinitySpacing.ChatHorizontal)
@@ -2086,12 +2100,14 @@ private fun TheaterStageScreen(
                             animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
                             label = "theater_inspector_width",
                         )
+                        val effectiveInspectorWidth = if (isResizingInspector) inspectorWidth else animatedInspectorWidth
                         val latestInspectorWidth by rememberUpdatedState(inspectorWidth)
+                        val latestResizingInspector by rememberUpdatedState(isResizingInspector)
                         val inspectorWidthSettled by remember {
-                            derivedStateOf { animatedInspectorWidth == latestInspectorWidth }
+                            derivedStateOf { latestResizingInspector || animatedInspectorWidth == latestInspectorWidth }
                         }
                         ReportInfinityNoticeHorizontalClearance(
-                            endOffset = animatedInspectorWidth + InfinityInspectorGutter + 12.dp,
+                            endOffset = effectiveInspectorWidth + InfinityInspectorGutter + 12.dp,
                             enabled = inspectorOpen,
                         )
 
@@ -2137,7 +2153,7 @@ private fun TheaterStageScreen(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(top = 8.dp, end = InfinityInspectorGutter, bottom = 8.dp)
-                                    .width(animatedInspectorWidth)
+                                    .width(effectiveInspectorWidth)
                                     .fillMaxHeight(),
                             ) {
                                 BackHandler(enabled = inspectorOpen && !inspectorSubpageOpen) {
@@ -2147,7 +2163,11 @@ private fun TheaterStageScreen(
                                     activeTab = activeInspectorTab,
                                     onSelectTab = { activeInspectorTab = it },
                                     widened = inspectorWidened,
-                                    onToggleWiden = { inspectorWidened = !inspectorWidened },
+                                    onToggleWiden = {
+                                        draggingInspectorWidth = null
+                                        inspectorResize?.onPersistWidthDp(null)
+                                        inspectorWidened = !inspectorWidened
+                                    },
                                     onCollapse = { inspectorOpen = false },
                                     backgroundSignal = backgroundSignal,
                                     floating = inspectorFloats,
@@ -2161,6 +2181,33 @@ private fun TheaterStageScreen(
                                         transition.targetState == EnterExitState.Visible
                                     renderInspectorPager(settled)
                                 }
+                            }
+                            if (inspectorResize != null && inspectorOpen && !inspectorFloats) {
+                                com.promenar.infinity.ui.common.InfinityInspectorResizeHandle(
+                                    currentWidth = effectiveInspectorWidth,
+                                    windowWidth = hostMaxWidth,
+                                    onDragStart = {
+                                        inspectorWidened = false
+                                        draggingInspectorWidth = inspectorWidth
+                                    },
+                                    onWidthChange = { nextWidth -> draggingInspectorWidth = nextWidth },
+                                    onDragEnd = { finalWidth ->
+                                        draggingInspectorWidth = null
+                                        inspectorResize.onPersistWidthDp(finalWidth.value.toInt())
+                                    },
+                                    onReset = {
+                                        draggingInspectorWidth = null
+                                        inspectorWidened = false
+                                        inspectorResize.onPersistWidthDp(null)
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(
+                                            top = 8.dp,
+                                            end = (effectiveInspectorWidth + InfinityInspectorGutter - 4.dp).coerceAtLeast(0.dp),
+                                            bottom = 8.dp,
+                                        ),
+                                )
                             }
 
                             BoxWithConstraints(

@@ -24,6 +24,7 @@ import com.promenar.infinity.data.local.db.entity.ParameterSchemeEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.TagEntity
 import com.promenar.infinity.data.local.db.entity.TaskNodeEntity
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationType
 import com.promenar.infinity.data.model.KgNode
@@ -41,6 +42,7 @@ import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.repository.FileOperationRepository
+import com.promenar.infinity.data.repository.AskUserLedgerRepository
 import com.promenar.infinity.data.repository.PersistentFileIdentity
 import com.promenar.infinity.data.repository.PathWorkspaceTreeScanner
 import com.promenar.infinity.data.repository.TestWorkspaceFileOps
@@ -55,6 +57,7 @@ import com.promenar.infinity.data.storage.JvmBoundRealPathFileSystem
 import com.promenar.infinity.data.model.ToolCall
 import com.promenar.infinity.data.model.ToolResult
 import com.promenar.infinity.ui.chat.ChatStore
+import com.promenar.infinity.ui.chat.manager.AskUserTool
 import com.promenar.infinity.ui.chat.manager.MessageManager
 import com.promenar.infinity.ui.chat.manager.ToolExecutor
 import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
@@ -2747,6 +2750,97 @@ class RoomBackupDataSourceTest {
     }
 
     @Test
+    fun `全量和分层备份仅恢复未完成的交互与待审批账本`() = runBlocking {
+        val questions = seedWaitingQuestion()
+        val expected = checkNotNull(questions.pending("ledger-session"))
+        val ledger = db.toolExecutionLedgerDao()
+        val waiting = ledger.get("ledger-session", "ledger-assistant", "question")!!
+        ledger.insert(waiting.copy(toolCallId = "finished", status = ToolLedgerStatus.SUCCEEDED))
+        ledger.insert(waiting.copy(toolCallId = "running", status = ToolLedgerStatus.RUNNING))
+        val answered = waiting.copy(toolCallId = "answered", status = ToolLedgerStatus.INPUT_ANSWERED)
+        val approval = waiting.copy(toolCallId = "approval", requiresApproval = true, status = ToolLedgerStatus.PENDING_APPROVAL)
+        ledger.insert(answered)
+        ledger.insert(approval)
+
+        val source = newDataSource()
+        val full = source.snapshot(CANONICAL_CONTENT)
+        val cache = Files.createTempDirectory(sourceBase, "ledger-roundtrip")
+        try {
+            val layers = setOf(BackupLayer.CORE, BackupLayer.SESSIONS)
+            val streamed = source.snapshotTo(layers, cache)
+            val codec = DefaultBackupPackageCodec()
+            val file = cache.resolve("ledger.iwb")
+            try {
+                assertThat(streamed.streamEntries.filter { it.path.startsWith("database/tool_execution_ledger/") }
+                    .map { it.layer }.distinct()).containsExactly(BackupLayer.SESSIONS)
+                Files.newOutputStream(file).use { codec.encodeTo(streamed, BackupOptions(CANONICAL_CONTENT), it) }
+            } finally { streamed.wipe() }
+
+            db.clearAllTables()
+            source.restore(validated(full))
+            assertThat(ledger.getForAssistant("ledger-session", "ledger-assistant"))
+                .containsExactly(waiting, answered, approval)
+            assertThat(questions.pending("ledger-session")).isEqualTo(expected)
+
+            db.clearAllTables()
+            Files.newInputStream(file).use { codec.decodeFrom(it, null, cache).use { backup ->
+                source.validateStaged(backup)
+                source.restore(backup)
+            } }
+            assertThat(ledger.getForAssistant("ledger-session", "ledger-assistant"))
+                .containsExactly(waiting, answered, approval)
+            assertThat(questions.pending("ledger-session")).isEqualTo(expected)
+        } finally { BackupStreams.deleteTree(cache) }
+    }
+
+    @Test
+    fun `缺少账本表的旧全量与分层备份恢复后重建完整待答卡片`() = runBlocking {
+        val questions = seedWaitingQuestion()
+        val expected = checkNotNull(questions.pending("ledger-session"))
+        val source = newDataSource()
+        val snapshot = source.snapshot(CANONICAL_CONTENT)
+        val root = Json.parseToJsonElement(snapshot.database.toString(Charsets.UTF_8)).jsonObject
+        val oldTables = JsonObject(root.getValue("tables").jsonObject - "tool_execution_ledger")
+        val oldSnapshot = snapshot.copy(database = JsonObject(root + ("tables" to oldTables)).toString().toByteArray())
+
+        db.clearAllTables()
+        source.restore(validated(oldSnapshot))
+
+        assertThat(questions.pending("ledger-session")).isEqualTo(expected)
+        assertThat(rowCount("tool_execution_ledger")).isEqualTo(1)
+
+        val cache = Files.createTempDirectory(sourceBase, "legacy-ledger")
+        try {
+            val streamed = source.snapshotTo(setOf(BackupLayer.CORE, BackupLayer.SESSIONS), cache)
+            val oldStreamed = streamed.copy(streamEntries = streamed.streamEntries.filterNot {
+                it.path.startsWith("database/tool_execution_ledger/")
+            })
+            val file = cache.resolve("legacy-ledger.iwb")
+            val codec = DefaultBackupPackageCodec()
+            try {
+                Files.newOutputStream(file).use { codec.encodeTo(oldStreamed, BackupOptions(CANONICAL_CONTENT), it) }
+            } finally { streamed.wipe() }
+            db.clearAllTables()
+            Files.newInputStream(file).use { codec.decodeFrom(it, null, cache).use { backup ->
+                source.validateStaged(backup)
+                source.restore(backup)
+            } }
+            assertThat(questions.pending("ledger-session")).isEqualTo(expected)
+            assertThat(rowCount("tool_execution_ledger")).isEqualTo(1)
+        } finally { BackupStreams.deleteTree(cache) }
+    }
+
+    private suspend fun seedWaitingQuestion(): AskUserLedgerRepository {
+        db.agentDao().insert(AgentEntity("ledger-agent", "测试智能体", createdAt = 1))
+        db.sessionDao().insert(SessionEntity(id = "ledger-session", agentId = "ledger-agent", createdAt = 1, updatedAt = 1))
+        db.messageDao().insert(MessageEntity("ledger-assistant", "ledger-session", "assistant", "", createdAt = 2))
+        val call = ToolCall("question", "ask_user", """{"questions":[{"header":"方案","question":"选哪个？","options":[{"label":"甲","description":"第一种方案"},{"label":"乙"}]}]}""")
+        return AskUserLedgerRepository(db).also {
+            checkNotNull(it.createBatch("ledger-session", "ledger-assistant", listOf(call), AskUserTool().toProtocolTool()).pending)
+        }
+    }
+
+    @Test
     fun `database payload covers every user source table and excludes derived runtime tables`() {
         runBlocking {
             seedCompleteGraph()
@@ -2763,12 +2857,12 @@ class RoomBackupDataSourceTest {
 
             listOf(
                 "workspaces", "agents", "sessions", "messages", "attachments", "artifacts", "context_summaries",
-                "tags", "document_tags", "task_nodes", "productions", "session_productions", "media_generation_tasks", "media_generation_usage", "custom_skills", "mcp_servers",
+                "tags", "document_tags", "task_nodes", "productions", "session_productions", "media_generation_tasks", "media_generation_usage", "custom_skills", "mcp_servers", "tool_execution_ledger",
                 "workspace_files", "workspace_seq", "parameter_schemes", "long_term_memories", "agent_rule_revisions", "knowledge_citations", "kg_folder_settings", "kg_collections", "kg_collection_members", "kg_nodes", "kg_edges", "kg_evidence", "kg_edge_mentions", "kg_edge_validity", "kg_entity_links", "vectors",
             ).forEach { assertThat(text).contains("\"$it\"") }
             listOf(
                 "vectors_fts", "kg_jit_cache", "kg_jit_cache_sources",
-                "vectorization_tasks", "audit_logs", "tool_execution_ledger", "file_versions",
+                "vectorization_tasks", "audit_logs", "file_versions",
                 "workspace_mutations", "mcp_tool_snapshots", "memory_embedding_cache",
             ).forEach { assertThat(text).doesNotContain("\"$it\"") }
 

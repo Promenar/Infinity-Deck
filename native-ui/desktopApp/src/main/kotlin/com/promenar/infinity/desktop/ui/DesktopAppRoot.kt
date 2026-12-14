@@ -181,9 +181,10 @@ internal fun buildDesktopDragRegionsSpec(
         DesktopWorkspace.CHAT -> {
             if (twoPaneWidth) {
                 val listRight = railEnd + SHARED_HUB_LIST_WIDTH_DP
-                addDrag(railEnd + 88f, 0f, (listRight - 64f) - (railEnd + 88f), 48f)
                 val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
-                addDrag(detailLeft + 72f, 0f, (windowWidthDp - 340f) - (detailLeft + 72f), 48f)
+                // 左侧列表顶栏承载搜索按钮、展开态搜索输入框与新建按钮，不做窗口拖动拦截；
+                // 拖动热区落在右侧详情栏顶栏中央空白带（避开左侧折叠/标题与右侧更多按钮）。
+                addDrag(detailLeft + 180f, 0f, (windowWidthDp - 120f) - (detailLeft + 180f), 48f)
             } else {
                 addDrag(railEnd + 96f, 0f, (windowWidthDp - 140f) - (railEnd + 96f), 48f)
             }
@@ -191,9 +192,8 @@ internal fun buildDesktopDragRegionsSpec(
         DesktopWorkspace.THEATER -> {
             if (twoPaneWidth) {
                 val listRight = railEnd + SHARED_THEATER_LIST_WIDTH_DP
-                addDrag(railEnd + 88f, 0f, (listRight - 88f) - (railEnd + 88f), 48f)
                 val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
-                addDrag(detailLeft + 72f, 0f, (windowWidthDp - 280f) - (detailLeft + 72f), 48f)
+                addDrag(detailLeft + 180f, 0f, (windowWidthDp - 240f) - (detailLeft + 180f), 48f)
             } else {
                 addDrag(railEnd + 96f, 0f, (windowWidthDp - 160f) - (railEnd + 96f), 48f)
             }
@@ -201,9 +201,8 @@ internal fun buildDesktopDragRegionsSpec(
         DesktopWorkspace.LIBRARY -> {
             if (twoPaneWidth) {
                 val listRight = railEnd + SHARED_HUB_LIST_WIDTH_DP
-                addDrag(railEnd + 88f, 0f, (listRight - 68f) - (railEnd + 88f), 48f)
                 val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
-                addDrag(detailLeft + 72f, 0f, (windowWidthDp - 260f) - (detailLeft + 72f), 48f)
+                addDrag(detailLeft + 180f, 0f, (windowWidthDp - 220f) - (detailLeft + 180f), 48f)
             } else {
                 addDrag(railEnd + 96f, 0f, (windowWidthDp - 160f) - (railEnd + 96f), 48f)
             }
@@ -648,13 +647,10 @@ private fun DesktopNavigationRail(
     Column(
         modifier = modifier
             .background(bg)
-            .padding(top = 48.dp, bottom = 14.dp, start = 8.dp, end = 8.dp),
+            .padding(top = 46.dp, bottom = 14.dp, start = 8.dp, end = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        DesktopBrandMark(Modifier.size(38.dp))
-        Spacer(Modifier.height(4.dp))
-
         // 1:1 对齐 Android MainTabScaffold.kt 四大一级主标签：对话 / 剧场 / 资料 / 设置
         val chatLabel = stringResource(Res.string.desktop_chat)
         val theaterLabel = stringResource(Res.string.desktop_theater)

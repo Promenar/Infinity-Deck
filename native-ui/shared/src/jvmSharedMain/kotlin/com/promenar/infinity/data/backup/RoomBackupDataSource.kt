@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.backup
 
+import com.promenar.infinity.data.backup.BackupLayerPolicy.TOOL_LEDGER_TABLE
 import com.promenar.infinity.data.local.db.DatabaseReadRows
 import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.local.db.executeBoundSql
@@ -14,12 +15,14 @@ import com.promenar.infinity.data.local.db.legacyPrivateAgent
 import com.promenar.infinity.data.local.db.migrateLegacyRetrievalConfig
 import com.promenar.infinity.data.local.db.migrateLegacyRagOptions
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.memory.LongTermMemoryKind
 import com.promenar.infinity.data.memory.LongTermMemoryValidation
 import com.promenar.infinity.data.production.Production
 import com.promenar.infinity.data.production.ProductionManifestCodec
 import com.promenar.infinity.data.production.normalizeStages
 import com.promenar.infinity.data.repository.PersistentFileIdentity
+import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretMutationRevision
@@ -234,6 +237,14 @@ class RoomBackupDataSource(
         else selectedRowsSql(table, layers)
 
     private fun selectedRowsSql(table: String, layers: Set<BackupLayer>?): String {
+        val layerSelection = layerRowsSql(table, layers)
+        if (table != TOOL_LEDGER_TABLE) return layerSelection
+        val statuses = PORTABLE_LEDGER_STATUSES.joinToString(",") { "'$it'" }
+        val condition = "status IN ($statuses)"
+        return if (layerSelection.isEmpty()) " WHERE $condition" else "$layerSelection AND $condition"
+    }
+
+    private fun layerRowsSql(table: String, layers: Set<BackupLayer>?): String {
         if (table == SftpMountBackupPolicy.TABLE) return SftpMountBackupPolicy.selection(layers)
         if (table == "kg_folder_settings") {
             val roots = "SELECT workspace_root_uuid FROM sessions WHERE agent_id = '__system__' AND workspace_root_uuid IS NOT NULL"
@@ -710,6 +721,7 @@ class RoomBackupDataSource(
             avatarPlan.payload, validated.portraitBlobs(), portraitRoot, validated.manifest.portraitReferences == true,
         )
         val importedPayload = StoryBackupPolicy.interruptImportedRuns(portraitPlan.payload)
+        val restoredSessionIds = layerSet?.let { importedPayload.ids("sessions", "id") }
         val localRoot = if (layerSet != null) Files.createTempDirectory(restoreParent, ".merge-") else null
         try {
         val local = localRoot?.let { database.runInDatabaseTransaction { readDiskPayload(it) } }
@@ -844,6 +856,9 @@ class RoomBackupDataSource(
                     clearAllRestorableTables()
                     insertPayload(transformed)
                 } else replaceLayers(transformed, local!!, layerSet, validated.manifest.databaseSchemaVersion < 17)
+                if (restoredSessionIds == null || restoredSessionIds.isNotEmpty()) {
+                    InteractiveInputReconciler(database).reconcileInTransaction(restoredSessionIds)
+                }
                 SftpMountBackupPolicy.replace(database.externalMountDao(), transformed.rows(SftpMountBackupPolicy.TABLE))
 
                 ResourceRegistryBackfill.run(database, projectsRoot = null)
@@ -1264,7 +1279,7 @@ class RoomBackupDataSource(
     private suspend fun parseValidatedDatabaseContent(validated: ValidatedBackup): DatabaseBackupPayload {
         if (validated.manifest.layers == null) {
             val parsed = parseDatabase(validated.database)
-            val optionalTables = setOf("agent_rule_revisions", SftpMountBackupPolicy.TABLE) +
+            val optionalTables = setOf("agent_rule_revisions", SftpMountBackupPolicy.TABLE, TOOL_LEDGER_TABLE) +
                 if (validated.manifest.databaseSchemaVersion < 19) KEYCHAIN_TABLES else emptySet()
             return parsed.copy(tables = parsed.tables + optionalTables.filter { it in backupTables() && it !in parsed.tables }.associateWith { emptyList() })
         }
@@ -1282,7 +1297,7 @@ class RoomBackupDataSource(
         val layers = validated.manifest.layers.keys
         supportedTables.forEach { table -> layers.forEach { layer ->
             if (BackupLayerPolicy.tableLayer(table, layer) == layer && tableEntries[table].orEmpty().none { it.layer == layer } &&
-                table != SftpMountBackupPolicy.TABLE &&
+                table != SftpMountBackupPolicy.TABLE && table != TOOL_LEDGER_TABLE &&
                 !(table == "agent_rule_revisions" && validated.manifest.databaseSchemaVersion == 13) &&
                 !(table == "knowledge_citations" && validated.manifest.databaseSchemaVersion == 13) &&
                 !(table == LONG_TERM_MEMORY_TABLE && layer != BackupLayer.CORE && validated.manifest.databaseSchemaVersion < 17) &&
@@ -1874,6 +1889,14 @@ class RoomBackupDataSource(
             .forEach { requireReference(it, "agent_id", agents, "Agent") }
         val messageRows = payload.rows("messages")
         val messageById = messageRows.associate { it.requiredString("id") to it.requiredString("session_id") }
+        payload.rows(TOOL_LEDGER_TABLE).forEach { row ->
+            val sessionId = row.requiredString("session_id")
+            val assistantId = row.requiredString("assistant_message_id")
+            if (row.requiredString("status") !in PORTABLE_LEDGER_STATUSES ||
+                sessionId !in sessions || messageById[assistantId] != sessionId) {
+                throw BackupValidationException("交互账本状态或所属会话消息无效")
+            }
+        }
         payload.rows("knowledge_citations").forEach { row ->
             if (!allowMissingWorkspaceRoots || row.requiredString("source_kind") != "CHAT") {
                 requireReference(row, "document_id", fileIds, "引用文档")
@@ -2453,7 +2476,7 @@ class RoomBackupDataSource(
         backupTables().sorted().forEach { table ->
             val rows = payload.rows(table)
             // 旧备份补出的空段不参与摘要，保留旧 marker 的摘要输入。
-            if (table == SftpMountBackupPolicy.TABLE && rows.isEmpty()) return@forEach
+            if ((table == SftpMountBackupPolicy.TABLE || table == TOOL_LEDGER_TABLE) && rows.isEmpty()) return@forEach
             digest.update(table.toByteArray())
             rows.forEach { digest.update(canonicalRow(it).toByteArray()) }
         }
@@ -2938,8 +2961,7 @@ class RoomBackupDataSource(
         val OPERATION_ID = Regex("[A-Za-z0-9-]{1,64}")
 
         // 可移植数据包含向量与图谱；全文索引和即时抽取缓存仍由本地重建或失效。
-        // 明确排除 FTS/JIT/vectorization_tasks/audit_logs/
-        // tool_execution_ledger/file_versions，它们均为可重建派生数据、运行态账本或版本缓存。
+        // 全文索引、任务缓存、审计日志和文件版本按本机规则处理；工具账本只导出未完成的交互。
         // SFTP 挂载通过专用逻辑表备份，快照和其他挂载保留在本机。
         // workspaces 只是目录登记：恢复后目录不存在时由使用方显示不可用，不随备份携带目录内容。
         // agent_rule_revisions（提示词历史）不在本表中，由 backupTables() 归入核心层；旧包缺这张表时按空表恢复。
@@ -2953,6 +2975,7 @@ class RoomBackupDataSource(
             "sessions",
             "session_participants",
             "messages",
+            TOOL_LEDGER_TABLE,
             "story_rooms",
             "session_lorebooks",
             "story_lore_embeddings",
@@ -2996,11 +3019,14 @@ class RoomBackupDataSource(
         )
         val DERIVED_DELETE_ORDER = listOf(
             "memory_embedding_cache",
-            "mcp_tool_snapshots", "workspace_mutations", "tool_execution_ledger", "file_versions", "vectorization_tasks",
+            "mcp_tool_snapshots", "workspace_mutations", "file_versions", "vectorization_tasks",
             "kg_jit_cache_sources", "kg_jit_cache", "vectors_fts", "audit_logs",
         )
         // 头像和立绘引用在冻结数据库后改写，其余会话表可在原始游标中直接分片。
         val DIRECT_SESSION_TABLES = BackupLayerPolicy.SESSION_TABLES - setOf("session_participants", "story_rooms")
+        val PORTABLE_LEDGER_STATUSES = setOf(
+            ToolLedgerStatus.WAITING_INPUT.name, ToolLedgerStatus.INPUT_ANSWERED.name, ToolLedgerStatus.PENDING_APPROVAL.name,
+        )
         val TIMELINE_TABLES = setOf("kg_edge_mentions", "kg_edge_validity", "kg_entity_links")
         val KEYCHAIN_TABLES = setOf("ssh_hosts", "keychain_entries", "keychain_usage")
         val GRAPH_TABLES = setOf("kg_collections", "kg_nodes", "kg_edges", "kg_evidence", "kg_collection_members") + TIMELINE_TABLES

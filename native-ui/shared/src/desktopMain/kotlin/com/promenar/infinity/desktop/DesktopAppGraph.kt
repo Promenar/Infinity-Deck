@@ -43,6 +43,7 @@ import com.promenar.infinity.data.remote.mcp.DesktopChromeMcpPreset
 import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
+import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.data.repository.FileOperationRepository
 import com.promenar.infinity.data.repository.MessageRepository
 import com.promenar.infinity.data.repository.ParameterSchemeRepository
@@ -637,6 +638,7 @@ class DesktopAppGraph private constructor(
                         onRestoreSettled = { checkNotNull(graph).onRestoreSettled() },
                     ).also { systems = it }
                     sys.backupRuntime.requireWriterGate()
+                    InteractiveInputReconciler(handle.database).reconcile()
                     DesktopAppGraph(
                         paths, handle, secretStore, protocolFactory, storyLlmGateway,
                         platformPaths, preferences, assets, sys, lan, !ephemeral, s2Router,

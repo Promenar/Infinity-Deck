@@ -121,4 +121,14 @@ class InfinityInspectorLayoutTest {
         assertThat(rawAlertDialogs).isEmpty()
         assertThat(rawModalSheets).isEmpty()
     }
+
+    @Test fun `桌面端可拖拽检视器宽度收敛在安全区间且保留主会话可读宽度`() {
+        assertThat(resolveDesktopInspectorWidth(1200.dp, customWidth = null, widened = false)).isEqualTo(360.dp)
+        assertThat(resolveDesktopInspectorWidth(1200.dp, customWidth = 520.dp, widened = false)).isEqualTo(520.dp)
+        assertThat(resolveDesktopInspectorWidth(1200.dp, customWidth = 200.dp, widened = false)).isEqualTo(320.dp)
+        assertThat(resolveDesktopInspectorWidth(1200.dp, customWidth = 900.dp, widened = false)).isEqualTo(720.dp)
+        // 820dp 窗口下扣除 360dp 主内容保底与 8dp 间距，检视器最大仅允许 452dp，避免遮挡主会话或切到浮层。
+        assertThat(infinityInspectorMaxDraggableWidth(820.dp)).isEqualTo(452.dp)
+        assertThat(resolveDesktopInspectorWidth(820.dp, customWidth = 600.dp, widened = false)).isEqualTo(452.dp)
+    }
 }

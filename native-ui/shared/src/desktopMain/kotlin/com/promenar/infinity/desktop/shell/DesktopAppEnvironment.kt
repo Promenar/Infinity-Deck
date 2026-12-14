@@ -116,6 +116,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -278,8 +279,19 @@ fun ProvideDesktopAppEnvironment(
     val noticeController = remember { InfinityNoticeController() }
     val libraryRuntime = rememberDesktopLibraryRuntime(graph)
     val localeTag by graph.platformServices.localeController.languageTag.collectAsState()
+    val desktopSettings by graph.settingsStore.state.collectAsState()
 
     val runtimeScope = remember(graph) { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    val inspectorResizeController = remember(graph, runtimeScope, desktopSettings.inspectorWidthDp) {
+        com.promenar.infinity.ui.common.InfinityInspectorResizeController(
+            persistedWidthDp = desktopSettings.inspectorWidthDp,
+            onPersistWidthDp = { widthDp ->
+                runtimeScope.launch {
+                    runCatching { graph.settingsStore.setInspectorWidthDp(widthDp) }
+                }
+            },
+        )
+    }
     val platformServices = remember(graph, capabilities, uiActions, lifecycleBridge, haptics) {
         DesktopHostPlatformServices(
             graph = graph,
@@ -360,6 +372,7 @@ fun ProvideDesktopAppEnvironment(
             LocalDesktopLibraryRuntime provides libraryRuntime,
             LocalDesktopReadAloudCacheDir provides graph.paths.cachesDir,
             LocalDesktopWindowTitle provides windowTitle,
+            com.promenar.infinity.ui.common.LocalInfinityInspectorResize provides inspectorResizeController,
             LocalOnboardingLanSyncScanner provides { enabled, invalidHint, onQrScanned ->
                 DesktopSyncQrScannerCard(
                     invalidCodeHint = invalidHint,

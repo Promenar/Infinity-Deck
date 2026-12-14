@@ -37,6 +37,7 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.ApprovalRequest
 import com.promenar.infinity.ui.chat.manager.registry.getAllToolsAsync
 import com.promenar.infinity.data.repository.ExactToolApprovalDecision
+import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.data.repository.ToolExecutionLedger
 import com.promenar.infinity.data.local.db.SessionMountNormalizationCallback
 import com.promenar.infinity.data.local.db.LegacyDatabasePromoter
@@ -3030,6 +3031,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                                 toolExecutionLedger.recoverInterruptedRunning("进程在工具执行期间中断，请确认结果后重新发起")
                                 toolExecutionLedger.recoverApprovalState()
                                 askUserLedger.recoverAnsweredState()
+                                InteractiveInputReconciler(database).reconcile()
                                 secretInputLedger.expirePending()
                                 com.promenar.infinity.data.secret.SessionSecretRecovery(database, sessionSecretVault).restoreUnavailableSlots()
                             }
@@ -3061,8 +3063,9 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                                     toolExecutionLedger.recoverInterruptedRunning("进程在工具执行期间中断，请确认结果后重新发起")
                                     toolExecutionLedger.recoverApprovalState()
                                     askUserLedger.recoverAnsweredState()
-                                secretInputLedger.expirePending()
-                                com.promenar.infinity.data.secret.SessionSecretRecovery(database, sessionSecretVault).restoreUnavailableSlots()
+                                    InteractiveInputReconciler(database).reconcile()
+                                    secretInputLedger.expirePending()
+                                    com.promenar.infinity.data.secret.SessionSecretRecovery(database, sessionSecretVault).restoreUnavailableSlots()
                                 }
                                 StartupSubsystem.VECTOR_QUEUE -> withContext(Dispatchers.IO) {
                                     vectorizationQueue.resumeInterruptedTasks().getOrThrow()

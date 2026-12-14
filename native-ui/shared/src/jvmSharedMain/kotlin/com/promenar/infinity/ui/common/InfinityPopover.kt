@@ -8,10 +8,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -158,6 +160,7 @@ class InfinityAnchorPositionProvider(
     private val side: InfinityPopoverSide = InfinityPopoverSide.Above,
     private val align: InfinityPopoverAlign = InfinityPopoverAlign.End,
     private val anchorOverride: IntRect? = null,
+    private val shadowHalo: InfinityPopupHaloPx = InfinityPopupHaloPx.Zero,
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -167,12 +170,14 @@ class InfinityAnchorPositionProvider(
     ): IntOffset {
         val anchor = anchorOverride ?: anchorBounds
         val margin = bounds.marginPx
+        val cardWidth = (popupContentSize.width - shadowHalo.horizontal).coerceAtLeast(0)
+        val cardHeight = (popupContentSize.height - shadowHalo.vertical).coerceAtLeast(0)
         val resolved = resolveInfinityPopoverAlign(align, anchor, windowSize.width, layoutDirection)
         val alignRight = (resolved == InfinityPopoverAlign.End) == (layoutDirection == LayoutDirection.Ltr)
-        val preferredX = if (alignRight) anchor.right - popupContentSize.width else anchor.left
-        val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+        val preferredX = if (alignRight) anchor.right - cardWidth else anchor.left
+        val maxX = (windowSize.width - cardWidth - margin).coerceAtLeast(margin)
         val x = preferredX.coerceIn(margin.coerceAtMost(maxX), maxX)
-        val height = popupContentSize.height
+        val height = cardHeight
         val above = anchor.top - bounds.gapPx - height
         val below = anchor.bottom + bounds.gapPx
         val spaceAbove = bounds.spaceAbove(anchor)
@@ -193,7 +198,8 @@ class InfinityAnchorPositionProvider(
                 else -> clampedAbove
             }
         }
-        return IntOffset(x, y)
+        val leftHaloPx = if (layoutDirection == LayoutDirection.Ltr) shadowHalo.start else shadowHalo.end
+        return IntOffset(x - leftHaloPx, y - shadowHalo.top)
     }
 }
 
@@ -238,9 +244,10 @@ fun InfinityPopover(
     if (anchorBounds == null || (!visibleState.currentState && !visibleState.targetState && visibleState.isIdle)) return
 
     val density = LocalDensity.current
+    val haloPx = remember(density) { InfinityPopupHaloPx.from(density) }
     val bounds = rememberInfinityPopoverBounds()
-    val provider = remember(bounds, side, align, anchorBounds) {
-        InfinityAnchorPositionProvider(bounds, side, align, anchorBounds)
+    val provider = remember(bounds, side, align, anchorBounds, haloPx) {
+        InfinityAnchorPositionProvider(bounds, side, align, anchorBounds, shadowHalo = haloPx)
     }
     val containerSize = LocalWindowInfo.current.containerSize
     val screenCapPx = (containerSize.height * 0.7f).roundToInt()
@@ -282,44 +289,47 @@ fun InfinityPopover(
                 val scheme = MaterialTheme.colorScheme
                 val dark = scheme.surface.luminance() < 0.5f
                 val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
-                Surface(
-                    shape = PopoverShape,
-                    color = when {
-                        dark && obsidian -> InfinityObsidianDialogContainer
-                        dark -> scheme.surfaceContainer
-                        else -> scheme.surfaceContainerLowest
-                    },
-                    contentColor = scheme.onSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            dark && obsidian -> InfinityPureWhite.copy(alpha = 0.13f)
-                            dark -> scheme.outlineVariant.copy(alpha = 0.50f)
-                            else -> scheme.outlineVariant.copy(alpha = 0.55f)
+                Box(modifier = Modifier.padding(InfinityPopupHaloPadding)) {
+                    Surface(
+                        shape = PopoverShape,
+                        color = when {
+                            dark && obsidian -> InfinityObsidianDialogContainer
+                            dark -> scheme.surfaceContainer
+                            else -> scheme.surfaceContainerLowest
                         },
-                    ),
-                    shadowElevation = if (obsidian) 12.dp else 8.dp,
-                    modifier = modifier
-                        .infinityDismissOnEscape(enabled = dismissible) {
-                            anchor.markDismissed()
-                            onDismissRequest()
-                        }
-                        .width(popoverWidth)
-                        .heightIn(max = maxHeight)
-                        .then(if (title != null) Modifier.semantics { paneTitle = title } else Modifier)
-                        .testTag(InfinityPopoverTags.POPOVER),
-                ) {
-                    Column(
-                        modifier = if (dark && obsidian) {
-                            Modifier.obsidianTopGlint(
-                                color = InfinityPureWhite.copy(alpha = 0.15f),
-                                cornerRadius = 16.dp,
-                            )
-                        } else {
-                            Modifier
-                        },
-                        content = content,
-                    )
+                        contentColor = scheme.onSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                dark && obsidian -> InfinityPureWhite.copy(alpha = 0.13f)
+                                dark -> scheme.outlineVariant.copy(alpha = 0.50f)
+                                else -> scheme.outlineVariant.copy(alpha = 0.55f)
+                            },
+                        ),
+                        shadowElevation = 0.dp,
+                        modifier = modifier
+                            .infinityDismissOnEscape(enabled = dismissible) {
+                                anchor.markDismissed()
+                                onDismissRequest()
+                            }
+                            .width(popoverWidth)
+                            .heightIn(max = maxHeight)
+                            .infinityPopupDropShadow(shape = PopoverShape, dark = dark, obsidian = obsidian)
+                            .then(if (title != null) Modifier.semantics { paneTitle = title } else Modifier)
+                            .testTag(InfinityPopoverTags.POPOVER),
+                    ) {
+                        Column(
+                            modifier = if (dark && obsidian) {
+                                Modifier.obsidianTopGlint(
+                                    color = InfinityPureWhite.copy(alpha = 0.15f),
+                                    cornerRadius = 16.dp,
+                                )
+                            } else {
+                                Modifier
+                            },
+                            content = content,
+                        )
+                    }
                 }
             }
         }

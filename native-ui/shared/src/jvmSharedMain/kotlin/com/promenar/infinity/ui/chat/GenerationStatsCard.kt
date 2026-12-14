@@ -37,7 +37,10 @@ import com.promenar.infinity.resources.generation_stats_unavailable_description
 import com.promenar.infinity.ui.common.InfinityAnchorPositionProvider
 import com.promenar.infinity.ui.common.InfinityPopoverAlign
 import com.promenar.infinity.ui.common.InfinityPopoverSide
+import com.promenar.infinity.ui.common.InfinityPopupHaloPadding
+import com.promenar.infinity.ui.common.InfinityPopupHaloPx
 import com.promenar.infinity.ui.common.infinityDismissOnEscape
+import com.promenar.infinity.ui.common.infinityPopupDropShadow
 import com.promenar.infinity.ui.common.rememberInfinityPopoverBounds
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -167,8 +170,11 @@ internal fun GenerationStatsPopup(
     onDismissRequest: () -> Unit,
 ) {
     val density = LocalDensity.current
+    val haloPx = remember(density) { InfinityPopupHaloPx.from(density) }
     val bounds = rememberInfinityPopoverBounds()
-    val provider = remember(bounds) { InfinityAnchorPositionProvider(bounds, InfinityPopoverSide.Above, InfinityPopoverAlign.End) }
+    val provider = remember(bounds, haloPx) {
+        InfinityAnchorPositionProvider(bounds, InfinityPopoverSide.Above, InfinityPopoverAlign.End, shadowHalo = haloPx)
+    }
     val containerSize = LocalWindowInfo.current.containerSize
     val windowWidthDp = with(density) { containerSize.width.toDp() }.takeIf { it > 0.dp } ?: CardMaxWidth
     val maxWidth = (windowWidthDp - InfinitySpacing.Large * 2).coerceAtMost(CardMaxWidth).coerceAtLeast(200.dp)
@@ -184,14 +190,17 @@ internal fun GenerationStatsPopup(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true),
     ) {
-        GenerationStatsCard(
-            model = model,
-            modifier = Modifier
-                .infinityDismissOnEscape(onDismiss = onDismissRequest)
-                .width(maxWidth)
-                .heightIn(max = maxHeight),
-            scrollable = true,
-        )
+        Box(modifier = Modifier.padding(InfinityPopupHaloPadding)) {
+            GenerationStatsCard(
+                model = model,
+                modifier = Modifier
+                    .infinityDismissOnEscape(onDismiss = onDismissRequest)
+                    .width(maxWidth)
+                    .heightIn(max = maxHeight),
+                scrollable = true,
+                inPopup = true,
+            )
+        }
     }
 }
 
@@ -205,6 +214,7 @@ internal fun GenerationStatsCard(
     modifier: Modifier = Modifier,
     initiallyExpandedBreakdown: Boolean = false,
     scrollable: Boolean = false,
+    inPopup: Boolean = false,
 ) {
     val locale = currentLocale()
     val summary = model.summary
@@ -214,7 +224,15 @@ internal fun GenerationStatsCard(
     fun count(value: Long?) = value?.let { formatStatsCount(it, locale) }
     val dark = MaterialTheme.infinityDomainColors.isDark
     Surface(
-        modifier = modifier.testTag(GENERATION_STATS_CARD_TAG),
+        modifier = modifier
+            .then(
+                if (inPopup) {
+                    Modifier.infinityPopupDropShadow(shape = CardShape, dark = dark, obsidian = dark)
+                } else {
+                    Modifier
+                },
+            )
+            .testTag(GENERATION_STATS_CARD_TAG),
         shape = CardShape,
         color = if (dark) InfinityObsidianDialogContainer else colors.surfaceContainerLowest,
         contentColor = colors.onSurface,
@@ -222,7 +240,7 @@ internal fun GenerationStatsCard(
             1.dp,
             if (dark) InfinityPureWhite.copy(alpha = 0.13f) else colors.outlineVariant.copy(alpha = 0.5f),
         ),
-        shadowElevation = InfinityElevation.Level3,
+        shadowElevation = if (inPopup) 0.dp else InfinityElevation.Level3,
     ) {
         Column(
             modifier = Modifier

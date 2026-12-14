@@ -28,6 +28,9 @@ import kotlin.math.roundToInt
 fun Modifier.infinityPointerHand(enabled: Boolean = true): Modifier =
     if (enabled) pointerHoverIcon(PointerIcon.Hand) else this
 
+/** 桌面端横向分栏拖拽指针（左右箭头光标）；Android 端保持透传无副作用。 */
+expect fun Modifier.infinityPointerHorizontalResize(enabled: Boolean = true): Modifier
+
 /**
  * 判断一次鼠标右键（辅助键）按下到释放是否构成有效的上下文菜单点击。
  * 要求：组件启用、拖拽距离不超过触摸容差，且释放点仍在组件可视边界内。

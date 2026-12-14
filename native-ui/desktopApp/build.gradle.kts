@@ -89,8 +89,8 @@ compose.desktop.application {
     nativeDistributions {
         targetFormats(TargetFormat.Dmg)
         packageName = "Infinity Deck"
-        // Apple jpackage 要求 CFBundleShortVersionString 首段整数 >= 1，因此 macOS 首版采用 1.0.117 对应 v0.117 内核线。
-        packageVersion = "1.0.117"
+        // Apple jpackage 要求 CFBundleShortVersionString 首段整数 >= 1，采用 1.<次>.<补丁> 对应 v0.<次>.<补丁> 内核线。
+        packageVersion = "1.117.1"
         modules("java.logging", "java.naming", "java.net.http", "java.management", "java.security.jgss", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.unsupported")
         macOS {
             bundleID = "com.promenar.infinity.desktop"

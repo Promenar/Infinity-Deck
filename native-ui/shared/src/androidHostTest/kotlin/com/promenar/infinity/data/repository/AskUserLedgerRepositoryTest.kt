@@ -13,6 +13,7 @@ import com.promenar.infinity.ui.chat.manager.AskUserTool
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.runner.RunWith
@@ -41,6 +42,54 @@ class AskUserLedgerRepositoryTest {
         repository.createBatch("s", "m", calls, if (available) tool else null)
 
     private suspend fun pending(): PendingQuestion = repository.pending("s")!!
+
+    @Test fun `历史待答会话按原始工具身份恢复且重复校准不写入`(): Unit = runBlocking {
+        val expected = checkNotNull(create().pending)
+        val ledger = db.toolExecutionLedgerDao()
+        val original = checkNotNull(ledger.get("s", "m", call.id))
+        ledger.deleteBySession("s")
+        assertThat(repository.pending("s")).isNull()
+
+        val reconcile = InteractiveInputReconciler(db) { 100L }
+        reconcile.reconcile()
+        val rebuilt = checkNotNull(ledger.get("s", "m", call.id))
+        assertThat(rebuilt.copy(createdAt = original.createdAt, updatedAt = original.updatedAt)).isEqualTo(original)
+        assertThat(repository.pending("s")).isEqualTo(expected)
+        InteractiveInputReconciler(db) { 200L }.reconcile()
+        assertThat(ledger.getForAssistant("s", "m")).containsExactly(rebuilt)
+    }
+
+    @Test fun `已配对的问答和无效参数只解除幽灵待答状态`(): Unit = runBlocking {
+        val calls = listOf(call, call.copy(id = "invalid", arguments = "{}"))
+        db.messageDao().updateQuestionToolCalls("s", "m", json.encodeToString(calls))
+        db.messageDao().insert(Message(id = "result", role = MessageRole.TOOL, name = call.name, toolCallId = call.id,
+            content = "已回答", parentMessageId = "m", createdAt = 3).toEntity("s"))
+        db.sessionDao().updateToolApprovalState("s", null, "waiting_for_input", 4)
+
+        InteractiveInputReconciler(db).reconcile()
+
+        assertThat(db.sessionDao().getById("s")!!.loopStatus).isEqualTo("paused")
+        assertThat(db.toolExecutionLedgerDao().getForAssistant("s", "m")).isEmpty()
+        assertThat(db.messageDao().getById("result")!!.content).isEqualTo("已回答")
+    }
+
+    @Test fun `历史异步配对与新回合隔离且不重开旧请求`(): Unit = runBlocking {
+        val asyncCall = call.copy(arguments = call.arguments.replaceFirst("{", """{"wait":false,"""))
+        val async = checkNotNull(create(listOf(asyncCall)).pending)
+        assertThat(async.isAsync).isTrue()
+        val paired = checkNotNull(db.toolExecutionLedgerDao().get("s", "m", call.id)?.resultMessageId)
+        db.toolExecutionLedgerDao().deleteBySession("s")
+        db.messageDao().insert(Message(id = "next-user", role = MessageRole.USER, content = "开始新一轮", createdAt = 10).toEntity("s"))
+        db.messageDao().insert(Message(id = "next-assistant", role = MessageRole.ASSISTANT, content = "",
+            parentMessageId = "next-user", toolCalls = listOf(call), createdAt = 11).toEntity("s"))
+        db.sessionDao().updateToolApprovalState("s", null, "waiting_for_input", 12)
+
+        InteractiveInputReconciler(db).reconcile()
+
+        assertThat(pending().assistantMessageId).isEqualTo("next-assistant")
+        assertThat(db.toolExecutionLedgerDao().get("s", "m", call.id)).isNull()
+        assertThat(db.messageDao().getById(paired)).isNotNull()
+    }
 
     @Test fun `插队关闭提问并持久化工具结果原因且不会重复关闭`() = runBlocking {
         create()

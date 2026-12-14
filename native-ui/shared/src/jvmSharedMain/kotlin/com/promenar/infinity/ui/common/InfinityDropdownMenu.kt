@@ -44,7 +44,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -88,7 +87,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -251,6 +249,7 @@ fun InfinityDropdownMenu(
     if (!expanded && !mounted) return
 
     val density = LocalDensity.current
+    val haloPx = remember(density) { InfinityPopupHaloPx.from(density) }
     val bounds = rememberInfinityPopoverBounds()
     val limits = InfinityMenuLimits(
         marginPx = bounds.marginPx,
@@ -259,10 +258,11 @@ fun InfinityDropdownMenu(
         gapPx = with(density) { InfinitySpacing.XSmall.roundToPx() },
     )
     val shift = with(density) { IntOffset(offset.x.roundToPx(), offset.y.roundToPx()) }
-    var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
+    var anchorRight by remember { mutableStateOf(false) }
+    var anchorBottom by remember { mutableStateOf(false) }
     val openPoint = remember { InfinityMenuOpenPoint() }
     val touchPoint = openPoint.resolve(expanded, touch?.windowPoint)
-    val provider = remember(limits, shift, touchPoint, stagger, alignToAnchorEnd) {
+    val provider = remember(limits, shift, touchPoint, stagger, alignToAnchorEnd, haloPx) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -270,20 +270,27 @@ fun InfinityDropdownMenu(
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize,
             ): IntOffset {
+                val cardSize = IntSize(
+                    width = (popupContentSize.width - haloPx.horizontal).coerceAtLeast(0),
+                    height = (popupContentSize.height - haloPx.vertical).coerceAtLeast(0),
+                )
                 val placement = infinityMenuPlacement(
                     anchor = anchorBounds,
                     touch = touchPoint,
-                    menu = popupContentSize,
+                    menu = cardSize,
                     window = windowSize,
                     limits = limits,
                     ltr = layoutDirection == LayoutDirection.Ltr,
                     alignToAnchorEnd = alignToAnchorEnd,
                 )
-                origin = TransformOrigin(placement.originX, placement.originY)
+                anchorRight = placement.originX == 1f
+                anchorBottom = placement.originY == 1f
                 // 菜单朝上展开时，菜单项错峰从靠近锚点的底部开始。
                 stagger.reversed = placement.originY == 1f
-                // 从按住点长出时偏移已无意义，只对贴锚点的菜单生效。
-                return placement.offset + if (touchPoint == null) shift else IntOffset.Zero
+                // 反向补偿呼吸区偏移，保证可见菜单卡片位置与原先丝毫不差。
+                val leftHaloPx = if (layoutDirection == LayoutDirection.Ltr) haloPx.start else haloPx.end
+                val baseOffset = placement.offset + if (touchPoint == null) shift else IntOffset.Zero
+                return IntOffset(baseOffset.x - leftHaloPx, baseOffset.y - haloPx.top)
             }
         }
     }
@@ -323,58 +330,62 @@ fun InfinityDropdownMenu(
             }
         }
         val colors = infinityMenuColors()
+        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
         val shape = MenuShape
         CompositionLocalProvider(LocalInfinityMenuStagger provides stagger, LocalRowHeightGroup provides null) {
-            Surface(
-                shape = shape,
-                color = colors.container,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(if (obsidian) 0.75.dp else 0.5.dp, colors.edge),
-                shadowElevation = MenuKeyShadowElevation,
-                modifier = modifier
-                    .infinityDismissOnEscape {
-                        touch?.clear()
-                        onDismissRequest()
-                    }
+            Box(
+                modifier = Modifier
                     .graphicsLayer {
                         this.alpha = alpha.value
                         scaleX = scale.value
                         scaleY = scale.value
-                        transformOrigin = origin
+                        transformOrigin = resolvePopupHaloTransformOrigin(
+                            size = size,
+                            density = density,
+                            anchorRight = anchorRight,
+                            anchorBottom = anchorBottom,
+                        )
                     }
-                    // 第二层贴身阴影，让菜单边缘在浅色背景上也清楚。
-                    .shadow(
-                        elevation = MenuAmbientShadowElevation,
-                        shape = shape,
-                        clip = false,
-                        ambientColor = colors.shadow,
-                        spotColor = colors.shadow,
-                    )
-                    .testTag(InfinityMenuTags.MENU),
+                    .padding(InfinityPopupHaloPadding),
             ) {
-                Column(
-                    modifier = Modifier
-                        .drawWithContent {
-                            drawContent()
-                            // 深色下的顶部高光：0.5dp，沿上缘圆角内侧。
-                            if (colors.highlight.alpha > 0f) {
-                                val stroke = 0.5.dp.toPx()
-                                val inset = MenuCornerRadius.toPx()
-                                drawLine(
-                                    color = colors.highlight,
-                                    start = Offset(inset, stroke / 2f),
-                                    end = Offset(size.width - inset, stroke / 2f),
-                                    strokeWidth = stroke,
-                                )
-                            }
+                Surface(
+                    shape = shape,
+                    color = colors.container,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(if (obsidian) 0.75.dp else 0.5.dp, colors.edge),
+                    shadowElevation = 0.dp,
+                    modifier = modifier
+                        .infinityDismissOnEscape {
+                            touch?.clear()
+                            onDismissRequest()
                         }
-                        .width(IntrinsicSize.Max)
-                        .widthIn(min = minWidth, max = maxWidth.coerceAtLeast(minWidth))
-                        .verticalScroll(rememberScrollState())
-                        .padding(MenuInnerPadding),
-                    content = content,
-                )
+                        .infinityPopupDropShadow(shape = shape, dark = dark, obsidian = obsidian)
+                        .testTag(InfinityMenuTags.MENU),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .drawWithContent {
+                                drawContent()
+                                // 深色下的顶部高光：0.5dp，沿上缘圆角内侧。
+                                if (colors.highlight.alpha > 0f) {
+                                    val stroke = 0.5.dp.toPx()
+                                    val inset = MenuCornerRadius.toPx()
+                                    drawLine(
+                                        color = colors.highlight,
+                                        start = Offset(inset, stroke / 2f),
+                                        end = Offset(size.width - inset, stroke / 2f),
+                                        strokeWidth = stroke,
+                                    )
+                                }
+                            }
+                            .width(IntrinsicSize.Max)
+                            .widthIn(min = minWidth, max = maxWidth.coerceAtLeast(minWidth))
+                            .verticalScroll(rememberScrollState())
+                            .padding(MenuInnerPadding),
+                        content = content,
+                    )
+                }
             }
         }
     }
@@ -599,8 +610,6 @@ private val MenuMaxWidth = 280.dp
 private val MenuItemMinHeight = 44.dp
 private val MenuItemPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
 private val MenuCheckSize = 18.dp
-private val MenuKeyShadowElevation = 10.dp
-private val MenuAmbientShadowElevation = 2.dp
 private val MenuItemTextStyle = InfinityTypography.bodyLarge.copy(
     fontSize = 15.sp,
     lineHeight = 20.sp,

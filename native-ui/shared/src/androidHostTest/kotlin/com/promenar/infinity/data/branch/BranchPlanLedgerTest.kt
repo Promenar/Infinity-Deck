@@ -8,6 +8,7 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.model.*
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
+import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.domain.branch.*
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import kotlinx.coroutines.*
@@ -32,6 +33,20 @@ class BranchPlanLedgerTest {
     @After fun cleanup() = db.close()
     private suspend fun create() = ledger.createBatch("main", "ai", listOf(call), SessionBranchTool().toProtocolTool())
     private fun answer(decision: BranchDecision) = BranchPlanAnswer(decision, BranchWorkMode.SHARED, BranchContextMode.INHERIT, "workspace")
+
+    @Test fun `校准从落盘方案恢复卡片与原工具摘要`() = runBlocking {
+        val expected = checkNotNull(create().pending)
+        val entries = db.toolExecutionLedgerDao()
+        val original = checkNotNull(entries.get("main", "ai", call.id))
+        entries.deleteBySession("main")
+
+        InteractiveInputReconciler(db).reconcile()
+
+        val rebuilt = checkNotNull(entries.get("main", "ai", call.id))
+        assertThat(rebuilt.argumentsDigest).isEqualTo(original.argumentsDigest)
+        assertThat(rebuilt.definitionDigest).isEqualTo(original.definitionDigest)
+        assertThat(ledger.pending("main")).isEqualTo(expected)
+    }
 
     @Test fun `待批准方案重建仓库仍是同一张卡且审批模式固定`() = runBlocking {
         val pending = create().pending!!

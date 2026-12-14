@@ -8,6 +8,7 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.model.*
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
+import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.domain.secret.*
 import com.promenar.infinity.ui.chat.manager.AskUserTool
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
@@ -52,6 +53,21 @@ class SecretInputLedgerRepositoryTest {
     }
     @After fun cleanup() { db.close(); writes.forEach { it.fill(0) } }
     private suspend fun create(calls: List<ToolCall> = listOf(call)) = ledger.createBatch("s", "m", calls, RequestSecretSkill().toProtocolTool())
+
+    @Test fun `校准恢复保密请求身份与去向且沿用历史时间`() = runBlocking {
+        val expected = checkNotNull(create().pending)
+        val entries = db.toolExecutionLedgerDao()
+        val original = checkNotNull(entries.get("s", "m", call.id))
+        entries.deleteBySession("s")
+
+        InteractiveInputReconciler(db) { now }.reconcile()
+
+        val rebuilt = checkNotNull(entries.get("s", "m", call.id))
+        assertThat(rebuilt.copy(createdAt = original.createdAt)).isEqualTo(original)
+        val restored = checkNotNull(ledger.pending("s"))
+        assertThat(restored).isEqualTo(expected.copy(expiresAtMillis = 2L + SecretIoLimits.INPUT_TIMEOUT_MILLIS))
+        assertThat(writes).isEmpty()
+    }
 
     @Test fun `提交只持久化状态并复用提问续跑入口且清零输入`() = runBlocking {
         val pending = create().pending!!

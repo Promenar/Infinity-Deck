@@ -1305,9 +1305,14 @@ private fun ChatScreenContentBody(
         }
         SideEffect { activeInspectorRoot?.let { lastInspectorRoot = it.token } }
         var inspectorWidened by rememberSaveable { mutableStateOf(false) }
-        // 浏览器页签加宽时铺满会话区，只留左侧一条边距，再按一次恢复。
-        val inspectorWidth = if (inspectorWidened && inspectorRoot == ChatPage.Browser) maxWidth - BrowserMaximizedInset
-        else com.promenar.infinity.ui.common.infinityInspectorWidth(maxWidth, inspectorWidened)
+        val hostMaxWidth = maxWidth
+        val inspectorResize = com.promenar.infinity.ui.common.LocalInfinityInspectorResize.current
+        var draggingInspectorWidth by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
+        val customInspectorWidth = draggingInspectorWidth ?: inspectorResize?.persistedWidthDp?.dp
+        val isResizingInspector = draggingInspectorWidth != null
+        // 浏览器页签加宽时铺满会话区，只留左侧一条边距，再按一次恢复；桌面端支持拖拽自定义宽度并持久化记忆。
+        val inspectorWidth = if (inspectorWidened && inspectorRoot == ChatPage.Browser) hostMaxWidth - BrowserMaximizedInset
+        else com.promenar.infinity.ui.common.resolveDesktopInspectorWidth(hostMaxWidth, customInspectorWidth, inspectorWidened)
         // 让位后会话仍够宽（折叠屏内屏、平板默认 360dp）时固定分栏；加宽或窄宽窗放不下时以贴右缘全高抽屉覆盖。
         val inspectorFloats = com.promenar.infinity.ui.common.infinityInspectorPlacement(maxWidth, inspectorWidth) ==
             com.promenar.infinity.ui.common.InfinityInspectorPlacement.Float
@@ -1320,11 +1325,16 @@ private fun ChatScreenContentBody(
         }
         // 顶栏始终横跨全宽，检视器在顶栏下方、统一贴右缘 8dp 并通底 8dp。固定分栏时会话列与输入浮岛整体收到检视器左侧；
         // 其余时候右缘常驻边缘条，只有正文列表在末端多留出边缘条的宽度，输入浮岛保持居中、左右对称。
-        val chatEndReserved by animateDpAsState(
+        val animatedChatEndReserved by animateDpAsState(
             targetValue = if (inspectorMode && inspectorDockedOpen) inspectorWidth + com.promenar.infinity.ui.common.InfinityInspectorGutter else 0.dp,
             animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
             label = "chat_inspector_reserved",
         )
+        val chatEndReserved = if (isResizingInspector && inspectorMode && inspectorDockedOpen) {
+            inspectorWidth + com.promenar.infinity.ui.common.InfinityInspectorGutter
+        } else {
+            animatedChatEndReserved
+        }
         val chatStripInset by animateDpAsState(
             targetValue = if (inspectorMode && !inspectorDockedOpen) {
                 com.promenar.infinity.ui.common.infinityInspectorStripInset(maxWidth, InfinitySpacing.ChatMaxWidth, InfinitySpacing.ChatHorizontal)
@@ -2527,12 +2537,14 @@ private fun ChatScreenContentBody(
                     animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
                     label = "chat_inspector_width",
                 )
+                val effectiveInspectorWidth = if (isResizingInspector) inspectorWidth else animatedInspectorWidth
                 val latestInspectorWidth by rememberUpdatedState(inspectorWidth)
+                val latestResizingInspector by rememberUpdatedState(isResizingInspector)
                 val inspectorWidthSettled by remember {
-                    derivedStateOf { animatedInspectorWidth == latestInspectorWidth }
+                    derivedStateOf { latestResizingInspector || animatedInspectorWidth == latestInspectorWidth }
                 }
                 com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance(
-                    endOffset = animatedInspectorWidth + inspectorEnd + 12.dp,
+                    endOffset = effectiveInspectorWidth + inspectorEnd + 12.dp,
                     enabled = inspectorRoot != null,
                 )
                 // 覆盖抽屉态（加宽或窄宽窗放不下双栏）在顶栏下方铺柔和暗幕，点按即还原为固定分栏或收起。
@@ -2572,7 +2584,7 @@ private fun ChatScreenContentBody(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = 8.dp, end = inspectorEnd, bottom = inspectorBottom)
-                            .width(animatedInspectorWidth)
+                            .width(effectiveInspectorWidth)
                             .fillMaxHeight(),
                     ) {
                         // 先于页面内容注册：页内详情、子目录的返回优先，没有可后退的层级时逐层弹出、最后收起。
@@ -2587,7 +2599,11 @@ private fun ChatScreenContentBody(
                             root = shownRoot,
                             entries = inspectorEntries,
                             widened = inspectorWidened,
-                            onToggleWiden = { inspectorWidened = !inspectorWidened },
+                            onToggleWiden = {
+                                draggingInspectorWidth = null
+                                inspectorResize?.onPersistWidthDp(null)
+                                inspectorWidened = !inspectorWidened
+                            },
                             onCollapse = {
                                 inspectorTerminalSelected = false
                                 actions.onSetInspectorPages(emptyList())
@@ -2605,6 +2621,33 @@ private fun ChatScreenContentBody(
                                 !transition.isRunning && transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
                             renderInspectorBody(shownRoot, false, inspectorWidthSettled, exposed)
                         }
+                    }
+                    if (inspectorResize != null && inspectorRoot != null && !inspectorFloats) {
+                        com.promenar.infinity.ui.common.InfinityInspectorResizeHandle(
+                            currentWidth = effectiveInspectorWidth,
+                            windowWidth = hostMaxWidth,
+                            onDragStart = {
+                                inspectorWidened = false
+                                draggingInspectorWidth = inspectorWidth
+                            },
+                            onWidthChange = { nextWidth -> draggingInspectorWidth = nextWidth },
+                            onDragEnd = { finalWidth ->
+                                draggingInspectorWidth = null
+                                inspectorResize.onPersistWidthDp(finalWidth.value.toInt())
+                            },
+                            onReset = {
+                                draggingInspectorWidth = null
+                                inspectorWidened = false
+                                inspectorResize.onPersistWidthDp(null)
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(
+                                    top = 8.dp,
+                                    end = (effectiveInspectorWidth + inspectorEnd - 4.dp).coerceAtLeast(0.dp),
+                                    bottom = inspectorBottom,
+                                ),
+                        )
                     }
                     // 收起后右缘常驻边缘条，是检视器唯一的开合入口；正文列表末端已让出它的宽度。长按可上下拖动。
                     BoxWithConstraints(Modifier.fillMaxSize().padding(top = 8.dp, end = stripEnd, bottom = composerReserve + 8.dp)) {

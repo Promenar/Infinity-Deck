@@ -336,6 +336,8 @@ class DesktopSyncService internal constructor(
 
     private suspend fun readTables(): Map<String, List<JsonObject>> = db.runInDatabaseTransaction {
         val tables = db.withReadSql("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name") { rows -> buildList { while (rows.step()) add(rows.getString(0)) } }
+            // 旧桌面归档会重置会话运行态，交互账本随正式的 Room 分层归档传输。
+            .filterNot { it == BackupLayerPolicy.TOOL_LEDGER_TABLE }
             .filter { name -> name.matches(Regex("[a-z_]+")) && BackupLayer.entries.any { BackupLayerPolicy.tableLayer(name, it) != null } }
         insertOrder(tables.toSet()).associateWith { table ->
             val columns = columns(table)

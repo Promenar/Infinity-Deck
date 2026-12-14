@@ -61,6 +61,7 @@ data class DesktopSettingsState(
     val launchAtLogin: Boolean = false,
     val enabledCacheGroups: Set<String> = DEFAULT_DESKTOP_CACHE_GROUP_IDS,
     val customWritablePaths: List<String> = emptyList(),
+    val inspectorWidthDp: Int? = null,
 ) {
     fun resolveWritableCachePaths(userHome: File): List<File> = DESKTOP_CACHE_GROUPS
         .filter { it.id in enabledCacheGroups }
@@ -101,6 +102,7 @@ class DesktopSettingsStore internal constructor(paths: DesktopAppPaths) {
             require(next.theaterExpandTargetChars in 1..10_000) { "扩写字数无效" }
             require(File(next.workspaceRootPath).isAbsolute && File(next.defaultShell).isAbsolute) { "目录和终端应使用绝对路径" }
             require(next.customWritablePaths.all { normalizedAuthorizedPath(it) != null }) { "自定义授权目录必须是合法的绝对路径" }
+            require(next.inspectorWidthDp == null || next.inspectorWidthDp in 320..720) { "检视器宽度应在 320 到 720 dp 之间" }
             AtomicFileOps.writeTextAtomically(file, desktopJson.encodeToString(next))
             mutable.value = next
         }
@@ -118,6 +120,7 @@ class DesktopSettingsStore internal constructor(paths: DesktopAppPaths) {
     suspend fun setKeepRunningInBackground(value: Boolean) = update { it.copy(keepRunningInBackground = value) }
     suspend fun setDesktopNotificationsEnabled(value: Boolean) = update { it.copy(desktopNotificationsEnabled = value) }
     suspend fun setLaunchAtLogin(value: Boolean) = update { it.copy(launchAtLogin = value) }
+    suspend fun setInspectorWidthDp(value: Int?) = update { it.copy(inspectorWidthDp = value?.coerceIn(320, 720)) }
 
     suspend fun setCacheGroupEnabled(id: String, enabled: Boolean) = update {
         require(id in DEFAULT_DESKTOP_CACHE_GROUP_IDS) { "未知的开发缓存分组" }

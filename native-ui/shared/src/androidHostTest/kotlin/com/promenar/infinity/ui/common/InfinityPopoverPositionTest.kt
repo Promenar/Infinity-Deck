@@ -134,4 +134,28 @@ class InfinityPopoverPositionTest {
         assertThat(infinityPopoverTransformOrigin(InfinityPopoverSide.Below, InfinityPopoverAlign.End, LayoutDirection.Ltr)).isEqualTo(TransformOrigin(1f, 0f))
         assertThat(infinityPopoverTransformOrigin(InfinityPopoverSide.Below, InfinityPopoverAlign.End, LayoutDirection.Rtl)).isEqualTo(TransformOrigin(0f, 0f))
     }
+
+    @Test
+    fun shadowHaloCompensatesPositionSoVisibleCardStaysAligned() {
+        val halo = InfinityPopupHaloPx(start = 16, top = 12, end = 16, bottom = 20)
+        val anchor = IntRect(150, 700, 450, 760)
+        val plain = InfinityAnchorPositionProvider(bounds, InfinityPopoverSide.Below, InfinityPopoverAlign.Start)
+            .calculatePosition(anchor, window, LayoutDirection.Ltr, IntSize(600, 500))
+        val withHalo = InfinityAnchorPositionProvider(bounds, InfinityPopoverSide.Below, InfinityPopoverAlign.Start, shadowHalo = halo)
+            .calculatePosition(anchor, window, LayoutDirection.Ltr, IntSize(600 + halo.horizontal, 500 + halo.vertical))
+        // 外层 Popup 左上角反向偏移 (-start, -top)，内部可见卡片起点与无呼吸区时像素级一致。
+        assertThat(withHalo).isEqualTo(IntOffset(plain.x - halo.start, plain.y - halo.top))
+    }
+
+    @Test
+    fun haloTransformOriginMapsBackToVisibleCardCorner() {
+        val density = androidx.compose.ui.unit.Density(1f)
+        val size = androidx.compose.ui.geometry.Size(200f + 32f, 100f + 32f)
+        val topLeft = resolvePopupHaloTransformOrigin(size, density, anchorRight = false, anchorBottom = false)
+        val bottomRight = resolvePopupHaloTransformOrigin(size, density, anchorRight = true, anchorBottom = true)
+        assertThat(topLeft.pivotFractionX).isWithin(0.001f).of(16f / 232f)
+        assertThat(topLeft.pivotFractionY).isWithin(0.001f).of(12f / 132f)
+        assertThat(bottomRight.pivotFractionX).isWithin(0.001f).of((232f - 16f) / 232f)
+        assertThat(bottomRight.pivotFractionY).isWithin(0.001f).of((132f - 20f) / 132f)
+    }
 }

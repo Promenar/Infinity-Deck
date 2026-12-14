@@ -10,11 +10,18 @@ import com.promenar.infinity.resources.chat_menu_attach_document_hint
 import com.promenar.infinity.resources.chat_menu_attach_image
 import com.promenar.infinity.resources.chat_menu_attach_image_hint
 import com.promenar.infinity.ui.common.InfinityHapticEvent
+import com.promenar.infinity.ui.common.InfinityPopupHaloPadding
+import com.promenar.infinity.ui.common.InfinityPopupHaloPx
+import com.promenar.infinity.ui.common.InfinitySurfaceMood
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.LocalInfinitySurfaceMood
 import com.promenar.infinity.ui.common.infinityMenuColors
 import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.infinityPopupDropShadow
 import com.promenar.infinity.ui.common.obsidianTopGlint
-import androidx.compose.ui.draw.shadow
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -60,8 +67,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import org.jetbrains.compose.resources.stringResource
@@ -74,7 +83,15 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
-private const val MenuAnimationDurationMillis = 180
+private const val MenuFadeEnterMillis = 110
+private const val MenuSlideEnterMillis = 140
+private const val MenuExitDurationMillis = 100
+private val MenuRiseOffset = 6.dp
+private val MenuExitDropOffset = 4.dp
+private val AttachmentMenuEnterSpring = spring<Float>(
+    dampingRatio = InfinityMotion.MenuEnterSpringDampingRatio,
+    stiffness = InfinityMotion.MenuEnterSpringStiffness,
+)
 
 /** 锚定在父布局内的附件动作菜单；位置参数均使用父布局局部坐标。 */
 @Composable
@@ -93,11 +110,15 @@ internal fun AttachmentActionMenu(
     visibilityState.targetState = expanded
     val interceptTouches = visibilityState.currentState || visibilityState.targetState
     val layoutDirection = LocalLayoutDirection.current
+    val density = LocalDensity.current
+    val haloPx = remember(density) { InfinityPopupHaloPx.from(density) }
+    val enterRisePx = remember(density) { with(density) { MenuRiseOffset.roundToPx() } }
+    val exitDropPx = remember(density) { with(density) { MenuExitDropOffset.roundToPx() } }
     val placementBottom = minOf(anchorBounds.top, maximumBottom)
-    val anchorTravel = (anchorBounds.top - placementBottom).toInt().coerceAtLeast(0)
+    // 锚点落在带阴影呼吸区的真实卡片底角，避免从透明外边缘缩放出偏差。
     val transformOrigin = TransformOrigin(
-        pivotFractionX = if (layoutDirection == LayoutDirection.Ltr) 0f else 1f,
-        pivotFractionY = 1f,
+        pivotFractionX = if (layoutDirection == LayoutDirection.Ltr) 0.06f else 0.94f,
+        pivotFractionY = 0.90f,
     )
 
     BackHandler(enabled = expanded, onBack = onDismiss)
@@ -122,37 +143,38 @@ internal fun AttachmentActionMenu(
             content = {
                 AnimatedVisibility(
                     visibleState = visibilityState,
-                    enter = fadeIn(tween(MenuAnimationDurationMillis)) + scaleIn(
-                        animationSpec = tween(MenuAnimationDurationMillis, easing = InfinityMotion.EmphasizedDecelerate),
-                        initialScale = 0.86f,
+                    enter = fadeIn(tween(MenuFadeEnterMillis, easing = LinearOutSlowInEasing)) + scaleIn(
+                        animationSpec = AttachmentMenuEnterSpring,
+                        initialScale = InfinityMotion.MenuEnterScale,
                         transformOrigin = transformOrigin,
-                    ) + slideInVertically(tween(MenuAnimationDurationMillis)) { anchorTravel },
-                    exit = fadeOut(tween(MenuAnimationDurationMillis)) + scaleOut(
-                        animationSpec = tween(MenuAnimationDurationMillis, easing = InfinityMotion.EmphasizedAccelerate),
-                        targetScale = 0.94f,
+                    ) + slideInVertically(
+                        animationSpec = tween(MenuSlideEnterMillis, easing = InfinityMotion.EmphasizedDecelerate),
+                    ) { enterRisePx },
+                    exit = fadeOut(tween(MenuExitDurationMillis, easing = FastOutLinearInEasing)) + scaleOut(
+                        animationSpec = tween(MenuExitDurationMillis, easing = FastOutLinearInEasing),
+                        targetScale = InfinityMotion.MenuExitScale,
                         transformOrigin = transformOrigin,
-                    ) + slideOutVertically(tween(MenuAnimationDurationMillis)) { anchorTravel },
+                    ) + slideOutVertically(
+                        animationSpec = tween(MenuExitDurationMillis, easing = FastOutLinearInEasing),
+                    ) { exitDropPx },
                 ) {
                     val menuColors = infinityMenuColors()
+                    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
                     val menuShape = RoundedCornerShape(18.dp)
-                    Surface(
-                        modifier = Modifier
-                            .widthIn(min = 220.dp, max = 320.dp)
-                            .shadow(
-                                elevation = 16.dp,
-                                shape = menuShape,
-                                clip = false,
-                                ambientColor = menuColors.shadow,
-                                spotColor = menuColors.shadow,
-                            )
-                            .testTag(UiTags.CHAT_ATTACHMENT_MENU),
-                        shape = menuShape,
-                        color = menuColors.container,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(0.75.dp, menuColors.edge),
-                        shadowElevation = 6.dp,
-                        tonalElevation = 0.dp,
-                    ) {
+                    Box(modifier = Modifier.padding(InfinityPopupHaloPadding)) {
+                        Surface(
+                            modifier = Modifier
+                                .widthIn(min = 220.dp, max = 320.dp)
+                                .infinityPopupDropShadow(shape = menuShape, dark = dark, obsidian = obsidian)
+                                .testTag(UiTags.CHAT_ATTACHMENT_MENU),
+                            shape = menuShape,
+                            color = menuColors.container,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(0.75.dp, menuColors.edge),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                        ) {
                         Column(
                             modifier = Modifier
                                 .obsidianTopGlint(color = menuColors.highlight, cornerRadius = 18.dp)
@@ -203,6 +225,7 @@ internal fun AttachmentActionMenu(
                             )
                         }
                     }
+                    }
                 }
             },
         ) { measurables, constraints ->
@@ -217,21 +240,24 @@ internal fun AttachmentActionMenu(
                     constraints.copy(
                         minWidth = 0,
                         minHeight = 0,
-                        maxWidth = maxMenuWidth,
-                        maxHeight = minOf(constraints.maxHeight, maxMenuHeight),
+                        maxWidth = maxMenuWidth + haloPx.horizontal,
+                        maxHeight = minOf(constraints.maxHeight, maxMenuHeight) + haloPx.vertical,
                     )
                 )
-                val maxX = (constraints.maxWidth - placeable.width - margin).coerceAtLeast(margin)
+                val cardWidth = (placeable.width - haloPx.horizontal).coerceAtLeast(0)
+                val cardHeight = (placeable.height - haloPx.vertical).coerceAtLeast(0)
+                val maxX = (constraints.maxWidth - cardWidth - margin).coerceAtLeast(margin)
                 val anchoredX = if (layoutDirection == LayoutDirection.Ltr) {
                     anchorBounds.left.toInt()
                 } else {
-                    anchorBounds.right.toInt() - placeable.width
+                    anchorBounds.right.toInt() - cardWidth
                 }
                 val x = anchoredX.coerceIn(margin, maxX)
-                val y = (placementBottom.toInt() - placeable.height - gap).coerceAtLeast(margin)
+                val y = (placementBottom.toInt() - cardHeight - gap).coerceAtLeast(margin)
+                val leftHaloPx = if (layoutDirection == LayoutDirection.Ltr) haloPx.start else haloPx.end
 
                 layout(constraints.maxWidth, constraints.maxHeight) {
-                    placeable.place(x, y)
+                    placeable.place(x - leftHaloPx, y - haloPx.top)
                 }
             }
         }

@@ -56,6 +56,10 @@ class DesktopAppShellTest {
         )
         assertThat(chatSpec).contains("|0.0,0.0,77.0,56.0")
         assertThat(chatSpec.substringBefore('|')).isNotEmpty()
+        // 对话列表顶栏（含搜索按钮、展开态搜索框与新建按钮）完全不被拖动热区覆盖，热区落在右侧详情顶栏。
+        val chatFirstRect = chatSpec.substringBefore('|').split(';').first().split(',').map(String::toFloat)
+        val chatListRight = 77f + 296f
+        assertThat(chatFirstRect[0]).isGreaterThan(chatListRight)
 
         val onboardingSpec = buildDesktopDragRegionsSpec(
             windowWidthDp = 1440f,

@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.117.1-beta] - 2026-12-14
+
+- **双端弹出菜单阴影根治、备份/同步待回答账本保留与自愈，及 macOS 桌面布局三项体验打磨**：
+  - **全站弹出菜单与浮层阴影无裁切同步跟手（Android + macOS 双端统一）**：新增 `InfinityPopupShadow`（透明阴影呼吸区 `16dp/12dp/16dp/20dp` 置于 `graphicsLayer` 内、`Surface` 外，并同步反向补偿弹窗坐标与精确角点缩放锚点）与跨端双层 2D `Modifier.dropShadow` 替代硬件 3D 阴影，统一改造 `InfinityDropdownMenu`、`AttachmentActionMenu`（同步移除 `anchorTravel` 穿模滑入改为 `6dp` 轻盈微升与弹簧缩放）、`InfinityPopover` 与 `GenerationStatsPopup`，彻底消除过渡期阴影硬裁切与末帧单帧突现。
+  - **备份与跨设备同步保留待交互账本并新增历史孤儿会话自愈（Sol 后端实施、主控集成验收）**：`BackupLayerPolicy` 与 `RoomBackupDataSource` 在会话层导出与恢复链路中保留 `tool_execution_ledger` 未完结待办行（`WAITING_INPUT` / `INPUT_ANSWERED` / `PENDING_APPROVAL`），兼容旧包缺表与核心层单选恢复；新增幂等 `InteractiveInputReconciler` 接入恢复事务与 Android/macOS 启动入口，按原始协议与参数摘要自动重建缺失的待回答问答卡、保密输入卡与分支方案卡，无合法未答调用的幽灵 `waiting_for_input` 状态归位为 `paused`。
+  - **macOS 桌面端去导航轨顶标、右侧检视器鼠标拖拽调宽与搜索按钮点击恢复**：移除 `DesktopNavigationRail` 顶部 `DesktopBrandMark` 使红绿灯下方直出四大主标签；在 `InfinityAdaptivePane`、`ChatScreen` 与 `TheaterStageScreen` 落地桌面端检视器左缘 `10dp` 拖拽调宽手柄（原生左右调整光标、`localToRoot` 零抖动实时跟手、`320–720 dp` 安全收敛并保底 `360 dp` 主会话宽度、双击还原默认并持久化至 `DesktopSettingsStore`）；收窄 `buildDesktopDragRegionsSpec` 使对话/剧场/资料列表顶栏搜索按钮与展开态搜索输入框不再被原生窗口拖动区拦截。
 - **macOS 桌面端 ADE 对等架构升级（统一 PTY 终端与进程组治理、动态沙箱与按需宿主机提权、后台保活/菜单栏托盘/原生通知）**：
   - **统一 PTY 交互式终端与真实进程组生命周期**：将 `DesktopS2CommandExecutor` 接入真实 `MacPtySession`（`libmacpty.dylib`）解锁 `terminal=true`，支持前台自动让出（`yield_after_seconds`）、实时交互输入（`job_input` 发送文本、回车与 Ctrl-C/Ctrl-D 控制字节）、阻塞式流式读取与 UTF-8 头尾中段截断（`MIDDLE_REMOVED`）；落地独立 PGID 持久化与启动时间校验，在 `interruptBackground` 通过 `SIGTERM → 250ms 宽限 → SIGKILL` 清理忽略信号的整组子进程。
   - **动态沙箱分级、安全开发缓存白名单、按需宿主机提权与保密捕获**：支持按命令风险自动选择 `READ_ONLY` 只读沙箱或 `WORKSPACE_WRITE` 工作区可写沙箱；在 `DesktopSettingsStore` 与新增「设置 → 桌面沙箱与可写目录」提供 11 项默认勾选的开发构建缓存白名单（同时继续保护 `.cargo/credentials`、`.gradle/gradle.properties`、`.m2/settings.xml` 写入）及用户自定义绝对路径读写直通（优先于默认隔离，支持手动输入与原生目录选择器）；新增单次 `sandbox_mode="unrestricted"` + `escalation_reason` 无沙箱提权（`WORKSPACE` 模式强制逐次不可授权审批、卡片呈现琥珀色提权标识与原因，`FULL_ACCESS` 直接放行，两档均继续硬拒毁灭性命令），并补齐桌面 `capture_secret`（`stdout`/`file`）捕获能力。
