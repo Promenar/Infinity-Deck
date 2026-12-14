@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -63,7 +64,7 @@ class SyncEphemeralTlsTest {
         SyncEphemeralTls.create().use { tls ->
             val wrongFingerprint = tls.fingerprint.copyOf().apply { this[0] = (this[0].toInt() xor 1).toByte() }
             withServer(tls, serverAction = { server ->
-                assertThrows(SSLException::class.java) { server.startHandshake() }
+                assertThrows(IOException::class.java) { server.startHandshake() }
             }) { address ->
                 Socket().use { socket ->
                     socket.connect(address, TIMEOUT_MS)

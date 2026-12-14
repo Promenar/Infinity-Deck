@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.InfinityPureBlack
 
 /**
  * 弹出菜单与浮层的透明阴影呼吸区（放置在 `graphicsLayer` 内、`Surface` 外）：
@@ -105,7 +106,7 @@ fun Modifier.infinityPopupDropShadow(
             shape = shape,
             shadow = Shadow(
                 radius = 13.dp,
-                color = Color.Black,
+                color = InfinityPureBlack,
                 spread = 0.dp,
                 offset = DpOffset(0.dp, 5.dp),
                 alpha = ambientAlpha,
@@ -115,7 +116,7 @@ fun Modifier.infinityPopupDropShadow(
             shape = shape,
             shadow = Shadow(
                 radius = 3.dp,
-                color = Color.Black,
+                color = InfinityPureBlack,
                 spread = 0.dp,
                 offset = DpOffset(0.dp, 1.dp),
                 alpha = contactAlpha,

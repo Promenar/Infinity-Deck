@@ -108,6 +108,7 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureBlack
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -406,7 +407,7 @@ internal fun DesktopSyncQrScannerCard(
                             .padding(12.dp),
                         shape = RoundedCornerShape(999.dp),
                         color = InfinityPureBlack.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                        border = BorderStroke(1.dp, InfinityPureWhite.copy(alpha = 0.16f)),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -422,7 +423,7 @@ internal fun DesktopSyncQrScannerCard(
                             Text(
                                 text = stringResource(Res.string.desktop_sync_cam_live),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
+                                color = InfinityPureWhite,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

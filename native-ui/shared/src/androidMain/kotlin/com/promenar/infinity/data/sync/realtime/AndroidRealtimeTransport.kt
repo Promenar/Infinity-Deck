@@ -7,10 +7,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
-import android.util.Log
 import com.promenar.infinity.data.sync.realtime.transport.LanAddressPolicy
 import com.promenar.infinity.data.sync.realtime.transport.LanSockets
 import com.promenar.infinity.data.sync.realtime.transport.scopeLocalAddress
+import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -149,13 +149,13 @@ class AndroidRealtimeTransport(context: Context) : TransportProvider, AutoClosea
                 if (released.compareAndSet(false, true)) {
                     try {
                         if (multicast.isHeld) multicast.release()
-                    } catch (_: RuntimeException) {
-                        Log.w(LOG_TAG, "实时同步组播锁释放失败")
+                    } catch (error: RuntimeException) {
+                        InfinityLogger.logError(LOG_TAG, error)
                     }
                 }
             }
-        } catch (_: RuntimeException) {
-            Log.w(LOG_TAG, "实时同步组播锁获取失败")
+        } catch (error: RuntimeException) {
+            InfinityLogger.logError(LOG_TAG, error)
             AutoCloseable { }
         }
     }

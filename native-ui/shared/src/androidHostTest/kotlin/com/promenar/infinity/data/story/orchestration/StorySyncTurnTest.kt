@@ -40,7 +40,7 @@ class StorySyncTurnTest : StoryTestRoom() {
         }
     }
 
-    @Test fun `类型标记在 v41 消息列往返并兼容旧上下文`() = runBlocking<Unit> {
+    @Test fun `类型标记在 v42 消息列往返并兼容旧上下文`() = runBlocking<Unit> {
         val context = StorySyncSegmentContext("group", 1, 3, true)
         val encoded = StorySyncTurnCodec.encode(context)
         assertEquals(context, StorySyncTurnCodec.decode(encoded))
@@ -60,7 +60,7 @@ class StorySyncTurnTest : StoryTestRoom() {
         val groupId = checkNotNull(StorySyncTurnCodec.decode(rows.first().turnContext)).groupId
         assertNotEquals(rows.first().id, groupId)
         assertEquals(setOf(groupId), rows.mapNotNull { StorySyncTurnCodec.decode(it.turnContext)?.groupId }.toSet())
-        assertEquals(41, db.openHelper.readableDatabase.version)
+        assertEquals(42, db.openHelper.readableDatabase.version)
         assertEquals(room.headRevision + 1, rooms.getRoom(room.sessionId)?.headRevision)
     }
 
