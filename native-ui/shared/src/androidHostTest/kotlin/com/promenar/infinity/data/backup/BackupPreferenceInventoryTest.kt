@@ -92,6 +92,8 @@ class BackupPreferenceInventoryTest {
         // 录音默认模式与回退：本机设备配置，独立偏好文件，不参与备份。
         "recording/RecordingStore.kt#prefs" to "recording_defaults",
         "recording/RecordingStoreAndroid.kt#prefs" to "recording_defaults",
+        // 局域网实时同步开关与记住的对端地址：本机设备配置，独立偏好文件，不参与备份。
+        "data/sync/realtime/DefaultRealtimeSyncCoordinator.kt#localPreferences" to "realtime_sync",
         // 本地模型固定版本与三槽位上次加载记录：随本机模型文件走，独立或设备专属偏好，不参与备份。
         "data/local/inference/LocalModelRevision.kt#preferences" to "local_model_revision",
         "data/local/inference/LocalModelSlotStore.kt#settingsPrefs" to "infinity_settings",

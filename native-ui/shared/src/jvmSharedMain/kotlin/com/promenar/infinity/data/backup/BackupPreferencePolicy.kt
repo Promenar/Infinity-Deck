@@ -94,6 +94,8 @@ internal object BackupPreferencePolicy {
         "provider" to setOf("last_local_model"),
         "recording_defaults" to setOf("mode", "fallback", "distinguish_speakers", "summary_language", "live_organization", "refine_mode"),
         "local_model_revision" to setOf("name", "sha256"),
+        // 局域网实时同步本机开关与记住的对端地址仅描述当前设备，不随备份迁移。
+        "realtime_sync" to setOf("enabled"),
         // 连接探测结果与模型同步时间仅描述当前设备，不随备份迁移。
         "provider_status" to setOf("statuses"),
         "settings" to setOf(
@@ -191,7 +193,9 @@ internal object BackupPreferencePolicy {
     }
 
     internal fun isKnownDeniedNormalized(namespace: String, key: String): Boolean =
-        exactDenied[namespace]?.contains(key) == true || isDeniedNormalized(key)
+        exactDenied[namespace]?.contains(key) == true ||
+            (namespace == "realtime_sync" && key.startsWith("endpoint_")) ||
+            isDeniedNormalized(key)
 
     fun isRetired(namespace: String, key: String): Boolean =
         isRetiredNormalized(normalizeNamespace(namespace), normalize(key))

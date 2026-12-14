@@ -74,10 +74,10 @@ class RealtimeSyncCoordinatorEndToEndTest {
                 awaitConnected(a, b)
                 eventually {
                     b.database.messageDao().getById("甲历史-消息")?.content == historicalContent &&
-                        a.database.messageDao().getById("乙历史-消息")?.content == "乙端播种"
+                        a.database.messageDao().getById("乙历史-消息")?.content == "乙端播种" &&
+                        a.diagnostics.any { it["action"] == "基准" && it["lane"] == "DATA" } &&
+                        b.diagnostics.any { it["action"] == "基准" && it["lane"] == "DATA" }
                 }
-                assertTrue(a.diagnostics.any { it["action"] == "基准" && it["lane"] == "DATA" })
-                assertTrue(b.diagnostics.any { it["action"] == "基准" && it["lane"] == "DATA" })
 
                 a.preferences.open("infinity_settings").edit(commit = true) { putString("language", "zh-CN") }
                 b.preferences.open("infinity_provider").edit(commit = true) { putBoolean("use_built_in_proxy", true) }
