@@ -346,6 +346,7 @@ class DefaultRealtimeSyncCoordinator(
         val nearby = ConcurrentHashMap<Pair<LanPath, String>, DiscoveryEvent.Discovered>()
         val advertised = ConcurrentHashMap<LanPath, Int>()
         private val peers = ConcurrentHashMap<DeviceId, PeerTrust>()
+        private val peerHosts = ConcurrentHashMap<DeviceId, String>()
         private val dials = ConcurrentHashMap<DeviceId, DialWorker>()
         private val pairingPeers = ConcurrentHashMap.newKeySet<DeviceId>()
         private val options = ConcurrentHashMap<PairingId, Boolean>()
@@ -443,7 +444,31 @@ class DefaultRealtimeSyncCoordinator(
                 detach(id)?.close()
             }
             rows.forEach(::replaceKnownPeer)
-            _status.update { value -> value.copy(pairedPeers = peers.values.filter { it.state in displayedTrust }.sortedBy { it.deviceId }) }
+            _status.update { value ->
+                value.copy(
+                    pairedPeers = peers.values.filter { it.state in displayedTrust }.sortedBy { it.deviceId },
+                    nearbyPeers = visibleNearbyPeers(),
+                )
+            }
+        }
+
+        fun visibleNearbyPeers(): List<DiscoveryEvent.Discovered> {
+            val activePeers = peers.values.filter { it.state in displayedTrust }
+            val all = nearby.values.sortedBy { it.serviceInstance }
+            if (activePeers.isEmpty() || all.isEmpty()) return all
+            val knownEndpoints = activePeers.mapNotNull { rememberedEndpointPair(it.deviceId) }.toSet()
+            val localHosts = transport.paths.value.mapTo(hashSetOf()) { it.localAddress.hostAddress.orEmpty().substringBefore('%') }
+            val knownRemoteHosts = activePeers.mapNotNull { peer ->
+                (peerHosts[peer.deviceId] ?: rememberedEndpointPair(peer.deviceId)?.first)
+                    ?.takeIf { it.isNotEmpty() && it !in localHosts }
+            }.toSet()
+            if (knownEndpoints.isEmpty() && knownRemoteHosts.isEmpty()) return all
+            return all.filterNot { discovered ->
+                discovered.endpoints.any { ep ->
+                    val host = unscopedAddress(ep.addressBytes).hostAddress
+                    (host to ep.port) in knownEndpoints || host in knownRemoteHosts
+                }
+            }
         }
 
         fun replaceKnownPeer(peer: PeerTrust) {
@@ -547,7 +572,11 @@ class DefaultRealtimeSyncCoordinator(
         private suspend fun runNetwork(paths: List<LanPath>): Unit = supervisorScope {
             val best = paths.sortedWith(compareBy<LanPath>({ it.interfaceIndex }, { it.isIpv6LinkLocal }, { it.localAddress.hostAddress }))
                 .distinctBy { it.interfaceIndex }
-            _status.update { it.copy(activeLanSummary = best.map { path -> path.interfaceName }.joinToString().ifEmpty { null }) }
+            val summary = best.joinToString(" / ") { path ->
+                val ip = path.localAddress.hostAddress.orEmpty().substringBefore('%')
+                if (ip.isNotEmpty()) "${path.interfaceName} · $ip" else path.interfaceName
+            }.ifEmpty { null }
+            _status.update { it.copy(activeLanSummary = summary) }
             try {
                 for (path in best) launch { listen(path) }
                 for (path in paths) launch { browse(path) }
@@ -627,7 +656,7 @@ class DefaultRealtimeSyncCoordinator(
                             is DiscoveryEvent.Lost -> nearby.remove(path to event.serviceInstance) != null
                         }
                         if (changed) {
-                            val found = nearby.values.sortedBy { it.serviceInstance }
+                            val found = visibleNearbyPeers()
                             _status.update { it.copy(nearbyPeers = found) }
                             emit("发现变化", lan = path, nearby = found.size)
                             dials.values.forEach { it.wake.trySend(Unit) }
@@ -715,8 +744,10 @@ class DefaultRealtimeSyncCoordinator(
                         pairingPeers.remove(id)
                         val paired = result
                         if (paired != null && !stopping.get()) {
+                            notePeerHost(id, link.remoteEndpoint)
                             if (ready != null) rememberEndpoint(id, link.remoteEndpoint)
                             replaceKnownPeer(paired)
+                            _status.update { it.copy(nearbyPeers = visibleNearbyPeers()) }
                             wakeDial(id)
                         }
                     }
@@ -784,7 +815,9 @@ class DefaultRealtimeSyncCoordinator(
                     created
                 }
                 session = current
+                notePeerHost(id, link.remoteEndpoint)
                 if (outbound) rememberEndpoint(id, link.remoteEndpoint)
+                _status.update { it.copy(nearbyPeers = visibleNearbyPeers()) }
                 emit("复制链路已建立", id, lan = link.localPath)
                 current.run()
             } catch (cancelled: CancellationException) {
@@ -832,9 +865,25 @@ class DefaultRealtimeSyncCoordinator(
                     session?.close()
                 }
                 forgetEndpoint(id)
+                peerHosts.remove(id)
+                _status.update { it.copy(nearbyPeers = visibleNearbyPeers()) }
                 emit(if (notify) "撤销" else "收到撤销", id)
             }
         }
+
+        private fun notePeerHost(id: DeviceId, endpoint: NumericEndpoint) {
+            val addr = unscopedAddress(endpoint.addressBytes)
+            if (!addr.isLoopbackAddress) {
+                addr.hostAddress?.takeIf { it.isNotEmpty() }?.let { peerHosts[id] = it }
+            }
+        }
+    }
+
+    private fun rememberedEndpointPair(id: DeviceId): Pair<String, Int>? {
+        val saved = localPreferences.getString("endpoint_${id.value}") ?: return null
+        val host = saved.substringBeforeLast('|').takeIf { it.isNotEmpty() } ?: return null
+        val port = saved.substringAfterLast('|').toIntOrNull() ?: return null
+        return host to port
     }
 
     private fun rememberedEndpoint(id: DeviceId, path: LanPath): NumericEndpoint? {

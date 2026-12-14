@@ -231,7 +231,7 @@ internal class RealtimeTls private constructor(
                 ssl.useClientMode = !server
                 ssl.enabledProtocols = arrayOf(TLS_PROTOCOL)
                 ssl.sslParameters = ssl.sslParameters.apply {
-                    applicationProtocols = protocols.keys.toTypedArray()
+                    applicationProtocols = this@RealtimeTls.protocols.keys.toTypedArray()
                 }
                 if (server) {
                     ssl.needClientAuth = true

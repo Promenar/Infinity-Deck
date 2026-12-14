@@ -132,7 +132,7 @@ class DesktopRealtimeTransportAndDiscoveryTest {
                             override fun serviceRemoved(event: ServiceEvent) = Unit
                             override fun serviceResolved(event: ServiceEvent) {
                                 val resolvedInfo = event.info ?: return
-                                if (resolvedInfo.port == 34777 && !resolvedPublished.isCompleted) {
+                                if (resolvedInfo.port == 34777 && resolvedInfo.propertyNames.hasMoreElements() && !resolvedPublished.isCompleted) {
                                     resolvedPublished.complete(resolvedInfo)
                                 }
                             }

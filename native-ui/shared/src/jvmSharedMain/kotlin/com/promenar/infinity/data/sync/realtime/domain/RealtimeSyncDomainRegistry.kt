@@ -367,7 +367,7 @@ private class BusinessSnapshot(
         val payload = buildJsonObject {
             put("commitId", id)
             put("roomId", session)
-            put("logicalTurnId", node?.logicalTurnId ?: prior?.get("logicalTurnId").textValue() ?: parent ?: id)
+            put("logicalTurnId", node?.logicalTurnId ?: prior?.get("logicalTurnId").textValue() ?: parent ?: "__root__")
             put("parentCommitId", parent)
             put("message", message)
             put("turnCommit", turn ?: JsonNull)

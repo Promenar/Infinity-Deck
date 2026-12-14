@@ -475,6 +475,11 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
                     if (_startupState.value == BackupStartupState.Ready) {
                         startupScope.launch { modelCatalogUpdater.refresh() }
+                        if (realtimeSyncOwner.isInitialized()) {
+                            startupScope.launch(Dispatchers.IO) {
+                                runCatching { realtimeSyncCoordinator.refreshNetworkPaths(force = false) }
+                            }
+                        }
                     }
                 }
             })

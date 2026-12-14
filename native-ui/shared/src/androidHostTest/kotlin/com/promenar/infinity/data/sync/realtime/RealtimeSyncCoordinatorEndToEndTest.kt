@@ -213,7 +213,7 @@ class RealtimeSyncCoordinatorEndToEndTest {
         val pair = withTimeout(10_000) { a.coordinator.beginPairing(target) }
         val left = checkNotNull(a.coordinator.status.firstWithTimeout { it.activePairing != null }.activePairing)
         val right = checkNotNull(b.coordinator.status.firstWithTimeout { it.activePairing != null }.activePairing)
-        assertTrue(Regex("[0-9]{6}").matches(left.securityCode))
+        assertTrue(Regex("[0-9]{3} [0-9]{3}").matches(left.securityCode))
         assertEquals(left.securityCode, right.securityCode)
         assertEquals(pair, left.pairId)
         assertEquals(pair, right.pairId)
