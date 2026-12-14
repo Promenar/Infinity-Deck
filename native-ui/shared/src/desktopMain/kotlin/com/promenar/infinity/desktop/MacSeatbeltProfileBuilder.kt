@@ -15,37 +15,67 @@ object MacSeatbeltProfileBuilder {
         userHome: File,
         extraDeniedReadPaths: List<File> = emptyList(),
         denyNetwork: Boolean = false,
+        extraAllowedReadPaths: List<File> = emptyList(),
+        appDataDir: File? = null,
     ): String {
+        if (policy == MacExecutionPolicy.UNRESTRICTED_HOST) return "(version 1)\n(allow default)\n"
         val workspace = realPath(workspaceRoot.toPath())
         val temp = realPath(tempDir.toPath())
         val home = realPath(userHome.toPath())
+        val data = appDataDir?.toPath()?.let(::realPath)
+        // 私有会话根（新建在 workspaces/<id> 或跨端恢复在 no-backup/backup-restore-runtime-v1/<restore>/<root>）位于应用数据目录下，只给当前会话的实际目录留出例外。
+        val allowedPrivateBases = data?.let {
+            listOf(it.resolve("workspaces"), it.resolve("no-backup").resolve("backup-restore-runtime-v1"))
+        }.orEmpty()
+        val privateWorkspace = workspace.takeIf { candidate ->
+            allowedPrivateBases.any { base -> candidate != base && candidate.startsWith(base) }
+        }
+        val dataPaths = appDataDir?.toPath()?.let(::rulePaths).orEmpty()
+        val sensitiveData = listOf("db", "prefs", "preferences", "secret-index.json")
         val sensitive = listOf(
             ".ssh",
             ".aws",
             ".gnupg",
             ".config/gcloud",
             "Library/Keychains",
-            "Library/Application Support/Infinity Deck/db",
-        ).map(home::resolve) + extraDeniedReadPaths.map { it.toPath() }
+        ).map(home::resolve) +
+            sensitiveData.map(home.resolve("Library/Application Support/Infinity Deck")::resolve) +
+            appDataDir?.toPath()?.let { dir -> sensitiveData.map(dir::resolve) }.orEmpty()
 
         return buildString {
             appendLine("(version 1)")
             appendLine("(allow default)")
-            if (policy == MacExecutionPolicy.UNRESTRICTED_HOST) return@buildString
-
             if (denyNetwork) appendLine("(deny network*)")
             appendLine("(deny file-write*)")
             appendLine("""(allow file-write* (literal "/dev/null"))""")
+            appendLine("""(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db"))""")
             if (policy == MacExecutionPolicy.WORKSPACE_WRITE) {
                 listOf(workspace, temp).distinct().forEach { appendLine("(allow file-write* ${subpath(it)})") }
             }
-            sensitive.flatMap { listOf(it.toAbsolutePath().normalize(), realPath(it)) }.distinct()
-                .forEach {
-                    appendLine("(deny file-read* ${subpath(it)})")
-                    appendLine("(deny file-write* ${subpath(it)})")
-                }
+            extraDeniedReadPaths.flatMap { rulePaths(it.toPath()) }.distinct().forEach { path ->
+                val filter = if (privateWorkspace != null && path in dataPaths) {
+                    "(require-all ${subpath(path)} (require-not ${subpath(privateWorkspace)}))"
+                } else subpath(path)
+                denyAccess(filter)
+            }
+            extraAllowedReadPaths.flatMap { file ->
+                val path = file.toPath().toAbsolutePath().normalize()
+                val resolved = realPath(path)
+                // 桌面应用的技能根允许沿祖先目录解析，但技能根本身不能重定向到其它目录。
+                if (appDataDir != null && resolved != path.parent?.let { realPath(it).resolve(path.fileName) }) {
+                    emptyList()
+                } else listOf(path, resolved)
+            }.distinct().forEach { appendLine("(allow file-read* ${subpath(it)})") }
+            sensitive.flatMap(::rulePaths).distinct().forEach { denyAccess(subpath(it)) }
         }
     }
+
+    private fun StringBuilder.denyAccess(filter: String) {
+        appendLine("(deny file-read* $filter)")
+        appendLine("(deny file-write* $filter)")
+    }
+
+    private fun rulePaths(path: Path) = listOf(path.toAbsolutePath().normalize(), realPath(path))
 
     private fun realPath(path: Path): Path {
         val normalized = path.toAbsolutePath().normalize()

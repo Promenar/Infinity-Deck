@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.common.motion.GenerationMotion
@@ -53,15 +55,13 @@ internal actual fun Modifier.composerAmbientWash(
         fun wash(index: Int, alpha: Float) {
             val clamped = clamp01(alpha)
             if (clamped <= 0.004f) return
-            val baseColor = colors[index]
-            val radial = Brush.radialGradient(
-                colors = listOf(baseColor.copy(alpha = clamped), baseColor.copy(alpha = 0f)),
-                center = anchor,
-                radius = rx,
+            drawDesktopAmbientWashEllipse(
+                color = colors[index],
+                alpha = clamped,
+                anchor = anchor,
+                rx = rx,
+                ry = ry,
             )
-            scale(scaleX = 1f, scaleY = ry / rx, pivot = anchor) {
-                drawRect(brush = radial, topLeft = Offset.Zero, size = size)
-            }
             if (rimBrushes != null && size.width > rimPad * 2f) {
                 drawRect(
                     brush = rimBrushes[index],
@@ -77,5 +77,30 @@ internal actual fun Modifier.composerAmbientWash(
             wash(washColorIndex(phase), peak * gen * weight * washLevel(phase, time, state.act))
         }
         wash(3, peak * 1.3f * error)
+    }
+}
+
+/**
+ * 桌面端输入浮岛内部椭圆环境光绘制：先按浮岛边界裁剪，再对半径 `rx` 的径向圆做纵向缩放（`ry / rx`），
+ * 确保压扁的是椭圆光晕本身而非矩形绘制区域，消除宽屏浮岛顶部运行栏处的上下硬截断色带。
+ */
+internal fun DrawScope.drawDesktopAmbientWashEllipse(
+    color: Color,
+    alpha: Float,
+    anchor: Offset,
+    rx: Float,
+    ry: Float,
+) {
+    val clamped = clamp01(alpha)
+    if (clamped <= 0.004f || rx <= 0f || ry <= 0f) return
+    val radial = Brush.radialGradient(
+        colors = listOf(color.copy(alpha = clamped), color.copy(alpha = 0f)),
+        center = anchor,
+        radius = rx,
+    )
+    clipRect {
+        scale(scaleX = 1f, scaleY = ry / rx, pivot = anchor) {
+            drawCircle(brush = radial, radius = rx, center = anchor)
+        }
     }
 }

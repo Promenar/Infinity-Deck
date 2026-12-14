@@ -148,7 +148,8 @@ class DesktopWave2S2Runtime internal constructor(
     }
     val sshPrompts = com.promenar.infinity.data.ssh.SshUserPromptBroker()
     internal val ssh = SshRuntime(graph.sshHostStore, liveOutput = live, vault = vault)
-    private val runner = DesktopS2CommandExecutor(graph.seatbeltExecutor, paths)
+    private val userSkillsDir = graph.platformPaths.filesDir.resolve("agent_skills")
+    private val runner = DesktopS2CommandExecutor(graph.seatbeltExecutor, paths, userSkillsDir = userSkillsDir)
     private val searchClient = HttpClient(OkHttp) { engine { preconfigured = http } }
     private val search = WebSearchContextProvider(graph.platformServices.preferences.open("infinity_search"), searchClient, graph.secretStore)
     private val workspace = graph.indexedWorkspace
@@ -438,6 +439,8 @@ class DesktopWave2S2Runtime internal constructor(
             skillRegistry = skillRegistry, toolResolver = resolver, presentationStore = presentations, skillCatalog = skillCatalog,
             workspaceRepository = workspace, externalFolders = mounts, outputStore = output, interactionStore = interactions, sshRuntime = ssh,
             compactionService = contextCompactionService, sessionWorkspace = graph::resolveS2Workspace,
+            builtinWorkspacePathProvider = { workingDirectory(it).path },
+            builtinUserSkillsPathProvider = { userSkillsDir.canonicalFile.path },
             mediaContextLoader = ViewedMediaContextLoader(mediaViewer, ::mediaTarget),
             composerQueueStore = graph.composerQueueStore, stateBoardRepository = graph.stateBoardRepository,
             productionRepository = graph.productionRepository, runModeCheck = { null }, platformToolTarget = ::approvalTarget, askUserLedger = questions,

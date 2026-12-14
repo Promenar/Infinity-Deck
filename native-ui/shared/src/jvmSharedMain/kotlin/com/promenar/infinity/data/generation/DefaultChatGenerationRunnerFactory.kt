@@ -77,6 +77,8 @@ internal class DefaultChatGenerationRunnerFactory(
     private val cleanupGate: com.promenar.infinity.data.session.SessionExecutionGate? = null,
     private val cleanupDispatcher: kotlinx.coroutines.CoroutineDispatcher = generationCleanupDispatcher,
     private val comfyRepository: com.promenar.infinity.data.mediagen.comfy.ComfyRepository? = null,
+    private val builtinWorkspacePathProvider: (suspend (String) -> String?)? = null,
+    private val builtinUserSkillsPathProvider: (() -> String?)? = null,
 ) : GenerationRunnerFactory {
     override fun create(request: GenerationRequest, taskId: String): GenerationRunner =
         ChatGenerationRunner(createRuntime(request.sessionId, taskId),
@@ -129,6 +131,8 @@ internal class DefaultChatGenerationRunnerFactory(
             runModeCheck = runModeCheck,
             platformToolTarget = platformToolTarget,
             builtinFiles = builtinFiles,
+            builtinWorkspacePathProvider = builtinWorkspacePathProvider,
+            builtinUserSkillsPathProvider = builtinUserSkillsPathProvider,
             askUserLedger = askUserLedger,
             secretInputLedger = secretInputLedger,
             subagentCompletions = subagentCompletions,

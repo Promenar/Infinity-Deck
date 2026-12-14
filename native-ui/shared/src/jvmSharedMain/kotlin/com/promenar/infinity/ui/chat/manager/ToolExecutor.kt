@@ -124,7 +124,7 @@ class ToolExecutor internal constructor(
             if (persisted != null) {
                 val state = activeLedger.state(key)
                 if (state !in setOf(ToolLedgerState.PENDING_APPROVAL, ToolLedgerState.APPROVED, ToolLedgerState.RUNNING)) continue
-                ToolCallDiagnostic(key, tc.name, session.runMode).track {
+                ToolCallDiagnostic(key, tc.name, session.runMode.effectiveForPlatform()).track {
                     val results = activeLedger.terminalizeWithResults(setOf(ToolTerminalRequest(key, tc.name, targetMsg.thoughtSignature,
                         interruptionReason = reason)), ToolLedgerState.CANCELLED)
                     if (results.isNotEmpty()) {
@@ -134,7 +134,7 @@ class ToolExecutor internal constructor(
                     results.forEach { messageManager.mirrorPersistedMessage(sessionId, it) }
                 }
             } else {
-                ToolCallDiagnostic(key, tc.name, session.runMode).track {
+                ToolCallDiagnostic(key, tc.name, session.runMode.effectiveForPlatform()).track {
                     finishInvalidCall(activeLedger, key, targetMsg, tc, ToolPreflight.Invalid(
                         identity = rejectedIdentity(tc), persistedIdentity = null, feedback = reason,
                     ))
@@ -174,7 +174,7 @@ class ToolExecutor internal constructor(
         val admittedCalls = toolCalls.filter { call ->
             if (session.options.toolsEnabled || sessionAllowedTools.any { it.function.name == call.name }) true
             else {
-                ToolCallDiagnostic(ToolExecutionKey(sessionId, targetMsg.id, call.id), call.name, session.runMode).track {
+                ToolCallDiagnostic(ToolExecutionKey(sessionId, targetMsg.id, call.id), call.name, session.runMode.effectiveForPlatform()).track {
                     messageManager.addMessage(sessionId, Message(
                         id = "tool_shield_${java.util.UUID.randomUUID()}", role = MessageRole.TOOL,
                         toolCallId = call.id, parentMessageId = targetMsg.id, name = call.name,
@@ -201,7 +201,7 @@ class ToolExecutor internal constructor(
                 break
             }
             val key = ToolExecutionKey(sessionId, targetMsgId, tc.id)
-            val diagnostic = ToolCallDiagnostic(key, tc.name, session.runMode)
+            val diagnostic = ToolCallDiagnostic(key, tc.name, session.runMode.effectiveForPlatform())
             diagnostic.track {
                 val persistedIdentity = activeLedger.invocationIdentity(key)
                 val preflight = preflight(
@@ -283,7 +283,7 @@ class ToolExecutor internal constructor(
     ) {
         val available = toolResolver.resolveForExecution(session)
         for (call in calls.distinctBy { it.id }) {
-            val diagnostic = ToolCallDiagnostic(ToolExecutionKey(session.id, targetMessage.id, call.id), call.name, session.runMode)
+            val diagnostic = ToolCallDiagnostic(ToolExecutionKey(session.id, targetMessage.id, call.id), call.name, session.runMode.effectiveForPlatform())
             diagnostic.track {
                 val preflight = preflight(call, null, preparedTools, requiresApproval = false)
                 val valid = preflight as? ToolPreflight.Valid

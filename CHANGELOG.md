@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **macOS 桌面端运行栏椭圆光晕修复与命令沙箱/技能/系统提示词环境对齐**：
+  - **修复桌面端运行栏浅蓝硬切色带**：修复 `ComposerSurfaceDesktop` 对画布直接套 `scale(1f, ry / rx)` 压扁 `drawRect` 导致的宽屏顶部条状色带，改为先 `clipRect` 裁切浮岛边界再对半径 `rx` 的径向圆做纵向缩放绘制，并新增 900×140 Skia 像素级防硬切回归单测，视觉与 Android 端保持一致。
+  - **补齐桌面命令工具链 `PATH`、真实 `HOME` 与 `xcrun_db` 沙箱放行**：在 `DesktopS2CommandExecutor` 新增进程级缓存的 macOS 登录 Shell `PATH` 采集与常见工具目录合并（覆盖 `/opt/homebrew/bin`、`~/.local/bin`、`/Library/Developer/CommandLineTools/usr/bin` 等），注入真实 `HOME`、`SHELL=/bin/zsh`、`INFINITY_WORKSPACE`、`INFINITY_SKILLS`、`TMPDIR` 与 `XDG_CACHE_HOME`；`git_exec` 与 `python_exec` 优先解析宿主机原生二进制并支持导入工作区模块；在 `MacSeatbeltProfileBuilder` 新增极窄 `^/private/var/folders/[^/]+/[^/]+/T/xcrun_db` 写放行，彻底消除 Apple `git` 垫片报错。
+  - **开放同步用户技能目录只读与跨端恢复私有工作区例外**：在 `MacSeatbeltProfileBuilder` 按严格 SBPL 优先级放行 `agent_skills` 只读（保持禁写，并将 `.ssh`、`Keychains`、`db`/`prefs`/`secret-index.json` 置底最高优先级防符号链接绕过），同时对新建 `workspaces/<id>` 与跨端恢复 `no-backup/backup-restore-runtime-v1/...` 私有工作区保留自身子树例外；在 `DefaultChatGenerationRuntime` 与 `DesktopWave2S2Runtime` 统一按平台有效模式回传真实工作区与用户技能路径。
+  - **桌面系统提示词、命令工具描述与诊断模式对齐**：在 `SystemPromptSections`、`BuiltinExecSkills` 与 `GitExecSkill` 按 `defaultPlatformCapabilities().isDesktop` 区分 macOS 桌面（Seatbelt `/bin/zsh`、宿主机 `PATH`/`python3`/`git`、`$INFINITY_SKILLS`）与 Android 契约（Android 路径零退化）；在 `ToolExecutor` 全量诊断入口统一记录 `session.runMode.effectiveForPlatform()`，消除 `tool.start` 与 `tool.end` 模式分裂。
 - **macOS 桌面端语言热切换、本地 `stdio` MCP 与 Chrome DevTools 软预置、跨设备扫码接收及低内存运行优化**：
   - **运行时中英双语切换**：在 `DesktopPlatformLocaleController` 中规范化 `zh`/`en` 与 macOS `zh_Hans_*` 区域标签，并将 `Locale` 同步接入 `DesktopAppEnvironment`、`Main.kt` 菜单栏、`DesktopAppRoot` 左侧导航轨与 `⌘K` 命令面板，设置页切换语言后即时刷新全界面资源而不丢失窗口与运行态。
   - **移除桌面端内置交互式浏览器，接入本地 `stdio` MCP 与 Chrome DevTools 软预置**：在 `PlatformCapabilities` 中拆分 `supportsBuiltInBrowser`（Desktop `false`、Android `true`）与 `supportsLocalStdioMcp`（Desktop `true`、Android `false`），隐藏桌面端检视器浏览器页签及 `browser_*` 工具（保留 `web_search`、`web_fetch` 与离屏图表/PDF 渲染）；落地 `DesktopStdioMcpPool`（JSON-RPC 2.0 `initialize`/`tools/list`/`tools/call`、Schema 清洗与干净关闭）及首次软预置条目 `Chrome DevTools`（默认关闭、自动复用本机已缓存的 `chrome-devtools-mcp`），在 MCP 管理页提供远程 HTTP / 本地命令（`stdio`）切换、一键填入与 `chrome://inspect/#remote-debugging` 复制指引；Android 端保持纯 HTTP 策略零回归。

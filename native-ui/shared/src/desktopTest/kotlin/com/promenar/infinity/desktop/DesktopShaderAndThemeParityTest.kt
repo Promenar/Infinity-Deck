@@ -1,6 +1,16 @@
 package com.promenar.infinity.desktop
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.ui.chat.drawDesktopAmbientWashEllipse
 import com.promenar.infinity.ui.common.motion.ComposerHaloAgslSource
 import com.promenar.infinity.ui.common.motion.RoundedRingHaloAgslSource
 import com.promenar.infinity.ui.common.motion.createPlatformRuntimeShader
@@ -71,6 +81,50 @@ class DesktopShaderAndThemeParityTest {
         assertThat(shader.toComposeShaderBrush()).isNotNull()
         val nonZeroAlphaPixels = renderAndCountVisiblePixels(shader.makeSkiaShader(), width = 220, height = 96)
         assertThat(nonZeroAlphaPixels).isGreaterThan(1000)
+    }
+
+    @Test
+    fun `桌面端浮岛环境光椭圆绘制在宽屏运行栏下方平滑衰减无硬截断色带`() {
+        val width = 900
+        val height = 140
+        val image = ImageBitmap(width, height)
+        val drawScope = CanvasDrawScope()
+        val anchor = Offset(x = 800f, y = 24f)
+        val rx = width * 0.78f
+        val ry = height * 0.95f
+
+        drawScope.draw(
+            density = Density(1f),
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = ComposeCanvas(image),
+            size = Size(width.toFloat(), height.toFloat()),
+        ) {
+            drawDesktopAmbientWashEllipse(
+                color = Color(0xFF2F80ED),
+                alpha = 0.24f,
+                anchor = anchor,
+                rx = rx,
+                ry = ry,
+            )
+        }
+
+        val pixels = image.toPixelMap()
+        val sampleX = 800
+        val topAlpha = pixels[sampleX, 4].alpha
+        val centerAlpha = pixels[sampleX, 24].alpha
+        val midAlpha = pixels[sampleX, 72].alpha
+        // 顶部与中下部均应存在平滑延续的柔光（修复前 y<19 与 y>49 会被压扁矩形硬截断成 0）。
+        assertThat(centerAlpha).isGreaterThan(0.20f)
+        assertThat(topAlpha).isGreaterThan(0.15f)
+        assertThat(midAlpha).isGreaterThan(0.10f)
+
+        // 沿纵向任意相邻像素行不得出现突兀的硬切跳变。
+        var maxDelta = 0f
+        for (y in 1 until height) {
+            val delta = kotlin.math.abs(pixels[sampleX, y].alpha - pixels[sampleX, y - 1].alpha)
+            if (delta > maxDelta) maxDelta = delta
+        }
+        assertThat(maxDelta).isLessThan(0.02f)
     }
 
     private fun renderAndCountVisiblePixels(

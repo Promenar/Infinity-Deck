@@ -4,9 +4,11 @@ import com.promenar.infinity.data.branch.BranchPlanProtocol
 import com.promenar.infinity.data.repository.interactiveToolNames
 import com.promenar.infinity.domain.ask.AskUserLimits
 import com.promenar.infinity.domain.branch.BranchLimits
+import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.domain.secret.SecretIoLimits
 import com.promenar.infinity.domain.tool.hasAsyncInteractiveWait
+import com.promenar.infinity.platform.defaultPlatformCapabilities
 import com.promenar.infinity.ui.chat.manager.AskUserProtocol
 import com.promenar.infinity.ui.chat.manager.skills.SecretRequestProtocol
 
@@ -228,6 +230,8 @@ internal class DefaultChatGenerationRuntime(
     /** 回合结束时扫描制作项目的未登记文件；在应用作用域异步执行，失败不影响本轮结果。 */
     private val productionTurnEnd: (suspend (String) -> Unit)? = null,
     private val comfyRepository: com.promenar.infinity.data.mediagen.comfy.ComfyRepository? = null,
+    private val builtinWorkspacePathProvider: (suspend (String) -> String?)? = null,
+    private val builtinUserSkillsPathProvider: (() -> String?)? = null,
 ) : ChatGenerationRuntime {
     private var interactionMode = com.promenar.infinity.domain.generation.GenerationInteractionMode.INTERACTIVE
     private val compactionTurnState = ContextCompactionTurnState()
@@ -566,10 +570,10 @@ internal class DefaultChatGenerationRuntime(
             tools = tools.ifEmpty { null },
             maxTokens = session.inferenceParams.withDefaults(config.inferenceDefaults()).maxTokens,
         )
-        val isBuiltinRun = (session.runMode ?: com.promenar.infinity.domain.model.SessionRunMode.BUILTIN) == com.promenar.infinity.domain.model.SessionRunMode.BUILTIN
-        val builtinWorkspacePath = if (isBuiltinRun) runCatching { builtinFiles?.workingDirectory(sessionId) }.getOrNull() else null
+        val isBuiltinRun = usesBuiltinPromptPaths(session.runMode)
+        val builtinWorkspacePath = if (isBuiltinRun) resolveBuiltinWorkspacePath(sessionId) else null
         val builtinPrivateWorkspacePath = if (isBuiltinRun) runCatching { builtinFiles?.privateWorkspacePath(sessionId) }.getOrNull() else null
-        val builtinUserSkillsPath = if (isBuiltinRun) builtinFiles?.userSkillsRealPath else null
+        val builtinUserSkillsPath = if (isBuiltinRun) resolveBuiltinUserSkillsPath() else null
         val context = contextBuilder.buildContext(ContextBuilderParams(
             sessionId = sessionId,
             content = lastUser?.contentForModel().orEmpty(),
@@ -611,6 +615,20 @@ internal class DefaultChatGenerationRuntime(
         val prompt: PromptRequest,
         val systemPrompt: String,
     )
+
+    private fun usesBuiltinPromptPaths(storedRunMode: SessionRunMode?): Boolean {
+        // Android 渠道继续按已存模式决定内置路径注入，桌面按运行时映射决定。
+        val runMode = if (defaultPlatformCapabilities().isDesktop) storedRunMode.effectiveForPlatform() else storedRunMode
+        return (runMode ?: SessionRunMode.BUILTIN) == SessionRunMode.BUILTIN
+    }
+
+    private suspend fun resolveBuiltinWorkspacePath(sessionId: String): String? =
+        runCatching { builtinFiles?.workingDirectory(sessionId) }.getOrNull()
+            ?: runCatching { builtinWorkspacePathProvider?.invoke(sessionId) }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull()
+
+    private fun resolveBuiltinUserSkillsPath(): String? =
+        builtinFiles?.userSkillsRealPath ?: runCatching { builtinUserSkillsPathProvider?.invoke() }.getOrNull()
 
     internal suspend fun compactNow(sessionId: String, onProgress: (ContextCompactionStage) -> Unit): ContextCompactionResult {
         manualCompaction = true
@@ -772,10 +790,10 @@ internal class DefaultChatGenerationRuntime(
             ?: agentConfig.modelId.takeIf(String::isNotBlank)
             ?: ProviderManager.getInstance().getMainConfiguredModelId().orEmpty()
         val effectiveRagOptions = session.ragOptions ?: RagOptions()
-        val isBuiltinTurn = (session.runMode ?: com.promenar.infinity.domain.model.SessionRunMode.BUILTIN) == com.promenar.infinity.domain.model.SessionRunMode.BUILTIN
-        val turnBuiltinWorkspacePath = if (isBuiltinTurn) runCatching { builtinFiles?.workingDirectory(request.sessionId) }.getOrNull() else null
+        val isBuiltinTurn = usesBuiltinPromptPaths(session.runMode)
+        val turnBuiltinWorkspacePath = if (isBuiltinTurn) resolveBuiltinWorkspacePath(request.sessionId) else null
         val turnBuiltinPrivatePath = if (isBuiltinTurn) runCatching { builtinFiles?.privateWorkspacePath(request.sessionId) }.getOrNull() else null
-        val turnBuiltinSkillsPath = if (isBuiltinTurn) builtinFiles?.userSkillsRealPath else null
+        val turnBuiltinSkillsPath = if (isBuiltinTurn) resolveBuiltinUserSkillsPath() else null
         val params = ContextBuilderParams(
             sessionId = request.sessionId,
             stateExcludedMessageIds = request.messageIdsToReplace,

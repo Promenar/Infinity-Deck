@@ -8,6 +8,7 @@ import com.promenar.infinity.domain.storage.SftpRemoteMountSpec
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.tool.LinuxExecRouting
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.platform.defaultPlatformCapabilities
 
 /**
  * System Prompt 的固定段落与应用运行环境事实；助手角色与风格来自用户填写的提示词。
@@ -24,15 +25,16 @@ object SystemPromptSections {
         }
     }
 
-    private fun StringBuilder.appendRuntimeIdentity(modelId: String?, role: String) {
+    private fun StringBuilder.appendRuntimeIdentity(modelId: String?, role: String, isDesktop: Boolean) {
         appendLine("## Runtime Environment")
         appendLine("- Environment: ${AppBrand.DISPLAY_NAME}")
-        appendLine("- 你是 ${AppBrand.DISPLAY_NAME} 的${role}，运行在 Android 应用内。")
+        val platform = if (isDesktop) "macOS 桌面应用" else "Android 应用"
+        appendLine("- 你是 ${AppBrand.DISPLAY_NAME} 的${role}，运行在 ${platform}内。")
         modelId?.takeIf(String::isNotBlank)?.let { appendLine("- Model: $it") }
     }
 
-    fun chatRuntimeEnvironment(modelId: String?): String = buildString {
-        appendRuntimeIdentity(modelId, "助手")
+    fun chatRuntimeEnvironment(modelId: String?, isDesktop: Boolean = defaultPlatformCapabilities().isDesktop): String = buildString {
+        appendRuntimeIdentity(modelId, "助手", isDesktop)
     }
 
     fun runtimeEnvironment(
@@ -43,8 +45,9 @@ object SystemPromptSections {
         workspace: com.promenar.infinity.data.workspace.SessionWorkspace? = null,
         builtinWorkspacePath: String? = null,
         builtinUserSkillsPath: String? = null,
+        isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
     ): String = buildString {
-        val linux = runMode == SessionRunMode.LINUX
+        val linux = !isDesktop && runMode == SessionRunMode.LINUX
         val configuredWorkspace = when (workspace) {
             is com.promenar.infinity.data.workspace.SessionWorkspace.Directory -> workspace.workspace
             is com.promenar.infinity.data.workspace.SessionWorkspace.Unavailable -> workspace.workspace
@@ -62,7 +65,17 @@ object SystemPromptSections {
             else -> "\$INFINITY_WORKSPACE"
         }
         val userSkills = if (linux) "/mnt/skills" else builtinUserSkillsPath?.takeIf(String::isNotBlank) ?: "\$INFINITY_SKILLS"
-        appendRuntimeIdentity(modelId, "智能体")
+        appendRuntimeIdentity(modelId, "智能体", isDesktop)
+        if (isDesktop) {
+            appendLine("- 本会话运行模式：macOS 桌面内置（Seatbelt 沙箱）；权限档：${if (mode == com.promenar.infinity.domain.model.ExecutionMode.WORKSPACE) "按风险审批" else "免批准"}。")
+            appendLine("- 应用工作区：$root（命令中使用 \$INFINITY_WORKSPACE）；文件工具和命令使用同一真实路径，相对路径从此处解析。")
+            appendLine("- 成果文件按项目规则放入工作区中的合适子目录。")
+            appendLine("- 用户技能：$userSkills（命令中通过 \$INFINITY_SKILLS 只读访问）；目录型工作区的项目技能：${root.trimEnd('/')}/.agents/skills；私有会话不扫描项目技能。")
+            appendLine("- 内置只读技能：${BUILTIN_SKILL_VIRTUAL_DIR}/SKILL.md，仅技能读取工具可读。")
+            appendLine("- 宿主机上的 Codex CLI、Claude Code 及 ~/.codex、~/.claude 属于第三方工具。不要修改这些规则来改变当前助手的行为或配置。")
+            appendLine("- 管理技能、规则或说明自身能力与权限时，先用 activate_skill(name=\"infinity-deck\") 读取内置指南；具体审批与关键运行数据规则见下方权限段。")
+            return@buildString
+        }
         appendLine("- 本会话运行模式：${if (linux) "Linux" else "内置"}；权限档：${if (mode == com.promenar.infinity.domain.model.ExecutionMode.WORKSPACE) "按风险审批" else "免批准"}；Linux：${if (linuxAvailable) "可用" else "不可用"}。")
         appendLine("- 应用工作区：$root；" + if (linux) "私有会话另有 /home/session；命令起始目录以 INFINITY_WORKSPACE 为准。" else "文件工具与命令共用该真实路径；相对路径（不带前导 /）相对此目录，禁用 /skills、/session 等旧虚拟前缀。")
         appendLine("- 成果文件：已设定工作区时，遵循项目规则放入工作区内合适的子目录；未设定工作区时放入会话文件夹，并按用途使用子目录。")
@@ -85,8 +98,13 @@ object SystemPromptSections {
     /** Linux 环境细节只放在 shell_exec 的工具说明里；系统提示与其它命令工具只给这一句指向，避免同一请求携带多份。 */
     const val LINUX_SHELL_POINTER = "shell_exec 与 python_exec 在本会话的 Alpine Linux 中运行；软件安装、路径、伪终端、后台任务与 infinity-wake 的规则见 shell_exec 工具说明。"
 
-    fun shellRuntimeGuidance(state: LinuxRuntimeState, runMode: SessionRunMode = SessionRunMode.BUILTIN): String =
-        if (runMode == SessionRunMode.LINUX) LINUX_SHELL_POINTER +
+    fun shellRuntimeGuidance(
+        state: LinuxRuntimeState,
+        runMode: SessionRunMode = SessionRunMode.BUILTIN,
+        isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
+    ): String =
+        if (isDesktop) "shell_exec 在 macOS Seatbelt 沙箱中使用 /bin/zsh。PATH 优先采用宿主机登录 PATH，并补入已安装的 Homebrew 与用户 CLI 目录；用 command -v 核对命令入口。\$INFINITY_WORKSPACE 与 \$TMPDIR 可写，真实家目录（\$HOME）默认只读，~/.ssh、钥匙串、应用数据库与凭据由内核沙箱隔离。\$INFINITY_SKILLS 是只读用户技能目录。"
+        else if (runMode == SessionRunMode.LINUX) LINUX_SHELL_POINTER +
             if (state is LinuxRuntimeState.Ready) "" else "当前 Linux 环境不可用，需由用户在会话中修复或手动切换模式。"
         else "shell_exec 在本会话固定使用系统 /system/bin/sh；不能安装系统软件包。临时文件请用 \$TMPDIR（Android 无可写 /tmp）；命令起始目录 \$INFINITY_WORKSPACE 与文件工具使用同一套真实 Android 路径，命令输出直接保留真实路径。"
 
@@ -99,20 +117,33 @@ object SystemPromptSections {
         mode: com.promenar.infinity.domain.model.ExecutionMode,
         linuxState: LinuxRuntimeState = LinuxExecRouting.state,
         runMode: SessionRunMode = SessionRunMode.BUILTIN,
+        isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
     ): String = buildString {
         appendLine("## Permissions and Runtime Data")
-        if (runMode == SessionRunMode.LINUX) {
+        if (!isDesktop && runMode == SessionRunMode.LINUX) {
             appendLine("- Linux rootfs 变更在按风险审批档需审批，免批准档免批。Linux 装包属正常使用，/root 不进入备份。")
         }
-        appendLine("- 内置 shell_exec、python_exec 与 Linux 命令以应用 Android UID 运行，有权访问应用数据。按风险审批是工具策略，无进程路径沙盒。termux_exec 用 Termux 身份，SSH 在远端执行。")
-        if (mode == com.promenar.infinity.domain.model.ExecutionMode.WORKSPACE) {
-            appendLine("- 按风险审批档：严格解析的零副作用只读 shell_exec 命令免批，其余 shell_exec、python_exec、termux_exec、SSH 执行与交互、SFTP 传输、browser_eval、job_input、删除和工作区外写入需审批。")
+        if (isDesktop) {
+            appendLine("- shell_exec、python_exec 与 git_exec 都受 macOS Seatbelt 内核沙箱限制。仅工作区和受控临时目录可写，用户技能仅可读，应用数据库、偏好、日志与凭据隔离。SSH 在远端执行。")
         } else {
-            appendLine("- 免批准档：常规命令、删除与工作区外写入免逐次审批。")
+            appendLine("- 内置 shell_exec、python_exec 与 Linux 命令以应用 Android UID 运行，有权访问应用数据。按风险审批是工具策略，无进程路径沙盒。termux_exec 用 Termux 身份，SSH 在远端执行。")
+        }
+        if (mode == com.promenar.infinity.domain.model.ExecutionMode.WORKSPACE) {
+            if (isDesktop) {
+                appendLine("- 按风险审批档：严格解析的零副作用只读 shell_exec 与安全只读 git_exec 免批。其余命令、SSH 执行与交互、SFTP 传输、browser_eval、job_input、删除和工作区外文件写入需审批。")
+            } else {
+                appendLine("- 按风险审批档：严格解析的零副作用只读 shell_exec 命令免批，其余 shell_exec、python_exec、termux_exec、SSH 执行与交互、SFTP 传输、browser_eval、job_input、删除和工作区外写入需审批。")
+            }
+        } else {
+            appendLine(if (isDesktop) "- 免批准档：常规命令、删除与工作区外文件写入免逐次审批；命令仍受 Seatbelt 路径限制。" else "- 免批准档：常规命令、删除与工作区外写入免逐次审批。")
         }
         appendLine("- 审批被拒后不得重试同一操作或改换参数、工具、环境或子代理绕过。")
-        appendLine("- 两档均硬拦截针对系统根、Android 共享存储根、应用数据根、Linux 系统根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。")
+        appendLine(if (isDesktop) "- 两档均硬拦截工具策略识别的针对系统根、应用数据根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。" else "- 两档均硬拦截针对系统根、Android 共享存储根、应用数据根、Linux 系统根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。")
         appendLine("- 两档均逐次审批：install_skill、技能目录变更、ComfyUI 配置或模板变更与 fixed_overrides、SSH 主机配置、schedule_create、request_knowledge_access、resolve_startup_issue，及许可会话族之外的查询与读取。agents_write 每次都需用户审批且不可限时免批，修改从下一轮生效。")
+        if (isDesktop) {
+            appendLine("- 修改用户技能使用文件工具并经审批，整包安装或替换用 install_skill。完整审批矩阵见内置 infinity-deck。")
+            return@buildString
+        }
         appendLine("- 关键运行数据 databases/（含 infinity_v2.db）、shared_prefs/、no_backup/ 与诊断日志（files/infinity_diagnostics.jsonl、files/infinity_logs.txt、files/diag-keep）仅供文件工具只读自诊断，写删硬拒。用命令修改前须说明目的与影响并取得用户明确书面同意，审批卡不可替代。infinity_encrypted_secrets.xml* 读写全硬拒，禁止用命令绕开。")
         appendLine("- 用户技能 files/agent_skills/（Linux 为 /mnt/skills）用文件工具逐次审批，只需审批卡，无需另取书面同意。整包安装或替换用 install_skill，禁止用命令绕过审批。files/python-user 装 pip 包属正常使用。")
         appendLine("- 内置命令的 runtime_changes 是事后检测，runtime_scan_notes 列出跳过的扫描。无报告不能证明无变更。完整审批矩阵与安装细则见内置 infinity-deck。")
@@ -152,6 +183,7 @@ object SystemPromptSections {
         filePathPresenter: com.promenar.infinity.data.workspace.WorkspaceFilePathPresenter = com.promenar.infinity.data.workspace.workspaceFilePathPresenter(runMode),
         builtinWorkspacePath: String? = null,
         builtinPrivateWorkspacePath: String? = null,
+        isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
     ): String = buildString {
         appendLine("## Tool Use")
         appendLine("- 仅通过原生函数接口调用工具，参数用符合 Schema 的 JSON 对象。仅在需补充事实、计算或操作时调用。")
@@ -161,7 +193,11 @@ object SystemPromptSections {
             com.promenar.infinity.domain.secret.SecretIoLimits.SHOW_TOOL_NAME in toolNames) {
             appendLine("### 保密信息输入与输出")
             appendLine("- 需要用户提供密码、令牌或密钥时调用 request_secret，不要用 ask_user 或普通消息索取，不要让用户粘贴到聊天里。默认阻塞等待，须单独调用，同批其它调用不会执行。")
-            appendLine("- 命令会产生保密信息时用 capture_secret 捕获到本会话保密库，后续用同名环境变量 \$NAME 引用，需要交给用户时调用 show_secret。")
+            if (isDesktop) {
+                appendLine("- 命令可以用同名环境变量 \$NAME 引用会话保密库中的保密值，需要交给用户时调用 show_secret。")
+            } else {
+                appendLine("- 命令会产生保密信息时用 capture_secret 捕获到本会话保密库，后续用同名环境变量 \$NAME 引用，需要交给用户时调用 show_secret。")
+            }
             appendLine("- 不要用 echo、cat、base64 等方式输出保密值，不要写进文件、提交信息或日志。session_env 只做逻辑隔离，能写入 Git、SSH 或服务商凭据时优先使用这些去向。")
         }
         if (com.promenar.infinity.domain.ask.AskUserLimits.TOOL_NAME in toolNames) {
@@ -192,16 +228,21 @@ object SystemPromptSections {
             }
             if ("memory_forget" in toolNames) appendLine("- 发现记忆有误或已经过时时，用 memory_forget 按 id 删除。")
         }
-        val usesLinux = runMode == SessionRunMode.LINUX
-        if ("shell_exec" in toolNames) {
-            appendLine("- " + shellRuntimeGuidance(linuxState, runMode))
+        val usesLinux = !isDesktop && runMode == SessionRunMode.LINUX
+        if (isDesktop) {
+            if ("shell_exec" in toolNames) appendLine("- " + shellRuntimeGuidance(linuxState, runMode, isDesktop))
+            if ("python_exec" in toolNames) appendLine("- python_exec 使用宿主机 python3，在工作区执行，可导入工作区内的 Python 模块。")
+            if ("git_exec" in toolNames) appendLine("- 常规 Git 操作用 git_exec，在工作区内调用宿主机 git。")
+        } else if ("shell_exec" in toolNames) {
+            appendLine("- " + shellRuntimeGuidance(linuxState, runMode, isDesktop))
             if (!usesLinux) {
                 appendLine("- python_exec 与 python_sandbox 使用打包 Python。Sideload arm64 将 APK 提供的 git、ffmpeg、ffprobe、rg、fd、jq、sqlite3、zstd、bsdtar、rsync 置于 PATH 前端，直接使用。用 command -v 查询实际入口。")
                 if ("git_exec" in toolNames) appendLine("- 常规 Git 操作优先用 git_exec。原生 Git 经应用代理访问 HTTPS 和 SSH 远端。")
             }
         }
         if (toolNames.any { it == "sftp_upload" || it == "sftp_download" }) {
-            appendLine("- 二进制或大文件用 sftp_upload/sftp_download（最多 4 GiB），文本小改动用 sftp_read/sftp_write；local_scope 默认 workspace，Play 版及非 Linux 会话不可用 linux 范围。")
+            val scope = if (isDesktop) "local_scope 使用 workspace。" else "local_scope 默认 workspace，Play 版及非 Linux 会话不可用 linux 范围。"
+            appendLine("- 二进制或大文件用 sftp_upload/sftp_download（最多 4 GiB），文本小改动用 sftp_read/sftp_write；$scope")
         }
         if ("remote_mount_archive" in toolNames || "remote_mount_download" in toolNames) {
             val tools = listOf("remote_mount_archive", "remote_mount_download").filter { it in toolNames }.joinToString("、")
@@ -242,7 +283,11 @@ object SystemPromptSections {
                 val primaryDisplay = builtinWorkspacePath?.takeIf(String::isNotBlank)
                     ?: (workspace as? com.promenar.infinity.data.workspace.SessionWorkspace.Directory)?.root?.path
                     ?: "\$INFINITY_WORKSPACE"
-                appendLine("- 文件工具与 shell/Python 共用真实 Android 路径。当前主工作区：`$primaryDisplay`。路径写法唯一：工作区内文件可用不带前导 `/` 的相对路径（如 `notes/plan.md`）或完整真实路径；工作区外、真实路径挂载与用户技能使用完整真实路径；禁止使用已废除的伪前导 `/`（如 `/notes/plan.md`、`/skills/...`、`/session/...`）或 `..`。仅无 POSIX 路径的逻辑挂载（`/mnt/knowledge`、SAF `/mnt/<别名>`）保留 `/mnt/...` 前缀。文件工具接受 `path` 或 `uuid`。")
+                if (isDesktop) {
+                    appendLine("- 文件工具与 shell/Python 共用真实 macOS 路径。当前主工作区：`$primaryDisplay`。工作区内可用相对路径或完整路径，工作区外的真实目录使用完整路径，逻辑挂载使用文件工具返回的路径。文件工具接受 `path` 或 `uuid`。")
+                } else {
+                    appendLine("- 文件工具与 shell/Python 共用真实 Android 路径。当前主工作区：`$primaryDisplay`。路径写法唯一：工作区内文件可用不带前导 `/` 的相对路径（如 `notes/plan.md`）或完整真实路径；工作区外、真实路径挂载与用户技能使用完整真实路径；禁止使用已废除的伪前导 `/`（如 `/notes/plan.md`、`/skills/...`、`/session/...`）或 `..`。仅无 POSIX 路径的逻辑挂载（`/mnt/knowledge`、SAF `/mnt/<别名>`）保留 `/mnt/...` 前缀。文件工具接受 `path` 或 `uuid`。")
+                }
             }
             appendLine("- Explore with `list_files` (use `depth` for subfolders) and `search_files` (`mode=content` greps file text). Do not invent paths or uuids.")
             appendLine("- Read before you edit. `read_file` prefixes each line with `N| `; that prefix is not file content, and `patch_file` line numbers refer to it.")
@@ -251,14 +296,14 @@ object SystemPromptSections {
             appendLine("- `move_file` moves or renames; `delete_file` permanently deletes items (requires approval in risk-approval mode; runs without approval in no-approval mode except for skill directories).")
         }
         if (toolNames.any { it in WORKSPACE_TOOLS || it in WORKSPACE_PROCESS_TOOLS || it.startsWith("remote_mount_") }) {
-            currentWorkspace(workspace, usesLinux, builtinWorkspacePath)?.let {
+            currentWorkspace(workspace, usesLinux, builtinWorkspacePath, isDesktop)?.let {
                 appendLine()
                 append(it)
             }
             if (workspaceChanged) {
                 appendLine("- Paths, uuids and hashes are scoped to the current workspace. After switching workspaces, list or read files again before reusing earlier values.")
             }
-            mountedFolders(mounts, usesLinux)?.let {
+            mountedFolders(mounts, usesLinux, isDesktop)?.let {
                 appendLine()
                 append(it)
             }
@@ -342,13 +387,14 @@ object SystemPromptSections {
     }
 
     /** 挂载别名与设备路径都由用户输入，截断后写入提示，避免挤占上下文。 */
-    private fun mountedFolders(mounts: List<com.promenar.infinity.domain.storage.ExternalMount>, usesLinux: Boolean): String? {
+    private fun mountedFolders(mounts: List<com.promenar.infinity.domain.storage.ExternalMount>, usesLinux: Boolean, isDesktop: Boolean): String? {
         val visible = mounts.filterNot { it.isUserSkills || usesLinux && it.sourceType != "real_path" &&
             !it.isKnowledgeBaseSource && !it.isSftpRemoteSource }.sortedBy { it.alias }
         if (visible.isEmpty()) return null
         return buildString {
             appendLine("### Mounted Folders")
-            if (usesLinux) appendLine("- 文件工具与 Linux 命令通过 `/mnt/<alias>/` 访问会话真实路径挂载，资料库使用 `/mnt/<alias>/`。")
+            if (isDesktop) appendLine("- 真实目录使用 macOS 路径，逻辑挂载由文件工具通过 `/mnt/<alias>/` 访问。")
+            else if (usesLinux) appendLine("- 文件工具与 Linux 命令通过 `/mnt/<alias>/` 访问会话真实路径挂载，资料库使用 `/mnt/<alias>/`。")
             else appendLine("- 真实路径挂载在文件工具与命令中统一直接使用设备真实路径；无 POSIX 路径的逻辑挂载（知识库、SAF、远程 SFTP）仅文件工具通过 `/mnt/<alias>/` 访问。")
             visible.forEach { mount ->
                 val alias = mount.alias.take(64)
@@ -358,7 +404,9 @@ object SystemPromptSections {
                 appendLine(when {
                     mount.isSftpRemoteSource && remoteSpec == null -> "- `/mnt/$alias/`：远程 SFTP 配置不可用，请用户检查挂载和 SSH 主机设置。"
                     remoteSpec != null && mount.unavailableReason != null -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias`），当前不可用；请用户检查 SSH 主机配置或网络连接。"
+                    remoteSpec != null && mount.readOnly && isDesktop -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias`，只读，逻辑挂载）。列目录/读小文本用文件工具，下载大文件到工作区用 `remote_mount_download`。"
                     remoteSpec != null && mount.readOnly -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias` · 只读 · 非本地 Linux 路径）。列目录/读小文本用文件工具，下载大文件到工作区用 `remote_mount_download`。"
+                    remoteSpec != null && isDesktop -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias`，可归档，逻辑挂载）。列目录/读小文本用文件工具，归档上传用 `remote_mount_archive`（返回远端校验 `sha256` 与 `size_bytes` 回执），下载/建目录/重命名/删除用对应 `remote_mount_*` 工具；写入均需逐次审批且默认拒绝覆盖已有不同文件。"
                     remoteSpec != null -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias` · 可归档 · 非本地 Linux 路径）。列目录/读小文本用文件工具，归档上传用 `remote_mount_archive`（返回远端校验 `sha256` 与 `size_bytes` 回执），下载/建目录/重命名/删除用对应 `remote_mount_*` 工具；写入均需逐次审批且默认拒绝覆盖已有不同文件。"
                     mount.unavailableReason != null -> "- `/mnt/$alias/`: currently unavailable; ask the user to check or re-authorize it."
                     mount.isKnowledgeBaseSource && mount.readOnly -> "- `/mnt/$alias/`：只读知识库。普通资料和原始录音 .wav 可读取；录音整理稿 .md 可带 expectedHash 版本化编辑并同步录音工作台。仅文件工具可访问，命令无法访问知识库挂载。"
@@ -367,6 +415,7 @@ object SystemPromptSections {
                     realPath != null && !usesLinux -> "- `${realPath.take(256)}`（挂载 `$alias`）：文件工具与命令共用该真实路径（禁止使用 `/mnt/$alias/`）。"
                     mount.readOnly -> "- `/mnt/$alias/`：只读；仅允许读取、列目录和搜索。"
                     realPath != null && usesLinux -> "- `/mnt/$alias/`：Linux 命令与文件工具使用同一路径。"
+                    isDesktop -> "- `/mnt/$alias/`：逻辑挂载，仅文件工具可访问。"
                     else -> "- `/mnt/$alias/`: file tools only. It was authorized through the system folder picker, so shell, Python and Termux commands cannot reach it."
                 })
             }
@@ -377,9 +426,16 @@ object SystemPromptSections {
         workspace: com.promenar.infinity.data.workspace.SessionWorkspace?,
         usesLinux: Boolean = false,
         builtinWorkspacePath: String? = null,
+        isDesktop: Boolean = false,
     ): String? = when (workspace) {
         null, com.promenar.infinity.data.workspace.SessionWorkspace.Private -> null
         is com.promenar.infinity.data.workspace.SessionWorkspace.Directory -> buildString {
+            if (isDesktop) {
+                val rootPath = builtinWorkspacePath?.takeIf(String::isNotBlank) ?: workspace.root.path
+                appendLine("### 当前工作区")
+                appendLine("- 当前会话使用「${workspace.workspace.displayName.take(64)}」的真实路径 `$rootPath`。文件工具的相对路径与命令起始目录均以此处为准。")
+                return@buildString
+            }
             if (workspace.kind == com.promenar.infinity.data.branch.BranchWorktreeWorkspaceResolver.KIND) {
                 appendLine("### 当前工作区")
                 appendLine("- 当前会话绑定 Git worktree `${workspace.workspace.location}`。文件工具的相对路径与命令起始目录均为此目录；/workspace 保留创建时的基础挂载，绝对路径使用原有 Linux 含义。")

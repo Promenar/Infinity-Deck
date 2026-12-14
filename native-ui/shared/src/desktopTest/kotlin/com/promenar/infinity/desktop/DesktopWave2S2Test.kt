@@ -22,8 +22,11 @@ import com.promenar.infinity.domain.jobs.BackgroundJobExitAction
 import com.promenar.infinity.domain.jobs.BackgroundJobRunner
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.model.effectiveForPlatform
+import com.promenar.infinity.utils.InfinityLogger
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -59,8 +62,13 @@ class DesktopWave2S2Test {
     }
 
     @Test
-    fun generationPersistsAssistantAndRealCalculatorReceipt() = runBlocking {
+    fun `同步 Linux 会话生成使用桌面路径且工具起止诊断模式一致`() = runBlocking {
         val calls = AtomicInteger()
+        val sessionId = "s2-session"
+        val callId = "calculator-${UUID.randomUUID()}"
+        val appPaths = paths()
+        val expectedSkills = appPaths.dataDir.resolve("agent_skills").canonicalPath
+        lateinit var expectedWorkspace: String
         val protocol = object : LlmProtocol {
             override val protocolType = ProtocolType.OpenAI_ChatCompletions
 
@@ -69,9 +77,14 @@ class DesktopWave2S2Test {
                     0 -> {
                         assertTrue(request.messages.any { it.role == "user" && it.content.contains("6 * 7") })
                         assertTrue(request.tools.orEmpty().any { it.function.name == "calculator" })
+                        val system = request.messages.filter { it.role == "system" }.joinToString("\n") { it.content }
+                        assertTrue("macOS 桌面内置（Seatbelt 沙箱）" in system)
+                        assertTrue(expectedWorkspace in system)
+                        assertTrue(expectedSkills in system)
+                        assertFalse("/mnt/skills" in system)
                         emit(StreamChunk.TextDelta("计算中"))
-                        emit(StreamChunk.ToolCallDelta("calculator-1", "calculator", """{"expression":"6 * 7"}""", 0))
-                        emit(StreamChunk.Completed(CompletionReason.TOOL_CALLS, listOf("calculator-1")))
+                        emit(StreamChunk.ToolCallDelta(callId, "calculator", """{"expression":"6 * 7"}""", 0))
+                        emit(StreamChunk.Completed(CompletionReason.TOOL_CALLS, listOf(callId)))
                     }
                     1 -> {
                         assertTrue(request.messages.any { it.role == "tool" && it.content.contains("42") })
@@ -95,23 +108,34 @@ class DesktopWave2S2Test {
                 UnifiedLlmClient({ config }, protocolFactory = { protocol })
         }
 
-        DesktopAppGraph.create(paths(), InMemoryEphemeralSecretStore(), s2Router = router).use { graph ->
-            seedSession(graph)
-            graph.wave2S2.prepareSession("s2-session")
-            graph.messageManager.addMessage("s2-session", Message("user-s2", MessageRole.USER, "计算 6 * 7"))
-            graph.messageManager.addMessage("s2-session", Message("assistant-s2", MessageRole.ASSISTANT, ""))
+        DesktopAppGraph.create(appPaths, InMemoryEphemeralSecretStore(), s2Router = router).use { graph ->
+            seedSession(graph, SessionRunMode.LINUX)
+            graph.wave2S2.prepareSession(sessionId)
+            expectedWorkspace = graph.wave2S2.workingDirectory(sessionId).canonicalPath
+            graph.messageManager.addMessage(sessionId, Message("user-s2", MessageRole.USER, "计算 6 * 7"))
+            graph.messageManager.addMessage(sessionId, Message("assistant-s2", MessageRole.ASSISTANT, ""))
             val request = GenerationRequest(
-                "s2-session", "assistant-s2", "user-s2", "计算 6 * 7", emptyList(), GenerationRuntimePolicy.BACKGROUND_ALLOWED,
+                sessionId, "assistant-s2", "user-s2", "计算 6 * 7", emptyList(), GenerationRuntimePolicy.BACKGROUND_ALLOWED,
             )
             val started = graph.wave2S2.start(request) as StartGenerationResult.Started
             val terminal = withTimeout(10_000) { graph.generationCoordinator.awaitTaskCompletion(request.sessionId, started.taskId) }
             assertEquals(GenerationPhase.COMPLETED, terminal?.phase)
-            val messages = graph.sessionRepository.getById(request.sessionId)!!.messages
+            val persistedSession = checkNotNull(graph.sessionRepository.getById(request.sessionId))
+            assertEquals("LINUX", graph.database.sessionDao().getById(sessionId)?.runMode)
+            assertEquals(SessionRunMode.LINUX, persistedSession.runMode)
+            assertEquals(SessionRunMode.BUILTIN, persistedSession.runMode.effectiveForPlatform())
+            val messages = persistedSession.messages
             assertTrue(messages.any { it.id == "user-s2" && it.content.contains("6 * 7") })
             assertTrue(messages.any { it.role == MessageRole.ASSISTANT && it.content.contains("答案是 42。") })
             assertTrue(messages.flatMap { it.executionSteps.orEmpty() }.any {
                 it.toolName == "calculator" && (it.content?.contains("42") == true)
             })
+            val diagnostic = InfinityLogger.diagnosticSnapshot().filter { it.fields["callId"] == callId }
+            for (event in listOf("tool.start", "tool.end")) {
+                val matches = diagnostic.filter { it.event == event }
+                assertTrue(matches.isNotEmpty(), event)
+                assertTrue(matches.all { it.fields["runMode"] == "BUILTIN" }, event)
+            }
             assertEquals(2, calls.get())
         }
     }
@@ -166,9 +190,9 @@ class DesktopWave2S2Test {
         DesktopAppGraph.createEphemeral(paths).use { assertTrue(it.skillRegistry.getAllSkills().isNotEmpty()) }
     }
 
-    private suspend fun seedSession(graph: DesktopAppGraph) {
+    private suspend fun seedSession(graph: DesktopAppGraph, runMode: SessionRunMode = SessionRunMode.BUILTIN) {
         graph.agentRepository.create(Agent("s2-agent", "S2"))
-        graph.sessionRepository.create(Session("s2-session", "s2-agent", modelId = "arithmetic", runMode = SessionRunMode.BUILTIN))
+        graph.sessionRepository.create(Session("s2-session", "s2-agent", modelId = "arithmetic", runMode = runMode))
     }
 
     private fun paths() = DesktopAppPaths.fromBaseDir(temporary.toRealPath().toFile())

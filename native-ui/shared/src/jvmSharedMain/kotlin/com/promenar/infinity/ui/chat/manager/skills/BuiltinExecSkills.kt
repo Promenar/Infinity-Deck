@@ -8,6 +8,7 @@ import com.promenar.infinity.domain.tool.ExecToolArguments
 import com.promenar.infinity.domain.tool.ToolRisk
 import com.promenar.infinity.domain.tool.ToolSchemaValidation
 import com.promenar.infinity.domain.tool.ToolSchemaValidator
+import com.promenar.infinity.platform.defaultPlatformCapabilities
 import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
 import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
 import kotlinx.coroutines.CancellationException
@@ -16,9 +17,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import java.util.UUID
 
-private fun workspaceNote(linux: Boolean = false): String =
-    if (com.promenar.infinity.platform.defaultPlatformCapabilities().isDesktop) {
-        "命令在以当前工作区为根的 macOS Seatbelt 沙箱中运行，只允许向工作区与受控临时目录写入。"
+private fun workspaceNote(linux: Boolean = false, isDesktop: Boolean = defaultPlatformCapabilities().isDesktop): String =
+    if (isDesktop) {
+        "命令在 macOS Seatbelt 沙箱中运行，可写入当前工作区（\$INFINITY_WORKSPACE）和临时目录（\$TMPDIR）。用户技能目录（\$INFINITY_SKILLS）只读，项目技能位于工作区 .agents/skills/。" +
+            "真实家目录默认只读，凭据与应用关键数据隔离。使用 background:true 启动后台任务，保持主命令在前台运行，并用 job_* 查询或管理任务。"
     } else "命令以本应用的 Android 用户运行，可访问应用数据，不受工作区路径约束；按风险审批档下严格解析的零副作用只读 shell 命令免审批，其余命令与脚本逐条审批，免批准档常规命令免审批，被拒后不要重复。针对系统根目录（/）、共享存储根目录（/sdcard、/storage/emulated/0）、应用数据根目录、Linux 系统根目录或未展开根目录变量的毁灭性删除/覆盖命令在两档下均直接硬拦截（EXEC_BLOCKED_CATASTROPHIC_COMMAND）且不可审批。修改 databases/、shared_prefs/、no_backup/ 或诊断日志前，必须向用户说明目的与影响并取得明确书面同意；修改用户技能改用技能真实路径下的文件工具，由审批卡确认，不用命令改 files/agent_skills/；files/python-user 的 pip 安装属于正常使用。结果 runtime_changes 报告关键数据元数据变化，runtime_scan_notes 说明扫描跳过。" +
     "background:true 立即返回后台任务号，任务不随生成取消；主命令须保持前台运行，退出时任务结束并清理子进程，不要自行守护化；检测结果在结束后的 job_status/job_wait 中提供。max_runtime_minutes 默认120、上限1440，后台不使用 timeout_seconds；on_exit 为 none/notify/wake，默认 notify，长任务优先 wake。私有根后台任务在快照中运行，结束合入，冲突保留到 jobs/；运行中日志通过状态查询发布。Play版只在应用前台保证运行。" +
     "命令直接读写会话工作区：删除或覆盖的文件无法恢复；结束后自动对账，结果的 workspace_changes 列出新增、修改、删除与移动的工作区路径。" +
@@ -30,19 +32,26 @@ private fun workspaceNote(linux: Boolean = false): String =
     "用户可在通知栏停止命令（error_code 为 EXEC_STOPPED，不要自动重试）。stdout、stderr 各保留尾部 32000 字符。"
 
 /** 本机命令由调用所属会话的固定运行模式选择后端。 */
-class ShellExecSkill(private val service: BuiltinExecService, private val jobs: com.promenar.infinity.data.jobs.BackgroundJobManager? = null) : SkillDefinition {
+class ShellExecSkill(
+    private val service: BuiltinExecService,
+    private val jobs: com.promenar.infinity.data.jobs.BackgroundJobManager? = null,
+    private val isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
+) : SkillDefinition {
     override val id = "shell_exec"
     override val name = id
     override val risk = ToolRisk.PROCESS
-    override val description: String get() = "在本机用系统 /system/bin/sh 执行命令（POSIX sh 与系统 toybox，可用命令随设备不同），无需 Termux；" +
+    override val description: String get() = if (isDesktop) {
+        "使用 /bin/zsh 执行命令。PATH 优先采用宿主机登录 PATH，并补入已安装的 Homebrew 与用户 CLI 目录；用 command -v 查询实际入口。" +
+            workspaceNote(isDesktop = isDesktop)
+    } else "在本机用系统 /system/bin/sh 执行命令（POSIX sh 与系统 toybox，可用命令随设备不同），无需 Termux；" +
         "python3/python 调用内置 Python 3.14（仅 arm64 设备）；git 为内置 dulwich 包装，支持 clone/status/add/commit/log/diff/branch/checkout/pull/push 等常用子命令，" +
         "HTTPS 可使用应用保存的 Git 凭据，SSH 可使用已保存且固定主机密钥的 SSH 主机。提交前需 git config user.name 与 user.email，不支持的子命令返回 GIT_UNSUPPORTED。" +
         (if (service.pipAvailable) "pip install 可安装纯 Python 包到应用用户目录（含原生扩展的包即使装上也无法导入），安装后可直接 import。" else "") +
         "python3、git" + (if (service.pipAvailable) "、pip" else "") + " 是本次 shell 中的函数，子 sh 脚本与 subprocess 中不可见" +
-        "（可改用 python3 -m infinity_git" + (if (service.pipAvailable) " / python3 -m infinity_pip" else "") + "，或用 . 脚本 在当前 shell 执行）。" + workspaceNote() +
+        "（可改用 python3 -m infinity_git" + (if (service.pipAvailable) " / python3 -m infinity_pip" else "") + "，或用 . 脚本 在当前 shell 执行）。" + workspaceNote(isDesktop = isDesktop) +
         "需要 apt 包、编译工具链或原生 Python 扩展时改用 termux_exec 或 ssh_exec。"
     override val mcpServerId: String? = null
-    override val parametersSchema = """{"type":"object","properties":{"command":{"type":"string","description":"在 sh -c 中执行的命令"},${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},"stdin":{"type":"string","description":"可选标准输入；Linux 交互命令请省略"},"yield_after_seconds":{"type":"integer","description":"Linux 前台自动让出阈值，0 关闭自动让出，用户和插队仍可让出；默认 min(15,timeout_seconds)，不得超过 timeout_seconds"},${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["command"],"additionalProperties":false}"""
+    override val parametersSchema = """{"type":"object","properties":{"command":{"type":"string","description":"在 ${if (isDesktop) "/bin/zsh" else "sh"} -c 中执行的命令"},${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},"stdin":{"type":"string","description":"可选标准输入；Linux 交互命令请省略"},"yield_after_seconds":{"type":"integer","description":"Linux 前台自动让出阈值，0 关闭自动让出，用户和插队仍可让出；默认 min(15,timeout_seconds)，不得超过 timeout_seconds"},${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["command"],"additionalProperties":false}"""
     private val validator = ToolSchemaValidator()
 
     override suspend fun execute(args: JsonObject, context: SkillExecutionContext): ToolResult {
@@ -84,14 +93,21 @@ class ShellExecSkill(private val service: BuiltinExecService, private val jobs: 
     }
 }
 
-/** 内置 Python 3.14：标准库完整（已裁剪 test、tkinter 等），附带 dulwich；侧载渠道可用 pip 安装纯 Python 包。 */
-class PythonExecSkill(private val service: BuiltinExecService, private val jobs: com.promenar.infinity.data.jobs.BackgroundJobManager? = null) : SkillDefinition {
+/** 使用平台提供的 Python 运行代码。 */
+class PythonExecSkill(
+    private val service: BuiltinExecService,
+    private val jobs: com.promenar.infinity.data.jobs.BackgroundJobManager? = null,
+    private val isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
+) : SkillDefinition {
     override val id = "python_exec"
     override val name = id
     override val risk = ToolRisk.PROCESS
-    override val description = "用内置 Python 3.14 以 python -c 执行代码（仅 arm64 设备；含 ssl、sqlite3、json、csv、zipfile 等标准库与 dulwich（import dulwich.porcelain 操作 git 仓库）；" +
+    override val description = if (isDesktop) {
+        "使用宿主机 python3 -B -c 执行代码。sys.path 包含工作区根，可导入工作区模块；可用包取决于实际选中的 Python 环境。" +
+            workspaceNote(isDesktop = isDesktop)
+    } else "用内置 Python 3.14 以 python -c 执行代码（仅 arm64 设备；含 ssl、sqlite3、json、csv、zipfile 等标准库与 dulwich（import dulwich.porcelain 操作 git 仓库）；" +
         (if (service.pipAvailable) "其它第三方包需在系统 sh 路由下用 shell_exec 运行 pip install（仅纯 Python 包；Linux 中安装的包不供打包 Python 使用）），" else "无 numpy/pandas 等其它第三方包），") +
-        "sys.path 包含工作区根，可导入工作区中的模块。" + workspaceNote() +
+        "sys.path 包含工作区根，可导入工作区中的模块。" + workspaceNote(isDesktop = isDesktop) +
         "需要原生扩展包时改用 termux_exec 或 ssh_exec。"
     override val mcpServerId: String? = null
     override val parametersSchema = """{"type":"object","properties":{"code":{"type":"string","description":"Python 源码"},${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},"stdin":{"type":"string","description":"可选标准输入"},${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["code"],"additionalProperties":false}"""

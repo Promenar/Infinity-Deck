@@ -43,12 +43,20 @@ class MacSeatbeltExecutor(private val userHome: File = File(System.getProperty("
         stopRequested: () -> Boolean = { false },
         denyNetwork: Boolean = false,
         workspaceRoot: File = workingDirectory,
+        extraAllowedReadPaths: List<File> = emptyList(),
+        appDataDir: File? = null,
     ): MacCommandResult = withContext(Dispatchers.IO) {
         require(command.isNotEmpty() && command.first().isNotBlank()) { "执行命令不能为空" }
         require(timeoutMs > 0 && maxOutputBytes >= 0) { "超时必须大于零，输出上限不能为负数" }
 
         val profile = if (policy == MacExecutionPolicy.UNRESTRICTED_HOST) null else {
-            val source = MacSeatbeltProfileBuilder.build(policy, workspaceRoot, tempDir, userHome, extraDeniedReadPaths, denyNetwork)
+            val source = MacSeatbeltProfileBuilder.build(
+                policy, workspaceRoot, tempDir, userHome,
+                extraDeniedReadPaths = extraDeniedReadPaths,
+                denyNetwork = denyNetwork,
+                extraAllowedReadPaths = extraAllowedReadPaths,
+                appDataDir = appDataDir,
+            )
             val path = Files.createTempFile("infinity-seatbelt-", ".sb")
             try {
                 Files.writeString(path, source)
