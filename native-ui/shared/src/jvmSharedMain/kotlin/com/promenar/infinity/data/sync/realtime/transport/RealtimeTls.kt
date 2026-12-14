@@ -99,6 +99,15 @@ class RealtimeIdentityManager(
         deviceId
     }
 
+    /** 恢复必须以安装现存身份判断作者，缺少密钥时保留原引用供自检处理。 */
+    internal fun existingLocalDeviceId(): DeviceId? = synchronized(secretStore) {
+        val factory = KeyFactory.getInstance("EC")
+        val key = readPrivateKey(factory) ?: return@synchronized null
+        val publicKey = readCertificate()?.publicKey as? ECPublicKey ?: return@synchronized null
+        if (!isP256(publicKey.params) || publicKey.w != publicKeyOf(factory, key).w) return@synchronized null
+        DeviceId(syncSha256(publicKey.encoded).hexLower())
+    }
+
     private fun loadOrCreateIdentity(): DeviceIdentityHandle =
         synchronized(secretStore) {
             val now = clockMillis()

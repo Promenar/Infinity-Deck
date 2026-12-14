@@ -657,14 +657,23 @@ class DocumentIndexServiceTest {
     }
 
     @Test
-    fun `恢复查询包含从未索引与内容晚于索引时间的文件`() = runTest {
+    fun `根为空的会话不阻止恢复索引或改变私有根排除规则`() = runTest {
         seedFileAndOldArtifacts()
+        database.sessionDao().insert(SessionEntity("new", "agent", createdAt = 1, updatedAt = 1))
+        val privateFile = database.fileEntryDao().getByUuid(ROOT, FILE)!!.copy(
+            uuid = "private-file", workspaceRootUuid = "private-root", parentUuid = "private-root",
+        )
+        database.fileEntryDao().insertAbort(privateFile)
+        database.sessionDao().insert(SessionEntity(
+            "private", "agent", workspaceRootUuid = "private-root", createdAt = 1, updatedAt = 1,
+        ))
         val current = database.fileEntryDao().getByUuid(ROOT, FILE)!!
         database.fileEntryDao().update(current.copy(vectorizedAt = 5, updatedAt = 10))
 
         val recoverable = database.fileEntryDao().getUnvectorizedSupportedFiles(listOf("text/plain"))
 
         assertThat(recoverable.map { it.uuid }).contains(FILE)
+        assertThat(recoverable.map { it.uuid }).doesNotContain(privateFile.uuid)
     }
 
     @Test

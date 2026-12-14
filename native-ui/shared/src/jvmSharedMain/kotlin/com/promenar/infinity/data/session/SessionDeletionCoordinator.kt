@@ -77,6 +77,7 @@ class SessionDeletionCoordinator(
     private val archiveWorkspace: suspend (SessionDeletionTarget) -> com.promenar.infinity.data.workspace.RetainedSessionWorkspace? = {
         error("会话归档服务未配置")
     },
+    private val acquireDatabaseOnlyVectorBarrier: suspend (String) -> SessionDeletionBarrier = { NoOpSessionDeletionBarrier },
 ) {
     suspend fun delete(sessionId: String, keepFiles: Boolean = false): SessionDeletionResult =
         delete(sessionId, if (keepFiles) SessionFileRetentionMode.PROMOTE_TO_PROJECT else SessionFileRetentionMode.DELETE)
@@ -185,10 +186,7 @@ class SessionDeletionCoordinator(
                     else kept.aroundCommit { deleteDatabaseKeepingFiles(target, checkNotNull(staged).operationId, kept) }
                     databaseCommitted = true
                 }
-                if (keepFiles) {
-                    val failure = withContext(NonCancellable) { runCatching { prepareAndDelete() }.exceptionOrNull() }
-                    if (failure != null) throw failure
-                } else prepareAndDelete()
+                withContext(NonCancellable) { runCatching { prepareAndDelete() } }.getOrThrow()
             } catch (failure: Throwable) {
                 withContext(NonCancellable) {
                     if (!databaseCommitted) {
@@ -247,8 +245,22 @@ class SessionDeletionCoordinator(
             cancelAndJoinGeneration(sessionId)
         }) {
             closePendingExecution(sessionId)
-            val deleted = deleteDatabaseOnly(sessionId)
+            val barrier = acquireDatabaseOnlyVectorBarrier(sessionId)
+            val deleted = try {
+                barrier.awaitReady()
+                withContext(NonCancellable) { runCatching { deleteDatabaseOnly(sessionId) } }.getOrThrow()
+            } catch (failure: Throwable) {
+                withContext(NonCancellable) {
+                    runCatching { barrier.abort() }.exceptionOrNull()?.let(failure::addSuppressed)
+                }
+                throw failure
+            }
+            val barrierFailure = runCatching { withContext(NonCancellable) { barrier.commit() } }.exceptionOrNull()
             val cleanupFailure = cleanupPrivateDataFailure(sessionId)
+            if (barrierFailure != null) {
+                cleanupFailure?.takeIf { it !== barrierFailure }?.let(barrierFailure::addSuppressed)
+                return@withDeletion failed(SessionDeletionErrorCode.VECTOR, barrierFailure)
+            }
             if (cleanupFailure != null) failed(SessionDeletionErrorCode.WORKSPACE, cleanupFailure)
             else if (deleted) SessionDeletionResult.Deleted
             else SessionDeletionResult.AlreadyDeleted

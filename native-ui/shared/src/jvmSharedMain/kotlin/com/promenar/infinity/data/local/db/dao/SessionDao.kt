@@ -66,6 +66,12 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE id = :sessionId AND $SINGLE_SESSION_PREDICATE")
     suspend fun getById(sessionId: String): SessionEntity?
 
+    @Query("""
+        UPDATE sessions SET workspace_root_uuid = NULL
+        WHERE id = :sessionId AND workspace_root_uuid = :oldRootUuid AND workspace_path IS NULL
+    """)
+    suspend fun clearUnclaimedWorkspaceRoot(sessionId: String, oldRootUuid: String): Int
+
     @Query("SELECT EXISTS(SELECT 1 FROM sessions WHERE id = :sessionId)")
     suspend fun existsById(sessionId: String): Boolean
 

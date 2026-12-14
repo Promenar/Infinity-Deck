@@ -137,12 +137,18 @@ interface FileEntryDao {
     @Query("SELECT * FROM workspace_files WHERE workspace_root_uuid = :workspaceRootUuid AND uuid = :workspaceRootUuid AND parent_uuid IS NULL AND in_recycle_bin = 0")
     fun observeRoots(workspaceRootUuid: String): Flow<List<FileEntry>>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM workspace_files WHERE uuid = :uuid OR workspace_root_uuid = :uuid)")
+    suspend fun hasAnyStateForRootReference(uuid: String): Boolean
+
     @Query("SELECT * FROM workspace_files WHERE uuid = workspace_root_uuid AND workspace_root_uuid != '' AND parent_uuid IS NULL")
     suspend fun getAllWorkspaceRootsForMaintenance(): List<FileEntry>
 
     @Query("""
         SELECT * FROM workspace_files
-        WHERE (workspace_root_uuid NOT IN (SELECT workspace_root_uuid FROM sessions WHERE agent_id != '__system__'))
+        WHERE NOT EXISTS (
+            SELECT 1 FROM sessions
+            WHERE sessions.workspace_root_uuid = workspace_files.workspace_root_uuid AND agent_id != '__system__'
+        )
           AND is_directory = 0
           AND in_recycle_bin = 0
           AND (vectorized_at IS NULL OR updated_at > vectorized_at)

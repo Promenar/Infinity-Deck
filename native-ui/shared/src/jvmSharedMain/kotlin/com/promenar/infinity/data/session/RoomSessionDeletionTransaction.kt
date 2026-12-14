@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.session
 
 import com.promenar.infinity.data.local.db.executeBoundSql
+import com.promenar.infinity.data.local.db.isInPlatformDatabaseTransaction
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.rag.GraphStore
@@ -8,6 +9,7 @@ import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadCodec
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadResult
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationStage
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationType
+import com.promenar.infinity.domain.workspace.WorkspaceInternalPaths
 import com.promenar.infinity.infra.util.Sha256Utils
 import java.io.File
 
@@ -16,7 +18,47 @@ class RoomSessionDeletionTransaction(private val database: InfinityDatabase) {
         delete(target, operationId, register)
     }
 
-    suspend fun deleteWithoutWorkspace(sessionId: String): Boolean = database.runInDatabaseTransaction {
+    suspend fun deleteWithoutWorkspace(sessionId: String): Boolean =
+        deleteWithoutWorkspace(sessionId) {}
+
+    internal suspend fun deleteWithoutWorkspace(sessionId: String, register: suspend () -> Unit): Boolean =
+        database.runInDatabaseTransaction {
+            if (database.sessionDao().existsById(sessionId)) register()
+            deleteInTransaction(sessionId)
+        }
+
+    /** 与同步墓碑和游标共用调用方的写事务，保留私有根的节点及物理文件。 */
+    internal suspend fun deleteRemoteInTransaction(sessionId: String) {
+        val root = database.sessionDao().getById(sessionId)?.workspaceRootUuid
+        check(database.workspaceMutationDao().getPrepared().none { journal ->
+            if (journal.operationType != WorkspaceMutationType.DELETE) return@none false
+            when (val payload = WorkspaceMutationPayloadCodec.decode(journal.payloadVersion, journal.payload)) {
+                is WorkspaceMutationPayloadResult.Invalid -> journal.workspaceRootUuid == root
+                is WorkspaceMutationPayloadResult.Valid -> payload.payload.databaseTargetUuid == sessionId &&
+                    WorkspaceInternalPaths.sessionStagingDirectories.any {
+                        payload.payload.targetRelativePath == "$it/${journal.operationId}"
+                    }
+            }
+        }) { "会话正在暂存私有根，远端墓碑须重试" }
+        deleteInTransaction(sessionId)
+        RemoteSessionDeletionCleanup(database).record(sessionId)
+    }
+
+    suspend fun delete(target: SessionDeletionTarget, operationId: String) = delete(target, operationId) {}
+
+    internal suspend fun delete(target: SessionDeletionTarget, operationId: String, register: suspend () -> Unit) {
+        database.runInDatabaseTransaction {
+            validatePreparedJournal(target, operationId)
+            register()
+            check(deleteInTransaction(target.sessionId, target)) { "会话删除目标已变化" }
+            check(database.workspaceMutationDao().markDbCommitted(operationId, System.currentTimeMillis()) == 1) {
+                "删除 journal 无法进入 DB_COMMITTED"
+            }
+        }
+    }
+
+    private suspend fun deleteInTransaction(sessionId: String, target: SessionDeletionTarget? = null): Boolean {
+        check(database.isInPlatformDatabaseTransaction()) { "会话清理须在写事务中执行" }
         val dao = database.sessionDeletionDao()
         dao.detachBranches(sessionId)
         dao.deleteAttachments(sessionId)
@@ -25,46 +67,24 @@ class RoomSessionDeletionTransaction(private val database: InfinityDatabase) {
         dao.deleteContextSummaries(sessionId)
         dao.deleteTaskNodes(sessionId)
         dao.deleteAuditLogs(sessionId)
-        dao.deleteVectorizationTasksBySession(sessionId)
-        dao.deleteVectorsBySession(sessionId)
-        GraphStore(database).clearSessionGraph(sessionId)
-        dao.invalidateKgJitCache()
-        dao.deleteFileVersionsBySession(sessionId)
-        dao.deleteMessages(sessionId)
-        (dao.deleteSession(sessionId) == 1).also { deleted ->
-            if (deleted) clearResourceBindings(sessionId)
-        }
-    }
-
-    suspend fun delete(target: SessionDeletionTarget, operationId: String) = delete(target, operationId) {}
-
-    private suspend fun delete(target: SessionDeletionTarget, operationId: String, register: suspend () -> Unit) {
-        database.runInDatabaseTransaction {
-            validatePreparedJournal(target, operationId)
-            register()
-            val dao = database.sessionDeletionDao()
-            dao.detachBranches(target.sessionId)
-            dao.deleteAttachments(target.sessionId)
-            dao.deleteToolLedger(target.sessionId)
-            dao.deleteArtifacts(target.sessionId)
-            dao.deleteContextSummaries(target.sessionId)
-            dao.deleteTaskNodes(target.sessionId)
-            dao.deleteAuditLogs(target.sessionId)
-            dao.deleteVectorizationTasks(target.sessionId, target.workspaceRootUuid)
-            dao.deleteVectors(target.sessionId, target.fileUuids)
+        val graph = GraphStore(database)
+        graph.clearSessionGraph(sessionId)
+        if (target == null) {
+            dao.deleteVectorizationTasksBySession(sessionId)
+            dao.deleteVectorsBySession(sessionId)
+            dao.deleteFileVersionsBySession(sessionId)
+        } else {
+            dao.deleteVectorizationTasks(sessionId, target.workspaceRootUuid)
+            dao.deleteVectors(sessionId, target.fileUuids)
             dao.deleteDocumentTags(target.fileUuids)
-            GraphStore(database).clearSessionGraph(target.sessionId)
-            target.fileUuids.forEach { GraphStore(database).clearGraphForDoc(it) }
-            dao.invalidateKgJitCache()
-            dao.deleteFileVersions(target.sessionId, target.workspaceRootUuid)
-            dao.deleteMessages(target.sessionId)
-            dao.deleteWorkspaceFiles(target.workspaceRootUuid)
-            check(dao.deleteSession(target.sessionId) == 1) { "会话删除目标已变化" }
-            clearResourceBindings(target.sessionId)
-            check(database.workspaceMutationDao().markDbCommitted(operationId, System.currentTimeMillis()) == 1) {
-                "删除 journal 无法进入 DB_COMMITTED"
-            }
+            target.fileUuids.forEach { graph.clearGraphForDoc(it) }
+            dao.deleteFileVersions(sessionId, target.workspaceRootUuid)
         }
+        dao.invalidateKgJitCache()
+        dao.deleteMessages(sessionId)
+        target?.let { dao.deleteWorkspaceFiles(it.workspaceRootUuid) }
+        clearResourceBindings(sessionId)
+        return dao.deleteSession(sessionId) == 1
     }
 
     private suspend fun clearResourceBindings(sessionId: String) {
@@ -93,6 +113,9 @@ class RoomSessionDeletionTransaction(private val database: InfinityDatabase) {
         val session = database.sessionDao().getById(target.sessionId)
             ?: throw IllegalStateException("待删除会话不存在")
         check(session.workspaceRootUuid == target.workspaceRootUuid) { "会话工作区 UUID 已变化" }
+        val workspaceDao = database.workspaceDao()
+        val shared = workspaceDao.getByLocation("branch_shared", target.workspaceRootUuid)
+        check(shared == null || workspaceDao.countSessionReferences(shared.id) == 0) { "工作区已由分支引用" }
         check(File(session.workspacePath.orEmpty()).canonicalFile.toPath() == target.physicalRoot.toFile().canonicalFile.toPath()) {
             "会话工作区路径已变化"
         }

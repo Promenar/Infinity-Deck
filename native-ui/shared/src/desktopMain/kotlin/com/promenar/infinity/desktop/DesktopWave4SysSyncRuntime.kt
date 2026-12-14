@@ -34,8 +34,10 @@ import com.promenar.infinity.data.sync.engine.RepositorySyncPackageStore
 import com.promenar.infinity.data.sync.engine.SyncSessionController
 import com.promenar.infinity.data.sync.realtime.DefaultRealtimeSyncCoordinator
 import com.promenar.infinity.data.sync.realtime.DesktopRealtimeTransport
+import com.promenar.infinity.data.sync.realtime.LegacyRealtimeSessionRootRepair
 import com.promenar.infinity.data.sync.realtime.discovery.JmDnsPeerDiscovery
 import com.promenar.infinity.data.sync.realtime.resolvePrivateRealtimeOwnerRoot
+import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import com.promenar.infinity.data.sync.transport.DesktopSyncLanProvider
 import com.promenar.infinity.data.sync.transport.SyncHotspotFactory
@@ -87,6 +89,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     deviceName: String,
     clock: () -> Long,
     embeddingSpaceKey: () -> String?,
+    onRemoteSessionDeleted: (suspend (String) -> Unit)?,
 ) : AutoCloseable {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
@@ -195,7 +198,13 @@ internal class DesktopWave4SysSyncRuntime private constructor(
         embeddingSpaceKey = embeddingSpaceKey,
         portraitRoot = portraitRoot.toPath(),
     )
-    val backupRuntime = BackupRuntime(dataSource, pending, codec, spool, syncTemp)
+    val backupRuntime = BackupRuntime(dataSource, pending, codec, spool, syncTemp, beforeOpeningWriters = {
+        LegacyRealtimeSessionRootRepair(
+            database,
+            listOf(paths.workspacesDir.toPath()),
+            localDeviceId = { RealtimeIdentityManager(secrets).existingLocalDeviceId() },
+        ).recover()
+    })
     private val realtimeOwner = lazy {
         val transport = DesktopRealtimeTransport()
         val discovery = JmDnsPeerDiscovery(transport.paths)
@@ -215,6 +224,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                 refreshPaths = transport::refreshPaths,
                 clockMillis = clock,
                 canStart = { !closed.get() && !restoring.get() && backupRuntime.isWriterGateOpen },
+                onRemoteSessionDeleted = onRemoteSessionDeleted,
             )
         } catch (failure: Throwable) {
             runCatching { discovery.close() }
@@ -225,7 +235,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     val realtimeSyncCoordinator: DefaultRealtimeSyncCoordinator by realtimeOwner
     private var realtimeWork: Job? = null
 
-    private fun startRealtimeWork() {
+    internal fun startRealtimeWork() {
         if (closed.get() || !backupRuntime.isWriterGateOpen || realtimeWork?.isActive == true) return
         realtimeWork = scope.launch {
             try {
@@ -280,6 +290,11 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     internal fun requireWritable() {
         check(!closed.get() && !restoring.get()) { "桌面数据暂不可写" }
         backupRuntime.requireWriterGate()
+    }
+
+    internal suspend fun <T> withWritableOperation(operation: suspend () -> T): T = restoreMutex.withLock {
+        requireWritable()
+        operation()
     }
 
     internal suspend fun startSchedules() {
@@ -383,6 +398,8 @@ internal class DesktopWave4SysSyncRuntime private constructor(
             avatarRoot: File = paths.filesDir.resolve("avatars"),
             portraitRoot: File = StoryPortraitStore.directoryIn(paths.filesDir),
             includePetAuthoring: Boolean = true,
+            startRealtime: Boolean = true,
+            onRemoteSessionDeleted: (suspend (String) -> Unit)? = null,
         ): DesktopWave4SysSyncRuntime {
             var opened: DesktopWave4SysSyncRuntime? = null
             return try {
@@ -392,11 +409,11 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                     }
                     val runtime = DesktopWave4SysSyncRuntime(
                         paths, database, preferences, secrets, assets, dispatcher, beforeRestore, afterRestore, onRestoreSettled,
-                        lan, avatarRoot, portraitRoot, includePetAuthoring, deviceName, clock, embeddingSpaceKey,
+                        lan, avatarRoot, portraitRoot, includePetAuthoring, deviceName, clock, embeddingSpaceKey, onRemoteSessionDeleted,
                     ).also { opened = it }
                     if (runtime.backupRuntime.recoverBeforeWriters() == BackupStartupState.Ready) {
                         if (startSchedules) runtime.startSchedules()
-                        runtime.startRealtimeWork()
+                        if (startRealtime) runtime.startRealtimeWork()
                     }
                     runtime
                 }

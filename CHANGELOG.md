@@ -14,6 +14,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.119.1-beta] - 2026-12-15
+
+- **macOS 桌面端完整会话协调删除与 Seatbelt 私有工作区 Git 支持（Room 保持 v42 零迁移）**：
+  - 桌面端 `DesktopAppGraph`、`DesktopSessionDeletion`、`DesktopSessionProjectRetention`、`DesktopChatHubHost`、`ChatDesktopEntry` 与 `DesktopChatService` 统一接入共享 `SessionDeletionCoordinator`、`RoomSessionDeletionTransaction` 与 `WorkspaceMutationRecoveryCoordinator`（迁入 `jvmSharedMain`），完整支持直接删除、归档到知识库与晋升为项目三种保留模式、启动期未完成删除日志续做/回滚，以及删除父会话后子分支按根 UUID 正常访问 `branch_shared` 共用目录；
+  - 桌面收尾回执将 `sessionId` 存入 `resource_file_ops.payload_json` 避免归档/晋升模式下与 `session_id` 唯一索引冲突；可选 Git worktree 延后至 Room 删除事务提交后按原绑定清理且脏目录失败可安全重试；`MacSeatbeltProfileBuilder` 为私有工作区的字面祖先目录放行最小权限 `file-read-metadata`（仍禁止列举或读取其它数据目录），修复沙箱内 `git`/`git worktree` 调用 `realpath` 报 `Operation not permitted`。
+- **实时同步私有工作区根隔离、远端墓碑原子清理与存量悬空引用自愈**：
+  - `SessionDomainApplier`、`RealtimeSyncDomainRegistry` 与 `RoomSyncOpLogStore` 彻底将 `sessions.workspace_root_uuid` 视为本机私有字段（停止采集、播种与转发，新端兼容校验并安全忽略旧端发来的独立字段与 `__meta__.workspaceRootUuid`，历史增量过滤为空时安全回退基准以保持序号与 ACK 连续）；
+  - 新增 `LegacyRealtimeSessionRootRepair`（接入双端启动恢复与 `DiagnosticRedactor` 白名单），在严格核验远端同步账本证据且本机数据库/未完成日志/磁盘均无任何痕迹时原子置空旧版同步遗留的悬空 `workspace_root_uuid`，根治跨端同步新建会话在 Android 冷启误报 `LEGACY_ADOPTION` 隔离警告；
+  - 远端会话删除墓碑在同一 Room 事务内复用 `RoomSessionDeletionTransaction.deleteRemoteInTransaction` 原子完成子分支解绑、关联数据清理与游标提交，并在提交后幂等执行本机运行态清理（保留本机工作区物理文件）；修复 `FileEntryDao` 索引恢复查询改用 `NOT EXISTS` 规避空根会话导致 `NOT IN` 漏筛。
+
 ## [0.119.0-beta] - 2026-12-15
 
 - **分级智能附件管线与纯会话多轮保留（Android + macOS 共享，Room 保持 v42 零迁移）**：

@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.sync.realtime
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
@@ -76,6 +77,45 @@ class ConfigurationSessionStoryDomainTest {
                 f.receive(record.copy(version = record.version.copy(lamport = 13)))
                 assertThat(f.scalar("SELECT COUNT(*) FROM $table")).isEqualTo(0)
             }
+        }
+    }
+
+    @Test
+    fun `旧端两种私有根字段只校验并确认游标`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            val dao = f.database.sessionDao()
+            val localRoot = "9409db81-05c3-4d4c-a7e9-a0b1df929d3f"
+            val foreignRoot = "34e4f763-2b61-42e5-8fde-a3e36f888d3f"
+            dao.insert(SessionEntity(
+                "existing", "agent", workspaceRootUuid = localRoot, workspacePath = "/local/workspace",
+                createdAt = 1, updatedAt = 1,
+            ))
+            for (id in listOf("existing", "new")) {
+                val field = f.mutation(SyncDomain.SESSION, id, "workspace_root_uuid",
+                    JsonPrimitive(foreignRoot).toString().encodeToByteArray(), 2,
+                    dependency = RoomSyncOpLogStore.dependencyKey(SyncDomain.SESSION, id, "__meta__"))
+                f.receive(field)
+                f.receive(f.meta(id).copy(payload =
+                    """{"agentId":"agent","createdAt":1,"workspaceRootUuid":"$foreignRoot"}""".encodeToByteArray()))
+                f.receive(field.copy(version = field.version.copy(lamport = 3), payload = "null".encodeToByteArray()))
+            }
+            assertThat(dao.getById("existing")?.workspaceRootUuid).isEqualTo(localRoot)
+            assertThat(dao.getById("existing")?.workspacePath).isEqualTo("/local/workspace")
+            assertThat(dao.getById("new")).isNotNull()
+            assertThat(dao.getById("new")?.workspaceRootUuid).isNull()
+            assertThat(dao.getById("new")?.workspacePath).isNull()
+            assertThat(f.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
+            assertThat(f.store.state(f.fence, SyncLane.DATA).appliedSeq).isEqualTo(6L)
+            expectSyncFailure<IllegalArgumentException> {
+                f.receive(f.mutation(SyncDomain.SESSION, "new", "workspace_root_uuid",
+                    JsonPrimitive("/local/private").toString().encodeToByteArray(), 5))
+            }
+            expectSyncFailure<IllegalArgumentException> {
+                f.receive(f.meta("bad").copy(payload =
+                    """{"agentId":"agent","createdAt":1,"workspaceRootUuid":123}""".encodeToByteArray()))
+            }
+            assertThat(dao.getById("bad")).isNull()
         }
     }
 

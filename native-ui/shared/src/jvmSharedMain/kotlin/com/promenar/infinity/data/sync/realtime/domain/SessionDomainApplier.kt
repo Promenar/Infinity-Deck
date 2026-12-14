@@ -6,6 +6,7 @@ import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.isInPlatformDatabaseTransaction
 import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.repository.InteractiveInputReconciler
+import com.promenar.infinity.data.session.RoomSessionDeletionTransaction
 import com.promenar.infinity.data.sync.realtime.*
 import com.promenar.infinity.domain.secret.SecretIoLimits
 import java.util.Base64
@@ -15,10 +16,14 @@ import kotlinx.serialization.json.*
 internal val sessionTable = SyncTable("sessions", listOf("id"), fields("""
     id:s agent_id:s created_at:i title:s last_message:s? time:s? unread:i model_id:s?
     custom_prompt:s? is_pinned:i execution_mode:s loop_status:s rag_options:s? inference_params:s?
-    active_mcp_server_ids:s? active_skill_ids:s? workspace_id:s? workspace_root_uuid:s? run_mode:s?
+    active_mcp_server_ids:s? active_skill_ids:s? workspace_id:s? run_mode:s?
     parent_session_id:s? branch_plan_json:s? parent_session_deleted:b session_mode:s? updated_at:i
     pending_intervention:s? approval_request:s? stats:s? options:s?
 """))
+internal const val LEGACY_SESSION_ROOT_COLUMN = "workspace_root_uuid"
+internal const val LEGACY_SESSION_ROOT_PROPERTY = "workspaceRootUuid"
+private val legacySessionRootField = fields("$LEGACY_SESSION_ROOT_COLUMN:s?").single()
+
 internal val sessionMetaColumns = setOf("agentId", "createdAt")
 internal val sessionFields = sessionTable.fields.filterNot { it.column == "id" || it.name in sessionMetaColumns }
 internal val transientLoopStatuses = setOf("running", "streaming")
@@ -54,6 +59,10 @@ internal fun checkEmbeddedPaths(value: JsonElement) {
 
 class SessionDomainApplier : DomainApplier {
     override val domain = SyncDomain.SESSION
+    private val parentFields = setOf("parent_session_id", "parent_session_deleted")
+
+    private suspend fun InfinityDatabase.isDeletedParent(value: JsonElement?): Boolean =
+        value.textValue()?.let { hasSyncTombstone(SyncDomain.SESSION, it, ENTITY_DELETE) } == true
 
     override fun validate(mutation: Mutation) {
         mutation.requireDomain(domain)
@@ -61,19 +70,22 @@ class SessionDomainApplier : DomainApplier {
             require(mutation.recordKey == ENTITY_DELETE) { "会话删除须使用实体墓碑" }
         } else if (mutation.recordKey == ENTITY_META) {
             val meta = mutation.json().objectValue()
-            sessionTable.validate(meta, complete = false)
+            meta[LEGACY_SESSION_ROOT_PROPERTY]?.let { validateField(legacySessionRootField, it) }
+            sessionTable.validate(meta.withoutLegacySessionRoot(), complete = false)
             require(meta["id"].textValue()?.let { it == mutation.entityId } != false) { "会话基础记录标识不一致" }
             meta["agentId"].requiredText()
             meta["createdAt"].integerValue()
             for (field in sessionFields) meta[field.name]?.let { validateField(field, it) }
         } else {
-            validateField(field(mutation.recordKey), mutation.json())
+            val compatibleField = if (mutation.recordKey == LEGACY_SESSION_ROOT_COLUMN) legacySessionRootField
+                else field(mutation.recordKey)
+            validateField(compatibleField, mutation.json())
         }
     }
 
     private fun validateField(field: SyncField, value: JsonElement) {
         field.bind(value)
-        if (field.column in setOf("workspace_id", "workspace_root_uuid")) {
+        if (field.column in setOf("workspace_id", LEGACY_SESSION_ROOT_COLUMN)) {
             require(value.textValue()?.let { !absolutePath.containsMatchIn(it) } != false) { "会话工作区标识包含本机路径" }
         }
         if (field.column in setOf("branch_plan_json", "approval_request", "options", "pending_intervention")) {
@@ -95,12 +107,13 @@ class SessionDomainApplier : DomainApplier {
                 db.discardSyncProjection(SyncDomain.MESSAGE, id)
                 db.discardLedgerProjections(id)
                 db.discardRoomProjections(id)
-                sessionTable.delete(db, id)
+                RoomSessionDeletionTransaction(db).deleteRemoteInTransaction(id)
             }
             db.dropEntityFields(mutation)
             db.retargetDependencies(sessionDependency(id), recordDependency(domain, id, ENTITY_DELETE))
             return MergeResult.MERGED
         }
+        if (mutation.recordKey == LEGACY_SESSION_ROOT_COLUMN) return MergeResult.IDEMPOTENT_NOOP
         if (mutation.isCapturedLocalWrite()) return MergeResult.MERGED
         if (db.blockedByEntityDeletion(mutation)) return MergeResult.IDEMPOTENT_NOOP
 
@@ -113,16 +126,46 @@ class SessionDomainApplier : DomainApplier {
                 val columns = sessionFields.associate { field ->
                     field.name to normalizeSessionField(field.column, meta[field.name] ?: defaultSessionField(field, meta.getValue("createdAt")))
                 }
-                sessionTable.upsert(db, JsonObject(meta + columns + ("id" to JsonPrimitive(id))))
+                val staleParent = db.isDeletedParent(columns["parentSessionId"])
+                val detached = columns["parentSessionDeleted"] == JsonPrimitive(true) || staleParent
+                val values = if (detached) columns + mapOf(
+                    "parentSessionId" to JsonNull, "parentSessionDeleted" to JsonPrimitive(true),
+                ) else columns
+                sessionTable.upsert(db, JsonObject(meta.withoutLegacySessionRoot() + values + ("id" to JsonPrimitive(id))))
             }
         } else {
             if (!db.sessionPresent(id)) return db.awaitDependency(mutation, sessionDependency(id))
             val field = field(mutation.recordKey)
-            val value = field.bind(normalizeSessionField(field.column, mutation.json()))
+            val incoming = mutation.json()
+            if (field.column == "parent_session_id" && db.isDeletedParent(incoming) ||
+                field.column == "parent_session_deleted" && incoming == JsonPrimitive(true)) {
+                db.executeBoundSql(
+                    "UPDATE sessions SET parent_session_id = NULL, parent_session_deleted = 1 WHERE id = ?",
+                    arrayOf(id),
+                )
+                return if (field.column == "parent_session_deleted") MergeResult.MERGED else MergeResult.IDEMPOTENT_NOOP
+            }
+            if (field.column in parentFields && sessionTable.read(db, id)?.get("parentSessionDeleted") == JsonPrimitive(true)) {
+                return MergeResult.IDEMPOTENT_NOOP
+            }
+            val value = field.bind(normalizeSessionField(field.column, incoming))
             db.executeBoundSql("UPDATE sessions SET ${field.column} = ? WHERE id = ?", arrayOf(value, id))
         }
         return MergeResult.MERGED
     }
+}
+
+internal fun JsonObject.withoutLegacySessionRoot() =
+    if (LEGACY_SESSION_ROOT_PROPERTY in this) JsonObject(this - LEGACY_SESSION_ROOT_PROPERTY) else this
+
+/** 过滤存量账本和旧端载荷，保留其余字段及原始同步版本。 */
+internal fun Mutation.withoutLegacySessionRoot(): Mutation? {
+    if (domain != SyncDomain.SESSION || lane != SyncLane.DATA) return this
+    if (recordKey == LEGACY_SESSION_ROOT_COLUMN) return null
+    if (recordKey != ENTITY_META || deletedAtMs != null) return this
+    val meta = json().objectValue()
+    val portable = meta.withoutLegacySessionRoot()
+    return if (portable === meta) this else copy(payload = portable.toString().encodeToByteArray())
 }
 
 internal fun sessionDependency(id: String) = recordDependency(SyncDomain.SESSION, id, ENTITY_META)

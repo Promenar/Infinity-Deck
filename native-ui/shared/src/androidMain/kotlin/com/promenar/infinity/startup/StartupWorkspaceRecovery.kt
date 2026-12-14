@@ -19,9 +19,11 @@ internal class StartupWorkspaceRecovery(
     private val sessionJournal: WorkspaceMutationRecoveryCoordinator,
     private val legacy: LegacyWorkspaceRootAdoptionCoordinator,
     private val tombstones: WorkspaceRepository,
+    private val repairLegacyRealtimeRoots: suspend () -> Unit = {},
 ) {
     suspend fun recover() = withContext(Dispatchers.IO) {
         manager.recover(StartupStep.WORKSPACE_INVENTORY, StartupIssueScope.subsystem(StartupSubsystem.WORKSPACE_RECOVERY)) {
+            repairLegacyRealtimeRoots()
             val roots = database.fileEntryDao().getAllWorkspaceRootsForMaintenance()
             val sessions = database.sessionDao().getAll()
             roots.forEach { root -> manager.bindRoot(root.uuid, File(root.physicalRootPath).canonicalPath) }

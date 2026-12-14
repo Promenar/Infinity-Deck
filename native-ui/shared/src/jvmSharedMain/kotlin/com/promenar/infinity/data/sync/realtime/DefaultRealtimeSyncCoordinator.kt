@@ -46,12 +46,13 @@ class DefaultRealtimeSyncCoordinator(
     private val refreshPaths: ((force: Boolean) -> Unit)? = null,
     private val clockMillis: () -> Long = System::currentTimeMillis,
     private val canStart: () -> Boolean = { true },
+    onRemoteSessionDeleted: (suspend (String) -> Unit)? = null,
 ) : RealtimeSyncCoordinator {
     private val deviceLabel = deviceName.trim().take(128).trimEnd { Character.isHighSurrogate(it) }.ifBlank { "Infinity Deck" }
     private val platformLabel = platform.trim().take(48).trimEnd { Character.isHighSurrogate(it) }.ifBlank { "未知平台" }
     private val localPreferences = preferences.open("realtime_sync")
     private val identityManager = RealtimeIdentityManager(secretStore)
-    private val registry = RealtimeSyncDomainRegistry(database, preferences, secretStore)
+    private val registry = RealtimeSyncDomainRegistry(database, preferences, secretStore, onRemoteSessionDeleted = onRemoteSessionDeleted)
     private val smallObjectStore = SmallObjectStore(database, casRoot, ownerRootResolver)
     private val incomingDirectory = casRoot.resolve("incoming")
     private val random = SecureRandom()

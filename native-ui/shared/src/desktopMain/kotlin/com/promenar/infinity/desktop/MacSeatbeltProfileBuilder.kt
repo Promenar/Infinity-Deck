@@ -63,6 +63,12 @@ object MacSeatbeltProfileBuilder {
                 } else subpath(path)
                 denyAccess(filter)
             }
+            if (privateWorkspace != null && data != null) {
+                // git 等工具在私有工作区内调用 realpath/lstat 时会逐级检查祖先目录元数据；仅对字面祖先目录放行 file-read-metadata，不开放目录列举或兄弟目录读取。
+                ancestorLiterals(data, privateWorkspace.parent).flatMap(::rulePaths).distinct().forEach { ancestor ->
+                    appendLine("(allow file-read-metadata ${literal(ancestor)})")
+                }
+            }
             extraAllowedReadPaths.flatMap { file ->
                 val path = file.toPath().toAbsolutePath().normalize()
                 val resolved = realPath(path)
@@ -104,6 +110,25 @@ object MacSeatbeltProfileBuilder {
         // 路径尚未创建时，仍解析现有祖先中的符号链接。
         val parent = normalized.parent ?: return normalized
         return realPath(parent).resolve(normalized.fileName)
+    }
+
+    private fun ancestorLiterals(root: Path, leaf: Path?): List<Path> {
+        if (leaf == null || !leaf.startsWith(root)) return emptyList()
+        val result = mutableListOf<Path>()
+        var current: Path? = leaf
+        while (current != null && current.startsWith(root)) {
+            result.add(current)
+            if (current == root) break
+            current = current.parent
+        }
+        return result.asReversed()
+    }
+
+    private fun literal(path: Path): String {
+        val text = path.toString()
+        require(text.none { it.isISOControl() || it == '\u2028' || it == '\u2029' }) { "沙箱路径包含控制字符" }
+        val escaped = text.replace("\\", "\\\\").replace("\"", "\\\"")
+        return "(literal \"$escaped\")"
     }
 
     private fun subpath(path: Path): String {

@@ -78,6 +78,32 @@ object PersistentFileIdentity {
         return result
     }
 
+    /** 预检只能读取；恢复目录可能只有内置标记，交给调用方核验。 */
+    internal fun readExistingNio(path: Path): String? {
+        val before = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        if (!before.isDirectory || before.isSymbolicLink) throw SecurityException("工作区根不是普通目录")
+        val view = Files.getFileAttributeView(path, UserDefinedFileAttributeView::class.java, NOFOLLOW_LINKS)
+            ?: return null
+        val nonce = synchronized(this) { readNonceAttributes(view) }
+        val after = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        if (before.fileKey() != after.fileKey()) throw SecurityException("工作区根身份在读取期间发生变化")
+        return nonce?.let { encode(it, before.fileKey()) }
+    }
+
+    private fun readNonceAttributes(view: UserDefinedFileAttributeView): String? {
+        val attributes = view.list()
+        fun readAttribute(name: String): String {
+            if (view.size(name) != 36) throw SecurityException("持久 nonce 属性长度无效")
+            val bytes = ByteBuffer.allocate(36)
+            if (view.read(name, bytes) != 36) throw SecurityException("持久 nonce 属性读取不完整")
+            return String(bytes.array(), Charsets.US_ASCII)
+        }
+        val current = ATTRIBUTE.takeIf { it in attributes }?.let(::readAttribute)
+        val legacy = LEGACY_ATTRIBUTE.takeIf { it in attributes }?.let(::readAttribute)
+        if (current != null && legacy != null && current != legacy) throw SecurityException("新旧持久 nonce 属性冲突")
+        return current ?: legacy
+    }
+
     private fun readNio(path: Path, before: BasicFileAttributes): String {
         val view = Files.getFileAttributeView(path, UserDefinedFileAttributeView::class.java, NOFOLLOW_LINKS)
             ?: throw UnsupportedOperationException("文件系统不支持持久 nonce 属性")
@@ -86,16 +112,7 @@ object PersistentFileIdentity {
             if (ATTRIBUTE !in attributes && LEGACY_ATTRIBUTE !in attributes) {
                 view.write(ATTRIBUTE, ByteBuffer.wrap(UUID.randomUUID().toString().toByteArray(Charsets.US_ASCII)))
             }
-            fun readAttribute(name: String): String {
-                if (view.size(name) != 36) throw SecurityException("持久 nonce 属性长度无效")
-                val bytes = ByteBuffer.allocate(36)
-                if (view.read(name, bytes) != 36) throw SecurityException("持久 nonce 属性读取不完整")
-                return String(bytes.array(), Charsets.US_ASCII)
-            }
-            val current = if (ATTRIBUTE in view.list()) readAttribute(ATTRIBUTE) else null
-            val legacy = if (LEGACY_ATTRIBUTE in attributes) readAttribute(LEGACY_ATTRIBUTE) else null
-            if (current != null && legacy != null && current != legacy) throw SecurityException("新旧持久 nonce 属性冲突")
-            encode(current ?: legacy ?: throw SecurityException("持久 nonce 属性缺失"), before.fileKey())
+            encode(readNonceAttributes(view) ?: throw SecurityException("持久 nonce 属性缺失"), before.fileKey())
         }
     }
 

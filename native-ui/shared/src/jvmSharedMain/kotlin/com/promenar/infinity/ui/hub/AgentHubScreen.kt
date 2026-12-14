@@ -209,6 +209,7 @@ fun AgentHubScreen(
     startupIssues: List<StartupIssue> = emptyList(),
     linuxAffectedCount: Int = 0,
     onRemoveBranchWorktree: (suspend (String) -> Unit)? = null,
+    coordinatedDeletion: Boolean = false,
     loadWorkspaceSummary: (suspend (String) -> DeleteSessionFileSummary?)? = null,
     loadWorktreeBranch: (suspend (String) -> String?)? = null,
     startupIssuesSheetSlot: (@Composable (
@@ -303,7 +304,7 @@ fun AgentHubScreen(
                 pendingDeleteSessionId = null
             },
             onDeleteSession = { sessionId, retentionMode, removeWorktree ->
-                closeSessions(setOf(sessionId))
+                if (!coordinatedDeletion) closeSessions(setOf(sessionId))
                 pendingDeleteSessionId = null
                 // 未向用户展示文件保留选项时（如桌面端或无私有空间摘要），收口为直接删除，避免回传默认归档枚举触发保护异常。
                 val effectiveRetentionMode = if (loadWorkspaceSummary == null) {
@@ -311,7 +312,11 @@ fun AgentHubScreen(
                 } else {
                     retentionMode
                 }
-                if (removeWorktree && onRemoveBranchWorktree != null) {
+                if (coordinatedDeletion) {
+                    sessionListViewModel.deleteSession(sessionId, effectiveRetentionMode, removeWorktree) {
+                        closeSessions(setOf(sessionId))
+                    }
+                } else if (removeWorktree && onRemoveBranchWorktree != null) {
                     deleteScope.launch {
                         withContext(NonCancellable) {
                             onRemoveBranchWorktree(sessionId)

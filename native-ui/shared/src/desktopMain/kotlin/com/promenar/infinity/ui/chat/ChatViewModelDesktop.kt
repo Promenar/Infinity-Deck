@@ -5,7 +5,6 @@ import com.promenar.infinity.background.generation.ForegroundServiceFailure
 import com.promenar.infinity.background.generation.ForegroundStartResult
 import com.promenar.infinity.background.generation.GenerationForegroundController
 import com.promenar.infinity.data.approval.TimedApprovalGrantStore
-import com.promenar.infinity.data.chat.queue.ComposerDraftRecoveryStore
 import com.promenar.infinity.data.document.ComposerDocumentInbox
 import com.promenar.infinity.data.document.DesktopRawAttachmentReader
 import com.promenar.infinity.data.document.DocumentReadRejectReason
@@ -35,6 +34,7 @@ import com.promenar.infinity.data.repository.AskUserLedgerRepository
 import com.promenar.infinity.data.repository.TaskRepository
 import com.promenar.infinity.data.secret.DefaultSecretDestinationWriter
 import com.promenar.infinity.data.secret.DefaultSecretOutputController
+import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.data.secret.SecretInputLedgerRepository
 import com.promenar.infinity.data.secret.SessionSecretVault
 import com.promenar.infinity.data.session.BranchSessionUseCase
@@ -221,13 +221,15 @@ private suspend fun estimateDesktopDraftBudget(
 fun createDesktopChatViewModelFactory(
     graph: DesktopAppGraph,
     overrides: DesktopChatRuntimeOverrides = DesktopChatRuntimeOverrides(),
+    announceKeptFiles: suspend (SessionDeletionResult) -> Unit = {},
 ): ViewModelProvider.Factory = ChatViewModel.factory {
-    createDesktopChatViewModel(graph, overrides)
+    createDesktopChatViewModel(graph, overrides, announceKeptFiles)
 }
 
 internal fun createDesktopChatViewModel(
     graph: DesktopAppGraph,
     overrides: DesktopChatRuntimeOverrides = DesktopChatRuntimeOverrides(),
+    announceKeptFiles: suspend (SessionDeletionResult) -> Unit = {},
 ): ChatViewModel {
     val wave2 = graph.wave2S2
     val wave3 = graph.wave3
@@ -252,7 +254,6 @@ internal fun createDesktopChatViewModel(
     val secretOutput = overrides.secretOutputController ?: DefaultSecretOutputController(vault, destinations)
     val timedGrants = overrides.timedApprovalGrants ?: wave2.grants
     val presentationStore = overrides.presentationStore ?: wave2.presentations
-    val draftRecovery = ComposerDraftRecoveryStore()
     val documentSaver = graph.wave2S2.documentWorkspaceSaver
     val citationRepo = RoomKnowledgeCitationRepository(graph.database)
     val askUserLedger = AskUserLedgerRepository(graph.database)
@@ -261,7 +262,7 @@ internal fun createDesktopChatViewModel(
     val host = ChatViewModelHost(
         store = wave2.store,
         composerQueueStore = graph.composerQueueStore,
-        composerDraftRecovery = draftRecovery,
+        composerDraftRecovery = wave2.draftRecovery,
         generationCoordinator = graph.generationCoordinator,
         generationPresentationStore = presentationStore,
         generationForegroundController = DesktopGenerationForegroundController,
@@ -339,7 +340,7 @@ internal fun createDesktopChatViewModel(
         sshOwnerCloser = overrides.sshOwnerCloser ?: wave2.ssh::closeOwner,
         sshOwnerPauser = overrides.sshOwnerPauser ?: wave2.ssh::pauseOwner,
         sshOwnerResumer = overrides.sshOwnerResumer ?: wave2.ssh::resumeOwner,
-        onAnnounceKeptFiles = {},
+        onAnnounceKeptFiles = announceKeptFiles,
         stringResolver = DesktopChatStringResolver,
         providerManager = { graph.providerManager },
         onCleared = { auxScope.cancel() },

@@ -348,6 +348,7 @@ class RoomSessionDeletionTransactionTest {
         val parent = Files.createTempDirectory("session-delete-mismatch")
         val root = Files.createDirectories(parent.resolve("root"))
         Files.write(root.resolve("sentinel.txt"), "keep".toByteArray())
+        seedAllRelations(root.toString())
         val journal = RoomSessionWorkspaceMutationJournal(
             database = database,
             workspaceParent = parent,
@@ -384,6 +385,7 @@ class RoomSessionDeletionTransactionTest {
         val parent = Files.createTempDirectory("session-delete-digest")
         val root = Files.createDirectories(parent.resolve("root"))
         Files.write(root.resolve("sentinel.txt"), "keep".toByteArray())
+        seedAllRelations(root.toString())
         val journal = RoomSessionWorkspaceMutationJournal(
             database = database,
             workspaceParent = parent,

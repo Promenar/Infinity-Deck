@@ -8,6 +8,7 @@ import com.promenar.infinity.data.rag.FileIndexEvent
 import com.promenar.infinity.data.rag.FileIndexEventSink
 import com.promenar.infinity.data.repository.PersistentFileIdentity
 import com.promenar.infinity.data.repository.WorkspaceMutationCoordinator
+import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
 import com.promenar.infinity.domain.repository.RenameResult
@@ -34,6 +35,7 @@ internal class DesktopS2WorkspaceRepository(
     private val indexEvents: FileIndexEventSink,
     private val deleteIndexedEntries: suspend (String, List<String>) -> Unit,
     private val requireWritable: () -> Unit,
+    private val executionGate: SessionExecutionGate,
 ) : IWorkspaceRepository {
     private val dao = database.fileEntryDao()
 
@@ -232,11 +234,13 @@ internal class DesktopS2WorkspaceRepository(
 
     private suspend fun <T> mutate(rootId: String, action: suspend (FileEntry, DesktopExternalFolderBackend) -> T): T =
         withContext(Dispatchers.IO) {
-            val root = requireDirectory(rootId, rootId)
-            val path = File(root.physicalRootPath).toPath()
-            WorkspaceMutationCoordinator.withIndexedMutation(path, root.hash) {
-                requireWritable()
-                action(root, DesktopExternalFolderBackend(path.toFile()))
+            executionGate.withWorkspaceAdmission(rootId) {
+                val root = requireDirectory(rootId, rootId)
+                val path = File(root.physicalRootPath).toPath()
+                WorkspaceMutationCoordinator.withIndexedMutation(path, root.hash) {
+                    requireWritable()
+                    action(root, DesktopExternalFolderBackend(path.toFile()))
+                }
             }
         }
 }

@@ -18,6 +18,7 @@ class SessionManager(
     private val sessionRepository: ISessionRepository,
     private val coordinatedDelete: (suspend (String, Boolean) -> SessionDeletionResult)? = null,
     private val coordinatedRetentionDelete: (suspend (String, SessionFileRetentionMode) -> SessionDeletionResult)? = null,
+    private val coordinatedWorktreeDelete: (suspend (String, SessionFileRetentionMode) -> SessionDeletionResult)? = null,
     private val timedGrants: com.promenar.infinity.data.approval.TimedApprovalGrantStore? = null,
 ) {
     constructor(
@@ -117,14 +118,18 @@ class SessionManager(
     suspend fun deleteSession(id: String, keepFiles: Boolean = false): SessionDeletionResult =
         deleteSession(id, if (keepFiles) SessionFileRetentionMode.PROMOTE_TO_PROJECT else SessionFileRetentionMode.DELETE)
 
-    suspend fun deleteSession(id: String, retentionMode: SessionFileRetentionMode): SessionDeletionResult {
-        val result = coordinatedRetentionDelete?.invoke(id, retentionMode)
-            ?: coordinatedDelete?.invoke(id, retentionMode != SessionFileRetentionMode.DELETE)
-            ?: run {
-                check(retentionMode == SessionFileRetentionMode.DELETE) { "保留会话文件需要删除协调器" }
-                sessionRepository.delete(id)
-                SessionDeletionResult.Deleted
-            }
+    suspend fun deleteSession(id: String, retentionMode: SessionFileRetentionMode, removeWorktree: Boolean = false): SessionDeletionResult {
+        val result = if (removeWorktree) {
+            checkNotNull(coordinatedWorktreeDelete) { "当前宿主未接入协调 worktree 清理" }.invoke(id, retentionMode)
+        } else {
+            coordinatedRetentionDelete?.invoke(id, retentionMode)
+                ?: coordinatedDelete?.invoke(id, retentionMode != SessionFileRetentionMode.DELETE)
+                ?: run {
+                    check(retentionMode == SessionFileRetentionMode.DELETE) { "保留会话文件需要删除协调器" }
+                    sessionRepository.delete(id)
+                    SessionDeletionResult.Deleted
+                }
+        }
         when (result) {
             SessionDeletionResult.Deleted,
             SessionDeletionResult.AlreadyDeleted -> Unit

@@ -46,6 +46,7 @@ class SessionListViewModel(
      * 为 null 时执行基础删除：仅允许 [SessionFileRetentionMode.DELETE]，直接删除数据库行并同步 [ChatStore]。
      */
     private val deleteSessionAction: (suspend (sessionId: String, retentionMode: SessionFileRetentionMode) -> Unit)? = null,
+    private val deleteSessionWithWorktreeAction: (suspend (String, SessionFileRetentionMode) -> Unit)? = null,
 ) : ViewModel() {
 
     private val sessionMutationMutex = Mutex()
@@ -117,12 +118,19 @@ class SessionListViewModel(
     fun deleteSession(
         id: String,
         retentionMode: SessionFileRetentionMode,
+        removeWorktree: Boolean = false,
+        onDeleted: () -> Unit = {},
     ) {
         viewModelScope.launch {
             runSessionOperation {
-                val customDelete = deleteSessionAction
+                val customDelete = if (removeWorktree) checkNotNull(deleteSessionWithWorktreeAction) else deleteSessionAction
                 if (customDelete != null) {
-                    customDelete(id, retentionMode)
+                    try {
+                        customDelete(id, retentionMode)
+                    } catch (failure: com.promenar.infinity.ui.chat.manager.SessionDeletionFailedException) {
+                        if (sessionRepository.getById(id) == null) onDeleted()
+                        throw failure
+                    }
                 } else {
                     check(retentionMode == SessionFileRetentionMode.DELETE) { "保留会话文件需要删除协调器" }
                     sessionRepository.delete(id)
@@ -132,6 +140,7 @@ class SessionListViewModel(
                         mapOf("sessionId" to id, "retentionMode" to retentionMode.name, "deleted" to "Deleted"),
                     )
                 }
+                onDeleted()
             }
         }
     }
@@ -188,6 +197,7 @@ class SessionListViewModel(
             agentRepository: AgentRepository,
             globalRagConfig: () -> RagConfiguration = { RagConfiguration() },
             deleteSessionAction: (suspend (sessionId: String, retentionMode: SessionFileRetentionMode) -> Unit)? = null,
+            deleteSessionWithWorktreeAction: (suspend (String, SessionFileRetentionMode) -> Unit)? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SessionListViewModel(
@@ -196,6 +206,7 @@ class SessionListViewModel(
                     agentRepository = agentRepository,
                     globalRagConfig = globalRagConfig,
                     deleteSessionAction = deleteSessionAction,
+                    deleteSessionWithWorktreeAction = deleteSessionWithWorktreeAction,
                 )
             }
         }

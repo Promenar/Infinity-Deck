@@ -29,6 +29,7 @@ class RealtimeSyncDomainRegistry(
     private val secrets: SecretStore,
     private val aead: SecretPayloadAead = SecretPayloadAead(secrets),
     maxObjectBytes: Long = DEFAULT_MAX_OBJECT_BYTES,
+    private val onRemoteSessionDeleted: (suspend (String) -> Unit)? = null,
 ) {
     val appliers: Map<SyncDomain, DomainApplier> = listOf(
         SettingsDomainApplier(), CredentialDomainApplier(), ConfigurationDomainApplier(), SessionDomainApplier(),
@@ -80,6 +81,9 @@ class RealtimeSyncDomainRegistry(
 
     internal suspend fun projectInScope() {
         settingsProjector.projectInScope()
+        onRemoteSessionDeleted?.let { cleanup ->
+            com.promenar.infinity.data.session.RemoteSessionDeletionCleanup(database).resume(cleanup)
+        }
         if (database.realtimeSyncDao().replicaState()?.secretsEnabled != false) credentialProjector.projectInScope()
     }
 }
@@ -222,7 +226,7 @@ private class BusinessSnapshot(
             val id = row["id"].requiredText()
             val meta = dao.record(SyncLane.DATA.code, SyncDomain.SESSION.code, id, ENTITY_META)
             val fromPeer = meta != null && meta.writerId != device.value
-            val priorMeta = if (fromPeer) meta?.let { parseSyncJson(it.payload).objectValue() } else null
+            val priorMeta = if (fromPeer) meta?.let { parseSyncJson(it.payload).objectValue().withoutLegacySessionRoot() } else null
             buildList {
                 add(record(SyncDomain.SESSION, id, ENTITY_META, JsonObject(row.filterKeys { it in sessionMetaColumns })))
                 for (field in sessionFields) {

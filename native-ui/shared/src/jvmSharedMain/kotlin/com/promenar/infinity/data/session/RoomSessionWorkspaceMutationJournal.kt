@@ -1,6 +1,8 @@
 package com.promenar.infinity.data.session
 
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.runInDatabaseTransaction
+import com.promenar.infinity.domain.workspace.WorkspaceInternalPaths
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayload
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadCodec
@@ -30,6 +32,7 @@ class RoomSessionWorkspaceMutationJournal(
     private val afterIdentityMarkerDeleted: () -> Unit = {},
     private val afterRootDeleted: (String) -> Unit = {},
     private val identityIsExternal: Boolean = false,
+    private val usesExternalIdentity: ((Path, String) -> Boolean)? = null,
 ) : SessionWorkspaceMutationJournal {
     override suspend fun stage(target: SessionDeletionTarget): StagedSessionWorkspaceMutation =
         withContext(Dispatchers.IO) {
@@ -43,21 +46,25 @@ class RoomSessionWorkspaceMutationJournal(
                 targetRelativePath = targetRelative,
                 databaseTargetUuid = target.sessionId,
                 expectedSha256 = target.rootIdentity,
-                rootIdentityExternal = identityIsExternal,
+                rootIdentityExternal = usesExternalIdentity?.invoke(target.physicalRoot, target.rootIdentity) ?: identityIsExternal,
             )
             val raw = WorkspaceMutationPayloadCodec.encode(payload)
             val now = clock()
-            database.workspaceMutationDao().insert(
-                WorkspaceMutationEntity(
-                    operationId = operationId,
-                    workspaceRootUuid = target.workspaceRootUuid,
-                    operationType = WorkspaceMutationType.DELETE,
-                    payload = raw,
-                    payloadDigest = Sha256Utils.hash(raw),
-                    createdAt = now,
-                    updatedAt = now,
-                ),
-            )
+            database.runInDatabaseTransaction {
+                val session = database.sessionDao().getById(target.sessionId)
+                check(session != null && session.workspaceRootUuid == target.workspaceRootUuid) { "会话工作区绑定已变化" }
+                database.workspaceMutationDao().insert(
+                    WorkspaceMutationEntity(
+                        operationId = operationId,
+                        workspaceRootUuid = target.workspaceRootUuid,
+                        operationType = WorkspaceMutationType.DELETE,
+                        payload = raw,
+                        payloadDigest = Sha256Utils.hash(raw),
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }
             Files.createDirectories(stagedPath.parent)
             if (Files.isSymbolicLink(stagedPath.parent)) throw SecurityException("删除 stage 目录不可为符号链接")
             Files.move(target.physicalRoot, stagedPath, StandardCopyOption.ATOMIC_MOVE)
@@ -126,7 +133,10 @@ class RoomSessionWorkspaceMutationJournal(
         }
         check(payload.databaseTargetUuid == staged.target.sessionId) { "删除 journal 会话身份不匹配" }
         check(payload.expectedSha256 == staged.target.rootIdentity) { "删除 journal 根身份不匹配" }
-        check(payload.rootIdentityExternal == identityIsExternal) { "删除 journal 根身份布局不匹配" }
+        val parent = workspaceParent.toFile().canonicalFile.toPath().normalize()
+        val proofPath = stagedPath(parent, staged.operationId).takeIf(::exists) ?: staged.target.physicalRoot
+        val external = usesExternalIdentity?.invoke(proofPath, staged.target.rootIdentity) ?: identityIsExternal
+        check(payload.rootIdentityExternal == external) { "删除 journal 根身份布局不匹配" }
     }
 
     private fun validateTarget(target: SessionDeletionTarget): Path {
@@ -154,10 +164,10 @@ class RoomSessionWorkspaceMutationJournal(
     private fun exists(path: Path) = Files.exists(path, LinkOption.NOFOLLOW_LINKS)
 
     private fun deleteTreeKeepingIdentityUntilLast(root: Path) {
-        val identityMarker = root.resolve(ROOT_IDENTITY_MARKER)
+        val identityMarkers = WorkspaceInternalPaths.rootIdentityNames.map(root::resolve)
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                if (file != identityMarker) Files.delete(file)
+                if (file !in identityMarkers) Files.delete(file)
                 return FileVisitResult.CONTINUE
             }
             override fun postVisitDirectory(dir: Path, exc: java.io.IOException?): FileVisitResult {
@@ -166,12 +176,9 @@ class RoomSessionWorkspaceMutationJournal(
                 return FileVisitResult.CONTINUE
             }
         })
-        Files.deleteIfExists(identityMarker)
+        identityMarkers.forEach { Files.deleteIfExists(it) }
         afterIdentityMarkerDeleted()
         Files.delete(root)
     }
 
-    private companion object {
-        const val ROOT_IDENTITY_MARKER = ".infinity_root_identity"
-    }
 }

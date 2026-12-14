@@ -54,6 +54,7 @@ import com.promenar.infinity.data.repository.StateBoardRepository
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.session.BranchSessionUseCase
+import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.data.ssh.RoomSshHostStore
 import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
@@ -73,6 +74,7 @@ import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
 import com.promenar.infinity.desktop.service.*
 import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
 import com.promenar.infinity.domain.repository.WriteResult
+import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.trigger.SystemTurnDispatcher
 import com.promenar.infinity.domain.trigger.SystemTurnRequest
 import com.promenar.infinity.infra.util.Sha256Utils
@@ -167,7 +169,10 @@ class DesktopAppGraph private constructor(
     val providerStore = DesktopProviderStore(paths, secretStore)
     val usageStore = DesktopUsageStore(paths, providerStore)
     val llmRouter = DesktopLlmRouter(providerStore, usageStore, protocolFactory)
-    val chatService = DesktopChatService(database, paths, settingsStore, llmRouter, seatbeltExecutor)
+    private val sessionExecutionGate = SessionExecutionGate()
+    val chatService = DesktopChatService(
+        database, paths, settingsStore, llmRouter, seatbeltExecutor, sessionExecutionGate, ::deleteSessionRecoverably,
+    )
 
     // 与现有桌面服务使用同一 Room 句柄，仓储写入会进入既有会话观察流。
     val agentRepository = AgentRepository(database.agentDao(), database.agentRuleRevisionDao(), database)
@@ -177,7 +182,6 @@ class DesktopAppGraph private constructor(
     val skillRepository get() = wave4SysSync.skillRepository
     val stateBoardRepository = StateBoardRepository(database)
     val presetAgents get() = PresetAgents.defaults
-    private val sessionExecutionGate = SessionExecutionGate()
     private val libraryRootLock = Mutex()
     internal val indexEvents = FileIndexEventSink { event ->
         wave4SysSync.requireWritable()
@@ -191,7 +195,7 @@ class DesktopAppGraph private constructor(
     internal val indexedWorkspace = DesktopS2WorkspaceRepository(
         database, ::ensurePrivateRoot, indexEvents,
         deleteIndexedEntries = { root, files -> wave3.deleteWorkspaceEntries(root, files) },
-        requireWritable = wave4SysSync::requireWritable,
+        requireWritable = wave4SysSync::requireWritable, executionGate = sessionExecutionGate,
     )
     val fileOperationRepository = FileOperationRepository(
         database.fileEntryDao(), database.fileVersionDao(),
@@ -201,8 +205,20 @@ class DesktopAppGraph private constructor(
     private val workspaceProjects = paths.dataDir.resolve("projects")
     val sessionWorkspaceResolver = SessionWorkspaceResolver(database.sessionDao(), database.workspaceDao(),
         workspaceProjects, DesktopWorkspaceAccess, resolveSharedPrivateRoot = { source ->
-            database.sessionDao().getById(source)?.workspacePath?.let(::File)
+            database.fileEntryDao().getActiveByUuid(source, source)?.takeIf {
+                it.isDirectory && it.parentUuid == null && it.materializedPath == "/"
+            }?.physicalRootPath?.let(::File)
         })
+
+    private val sessionDeletion by lazy { DesktopSessionDeletion(this, sessionExecutionGate) }
+
+    suspend fun deleteSessionRecoverably(
+        sessionId: String,
+        retentionMode: SessionFileRetentionMode = SessionFileRetentionMode.DELETE,
+        removeWorktree: Boolean = false,
+    ): SessionDeletionResult = sessionDeletion.delete(sessionId, retentionMode, removeWorktree)
+
+    suspend fun privateWorkspaceSummary(sessionId: String) = sessionDeletion.summary(sessionId)
     val workspaceDirectoryBrowser = WorkspaceDirectoryBrowser(workspaceProjects, DesktopWorkspaceAccess, database.workspaceDao())
 
     /** 调用方传入用户选定的目录；后端访问时逐段核验身份。 */
@@ -388,7 +404,9 @@ class DesktopAppGraph private constructor(
             },
         )
         generationRuntime = DesktopWave2S2Runtime(this, sessionExecutionGate, providerRouter, workspaceHttp)
+        sessionDeletion.resumeAfterStartup()
         wave4SysSync.startSchedules()
+        wave4SysSync.startRealtimeWork()
     }
 
     internal suspend fun ensureLibraryRoot(): FileEntry = libraryRootLock.withLock {
@@ -408,7 +426,11 @@ class DesktopAppGraph private constructor(
         sessionExecutionGate.withNewSessionAdmission(sessionId) {
             val dao = database.fileEntryDao()
             val row = checkNotNull(database.sessionDao().getById(sessionId)) { "会话不存在" }
-            val existing = row.workspaceRootUuid?.let { dao.getActiveByUuid(it, it) }
+            val existing = row.workspaceRootUuid?.let { rootId ->
+                checkNotNull(dao.getActiveByUuid(rootId, rootId)?.takeIf {
+                    it.isDirectory && it.parentUuid == null && it.materializedPath == "/"
+                }) { "会话工作区根引用无效" }
+            }
             if (existing == null) wave4SysSync.requireWritable()
             val root = if (existing != null) DesktopWorkspaceAccess.root(existing.physicalRootPath)
             else if (row.workspacePath != null && row.workspaceId == null) DesktopWorkspaceAccess.root(row.workspacePath)
@@ -633,18 +655,20 @@ class DesktopAppGraph private constructor(
                         embeddingSpaceKey = { graph?.currentEmbeddingSpaceKey() },
                         avatarRoot = DesktopPlatformServices.avatarDirectory(platformPaths), includePetAuthoring = false,
                         portraitRoot = paths.portraitsDir,
-                        startSchedules = false,
+                        startSchedules = false, startRealtime = false,
+                        onRemoteSessionDeleted = { checkNotNull(graph).sessionDeletion.finishRemote(it) },
                         beforeRestore = { checkNotNull(graph).beforeRestore() },
                         afterRestore = { checkNotNull(graph).afterRestore() },
                         onRestoreSettled = { checkNotNull(graph).onRestoreSettled() },
                     ).also { systems = it }
                     sys.backupRuntime.requireWriterGate()
-                    InteractiveInputReconciler(handle.database).reconcile()
                     DesktopAppGraph(
                         paths, handle, secretStore, protocolFactory, storyLlmGateway,
                         platformPaths, preferences, assets, sys, lan, !ephemeral, s2Router,
                     ).also {
                         graph = it
+                        it.sessionDeletion.recoverPhysical()
+                        InteractiveInputReconciler(handle.database).reconcile()
                         it.assemble(embeddingHttp)
                     }
                 }

@@ -44,8 +44,10 @@ class WorkspaceMutationRecoveryCoordinator(
                 conflict("DELETE journal 无法确定恢复范围")
             }
         }
+        val deletions = entities.filter(::isSessionDelete)
+        if (deletions.isEmpty()) return@withContext
         val parent = validateParent()
-        entities.filter(::isSessionDelete).forEach { entity -> recoverOne(parent, entity) }
+        deletions.forEach { entity -> recoverOne(parent, entity) }
     }
 
     suspend fun recoverSessionOrThrow(sessionId: String) = withContext(Dispatchers.IO) {
@@ -87,12 +89,12 @@ class WorkspaceMutationRecoveryCoordinator(
             if (source.parent != parent) conflict("会话 journal 源不是专用根")
             WorkspaceMutationCoordinator.withBoundRoot(source, identity) {
                 val expectedSessionExists = sessionExists(sessionId)
-                fun verifyLayout(): Map<String, StartupJournalConsistency.LayoutNode>? {
+                fun verifyLayout(): Map<String, WorkspaceJournalLayout.LayoutNode>? {
                     if (existsNoFollow(target)) conflict("会话 journal 仍有暂存节点，不能安全放弃")
                     if (entity.state == WorkspaceMutationStage.PREPARED) {
                         if (!expectedSessionExists || !existsNoFollow(source)) conflict("PREPARED journal 的会话或源目录不存在")
                         verifyDirectory(source, identity)
-                        return StartupJournalConsistency.ordinaryLayout(source)
+                        return WorkspaceJournalLayout.ordinaryLayout(source)
                     }
                     if (expectedSessionExists || existsNoFollow(source)) {
                         conflict("DB_COMMITTED journal 的会话或源目录仍存在")

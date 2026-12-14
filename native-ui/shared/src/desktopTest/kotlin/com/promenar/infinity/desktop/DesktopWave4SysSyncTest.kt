@@ -17,6 +17,10 @@ import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.skills.SkillStatus
+import com.promenar.infinity.data.sync.realtime.SyncDomain
+import com.promenar.infinity.data.sync.realtime.SyncLane
+import com.promenar.infinity.data.sync.realtime.store.SyncRecordEntity
+import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
 import com.promenar.infinity.domain.schedule.ScheduleCreateArgs
 import com.promenar.infinity.domain.schedule.ScheduleRunResult
 import com.promenar.infinity.domain.schedule.ScheduleTrigger
@@ -31,6 +35,7 @@ import java.net.URI
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.channels.Channel
@@ -48,6 +53,43 @@ import org.junit.jupiter.api.io.TempDir
 class DesktopWave4SysSyncTest {
     @TempDir
     lateinit var directory: File
+
+    @Test
+    fun `桌面启动结算旧同步根后开放写入并保留有目录的引用`() = runBlocking<Unit> {
+        DesktopDatabaseFactory.openInMemory().use { handle ->
+            val database = handle.database
+            val secrets = TestSecrets()
+            val identity = RealtimeIdentityManager(secrets)
+            val local = identity.loadOrCreate().deviceId
+            assertEquals(local, identity.existingLocalDeviceId())
+            val paths = paths()
+            val orphan = UUID.randomUUID().toString()
+            val withDirectory = UUID.randomUUID().toString()
+            for ((session, root) in listOf("repairable" to orphan, "has-directory" to withDirectory)) {
+                database.sessionDao().insert(SessionEntity(
+                    session, "agent", workspaceRootUuid = root, createdAt = 1, updatedAt = 1,
+                ))
+                val author = if (local.value == "a".repeat(64)) "b".repeat(64) else "a".repeat(64)
+                database.realtimeSyncDao().putRecord(SyncRecordEntity(
+                    SyncLane.DATA.code, SyncDomain.SESSION.code, session, "workspace_root_uuid",
+                    1, author, 1, """"$root"""".encodeToByteArray(),
+                ))
+            }
+            val legacyDirectory = paths.workspacesDir.resolve("has-directory")
+            assertTrue(legacyDirectory.mkdirs())
+            val runtime = DesktopWave4SysSyncRuntime.open(
+                paths, database, secrets, NoTurns, startSchedules = false, startRealtime = false,
+            )
+            try {
+                assertTrue(runtime.backupRuntime.isWriterGateOpen)
+                assertNull(database.sessionDao().getById("repairable")?.workspaceRootUuid)
+                assertEquals(withDirectory, database.sessionDao().getById("has-directory")?.workspaceRootUuid)
+                assertTrue(legacyDirectory.isDirectory)
+            } finally {
+                runtime.shutdown()
+            }
+        }
+    }
 
     @Test
     fun `共享内置技能全部解析且自定义技能可安装启用卸载`() = runBlocking<Unit> {

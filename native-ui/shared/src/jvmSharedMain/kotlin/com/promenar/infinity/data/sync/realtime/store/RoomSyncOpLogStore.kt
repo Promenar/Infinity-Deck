@@ -23,6 +23,8 @@ import com.promenar.infinity.data.sync.realtime.SyncLane
 import com.promenar.infinity.data.sync.realtime.SyncOpLogStore
 import com.promenar.infinity.data.sync.realtime.SyncWriteTx
 import com.promenar.infinity.data.sync.realtime.VerifiedBaseline
+import com.promenar.infinity.data.sync.realtime.domain.LEGACY_SESSION_ROOT_COLUMN
+import com.promenar.infinity.data.sync.realtime.domain.withoutLegacySessionRoot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -95,7 +97,8 @@ class RoomSyncOpLogStore(
                 if (mutation.version.writerId == localId) {
                     state = state.copy(writerSeq = maxOf(state.writerSeq, mutation.version.writerSeq))
                 }
-                if (wins(mutation)) persistWinner(mutation, PROJECTED)
+                val portable = mutation.withoutLegacySessionRoot() ?: continue
+                if (wins(portable)) persistWinner(portable, PROJECTED)
             }
             dao.putReplicaState(state.copy(seedState = if (batch.isEmpty()) SEED_READY else SEED_IN_PROGRESS))
             batch.isEmpty()
@@ -108,7 +111,8 @@ class RoomSyncOpLogStore(
     override suspend fun commitLocal(batch: LocalMutationBatch): CommitReceipt {
         checkSyncWire(batch.mutations.isNotEmpty() &&
             batch.mutations.size <= MAX_FRAME_MUTATIONS && batch.mutations.all {
-                it.lane == batch.lane && it.domain == batch.domain
+                it.lane == batch.lane && it.domain == batch.domain &&
+                    (it.domain != SyncDomain.SESSION || it.recordKey != LEGACY_SESSION_ROOT_COLUMN)
             }, "本机同步批次的流、领域或条目数无效")
         val writer = peerTrust.identity().deviceId
         return database.runInDatabaseTransaction {
@@ -159,8 +163,11 @@ class RoomSyncOpLogStore(
                     } ?: throw BaselineRequiredException()
                     if (row.seq != nextSyncCounter(last)) throw BaselineRequiredException()
                     if (entries.isNotEmpty() && bytes + row.size > maxBytes) break
-                    val encoded = readBlob("sync_op_log", row.id, row.size, MAX_FRAME_BYTES)
-                    entries.add(DeltaEntry(row.seq, decodeLog(lane, encoded)))
+                    val encoded = database.readSyncBlob("sync_op_log", row.id, row.size, MAX_FRAME_BYTES)
+                    val portable = decodeLog(lane, encoded).mapNotNull { it.withoutLegacySessionRoot() }
+                    // 协议要求每帧至少一条变更。用同一纪元的基准跨过整个旧帧。
+                    if (portable.isEmpty()) throw BaselineRequiredException()
+                    entries.add(DeltaEntry(row.seq, portable))
                     last = row.seq
                     bytes += row.size
                 }
@@ -298,18 +305,23 @@ class RoomSyncOpLogStore(
             validateMutation(mutation)
             handledSecrets = handledSecrets || mutation.lane == SyncLane.SECRET
             replica = replica.observe(mutation.version)
-            if (!wins(mutation)) return MergeResult.IDEMPOTENT_NOOP
             val applier = appliers[mutation.domain]
+            if (mutation.domain == SyncDomain.SESSION && mutation.recordKey == LEGACY_SESSION_ROOT_COLUMN) {
+                applier?.validate(mutation)
+                return MergeResult.IDEMPOTENT_NOOP
+            }
+            if (!wins(mutation)) return MergeResult.IDEMPOTENT_NOOP
             applier?.validate(mutation)
-            when (applier?.merge(tx, mutation) ?: MergeResult.MERGED) {
+            val portable = checkNotNull(mutation.withoutLegacySessionRoot())
+            when (applier?.merge(tx, portable) ?: MergeResult.MERGED) {
                 MergeResult.DEFERRED_PENDING_DEPENDENCY -> {
-                    persistPending(mutation)
+                    persistPending(portable)
                     return MergeResult.DEFERRED_PENDING_DEPENDENCY
                 }
                 MergeResult.IDEMPOTENT_NOOP -> if (!local) return MergeResult.IDEMPOTENT_NOOP
                 MergeResult.MERGED -> Unit
             }
-            persistWinner(mutation, if (local) PROJECTED else PENDING_PROJECTION)
+            persistWinner(portable, if (local) PROJECTED else PENDING_PROJECTION)
             changedKeys.addLast(dependencyKey(mutation.domain, mutation.entityId, mutation.recordKey))
             return MergeResult.MERGED
         }
@@ -340,13 +352,14 @@ class RoomSyncOpLogStore(
         }
 
         suspend fun append(mutations: List<Mutation>): Long {
-            val first = mutations.first()
-            val lane = first.lane
-            requireFrame(mutations, lane)
+            val portable = mutations.mapNotNull { it.withoutLegacySessionRoot() }
+            val lane = mutations.first().lane
+            requireFrame(portable, lane)
+            val first = portable.first()
             val seq = nextSyncCounter(replica.lastSeq(lane))
             dao.appendLog(SyncOpLogEntity(
                 lane.code, seq, first.version.writerId.value, first.version.writerSeq, first.version.lamport,
-                first.domain.code, encodeLog(mutations), clockMillis(),
+                first.domain.code, encodeLog(portable), clockMillis(),
             ))
             replica = if (lane == SyncLane.DATA) replica.copy(dataSeq = seq) else replica.copy(secretSeq = seq)
             return seq
@@ -408,7 +421,7 @@ class RoomSyncOpLogStore(
                 MutationPointer(row.mutationAt(readLane(row.getInt(0)), offset = 1).copy(dependencyKey = row.getString(7)), row.getInt(8))
             }
         } ?: return null
-        return decodePending(pointer.mutation, readBlob("sync_pending_mutations", id, pointer.size, MAX_STORED_BODY_BYTES))
+        return decodePending(pointer.mutation, database.readSyncBlob("sync_pending_mutations", id, pointer.size, MAX_STORED_BODY_BYTES))
     }
 
     private suspend fun mergeCasRef(ref: SyncCasRefEntity) {
@@ -528,9 +541,13 @@ class RoomSyncOpLogStore(
         }
     }
 
+    private fun portableBaselineFilter(lane: SyncLane) =
+        if (lane == SyncLane.DATA) " AND NOT (domain = ${SyncDomain.SESSION.code} AND record_key = '$LEGACY_SESSION_ROOT_COLUMN')"
+        else ""
+
     private suspend fun sectionCount(section: BaselineCodec.Section, lane: SyncLane): Int {
         val cas = section == BaselineCodec.Section.CAS_REFS
-        val filter = if (cas) "" else " WHERE lane = ?"
+        val filter = if (cas) "" else " WHERE lane = ?${portableBaselineFilter(lane)}"
         val args = if (cas) emptyArray() else arrayOf(lane.code)
         return database.withReadSql("SELECT COUNT(*) FROM ${section.table}$filter", args) { row ->
             check(row.step()) { "缺少基准分段计数" }
@@ -546,7 +563,7 @@ class RoomSyncOpLogStore(
         while (true) {
             currentCoroutineContext().ensureActive()
             val args: Array<out Any> = if (cas) arrayOf(lastId) else arrayOf(lastId, lane.code)
-            val filter = if (cas) "" else " AND lane = ?"
+            val filter = if (cas) "" else " AND lane = ?${portableBaselineFilter(lane)}"
             val rows = database.withReadSql(
                 "SELECT rowid, ${section.columns} FROM ${section.table} WHERE rowid > ?$filter ORDER BY rowid LIMIT 64", args,
             ) { reader ->
@@ -579,7 +596,7 @@ class RoomSyncOpLogStore(
                     val pointer = checkNotNull(row.mutation) { "基准记录指针为空" }
                     val mutation = baselineMutation(section, row.id, pointer)
                     try {
-                        BaselineCodec.writeMutation(output, section, mutation)
+                        BaselineCodec.writeMutation(output, section, checkNotNull(mutation.withoutLegacySessionRoot()))
                     } finally {
                         if (lane == SyncLane.SECRET) mutation.payload?.fill(0)
                     }
@@ -592,38 +609,9 @@ class RoomSyncOpLogStore(
     private suspend fun baselineMutation(section: BaselineCodec.Section, id: Long, pointer: MutationPointer): Mutation {
         val header = pointer.mutation
         if (section == BaselineCodec.Section.TOMBSTONES) return header
-        val encoded = readBlob(section.table, id, pointer.size, MAX_STORED_BODY_BYTES)
+        val encoded = database.readSyncBlob(section.table, id, pointer.size, MAX_STORED_BODY_BYTES)
         if (section == BaselineCodec.Section.PENDING) return decodePending(header, encoded)
         return header.copy(payload = if (header.lane == SyncLane.SECRET) secretAead.decrypt(header, encoded) else encoded)
-    }
-
-    /** Android 游标窗口容不下上限 16 MiB 的单条载荷，按小块读取同一事务中的 BLOB。 */
-    private suspend fun readBlob(table: String, id: Long, size: Int, limit: Int): ByteArray {
-        checkSyncWire(size in 0..limit, "本机同步载荷大小超限")
-        val value = ByteArray(size)
-        var offset = 0
-        try {
-            while (offset < size) {
-                val count = minOf(size - offset, BLOB_CHUNK_BYTES)
-                database.withReadSql(
-                    "SELECT substr(payload, ?, ?) FROM $table WHERE rowid = ?", arrayOf(offset + 1, count, id),
-                ) { row ->
-                    checkSyncWire(row.step(), "本机同步载荷行不存在")
-                    val chunk = row.getBlob(0)
-                    try {
-                        checkSyncWire(chunk.size == count, "本机同步载荷长度不一致")
-                        chunk.copyInto(value, offset)
-                    } finally {
-                        chunk.fill(0)
-                    }
-                }
-                offset += count
-            }
-            return value
-        } catch (failure: Throwable) {
-            value.fill(0)
-            throw failure
-        }
     }
 
     private data class LogPointer(val id: Long, val seq: Long, val size: Int)
@@ -644,7 +632,35 @@ class RoomSyncOpLogStore(
         private const val MAX_FRAME_MUTATIONS = 4096
         private const val MAX_FRAME_BYTES = 64 * 1024 * 1024
         private const val MAX_STORED_BODY_BYTES = MAX_SYNC_PAYLOAD_BYTES + 128 * 1024
-        private const val BLOB_CHUNK_BYTES = 512 * 1024
+    }
+}
+
+/** Android 游标窗口容不下上限 16 MiB 的单条载荷，按小块读取同一事务中的 BLOB。 */
+internal suspend fun InfinityDatabase.readSyncBlob(table: String, id: Long, size: Int, limit: Int): ByteArray {
+    checkSyncWire(size in 0..limit, "本机同步载荷大小超限")
+    val value = ByteArray(size)
+    var offset = 0
+    try {
+        while (offset < size) {
+            val count = minOf(size - offset, 512 * 1024)
+            withReadSql(
+                "SELECT substr(payload, ?, ?) FROM $table WHERE rowid = ?", arrayOf(offset + 1, count, id),
+            ) { row ->
+                checkSyncWire(row.step(), "本机同步载荷行不存在")
+                val chunk = row.getBlob(0)
+                try {
+                    checkSyncWire(chunk.size == count, "本机同步载荷长度不一致")
+                    chunk.copyInto(value, offset)
+                } finally {
+                    chunk.fill(0)
+                }
+            }
+            offset += count
+        }
+        return value
+    } catch (failure: Throwable) {
+        value.fill(0)
+        throw failure
     }
 }
 

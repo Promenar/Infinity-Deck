@@ -391,6 +391,7 @@ class ChatRouteHost(
     val loadDeleteSessionSummary: (suspend (String) -> DeleteSessionFileSummary?)? = null,
     val loadDeleteWorktreeBranch: (suspend (String) -> String?)? = null,
     val removeBranchWorktree: (suspend (String) -> Unit)? = null,
+    val coordinatedWorktreeDeletion: Boolean = false,
     val backgroundKeepAliveAvailable: Boolean = false,
     val exactAlarmAvailable: Boolean = false,
     val rememberExactAlarmState: @Composable () -> ChatExactAlarmState = { ChatExactAlarmState(granted = true, onGrant = null) },
@@ -1731,7 +1732,9 @@ private fun SharedChatRouteBody(
                 activeOverlayToken = null
                 ChatSessionDockCache.shared.remove(sessionId)
                 val remover = host.removeBranchWorktree
-                if (removeWorktree && remover != null) {
+                if (host.coordinatedWorktreeDeletion) {
+                    chatViewModel.deleteSession(onNavigateBack, retentionMode = retentionMode, removeWorktree = removeWorktree)
+                } else if (removeWorktree && remover != null) {
                     scope.launch {
                         withContext(NonCancellable) {
                             remover(sessionId)

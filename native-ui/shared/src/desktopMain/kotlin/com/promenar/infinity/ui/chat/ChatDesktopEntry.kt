@@ -21,25 +21,22 @@ import com.promenar.infinity.data.repository.TaskRepository
 import com.promenar.infinity.data.subagent.SubagentApprovalBroker
 import com.promenar.infinity.data.workspace.CreateFolderResult
 import com.promenar.infinity.data.workspace.FolderNameError
-import com.promenar.infinity.data.workspace.PrivateWorkspaceFileRetention
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.WorkspaceFolder
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.platform.LocalPlatformUiActions
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.delete_session_worktree_failed
 import com.promenar.infinity.ui.browser.DefaultDesktopAgentBrowserHost
 import com.promenar.infinity.ui.browser.LocalAgentBrowserHost
 import com.promenar.infinity.ui.chat.command.DesktopSlashCommandDeps
 import com.promenar.infinity.ui.chat.command.LocalDesktopSlashCommandDeps
 import com.promenar.infinity.ui.chat.export.LocalDesktopSessionExporter
-import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.git.GitPanelViewModel
 import com.promenar.infinity.ui.git.LocalGitPanelViewModelFactory
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.workspace.AgentReachViewModel
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
+import com.promenar.infinity.ui.workspace.announceDesktopKeptFiles
 import com.promenar.infinity.ui.workspace.LocalAgentReachViewModelFactory
 import com.promenar.infinity.ui.workspace.LocalWorkspacePickerHost
 import com.promenar.infinity.ui.workspace.WorkspaceCreateFolderResult
@@ -47,14 +44,12 @@ import com.promenar.infinity.ui.workspace.WorkspaceFolderNameError
 import com.promenar.infinity.ui.workspace.WorkspacePickerFolder
 import com.promenar.infinity.ui.workspace.WorkspacePickerHost
 import java.io.File
-import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.getString
 
 /**
  * macOS 桌面端核心会话主屏与输入框浮岛总装入口：
@@ -74,11 +69,13 @@ fun DesktopChatRoute(
     onOpenSubagent: ((sessionId: String, stepId: String, index: Int) -> Unit)? = null,
 ) {
     val uiActions = LocalPlatformUiActions.current
-    val noticeController = LocalInfinityNoticeController.current
+    val latestNotice by rememberUpdatedState(LocalInfinityNoticeController.current)
     val scope = rememberCoroutineScope()
 
     val viewModelFactory = remember(graph, runtimeOverrides) {
-        createDesktopChatViewModelFactory(graph, runtimeOverrides)
+        createDesktopChatViewModelFactory(graph, runtimeOverrides) { result ->
+            announceDesktopKeptFiles(latestNotice, result)
+        }
     }
     val taskRepository = remember(graph) {
         TaskRepository(graph.database.taskNodeDao(), graph.database)
@@ -86,9 +83,7 @@ fun DesktopChatRoute(
     val inspectorKeyValueStore = remember(graph) {
         graph.preferences.open(ChatInspectorPreferenceStore.PREFS_NAME)
     }
-    val inspectorPreferenceStore = remember(inspectorKeyValueStore) {
-        ChatInspectorPreferenceStore(inspectorKeyValueStore)
-    }
+    val inspectorPreferenceStore = graph.wave2S2.inspectorPreferences
     val themePreferenceStore = remember(graph) {
         ThemePreferenceStore(graph.preferences.open(ThemePreferenceStore.PREFERENCES_NAME))
     }
@@ -113,12 +108,6 @@ fun DesktopChatRoute(
                 stagingDir = File(graph.paths.cachesDir, "media_audio_staging"),
             )
         }
-    }
-    val privateRetention = remember(graph) {
-        PrivateWorkspaceFileRetention(
-            projectsRoot = graph.paths.dataDir.resolve("projects"),
-            workspaces = graph.database.workspaceDao(),
-        )
     }
     val workspacePickerHost = remember(graph) {
         DesktopWorkspacePickerHost(graph)
@@ -156,7 +145,6 @@ fun DesktopChatRoute(
     val fallbackSubagentApprovals = remember { SubagentApprovalBroker() }
     val fallbackDocumentInbox = remember { ComposerDocumentInbox() }
 
-    val latestNotice by rememberUpdatedState(noticeController)
     val latestUiActions by rememberUpdatedState(uiActions)
 
     val host = remember(
@@ -168,7 +156,6 @@ fun DesktopChatRoute(
         themePreferenceStore,
         browserHost,
         readAloudBackend,
-        privateRetention,
     ) {
         ChatRouteHost(
             viewModelFactory = viewModelFactory,
@@ -203,15 +190,7 @@ fun DesktopChatRoute(
             toolLiveOutputStore = runtimeOverrides.toolLiveOutputStore ?: graph.wave2S2.live,
             longTermMemoryRepository = graph.wave3.longTermMemoryRepository,
             loadDeleteSessionSummary = { sid ->
-                withContext(Dispatchers.IO) {
-                    val row = graph.database.sessionDao().getById(sid)
-                    if (row == null || row.workspaceId != null) return@withContext null
-                    val path = row.workspacePath?.takeIf(String::isNotBlank)?.let(::File) ?: return@withContext null
-                    if (!Files.isDirectory(path.toPath())) return@withContext null
-                    runCatching { privateRetention.summary(path.toPath()) }.getOrNull()?.let { summary ->
-                        DeleteSessionFileSummary(summary.fileCount, summary.totalBytes)
-                    }
-                }
+                graph.privateWorkspaceSummary(sid)?.let { DeleteSessionFileSummary(it.fileCount, it.totalBytes) }
             },
             loadDeleteWorktreeBranch = { sid ->
                 withContext(Dispatchers.IO) {
@@ -220,12 +199,7 @@ fun DesktopChatRoute(
                         ?.worktreeBranch
                 }
             },
-            removeBranchWorktree = { sid ->
-                graph.branchSessionService.removeWorktree(sid).onFailure { failure ->
-                    val detail = getString(Res.string.delete_session_worktree_failed, failure.message.orEmpty())
-                    latestNotice?.show(severity = InfinityNoticeSeverity.WARNING, message = detail)
-                }
-            },
+            coordinatedWorktreeDeletion = true,
             backgroundKeepAliveAvailable = true,
             exactAlarmAvailable = false,
             rememberExactAlarmState = { ChatExactAlarmState(granted = true, onGrant = null) },

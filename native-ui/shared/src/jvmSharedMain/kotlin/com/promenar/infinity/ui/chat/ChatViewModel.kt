@@ -338,7 +338,7 @@ class ChatViewModelHost(
     val sshOwnerCloser: suspend (String) -> Unit,
     val sshOwnerPauser: suspend (String) -> Unit,
     val sshOwnerResumer: suspend (String) -> Unit,
-    val onAnnounceKeptFiles: (com.promenar.infinity.data.session.SessionDeletionResult) -> Unit,
+    val onAnnounceKeptFiles: suspend (com.promenar.infinity.data.session.SessionDeletionResult) -> Unit,
     val stringResolver: ChatViewModelStringResolver,
     val providerManager: () -> ProviderManager? = { runCatching { ProviderManager.getInstance() }.getOrNull() },
     val onCleared: () -> Unit = {},
@@ -4297,11 +4297,12 @@ class ChatViewModel(
     fun deleteSession(
         onDeleted: () -> Unit = {},
         retentionMode: com.promenar.infinity.domain.session.SessionFileRetentionMode,
+        removeWorktree: Boolean = false,
     ) {
         val sessionId = _currentSessionId.value ?: return
         viewModelScope.launch {
             val failure = SessionDeletionUiAction {
-                val result = sessionManager.deleteSession(sessionId, retentionMode)
+                val result = sessionManager.deleteSession(sessionId, retentionMode, removeWorktree)
                 host.onAnnounceKeptFiles(result)
                 generationCoordinator.release(sessionId, discardTerminal = true)
                 generationPresentationStore.release(sessionId)
@@ -4310,6 +4311,7 @@ class ChatViewModel(
                 // 审计缺陷 P1-10：失败码与根因原先被吞掉，仅剩通用文案，无法定位删除链断点
                 InfinityLogger.logError("ChatViewModel", failure)
                 _error.value = stringResourceResolver(Res.string.chat_delete_session_failed)
+                if (sessionRepository.getById(sessionId) == null) onDeleted()
             }
         }
     }

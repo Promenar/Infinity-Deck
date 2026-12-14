@@ -2,6 +2,7 @@ package com.promenar.infinity.data.sync.realtime
 
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
@@ -32,6 +33,137 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class RealtimeSyncBridgeAndSeederTest {
+    @Test
+    fun `双向播种和增量保留各端私有根`(): Unit = runBlocking {
+        DomainFixture().use { left ->
+            DomainFixture().use { right ->
+                val roots = listOf(UUID.randomUUID().toString(), UUID.randomUUID().toString())
+                val devices = listOf(left, right)
+                for ((index, device) in devices.withIndex()) {
+                    device.database.sessionDao().insert(SessionEntity(
+                        "shared", "agent", title = "初始标题", workspaceRootUuid = roots[index],
+                        workspacePath = "/local/$index", createdAt = 1, updatedAt = 1,
+                    ))
+                    device.ready(devices[1 - index].device())
+                    device.store.openBaseline(device.fence, SyncLane.DATA).use { source ->
+                        assertThat(source.inputStream.readBytes().decodeToString()).doesNotContain("workspace_root_uuid")
+                    }
+                }
+                for ((index, device) in devices.withIndex()) {
+                    device.database.executeBoundSql("UPDATE sessions SET title = ? WHERE id = ?",
+                        arrayOf("同步标题 $index", "shared"))
+                    device.registry.localBridge(device.store, device.device()).captureLocalChangesOnce()
+                    val delta = device.store.readDelta(device.fence, SyncLane.DATA, 0, 1_000_000)
+                    assertThat(delta.entries.flatMap { it.mutations }.map { it.recordKey }).contains("title")
+                    assertThat(delta.entries.flatMap { it.mutations }.map { it.recordKey }).doesNotContain("workspace_root_uuid")
+                    device.transferTo(devices[1 - index], SyncLane.DATA)
+                    val target = devices[1 - index].database.sessionDao().getById("shared")
+                    assertThat(target?.title).isEqualTo("同步标题 $index")
+                    assertThat(target?.workspaceRootUuid).isEqualTo(roots[1 - index])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `远端墓碑与关联清理及游标一起提交而运行时回执可重放`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            val db = f.database
+            db.sessionDao().insert(SessionEntity("parent", "助手", createdAt = 1, updatedAt = 1))
+            db.sessionDao().insert(SessionEntity(
+                "child", "助手", createdAt = 2, updatedAt = 2, parentSessionId = "parent",
+            ))
+            db.messageDao().insert(MessageEntity("old", "parent", "user", "旧消息", createdAt = 1))
+            val tombstone = f.deleted(f.meta("parent"), 20, "__entity__")
+            val delta = DeltaBatch("原子删除", SyncLane.DATA, listOf(DeltaEntry(1, listOf(tombstone))))
+            db.executeBoundSql("""
+                CREATE TRIGGER reject_remote_delete BEFORE DELETE ON sessions
+                WHEN OLD.id = 'parent' BEGIN SELECT RAISE(ABORT, 'test remote rollback'); END
+            """.trimIndent())
+
+            assertThat(runCatching { f.store.applyDelta(f.fence, delta) }.isFailure).isTrue()
+            assertThat(db.sessionDao().getById("child")?.parentSessionId).isEqualTo("parent")
+            assertThat(db.messageDao().getById("old")).isNotNull()
+            assertThat(f.store.state(f.fence, SyncLane.DATA).appliedSeq).isEqualTo(0)
+            assertThat(f.scalar("SELECT COUNT(*) FROM sync_tombstones WHERE entity_id = 'parent'")).isEqualTo(0)
+            assertThat(f.scalar("SELECT COUNT(*) FROM resource_file_ops WHERE op_type = 'remote_session_cleanup'")).isEqualTo(0)
+            db.executeBoundSql("DROP TRIGGER reject_remote_delete")
+
+            var cleanups = 0
+            val registry = RealtimeSyncDomainRegistry(db, f.preferences, f.secrets, onRemoteSessionDeleted = { id ->
+                assertThat(id).isEqualTo("parent")
+                assertThat(db.sessionDao().getById("parent")).isNull()
+                assertThat(db.sessionDao().getById("child")?.parentSessionDeleted).isTrue()
+                assertThat(db.messageDao().getById("old")).isNull()
+                assertThat(f.store.state(f.fence, SyncLane.DATA).appliedSeq).isEqualTo(1)
+                if (++cleanups == 1) throw IOException("模拟提交后运行时中断")
+            })
+            val projecting = registry.withProjection(f.store)
+            expectSyncFailure<IOException> { projecting.applyDelta(f.fence, delta) }
+            assertThat(f.scalar("SELECT COUNT(*) FROM sync_tombstones WHERE entity_id = 'parent'")).isEqualTo(1)
+            assertThat(f.scalar("SELECT COUNT(*) FROM resource_file_ops WHERE op_type = 'remote_session_cleanup'")).isEqualTo(1)
+            assertThat(projecting.applyDelta(f.fence, delta).appliedSeq).isEqualTo(1)
+            projecting.applyDelta(f.fence, delta)
+            assertThat(cleanups).isEqualTo(2)
+            assertThat(f.scalar("SELECT COUNT(*) FROM resource_file_ops WHERE op_type = 'remote_session_cleanup'")).isEqualTo(0)
+        }
+    }
+
+    @Test
+    fun `远端会话墓碑解绑已有分支且迟到记录不能恢复父会话`(): Unit = runBlocking {
+        DomainFixture().use { left ->
+            DomainFixture().use { right ->
+                left.ready(right.device())
+                right.ready(left.device())
+                val bridge = left.registry.localBridge(left.store, left.device())
+                val db = left.database
+                db.agentDao().insert(AgentEntity("agent", "助手", createdAt = 1))
+                db.sessionDao().insert(SessionEntity("parent", "agent", createdAt = 1, updatedAt = 1))
+                db.sessionDao().insert(SessionEntity(
+                    "child", "agent", createdAt = 2, updatedAt = 2, parentSessionId = "parent",
+                ))
+                db.messageDao().insert(MessageEntity("old", "parent", "user", "旧消息", createdAt = 1))
+                bridge.captureLocalChangesOnce()
+                left.transferTo(right, SyncLane.DATA)
+
+                // 协调删除先从 Room 提交，再由捕获层生产可复制的实体墓碑。
+                com.promenar.infinity.data.session.RoomSessionDeletionTransaction(db).deleteWithoutWorkspace("parent")
+                bridge.captureLocalChangesOnce()
+                left.transferTo(right, SyncLane.DATA)
+
+                val replica = right.database
+                assertThat(replica.sessionDao().getById("parent")).isNull()
+                assertThat(replica.messageDao().getById("old")).isNull()
+                assertThat(replica.sessionDao().getById("child")?.parentSessionId).isNull()
+                assertThat(replica.sessionDao().getById("child")?.parentSessionDeleted).isTrue()
+
+                // 使用更高 Lamport 版本模拟断线期间另一端积压的写入。
+                val late = left.mutation(SyncDomain.SESSION, "parent", "__meta__",
+                    """{"id":"parent","agentId":"agent","createdAt":1}""".encodeToByteArray(), 999)
+                val lateBranch = left.mutation(SyncDomain.SESSION, "late-child", "__meta__",
+                    """{"agentId":"agent","createdAt":3,"parentSessionId":"parent"}""".encodeToByteArray(), 1_000)
+                val lateLink = left.mutation(SyncDomain.SESSION, "child", "parent_session_id",
+                    """"parent"""".encodeToByteArray(), 1_001)
+                val lateMessage = left.message("parent", "new", clock = 1_002)
+                val cursor = right.store.state(right.fence, SyncLane.DATA)
+                right.store.applyDelta(right.fence, DeltaBatch(
+                    cursor.remoteEpoch!!, SyncLane.DATA,
+                    listOf(
+                        DeltaEntry(cursor.appliedSeq + 1, listOf(late, lateBranch, lateLink)),
+                        DeltaEntry(cursor.appliedSeq + 2, listOf(lateMessage)),
+                    ),
+                ))
+                assertThat(replica.sessionDao().getById("parent")).isNull()
+                assertThat(replica.messageDao().getById("new")).isNull()
+                for (id in listOf("child", "late-child")) {
+                    assertThat(replica.sessionDao().getById(id)?.parentSessionId).isNull()
+                    assertThat(replica.sessionDao().getById(id)?.parentSessionDeleted).isTrue()
+                }
+            }
+        }
+    }
+
     @Test
     fun `历史播种重入并保留本机绑定与可移植的历史记录`(): Unit = runBlocking {
         DomainFixture().use { f ->

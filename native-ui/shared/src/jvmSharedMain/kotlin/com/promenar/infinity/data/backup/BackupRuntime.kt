@@ -20,6 +20,7 @@ class BackupRuntime internal constructor(
     private val codec: BackupPackageCodec? = null,
     private val cacheDirectory: java.nio.file.Path? = null,
     private val syncTempDirectory: java.nio.file.Path? = null,
+    private val beforeOpeningWriters: suspend () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<BackupStartupState>(BackupStartupState.Recovering)
     val state: StateFlow<BackupStartupState> = _state.asStateFlow()
@@ -50,7 +51,10 @@ class BackupRuntime internal constructor(
 
         return withContext(NonCancellable) {
             val result = try {
-                withContext(Dispatchers.IO) { recoverAll() }
+                withContext(Dispatchers.IO) {
+                    recoverAll()
+                    beforeOpeningWriters()
+                }
                 _failureSummary.value = null
                 BackupStartupState.Ready
             } catch (error: Exception) {

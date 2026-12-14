@@ -63,6 +63,11 @@ import com.promenar.infinity.data.secret.DefaultSecretDestinationWriter
 import com.promenar.infinity.data.secret.SecretInputLedgerRepository
 import com.promenar.infinity.data.secret.SessionSecretVault
 import com.promenar.infinity.data.session.SessionExecutionGate
+import com.promenar.infinity.data.chat.queue.ComposerDraftRecoveryStore
+import com.promenar.infinity.data.repository.ContextFoldStore
+import com.promenar.infinity.data.repository.ToolAllowlistStore
+import com.promenar.infinity.data.subagent.SubagentRunStore
+import com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore
 import com.promenar.infinity.data.skills.InstallApprovedSkillTool
 import com.promenar.infinity.data.ssh.SshRuntime
 import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
@@ -204,10 +209,19 @@ class DesktopWave2S2Runtime internal constructor(
     )
     private val subagentCompletions = SubagentCompletionSteering(scope)
     internal val presentations = GenerationPresentationStore()
+    internal val draftRecovery = ComposerDraftRecoveryStore()
+    internal val subagentRuns = SubagentRunStore(graph.platformPaths.noBackupFilesDir.resolve("subagent-runs"))
+    internal val inspectorPreferences = ChatInspectorPreferenceStore(graph.preferences.open(ChatInspectorPreferenceStore.PREFS_NAME))
+    private val allowlist = ToolAllowlistStore(graph.platformPaths.noBackupFilesDir.resolve("tool-allowlist"))
+    private val contextFolds = ContextFoldStore(graph.platformPaths.noBackupFilesDir.resolve("context-folds"))
 
     val publicNetwork = DesktopPublicNetworkMonitor(scope)
     val agentNetworkAccess = DefaultAgentNetworkAccess()
-    val sessionManager = SessionManager(store, graph.sessionRepository, timedGrants = grants)
+    val sessionManager = SessionManager(
+        store, graph.sessionRepository, timedGrants = grants,
+        coordinatedRetentionDelete = { id, mode -> graph.deleteSessionRecoverably(id, mode) },
+        coordinatedWorktreeDelete = { id, mode -> graph.deleteSessionRecoverably(id, mode, removeWorktree = true) },
+    )
     val messageManager = MessageManager(
         store, graph.messageRepository, graph.sessionRepository, scope,
         stateBoardRepository = graph.stateBoardRepository,
@@ -570,6 +584,51 @@ class DesktopWave2S2Runtime internal constructor(
 
     private suspend fun runMode(id: String): SessionRunMode? =
         graph.sessionRepository.getById(id)?.let { it.runMode.effectiveForPlatform() ?: SessionRunMode.BUILTIN }
+
+    internal suspend fun stopSessionForDeletion(id: String) {
+        systems.scheduledTaskController.cancelForSession(id)
+        generationCoordinator.cancelAndJoinSession(id)
+        generationCoordinator.release(id, discardTerminal = true)
+        graph.chatService.stopGeneration(id)
+        backgroundJobManager.stopSession(id)
+        ssh.closeOwner("agent:$id")
+    }
+
+    internal suspend fun closePendingSessionExecution(id: String) {
+        questions.cancelForDeletion(id)
+        database.toolExecutionLedgerDao().cancelOpenForSession(id, "会话已进入删除事务", System.currentTimeMillis())
+    }
+
+    internal suspend fun cleanupDeletedSession(id: String) = closeDesktopResources(
+        { grants.revokeAll(id) },
+        { vault.clearSession(id) },
+        { commandRedactor.clearSession(id) },
+        { inspectorPreferences.deleteSession(id) },
+        { allowlist.removeScope("session:$id") },
+        { output.deleteSession(id) },
+        { mounts.deleteSessionMounts(id) },
+        { knowledgeTurns.forget(id) },
+        { contextFolds.deleteSession(id) },
+        { subagentRuns.deleteSession(id) },
+        { draftRecovery.deleteSession(id) },
+        { presentations.discardSubmittedDraft(id) },
+        { presentations.discardComposerAttachments(id) },
+        { presentations.discardComposerText(id) },
+        { graph.composerQueueStore.deleteSession(id) },
+        { graph.canvasStore.deleteSession(id) },
+        { graph.sessionArtifacts.deleteSession(id) },
+        { backgroundJobManager.deleteSession(id) },
+        { systems.scheduledTaskController.deleteForSession(id) },
+        { interactions.clearHeadless(id) },
+    )
+
+    internal suspend fun refreshDeletedSession(id: String) {
+        store.removeSession(id)
+        graph.chatService.clearDeletedSelection(id)
+        database.sessionDao().getAll().filter { it.parentSessionDeleted }.forEach { row ->
+            store.updateSession(row.id) { it.copy(parentSessionId = row.parentSessionId, parentSessionDeleted = true) }
+        }
+    }
 
     internal suspend fun stopWork() = closeDesktopResources(
         { activeExecs.stop() },

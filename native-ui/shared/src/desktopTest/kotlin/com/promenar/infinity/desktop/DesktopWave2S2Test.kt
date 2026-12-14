@@ -1,6 +1,7 @@
 package com.promenar.infinity.desktop
 
 import com.promenar.infinity.data.document.DocumentWorkspaceBytesSaveResult
+import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageDocumentAttachment
 import com.promenar.infinity.data.model.MessageRole
@@ -46,6 +47,21 @@ import org.junit.jupiter.api.io.TempDir
 
 class DesktopWave2S2Test {
     @TempDir lateinit var temporary: Path
+
+    @Test
+    fun `桌面拒绝悬空根且不提前创建目录`() = runBlocking<Unit> {
+        val paths = paths()
+        DesktopAppGraph.createEphemeral(paths).use { graph ->
+            val invalid = UUID.randomUUID().toString()
+            graph.database.sessionDao().insert(SessionEntity(
+                "dangling", "agent", workspaceRootUuid = invalid, createdAt = 1, updatedAt = 1,
+            ))
+            val failure = runCatching { graph.ensurePrivateRoot("dangling") }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertFalse(paths.workspacesDir.resolve(Sha256Utils.hash("dangling")).exists())
+            assertEquals(invalid, graph.database.sessionDao().getById("dangling")?.workspaceRootUuid)
+        }
+    }
 
     @Test
     fun desktopRegistryUsesSharedToolDefinitions() {

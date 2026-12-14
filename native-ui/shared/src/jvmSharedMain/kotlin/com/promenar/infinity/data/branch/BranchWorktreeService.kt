@@ -177,15 +177,21 @@ class BranchWorktreeService(
             BranchWorktreeBinding(command.directory, command.branch, base, command.command)
         } }
 
-    suspend fun remove(session: SessionEntity): Result<Unit> = result { changes.withLock {
+    suspend fun remove(
+        session: SessionEntity,
+        repositoryDirectory: String? = null,
+        verifyBeforeRemove: suspend () -> Unit = {},
+    ): Result<Unit> = result { changes.withLock {
         val directory = BranchWorktreeCommands.absoluteDirectory(requireNotNull(session.worktreeDirectory) { "会话没有 worktree 绑定" })
         require(!session.worktreeBranch.isNullOrBlank() && !session.worktreeBase.isNullOrBlank()) { "会话 worktree 绑定不完整" }
-        val current = entries(session, directory).firstOrNull { it.path == directory }
+        val cwd = repositoryDirectory?.let(BranchWorktreeCommands::absoluteDirectory) ?: directory
+        val current = entries(session, cwd).firstOrNull { it.path == directory }
         require(current != null && !current.isMain && current.branch == session.worktreeBranch) {
             "待移除 worktree 的目录或分支与会话绑定不符"
         }
-        // 不加 --force：脏工作区、锁定和子模块等保护由 Git 保持。
-        run(session, directory, "git -C ${BranchWorktreeCommands.quote(directory)} worktree remove -- ${BranchWorktreeCommands.quote(directory)}")
+        verifyBeforeRemove()
+        // 由 Git 保护脏工作区、锁定状态与子模块。
+        run(session, cwd, "git -C ${BranchWorktreeCommands.quote(cwd)} worktree remove -- ${BranchWorktreeCommands.quote(directory)}")
     } }
 
     suspend fun list(session: SessionEntity, allSessions: List<SessionEntity>): Result<List<WorktreeEntry>> = result {

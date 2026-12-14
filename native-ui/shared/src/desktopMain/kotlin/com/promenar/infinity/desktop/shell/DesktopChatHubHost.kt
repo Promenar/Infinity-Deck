@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -28,9 +29,8 @@ import androidx.savedstate.read
 import com.promenar.infinity.data.rag.KgCollectionSummary
 import com.promenar.infinity.data.rag.loadLibraryCollections
 import com.promenar.infinity.data.skills.AgentSkillStore
-import com.promenar.infinity.data.subagent.SubagentRunStore
-import com.promenar.infinity.data.workspace.PrivateWorkspaceFileRetention
 import com.promenar.infinity.data.skills.SkillStatus
+import com.promenar.infinity.data.subagent.SubagentRunStore
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.domain.usecase.CreateAgentUseCase
 import com.promenar.infinity.domain.usecase.DeleteAgentUseCase
@@ -41,8 +41,6 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.SharedSubagentViewerArguments
 import com.promenar.infinity.navigation.composablePage
 import com.promenar.infinity.platform.MimeTypes
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.delete_session_worktree_failed
 import com.promenar.infinity.ui.MainTabsState
 import com.promenar.infinity.ui.avatar.AvatarCropFiles
 import com.promenar.infinity.ui.avatar.avatarFileFromImageUri
@@ -55,7 +53,6 @@ import com.promenar.infinity.ui.chat.SubagentViewerScreen
 import com.promenar.infinity.ui.chat.components.LocalRagOpenLibraryDocument
 import com.promenar.infinity.ui.chat.resolveModelDisplayNames
 import com.promenar.infinity.ui.chat.sessionSkillsSummary
-import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.hub.AgentEditScreen
 import com.promenar.infinity.ui.hub.AgentEditViewModel
@@ -75,6 +72,7 @@ import com.promenar.infinity.ui.skills.SkillCatalogViewModel
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
+import com.promenar.infinity.ui.workspace.announceDesktopKeptFiles
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -83,7 +81,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.getString
 
 private sealed interface DesktopChatOverlayPage {
     data object Hub : DesktopChatOverlayPage
@@ -122,23 +119,15 @@ fun DesktopChatHubHost(
 ) {
     val graphKey = graph.paths.dataDir.path
     val scope = rememberCoroutineScope()
-    val noticeController = LocalInfinityNoticeController.current
+    val noticeController by rememberUpdatedState(LocalInfinityNoticeController.current)
 
     val createAgentUseCase = remember(graph) { CreateAgentUseCase(graph.agentRepository) }
     val deleteAgentUseCase = remember(graph) { DeleteAgentUseCase(graph.agentRepository, graph.sessionRepository) }
     val ragConfigPersistence = remember(graph) {
         RagConfigPersistence(graph.preferences.open(RagConfigPersistence.PREFERENCES_NAME))
     }
-    val privateRetention = remember(graph) {
-        PrivateWorkspaceFileRetention(
-            projectsRoot = graph.paths.dataDir.resolve("projects"),
-            workspaces = graph.database.workspaceDao(),
-        )
-    }
-    val subagentRunStore = remember(graph) {
-        SubagentRunStore(graph.platformPaths.noBackupFilesDir.resolve("subagent-runs"))
-    }
-    val chatRuntimeOverrides = remember(graph, subagentRunStore) {
+    val subagentRunStore = graph.wave2S2.subagentRuns
+    val chatRuntimeOverrides = remember(graph) {
         DesktopChatRuntimeOverrides(
             presentationStore = graph.wave2S2.presentations,
             timedApprovalGrants = graph.wave2S2.grants,
@@ -172,6 +161,12 @@ fun DesktopChatHubHost(
                 sessionRepository = graph.sessionRepository,
                 agentRepository = graph.agentRepository,
                 globalRagConfig = { ragConfigPersistence.loadFullConfig() },
+                deleteSessionAction = { id, mode ->
+                    announceDesktopKeptFiles(noticeController, graph.sessionManager.deleteSession(id, mode))
+                },
+                deleteSessionWithWorktreeAction = { id, mode ->
+                    announceDesktopKeptFiles(noticeController, graph.sessionManager.deleteSession(id, mode, removeWorktree = true))
+                },
             )
         },
     )
@@ -280,18 +275,8 @@ fun DesktopChatHubHost(
         }
     }
 
-    val loadWorkspaceSummary: suspend (String) -> DeleteSessionFileSummary? = remember(graph, privateRetention) {
-        { sid ->
-            withContext(Dispatchers.IO) {
-                val row = graph.database.sessionDao().getById(sid)
-                if (row == null || row.workspaceId != null) return@withContext null
-                val path = row.workspacePath?.takeIf(String::isNotBlank)?.let(::File) ?: return@withContext null
-                if (!Files.isDirectory(path.toPath())) return@withContext null
-                runCatching { privateRetention.summary(path.toPath()) }.getOrNull()?.let { summary ->
-                    DeleteSessionFileSummary(summary.fileCount, summary.totalBytes)
-                }
-            }
-        }
+    val loadWorkspaceSummary: suspend (String) -> DeleteSessionFileSummary? = remember(graph) {
+        { sid -> graph.privateWorkspaceSummary(sid)?.let { DeleteSessionFileSummary(it.fileCount, it.totalBytes) } }
     }
     val loadWorktreeBranch: suspend (String) -> String? = remember(graph) {
         { sid ->
@@ -302,15 +287,6 @@ fun DesktopChatHubHost(
             }
         }
     }
-    val removeBranchWorktree: suspend (String) -> Unit = remember(graph, noticeController) {
-        { sid ->
-            graph.branchSessionService.removeWorktree(sid).onFailure { failure ->
-                val detail = getString(Res.string.delete_session_worktree_failed, failure.message.orEmpty())
-                noticeController?.show(severity = InfinityNoticeSeverity.WARNING, message = detail)
-            }
-        }
-    }
-
     val paneGraph: NavGraphBuilder.(HubPaneNavigator) -> Unit = remember(
         graph,
         chatRuntimeOverrides,
@@ -433,7 +409,7 @@ fun DesktopChatHubHost(
                     onOpenLinuxEnvironment = {},
                     threePane = threePaneHost,
                     defaultModelId = defaultModelId,
-                    onRemoveBranchWorktree = removeBranchWorktree,
+                    coordinatedDeletion = true,
                     loadWorkspaceSummary = loadWorkspaceSummary,
                     loadWorktreeBranch = loadWorktreeBranch,
                 )

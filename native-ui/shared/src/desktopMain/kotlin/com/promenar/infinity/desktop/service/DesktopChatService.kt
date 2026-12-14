@@ -1,5 +1,9 @@
 package com.promenar.infinity.desktop.service
 
+import com.promenar.infinity.data.session.SessionDeletionResult
+import com.promenar.infinity.data.session.SessionExecutionGate
+import com.promenar.infinity.domain.session.SessionFileRetentionMode
+
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.entity.*
@@ -32,6 +36,8 @@ class DesktopChatService internal constructor(
     private val database: InfinityDatabase, private val paths: DesktopAppPaths,
     private val settings: DesktopSettingsStore, private val router: DesktopLlmRouter,
     private val executor: MacSeatbeltExecutor,
+    private val gate: SessionExecutionGate,
+    private val coordinatedDelete: suspend (String, SessionFileRetentionMode, Boolean) -> SessionDeletionResult,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessionDao = database.sessionDao()
@@ -108,11 +114,13 @@ class DesktopChatService internal constructor(
     suspend fun togglePin(sessionId: String) = withContext(Dispatchers.IO) {
         mutations.withLock { val row = requireSession(sessionId); sessionDao.updatePinned(sessionId, if (row.isPinned == 0) 1 else 0, System.currentTimeMillis()) }
     }
-    suspend fun deleteSession(sessionId: String) {
-        stopGeneration(sessionId)
-        withContext(Dispatchers.IO) { sessionDao.deleteById(sessionId) }
-        if (selected.value == sessionId) selected.value = null
+    suspend fun deleteSession(sessionId: String): SessionDeletionResult =
+        coordinatedDelete(sessionId, SessionFileRetentionMode.DELETE, false)
+
+    internal fun clearDeletedSelection(sessionId: String) {
+        selected.compareAndSet(sessionId, null)
     }
+
     suspend fun updateSessionWorkspace(sessionId: String, workspacePath: String) = withContext(Dispatchers.IO) {
         mutations.withLock {
             check(sessionId !in generating.value) { "生成中不能切换工作区" }
@@ -141,23 +149,30 @@ class DesktopChatService internal constructor(
         stopGeneration(sessionId)
         startGeneration(sessionId, settings.state.value.defaultSeatbeltTier, null)
     }
-    private suspend fun startGeneration(sessionId: String, tier: MacSeatbeltTier, text: String?) = mutations.withLock {
-        val session = requireSession(sessionId)
-        val modelId = router.resolve(session.modelId).second.id
-        synchronized(jobLock) { check(jobs[sessionId]?.isCompleted != false) { "会话正在生成" } }
-        if (text != null) messageDao.insert(MessageEntity(UUID.randomUUID().toString(), sessionId, "user", text, status = "completed", createdAt = System.currentTimeMillis()))
-        else {
-            val rows = messageDao.getBySession(sessionId)
-            val user = rows.indexOfLast { it.role == "user" }
-            require(user >= 0) { "没有可重试的消息" }
-            rows.drop(user + 1).forEach { messageDao.deleteById(it.id) }
+    private suspend fun startGeneration(sessionId: String, tier: MacSeatbeltTier, text: String?) =
+        gate.withNewSessionAdmission(sessionId) {
+            mutations.withLock {
+                val session = requireSession(sessionId)
+                val modelId = router.resolve(session.modelId).second.id
+                synchronized(jobLock) { check(jobs[sessionId]?.isCompleted != false) { "会话正在生成" } }
+                if (text != null) messageDao.insert(MessageEntity(UUID.randomUUID().toString(), sessionId, "user", text, status = "completed", createdAt = System.currentTimeMillis()))
+                else {
+                    val rows = messageDao.getBySession(sessionId)
+                    val user = rows.indexOfLast { it.role == "user" }
+                    require(user >= 0) { "没有可重试的消息" }
+                    rows.drop(user + 1).forEach { messageDao.deleteById(it.id) }
+                }
+                val job = scope.launch(start = CoroutineStart.LAZY) { generate(session, modelId, tier) }
+                synchronized(jobLock) { jobs[sessionId] = job; generating.value = jobs.keys.toSet() }
+                job.invokeOnCompletion { synchronized(jobLock) { if (jobs[sessionId] === job) jobs.remove(sessionId); generating.value = jobs.keys.toSet() } }
+                job.start()
+            }
         }
-        val job = scope.launch(start = CoroutineStart.LAZY) { generate(session, modelId, tier) }
-        synchronized(jobLock) { jobs[sessionId] = job; generating.value = jobs.keys.toSet() }
-        job.invokeOnCompletion { synchronized(jobLock) { if (jobs[sessionId] === job) jobs.remove(sessionId); generating.value = jobs.keys.toSet() } }
-        job.start()
+
+    suspend fun stopGeneration(sessionId: String) {
+        val job = mutations.withLock { synchronized(jobLock) { jobs[sessionId] } }
+        job?.cancelAndJoin()
     }
-    suspend fun stopGeneration(sessionId: String) { synchronized(jobLock) { jobs[sessionId] }?.cancelAndJoin() }
 
     private suspend fun generate(session: SessionEntity, modelId: String, tier: MacSeatbeltTier) {
         val start = System.nanoTime()

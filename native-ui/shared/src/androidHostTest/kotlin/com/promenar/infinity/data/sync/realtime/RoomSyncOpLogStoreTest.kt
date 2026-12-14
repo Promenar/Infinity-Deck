@@ -6,6 +6,8 @@ import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretId
+import com.promenar.infinity.data.sync.realtime.domain.SessionDomainApplier
+import com.promenar.infinity.data.sync.realtime.store.BaselineCodec
 import com.promenar.infinity.data.sync.realtime.store.BaselineRequiredException
 import com.promenar.infinity.data.sync.realtime.store.DeltaGapException
 import com.promenar.infinity.data.sync.realtime.store.RoomPeerTrustStore
@@ -15,7 +17,14 @@ import com.promenar.infinity.data.sync.realtime.store.SecretPayloadAead
 import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncCasRefEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncPolicyBlockedException
+import com.promenar.infinity.data.sync.realtime.store.SyncOpLogEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPendingMutationEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncRecordEntity
 import com.promenar.infinity.data.sync.realtime.store.rotateRealtimeReplicaAfterRestoreInTx
+import com.promenar.infinity.data.sync.realtime.store.writeMutationBody
+import com.promenar.infinity.data.sync.realtime.store.writeSyncBytes
+import com.promenar.infinity.data.sync.realtime.store.writeSyncText
+import com.promenar.infinity.data.sync.realtime.store.writeSyncVersion
 import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -25,6 +34,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
@@ -33,6 +44,80 @@ import java.util.concurrent.atomic.AtomicLong
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class RoomSyncOpLogStoreTest {
+    @Test
+    fun `历史根帧回退到过滤基准并连续确认后续增量`(): Unit = runBlocking {
+        Fixture(SessionDomainApplier()).use { source ->
+            Fixture(SessionDomainApplier()).use { target ->
+                source.ready()
+                target.ready()
+                val meta = mutation("legacy", 1,
+                    """{"agentId":"agent","createdAt":1,"workspaceRootUuid":"only-on-source"}""")
+                    .copy(recordKey = "__meta__")
+                val root = mutation("legacy", 2, """"only-on-source"""").copy(
+                    recordKey = "workspace_root_uuid",
+                    dependencyKey = RoomSyncOpLogStore.dependencyKey(SyncDomain.SESSION, "legacy", "__meta__"),
+                )
+                val dao = source.database.realtimeSyncDao()
+                source.database.runInDatabaseTransaction {
+                    for (record in listOf(meta, root)) {
+                        dao.putRecord(SyncRecordEntity(record.lane.code, record.domain.code, record.entityId,
+                            record.recordKey, record.version.lamport, record.version.writerId.value,
+                            record.version.writerSeq, checkNotNull(record.payload)))
+                    }
+                    val pending = root.copy(
+                        entityId = "pending",
+                        dependencyKey = RoomSyncOpLogStore.dependencyKey(SyncDomain.SESSION, "pending", "__meta__"),
+                    )
+                    dao.putPending(SyncPendingMutationEntity(pending.lane.code, pending.domain.code, pending.entityId,
+                        pending.recordKey, pending.version.writerId.value, pending.version.writerSeq, pending.version.lamport,
+                        checkNotNull(pending.dependencyKey), legacyBody(pending)))
+                    dao.appendLog(legacyFrame(1, listOf(meta, root)))
+                    dao.appendLog(legacyFrame(2, listOf(root)))
+                    dao.putReplicaState(checkNotNull(dao.replicaState()).copy(dataSeq = 2, lamport = 2))
+                }
+
+                val mixed = source.store.readDelta(source.fence, SyncLane.DATA, 0, 1)
+                val remaining = mixed.entries.single().mutations.single()
+                assertThat(remaining.recordKey).isEqualTo("__meta__")
+                assertThat(remaining.payload!!.decodeToString()).doesNotContain("workspaceRootUuid")
+                assertThat(target.store.applyDelta(target.fence, mixed).appliedSeq).isEqualTo(1L)
+                expectSyncFailure<BaselineRequiredException> {
+                    source.store.readDelta(source.fence, SyncLane.DATA, 1, 100_000)
+                }
+
+                source.store.openBaseline(source.fence, SyncLane.DATA).use { wire ->
+                    val baseline = baselineFrom(wire)
+                    val mutations = mutableListOf<Mutation>()
+                    BaselineCodec.read(baseline, onMutation = { mutations.add(it); Unit }, onCasRef = {})
+                    assertThat(mutations.map { it.recordKey }).containsExactly("__meta__")
+                    assertThat(mutations.single().payload!!.decodeToString()).doesNotContain("workspaceRootUuid")
+                }
+                source.store.openBaseline(source.fence, SyncLane.DATA).use { wire ->
+                    val ack = target.store.applyBaseline(target.fence, baselineFrom(wire))
+                    assertThat(ack.appliedSeq).isEqualTo(2L)
+                    source.store.recordAck(source.fence, ack)
+                }
+                assertThat(target.database.sessionDao().getById("legacy")?.workspaceRootUuid).isNull()
+                assertThat(target.count("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
+                assertThat(source.store.state(source.fence, SyncLane.DATA).ackedSeq).isEqualTo(2L)
+
+                source.commit(meta.copy(entityId = "next", payload = """{"agentId":"agent","createdAt":2}""".encodeToByteArray()))
+                val next = source.store.readDelta(source.fence, SyncLane.DATA, 2, 100_000)
+                assertThat(next.entries.single().seq).isEqualTo(3L)
+                val nextAck = target.store.applyDelta(target.fence, next)
+                assertThat(nextAck.appliedSeq).isEqualTo(3L)
+                source.store.recordAck(source.fence, nextAck)
+                assertThat(source.store.state(source.fence, SyncLane.DATA).ackedSeq).isEqualTo(3L)
+
+                // 丢弃本机历史待依赖的根字段，同时保留其依赖事件的业务效果。
+                source.apply(1, meta.copy(entityId = "pending", version = meta.version.copy(lamport = 10)))
+                assertThat(source.database.sessionDao().getById("pending")).isNotNull()
+                assertThat(source.database.sessionDao().getById("pending")?.workspaceRootUuid).isNull()
+                assertThat(source.count("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
+            }
+        }
+    }
+
     @Test
     fun `播种中断可重扫且保留已播种较新版本`(): Unit = runBlocking {
         Fixture().use { f ->
@@ -364,6 +449,28 @@ class RoomSyncOpLogStoreTest {
     }
 
     private companion object {
+        fun legacyBody(mutation: Mutation): ByteArray = ByteArrayOutputStream().let { bytes ->
+            DataOutputStream(bytes).use { it.writeMutationBody(mutation) }
+            bytes.toByteArray()
+        }
+
+        fun legacyFrame(seq: Long, mutations: List<Mutation>): SyncOpLogEntity {
+            val first = mutations.first()
+            val bytes = ByteArrayOutputStream()
+            DataOutputStream(bytes).use { wire ->
+                wire.writeInt(mutations.size)
+                for (mutation in mutations) {
+                    wire.writeInt(mutation.domain.code)
+                    wire.writeSyncText(mutation.entityId)
+                    wire.writeSyncText(mutation.recordKey)
+                    wire.writeSyncVersion(mutation.version)
+                    wire.writeSyncBytes(legacyBody(mutation), 100_000)
+                }
+            }
+            return SyncOpLogEntity(first.lane.code, seq, first.version.writerId.value, first.version.writerSeq,
+                first.version.lamport, first.domain.code, bytes.toByteArray(), 100)
+        }
+
         fun mutation(
             id: String,
             lamport: Long,

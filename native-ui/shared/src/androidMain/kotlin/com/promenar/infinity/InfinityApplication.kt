@@ -46,8 +46,10 @@ import com.promenar.infinity.data.local.db.LegacyDatabasePromoter
 import com.promenar.infinity.data.backup.BackupRuntime
 import com.promenar.infinity.data.sync.realtime.AndroidRealtimeTransport
 import com.promenar.infinity.data.sync.realtime.DefaultRealtimeSyncCoordinator
+import com.promenar.infinity.data.sync.realtime.LegacyRealtimeSessionRootRepair
 import com.promenar.infinity.data.sync.realtime.discovery.JmDnsPeerDiscovery
 import com.promenar.infinity.data.sync.realtime.resolvePrivateRealtimeOwnerRoot
+import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
 import com.promenar.infinity.platform.AndroidKeyValueStoreFactory
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import java.util.concurrent.atomic.AtomicBoolean
@@ -356,6 +358,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 platform = "Android",
                 onDiagnosticEvent = AppDiagnostics::record,
                 canStart = { startupState.value == BackupStartupState.Ready && !realtimeRestoreRequested.get() },
+                onRemoteSessionDeleted = ::finishRemoteSessionDeletion,
             )
         } catch (failure: Throwable) {
             runCatching { discovery.close() }
@@ -369,6 +372,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         if (realtimeRestoreRequested.get() || realtimeSyncStartJob?.isActive == true) return
         realtimeSyncStartJob = startupScope.launch(Dispatchers.IO) {
             try {
+                com.promenar.infinity.data.session.RemoteSessionDeletionCleanup(database).resume(::finishRemoteSessionDeletion)
                 realtimeSyncCoordinator.start()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1059,31 +1063,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                     target.fileUuids,
                 )
             },
-            cleanupSessionData = { sessionId ->
-                timedApprovalGrants.revokeAll(sessionId)
-                sessionSecretVault.clearSession(sessionId)
-                secretOutputRedactor.clearSession(sessionId)
-                chatInspectorPreferenceStore.deleteSession(sessionId)
-                com.promenar.infinity.data.session.cleanupSessionRuntimeData(
-                    // 会话私有工作区只属于该会话，删除会话时一并撤销绑定到它的白名单条目。
-                    { toolAllowlistStore.removeScope("session:$sessionId") },
-                    { toolOutputStore.deleteSession(sessionId) },
-                    deleteMounts = { externalFolderManager.deleteSessionMounts(sessionId); knowledgeTurns.forget(sessionId) },
-                    deleteFolds = { contextFoldStore.deleteSession(sessionId) },
-                    deleteSubagents = { subagentLauncher.deleteSession(sessionId) },
-                    deleteComposerQueue = {
-                        composerDraftRecovery.deleteSession(sessionId)
-                        generationPresentationStore.discardSubmittedDraft(sessionId)
-                        generationPresentationStore.discardComposerAttachments(sessionId)
-                        generationPresentationStore.discardComposerText(sessionId)
-                        composerQueueStore.deleteSession(sessionId)
-                    },
-                    deleteCanvases = { canvasStore.deleteSession(sessionId) },
-                    deleteJobs = { backgroundJobs.deleteSession(sessionId); linuxWakeInbox.deleteSession(sessionId) },
-                    deleteSchedules = { scheduledTaskController.deleteForSession(sessionId) },
-                    deleteTriggerInteraction = { generationInteractions.clearHeadless(sessionId) },
-                )
-            },
+            cleanupSessionData = ::cleanupDeletedSessionRuntime,
             retainWorkspace = { target ->
                 withContext(Dispatchers.IO) {
                     val session = checkNotNull(database.sessionDao().getById(target.sessionId))
@@ -1098,6 +1078,69 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             },
         )
     }
+
+    private suspend fun cleanupDeletedSessionRuntime(sessionId: String) {
+        timedApprovalGrants.revokeAll(sessionId)
+        sessionSecretVault.clearSession(sessionId)
+        secretOutputRedactor.clearSession(sessionId)
+        chatInspectorPreferenceStore.deleteSession(sessionId)
+        com.promenar.infinity.data.session.cleanupSessionRuntimeData(
+            // 会话私有工作区只属于该会话，删除会话时一并撤销绑定到它的白名单条目。
+            { toolAllowlistStore.removeScope("session:$sessionId") },
+            { toolOutputStore.deleteSession(sessionId) },
+            deleteMounts = { externalFolderManager.deleteSessionMounts(sessionId); knowledgeTurns.forget(sessionId) },
+            deleteFolds = { contextFoldStore.deleteSession(sessionId) },
+            deleteSubagents = { subagentLauncher.deleteSession(sessionId) },
+            deleteComposerQueue = {
+                composerDraftRecovery.deleteSession(sessionId)
+                generationPresentationStore.discardSubmittedDraft(sessionId)
+                generationPresentationStore.discardComposerAttachments(sessionId)
+                generationPresentationStore.discardComposerText(sessionId)
+                composerQueueStore.deleteSession(sessionId)
+            },
+            deleteCanvases = { canvasStore.deleteSession(sessionId) },
+            deleteJobs = { backgroundJobs.deleteSession(sessionId); linuxWakeInbox.deleteSession(sessionId) },
+            deleteSchedules = { scheduledTaskController.deleteForSession(sessionId) },
+            deleteTriggerInteraction = { generationInteractions.clearHeadless(sessionId) },
+        )
+    }
+
+    private suspend fun finishRemoteSessionDeletion(sessionId: String) =
+        sessionExecutionGate.withSessionDeletionSequence(sessionId) {
+            if (database.sessionDao().existsById(sessionId)) return@withSessionDeletionSequence
+            try {
+                sessionExecutionGate.withDeletion(sessionId, null, beforeAdmissionsDrained = {
+                    scheduledTaskController.cancelForSession(sessionId)
+                    generationCoordinator.cancelAndJoinSession(sessionId)
+                    generationCoordinator.release(sessionId, discardTerminal = true)
+                    backgroundJobs.stopSession(sessionId)
+                    sshRuntime.closeOwner("agent:$sessionId")
+                }) {
+                    val vectorBarrier = awaitVectorizationQueue().acquireSessionDeleteBarrier(sessionId, "", emptyList())
+                    try {
+                        vectorBarrier.awaitReady()
+                    } catch (failure: Throwable) {
+                        withContext(kotlinx.coroutines.NonCancellable) {
+                            runCatching { vectorBarrier.abort() }.exceptionOrNull()?.let(failure::addSuppressed)
+                        }
+                        throw failure
+                    }
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        vectorBarrier.commit()
+                        chatStore.removeSession(sessionId)
+                        database.sessionDao().getAll().filter { it.parentSessionDeleted }.forEach { row ->
+                            chatStore.updateSession(row.id) { it.copy(parentSessionId = row.parentSessionId, parentSessionDeleted = true) }
+                        }
+                        petMemoryStore.forget(sessionId)
+                        cleanupDeletedSessionRuntime(sessionId)
+                    }
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    scheduledTaskController.resumeSchedulingForSession(sessionId)
+                }
+            }
+        }
 
     suspend fun deleteSessionRecoverably(sessionId: String, keepFiles: Boolean = false):
         com.promenar.infinity.data.session.SessionDeletionResult = deleteSessionRecoverably(
@@ -3267,6 +3310,23 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             WorkspaceRepository(database.fileEntryDao(), database.workspaceSeqDao(),
                 identityBaselines = workspaceIdentityBaselines,
                 deleteCommitter = com.promenar.infinity.data.repository.WorkspaceDeletionTransaction(database)::delete),
+            repairLegacyRealtimeRoots = repair@{
+                if (_startupState.value != BackupStartupState.Recovering) return@repair
+                // 规范化系统提供的应用沙箱别名；工作区子目录继续逐级拒绝符号链接。
+                val appFiles = try {
+                    filesDir.canonicalFile.toPath()
+                } catch (_: java.io.IOException) {
+                    return@repair
+                } catch (_: SecurityException) {
+                    return@repair
+                }
+                LegacyRealtimeSessionRootRepair(
+                    database,
+                    listOf(appFiles.resolve(sessionWorkspaceParent.fileName), appFiles.resolve("workspaces")),
+                    localDeviceId = { RealtimeIdentityManager(secretStore).existingLocalDeviceId() },
+                    extraSessionDirectories = mapOf("__infinity_rag_workspace__" to appFiles.resolve("rag_workspace")),
+                ).recover()
+            },
         ).recover()
         com.promenar.infinity.data.rag.KgCollectionRepository(database).reconcileDocuments()
     }
