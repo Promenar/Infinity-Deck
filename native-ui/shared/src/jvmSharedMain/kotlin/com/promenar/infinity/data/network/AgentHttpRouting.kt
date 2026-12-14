@@ -42,7 +42,9 @@ object AgentHttpRouting {
         var url = endpoint.uri.toString()
         var hostHeader: String? = null
         val publicProxy = if (endpoint.target == NetworkTargetClass.PUBLIC) builtInProxy.endpoint.value else null
-        if (endpoint.target == NetworkTargetClass.TAILNET) {
+        val useBuiltInTailnetProxy = endpoint.target == NetworkTargetClass.TAILNET &&
+            (com.promenar.infinity.platform.defaultPlatformCapabilities().supportsBuiltInTailscale || routing.agentProxy() != null)
+        if (useBuiltInTailnetProxy) {
             builder.proxy(AgentTailnetProxy.requireProxy(routing))
                 .proxyAuthenticator(routing.proxyAuthenticator)
                 .addNetworkInterceptor(routing.proxyAuthInterceptor)
@@ -62,6 +64,13 @@ object AgentHttpRouting {
                 hostHeader = origin.host.let { if (':' in it) "[$it]" else it } + if (origin.port == (if (origin.isHttps) 443 else 80)) "" else ":${origin.port}"
                 url = origin.newBuilder().host(checkNotNull(address.hostAddress)).build().toString()
             }
+        } else if (endpoint.target == NetworkTargetClass.TAILNET) {
+            // 不提供内置 Tailscale 的平台（如 macOS 桌面端）直接沿用系统网络与本机 Tailscale 客户端解析。
+            val addresses = endpoint.addresses
+            builder.proxy(Proxy.NO_PROXY).proxyAuthenticator(Authenticator.NONE).dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    if (hostname.equals(endpoint.host, true)) addresses else throw UnknownHostException("主机未通过校验")
+            })
         } else if (publicProxy != null) {
             // 逐跳分类已完成。保留 URL 主机名，由远端节点解析公网域名。
             builder.proxy(publicProxy.proxy)

@@ -621,7 +621,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
                     }
                 },
                 localInferenceAvailable = false,
-                onSave = { protocolType, baseUrl, credential, model, name, useBuiltInProxy ->
+                onSave = { protocolType, baseUrl, credential, model, name, _ ->
                     saveSharedProviderConfiguration(
                         providerManager = graph.providerManager,
                         existingProviderId = providerId,
@@ -630,7 +630,8 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
                         credential = credential,
                         model = model,
                         name = name,
-                        useBuiltInProxy = useBuiltInProxy,
+                        // 桌面端不暴露内置代理开关；传 null 保留既有提供商的 useBuiltInProxy，避免编辑后破坏回传手机的配置。
+                        useBuiltInProxy = null,
                     ).also { savedProviderId = it }
                 },
             )

@@ -15,6 +15,7 @@ import com.promenar.infinity.data.storage.isValidKnowledgeMount
 import com.promenar.infinity.data.workspace.WorkspaceDefaultFileDestination
 import com.promenar.infinity.data.workspace.workspaceFilePathPresenter
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.domain.storage.ExternalFolderPaths
 import com.promenar.infinity.domain.storage.ExternalMount
 import com.promenar.infinity.domain.storage.ExternalWorkspaceAccess
@@ -107,7 +108,7 @@ class RoomKnowledgeCatalog(
         if (relativePath == null || relativePath == "/") return@withContext KnowledgeDocumentLocation(documentId, title, KnowledgeDocumentLocationKind.SNIPPET_ONLY)
         val session = database.sessionDao().getById(sessionId)
         if (session != null && file.workspaceRootUuid == session.workspaceRootUuid) {
-            val path = workspaceFilePathPresenter(SessionRunMode.fromStored(session.runMode)).present(
+            val path = workspaceFilePathPresenter(SessionRunMode.fromStored(session.runMode).effectiveForPlatform()).present(
                 WorkspaceDefaultFileDestination.SESSION_PRIVATE,
                 relativePath,
                 privatePrimary = session.workspaceId == null && session.worktreeDirectory == null,

@@ -9,6 +9,7 @@ import com.promenar.infinity.domain.tool.ToolExecutionTargets
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonPrimitive
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.model.effectiveForPlatform
 
 /** UUID 必须在当前会话工作区内解析；解析失败不产生可记住的授权目标。 */
 internal suspend fun resolveSharedSessionToolTarget(
@@ -35,14 +36,15 @@ internal suspend fun resolveSharedSessionToolTarget(
     val paths = mutableMapOf<String, String>()
     var sftpLocal: com.promenar.infinity.data.ssh.SftpLocalFile? = null
     try {
-        val usesLinux = session.runMode == SessionRunMode.LINUX
+        val effectiveRunMode = session.runMode.effectiveForPlatform()
+        val usesLinux = effectiveRunMode == SessionRunMode.LINUX
         val remoteMountOperation = com.promenar.infinity.domain.tool.RemoteMountOperation.fromTool(tool.function.name)
         if (remoteMountOperation != null && tool.sourceId == "builtin" && tool.mcpServerId == null) {
             if (remoteMountOperation == com.promenar.infinity.domain.tool.RemoteMountOperation.STATUS) return null
             val resolver = remoteMountTargetResolver(mounts ?: return null, sshHostStore ?: return null, builtinFiles, linuxMountFile)
             val parsed = com.promenar.infinity.domain.tool.RemoteMountArguments.parse(remoteMountOperation, args)
             val binding = resolver.binding(session.id, requireNotNull(parsed.path), remoteMountOperation.writesRemote)
-            return resolver.resolve(session.id, session.runMode, tool, remoteMountOperation, args, parsed, binding).target
+            return resolver.resolve(session.id, effectiveRunMode, tool, remoteMountOperation, args, parsed, binding).target
         }
         if (tool.function.name in setOf("sftp_upload", "sftp_download") && tool.mcpServerId == null && tool.sourceId == "builtin") {
             val scope = (args["local_scope"] as? JsonPrimitive)?.content ?: "workspace"

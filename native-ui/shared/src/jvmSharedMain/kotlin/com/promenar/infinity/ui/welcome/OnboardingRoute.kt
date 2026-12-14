@@ -58,9 +58,10 @@ internal suspend fun saveSharedProviderConfiguration(
     credential: CredentialUpdate,
     model: String,
     name: String?,
-    useBuiltInProxy: Boolean = false,
+    useBuiltInProxy: Boolean? = null,
 ): String = withContext(Dispatchers.IO) {
     val existingSummary = existingProviderId?.let(providerManager::getProviderSummary)
+    val resolvedUseProxy = useBuiltInProxy ?: existingSummary?.useBuiltInProxy ?: false
     val credentialPresent = when (credential) {
         is CredentialUpdate.Replace -> true
         CredentialUpdate.Clear -> false
@@ -74,13 +75,13 @@ internal suspend fun saveSharedProviderConfiguration(
         protocolType = protocolType,
         hasApiKey = credentialPresent && protocolType !is ProtocolType.Google_VertexAI,
         hasVertexCredentials = credentialPresent && protocolType is ProtocolType.Google_VertexAI,
-        useBuiltInProxy = useBuiltInProxy,
+        useBuiltInProxy = resolvedUseProxy,
     )
     when (existingProviderId) {
         null -> {
             val mainConfig = providerManager.getProviderSummary(DEFAULT_PROVIDER_ID)
             if (mainConfig == null || (!mainConfig.hasApiKey && !mainConfig.hasVertexCredentials)) {
-                providerManager.updateMainProvider(protocolType, baseUrl, credential, model, name, useBuiltInProxy)
+                providerManager.updateMainProvider(protocolType, baseUrl, credential, model, name, resolvedUseProxy)
                 DEFAULT_PROVIDER_ID
             } else {
                 val id = "extra_${UUID.randomUUID()}"
@@ -89,7 +90,7 @@ internal suspend fun saveSharedProviderConfiguration(
             }
         }
         DEFAULT_PROVIDER_ID -> {
-            providerManager.updateMainProvider(protocolType, baseUrl, credential, model, name, useBuiltInProxy)
+            providerManager.updateMainProvider(protocolType, baseUrl, credential, model, name, resolvedUseProxy)
             existingProviderId
         }
         else -> {

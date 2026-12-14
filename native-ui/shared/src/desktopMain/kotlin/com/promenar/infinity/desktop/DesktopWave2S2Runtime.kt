@@ -75,6 +75,7 @@ import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.domain.generation.GenerationRequest
 import com.promenar.infinity.domain.generation.GenerationRuntimePolicy
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.domain.network.AgentNetworkPolicy
 import com.promenar.infinity.domain.ports.ScheduledTaskPort
 import com.promenar.infinity.domain.script.ScriptLanguages
@@ -439,11 +440,7 @@ class DesktopWave2S2Runtime internal constructor(
             compactionService = contextCompactionService, sessionWorkspace = graph::resolveS2Workspace,
             mediaContextLoader = ViewedMediaContextLoader(mediaViewer, ::mediaTarget),
             composerQueueStore = graph.composerQueueStore, stateBoardRepository = graph.stateBoardRepository,
-            productionRepository = graph.productionRepository, runModeCheck = { id ->
-                if (runMode(id) != SessionRunMode.LINUX) null else com.promenar.infinity.domain.generation.GenerationFailure.unknown(
-                    technical = "local_linux_runtime_unavailable",
-                )
-            }, platformToolTarget = ::approvalTarget, askUserLedger = questions,
+            productionRepository = graph.productionRepository, runModeCheck = { null }, platformToolTarget = ::approvalTarget, askUserLedger = questions,
             secretInputLedger = SecretInputLedgerRepository(
                 database,
                 DefaultSecretDestinationWriter(
@@ -542,7 +539,7 @@ class DesktopWave2S2Runtime internal constructor(
     }
 
     private suspend fun runMode(id: String): SessionRunMode? =
-        graph.sessionRepository.getById(id)?.let { it.runMode ?: SessionRunMode.BUILTIN }
+        graph.sessionRepository.getById(id)?.let { it.runMode.effectiveForPlatform() ?: SessionRunMode.BUILTIN }
 
     internal suspend fun stopWork() = closeDesktopResources(
         { activeExecs.stop() },

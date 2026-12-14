@@ -11,6 +11,7 @@ import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.model.TaskState
 import com.promenar.infinity.data.model.TaskStep
 import com.promenar.infinity.data.model.json
+import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.domain.repository.ITaskRepository
 import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.Dispatchers
@@ -470,7 +471,7 @@ class ContextBuilder(
         val session = params.session
         val agentToolsEnabled = session.options.toolsEnabled
         val toolNames = params.availableToolNames
-        val runMode = session.runMode ?: com.promenar.infinity.domain.model.SessionRunMode.BUILTIN
+        val runMode = session.runMode.effectiveForPlatform() ?: com.promenar.infinity.domain.model.SessionRunMode.BUILTIN
         val sections = mutableListOf<com.promenar.infinity.data.generation.ContextPromptSection>()
         var start = 0
         fun finish(id: String) {

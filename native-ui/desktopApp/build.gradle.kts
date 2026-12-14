@@ -84,6 +84,7 @@ compose.desktop.application {
         "-XX:SoftRefLRUPolicyMSPerMB=50",
         "-Dsun.java2d.metal=false",
         "-Dsun.java2d.opengl=false",
+        "-Djava.net.useSystemProxies=true",
     )
     nativeDistributions {
         targetFormats(TargetFormat.Dmg)

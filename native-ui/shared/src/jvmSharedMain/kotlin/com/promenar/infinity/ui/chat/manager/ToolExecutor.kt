@@ -11,6 +11,7 @@ import com.promenar.infinity.data.model.withinHunkBudget
 import com.promenar.infinity.data.generation.SessionToolResolver
 import com.promenar.infinity.domain.repository.ITaskRepository
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.data.repository.ToolExecutionKey
 import com.promenar.infinity.data.repository.ToolExecutionLedger
 import com.promenar.infinity.data.repository.ToolExecutionOutcome
@@ -102,7 +103,7 @@ class ToolExecutor internal constructor(
         reason: String,
     ) {
         if (com.promenar.infinity.startup.StartupWriteBarrier.isSubsystemIsolated(com.promenar.infinity.startup.StartupSubsystem.TOOL_LEDGER)) {
-            val runMode = store.getSession(sessionId)?.runMode
+            val runMode = store.getSession(sessionId)?.runMode.effectiveForPlatform()
             for (call in toolCalls.distinctBy { it.id }) {
                 ToolCallDiagnostic(ToolExecutionKey(sessionId, assistantMessageId, call.id), call.name, runMode).track {
                     messageManager.addMessage(sessionId, Message(
@@ -321,7 +322,8 @@ class ToolExecutor internal constructor(
         diagnostic: ToolCallDiagnostic,
     ) {
         val currentSession = store.getSession(sessionId)
-        diagnostic.runMode = currentSession?.runMode
+        val effectiveRunMode = currentSession?.runMode.effectiveForPlatform()
+        diagnostic.runMode = effectiveRunMode
         val currentResolvedTool = currentSession?.let { toolResolver.resolveForExecution(it) }
             ?.singleOrNull { tool ->
                 com.promenar.infinity.data.generation.SessionToolAvailability.allows(currentSession, tool) &&
@@ -332,7 +334,7 @@ class ToolExecutor internal constructor(
             ?.let(ToolInvocationIdentityFactory::definitionDigest)
         val currentSkill = skillRegistry?.getSkillByRuntimeToolId(expectedIdentity.runtimeToolId)
         val currentDefinition = currentSkill?.toProtocolTool()
-            ?.let { com.promenar.infinity.data.generation.SessionRunModeToolDefinitions.forSession(it, currentSession?.runMode) }
+            ?.let { com.promenar.infinity.data.generation.SessionRunModeToolDefinitions.forSession(it, effectiveRunMode) }
             ?.let { com.promenar.infinity.data.subagent.SubagentModelToolDefinitions.forExecution(it, currentResolvedTool) }
             ?.let(ToolInvocationIdentityFactory::definitionDigest)
         if (currentSession == null || currentResolvedTool == null ||
@@ -410,7 +412,7 @@ class ToolExecutor internal constructor(
             diagnostic.approval("APPROVED", "RUNNING")
         }
         val catastrophic = com.promenar.infinity.domain.tool.ToolExecutionPolicy.catastrophicBlock(
-            call.name, call.arguments, usesLinux = currentSession.runMode == com.promenar.infinity.domain.model.SessionRunMode.LINUX,
+            call.name, call.arguments, usesLinux = currentSession.runMode.effectiveForPlatform() == com.promenar.infinity.domain.model.SessionRunMode.LINUX,
         )
         val result = if (catastrophic != null) {
             val blockedContent = com.promenar.infinity.domain.tool.CommandToolResult(
@@ -524,7 +526,7 @@ class ToolExecutor internal constructor(
                 val execute: suspend () -> ToolResult = {
                     skill.execute(arguments, object : SkillExecutionContext {
                         override val sessionId = session.id
-                        override val runMode = session.runMode
+                        override val runMode = session.runMode.effectiveForPlatform()
                         override val agentId = session.agentId
                         override val assistantMessageId = ownerMessageId
                         override val workspacePath = session.workspacePath
@@ -539,7 +541,7 @@ class ToolExecutor internal constructor(
                 val builtin = skill.sourceId == "builtin"
                 if (builtin && (skill.name == "shell_exec" || skill.name == "python_exec")) {
                     val background = (arguments["background"] as? JsonPrimitive)?.booleanOrNull == true
-                    if (session.runMode == SessionRunMode.LINUX && !background) {
+                    if (session.runMode.effectiveForPlatform() == SessionRunMode.LINUX && !background) {
                         observePlatformLinuxExecution(session.id, { result -> diagnostic.commandStatus(result) }, execute)
                     } else execute()
                 } else if (builtin && skill.name in cooperativeTools) {

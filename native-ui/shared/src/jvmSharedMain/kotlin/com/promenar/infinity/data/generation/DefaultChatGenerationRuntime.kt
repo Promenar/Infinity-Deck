@@ -4,6 +4,7 @@ import com.promenar.infinity.data.branch.BranchPlanProtocol
 import com.promenar.infinity.data.repository.interactiveToolNames
 import com.promenar.infinity.domain.ask.AskUserLimits
 import com.promenar.infinity.domain.branch.BranchLimits
+import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.domain.secret.SecretIoLimits
 import com.promenar.infinity.domain.tool.hasAsyncInteractiveWait
 import com.promenar.infinity.ui.chat.manager.AskUserProtocol
@@ -1442,7 +1443,7 @@ internal class DefaultChatGenerationRuntime(
         val mode = com.promenar.infinity.domain.model.ExecutionModeCodec.parseOrWorkspace(session.executionMode)
         val turnId = request.userMessageId ?: generationTurnId(session, assistantMessageId(request))
         knowledge?.seed(session, turnId)
-        val usesLinux = session.runMode == com.promenar.infinity.domain.model.SessionRunMode.LINUX
+        val usesLinux = session.runMode.effectiveForPlatform() == com.promenar.infinity.domain.model.SessionRunMode.LINUX
         // 毁灭性根目录命令两档模式均硬拦截，不进入审批卡，直接由执行器落账返回结构化拒绝。
         val catastrophicBlockedIds = calls.filter { call ->
             com.promenar.infinity.domain.tool.ToolExecutionPolicy.catastrophicBlock(call.name, call.arguments, usesLinux) != null

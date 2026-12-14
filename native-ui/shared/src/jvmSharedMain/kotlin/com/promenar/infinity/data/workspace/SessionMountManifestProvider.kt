@@ -18,6 +18,7 @@ import com.promenar.infinity.domain.files.FileOpException
 import com.promenar.infinity.domain.files.ResourceScheme
 import com.promenar.infinity.domain.files.ResourceUri
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.domain.storage.ExternalFolderPaths
 import com.promenar.infinity.domain.storage.ExternalMount
 import com.promenar.infinity.domain.workspace.GrantVersion
@@ -48,7 +49,7 @@ class SessionMountManifestProvider(
     suspend fun snapshot(sessionId: String): SessionMountManifest = withContext(Dispatchers.IO) {
         val row = session(sessionId)?.takeUnless { it.agentId == "__system__" }
             ?: throw FileOpException(FileOpCode.NOT_FOUND, "会话不存在")
-        val mode = SessionRunMode.fromStored(row.runMode)
+        val mode = SessionRunMode.fromStored(row.runMode).effectiveForPlatform()
         val primary = resolveWorkspace(sessionId)
         val rootfs = if (mode == SessionRunMode.LINUX) readyLinuxRootfs() else null
         val isBranch = primary is SessionWorkspace.Directory && primary.kind == BranchWorktreeWorkspaceResolver.KIND

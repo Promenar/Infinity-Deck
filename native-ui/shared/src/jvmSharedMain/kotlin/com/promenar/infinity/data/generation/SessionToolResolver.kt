@@ -5,6 +5,7 @@ import com.promenar.infinity.platform.LegacyPreferences
 import com.promenar.infinity.platform.asKeyValueStore
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.remote.protocol.ProtocolTool
+import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.ui.chat.manager.registry.SkillRegistry
 import com.promenar.infinity.ui.chat.manager.registry.getAllToolsAsync
 
@@ -63,6 +64,7 @@ class DefaultSessionToolResolver(
         knowledgeSearchAllowed: (Session) -> Boolean,
         knowledgeAccessAllowed: (Session) -> Boolean,
     ): List<ProtocolTool> {
+        val effectiveRunMode = session.runMode.effectiveForPlatform()
         val memoryToolsAllowed = allTools.none { it.sourceId == "builtin" && it.runtimeToolId.ifBlank { it.function.name } in LONG_TERM_MEMORY_TOOLS } ||
             (settings.getBoolean("long_term_memory_enabled", true) && longTermMemoryAllowed(session))
         val capabilities = mediaCapabilities(session)
@@ -75,11 +77,11 @@ class DefaultSessionToolResolver(
             if (tool.sourceId == "builtin" && tool.runtimeToolId.ifBlank { tool.function.name } == "knowledge_search" && !knowledgeSearchAllowed(session)) return@filter false
             if (tool.sourceId == "builtin" && tool.runtimeToolId.ifBlank { tool.function.name } == "request_knowledge_access" && !knowledgeAccessAllowed(session)) return@filter false
             if (tool.sourceId == "builtin" && tool.runtimeToolId.ifBlank { tool.function.name } == "copy_knowledge_to_linux" &&
-                !(session.runMode == com.promenar.infinity.domain.model.SessionRunMode.LINUX && session.options.toolsEnabled && knowledgeAccessAllowed(session))) return@filter false
+                !(effectiveRunMode == com.promenar.infinity.domain.model.SessionRunMode.LINUX && session.options.toolsEnabled && knowledgeAccessAllowed(session))) return@filter false
             if (tool.sourceId == "builtin" && tool.function.name == "session_branch" &&
                 (session.parentSessionId != null || session.branchPlanJson != null || session.parentSessionDeleted)) return@filter false
             if (tool.sourceId == "builtin" && tool.runtimeToolId.ifBlank { tool.function.name } in LONG_TERM_MEMORY_TOOLS && !memoryToolsAllowed) return@filter false
-            if (tool.sourceId == "builtin" && session.runMode == com.promenar.infinity.domain.model.SessionRunMode.LINUX &&
+            if (tool.sourceId == "builtin" && effectiveRunMode == com.promenar.infinity.domain.model.SessionRunMode.LINUX &&
                 tool.runtimeToolId.ifBlank { tool.function.name } in LINUX_HIDDEN_TOOLS) return@filter false
             if (tool.sourceId == "builtin" && tool.runtimeToolId.ifBlank { tool.function.name } == "view_media" && !canView) return@filter false
             when (tool.sourceId) {
@@ -92,7 +94,7 @@ class DefaultSessionToolResolver(
                 else -> false
             }
         }.map { tool ->
-            val definition = SessionRunModeToolDefinitions.forSession(tool, session.runMode)
+            val definition = SessionRunModeToolDefinitions.forSession(tool, effectiveRunMode)
             if (definition.sourceId == "builtin" && definition.function.name == com.promenar.infinity.data.subagent.SubagentLimits.TOOL_NAME)
                 com.promenar.infinity.data.subagent.SubagentModelToolDefinitions.forSession(definition, subagentModelPolicy(session), modelName)
             else definition

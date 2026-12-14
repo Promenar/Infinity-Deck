@@ -106,7 +106,11 @@ object ModelHttp {
 
         override suspend fun execute(data: HttpRequestData): HttpResponseData {
             val request = data.attributes.getOrNull(BuiltInProxyRequestKey)
-            if (request?.enabled != true) return original.execute(data)
+            // 不提供内置代理的平台（如 macOS 桌面端）在运行期忽略同步过来的 useBuiltInProxy 标记，
+            // 直接走系统网络/系统代理，同时保持持久化配置原样不改写，保证反向同步回手机无损。
+            if (request?.enabled != true || !com.promenar.infinity.platform.defaultPlatformCapabilities().supportsBuiltInProxy) {
+                return original.execute(data)
+            }
             val routing = sources()
             val host = data.url.host
             val bypass = routing.tailnet().isTailnetHost(host) || routing.gate()?.mayReject(host) == true ||

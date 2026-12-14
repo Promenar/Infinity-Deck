@@ -639,7 +639,7 @@ private fun ProviderCard(
                     contentColor = scheme.onSecondaryContainer,
                     icon = Icons.Rounded.Lan,
                 )
-            } else if (provider.useBuiltInProxy) {
+            } else if (com.promenar.infinity.platform.LocalPlatformCapabilities.current.supportsBuiltInProxy && provider.useBuiltInProxy) {
                 ProviderMicroBadge(
                     label = stringResource(Res.string.provider_list_proxy_tag),
                     containerColor = scheme.primaryContainer.copy(alpha = 0.7f),
