@@ -216,7 +216,7 @@ class DesktopSyncAndKeychainTest {
     }
 
     @Test
-    fun `Ed25519 密钥在 Room v41 的钥匙串与 SSH 主机间绑定并清理`() = runBlocking<Unit> {
+    fun `Ed25519 密钥在 Room v42 的钥匙串与 SSH 主机间绑定并清理`() = runBlocking<Unit> {
         DesktopDatabaseFactory.openInMemory().use { handle ->
             val database = handle.database
             val schemaVersion = database.useReaderConnection { connection ->
@@ -225,7 +225,7 @@ class DesktopSyncAndKeychainTest {
                     statement.getLong(0)
                 }
             }
-            assertThat(schemaVersion).isEqualTo(41L)
+            assertThat(schemaVersion).isEqualTo(42L)
             val secrets = MemorySecrets()
             val keyDao = database.keychainDao()
             val hostDao = database.sshHostDao()
