@@ -137,7 +137,7 @@ class ConfigurationSessionStoryDomainTest {
                     f.receive(f.mutation(SyncDomain.TOOL_LEDGER, id, "intent:$label",
                         syncJson.encodeToString(intent).encodeToByteArray(), clock, writer = observer))
                 }
-                db.runInDatabaseTransaction {
+                val claimedReceipt = db.runInDatabaseTransaction {
                     assertThat(ToolLedgerIntentClaimer.claimNextIntentInTx(db, observer, "s", "a", call)).isNull()
                     val claimed = checkNotNull(ToolLedgerIntentClaimer.claimNextIntentInTx(db, owner, "s", "a", call))
                     assertThat(claimed.intent.intentId).isEqualTo("先认领")
@@ -146,13 +146,14 @@ class ConfigurationSessionStoryDomainTest {
                 }
                 assertThat(db.toolExecutionLedgerDao().get("s", "a", call)?.status?.name).isEqualTo(expected)
                 val terminalStatus = if (expected == "REJECTED") ToolLedgerStatus.REJECTED else ToolLedgerStatus.SUCCEEDED
+                val terminalLamport = maxOf(80L, claimedReceipt.version.lamport + 1)
                 val terminal = state.copy(payload = state.payload!!.decodeToString()
                     .replace("\"$start\"", "\"${terminalStatus.name}\"").replace("\"requestRevision\":0", "\"requestRevision\":1").encodeToByteArray(),
-                    version = state.version.copy(lamport = 80, writerSeq = 80))
+                    version = state.version.copy(lamport = terminalLamport, writerSeq = terminalLamport))
                 f.receive(terminal)
                 f.receive(state.copy(payload = checkNotNull(state.payload).decodeToString().replace("\"$start\"", "\"RUNNING\"")
                     .replace("\"requestRevision\":0", "\"requestRevision\":2").encodeToByteArray(),
-                    version = state.version.copy(lamport = 81, writerSeq = 81)))
+                    version = state.version.copy(lamport = terminalLamport + 1, writerSeq = terminalLamport + 1)))
                 assertThat(db.toolExecutionLedgerDao().get("s", "a", call)?.status).isEqualTo(terminalStatus)
             }
             assertThat(db.sessionDao().getById("s")?.loopStatus).isEqualTo("paused")

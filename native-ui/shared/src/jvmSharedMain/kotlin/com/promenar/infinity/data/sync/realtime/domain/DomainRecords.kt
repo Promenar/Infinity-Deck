@@ -131,7 +131,7 @@ internal suspend fun InfinityDatabase.awaitDependency(mutation: Mutation, depend
         executeBoundSql(
             """UPDATE sync_pending_mutations SET rowid = (SELECT MAX(rowid) + 1 FROM sync_pending_mutations),
                dependency_key = ?, payload = ? WHERE $where""",
-            arrayOf<Any?>(dependency, bytes) + key,
+            arrayOf<Any?>(dependency, bytes, *key),
         )
     } else {
         realtimeSyncDao().putPending(SyncPendingMutationEntity(
