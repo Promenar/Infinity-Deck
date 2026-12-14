@@ -49,17 +49,36 @@ class DesktopAppShellTest {
 
     @Test
     fun `标题栏拖动热区严格保护红绿灯并在命令面板或全屏覆盖层打开时彻底禁用`() {
+        fun parseDragRects(spec: String): List<List<Float>> =
+            spec.substringBefore('|').split(';').filter(String::isNotBlank).map { r -> r.split(',').map(String::toFloat) }
+
+        fun pointBlocked(spec: String, x: Float, y: Float): Boolean =
+            parseDragRects(spec).any { (rx, ry, rw, rh) -> x in rx..(rx + rw) && y in ry..(ry + rh) }
+
         val chatSpec = buildDesktopDragRegionsSpec(
             windowWidthDp = 1440f,
             workspace = DesktopWorkspace.CHAT,
             commandPaletteOpen = false,
         )
         assertThat(chatSpec).contains("|0.0,0.0,77.0,56.0")
-        assertThat(chatSpec.substringBefore('|')).isNotEmpty()
-        // 对话列表顶栏（含搜索按钮、展开态搜索框与新建按钮）完全不被拖动热区覆盖，热区落在右侧详情顶栏。
-        val chatFirstRect = chatSpec.substringBefore('|').split(';').first().split(',').map(String::toFloat)
-        val chatListRight = 77f + 296f
-        assertThat(chatFirstRect[0]).isGreaterThan(chatListRight)
+        assertThat(parseDragRects(chatSpec)).isNotEmpty()
+        // 对话/资料/剧场列表顶栏（含搜索按钮、展开态搜索框与新建按钮，y=26pt）完全不被拖动热区覆盖。
+        assertThat(pointBlocked(chatSpec, 290f, 26f)).isFalse()
+        assertThat(pointBlocked(chatSpec, 340f, 26f)).isFalse()
+
+        val librarySpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.LIBRARY, commandPaletteOpen = false)
+        assertThat(pointBlocked(librarySpec, 290f, 26f)).isFalse()
+        assertThat(pointBlocked(librarySpec, 340f, 26f)).isFalse()
+
+        // 跨设备同步页居中限宽 840dp，← 返回键位于居中列左侧（x≈360, y=26），不得被拖动热区覆盖。
+        val syncSpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.SYNC, commandPaletteOpen = false)
+        assertThat(pointBlocked(syncSpec, 360f, 26f)).isFalse()
+        assertThat(pointBlocked(syncSpec, 420f, 26f)).isFalse()
+
+        // 录音页左侧返回键（x≈110, y=26）与右侧设置图标（x≈1410, y=26）不得被拖动热区覆盖。
+        val recSpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.RECORDING, commandPaletteOpen = false)
+        assertThat(pointBlocked(recSpec, 110f, 26f)).isFalse()
+        assertThat(pointBlocked(recSpec, 1410f, 26f)).isFalse()
 
         val onboardingSpec = buildDesktopDragRegionsSpec(
             windowWidthDp = 1440f,

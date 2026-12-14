@@ -47,6 +47,8 @@ static id gMouseMonitor;
 static NSArray *gWindowObservers;
 static CGFloat gLastRadius = -1;
 static BOOL gDragging;
+static BOOL gPendingDrag;
+static NSPoint gPendingDragStart;
 
 static NSImage *roundedMask(CGFloat r) {
     if (r <= 0) return nil;
@@ -61,28 +63,58 @@ static NSImage *roundedMask(CGFloat r) {
     return img;
 }
 
-static NSEvent *handleMouseDown(NSEvent *event) {
+static BOOL pointInRects(NSPoint p, NSArray<NSValue *> *rects) {
+    for (NSValue *value in rects) {
+        if (NSPointInRect(p, value.rectValue)) return YES;
+    }
+    return NO;
+}
+
+static NSEvent *handleMouseEvent(NSEvent *event) {
     NSWindow *w = gWin;
-    if (gDragging || !w || event.window != w || !gDragRects.count || (w.styleMask & NSWindowStyleMaskFullScreen)) return event;
+    if (!w || event.window != w) {
+        if (event.type == NSEventTypeLeftMouseUp) gPendingDrag = NO;
+        return event;
+    }
+    if (event.type == NSEventTypeLeftMouseUp) {
+        gPendingDrag = NO;
+        return event;
+    }
+    if (gDragging || !gDragRects.count || (w.styleMask & NSWindowStyleMaskFullScreen)) {
+        gPendingDrag = NO;
+        return event;
+    }
     NSPoint p = [w.contentView convertPoint:event.locationInWindow fromView:nil];
     NSPoint top = NSMakePoint(p.x, w.contentView.isFlipped ? p.y : NSHeight(w.contentView.bounds) - p.y);
-    for (NSValue *value in gNoDragRects) if (NSPointInRect(top, value.rectValue)) return event;
-    for (NSValue *value in gDragRects) {
-        if (!NSPointInRect(top, value.rectValue)) continue;
+
+    if (event.type == NSEventTypeLeftMouseDown) {
+        gPendingDrag = NO;
+        if (pointInRects(top, gNoDragRects) || !pointInRects(top, gDragRects)) return event;
         if (event.clickCount == 2) {
             NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
             if ([action isEqualToString:@"Minimize"]) [w performMiniaturize:nil];
             else if (![action isEqualToString:@"None"]) [w performZoom:nil];
-        } else {
-            gDragging = YES;
-            @try {
-                [w performWindowDragWithEvent:event];
-            } @finally {
-                gDragging = NO;
-            }
+            return nil;
+        }
+        // 单击不拦截 NSLeftMouseDown，保证即便未来页面在顶部新增按钮或输入框也永不吞点击；
+        // 仅当指针实际拖动超过 4pt 阈值时才交由系统执行原生窗口拖动。
+        gPendingDrag = YES;
+        gPendingDragStart = top;
+        return event;
+    }
+
+    if (event.type == NSEventTypeLeftMouseDragged && gPendingDrag) {
+        if (hypot(top.x - gPendingDragStart.x, top.y - gPendingDragStart.y) < 4.0) return event;
+        gPendingDrag = NO;
+        gDragging = YES;
+        @try {
+            [w performWindowDragWithEvent:event];
+        } @finally {
+            gDragging = NO;
         }
         return nil;
     }
+
     return event;
 }
 
@@ -117,6 +149,7 @@ static void detach(void) {
     gLastRadius = -1;
     gDragRects = nil;
     gNoDragRects = nil;
+    gPendingDrag = NO;
 }
 
 JNIEXPORT void JNICALL JFN(setTrafficLights)(JNIEnv *env, jclass cls, jdouble x, jdouble y) {
@@ -165,9 +198,10 @@ JNIEXPORT void JNICALL JFN(install)(JNIEnv *env, jclass cls, jstring title) {
                 [content addSubview:gFx positioned:NSWindowBelow relativeTo:nil];
                 gFx.layer.zPosition = -1;
             }
-            gMouseMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
+            NSEventMask dragMask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp;
+            gMouseMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:dragMask
                                                                  handler:^NSEvent *(NSEvent *event) {
-                return handleMouseDown(event);
+                return handleMouseEvent(event);
             }];
             NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
             NSMutableArray *observers = [NSMutableArray array];

@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **macOS 桌面端去左下角冗余搜索按钮与全页标题栏点击防吞加固**：移除 `DesktopNavigationRail` 左下角放大镜图标（保留 `⌘K` 命令面板快捷键，各页继续复用统一顶栏搜索）；在 `MacChrome.m` 为标题栏拖动引入 4pt 拖动阈值（单击永不拦截 `NSLeftMouseDown`），并收窄 `buildDesktopDragRegionsSpec` 避开跨设备同步居中 `←` 返回键、录音页返回/设置键以及对话/剧场/资料/设置顶栏交互区。
+
 ## [0.117.1-beta] - 2026-12-14
 
 - **双端弹出菜单阴影根治、备份/同步待回答账本保留与自愈，及 macOS 桌面布局三项体验打磨**：

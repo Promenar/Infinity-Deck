@@ -113,7 +113,6 @@ import com.promenar.infinity.resources.desktop_cmd_theater_prefix
 import com.promenar.infinity.resources.desktop_cmd_toggle_theme
 import com.promenar.infinity.resources.desktop_library
 import com.promenar.infinity.resources.desktop_menu_new_chat
-import com.promenar.infinity.resources.desktop_rail_quick_jump
 import com.promenar.infinity.resources.desktop_rail_recording
 import com.promenar.infinity.resources.desktop_rail_switch_dark
 import com.promenar.infinity.resources.desktop_rail_switch_light
@@ -177,6 +176,8 @@ internal fun buildDesktopDragRegionsSpec(
     }
 
     val twoPaneWidth = windowWidthDp - railEnd >= 700f
+    // 窗口最顶缘 12pt 纯边框空白带位于所有页面 40dp 顶栏控件上方，可随时兜底拖动。
+    addDrag(railEnd + 8f, 0f, windowWidthDp - railEnd - 16f, 12f)
     when (workspace) {
         DesktopWorkspace.CHAT -> {
             if (twoPaneWidth) {
@@ -184,41 +185,40 @@ internal fun buildDesktopDragRegionsSpec(
                 val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
                 // 左侧列表顶栏承载搜索按钮、展开态搜索输入框与新建按钮，不做窗口拖动拦截；
                 // 拖动热区落在右侧详情栏顶栏中央空白带（避开左侧折叠/标题与右侧更多按钮）。
-                addDrag(detailLeft + 180f, 0f, (windowWidthDp - 120f) - (detailLeft + 180f), 48f)
-            } else {
-                addDrag(railEnd + 96f, 0f, (windowWidthDp - 140f) - (railEnd + 96f), 48f)
+                addDrag(detailLeft + 240f, 0f, (windowWidthDp - 140f) - (detailLeft + 240f), 44f)
             }
         }
         DesktopWorkspace.THEATER -> {
             if (twoPaneWidth) {
                 val listRight = railEnd + SHARED_THEATER_LIST_WIDTH_DP
                 val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
-                addDrag(detailLeft + 180f, 0f, (windowWidthDp - 240f) - (detailLeft + 180f), 48f)
-            } else {
-                addDrag(railEnd + 96f, 0f, (windowWidthDp - 160f) - (railEnd + 96f), 48f)
+                addDrag(detailLeft + 240f, 0f, (windowWidthDp - 260f) - (detailLeft + 240f), 44f)
             }
         }
         DesktopWorkspace.LIBRARY -> {
             if (twoPaneWidth) {
                 val listRight = railEnd + SHARED_HUB_LIST_WIDTH_DP
                 val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
-                addDrag(detailLeft + 180f, 0f, (windowWidthDp - 220f) - (detailLeft + 180f), 48f)
-            } else {
-                addDrag(railEnd + 96f, 0f, (windowWidthDp - 160f) - (railEnd + 96f), 48f)
+                addDrag(detailLeft + 240f, 0f, (windowWidthDp - 240f) - (detailLeft + 240f), 44f)
             }
         }
         DesktopWorkspace.SETTINGS -> {
             if (twoPaneWidth) {
                 val listRight = railEnd + SHARED_SETTINGS_LIST_WIDTH_DP
-                addDrag(railEnd + 88f, 0f, (listRight - 36f) - (railEnd + 88f), 44f)
+                addDrag(railEnd + 96f, 0f, (listRight - 24f) - (railEnd + 96f), 44f)
                 val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
-                addDrag(detailLeft + 72f, 0f, (windowWidthDp - 240f) - (detailLeft + 72f), 48f)
-            } else {
-                addDrag(railEnd + 96f, 0f, (windowWidthDp - 160f) - (railEnd + 96f), 48f)
+                addDrag(detailLeft + 220f, 0f, (windowWidthDp - 240f) - (detailLeft + 220f), 40f)
             }
         }
-        DesktopWorkspace.RECORDING, DesktopWorkspace.SYNC -> {
-            addDrag(railEnd + 160f, 0f, (windowWidthDp - 320f) - (railEnd + 160f), 48f)
+        DesktopWorkspace.RECORDING -> {
+            addDrag(railEnd + 220f, 0f, (windowWidthDp - 96f) - (railEnd + 220f), 44f)
+        }
+        DesktopWorkspace.SYNC -> {
+            // 跨设备同步页居中限宽 840dp，← 返回键位于居中列左侧，拖动区严格避开 ← 与标题区。
+            val contentWidth = (windowWidthDp - railEnd).coerceAtLeast(0f)
+            val colWidth = minOf(840f, contentWidth)
+            val colLeft = railEnd + (contentWidth - colWidth) / 2f
+            addDrag(colLeft + 240f, 0f, (windowWidthDp - 24f) - (colLeft + 240f), 44f)
         }
     }
 
@@ -467,9 +467,6 @@ internal fun DesktopAppRoot(
                                 fullPaneDestination = null
                                 onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
                             },
-                            onOpenCommands = {
-                                onUiStateChange(uiState.copy(commandPaletteOpen = true))
-                            },
                             onToggleDark = {
                                 toggleDesktopDarkTheme(themeStore, isDark)
                             },
@@ -637,7 +634,6 @@ private fun DesktopNavigationRail(
     darkMode: Boolean,
     frosted: Boolean,
     onSelectWorkspace: (DesktopWorkspace) -> Unit,
-    onOpenCommands: () -> Unit,
     onToggleDark: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -692,18 +688,12 @@ private fun DesktopNavigationRail(
         Spacer(Modifier.weight(1f))
         DesktopHairline(Modifier.padding(horizontal = 6.dp))
 
-        // 下部快捷工具槽：离线录音（⌘5）+ 命令面板（⌘K）+ 深浅外观切换（与主题设置页双向同步）
+        // 下部快捷工具槽：离线录音（⌘5）+ 深浅外观切换（⌘K 命令面板保留键盘触发，避免与各页顶栏搜索图标视觉冗余）
         RailItem(
             icon = if (selectedWorkspace == DesktopWorkspace.RECORDING) Icons.Rounded.Mic else Icons.Rounded.MicNone,
             label = railRecordingLabel,
             selected = selectedWorkspace == DesktopWorkspace.RECORDING,
             onClick = { onSelectWorkspace(DesktopWorkspace.RECORDING) },
-        )
-        DesktopIconButton(
-            icon = Icons.Rounded.Search,
-            contentDescription = stringResource(Res.string.desktop_rail_quick_jump),
-            size = 34.dp,
-            onClick = onOpenCommands,
         )
         DesktopIconButton(
             icon = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
