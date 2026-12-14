@@ -9,6 +9,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -20,6 +21,39 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultGitStatusCacheTest {
     private val result = GitInspectResult.Failure(GitInspectError.NotRepository)
+
+    @Test fun `绑定从不可用切到两个仓库后能再次回退`() = runTest {
+        val changes = MutableStateFlow(0)
+        val reads = mutableListOf<String>()
+        val unavailable = GitWorkspaceResolution.Unavailable("目录不可用")
+        var current: GitWorkspaceResolution = unavailable
+        val cache = DefaultGitStatusCache(
+            locate = { current }, read = {
+                reads += it.root.name
+                GitInspectResult.Failure(GitInspectError.CommandFailed(1, it.root.name))
+            }, scope = backgroundScope, io = StandardTestDispatcher(testScheduler),
+            fingerprint = { "same" }, workspaceChanges = { changes },
+        )
+        val snapshots = mutableListOf<GitStatusSnapshot>()
+        backgroundScope.launch { cache.observe("s").collect { snapshots += it } }
+        runCurrent()
+        assertThat(snapshots.last().result).isEqualTo(
+            GitInspectResult.Failure(GitInspectError.WorkspaceUnavailable("目录不可用")),
+        )
+        for (name in listOf("first", "second")) {
+            current = GitWorkspaceResolution.Ready(GitWorkspaceTarget(File(name), "shared"))
+            changes.value++
+            runCurrent()
+            assertThat(snapshots.last().result).isEqualTo(GitInspectResult.Failure(GitInspectError.CommandFailed(1, name)))
+        }
+        current = unavailable
+        changes.value++
+        runCurrent()
+        assertThat(snapshots.last().result).isEqualTo(
+            GitInspectResult.Failure(GitInspectError.WorkspaceUnavailable("目录不可用")),
+        )
+        assertThat(reads).containsExactly("first", "second").inOrder()
+    }
 
     @Test fun `规范路径相同的调用合并，取消等待者不取消读取`() = runTest {
         val pending = CompletableDeferred<GitInspectResult<GitStatus>>()

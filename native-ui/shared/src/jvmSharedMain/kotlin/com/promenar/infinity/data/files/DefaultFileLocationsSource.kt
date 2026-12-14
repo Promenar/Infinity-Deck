@@ -8,6 +8,7 @@ import com.promenar.infinity.data.git.GitStatus
 import java.io.File
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.sync.realtime.domain.isUnboundWorkspacePath
 import com.promenar.infinity.data.workspace.LinuxSessionPaths
 import com.promenar.infinity.data.workspace.LinuxWorkspaceLocation
 import com.promenar.infinity.data.workspace.SessionWorkspace
@@ -73,6 +74,7 @@ internal class DefaultFileLocationsSource(
     private val fastGitHead: suspend (File) -> FastGitHead? = FastGitHeadReader::read,
     private val resolveSessionDirectory: suspend (String) -> File? = { null },
     private val userSkillsPath: () -> String? = { null },
+    private val includeLinuxExecutionPaths: Boolean = true,
 ) : FileLocationsSource {
     private data class LocationGitSummary(
         val branch: String?,
@@ -130,7 +132,7 @@ internal class DefaultFileLocationsSource(
                     add("session:${session.id}")
                     if (session.worktreeDirectory != null) add("workspace:${BranchWorktreeWorkspaceResolver.ID_PREFIX}${session.id}")
                 }
-                registered.filter { it.kind in PINNABLE_WORKSPACES }.forEach { add("workspace:${it.id}") }
+                registered.filter { it.kind in PINNABLE_WORKSPACES && !isUnboundWorkspacePath(it.location) }.forEach { add("workspace:${it.id}") }
                 attached.filter { mount ->
                     if (ExternalMountPaths.isLibraryScope(mount.sessionId)) ExternalMountPaths.isAttachableLibrarySource(mount.sourceType)
                     else mount.sessionId in sessionIds && mount.sourceType in SESSION_MOUNT_SOURCES &&
@@ -156,7 +158,7 @@ internal class DefaultFileLocationsSource(
             val sessionByWorkspace = visibleSessions.filter { it.workspaceId != null && it.worktreeDirectory == null }.groupBy { it.workspaceId }
             val sessionRefsByWorkspace = rows.mapNotNull { it.workspaceId }.groupingBy { it }.eachCount()
             val agentRefsByWorkspace = agentWsIds.groupingBy { it }.eachCount()
-            registered.filter { it.kind in setOf(WorkspaceEntity.KIND_PROJECT, WorkspaceEntity.KIND_SHARED) }.forEach { workspace ->
+            registered.filter { it.kind in setOf(WorkspaceEntity.KIND_PROJECT, WorkspaceEntity.KIND_SHARED) && !isUnboundWorkspacePath(it.location) }.forEach { workspace ->
                 val directory = resolveWorkspace(workspace.id) as? SessionWorkspace.Directory
                 result += workspaceLocation(
                     workspace = workspace,
@@ -224,10 +226,12 @@ internal class DefaultFileLocationsSource(
         val session = inputs?.session?.takeUnless(::isSystemSession) ?: return@withContext emptyList()
         val current = when (val workspace = resolveSession(session.id)) {
             SessionWorkspace.Private -> listOf(sessionLocation(session, linux, git))
-            is SessionWorkspace.Directory -> listOf(
-                workspaceLocation(workspace.workspace, session.id, linux, workspace, git),
-                sessionLocation(session, linux, git, secondary = true),
-            )
+            is SessionWorkspace.Directory -> buildList {
+                if (!isUnboundWorkspacePath(workspace.workspace.location)) {
+                    add(workspaceLocation(workspace.workspace, session.id, linux, workspace, git))
+                }
+                add(sessionLocation(session, linux, git, secondary = true))
+            }
             is SessionWorkspace.Unavailable -> listOf(sessionLocation(session, linux, git, secondary = true))
         }
         current + attached.filter { it.sourceType in SESSION_MOUNT_SOURCES }.distinctBy { it.id }.map(::externalLocation)
@@ -254,7 +258,7 @@ internal class DefaultFileLocationsSource(
             storageKind = FileLocationStorageKind.USER_SKILLS, displayPath = path,
             rootUri = resourceUri(ResourceScheme.SKILLS, "user"),
             traits = ResourceTraits(ResourceBackupDomain.CORE, AiIndexPolicy.NONE, ResourceLifetime.INDEPENDENT, PosixMapping.HOST_AND_LINUX_BIND),
-            builtinExecutionPath = path, linuxExecutionPath = LinuxSessionPaths.SKILLS_ROOT,
+            builtinExecutionPath = path, linuxExecutionPath = LinuxSessionPaths.SKILLS_ROOT.takeIf { includeLinuxExecutionPaths },
         )
     }
 
@@ -285,7 +289,8 @@ internal class DefaultFileLocationsSource(
             gitDetached = summary?.detached == true, gitHeadShortSha = summary?.headShortSha,
             rootUri = resourceUri(ResourceScheme.SESSION, session.id), traits = SESSION_TRAITS,
             builtinExecutionPath = directory?.absolutePath,
-            linuxExecutionPath = if (secondary) LinuxSessionPaths.PRIVATE_ROOT else LinuxSessionPaths.WORKSPACE_ROOT,
+            linuxExecutionPath = (if (secondary) LinuxSessionPaths.PRIVATE_ROOT else LinuxSessionPaths.WORKSPACE_ROOT)
+                .takeIf { includeLinuxExecutionPaths },
             isSecondarySessionPrivate = secondary,
         )
     }
@@ -299,7 +304,7 @@ internal class DefaultFileLocationsSource(
         storageKind = FileLocationStorageKind.LINUX_HOME,
         displayPath = if (root) "/" else linuxHomePath(),
         rootUri = linuxResourceUri(if (root) "/" else "/root"), traits = LINUX_TRAITS,
-        linuxExecutionPath = if (root) "/" else "/root",
+        linuxExecutionPath = (if (root) "/" else "/root").takeIf { includeLinuxExecutionPaths },
     )
 
     private suspend fun workspaceLocation(
@@ -369,6 +374,7 @@ internal class DefaultFileLocationsSource(
             gitChangeCount = summary?.changeCount,
             gitDetached = summary?.detached == true,
             gitHeadShortSha = summary?.headShortSha,
+            accessLost = !available && workspace.kind == WorkspaceEntity.KIND_SHARED,
             storageKind = storageKind,
             workspaceId = if (isBranch) null else workspace.id,
             storageName = storageName,
@@ -378,7 +384,7 @@ internal class DefaultFileLocationsSource(
             rootUri = resource,
             traits = traits,
             builtinExecutionPath = displayPath.takeIf { available && !isBranch && !linuxWorkspace },
-            linuxExecutionPath = linuxDirectory.takeIf { available },
+            linuxExecutionPath = linuxDirectory.takeIf { available && includeLinuxExecutionPaths },
         )
     }
 
@@ -442,7 +448,7 @@ internal class DefaultFileLocationsSource(
             traits = if (knowledge) KNOWLEDGE_TRAITS.copy(posixMapping = mapping) else
                 ResourceTraits(null, AiIndexPolicy.NONE, ResourceLifetime.INDEPENDENT, mapping),
             builtinExecutionPath = realPath,
-            linuxExecutionPath = realPath?.takeUnless { library }?.let { ExternalMountPaths.virtualPath(mount, "/") },
+            linuxExecutionPath = realPath?.takeIf { includeLinuxExecutionPaths && !library }?.let { ExternalMountPaths.virtualPath(mount, "/") },
         )
     }
 

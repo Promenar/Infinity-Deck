@@ -130,6 +130,50 @@ class RoomBackupDataSource(
     private fun snapshotProjection(table: String): String =
         if (table == SftpMountBackupPolicy.TABLE) SftpMountBackupPolicy.projection else "*"
 
+    private suspend fun externalWorkspaceIds(): Set<String> = database.withReadSql(
+        "SELECT id FROM workspaces WHERE kind IN ('shared', 'linux_home')",
+    ) { rows -> buildSet { while (rows.step()) add(rows.getString(0)) } }
+
+    private fun workspaceReferenceColumn(table: String): String? = when (table) {
+        "sessions" -> "workspace_id"
+        "agents" -> "default_workspace_id"
+        else -> null
+    }
+
+    private fun clearExternalWorkspaceReference(table: String, row: JsonObject, externalIds: Set<String>): JsonObject {
+        val column = workspaceReferenceColumn(table) ?: return row
+        if (row.optionalString(column) !in externalIds) return row
+        if (table != "sessions") return BackupLayerPolicy.clear(row, column)
+        // 有私有根时仍保留受管根，恢复阶段会把其物理路径重写到接收端。
+        val hostFields = listOf("worktree_directory") +
+            if (row.optionalString("workspace_root_uuid") == null) listOf("workspace_path") else emptyList()
+        return BackupLayerPolicy.clear(row, column, *hostFields.filter(row::containsKey).toTypedArray())
+    }
+
+    private fun portableSnapshotRow(table: String, row: JsonObject, externalIds: Set<String>): JsonObject? {
+        if (table == WORKSPACE_TABLE && row.requiredString("id") in externalIds) return null
+        return MediaQueueBackupPolicy.snapshotRow(table, clearExternalWorkspaceReference(table, row, externalIds))
+    }
+
+    private fun stripImportedExternalWorkspaces(payload: DatabaseBackupPayload): DatabaseBackupPayload {
+        val rows = payload.rows(WORKSPACE_TABLE)
+        val externalIds = rows.filter {
+            it.requiredString("kind") in setOf(WorkspaceEntity.KIND_SHARED, WorkspaceEntity.KIND_LINUX_HOME)
+        }.mapTo(hashSetOf()) { it.requiredString("id") }
+        if (externalIds.isEmpty()) return payload
+        // 重复标识仍属于损坏备份，避免剥离后掩盖自身矛盾的引用。
+        validateUnique(payload, WORKSPACE_TABLE, "id")
+        return payload.copy(tables = payload.tables.mapValues { (table, entries) ->
+            when {
+                table == WORKSPACE_TABLE -> BackupDatabaseRows.select(entries) { it.requiredString("id") !in externalIds }
+                workspaceReferenceColumn(table) != null -> BackupDatabaseRows.map(entries) {
+                    clearExternalWorkspaceReference(table, it, externalIds)
+                }
+                else -> entries
+            }
+        })
+    }
+
     override suspend fun estimate(): Map<BackupLayer, BackupLayerStats> = withContext(Dispatchers.IO) {
         val counts = BackupLayer.entries.associateWith { 0 }.toMutableMap()
         val bytes = BackupLayer.entries.associateWith { 0L }.toMutableMap()
@@ -142,13 +186,14 @@ class RoomBackupDataSource(
 
             // backupTables 的顺序保证拥有者记录先于引用它们的记录。
             val index = BackupLayerPolicy.Index()
+            val externalIds = externalWorkspaceIds()
             backupTables().forEach { table ->
                 val sql = "SELECT ${snapshotProjection(table)} FROM `${snapshotTable(table)}`" + mediaSnapshotRowsSql(table, null)
                 database.withReadSql(sql) { cursor ->
                     val columns = cursor.columnNames
                     while (cursor.step()) {
                         job.ensureActive()
-                        val row = MediaQueueBackupPolicy.snapshotRow(table, cursorRow(cursor, table, columns))
+                        val row = portableSnapshotRow(table, cursorRow(cursor, table, columns), externalIds) ?: continue
                         index.observe(table, row)
                         val layer = index.layer(table, row)
                         val fileBytes = if (table == FILE_TABLE && !row.requiredBoolean("is_directory")) {
@@ -338,6 +383,7 @@ class RoomBackupDataSource(
         val exporting = snapshotEntries != null
         // 本机挂载由恢复事务按当前物理表处理，无须为分层合并暂存。
         val tables = if (exporting) backupTables() else roomBackupTables()
+        val externalIds = if (exporting) externalWorkspaceIds() else emptySet()
         val index = BackupLayerPolicy.Index(knowledge = knowledge)
         val job = kotlin.coroutines.coroutineContext
         return DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, tables.associateWith { table ->
@@ -350,7 +396,8 @@ class RoomBackupDataSource(
                         job.ensureActive()
                         val row = cursorRow(cursor, table, columns)
                         if (partitionGraph && table == FILE_TABLE) index.observe(table, row)
-                        yield(if (exporting) MediaQueueBackupPolicy.snapshotRow(table, row) else row)
+                        val portable = if (exporting) portableSnapshotRow(table, row, externalIds) else row
+                        if (portable != null) yield(portable)
                     }
                 }
                 if (layers != null && (table in DIRECT_SESSION_TABLES || partitionGraph && table in GRAPH_VECTOR_TABLES)) {
@@ -989,9 +1036,10 @@ class RoomBackupDataSource(
     private suspend fun readDatabasePayload(): DatabaseBackupPayload {
 
         val budget = MaterializationBudget(BackupPackageLimits.MAX_IN_MEMORY_BYTES)
+        val externalIds = externalWorkspaceIds()
         val tables = backupTables().associateWith { table ->
             val sql = "SELECT ${snapshotProjection(table)} FROM `${snapshotTable(table)}`" + mediaSnapshotRowsSql(table, null)
-            database.withReadSql(sql) { cursor -> cursorRows(cursor, budget, table).map { MediaQueueBackupPolicy.snapshotRow(table, it) } }
+            database.withReadSql(sql) { cursor -> cursorRows(cursor, budget, table).mapNotNull { portableSnapshotRow(table, it, externalIds) } }
         }
         return DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, tables)
             .also(::validateLongTermMemories)
@@ -1274,7 +1322,7 @@ class RoomBackupDataSource(
     }
 
     private suspend fun parseValidatedDatabase(validated: ValidatedBackup): DatabaseBackupPayload =
-        parseValidatedDatabaseContent(validated)
+        stripImportedExternalWorkspaces(parseValidatedDatabaseContent(validated))
             .also { MediaQueueBackupPolicy.validateRows(it.tables) }
             .also(SftpMountBackupPolicy::validate)
 

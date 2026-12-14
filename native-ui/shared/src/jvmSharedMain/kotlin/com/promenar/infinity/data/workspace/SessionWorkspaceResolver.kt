@@ -4,6 +4,9 @@ import com.promenar.infinity.data.local.db.dao.SessionDao
 import com.promenar.infinity.data.local.db.dao.WorkspaceDao
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.storage.platformExternalFolderBackend
+import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
+import com.promenar.infinity.data.sync.realtime.domain.externalWorkspaceKinds
+import com.promenar.infinity.data.sync.realtime.domain.isUnboundWorkspacePath
 import com.promenar.infinity.domain.storage.ExternalFolderBackend
 import com.promenar.infinity.domain.storage.ExternalFolderException
 import java.io.File
@@ -47,6 +50,7 @@ class SessionWorkspaceResolver(
     private val linuxHome: LinuxWorkspaceDirectories? = null,
     private val branchWorktreeResolver: com.promenar.infinity.data.branch.BranchWorktreeWorkspaceResolver? = null,
     private val resolveSharedPrivateRoot: suspend (String) -> File? = { null },
+    private val localWorkspaceBindings: LocalWorkspaceBindingStore? = null,
 ) {
     suspend fun resolve(sessionId: String?): SessionWorkspace = withContext(Dispatchers.IO) {
         val session = sessionId?.takeIf(String::isNotBlank)?.let { sessionDao.getById(it) }
@@ -64,14 +68,29 @@ class SessionWorkspaceResolver(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { SessionWorkspace.Unavailable(id, null, failure.message ?: "Linux worktree 目录不可用") }
         }
-        val workspaceId = session?.workspaceId ?: return@withContext SessionWorkspace.Private
-        resolveWorkspace(workspaceId)
+        if (session == null) return@withContext SessionWorkspace.Private
+        resolveBinding(session.id, session.workspaceId)
+    }
+
+    internal suspend fun resolveBinding(sessionId: String, workspaceId: String?): SessionWorkspace = withContext(Dispatchers.IO) {
+        val localId = localWorkspaceBindings?.read(sessionId)?.workspaceId
+        val local = localId?.let { workspaceDao.getById(it) }?.takeIf { it.kind in externalWorkspaceKinds }
+        if (local != null) {
+            val resolved = resolveWorkspace(local.id)
+            if (resolved is SessionWorkspace.Directory || workspaceId == null || workspaceId == local.id) {
+                return@withContext resolved
+            }
+        }
+        if (workspaceId == null) SessionWorkspace.Private else resolveWorkspace(workspaceId)
     }
 
     /** 只返回 [SessionWorkspace.Directory] 或 [SessionWorkspace.Unavailable]。 */
     suspend fun resolveWorkspace(workspaceId: String): SessionWorkspace = withContext(Dispatchers.IO) {
         val workspace = workspaceDao.getById(workspaceId)
             ?: return@withContext SessionWorkspace.Unavailable(workspaceId, null, "工作区登记已删除")
+        if (isUnboundWorkspacePath(workspace.location)) {
+            return@withContext SessionWorkspace.Unavailable(workspaceId, workspace, "外部工作区未在本机绑定")
+        }
         if (!WorkspaceEntity.isValidLocation(workspace.kind, workspace.location)) {
             return@withContext SessionWorkspace.Unavailable(workspaceId, workspace, "工作区位置格式无效")
         }

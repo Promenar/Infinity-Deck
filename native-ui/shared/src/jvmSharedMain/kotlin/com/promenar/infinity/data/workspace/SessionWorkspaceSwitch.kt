@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.workspace
 
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
 import kotlinx.coroutines.CancellationException
 
 /** 切换提示中的一端：私有工作区、已登记目录，或登记已被删除的目录。 */
@@ -37,14 +38,19 @@ suspend fun switchSessionWorkspace(
     busy: Boolean,
     persist: suspend (String?) -> Unit,
     lookup: suspend (String) -> WorkspaceEntity?,
+    localWorkspaceBindings: LocalWorkspaceBindingStore? = null,
 ): WorkspaceSwitchResult {
     if (busy) return WorkspaceSwitchResult.RejectedBusy
-    if (currentWorkspaceId == targetWorkspaceId) return WorkspaceSwitchResult.Unchanged
     return try {
-        val from = WorkspaceLabel.of(currentWorkspaceId, currentWorkspaceId?.let { lookup(it) })
-        val to = WorkspaceLabel.of(targetWorkspaceId, targetWorkspaceId?.let { lookup(it) })
-        if (to is WorkspaceLabel.Missing) return WorkspaceSwitchResult.Failed(IllegalStateException("工作区登记已删除"))
-        persist(targetWorkspaceId)
+        val effectiveWorkspaceId = localWorkspaceBindings?.read(sessionId)?.workspaceId ?: currentWorkspaceId
+        if (effectiveWorkspaceId == targetWorkspaceId && currentWorkspaceId == targetWorkspaceId) {
+            return WorkspaceSwitchResult.Unchanged
+        }
+        val from = WorkspaceLabel.of(effectiveWorkspaceId, effectiveWorkspaceId?.let { lookup(it) })
+        val target = targetWorkspaceId?.let { lookup(it) ?: error("工作区登记已删除") }
+        val to = WorkspaceLabel.of(targetWorkspaceId, target)
+        if (localWorkspaceBindings == null) persist(targetWorkspaceId)
+        else localWorkspaceBindings.switch(sessionId, target) { persist(targetWorkspaceId) }
         WorkspaceSwitchResult.Switched(sessionId, from, to)
     } catch (cancelled: CancellationException) {
         throw cancelled

@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -19,13 +20,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 按规范路径和访问上下文共享只读状态。 */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DefaultGitStatusCache(
     private val locate: suspend (String) -> GitWorkspaceResolution,
     private val read: suspend (GitWorkspaceTarget) -> GitInspectResult<GitStatus>,
@@ -33,6 +40,7 @@ class DefaultGitStatusCache(
     private val clockMillis: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val fingerprint: suspend (GitWorkspaceTarget) -> String? = ::repositoryFingerprint,
+    private val workspaceChanges: ((String) -> Flow<*>)? = null,
 ) : GitStatusCache {
     private data class Key(val path: String, val kind: String, val mappings: Map<String, String>?)
     private data class ReadOutcome(val result: GitInspectResult<GitStatus>, val revision: Long, val stable: Boolean)
@@ -98,8 +106,24 @@ class DefaultGitStatusCache(
         }
     }
 
-    override fun observe(sessionId: String, maxAgeMillis: Long): Flow<GitStatusSnapshot> = flow {
-        val resolution = locate(sessionId)
+    override fun observe(sessionId: String, maxAgeMillis: Long): Flow<GitStatusSnapshot> {
+        val poll = flow {
+            while (true) {
+                emit(Unit)
+                delay(POLL_MILLIS)
+            }
+        }
+        val changes = workspaceChanges?.let { observe -> merge(poll, observe(sessionId).map { Unit }) } ?: poll
+        return changes.map { locate(sessionId) }.distinctUntilChanged().flatMapLatest { resolution ->
+            observeResolution(sessionId, resolution, maxAgeMillis)
+        }.buffer(0)
+    }
+
+    private fun observeResolution(
+        sessionId: String,
+        resolution: GitWorkspaceResolution,
+        maxAgeMillis: Long,
+    ): Flow<GitStatusSnapshot> = flow {
         if (resolution is GitWorkspaceResolution.Unavailable) {
             sessions.remove(sessionId)
             emit(GitStatusSnapshot(GitInspectResult.Failure(GitInspectError.WorkspaceUnavailable(resolution.reason)), clockMillis(), false))

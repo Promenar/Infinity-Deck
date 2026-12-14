@@ -114,6 +114,9 @@ class ConfigurationDomainApplier : DomainApplier {
         }
         val values = table.values(mutation.entityId.substringAfter(':'), mutation.recordKey, mutation.json())
         requirePortablePath(values["avatarPath"].textValue())
+        if (table.prefix == "agent") {
+            require(values["defaultWorkspaceId"].textValue()?.let(::isSyncWorkspaceId) != false) { "默认工作区标识无效" }
+        }
         if (table.prefix == "mcp") require(portableMcp(values)) { "MCP 配置包含不可同步的连接参数" }
         if (table.prefix == "ssh") require(values["alias"].requiredText().isNotBlank()) { "SSH 别名为空" }
         if (table.prefix == "keychain") {
@@ -139,8 +142,21 @@ class ConfigurationDomainApplier : DomainApplier {
         if (mutation.isCapturedLocalWrite()) return MergeResult.MERGED
         if (db.blockedByEntityDeletion(mutation)) return MergeResult.IDEMPOTENT_NOOP
 
-        val patch = spec.values(id, mutation.recordKey, mutation.json())
+        var patch = spec.values(id, mutation.recordKey, mutation.json())
         val previous = spec.table.read(db, id)
+        if (spec.prefix == "agent" && mutation.recordKey == "default_workspace_id") {
+            val incoming = patch.getValue("defaultWorkspaceId")
+            val reference = incoming.textValue()
+            val kind = reference?.let { db.workspaceKind(it) }
+            if (reference != null && kind == null) {
+                return db.awaitDependency(mutation, recordDependency(SyncDomain.WORKSPACE, reference, "meta"))
+            }
+            val portable = if (kind in portableWorkspaceKinds) incoming else JsonNull
+            if (portable == JsonNull && db.hasLocalExternalWorkspace(previous?.get("defaultWorkspaceId").textValue())) {
+                return MergeResult.MERGED
+            }
+            patch = patch.withValue("defaultWorkspaceId", portable)
+        }
         if (spec.prefix == "ssh") {
             val alias = chooseSshAlias(db, id, patch["alias"].requiredText())
             spec.table.upsert(db, patch.withValue("alias", JsonPrimitive(alias)))

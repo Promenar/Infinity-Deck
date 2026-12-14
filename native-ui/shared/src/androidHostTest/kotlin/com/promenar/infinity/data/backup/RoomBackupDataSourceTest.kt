@@ -2841,6 +2841,64 @@ class RoomBackupDataSourceTest {
     }
 
     @Test
+    fun `备份排除本机外部目录并兼容旧包工作区引用`() = runBlocking {
+        seedCompleteGraph()
+        val external = WorkspaceEntity("local-external", WorkspaceEntity.KIND_SHARED, "手机目录", "/storage/emulated/0/W1B", 1)
+        val linux = WorkspaceEntity("local-linux", WorkspaceEntity.KIND_LINUX_HOME, "容器目录", "/root", 1)
+        db.workspaceDao().insert(external)
+        db.workspaceDao().insert(linux)
+        db.agentDao().update(checkNotNull(db.agentDao().getById("agent-1")).copy(defaultWorkspaceId = external.id))
+        db.sessionDao().update(checkNotNull(db.sessionDao().getById("session-1")).copy(workspaceId = linux.id))
+        val source = newDataSource()
+        val snapshot = source.snapshot(CANONICAL_CONTENT)
+        val payload = Json.parseToJsonElement(snapshot.database.toString(Charsets.UTF_8)).jsonObject
+        val tables = payload.getValue("tables").jsonObject
+        assertThat(tables.getValue("workspaces").jsonArray.map { it.jsonObject.getValue("id") })
+            .containsExactly(JsonPrimitive("ws-1"))
+        assertThat(tables.getValue("agents").jsonArray.single().jsonObject["default_workspace_id"]).isEqualTo(JsonNull)
+        assertThat(tables.getValue("sessions").jsonArray.single().jsonObject["workspace_id"]).isEqualTo(JsonNull)
+        assertThat(db.agentDao().getById("agent-1")?.defaultWorkspaceId).isEqualTo(external.id)
+        assertThat(db.sessionDao().getById("session-1")?.workspaceId).isEqualTo(linux.id)
+
+        val cache = Files.createTempDirectory(sourceBase, "portable-workspaces")
+        try {
+            val streamed = source.snapshotTo(setOf(BackupLayer.CORE, BackupLayer.SESSIONS), cache)
+            try {
+                val databaseRows = streamed.streamEntries.filter { it.path.startsWith("database/") }.associate { entry ->
+                    entry.path to entry.blob.open().bufferedReader().use { it.readText() }
+                }
+                val text = databaseRows.values.joinToString("\n")
+                assertThat(text).contains("ws-1")
+                assertThat(text).doesNotContain(external.id)
+                assertThat(text).doesNotContain(linux.id)
+                assertThat(text).doesNotContain(external.location)
+            } finally { streamed.wipe() }
+        } finally { BackupStreams.deleteTree(cache) }
+
+        fun restoreReference(table: String, column: String, id: String) =
+            JsonArray(tables.getValue(table).jsonArray.map { JsonObject(it.jsonObject + (column to JsonPrimitive(id))) })
+        fun oldRow(workspace: WorkspaceEntity) = JsonObject(mapOf(
+            "id" to JsonPrimitive(workspace.id), "kind" to JsonPrimitive(workspace.kind),
+            "display_name" to JsonPrimitive(workspace.displayName), "location" to JsonPrimitive(workspace.location),
+            "created_at" to JsonPrimitive(workspace.createdAt),
+        ))
+        val legacyTables = JsonObject(tables + mapOf(
+            "workspaces" to JsonArray(tables.getValue("workspaces").jsonArray + listOf(oldRow(external), oldRow(linux))),
+            "agents" to restoreReference("agents", "default_workspace_id", external.id),
+            "sessions" to restoreReference("sessions", "workspace_id", linux.id),
+        ))
+        val legacy = validated(snapshot, database = JsonObject(payload + ("tables" to legacyTables)).toString().encodeToByteArray())
+        db.clearAllTables()
+        source.validateStaged(legacy)
+        source.restore(legacy)
+        assertThat(db.workspaceDao().getById(external.id)).isNull()
+        assertThat(db.workspaceDao().getById(linux.id)).isNull()
+        assertThat(db.workspaceDao().getById("ws-1")).isNotNull()
+        assertThat(db.agentDao().getById("agent-1")?.defaultWorkspaceId).isNull()
+        assertThat(db.sessionDao().getById("session-1")?.workspaceId).isNull()
+    }
+
+    @Test
     fun `database payload covers every user source table and excludes derived runtime tables`() {
         runBlocking {
             seedCompleteGraph()

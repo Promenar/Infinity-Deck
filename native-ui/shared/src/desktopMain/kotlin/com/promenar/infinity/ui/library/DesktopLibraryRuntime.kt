@@ -219,6 +219,7 @@ class DesktopLibraryRuntime(
                 graph.database.sessionDao().getById(id)?.workspacePath?.let(::File)
             },
             userSkillsPath = { skillsRoot.path },
+            includeLinuxExecutionPaths = false,
             projectsRootPath = {
                 runCatching { graph.sessionWorkspaceResolver.projectsRoot.canonicalPath }
                     .getOrDefault(graph.sessionWorkspaceResolver.projectsRoot.path)
