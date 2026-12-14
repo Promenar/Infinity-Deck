@@ -237,7 +237,7 @@ internal class RealtimeTls private constructor(
                 val fingerprint = trust.verify(peerCertificate)
                 session.invalidate()
                 ssl.soTimeout = DEAD_LINK_TIMEOUT_MS
-                TlsLink(ssl, purpose, path, endpoint, fingerprint, release)
+                TlsLink(ssl, socket, purpose, path, endpoint, fingerprint, release)
             } catch (error: Throwable) {
                 ssl.closeQuietly()
                 throw error
@@ -247,6 +247,7 @@ internal class RealtimeTls private constructor(
 
     private class TlsLink(
         private val socket: SSLSocket,
+        private val rawSocket: Socket,
         override val purpose: LinkPurpose,
         override val localPath: LanPath,
         override val remoteEndpoint: NumericEndpoint,
@@ -262,7 +263,11 @@ internal class RealtimeTls private constructor(
 
         override fun close() {
             try {
-                socket.close()
+                // 缩短关闭等待并先发 TLS 1.3 半关闭通知，避免对端未回 close_notify 时阻塞长达 DEAD_LINK_TIMEOUT_MS。
+                runCatching { socket.soTimeout = 200 }
+                runCatching { socket.shutdownOutput() }
+                runCatching { rawSocket.close() }
+                runCatching { socket.close() }
             } finally {
                 release()
             }

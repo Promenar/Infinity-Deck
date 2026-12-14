@@ -134,7 +134,11 @@ class JmDnsPeerDiscovery(
     override fun browse(path: LanPath): Flow<DiscoveryEvent> = callbackFlow {
         val seen = mutableMapOf<String, DiscoveryEvent.Discovered>()
         val listener = object : ServiceListener {
-            override fun serviceAdded(event: ServiceEvent) = Unit
+            override fun serviceAdded(event: ServiceEvent) {
+                val key = event.name.lowercase(Locale.ROOT)
+                if (key in ownServices || path !in paths.value) return
+                event.dns.requestServiceInfo(event.type, event.name, false)
+            }
 
             override fun serviceResolved(event: ServiceEvent) {
                 val info = event.info ?: return

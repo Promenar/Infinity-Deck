@@ -30,7 +30,9 @@ import java.net.URI
 import java.net.SocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import javax.jmdns.JmDNS
+import javax.jmdns.ServiceEvent
 import javax.jmdns.ServiceInfo
+import javax.jmdns.ServiceListener
 
 class DesktopRealtimeTransportAndDiscoveryTest {
     @Test
@@ -122,11 +124,24 @@ class DesktopRealtimeTransportAndDiscoveryTest {
                     AutoCloseable { locks.decrementAndGet() }
                 }.use { discovery ->
                     JmDNS.create(path.localAddress, "infd-test-observer").use { observer ->
+                        val resolvedPublished = CompletableDeferred<ServiceInfo>()
+                        val observerListener = object : ServiceListener {
+                            override fun serviceAdded(event: ServiceEvent) {
+                                event.dns.requestServiceInfo(event.type, event.name, false)
+                            }
+                            override fun serviceRemoved(event: ServiceEvent) = Unit
+                            override fun serviceResolved(event: ServiceEvent) {
+                                val resolvedInfo = event.info ?: return
+                                if (resolvedInfo.port == 34777 && !resolvedPublished.isCompleted) {
+                                    resolvedPublished.complete(resolvedInfo)
+                                }
+                            }
+                        }
+                        observer.addServiceListener(REALTIME_SYNC_SERVICE_TYPE, observerListener)
                         discovery.publish(path, LocalEndpoint(path.localAddress, 34777)).use { lease ->
                             assertTrue(Regex("infd-[0-9a-f]{8}").matches(lease.serviceInstance))
-                            val info = checkNotNull(observer.getServiceInfo(REALTIME_SYNC_SERVICE_TYPE, lease.serviceInstance, 8_000L)) {
-                                "未观测到真实组播发布"
-                            }
+                            val info = withTimeout(8_000L) { resolvedPublished.await() }
+                            assertEquals(lease.serviceInstance, info.name)
                             assertEquals(REALTIME_SYNC_SERVICE_TYPE, info.type)
                             assertEquals(34777, info.port)
                             assertEquals(listOf("pv"), info.propertyNames.toList())
