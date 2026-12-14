@@ -993,6 +993,14 @@ class DefaultFileManagerController(
         }
     }
 
+    override suspend fun listChildren(locationId: String, path: String): List<FileItem> = withContext(io) {
+        val normalized = normalizeFilePath(path)
+        requireAllowed(FileRef(locationId, normalized))
+        val raw = operations.list(locationId, normalized)
+        val snapshot = state.value
+        FileListing.items(raw, snapshot.sort, snapshot.showHidden)
+    }
+
     override suspend fun shareUri(item: FileItem): String = withContext(io) {
         requireAllowed(item.ref)
         operations.shareUri(item.ref)

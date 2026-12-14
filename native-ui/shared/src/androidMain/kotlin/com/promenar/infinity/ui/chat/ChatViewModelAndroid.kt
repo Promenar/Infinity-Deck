@@ -450,6 +450,9 @@ fun ChatViewModel(
         onAnnounceKeptFiles = { result -> com.promenar.infinity.ui.workspace.announceKeptFiles(application, result) },
         stringResolver = stringResolver,
         providerManager = { runCatching { ProviderManager.getInstance() }.getOrNull() },
+        localWorkspaceBindings = if (workspaceLookupOverride == null) {
+            com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore(app.database)
+        } else null,
     )
 
     return ChatViewModel(

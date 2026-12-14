@@ -88,7 +88,10 @@ import com.promenar.infinity.data.wallpaper.ImportedWallpaperEntry
 import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
 import com.promenar.infinity.data.wallpaper.WallpaperImportResult
 import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_wallpaper_framing_hint
+import com.promenar.infinity.resources.desktop_wallpaper_source_pick
 import com.promenar.infinity.resources.common_cancel
 import com.promenar.infinity.resources.wallpaper_action_apply_accent
 import com.promenar.infinity.resources.wallpaper_action_delete_current
@@ -575,16 +578,19 @@ private fun WallpaperInteractivePreviewStage(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 顶栏：外屏竖屏 / 内屏展开切换 + 纯构图 / 居中按钮
+            val isDesktop = LocalPlatformCapabilities.current.isDesktop
+            // 顶栏：移动端提供外屏竖屏 / 内屏展开切换；桌面端为单一宽屏画幅，隐藏折叠屏切换。
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = if (isDesktop) Arrangement.End else Arrangement.SpaceBetween,
             ) {
-                WallpaperAspectSwitcher(
-                    selected = aspectMode,
-                    onSelect = onSelectAspect,
-                )
+                if (!isDesktop) {
+                    WallpaperAspectSwitcher(
+                        selected = aspectMode,
+                        onSelect = onSelectAspect,
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -619,7 +625,11 @@ private fun WallpaperInteractivePreviewStage(
                     .height(238.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val frameRatio = if (aspectMode == WallpaperAspectPreviewMode.OUTER_PORTRAIT) 0.56f else 1.04f
+                val frameRatio = when {
+                    isDesktop -> 1.48f
+                    aspectMode == WallpaperAspectPreviewMode.OUTER_PORTRAIT -> 0.56f
+                    else -> 1.04f
+                }
                 val gestureModifier = if (isCustomPhoto) {
                     Modifier.pointerInput(aspectMode, config.source) {
                         detectTransformGestures { _, pan, zoom, _ ->
@@ -698,7 +708,10 @@ private fun WallpaperInteractivePreviewStage(
                     ) {
                         Icon(Icons.Rounded.OpenWith, null, tint = scheme.primary, modifier = Modifier.size(14.dp))
                         Text(
-                            text = stringResource(Res.string.wallpaper_framing_hint),
+                            text = stringResource(
+                                if (isDesktop) Res.string.desktop_wallpaper_framing_hint
+                                else Res.string.wallpaper_framing_hint,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1003,7 +1016,10 @@ private fun WallpaperControlsColumn(
                 }
 
                 WallpaperGalleryTile(
-                    label = stringResource(Res.string.wallpaper_source_gallery),
+                    label = stringResource(
+                        if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_wallpaper_source_pick
+                        else Res.string.wallpaper_source_gallery,
+                    ),
                     selected = false,
                     onClick = { if (!importing) onPickPhoto() },
                     modifier = Modifier.testTag("wallpaper_source_gallery"),

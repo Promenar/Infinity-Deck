@@ -7,6 +7,7 @@ import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.sync.realtime.domain.SessionDomainApplier
+import com.promenar.infinity.data.sync.realtime.domain.WorkspaceDomainApplier
 import com.promenar.infinity.data.sync.realtime.store.BaselineCodec
 import com.promenar.infinity.data.sync.realtime.store.BaselineRequiredException
 import com.promenar.infinity.data.sync.realtime.store.DeltaGapException
@@ -114,6 +115,55 @@ class RoomSyncOpLogStoreTest {
                 assertThat(source.database.sessionDao().getById("pending")).isNotNull()
                 assertThat(source.database.sessionDao().getById("pending")?.workspaceRootUuid).isNull()
                 assertThat(source.count("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
+            }
+        }
+    }
+
+    @Test
+    fun `旧外部工作区记录与增量帧对外传输时被剥离且保留受管项目`(): Unit = runBlocking {
+        Fixture(WorkspaceDomainApplier()).use { source ->
+            Fixture(WorkspaceDomainApplier()).use { target ->
+                source.ready()
+                target.ready()
+                val sourceDevice = source.trust.identity().deviceId
+                val portable = Mutation(
+                    SyncLane.DATA, SyncDomain.WORKSPACE, "proj-1", "meta", LamportVersion(1, sourceDevice, 1),
+                    """{"workspaceId":"proj-1","kind":"project","displayName":"受管项目","createdAt":1,"portableLocation":"demo"}""".encodeToByteArray(),
+                )
+                val legacyShared = Mutation(
+                    SyncLane.DATA, SyncDomain.WORKSPACE, "shared-1", "meta", LamportVersion(2, sourceDevice, 2),
+                    """{"workspaceId":"shared-1","kind":"shared","displayName":"本机目录","createdAt":1,"portableLocation":null}""".encodeToByteArray(),
+                )
+                val dao = source.database.realtimeSyncDao()
+                source.database.runInDatabaseTransaction {
+                    for (record in listOf(portable, legacyShared)) {
+                        dao.putRecord(SyncRecordEntity(
+                            record.lane.code, record.domain.code, record.entityId, record.recordKey,
+                            record.version.lamport, record.version.writerId.value, record.version.writerSeq,
+                            checkNotNull(record.payload),
+                        ))
+                    }
+                    dao.appendLog(legacyFrame(1, listOf(portable, legacyShared)))
+                    dao.appendLog(legacyFrame(2, listOf(legacyShared)))
+                    dao.putReplicaState(checkNotNull(dao.replicaState()).copy(dataSeq = 2, lamport = 2))
+                }
+
+                val mixed = source.store.readDelta(source.fence, SyncLane.DATA, 0, 1)
+                assertThat(mixed.entries.single().mutations.map { it.entityId }).containsExactly("proj-1")
+                expectSyncFailure<BaselineRequiredException> {
+                    source.store.readDelta(source.fence, SyncLane.DATA, 1, 100_000)
+                }
+                source.store.openBaseline(source.fence, SyncLane.DATA).use { wire ->
+                    val mutations = mutableListOf<Mutation>()
+                    BaselineCodec.read(baselineFrom(wire), onMutation = { mutations.add(it); Unit }, onCasRef = {})
+                    assertThat(mutations.map { it.entityId }).containsExactly("proj-1")
+                }
+                source.store.openBaseline(source.fence, SyncLane.DATA).use { wire ->
+                    val ack = target.store.applyBaseline(target.fence, baselineFrom(wire))
+                    assertThat(ack.appliedSeq).isEqualTo(2L)
+                }
+                assertThat(target.database.workspaceDao().getById("proj-1")?.location).isEqualTo("demo")
+                assertThat(target.database.workspaceDao().getById("shared-1")).isNull()
             }
         }
     }

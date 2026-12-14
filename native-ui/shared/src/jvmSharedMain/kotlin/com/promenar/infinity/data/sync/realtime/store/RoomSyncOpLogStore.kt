@@ -24,6 +24,8 @@ import com.promenar.infinity.data.sync.realtime.SyncOpLogStore
 import com.promenar.infinity.data.sync.realtime.SyncWriteTx
 import com.promenar.infinity.data.sync.realtime.VerifiedBaseline
 import com.promenar.infinity.data.sync.realtime.domain.LEGACY_SESSION_ROOT_COLUMN
+import com.promenar.infinity.data.sync.realtime.domain.isLegacyExternalWorkspace
+import com.promenar.infinity.data.sync.realtime.domain.toPortableOutbound
 import com.promenar.infinity.data.sync.realtime.domain.withoutLegacySessionRoot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -97,7 +99,7 @@ class RoomSyncOpLogStore(
                 if (mutation.version.writerId == localId) {
                     state = state.copy(writerSeq = maxOf(state.writerSeq, mutation.version.writerSeq))
                 }
-                val portable = mutation.withoutLegacySessionRoot() ?: continue
+                val portable = mutation.toPortableOutbound() ?: continue
                 if (wins(portable)) persistWinner(portable, PROJECTED)
             }
             dao.putReplicaState(state.copy(seedState = if (batch.isEmpty()) SEED_READY else SEED_IN_PROGRESS))
@@ -112,7 +114,8 @@ class RoomSyncOpLogStore(
         checkSyncWire(batch.mutations.isNotEmpty() &&
             batch.mutations.size <= MAX_FRAME_MUTATIONS && batch.mutations.all {
                 it.lane == batch.lane && it.domain == batch.domain &&
-                    (it.domain != SyncDomain.SESSION || it.recordKey != LEGACY_SESSION_ROOT_COLUMN)
+                    (it.domain != SyncDomain.SESSION || it.recordKey != LEGACY_SESSION_ROOT_COLUMN) &&
+                    !it.isLegacyExternalWorkspace()
             }, "本机同步批次的流、领域或条目数无效")
         val writer = peerTrust.identity().deviceId
         return database.runInDatabaseTransaction {
@@ -164,7 +167,7 @@ class RoomSyncOpLogStore(
                     if (row.seq != nextSyncCounter(last)) throw BaselineRequiredException()
                     if (entries.isNotEmpty() && bytes + row.size > maxBytes) break
                     val encoded = database.readSyncBlob("sync_op_log", row.id, row.size, MAX_FRAME_BYTES)
-                    val portable = decodeLog(lane, encoded).mapNotNull { it.withoutLegacySessionRoot() }
+                    val portable = decodeLog(lane, encoded).mapNotNull { it.toPortableOutbound() }
                     // 协议要求每帧至少一条变更。用同一纪元的基准跨过整个旧帧。
                     if (portable.isEmpty()) throw BaselineRequiredException()
                     entries.add(DeltaEntry(row.seq, portable))
@@ -190,9 +193,10 @@ class RoomSyncOpLogStore(
                     val snapshot = EncryptedBaselineFile().also { temporary = it }
                     val header = BaselineCodec.Header(lane, replica.replicaEpoch, replica.lastSeq(lane))
                     val sections = baselineSections(lane)
-                    val counts = sections.associateWith { section -> sectionCount(section, lane) }
+                    val excludedBySection = sections.associateWith { section -> excludedBaselineWorkspaceRowIds(section, lane) }
+                    val counts = sections.associateWith { section -> sectionCount(section, lane, excludedBySection.getValue(section).size) }
                     BaselineCodec.write(snapshot, header, counts) { section, wire ->
-                        writeBaselineSection(wire, section, lane)
+                        writeBaselineSection(wire, section, lane, excludedBySection.getValue(section))
                     }
                     val input = snapshot.openInput()
                     requireFence(peer, lane)
@@ -352,7 +356,7 @@ class RoomSyncOpLogStore(
         }
 
         suspend fun append(mutations: List<Mutation>): Long {
-            val portable = mutations.mapNotNull { it.withoutLegacySessionRoot() }
+            val portable = mutations.mapNotNull { it.toPortableOutbound() }
             val lane = mutations.first().lane
             requireFrame(portable, lane)
             val first = portable.first()
@@ -545,19 +549,52 @@ class RoomSyncOpLogStore(
         if (lane == SyncLane.DATA) " AND NOT (domain = ${SyncDomain.SESSION.code} AND record_key = '$LEGACY_SESSION_ROOT_COLUMN')"
         else ""
 
-    private suspend fun sectionCount(section: BaselineCodec.Section, lane: SyncLane): Int {
+    private suspend fun excludedBaselineWorkspaceRowIds(section: BaselineCodec.Section, lane: SyncLane): Set<Long> {
+        if (lane != SyncLane.DATA) return emptySet()
+        if (section != BaselineCodec.Section.RECORDS && section != BaselineCodec.Section.PENDING) return emptySet()
+        val rows = database.withReadSql(
+            "SELECT rowid, ${section.columns} FROM ${section.table} WHERE lane = ? AND domain = ? ORDER BY rowid",
+            arrayOf(lane.code, SyncDomain.WORKSPACE.code),
+        ) { reader ->
+            buildList {
+                while (reader.step()) {
+                    val rowId = reader.getLong(0)
+                    val header = reader.mutationAt(lane, offset = 1)
+                    val pointer = when (section) {
+                        BaselineCodec.Section.RECORDS -> MutationPointer(header, reader.getInt(7))
+                        BaselineCodec.Section.PENDING -> MutationPointer(header.copy(dependencyKey = reader.getString(8)), reader.getInt(7))
+                        else -> continue
+                    }
+                    add(rowId to pointer)
+                }
+            }
+        }
+        if (rows.isEmpty()) return emptySet()
+        val excluded = hashSetOf<Long>()
+        for ((rowId, pointer) in rows) {
+            if (baselineMutation(section, rowId, pointer).isLegacyExternalWorkspace()) excluded += rowId
+        }
+        return excluded
+    }
+
+    private suspend fun sectionCount(section: BaselineCodec.Section, lane: SyncLane, excludedCount: Int = 0): Int {
         val cas = section == BaselineCodec.Section.CAS_REFS
         val filter = if (cas) "" else " WHERE lane = ?${portableBaselineFilter(lane)}"
         val args = if (cas) emptyArray() else arrayOf(lane.code)
         return database.withReadSql("SELECT COUNT(*) FROM ${section.table}$filter", args) { row ->
             check(row.step()) { "缺少基准分段计数" }
-            val count = row.getLong(0)
+            val count = (row.getLong(0) - excludedCount).coerceAtLeast(0L)
             checkSyncWire(count in 0..BaselineCodec.MAX_ENTRIES.toLong(), "基准分段条目数超限")
             count.toInt()
         }
     }
 
-    private suspend fun writeBaselineSection(output: DataOutputStream, section: BaselineCodec.Section, lane: SyncLane) {
+    private suspend fun writeBaselineSection(
+        output: DataOutputStream,
+        section: BaselineCodec.Section,
+        lane: SyncLane,
+        excludedRowIds: Set<Long> = emptySet(),
+    ) {
         val cas = section == BaselineCodec.Section.CAS_REFS
         var lastId = Long.MIN_VALUE
         while (true) {
@@ -589,6 +626,7 @@ class RoomSyncOpLogStore(
             }
             if (rows.isEmpty()) break
             for (row in rows) {
+                if (row.id in excludedRowIds) continue
                 val ref = row.cas
                 if (ref != null) {
                     BaselineCodec.writeCasRef(output, ref)
@@ -596,7 +634,7 @@ class RoomSyncOpLogStore(
                     val pointer = checkNotNull(row.mutation) { "基准记录指针为空" }
                     val mutation = baselineMutation(section, row.id, pointer)
                     try {
-                        BaselineCodec.writeMutation(output, section, checkNotNull(mutation.withoutLegacySessionRoot()))
+                        BaselineCodec.writeMutation(output, section, checkNotNull(mutation.toPortableOutbound()))
                     } finally {
                         if (lane == SyncLane.SECRET) mutation.payload?.fill(0)
                     }

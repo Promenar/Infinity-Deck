@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -104,6 +105,7 @@ import com.promenar.infinity.platform.LocalAppLocale
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_oauth_openrouter_err_network_desc
 import com.promenar.infinity.resources.common_cancel
 import com.promenar.infinity.resources.common_cd_failed
 import com.promenar.infinity.resources.oauth_openrouter_btn_back_oauth
@@ -786,7 +788,14 @@ private fun OnboardingOpenRouterOAuthCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
-                            WireEnd { Icon(Icons.Rounded.PhoneAndroid, null, tint = scheme.onSurface, modifier = Modifier.size(18.dp)) }
+                            WireEnd {
+                                Icon(
+                                    if (LocalPlatformCapabilities.current.isDesktop) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid,
+                                    null,
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                             InfinityCircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.2.dp)
                             WireEnd { Icon(Icons.Rounded.Cloud, null, tint = scheme.primary, modifier = Modifier.size(18.dp)) }
                         }
@@ -861,7 +870,10 @@ private fun OnboardingOpenRouterOAuthCard(
                                 )
                                 if (isNetwork) {
                                     Text(
-                                        text = stringResource(Res.string.oauth_openrouter_err_network_desc),
+                                        text = stringResource(
+                                            if (LocalPlatformCapabilities.current.supportsBuiltInProxy) Res.string.oauth_openrouter_err_network_desc
+                                            else Res.string.desktop_oauth_openrouter_err_network_desc,
+                                        ),
                                         style = OnboardingType.caption(),
                                         color = scheme.onSurfaceVariant,
                                     )
@@ -1146,7 +1158,14 @@ private fun ConnectionWire(status: OnboardingConnectStatus) {
         Modifier.fillMaxWidth().height(44.dp).clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WireEnd { Icon(Icons.Rounded.PhoneAndroid, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
+        WireEnd {
+            Icon(
+                if (LocalPlatformCapabilities.current.isDesktop) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid,
+                null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Canvas(Modifier.weight(1f).height(8.dp).padding(horizontal = InfinitySpacing.Small)) {
             val y = size.height / 2f
             drawLine(

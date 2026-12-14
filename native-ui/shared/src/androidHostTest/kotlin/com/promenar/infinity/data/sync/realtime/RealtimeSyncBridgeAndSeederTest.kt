@@ -251,8 +251,9 @@ class RealtimeSyncBridgeAndSeederTest {
     fun `历史播种重入并保留本机绑定与可移植的历史记录`(): Unit = runBlocking {
         DomainFixture().use { f ->
             val db = f.database
-            db.agentDao().insert(AgentEntity(id = "助手", name = "历史", createdAt = 1))
             db.workspaceDao().insert(WorkspaceEntity("shared-1", WorkspaceEntity.KIND_SHARED, "本机目录", "/local/history", 1))
+            db.workspaceDao().insert(WorkspaceEntity("project-1", WorkspaceEntity.KIND_PROJECT, "受管项目", "demo", 1))
+            db.agentDao().insert(AgentEntity(id = "助手", name = "历史", defaultWorkspaceId = "shared-1", createdAt = 1))
             db.sessionDao().insert(SessionEntity(
                 id = "会话", agentId = "助手", workspaceId = "shared-1", workspacePath = "/local/history",
                 createdAt = 1, updatedAt = 1,
@@ -286,8 +287,13 @@ class RealtimeSyncBridgeAndSeederTest {
             assertThat(db.realtimeSyncDao().storyCommit("回合")?.roomId).isEqualTo("房间")
             assertThat(f.scalar("SELECT COUNT(*) FROM sync_records WHERE record_key = '流式消息'")).isEqualTo(0)
             assertThat(f.scalar("SELECT COUNT(DISTINCT domain) FROM sync_records")).isEqualTo(8)
-            val workspace = db.realtimeSyncDao().record(1, SyncDomain.WORKSPACE.code, "shared-1", "meta")
-            assertThat(workspace?.payload?.decodeToString()).doesNotContain("/local/history")
+            assertThat(db.realtimeSyncDao().record(1, SyncDomain.WORKSPACE.code, "shared-1", "meta")).isNull()
+            val project = db.realtimeSyncDao().record(1, SyncDomain.WORKSPACE.code, "project-1", "meta")
+            assertThat(project?.payload?.decodeToString()).contains("\"portableLocation\":\"demo\"")
+            val sessionWs = db.realtimeSyncDao().record(1, SyncDomain.SESSION.code, "会话", "workspace_id")
+            assertThat(sessionWs?.payload?.decodeToString()).isEqualTo("null")
+            val agentWs = db.realtimeSyncDao().record(1, SyncDomain.CONFIGURATION.code, "agent:助手", "default_workspace_id")
+            assertThat(agentWs?.payload?.decodeToString()).isEqualTo("null")
             assertThat(f.registry.localBridge(f.store, local).captureLocalChangesOnce()).isEmpty()
         }
     }

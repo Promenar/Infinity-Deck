@@ -343,6 +343,7 @@ class ChatViewModelHost(
     val providerManager: () -> ProviderManager? = { runCatching { ProviderManager.getInstance() }.getOrNull() },
     val onCleared: () -> Unit = {},
     val rawAttachmentReader: ChatRawAttachmentReader? = null,
+    val localWorkspaceBindings: com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore? = null,
 )
 
 private val RAW_FALLBACK_REASONS = setOf(
@@ -3888,6 +3889,7 @@ class ChatViewModel(
                 busy = isWorkspaceSwitchBlocked(),
                 persist = { target -> sessionManager.updateSession(sessionId, mapOf("workspaceId" to target)) },
                 lookup = lookup,
+                localWorkspaceBindings = host.localWorkspaceBindings,
             )
             if (result is com.promenar.infinity.data.workspace.WorkspaceSwitchResult.Switched) {
                 _workspaceSwitchNotice.value = result
@@ -3908,11 +3910,35 @@ class ChatViewModel(
     private fun workspaceSwitchNoticeText(
         from: com.promenar.infinity.data.workspace.WorkspaceLabel,
         to: com.promenar.infinity.data.workspace.WorkspaceLabel,
-    ): String = host.stringResolver.format(Res.string.workspace_switch_notice, workspaceLabelText(from), workspaceLabelText(to))
+    ): String {
+        val disambiguate = from is com.promenar.infinity.data.workspace.WorkspaceLabel.Registered &&
+            to is com.promenar.infinity.data.workspace.WorkspaceLabel.Registered &&
+            from.name == to.name &&
+            from.location != to.location
+        return host.stringResolver.format(
+            Res.string.workspace_switch_notice,
+            workspaceLabelText(from, includeLocation = disambiguate),
+            workspaceLabelText(to, includeLocation = disambiguate),
+        )
+    }
 
-    private fun workspaceLabelText(label: com.promenar.infinity.data.workspace.WorkspaceLabel): String = when (label) {
+    private fun workspaceLabelText(
+        label: com.promenar.infinity.data.workspace.WorkspaceLabel,
+        includeLocation: Boolean = false,
+    ): String = when (label) {
         com.promenar.infinity.data.workspace.WorkspaceLabel.Private -> stringResourceResolver(Res.string.workspace_kind_private)
-        is com.promenar.infinity.data.workspace.WorkspaceLabel.Registered -> label.name
+        is com.promenar.infinity.data.workspace.WorkspaceLabel.Registered -> {
+            if (!includeLocation || label.location.isBlank()) {
+                label.name
+            } else {
+                val compact = label.location
+                    .removePrefix("/storage/emulated/0")
+                    .removePrefix("/storage/self/primary")
+                    .removePrefix("/sdcard")
+                    .let { if (it.length > 32) "…${it.takeLast(31)}" else it }
+                "${label.name} ($compact)"
+            }
+        }
         is com.promenar.infinity.data.workspace.WorkspaceLabel.Missing -> stringResourceResolver(Res.string.workspace_missing_name)
     }
 

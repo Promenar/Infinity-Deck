@@ -338,12 +338,14 @@ fun ThemeScreenContent(
                     )
                 }
             }
-            item("touch-lock") {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.touch_lock_setting_title),
-                    footer = stringResource(Res.string.touch_lock_setting_footer),
-                ) {
-                    TouchLockUnlockSelector(preferences.touchLockUnlock, onTouchLockUnlockChange)
+            if (!capabilities.isDesktop) {
+                item("touch-lock") {
+                    InfinitySettingsSection(
+                        title = stringResource(Res.string.touch_lock_setting_title),
+                        footer = stringResource(Res.string.touch_lock_setting_footer),
+                    ) {
+                        TouchLockUnlockSelector(preferences.touchLockUnlock, onTouchLockUnlockChange)
+                    }
                 }
             }
             if (capabilities.supportsHaptics) {

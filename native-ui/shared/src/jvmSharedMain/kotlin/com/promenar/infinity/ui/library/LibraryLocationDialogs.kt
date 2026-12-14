@@ -35,7 +35,9 @@ import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileRef
 import com.promenar.infinity.domain.files.fullDisplayPath
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_storage_unlink_message
 import com.promenar.infinity.resources.fm_cancel
 import com.promenar.infinity.resources.fm_rename_confirm
 import com.promenar.infinity.resources.library_location_action_delete_workspace
@@ -407,7 +409,11 @@ internal fun LibraryLocationActionDialogHost(actions: LibraryLocationActions) {
                     stringResource(Res.string.library_workspace_delete_message_empty, summary.displayName)
                 }
             } else {
-                stringResource(Res.string.library_workspace_unlink_message, summary.displayName)
+                stringResource(
+                    if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_storage_unlink_message
+                    else Res.string.library_workspace_unlink_message,
+                    summary.displayName,
+                )
             }
             val displayPath = summary.displayPath.takeIf { it.isNotBlank() }
             val pathContent: (@Composable () -> Unit)? = if (displayPath != null) {
@@ -440,7 +446,11 @@ internal fun LibraryLocationActionDialogHost(actions: LibraryLocationActions) {
             InfinityConfirmDialog(
                 title = stringResource(Res.string.library_workspace_unlink_title),
                 message = stringResource(
-                    if (active.isRemote) Res.string.sftp_mount_unlink_message else Res.string.library_workspace_unlink_message,
+                    when {
+                        active.isRemote -> Res.string.sftp_mount_unlink_message
+                        LocalPlatformCapabilities.current.isDesktop -> Res.string.desktop_storage_unlink_message
+                        else -> Res.string.library_workspace_unlink_message
+                    },
                     active.title,
                 ),
                 confirmText = stringResource(Res.string.library_workspace_unlink_confirm),

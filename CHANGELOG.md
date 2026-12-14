@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.120.0-beta] - 2026-12-15
+
+- **macOS 桌面端第一阶段体验精修与移动端残留系统性清扫（Room 保持 v42 零迁移）**：
+  - **桌面化文案、图标与入口收敛**：全面清扫 macOS 界面中的「手机存储 / 手机空间 / 本机存储」「/mnt/skills」「Linux 执行路径」等移动端残留表述与手机/SD 卡图标，改用「本机目录 / 本机磁盘」及电脑图标；在桌面端隐藏仅适用于手机的口袋防误触触摸锁、折叠屏内外屏壁纸切换及 Android 快捷方式条目，移除桌面端资料库冗余特质胶囊；
+  - **新消息即时上屏与 Keychain / 同步热路径解耦**：`MessageManager.addMessage` 调整为「插入消息 → 立即更新内存 `ChatStore` → 写回会话摘要」，`MacKeychainSecretStore` 增加防御性拷贝内存缓存消除每轮同步重复拉起 `/usr/bin/security` 子进程，`RealtimeSyncLocalBridge` 移除 `UNDISPATCHED` 并改为 250ms 防抖与按变更表分域扫描，同时将 Keychain 读取与 AEAD 加解密完全移出 SQLite 写事务，`DesktopChatService` 改用 `WhileSubscribed(5_000)` 避免后台空转，消除发送消息约 1 秒延迟；
+  - **本机目录切换、原生 Git 检查与桌面 ADE 树状资源浏览器**：修复 `ResourceExplorerSheetDesktop` 一次性流导致切换本机目录后长期停留「此位置暂不可用」及重复同名切换提示；`FileManagerPane` 检视器内禁止 560dp 强拆两列，桌面端升级为带下划线页签（`DesktopLocationTabBar`）与 28dp 紧凑可折叠树状目录（`DesktopFileTree`，支持懒加载展开、缩进参考线、一键全部折叠与右键菜单）；重写 `DesktopGitInspection` 改用只读 Seatbelt 沙箱内的宿主机原生 `/usr/bin/git` 完成 `status`/`read`/`log`/`branches`/`commit` 五项只读检查（零 Python/Dulwich 依赖），并在 `DefaultGitStatusCache` 与 `GitPanelViewModel` 接入响应式工作区绑定监听与切换仓库清状态刷新；
+  - **内外存储严格同步/备份隔离与跨端遗留路径自愈**：备份导出/导入（`RoomBackupDataSource`）、实时同步采集/播种/传输（`RealtimeSyncDomainRegistry`、`RoomSyncOpLogStore`、`WorkspaceDomainApplier`、`SessionDomainApplier`、`ConfigurationDomainApplier`）严格仅同步内部受管可移植空间（知识库、会话私有空间、受管项目与 SFTP 远端），本机外部目录（`shared`/`linux_home`）完全隔离至每设备独立的 `session_local_workspace_bindings` 且对端空值不覆盖本机绑定（同步保留备份导入非法路径校验）；新增桌面启动期一次性自愈 `LegacyForeignWorkspaceCleanup`（登记 `DiagnosticRedactor` 白名单「清理跨端遗留外部工作区」），自动清除跨端同步遗留的不可达 Android `/storage/emulated/0/...`、`linux_home` 与 `/.infinity-unbound-remote/...` 记录并保全真实 macOS 目录；
+  - **macOS 原生 AVFoundation 录音桥接与麦克风权限闭环**：新增原生 Objective-C 音频采集桥 `MacAudioCapture.m`（编译并签名 `libmacaudio.dylib`）与 `MacAudioBridge`、`DesktopAudioCaptureSource`（16 kHz 单声道 PCM16 采集、2 秒有界环形缓冲、3 秒全零静音诊断及 JavaSound 回退），补齐 `native-ui/desktopApp/entitlements.plist`（含 `audio-input` 与 `camera` 权限）并在 `RecordingDesktopEntry` 接入真实的麦克风权限检测、系统授权申请与拒绝引导弹窗（直达系统隐私设置与重新检测），同时修复 `DesktopSherpaAsrEngine` 日志模板笔误。
+
 ## [0.119.1-beta] - 2026-12-15
 
 - **macOS 桌面端完整会话协调删除与 Seatbelt 私有工作区 Git 支持（Room 保持 v42 零迁移）**：

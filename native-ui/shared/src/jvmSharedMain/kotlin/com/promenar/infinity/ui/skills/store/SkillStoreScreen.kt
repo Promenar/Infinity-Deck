@@ -49,6 +49,7 @@ import com.promenar.infinity.data.skills.store.StoreInstallState
 import com.promenar.infinity.data.skills.store.StoreOperation
 import com.promenar.infinity.data.skills.store.StoreSkillItem
 import com.promenar.infinity.navigation.InfinityPageStack
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.skill_store_category_all
@@ -446,7 +447,9 @@ private fun StoreMetaRow(item: StoreSkillItem) {
 @Composable
 internal fun storeTags(item: StoreSkillItem): List<Pair<String, WorkspaceTagTone>> = buildList {
     if (item.entry.hasScripts) add(stringResource(Res.string.skill_store_tag_scripts) to WorkspaceTagTone.CAUTION)
-    if (SkillChannel.PLAY !in item.entry.channels) add(stringResource(Res.string.skill_store_tag_sideload_only) to WorkspaceTagTone.NEUTRAL)
+    if (!LocalPlatformCapabilities.current.isDesktop && SkillChannel.PLAY !in item.entry.channels) {
+        add(stringResource(Res.string.skill_store_tag_sideload_only) to WorkspaceTagTone.NEUTRAL)
+    }
     if (!item.source.official) add(stringResource(Res.string.skill_store_tag_third_party) to WorkspaceTagTone.NEUTRAL)
     if (item.installState == StoreInstallState.NameTaken) add(stringResource(Res.string.skill_store_tag_name_taken) to WorkspaceTagTone.NEUTRAL)
     if (item.localModified) add(stringResource(Res.string.skill_store_tag_modified) to WorkspaceTagTone.NEUTRAL)

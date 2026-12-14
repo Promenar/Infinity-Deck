@@ -34,7 +34,9 @@ import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.fullDisplayPath
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.platform.NoopPlatformUiActions
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_storage_origin_local
 import com.promenar.infinity.resources.fm_cancel
 import com.promenar.infinity.resources.fm_close
 import com.promenar.infinity.resources.fm_compress
@@ -389,7 +391,10 @@ internal fun locationOriginText(location: FileLocation): String = when (location
     FileLocationStorageKind.RETAINED_SESSION -> stringResource(Res.string.fm_info_origin_retained_session)
     FileLocationStorageKind.APP_PROJECT -> stringResource(Res.string.fm_info_origin_app_project)
     FileLocationStorageKind.BRANCH_WORKTREE -> stringResource(Res.string.fm_info_origin_branch_worktree)
-    FileLocationStorageKind.SHARED_STORAGE -> stringResource(Res.string.fm_info_origin_shared_storage)
+    FileLocationStorageKind.SHARED_STORAGE -> stringResource(
+        if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_storage_origin_local
+        else Res.string.fm_info_origin_shared_storage,
+    )
     FileLocationStorageKind.EXTERNAL_MOUNT -> stringResource(Res.string.fm_info_origin_external_mount)
     FileLocationStorageKind.SFTP_REMOTE -> stringResource(Res.string.fm_info_origin_sftp_remote)
     FileLocationStorageKind.LINUX_HOME -> stringResource(Res.string.fm_info_origin_linux_home)

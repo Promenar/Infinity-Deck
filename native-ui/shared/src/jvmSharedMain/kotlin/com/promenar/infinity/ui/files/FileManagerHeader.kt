@@ -97,7 +97,9 @@ import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileTypeFilter
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_storage_local_folder
 import com.promenar.infinity.resources.explorer_action_archive_kb
 import com.promenar.infinity.resources.explorer_action_copy_root
 import com.promenar.infinity.resources.explorer_action_move_root
@@ -424,14 +426,18 @@ internal fun FileManagerUiState.gitHeaderBranch(host: FileManagerHostSpec): Stri
 }
 
 /** 非 Git 普通文件夹在检视器双行页头第二行展示的目录来源/属性标签。 */
-internal fun plainFolderSubtitleResource(location: FileLocation): StringResource = when (location.storageKind) {
+internal fun plainFolderSubtitleResource(
+    location: FileLocation,
+    isDesktop: Boolean = false,
+): StringResource = when (location.storageKind) {
     FileLocationStorageKind.EXTERNAL_MOUNT ->
         if (location.capabilities.writable) Res.string.fm_source_external_folder
         else Res.string.fm_source_external_folder_readonly
     FileLocationStorageKind.SFTP_REMOTE ->
         if (location.capabilities.writable) Res.string.fm_source_sftp_remote
         else Res.string.fm_source_sftp_remote_readonly
-    FileLocationStorageKind.SHARED_STORAGE -> Res.string.fm_source_shared_storage
+    FileLocationStorageKind.SHARED_STORAGE ->
+        if (isDesktop) Res.string.desktop_storage_local_folder else Res.string.fm_source_shared_storage
     FileLocationStorageKind.APP_PROJECT -> Res.string.fm_source_project_workspace
     FileLocationStorageKind.RETAINED_SESSION -> Res.string.fm_source_retained_workspace
     FileLocationStorageKind.BRANCH_WORKTREE -> Res.string.fm_source_worktree
@@ -542,7 +548,9 @@ private fun FileHeaderTitle(
     val freeBytes = state.location?.freeBytes
     val currentLocation = state.location
     val plainInspectorSubtitle = if (inInspector && !hasGitHeader && currentLocation != null) {
-        val sourceLabel = stringResource(plainFolderSubtitleResource(currentLocation))
+        val sourceLabel = stringResource(
+            plainFolderSubtitleResource(currentLocation, isDesktop = LocalPlatformCapabilities.current.isDesktop),
+        )
         when {
             sourceLabel != title -> sourceLabel
             freeBytes != null -> stringResource(Res.string.fm_free_space, formatFileSize(freeBytes))

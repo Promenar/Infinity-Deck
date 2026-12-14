@@ -2,7 +2,9 @@
 
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_attach_image_hint
 import com.promenar.infinity.resources.annotation_menu_sketch
 import com.promenar.infinity.resources.annotation_menu_sketch_hint
 import com.promenar.infinity.resources.chat_menu_attach_document
@@ -184,7 +186,10 @@ internal fun AttachmentActionMenu(
                         ) {
                             AttachmentAction(
                                 label = stringResource(Res.string.chat_menu_attach_image),
-                                hint = stringResource(Res.string.chat_menu_attach_image_hint),
+                                hint = stringResource(
+                                    if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_attach_image_hint
+                                    else Res.string.chat_menu_attach_image_hint,
+                                ),
                                 icon = Icons.Rounded.Image,
                                 tileColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconColor = MaterialTheme.colorScheme.onPrimaryContainer,

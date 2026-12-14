@@ -58,7 +58,9 @@ import com.promenar.infinity.domain.avatar.AgentAvatarCodec
 import com.promenar.infinity.domain.avatar.AgentAvatarPalette
 import com.promenar.infinity.domain.avatar.AgentAvatarSpec
 import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_attach_image_hint
 import com.promenar.infinity.resources.agent_avatar_category_all
 import com.promenar.infinity.resources.agent_avatar_category_characters
 import com.promenar.infinity.resources.agent_avatar_category_coding
@@ -546,7 +548,10 @@ private fun PhotoPane(photoUri: String?, onPickPhoto: () -> Unit) {
             AgentAvatar(icon = "", color = "", seed = "", name = "", photoUri = photoUri, size = 96.dp)
         }
         InfinityButton(
-            text = stringResource(Res.string.agent_avatar_photo_pick),
+            text = stringResource(
+                if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_attach_image_hint
+                else Res.string.agent_avatar_photo_pick,
+            ),
             onClick = onPickPhoto,
             variant = InfinityButtonVariant.Surface,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(UiTags.AGENT_AVATAR_PICKER_PHOTO),

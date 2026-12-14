@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +59,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -75,9 +77,11 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.desktop.dragdrop.classifyDesktopLibraryDrop
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileOpException
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_drop_library_imported
 import com.promenar.infinity.resources.desktop_drop_library_hint
+import com.promenar.infinity.resources.desktop_tree_collapse_all
 import com.promenar.infinity.resources.desktop_drop_library_title
 import com.promenar.infinity.resources.desktop_drop_library_truncated
 import com.promenar.infinity.resources.desktop_drop_notice_unsupported
@@ -309,7 +313,7 @@ fun FileManagerPane(
     )
 
     BoxWithConstraints(modifier.fillMaxSize().testTag(UiTags.FM_ROOT)) {
-        val dual = maxWidth >= FileManagerDualPaneMinWidth
+        val dual = !inInspector && maxWidth >= FileManagerDualPaneMinWidth
         val compactPreview = !dual && state.compactPreviewItem() != null
 
         BackHandler(
@@ -397,11 +401,26 @@ fun FileManagerPane(
 private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActions, modifier: Modifier) {
     val controller = actions.controller
     val inInspector = LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    var treeCollapseSignal by remember { mutableIntStateOf(0) }
+    val showDesktopLocationTabs = isDesktop && inInspector && state.search == null && state.locations.size > 1
     val showGitStrip = state.search == null && state.path == "/" &&
         state.location?.gitLabel() != null && state.gitHeaderBranch(actions.host) == null
     val lastGitState = rememberLastNonNull(state.takeIf { showGitStrip })
     Box(modifier) {
         Column(Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = showDesktopLocationTabs,
+                enter = InfinityMotion.expandIn,
+                exit = InfinityMotion.shrinkOut,
+            ) {
+                DesktopLocationTabBar(
+                    locations = state.locations,
+                    activeLocationId = state.location?.id,
+                    onSelectLocation = { locationId -> controller.openLocation(locationId, "/") },
+                    onCollapseAll = { treeCollapseSignal++ },
+                )
+            }
             AnimatedVisibility(
                 visible = state.search == null,
                 enter = InfinityMotion.expandIn,
@@ -416,6 +435,13 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                     } else {
                         FileBreadcrumbs(crumbs = state.fullCrumbs(), onGo = controller::goTo, modifier = Modifier.weight(1f))
                     }
+                    if (isDesktop && !showDesktopLocationTabs && state.viewMode == FileViewMode.LIST && state.location != null) {
+                        InfinityIconButton(
+                            icon = Icons.Rounded.UnfoldLess,
+                            contentDescription = stringResource(Res.string.desktop_tree_collapse_all),
+                            onClick = { treeCollapseSignal++ },
+                        )
+                    }
                     FileSortButton(
                         sort = state.sort,
                         onKey = controller::setSortKey,
@@ -424,7 +450,7 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                     )
                 }
             }
-            val showTruthStrip = state.search == null && !inInspector && state.location != null
+            val showTruthStrip = !isDesktop && state.search == null && !inInspector && state.location != null
             val lastTruthLocation = rememberLastNonNull(state.location.takeIf { showTruthStrip })
             AnimatedVisibility(
                 visible = showTruthStrip,
@@ -460,7 +486,7 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                 modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
                 label = "fm_folder",
             ) { page ->
-                FileListBody(page, actions, Modifier.fillMaxSize())
+                FileListBody(page, actions, treeCollapseSignal, Modifier.fillMaxSize())
             }
         }
         AnimatedVisibility(
@@ -549,7 +575,12 @@ private fun GitStrip(state: FileManagerUiState, actions: FileManagerUiActions) {
 }
 
 @Composable
-private fun FileListBody(state: FileManagerUiState, actions: FileManagerUiActions, modifier: Modifier) {
+private fun FileListBody(
+    state: FileManagerUiState,
+    actions: FileManagerUiActions,
+    treeCollapseSignal: Int,
+    modifier: Modifier,
+) {
     val search = state.search
     val loadError = state.loadError
     val phase = when {
@@ -566,17 +597,24 @@ private fun FileListBody(state: FileManagerUiState, actions: FileManagerUiAction
         modifier = modifier,
         label = "fm_list_phase",
     ) { current ->
-        FileListPhaseContent(current, state, actions, Modifier.fillMaxSize())
+        FileListPhaseContent(current, state, actions, treeCollapseSignal, Modifier.fillMaxSize())
     }
 }
 
 private enum class FileListPhase { Search, Error, Loading, Unavailable, Grid, List }
 
 @Composable
-private fun FileListPhaseContent(phase: FileListPhase, state: FileManagerUiState, actions: FileManagerUiActions, modifier: Modifier) {
+private fun FileListPhaseContent(
+    phase: FileListPhase,
+    state: FileManagerUiState,
+    actions: FileManagerUiActions,
+    treeCollapseSignal: Int,
+    modifier: Modifier,
+) {
     val controller = actions.controller
     val search = state.search
     val loadError = state.loadError
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     when {
         phase == FileListPhase.Search && search != null -> SearchResults(state, search, actions, modifier)
         phase == FileListPhase.Error && loadError != null -> Box(modifier.testTag(UiTags.FM_LOAD_ERROR)) {
@@ -592,6 +630,14 @@ private fun FileListPhaseContent(phase: FileListPhase, state: FileManagerUiState
         }
         phase == FileListPhase.Unavailable -> LocationUnavailable(modifier)
         phase == FileListPhase.Grid -> FileGrid(state, actions, modifier)
+        phase == FileListPhase.List && isDesktop && !state.selecting && !state.showUpEntry(actions.host) -> DesktopFileTree(
+            state = state,
+            actions = actions,
+            collapseSignal = treeCollapseSignal,
+            modifier = modifier,
+            emptyContent = { EmptyFolder(state, actions) },
+            folderHeader = state.folderHeaderScope(actions),
+        )
         phase == FileListPhase.List -> FileList(state, actions, modifier)
         // 退出中的一态可能已拿到新状态（如搜索刚关闭），留空等它淡出。
         else -> Box(modifier)

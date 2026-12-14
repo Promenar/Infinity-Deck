@@ -344,6 +344,7 @@ internal fun createDesktopChatViewModel(
         stringResolver = DesktopChatStringResolver,
         providerManager = { graph.providerManager },
         onCleared = { auxScope.cancel() },
+        localWorkspaceBindings = graph.localWorkspaceBindings,
     )
 
     return ChatViewModel(

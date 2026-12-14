@@ -54,7 +54,7 @@ import com.promenar.infinity.desktop.terminal.TerminalKey
 import com.promenar.infinity.desktop.terminal.TerminalModifiers
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.ssh_terminal_accessibility
+import com.promenar.infinity.resources.desktop_ssh_terminal_accessibility
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.forInput
 import kotlin.math.ceil
@@ -107,7 +107,7 @@ internal actual fun SshPlatformShellPane(
     modifier: Modifier,
 ) {
     val uiActions = LocalPlatformUiActions.current
-    val accessibleName = stringResource(Res.string.ssh_terminal_accessibility)
+    val accessibleName = stringResource(Res.string.desktop_ssh_terminal_accessibility)
     val revision by buffer.revision.collectAsState()
     var scrollOffset by remember(buffer) { mutableIntStateOf(0) }
     val snapshot = remember(buffer, revision, scrollOffset) { buffer.snapshot(scrollOffset) }

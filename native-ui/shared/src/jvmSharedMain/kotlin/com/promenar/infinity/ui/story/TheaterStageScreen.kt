@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
@@ -1598,7 +1599,8 @@ private fun TheaterStageScreen(
                 }
             }
 
-            if (touchLocked) {
+            val supportsTouchLock = !LocalPlatformCapabilities.current.isDesktop
+            if (supportsTouchLock && touchLocked) {
                 TheaterStageTouchLockOverlay(
                     isGenerating = isActive,
                     stepLabel = runDockTitle,
@@ -2251,7 +2253,7 @@ private fun TheaterStageScreen(
                                     floating = inspectorFloats,
                                     frosted = inspectorFloats || showWallpaper || ambientActive,
                                     backdrop = stageBackdrop,
-                                    onLockTouch = if (isActive) ({ touchLocked = true }) else null,
+                                    onLockTouch = if (supportsTouchLock && isActive) ({ touchLocked = true }) else null,
                                 ) {
                                     val settled = inspectorWidthSettled &&
                                         !transition.isRunning &&
@@ -2314,7 +2316,7 @@ private fun TheaterStageScreen(
                                         backgroundSignal = backgroundSignal,
                                         isDirectorView = state.isDirectorView,
                                         backdrop = stageBackdrop,
-                                        onLockTouch = if (isActive) ({ touchLocked = true }) else null,
+                                        onLockTouch = if (supportsTouchLock && isActive) ({ touchLocked = true }) else null,
                                     )
                                 }
                             }

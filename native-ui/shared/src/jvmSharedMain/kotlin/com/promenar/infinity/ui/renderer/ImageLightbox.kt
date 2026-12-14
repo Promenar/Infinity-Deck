@@ -79,7 +79,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_media_saved
 import com.promenar.infinity.resources.annotation_cd_edit_image
 import com.promenar.infinity.resources.media_action_close
 import com.promenar.infinity.resources.media_action_next
@@ -250,7 +252,10 @@ fun ImageLightboxGallery(
     val defaultActions = rememberPlatformImageLightboxDefaultActions()
     val defaultFeedback = LightboxDefaultFeedback(
         loadFailed = stringResource(Res.string.media_toast_load_image_failed),
-        savedToPhotos = stringResource(Res.string.media_toast_saved_to_photos),
+        savedToPhotos = stringResource(
+            if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_media_saved
+            else Res.string.media_toast_saved_to_photos,
+        ),
         saveFailed = stringResource(Res.string.media_toast_save_failed),
         shareChooserTitle = stringResource(Res.string.media_share_image_chooser),
         shareFailed = stringResource(Res.string.media_toast_share_failed),

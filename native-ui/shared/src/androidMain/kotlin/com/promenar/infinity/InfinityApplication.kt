@@ -2143,6 +2143,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             linuxHome = com.promenar.infinity.data.workspace.LinuxHomeWorkspaceSource(linux.runtime),
             branchWorktreeResolver = com.promenar.infinity.data.branch.BranchWorktreeWorkspaceResolver(linux.runtime, ::branchMountedDirectory),
             resolveSharedPrivateRoot = { uuid -> database.fileEntryDao().getAnyStateByUuidForLifecycle(uuid, uuid)?.physicalRootPath?.let(::File) },
+            localWorkspaceBindings = com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore(database),
         )
     }
 

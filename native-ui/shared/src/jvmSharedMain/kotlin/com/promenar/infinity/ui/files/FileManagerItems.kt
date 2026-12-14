@@ -150,7 +150,7 @@ private fun FolderBadge(size: Dp = 40.dp) {
  * 归档与其它类型没有专属色，用中性容器。
  */
 @Composable
-private fun fileKindColors(kind: FileKind): Pair<Color, Color> {
+internal fun fileKindColors(kind: FileKind): Pair<Color, Color> {
     val c = MaterialTheme.colorScheme
     val d = MaterialTheme.infinityDomainColors
     val accent = when (kind) {

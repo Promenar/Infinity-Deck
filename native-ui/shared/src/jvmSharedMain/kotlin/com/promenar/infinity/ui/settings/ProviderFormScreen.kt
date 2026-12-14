@@ -97,6 +97,7 @@ import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeResult
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_oauth_openrouter_err_network_desc
 import com.promenar.infinity.resources.common_cancel
 import com.promenar.infinity.resources.common_cd_failed
 import com.promenar.infinity.resources.common_cd_success
@@ -2115,7 +2116,10 @@ private fun ProviderFormOpenRouterOAuthBanner(
                             )
                         }
                         Text(
-                            text = stringResource(Res.string.oauth_openrouter_err_network_desc_form),
+                            text = stringResource(
+                                if (supportsBuiltInProxy) Res.string.oauth_openrouter_err_network_desc_form
+                                else Res.string.desktop_oauth_openrouter_err_network_desc,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )

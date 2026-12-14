@@ -80,6 +80,7 @@ import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformLocaleController
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_recording_settings_summary
 import com.promenar.infinity.resources.devmode_already_enabled
 import com.promenar.infinity.resources.devmode_entry_desc
 import com.promenar.infinity.resources.devmode_entry_title
@@ -713,7 +714,10 @@ internal fun UserSettingsHomeScreenContent(
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Mic,
                         title = stringResource(Res.string.recording_settings),
-                        subtitle = stringResource(Res.string.recording_settings_summary),
+                        subtitle = stringResource(
+                            if (capabilities.isDesktop) Res.string.desktop_recording_settings_summary
+                            else Res.string.recording_settings_summary,
+                        ),
                         onClick = { actions.onNavigateToSecondary(NavDestinations.RECORDING_SETTINGS) },
                         selected = state.selectedRoute == NavDestinations.RECORDING_SETTINGS,
                     )

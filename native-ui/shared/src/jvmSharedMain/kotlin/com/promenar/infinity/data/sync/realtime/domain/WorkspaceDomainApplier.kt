@@ -14,6 +14,18 @@ internal val workspaceTable = SyncTable("workspaces", listOf("id"), fields("id:s
 internal val externalWorkspaceKinds = setOf(WorkspaceEntity.KIND_SHARED, WorkspaceEntity.KIND_LINUX_HOME)
 internal val portableWorkspaceKinds = setOf(WorkspaceEntity.KIND_PROJECT, "branch_shared")
 
+/** 识别存量账本中不可跨端移植的本机外部工作区变更（`shared` / `linux_home` 或 `portableLocation` 为空）。 */
+internal fun Mutation.isLegacyExternalWorkspace(): Boolean {
+    if (domain != SyncDomain.WORKSPACE || lane != SyncLane.DATA || deletedAtMs != null) return false
+    val row = runCatching { json().objectValue() }.getOrNull() ?: return false
+    val kind = row["kind"].textValue()
+    return kind in externalWorkspaceKinds || row["portableLocation"] == JsonNull
+}
+
+/** 对外传输与播种前的统一可移植过滤：剥离旧会话私有根及本机外部工作区。 */
+internal fun Mutation.toPortableOutbound(): Mutation? =
+    if (isLegacyExternalWorkspace()) null else withoutLegacySessionRoot()
+
 internal fun isSyncWorkspaceId(id: String): Boolean =
     safeWorkspaceId(id) || id.startsWith("branch-shared:") && safeWorkspaceId(id.removePrefix("branch-shared:"))
 

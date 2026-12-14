@@ -2,7 +2,9 @@ package com.promenar.infinity.ui.workspace
 
 import androidx.compose.runtime.Composable
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_storage_local_folder
 import com.promenar.infinity.resources.workspace_kind_linux_home
 import com.promenar.infinity.resources.workspace_kind_private
 import com.promenar.infinity.resources.workspace_kind_project
@@ -32,7 +34,10 @@ fun privateWorkspaceLabel(): String = stringResource(Res.string.workspace_kind_p
 /** 工作区的存放位置：会话私有空间与共享文件夹都在应用内存储。 */
 @Composable
 fun workspaceStorageLabel(kind: String?): String = when (kind) {
-    WorkspaceEntity.KIND_SHARED -> stringResource(Res.string.workspace_kind_shared)
+    WorkspaceEntity.KIND_SHARED -> stringResource(
+        if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_storage_local_folder
+        else Res.string.workspace_kind_shared,
+    )
     WorkspaceEntity.KIND_LINUX_HOME -> stringResource(Res.string.workspace_kind_linux_home)
     else -> stringResource(Res.string.workspace_kind_project)
 }

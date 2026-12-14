@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SdStorage
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -78,7 +79,10 @@ import com.promenar.infinity.domain.storage.SftpRemoteMountSpec
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_storage_browse_local
+import com.promenar.infinity.resources.desktop_storage_local_disk
 import com.promenar.infinity.resources.agent_panels_mount_add
 import com.promenar.infinity.resources.agent_reach_mount_command_visible
 import com.promenar.infinity.resources.agent_reach_mount_files_only
@@ -319,7 +323,10 @@ private fun ExternalFoldersPanelContent(
         }
     }
 
-    val primaryVolumeLabel = stringResource(Res.string.workspace_picker_shared_volume)
+    val primaryVolumeLabel = stringResource(
+        if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_storage_local_disk
+        else Res.string.workspace_picker_shared_volume,
+    )
     // 别名仍是自动生成的默认值时改用选定目录名。
     val adoptFolderAlias: (String?) -> Unit = { folderName ->
         if (folderName != null && isGeneratedMountAlias(alias)) {
@@ -774,8 +781,13 @@ internal fun ExternalMountManagerContent(
                     enabled = !busy,
                     showChevron = true,
                     leadingContent = {
+                        val isDesktop = LocalPlatformCapabilities.current.isDesktop
                         Icon(
-                            if (saf) Icons.Rounded.CreateNewFolder else Icons.Rounded.SdStorage,
+                            when {
+                                saf -> Icons.Rounded.CreateNewFolder
+                                isDesktop -> Icons.Rounded.Storage
+                                else -> Icons.Rounded.SdStorage
+                            },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                         )
@@ -855,16 +867,20 @@ private fun ExternalMountRow(
             else -> Res.string.mount_source_saf
         },
     )
-    val primaryVolumeLabel = stringResource(Res.string.workspace_picker_shared_volume)
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    val primaryVolumeLabel = stringResource(
+        if (isDesktop) Res.string.desktop_storage_local_disk
+        else Res.string.workspace_picker_shared_volume,
+    )
     val meta = if (libraryScope) listOfNotNull(
         mountSourceLocationLabel(mount.sourceType, mount.sourceId, primaryVolumeLabel),
         sourceLabel,
     ) else if (sftpRemote) listOfNotNull(
-        "/mnt/" + mount.alias + "/",
+        if (isDesktop) sftpSpec?.rootPath else "/mnt/" + mount.alias + "/",
         sftpSpec?.hostAlias,
         stringResource(Res.string.mount_sftp_files_and_archive_only),
     ) else listOfNotNull(
-        "/mnt/" + mount.alias,
+        if (isDesktop && mount.sourceType == "real_path") mount.sourceId else "/mnt/" + mount.alias,
         sourceLabel.takeUnless { knowledgeBase },
         stringResource(
             when {
@@ -1072,7 +1088,13 @@ internal fun ExternalMountFormContent(
                 // 目录名与路径都只在分隔符处换行；路径末段是要确认的目录，放宽行数让它不被省略。
                 title = pickedFolder?.name?.breakableIdentifier() ?: stringResource(Res.string.mount_select_folder),
                 subtitle = pickedFolder?.location
-                    ?: stringResource(if (isSaf) Res.string.mount_pick_saf_desc else Res.string.mount_pick_real_path_desc),
+                    ?: stringResource(
+                        when {
+                            isSaf -> Res.string.mount_pick_saf_desc
+                            LocalPlatformCapabilities.current.isDesktop -> Res.string.desktop_storage_browse_local
+                            else -> Res.string.mount_pick_real_path_desc
+                        },
+                    ),
                 subtitleIsIdentifier = pickedFolder?.location != null,
                 subtitleMaxLines = 6, // wrap-check: allow T4-外部目录授权完整路径确认
                 onClick = onPickFolder,

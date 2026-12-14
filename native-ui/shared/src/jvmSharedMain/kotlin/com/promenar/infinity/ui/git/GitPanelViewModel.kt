@@ -11,6 +11,7 @@ import com.promenar.infinity.data.git.GitCommitSummary
 import com.promenar.infinity.data.git.GitDiffSides
 import com.promenar.infinity.data.git.GitFileChange
 import com.promenar.infinity.data.git.GitInspectResult
+import com.promenar.infinity.data.git.GitStatus
 import com.promenar.infinity.data.git.GitStatusCache
 import com.promenar.infinity.domain.branch.WorktreeEntry
 import com.promenar.infinity.ui.common.diff.FileDiffModel
@@ -173,13 +174,41 @@ class GitPanelViewModel(
                 val status = service.status(sessionId).toLoad()
                 _state.update { it.copy(status = status, refreshing = false) }
             } else {
+                var previousStatus: GitLoad<GitStatus> = _state.value.status
                 cache.observe(sessionId).collect { snapshot ->
+                    val prev = previousStatus
+                    val nextStatus = snapshot.result?.toLoad() ?: GitLoad.Loading
+                    val repoChanged = (prev is GitLoad.Ready && nextStatus is GitLoad.Failed) ||
+                        (prev is GitLoad.Failed && nextStatus is GitLoad.Ready) ||
+                        (prev is GitLoad.Ready && nextStatus is GitLoad.Ready &&
+                            prev.value.repositoryName != nextStatus.value.repositoryName)
+                    val historyChanged = repoChanged ||
+                        (prev is GitLoad.Ready && nextStatus is GitLoad.Ready &&
+                            (prev.value.branch != nextStatus.value.branch ||
+                                prev.value.head != nextStatus.value.head))
+                    previousStatus = nextStatus
+                    if (repoChanged) {
+                        detailToken++
+                        fileToken++
+                        detailJob?.cancel()
+                        fileJob?.cancel()
+                    }
+                    val current = _state.value
                     _state.update { state ->
                         state.copy(
-                            status = snapshot.result?.toLoad() ?: GitLoad.Loading,
+                            status = nextStatus,
                             refreshing = snapshot.refreshing,
                             statusReadAtMillis = snapshot.readAtMillis,
+                            detail = if (repoChanged) null else state.detail,
+                            log = if (repoChanged) null else state.log,
+                            branches = if (repoChanged) null else state.branches,
+                            worktrees = if (repoChanged) emptyList() else state.worktrees,
+                            currentWorktreePath = if (repoChanged) null else state.currentWorktreePath,
                         )
+                    }
+                    if (historyChanged && nextStatus is GitLoad.Ready) {
+                        if (current.tab == GitPanelTab.COMMITS || current.log != null) loadLog()
+                        if (current.tab == GitPanelTab.BRANCHES || current.branches != null) loadBranches()
                     }
                 }
             }

@@ -38,6 +38,7 @@ import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.ResourceBackupDomain
 import com.promenar.infinity.domain.files.ResourceRelativePath
 import com.promenar.infinity.domain.files.ResourceUri
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.platform.NoopPlatformUiActions
 import com.promenar.infinity.resources.Res
@@ -273,10 +274,13 @@ internal fun DualLayerPathTruthCard(
     val clipboard = LocalClipboardManager.current
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
+    val capabilities = LocalPlatformCapabilities.current
     val logicalUri = remember(location.rootUri, relativePath) { formatItemLogicalUri(location, relativePath) }
     val builtinPath = remember(location.builtinExecutionPath, relativePath) { joinExecutionPath(location.builtinExecutionPath, relativePath) }
-    val linuxPath = remember(location.linuxExecutionPath, relativePath) { joinExecutionPath(location.linuxExecutionPath, relativePath) }
-    val badges = rememberSpaceTraitBadges(location)
+    val linuxPath = remember(location.linuxExecutionPath, relativePath, capabilities.supportsLocalLinuxRuntime) {
+        if (capabilities.supportsLocalLinuxRuntime) joinExecutionPath(location.linuxExecutionPath, relativePath) else null
+    }
+    val badges = if (capabilities.isDesktop) emptyList() else rememberSpaceTraitBadges(location)
     if (logicalUri == null && builtinPath == null && linuxPath == null && badges.isEmpty()) return
 
     val copyTarget = linuxPath ?: builtinPath ?: logicalUri

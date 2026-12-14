@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Smartphone
@@ -23,7 +24,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_storage_manage_local
 import com.promenar.infinity.resources.explorer_action_add_location
 import com.promenar.infinity.resources.explorer_action_add_remote_host
 import com.promenar.infinity.resources.explorer_action_manage_device_storage
@@ -77,9 +80,22 @@ internal fun LibraryAddMenu(
                     )
                 }
                 if (onManageDeviceStorage != null) {
+                    val isDesktop = LocalPlatformCapabilities.current.isDesktop
                     InfinityMenuItem(
-                        text = { Text(stringResource(Res.string.explorer_action_manage_device_storage)) },
-                        leadingIcon = { Icon(Icons.Rounded.Smartphone, contentDescription = null) },
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (isDesktop) Res.string.desktop_storage_manage_local
+                                    else Res.string.explorer_action_manage_device_storage,
+                                ),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (isDesktop) Icons.Rounded.Computer else Icons.Rounded.Smartphone,
+                                contentDescription = null,
+                            )
+                        },
                         onClick = { expanded = false; onManageDeviceStorage() },
                     )
                 }

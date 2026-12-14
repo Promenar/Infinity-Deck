@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Schedule
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.recording_cancel
 import com.promenar.infinity.resources.recording_draft_after
@@ -375,7 +377,7 @@ internal fun recordingOrganizeCardModel(
 
         is RecordingOrganizeState.WaitingLocal -> RecordingOrganizeCardModel(
             tone = RecordingOrganizeTone.Neutral,
-            icon = Icons.Rounded.PhoneAndroid,
+            icon = if (LocalPlatformCapabilities.current.isDesktop) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid,
             titleSegments = listOf(stringResource(Res.string.recording_organize_wait_local_title)),
             engine = state.engine,
             note = stringResource(Res.string.recording_organize_wait_local_note),

@@ -323,7 +323,13 @@ JNIEXPORT jobjectArray JNICALL JFN(nativeListInputDevices)(JNIEnv *env, jclass c
         jsize index = 0;
         for (AVCaptureDevice *device in devices) {
             NSString *isDefault = [device.uniqueID isEqualToString:defaultDevice.uniqueID] ? @"1" : @"0";
-            for (NSString *field in @[device.uniqueID, device.localizedName, device.manufacturer, isDefault]) {
+            NSArray<NSString *> *fields = @[
+                device.uniqueID ?: @"",
+                device.localizedName ?: @"",
+                device.manufacturer ?: @"",
+                isDefault,
+            ];
+            for (NSString *field in fields) {
                 jstring text = toJavaString(env, field);
                 if (text == NULL) return NULL;
                 (*env)->SetObjectArrayElement(env, result, index++, text);

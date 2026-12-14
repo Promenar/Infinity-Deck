@@ -208,6 +208,7 @@ import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_context_percentage
 import com.promenar.infinity.resources.chat_context_usage_title
@@ -631,16 +632,19 @@ internal fun TheaterStageTopBar(
                                 }
                             }
                             if (!wideInspectorMode) {
-                                // 与 ChatTopBar 一致：空闲时保留透明占位，防止生成起止时标题跳动
-                                Box(
-                                    modifier = Modifier
-                                        .size(InfinitySpacing.MinimumTouchTarget)
-                                        .graphicsLayer { alpha = if (isGenerating) 1f else 0f }
-                                        .then(if (isGenerating) Modifier else Modifier.clearAndSetSemantics {}),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isGenerating) {
-                                        TouchLockButton(onLock = onLockTouch, iconSize = 22.dp, tint = scheme.onSurface)
+                                val supportsTouchLock = !LocalPlatformCapabilities.current.isDesktop
+                                // 与 ChatTopBar 一致：空闲时保留透明占位，防止生成起止时标题跳动；桌面端不渲染触摸锁。
+                                if (supportsTouchLock) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(InfinitySpacing.MinimumTouchTarget)
+                                            .graphicsLayer { alpha = if (isGenerating) 1f else 0f }
+                                            .then(if (isGenerating) Modifier else Modifier.clearAndSetSemantics {}),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (isGenerating) {
+                                            TouchLockButton(onLock = onLockTouch, iconSize = 22.dp, tint = scheme.onSurface)
+                                        }
                                     }
                                 }
                                 // 窄屏面板入口：1:1 复刻 ChatScreen PanelHubButton 视觉语汇，点按直开 93% 熏黑毛玻璃抽屉

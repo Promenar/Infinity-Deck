@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.SdStorage
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +66,9 @@ import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.storage.ExternalFolderException
 import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_storage_local_disk
 import com.promenar.infinity.resources.common_retry
 import com.promenar.infinity.resources.mount_operation_error
 import com.promenar.infinity.resources.workspace_kind_private
@@ -275,7 +279,10 @@ internal fun WorkspacePickerPage.parent(): WorkspacePickerPage = when (this) {
 
 @Composable
 internal fun sharedVolumeLabel(roots: List<File>, volume: File): String =
-    if (roots.indexOf(volume) <= 0) stringResource(Res.string.workspace_picker_shared_volume)
+    if (roots.indexOf(volume) <= 0) stringResource(
+        if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_storage_local_disk
+        else Res.string.workspace_picker_shared_volume,
+    )
     else stringResource(Res.string.workspace_picker_shared_volume_named, volume.name)
 
 /**
@@ -708,7 +715,13 @@ private fun LazyListScope.sharedVolumeItems(
             showTags = !state.sharedOnly,
             onClick = { onNavigate(WorkspacePickerPage.Shared(volume, volume)) },
             enabled = state.pickable(),
-            leading = { Icon(Icons.Rounded.SdStorage, null, tint = MaterialTheme.colorScheme.primary) },
+            leading = {
+                Icon(
+                    if (LocalPlatformCapabilities.current.isDesktop) Icons.Rounded.Storage else Icons.Rounded.SdStorage,
+                    null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
             modifier = Modifier.testTag("workspace_picker_volume"),
         )
     }
@@ -942,10 +955,11 @@ private fun LazyListScope.folderItems(
 
 @Composable
 internal fun WorkspaceKindIcon(kind: String?) {
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     Icon(
         imageVector = when (kind) {
             WorkspaceEntity.KIND_PROJECT -> Icons.Rounded.Folder
-            WorkspaceEntity.KIND_SHARED -> Icons.Rounded.PhoneAndroid
+            WorkspaceEntity.KIND_SHARED -> if (isDesktop) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid
             WorkspaceEntity.KIND_LINUX_HOME -> Icons.Rounded.Terminal
             else -> Icons.Rounded.ChatBubbleOutline
         },

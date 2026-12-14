@@ -243,7 +243,8 @@ private class BusinessSnapshot(
                 val sourceMatches: SnapshotCheck = { source.read(database, *ids.toTypedArray()) == row }
                 convert(row).map { record ->
                     val dependencies = record.check
-                    record.copy(check = if (dependencies == null) sourceMatches else { sourceMatches() && dependencies() })
+                    val combined: SnapshotCheck = if (dependencies == null) sourceMatches else suspend { sourceMatches() && dependencies() }
+                    record.copy(check = combined)
                 }
             }
             Page(rows.last().first, records)
@@ -272,6 +273,9 @@ private class BusinessSnapshot(
     ): Reader = Reader(buildList {
         if (SyncDomain.WORKSPACE in domains) add(table(workspaceTable, onRead) { row ->
             val id = row["id"].requiredText()
+            if (row["kind"].textValue() in externalWorkspaceKinds) {
+                return@table listOf(dormant(SyncDomain.WORKSPACE, id, "meta"))
+            }
             var value = workspacePayload(row)
             val previous = previous(SyncDomain.WORKSPACE, id, "meta")?.objectValue()
             val actual = row["location"].requiredText()
@@ -285,6 +289,15 @@ private class BusinessSnapshot(
             val entity = "${spec.prefix}:$id"
             var value = row
             if (row["avatarPath"].textValue()?.let(::portablePath) == false) value = value.withValue("avatarPath", JsonNull)
+            var defaultWorkspaceCheck: SnapshotCheck? = null
+            if (spec.prefix == "agent") {
+                val wsId = row["defaultWorkspaceId"].textValue()
+                if (wsId != null) {
+                    val kind = database.workspaceKind(wsId)
+                    if (kind !in portableWorkspaceKinds) value = value.withValue("defaultWorkspaceId", JsonNull)
+                    defaultWorkspaceCheck = { database.workspaceKind(wsId) == kind }
+                }
+            }
             if (spec.prefix == "ssh") {
                 val prior = previous(SyncDomain.CONFIGURATION, entity, "config")?.objectValue()?.get("alias").textValue()
                 if (prior != null) {
@@ -295,7 +308,11 @@ private class BusinessSnapshot(
                     }
                 }
             }
-            spec.entries(value).map { (key, payload) -> record(SyncDomain.CONFIGURATION, entity, key, payload) }
+            spec.entries(value).map { (key, payload) ->
+                record(SyncDomain.CONFIGURATION, entity, key, payload).let { rec ->
+                    if (key == "default_workspace_id" && defaultWorkspaceCheck != null) rec.copy(check = defaultWorkspaceCheck) else rec
+                }
+            }
         })
         if (SyncDomain.SESSION in domains) add(table(sessionTable, onRead) { row ->
             val id = row["id"].requiredText()
@@ -305,11 +322,23 @@ private class BusinessSnapshot(
             buildList {
                 add(record(SyncDomain.SESSION, id, ENTITY_META, JsonObject(row.filterKeys { it in sessionMetaColumns })))
                 for (field in sessionFields) {
-                    val value = normalizeSessionField(field.column, row.getValue(field.name))
+                    var rawValue = row.getValue(field.name)
+                    var fieldCheck: SnapshotCheck? = null
+                    if (field.column == "workspace_id") {
+                        val wsId = rawValue.textValue()
+                        if (wsId != null) {
+                            val kind = database.workspaceKind(wsId)
+                            if (kind !in portableWorkspaceKinds) rawValue = JsonNull
+                            fieldCheck = { database.workspaceKind(wsId) == kind }
+                        }
+                    }
+                    val value = normalizeSessionField(field.column, rawValue)
                     val initial = priorMeta?.get(field.name)
                     if (fromPeer && value == normalizeSessionField(field.column, initial ?: defaultSessionField(field, row.getValue("createdAt"))) &&
                         dao.record(SyncLane.DATA.code, SyncDomain.SESSION.code, id, field.column) == null) continue
-                    add(record(SyncDomain.SESSION, id, field.column, value, sessionDependency(id)))
+                    add(record(SyncDomain.SESSION, id, field.column, value, sessionDependency(id)).let { rec ->
+                        if (fieldCheck != null) rec.copy(check = fieldCheck) else rec
+                    })
                 }
             }
         })
@@ -787,7 +816,7 @@ class RealtimeSyncLocalBridge internal constructor(
         return when (mutation.domain) {
             SyncDomain.SESSION -> sessionTable.read(database, entity) != null
             SyncDomain.MESSAGE -> database.exists("SELECT 1 FROM messages WHERE session_id = ? AND id = ?", entity, mutation.recordKey)
-            SyncDomain.WORKSPACE -> workspaceTable.read(database, entity) != null
+            SyncDomain.WORKSPACE -> workspaceTable.read(database, entity)?.get("kind")?.textValue() in portableWorkspaceKinds
             SyncDomain.CONFIGURATION -> configurationTables.firstOrNull { it.prefix == entity.substringBefore(':') }
                 ?.table?.read(database, entity.substringAfter(':')) != null
             SyncDomain.STORY_CATALOG -> storyCatalogTables.firstOrNull { it.prefix == entity.substringBefore(':') }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -72,7 +73,11 @@ import com.promenar.infinity.data.sync.engine.SyncTransferPhase
 import com.promenar.infinity.data.sync.engine.SyncUiSnapshot
 import com.promenar.infinity.data.sync.realtime.RealtimeSyncCoordinator
 import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_sync_layer_secrets_desc
+import com.promenar.infinity.resources.desktop_sync_layer_secrets_title
+import com.promenar.infinity.resources.desktop_sync_ready_restart_desc
 import com.promenar.infinity.resources.backup_content_library
 import com.promenar.infinity.resources.backup_content_sessions
 import com.promenar.infinity.resources.backup_layer_always
@@ -439,7 +444,10 @@ internal fun CrossDeviceSyncBody(
                 icon = Icons.Rounded.RestartAlt,
                 iconTint = MaterialTheme.colorScheme.primary,
                 title = stringResource(Res.string.sync_ready_restart_title),
-                description = stringResource(Res.string.sync_ready_restart_desc),
+                description = stringResource(
+                    if (LocalPlatformCapabilities.current.supportsBuiltInProxy) Res.string.sync_ready_restart_desc
+                    else Res.string.desktop_sync_ready_restart_desc,
+                ),
                 primaryText = stringResource(Res.string.sync_action_restart_now),
                 primaryIcon = Icons.Rounded.RestartAlt,
                 onPrimaryClick = onRequestRestart,
@@ -621,12 +629,17 @@ private fun SyncIdleContent(
         bottomSpacing = 0.dp,
     ) {
         ProvideUniformRowHeight(twoLine = true) {
+            val supportsBuiltInProxy = LocalPlatformCapabilities.current.supportsBuiltInProxy
             val layerRows = listOf(
                 Triple(BackupLayer.CORE, Res.string.sync_layer_core_title, Res.string.sync_layer_core_desc),
                 Triple(BackupLayer.KNOWLEDGE, Res.string.sync_layer_knowledge_title, Res.string.sync_layer_knowledge_desc),
                 Triple(BackupLayer.SESSIONS, Res.string.sync_layer_sessions_title, Res.string.sync_layer_sessions_desc),
                 Triple(BackupLayer.WORKSPACE_FILES, Res.string.sync_layer_files_title, Res.string.sync_layer_files_desc),
-                Triple(BackupLayer.SECRETS, Res.string.sync_layer_secrets_title, Res.string.sync_layer_secrets_desc),
+                Triple(
+                    BackupLayer.SECRETS,
+                    if (supportsBuiltInProxy) Res.string.sync_layer_secrets_title else Res.string.desktop_sync_layer_secrets_title,
+                    if (supportsBuiltInProxy) Res.string.sync_layer_secrets_desc else Res.string.desktop_sync_layer_secrets_desc,
+                ),
             )
             layerRows.forEachIndexed { index, (layer, titleRes, descRes) ->
                 if (index > 0) InfinityGroupDivider()
@@ -838,7 +851,7 @@ private fun SyncPairingContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PhoneAndroid,
+                            imageVector = Icons.Rounded.Devices,
                             contentDescription = null,
                             tint = scheme.primary,
                             modifier = Modifier.size(15.dp),

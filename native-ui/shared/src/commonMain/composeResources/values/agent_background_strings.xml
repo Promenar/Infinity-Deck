@@ -48,7 +48,7 @@
     <string name="agent_schedules_title">Schedules</string>
     <string name="agent_schedules_empty">No schedules in this chat</string>
     <string name="agent_schedules_limit_label">System-timed</string>
-    <string name="agent_schedules_limit_title">Android picks the time in the background</string>
+    <string name="agent_schedules_limit_title">The system picks the time in the background</string>
     <string name="agent_schedules_limit_body">May run a few minutes late</string>
     <string name="agent_schedules_exact">Exact</string>
     <string name="agent_schedules_grant_exact">Allow exact alarms</string>

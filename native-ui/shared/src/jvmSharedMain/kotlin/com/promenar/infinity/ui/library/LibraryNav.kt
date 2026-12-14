@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
@@ -88,6 +89,9 @@ import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileRef
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_skills_subtitle
+import com.promenar.infinity.resources.desktop_storage_local_folder
+import com.promenar.infinity.resources.desktop_storage_manage_local
 import com.promenar.infinity.resources.explorer_action_add_remote_host
 import com.promenar.infinity.resources.explorer_action_manage_device_storage
 import com.promenar.infinity.resources.explorer_group_env_remote
@@ -190,8 +194,8 @@ internal data class LibraryNavGroup(
 /** 左列超过这个数量的位置折叠起来。 */
 private const val VISIBLE_LOCATIONS = 8
 
-internal fun FileLocation.navIcon(): ImageVector = when (storageKind) {
-    FileLocationStorageKind.SHARED_STORAGE -> Icons.Rounded.Smartphone
+internal fun FileLocation.navIcon(isDesktop: Boolean = false): ImageVector = when (storageKind) {
+    FileLocationStorageKind.SHARED_STORAGE -> if (isDesktop) Icons.Rounded.Computer else Icons.Rounded.Smartphone
     FileLocationStorageKind.EXTERNAL_MOUNT -> Icons.Rounded.FolderOpen
     FileLocationStorageKind.SFTP_REMOTE -> if (accessLost || remoteOnline == false) Icons.Rounded.CloudOff else Icons.Rounded.Cloud
     FileLocationStorageKind.BRANCH_WORKTREE -> Icons.Rounded.AccountTree
@@ -250,7 +254,10 @@ private fun FileLocation.navSubtitle(accessLostText: String, retainedSessionCoun
             else -> null
         }
         FileLocationStorageKind.LINUX_HOME -> stringResource(Res.string.explorer_nav_linux_subtitle)
-        FileLocationStorageKind.USER_SKILLS -> stringResource(Res.string.explorer_nav_skills_subtitle)
+        FileLocationStorageKind.USER_SKILLS -> stringResource(
+            if (LocalPlatformCapabilities.current.supportsLocalLinuxRuntime) Res.string.explorer_nav_skills_subtitle
+            else Res.string.desktop_skills_subtitle,
+        )
         FileLocationStorageKind.RETAINED_SESSION -> listOfNotNull(
             git ?: stringResource(Res.string.library_location_retained_session),
             storageName,
@@ -261,7 +268,10 @@ private fun FileLocation.navSubtitle(accessLostText: String, retainedSessionCoun
         ).joinToString(" · ").takeIf { it.isNotBlank() } // wrap-check: allow 单行横滑副标题
         FileLocationStorageKind.BRANCH_WORKTREE -> git ?: stringResource(Res.string.library_location_branch_worktree)
         FileLocationStorageKind.SHARED_STORAGE -> listOfNotNull(
-            stringResource(Res.string.library_location_shared_storage),
+            stringResource(
+                if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_storage_local_folder
+                else Res.string.library_location_shared_storage,
+            ),
             git ?: storageName,
         ).joinToString(" · ").takeIf { it.isNotBlank() } // wrap-check: allow 单行横滑副标题
         FileLocationStorageKind.EXTERNAL_MOUNT -> listOfNotNull(
@@ -282,6 +292,7 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
     val transferSummary by remember(host.remoteTransfers) {
         host.remoteTransfers?.summary ?: flowOf(null)
     }.collectAsStateWithLifecycle(initialValue = null)
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val supportsLocalLinux = LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
     val domain = MaterialTheme.infinityDomainColors
     val newBadge = overview?.newLongTermMemories?.takeIf { it > 0 }?.toString()
@@ -300,7 +311,7 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
         }
         return LibraryNavEntry(
             key = LibraryPageKeys.browse(FileRef(location.id, "/")),
-            icon = location.navIcon(),
+            icon = location.navIcon(isDesktop),
             title = location.title,
             subtitle = location.navSubtitle(accessLost, categorized.retainedSessionCount),
             statusDotColor = statusDot,
@@ -391,7 +402,10 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
             action = LibraryNavEntry(
                 key = LIBRARY_MOUNTS_ACTION_KEY,
                 icon = Icons.Rounded.CreateNewFolder,
-                title = stringResource(Res.string.explorer_action_manage_device_storage),
+                title = stringResource(
+                    if (isDesktop) Res.string.desktop_storage_manage_local
+                    else Res.string.explorer_action_manage_device_storage,
+                ),
                 accentAction = true,
             ),
             onAction = host.onManageMounts,
@@ -663,6 +677,7 @@ internal fun LibraryStrip(host: LibraryPageHost) {
     val groups = rememberLibraryNavGroups(host)
     val selected = libraryRootKey(host.navigator.stack)
     val locations by host.viewModel.locations.collectAsStateWithLifecycle()
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val supportsLocalLinux = LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
     val categorized = remember(locations.locations) { categorizeLibraryLocations(locations.locations) }
     val allEntries = remember(groups) { groups.flatMap { it.entries }.associateBy { it.key } }

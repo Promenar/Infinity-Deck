@@ -12,6 +12,10 @@ import com.promenar.infinity.data.git.GitFileContent
 import com.promenar.infinity.data.git.GitInspectError
 import com.promenar.infinity.data.git.GitInspectResult
 import com.promenar.infinity.data.git.GitInspector
+import com.promenar.infinity.data.git.GitStatus
+import com.promenar.infinity.data.git.GitStatusCache
+import com.promenar.infinity.data.git.GitStatusSnapshot
+import com.promenar.infinity.data.git.GitChangeList
 import com.promenar.infinity.data.git.GitWorkspaceResolution
 import com.promenar.infinity.data.git.GitWorkspaceTarget
 import com.promenar.infinity.data.git.InspectFixtures
@@ -24,6 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -206,6 +212,41 @@ class GitPanelViewModelTest {
         viewModel.open()
         val state = awaitState(viewModel) { it.status is GitLoad.Failed }
         assertThat((state.status as GitLoad.Failed).problem).isEqualTo(GitPanelProblem(GitProblemKind.WORKSPACE_UNAVAILABLE, "目录不可用"))
+    }
+
+    @Test fun `状态缓存切换仓库时清空旧详情并刷新提交列表`() {
+        val statusA = GitStatus(
+            branch = "main", detached = false, head = InspectFixtures.SHA_A, unborn = false,
+            staged = GitChangeList.Empty, unstaged = GitChangeList.Empty, untracked = GitChangeList.Empty,
+            repositoryName = "repo-a",
+        )
+        val statusB = statusA.copy(branch = "dev", head = InspectFixtures.SHA_B, repositoryName = "repo-b")
+        val flow = MutableStateFlow(GitStatusSnapshot(GitInspectResult.Success(statusA), refreshing = false, readAtMillis = 1L))
+        val cache = object : GitStatusCache {
+            override fun observe(sessionId: String, maxAgeMillis: Long): Flow<GitStatusSnapshot> = flow
+            override suspend fun status(sessionId: String, maxAgeMillis: Long): GitInspectResult<GitStatus> =
+                checkNotNull(flow.value.result)
+            override fun invalidate(sessionId: String) = Unit
+            override fun invalidateAll() = Unit
+        }
+        val viewModel = track(GitPanelViewModel("s", service, statusCache = cache))
+        viewModel.open()
+        awaitState(viewModel) { (it.status as? GitLoad.Ready)?.value?.repositoryName == "repo-a" }
+        viewModel.selectTab(GitPanelTab.COMMITS)
+        val log = awaitState(viewModel) { it.log is GitLoad.Ready }.log as GitLoad.Ready
+        viewModel.openCommit(log.value.commits.first())
+        awaitState(viewModel) { it.detail is GitPanelDetail.Commit }
+        val logCountBefore = runner.commands.count { it.argv.contains("log") }
+
+        flow.value = GitStatusSnapshot(GitInspectResult.Success(statusB), refreshing = false, readAtMillis = 2L)
+        val switched = awaitState(viewModel) {
+            (it.status as? GitLoad.Ready)?.value?.repositoryName == "repo-b" &&
+                it.detail == null &&
+                it.log is GitLoad.Ready &&
+                runner.commands.count { cmd -> cmd.argv.contains("log") } > logCountBefore
+        }
+        assertThat(switched.detail).isNull()
+        assertThat(switched.log).isInstanceOf(GitLoad.Ready::class.java)
     }
 }
 

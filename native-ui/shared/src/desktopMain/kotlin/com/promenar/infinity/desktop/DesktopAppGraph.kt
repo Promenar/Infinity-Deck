@@ -178,7 +178,7 @@ class DesktopAppGraph private constructor(
     // 与现有桌面服务使用同一 Room 句柄，仓储写入会进入既有会话观察流。
     val agentRepository = AgentRepository(database.agentDao(), database.agentRuleRevisionDao(), database)
     val parameterSchemeRepository = ParameterSchemeRepository(database.parameterSchemeDao())
-    private val localWorkspaceBindings = LocalWorkspaceBindingStore(database)
+    internal val localWorkspaceBindings = LocalWorkspaceBindingStore(database)
     val sessionRepository: SessionRepository = object :
         SessionRepository(database.sessionDao(), database.messageDao(), database = database) {
         override suspend fun updatePartial(id: String, updates: Map<String, Any?>) {

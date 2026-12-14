@@ -3,6 +3,7 @@ package com.promenar.infinity.recording
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,12 +18,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.desktop.DesktopRecordingRuntime
+import com.promenar.infinity.desktop.nativebridge.MacMicrophoneAuthStatus
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFormat
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.platform.PlatformFormatters
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_recording_mic_denied_desc
+import com.promenar.infinity.resources.desktop_recording_mic_denied_title
+import com.promenar.infinity.resources.desktop_recording_mic_open_settings
+import com.promenar.infinity.resources.desktop_recording_mic_recheck
 import com.promenar.infinity.resources.recording_capture_failed
 import com.promenar.infinity.resources.recording_mode_raw
 import com.promenar.infinity.resources.recording_play_failed
@@ -30,6 +36,7 @@ import com.promenar.infinity.resources.recording_route_unavailable
 import com.promenar.infinity.resources.session_export_failed
 import com.promenar.infinity.resources.session_export_save_failed
 import com.promenar.infinity.resources.session_export_saved
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
 import java.io.File
 import java.nio.file.Files
@@ -95,9 +102,28 @@ internal actual fun formatRecordingShortFileSize(bytes: Long): String =
     PlatformFormatters.formatFileSize(bytes)
 
 @Composable
-internal actual fun rememberMicrophonePermissionRequester(onResult: (Boolean) -> Unit): () -> Unit = {
-    // macOS 在实际打开 16 kHz 录音输入流时由系统自动弹出原生麦克风权限对话框。
-    onResult(true)
+internal actual fun rememberMicrophonePermissionRequester(onResult: (Boolean) -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val latestOnResult by rememberUpdatedState(onResult)
+    return remember(scope) {
+        {
+            scope.launch {
+                val granted = withContext(Dispatchers.IO) {
+                    when (DesktopAudioCaptureSource.microphoneAuthorizationStatus()) {
+                        MacMicrophoneAuthStatus.AUTHORIZED,
+                        MacMicrophoneAuthStatus.UNAVAILABLE,
+                        -> true
+                        MacMicrophoneAuthStatus.NOT_DETERMINED ->
+                            DesktopAudioCaptureSource.requestMicrophoneAuthorization()
+                        MacMicrophoneAuthStatus.DENIED,
+                        MacMicrophoneAuthStatus.RESTRICTED,
+                        -> false
+                    }
+                }
+                latestOnResult(granted)
+            }
+        }
+    }
 }
 
 internal actual suspend fun captureRecordingVoiceprint(
@@ -436,20 +462,45 @@ internal fun RecordingDesktopEntry(
         }
     }
 
-    val host = RecordingUiHost(
-        playback = playback,
-        onBeginCapture = { id ->
-            scope.launch {
-                val hasDevice = withContext(Dispatchers.IO) {
-                    runCatching { DesktopAudioCaptureSource.listInputDevices().isNotEmpty() }.getOrDefault(true)
-                }
-                if (!hasDevice) {
-                    controller.report(RecordingMessage.CAPTURE_FAILED.code)
+    var micPermissionDialogVisible by remember { mutableStateOf(false) }
+    var micPermissionDialogSessionId by remember { mutableStateOf<String?>(null) }
+
+    fun attemptBeginCapture(id: String?) {
+        scope.launch {
+            val authStatus = withContext(Dispatchers.IO) {
+                val initial = DesktopAudioCaptureSource.microphoneAuthorizationStatus()
+                if (initial == MacMicrophoneAuthStatus.NOT_DETERMINED) {
+                    if (DesktopAudioCaptureSource.requestMicrophoneAuthorization()) {
+                        MacMicrophoneAuthStatus.AUTHORIZED
+                    } else {
+                        DesktopAudioCaptureSource.microphoneAuthorizationStatus()
+                    }
                 } else {
-                    controller.capture(id) {}
+                    initial
                 }
             }
-        },
+            if (authStatus == MacMicrophoneAuthStatus.DENIED || authStatus == MacMicrophoneAuthStatus.RESTRICTED) {
+                micPermissionDialogSessionId = id
+                micPermissionDialogVisible = true
+                controller.report(DESKTOP_MSG_PERMISSION_DENIED)
+                return@launch
+            }
+            val hasDevice = withContext(Dispatchers.IO) {
+                runCatching { DesktopAudioCaptureSource.listInputDevices().isNotEmpty() }.getOrDefault(true)
+            }
+            if (!hasDevice) {
+                controller.report(RecordingMessage.CAPTURE_FAILED.code)
+            } else {
+                micPermissionDialogVisible = false
+                micPermissionDialogSessionId = null
+                controller.capture(id) {}
+            }
+        }
+    }
+
+    val host = RecordingUiHost(
+        playback = playback,
+        onBeginCapture = ::attemptBeginCapture,
         onFinishCapture = { controller.finish {} },
         onDiscardCapture = { controller.discardCapture {} },
         onExportRaw = { session ->
@@ -524,6 +575,31 @@ internal fun RecordingDesktopEntry(
         incomingDocument = incomingDocument,
         incomingRevision = incomingRevision,
     )
+
+    if (micPermissionDialogVisible) {
+        val retrySessionId = micPermissionDialogSessionId
+        InfinityConfirmDialog(
+            title = stringResource(Res.string.desktop_recording_mic_denied_title),
+            message = stringResource(Res.string.desktop_recording_mic_denied_desc),
+            confirmText = stringResource(Res.string.desktop_recording_mic_open_settings),
+            cancelText = stringResource(Res.string.desktop_recording_mic_recheck),
+            icon = Icons.Rounded.MicOff,
+            onConfirm = {
+                scope.launch(Dispatchers.IO) {
+                    DesktopAudioCaptureSource.openMicrophonePrivacySettings()
+                }
+            },
+            onCancel = {
+                micPermissionDialogVisible = false
+                micPermissionDialogSessionId = null
+                attemptBeginCapture(retrySessionId)
+            },
+            onDismissRequest = {
+                micPermissionDialogVisible = false
+                micPermissionDialogSessionId = null
+            },
+        )
+    }
 
     if (exportSession != null && !exportActive) {
         val canExportWav = exportSession.audioBytes > 0L && !exportSession.captureRollbackPending

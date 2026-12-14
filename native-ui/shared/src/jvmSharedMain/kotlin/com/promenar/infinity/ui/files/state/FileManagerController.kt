@@ -95,6 +95,8 @@ interface FileManagerController {
     fun goUp()
     fun goTo(path: String)
     fun refresh()
+    /** 列出指定目录子条目（供桌面端树状目录按需展开）；不支持的控制器返回 null。 */
+    suspend fun listChildren(locationId: String, path: String): List<FileItem>? = null
 
     // 排序与视图：切到名称或类型时默认升序，其它默认降序。
     fun setSortKey(key: FileSortKey)

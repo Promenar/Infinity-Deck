@@ -2844,7 +2844,11 @@ class RoomBackupDataSourceTest {
     fun `备份排除本机外部目录并兼容旧包工作区引用`() = runBlocking {
         seedCompleteGraph()
         val external = WorkspaceEntity("local-external", WorkspaceEntity.KIND_SHARED, "手机目录", "/storage/emulated/0/W1B", 1)
-        val linux = WorkspaceEntity("local-linux", WorkspaceEntity.KIND_LINUX_HOME, "容器目录", "/root", 1)
+        val linuxIdentity = com.promenar.infinity.data.repository.PersistentFileIdentity.encode(
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "ino=1",
+        )
+        val linux = WorkspaceEntity("local-linux", WorkspaceEntity.KIND_LINUX_HOME, "容器目录", "/root/demo#$linuxIdentity", 1)
         db.workspaceDao().insert(external)
         db.workspaceDao().insert(linux)
         db.agentDao().update(checkNotNull(db.agentDao().getById("agent-1")).copy(defaultWorkspaceId = external.id))

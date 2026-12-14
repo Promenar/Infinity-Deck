@@ -157,12 +157,19 @@ class RoomBackupDataSource(
 
     private fun stripImportedExternalWorkspaces(payload: DatabaseBackupPayload): DatabaseBackupPayload {
         val rows = payload.rows(WORKSPACE_TABLE)
-        val externalIds = rows.filter {
+        val externalRows = rows.filter {
             it.requiredString("kind") in setOf(WorkspaceEntity.KIND_SHARED, WorkspaceEntity.KIND_LINUX_HOME)
-        }.mapTo(hashSetOf()) { it.requiredString("id") }
-        if (externalIds.isEmpty()) return payload
-        // 重复标识仍属于损坏备份，避免剥离后掩盖自身矛盾的引用。
+        }
+        if (externalRows.isEmpty()) return payload
+        // 重复标识或非法路径仍属于损坏备份，避免剥离后掩盖篡改或自身矛盾的引用。
         validateUnique(payload, WORKSPACE_TABLE, "id")
+        validateCompositeUnique(payload, WORKSPACE_TABLE, listOf("kind", "location"))
+        externalRows.forEach { row ->
+            if (!WorkspaceEntity.isValidLocation(row.requiredString("kind"), row.requiredString("location"))) {
+                throw BackupValidationException("工作区记录的类型或位置无效")
+            }
+        }
+        val externalIds = externalRows.mapTo(hashSetOf()) { it.requiredString("id") }
         return payload.copy(tables = payload.tables.mapValues { (table, entries) ->
             when {
                 table == WORKSPACE_TABLE -> BackupDatabaseRows.select(entries) { it.requiredString("id") !in externalIds }
