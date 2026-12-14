@@ -43,6 +43,22 @@ interface BuiltinExecService {
         capture: SecretCapture? = null,
     ): CommandToolResult
 
+    suspend fun runShell(
+        workspaceRootUuid: String,
+        sessionId: String?,
+        command: String,
+        stdin: String?,
+        timeoutSeconds: Int,
+        live: ToolLiveOutputSink = ToolLiveOutputSink.None,
+        expectedMode: SessionRunMode? = null,
+        attachment: CommandAttachment? = null,
+        capture: SecretCapture? = null,
+        sandboxMode: String? = null,
+        escalationReason: String? = null,
+    ): CommandToolResult = runShell(
+        workspaceRootUuid, sessionId, command, stdin, timeoutSeconds, live, expectedMode, attachment, capture,
+    )
+
     suspend fun runPython(
         workspaceRootUuid: String,
         sessionId: String?,

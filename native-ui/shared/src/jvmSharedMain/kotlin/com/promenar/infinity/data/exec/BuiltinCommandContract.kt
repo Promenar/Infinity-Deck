@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.exec
 
 import com.promenar.infinity.domain.tool.ToolOutputStream
+import com.promenar.infinity.domain.tool.CommandTruncation
 import java.io.File
 
 typealias CommandMemoryWatch = PlatformCommandMemoryWatch
@@ -22,6 +23,7 @@ data class BuiltinCommandRequest(
     val outputLimitOverride: Int? = null,
     val outputTransform: CommandOutputTransform? = null,
     val memoryWatch: (() -> CommandMemoryWatch)? = null,
+    val desktopSandboxMode: String? = null,
 ) {
     override fun toString(): String = "BuiltinCommandRequest(arguments=${argv.size}, timeoutSeconds=$timeoutSeconds, terminal=$terminal)"
 }
@@ -46,6 +48,7 @@ data class BuiltinCommandOutput(
     val memoryPressureCancelled: Boolean = false,
     val peakMemoryBytes: Long? = null,
     val forkEnosysDetected: Boolean = false,
+    val truncation: CommandTruncation = CommandTruncation.HEAD_REMOVED,
 )
 
 /** 运行中命令的外部控制；可在任意线程调用。 */

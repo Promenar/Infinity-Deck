@@ -2,8 +2,12 @@
 // 所有 AppKit 调用投递到主线程；JNI 入口运行在 JVM 线程，统一包裹 @autoreleasepool 防止对象泄漏。
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
+#import <ServiceManagement/ServiceManagement.h>
+#import <UserNotifications/UserNotifications.h>
 #include <jni.h>
 #include <math.h>
+#include <pthread.h>
+#include <sys/time.h>
 
 #define JFN(name) Java_com_promenar_infinity_desktop_nativebridge_MacChromeBridge_##name
 
@@ -280,5 +284,335 @@ JNIEXPORT jstring JNICALL JFN(runtimeInfo)(JNIEnv *env, jclass cls) {
         NSString *out = [NSString stringWithFormat:@"macos=%ld.%ld.%ld appearance=%@",
                          (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion, style];
         return (*env)->NewStringUTF(env, out.UTF8String);
+    }
+}
+
+// ---------- ADE 后台保活、菜单栏托盘（状态点直接叠加在图标角标）、原生通知与开机自启 ----------
+
+static pthread_mutex_t gEventMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t gEventCond = PTHREAD_COND_INITIALIZER;
+static NSMutableArray<NSString *> *gEventQueue = nil;
+static id<NSObject> gKeepAliveToken = nil;
+static NSStatusItem *gStatusItem = nil;
+static id gTrayTarget = nil;
+static id gNotifDelegate = nil;
+static BOOL gNotifInitialized = NO;
+
+static BOOL isPackagedAppBundle(void) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    return bundle.bundleIdentifier.length > 0 && [bundle.bundlePath hasSuffix:@".app"];
+}
+
+static void enqueueHostEvent(NSString *event) {
+    if (!event.length) return;
+    pthread_mutex_lock(&gEventMutex);
+    if (!gEventQueue) gEventQueue = [NSMutableArray array];
+    [gEventQueue addObject:event];
+    pthread_cond_signal(&gEventCond);
+    pthread_mutex_unlock(&gEventMutex);
+}
+
+@interface InfinityTrayActionTarget : NSObject
+- (void)onShowWindow:(id)sender;
+- (void)onNewChat:(id)sender;
+- (void)onOpenBackground:(id)sender;
+- (void)onQuitApp:(id)sender;
+@end
+
+@implementation InfinityTrayActionTarget
+- (void)onShowWindow:(id)sender {
+    [NSApp activateIgnoringOtherApps:YES];
+    [gWin makeKeyAndOrderFront:nil];
+    enqueueHostEvent(@"show");
+}
+- (void)onNewChat:(id)sender {
+    [NSApp activateIgnoringOtherApps:YES];
+    [gWin makeKeyAndOrderFront:nil];
+    enqueueHostEvent(@"new_chat");
+}
+- (void)onOpenBackground:(id)sender {
+    [NSApp activateIgnoringOtherApps:YES];
+    [gWin makeKeyAndOrderFront:nil];
+    enqueueHostEvent(@"background");
+}
+- (void)onQuitApp:(id)sender {
+    enqueueHostEvent(@"quit");
+}
+@end
+
+@interface InfinityNotificationDelegate : NSObject <UNUserNotificationCenterDelegate>
+@end
+
+@implementation InfinityNotificationDelegate
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionSound);
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+didReceiveNotificationResponse:(UNNotificationResponse *)response
+         withCompletionHandler:(void (^)(void))completionHandler {
+    NSString *sessionId = response.notification.request.content.userInfo[@"sessionId"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSApp activateIgnoringOtherApps:YES];
+        [gWin makeKeyAndOrderFront:nil];
+    });
+    if ([sessionId isKindOfClass:[NSString class]] && sessionId.length > 0) {
+        enqueueHostEvent([@"open_session:" stringByAppendingString:sessionId]);
+    } else {
+        enqueueHostEvent(@"show");
+    }
+    completionHandler();
+}
+@end
+
+static NSBezierPath *infinityGlyphPath(void) {
+    // 18x18pt 画布内绘制简洁对称的无限符号路径，笔画 1.85pt，不额外占宽。
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    path.lineWidth = 1.85;
+    path.lineCapStyle = NSLineCapStyleRound;
+    path.lineJoinStyle = NSLineJoinStyleRound;
+    [path moveToPoint:NSMakePoint(9.0, 9.0)];
+    [path curveToPoint:NSMakePoint(16.0, 9.0) controlPoint1:NSMakePoint(11.3, 13.0) controlPoint2:NSMakePoint(16.0, 12.6)];
+    [path curveToPoint:NSMakePoint(9.0, 9.0) controlPoint1:NSMakePoint(16.0, 5.4) controlPoint2:NSMakePoint(11.3, 5.0)];
+    [path curveToPoint:NSMakePoint(2.0, 9.0) controlPoint1:NSMakePoint(6.7, 13.0) controlPoint2:NSMakePoint(2.0, 12.6)];
+    [path curveToPoint:NSMakePoint(9.0, 9.0) controlPoint1:NSMakePoint(2.0, 5.4) controlPoint2:NSMakePoint(6.7, 5.0)];
+    return path;
+}
+
+static NSImage *renderStatusItemImage(int statusLevel) {
+    NSImage *img = [NSImage imageWithSize:NSMakeSize(18.0, 18.0) flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
+        NSBezierPath *glyph = infinityGlyphPath();
+        if (statusLevel == 0) {
+            [NSColor.blackColor setStroke];
+            [glyph stroke];
+            return YES;
+        }
+        [NSColor.labelColor setStroke];
+        [glyph stroke];
+        // 状态点直接叠加在 18x18 图标右下角，先清出微距隔离环再填充高对比状态点，零额外占宽。
+        NSPoint dotCenter = NSMakePoint(14.5, 4.0);
+        CGFloat cutoutR = 3.5;
+        CGFloat dotR = 2.5;
+        NSGraphicsContext *ctx = NSGraphicsContext.currentContext;
+        [ctx saveGraphicsState];
+        ctx.compositingOperation = NSCompositingOperationClear;
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(dotCenter.x - cutoutR, dotCenter.y - cutoutR, cutoutR * 2, cutoutR * 2)] fill];
+        [ctx restoreGraphicsState];
+
+        NSColor *dotColor = statusLevel == 2
+            ? [NSColor colorWithSRGBRed:0.961 green:0.620 blue:0.043 alpha:1.0]
+            : [NSColor colorWithSRGBRed:0.239 green:0.608 blue:0.914 alpha:1.0];
+        [dotColor setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(dotCenter.x - dotR, dotCenter.y - dotR, dotR * 2, dotR * 2)] fill];
+        return YES;
+    }];
+    img.template = (statusLevel == 0);
+    return img;
+}
+
+JNIEXPORT void JNICALL JFN(hideWindow)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (gWin) [gWin orderOut:nil];
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(setKeepAliveActive)(JNIEnv *env, jclass cls, jboolean active, jstring reason) {
+    @autoreleasepool {
+        NSString *reasonStr = toNs(env, reason);
+        if (!reasonStr.length) reasonStr = @"Infinity Deck active background work";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (active) {
+                if (!gKeepAliveToken) {
+                    gKeepAliveToken = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated reason:reasonStr];
+                }
+            } else {
+                if (gKeepAliveToken) {
+                    [NSProcessInfo.processInfo endActivity:gKeepAliveToken];
+                    gKeepAliveToken = nil;
+                }
+            }
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(updateStatusItem)(
+    JNIEnv *env, jclass cls, jint statusLevel,
+    jstring summary, jstring metrics,
+    jstring showLabel, jstring newChatLabel, jstring backgroundLabel, jstring quitLabel
+) {
+    @autoreleasepool {
+        NSString *summaryStr = toNs(env, summary);
+        NSString *metricsStr = toNs(env, metrics);
+        NSString *showStr = toNs(env, showLabel);
+        NSString *newChatStr = toNs(env, newChatLabel);
+        NSString *bgStr = toNs(env, backgroundLabel);
+        NSString *quitStr = toNs(env, quitLabel);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!gTrayTarget) gTrayTarget = [[InfinityTrayActionTarget alloc] init];
+            if (!gStatusItem) {
+                gStatusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+                gStatusItem.button.imagePosition = NSImageOnly;
+            }
+            gStatusItem.button.image = renderStatusItemImage((int)statusLevel);
+            gStatusItem.button.toolTip = metricsStr.length ? [NSString stringWithFormat:@"%@ · %@", summaryStr, metricsStr] : summaryStr;
+
+            NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Infinity Deck"];
+            menu.autoenablesItems = NO;
+
+            NSMenuItem *head = [[NSMenuItem alloc] initWithTitle:summaryStr action:nil keyEquivalent:@""];
+            head.enabled = NO;
+            [menu addItem:head];
+            if (metricsStr.length > 0) {
+                NSMenuItem *stat = [[NSMenuItem alloc] initWithTitle:metricsStr action:nil keyEquivalent:@""];
+                stat.enabled = NO;
+                [menu addItem:stat];
+            }
+            [menu addItem:[NSMenuItem separatorItem]];
+
+            NSMenuItem *showItem = [[NSMenuItem alloc] initWithTitle:showStr action:@selector(onShowWindow:) keyEquivalent:@""];
+            showItem.target = gTrayTarget;
+            [menu addItem:showItem];
+
+            NSMenuItem *newChatItem = [[NSMenuItem alloc] initWithTitle:newChatStr action:@selector(onNewChat:) keyEquivalent:@"n"];
+            newChatItem.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+            newChatItem.target = gTrayTarget;
+            [menu addItem:newChatItem];
+
+            NSMenuItem *bgItem = [[NSMenuItem alloc] initWithTitle:bgStr action:@selector(onOpenBackground:) keyEquivalent:@""];
+            bgItem.target = gTrayTarget;
+            [menu addItem:bgItem];
+
+            [menu addItem:[NSMenuItem separatorItem]];
+
+            NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:quitStr action:@selector(onQuitApp:) keyEquivalent:@"q"];
+            quitItem.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+            quitItem.target = gTrayTarget;
+            [menu addItem:quitItem];
+
+            gStatusItem.menu = menu;
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(removeStatusItem)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (gStatusItem) {
+                [NSStatusBar.systemStatusBar removeStatusItem:gStatusItem];
+                gStatusItem = nil;
+            }
+            if (gKeepAliveToken) {
+                [NSProcessInfo.processInfo endActivity:gKeepAliveToken];
+                gKeepAliveToken = nil;
+            }
+        });
+        pthread_mutex_lock(&gEventMutex);
+        pthread_cond_broadcast(&gEventCond);
+        pthread_mutex_unlock(&gEventMutex);
+    }
+}
+
+JNIEXPORT jstring JNICALL JFN(waitHostEvent)(JNIEnv *env, jclass cls, jint timeoutMs) {
+    @autoreleasepool {
+        NSString *event = nil;
+        pthread_mutex_lock(&gEventMutex);
+        if (!gEventQueue.count && timeoutMs > 0) {
+            struct timeval tv;
+            gettimeofday(&tv, NULL);
+            int64_t totalUsec = (int64_t)tv.tv_sec * 1000000LL + tv.tv_usec + (int64_t)timeoutMs * 1000LL;
+            struct timespec ts;
+            ts.tv_sec = (time_t)(totalUsec / 1000000LL);
+            ts.tv_nsec = (long)((totalUsec % 1000000LL) * 1000LL);
+            pthread_cond_timedwait(&gEventCond, &gEventMutex, &ts);
+        }
+        if (gEventQueue.count > 0) {
+            event = gEventQueue[0];
+            [gEventQueue removeObjectAtIndex:0];
+        }
+        pthread_mutex_unlock(&gEventMutex);
+        return event ? (*env)->NewStringUTF(env, event.UTF8String) : NULL;
+    }
+}
+
+JNIEXPORT void JNICALL JFN(requestNotificationPermission)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        if (!isPackagedAppBundle()) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @try {
+                UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+                if (!gNotifDelegate) gNotifDelegate = [[InfinityNotificationDelegate alloc] init];
+                center.delegate = gNotifDelegate;
+                if (!gNotifInitialized) {
+                    gNotifInitialized = YES;
+                    [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge)
+                                          completionHandler:^(BOOL granted, NSError * _Nullable error) {}];
+                }
+            } @catch (NSException *exception) {
+                // 非打包环境或系统通知守护不可用时静默降级，不中断主应用。
+            }
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(postNotification)(JNIEnv *env, jclass cls, jstring identifier, jstring title, jstring body, jstring sessionId) {
+    @autoreleasepool {
+        if (!isPackagedAppBundle()) return;
+        NSString *idStr = toNs(env, identifier);
+        NSString *titleStr = toNs(env, title);
+        NSString *bodyStr = toNs(env, body);
+        NSString *sessionStr = toNs(env, sessionId);
+        if (!idStr.length) idStr = NSUUID.UUID.UUIDString;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @try {
+                UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+                if (!gNotifDelegate) gNotifDelegate = [[InfinityNotificationDelegate alloc] init];
+                center.delegate = gNotifDelegate;
+                UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+                content.title = titleStr;
+                content.body = bodyStr;
+                content.sound = UNNotificationSound.defaultSound;
+                if (sessionStr.length > 0) {
+                    content.userInfo = @{ @"sessionId": sessionStr };
+                }
+                UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:idStr content:content trigger:nil];
+                [center addNotificationRequest:req withCompletionHandler:^(NSError * _Nullable error) {}];
+            } @catch (NSException *exception) {
+                // 静默降级
+            }
+        });
+    }
+}
+
+JNIEXPORT jboolean JNICALL JFN(setLaunchAtLogin)(JNIEnv *env, jclass cls, jboolean enabled) {
+    @autoreleasepool {
+        if (!isPackagedAppBundle()) return JNI_FALSE;
+        if (@available(macOS 13.0, *)) {
+            @try {
+                NSError *err = nil;
+                SMAppService *svc = SMAppService.mainAppService;
+                BOOL ok = enabled ? [svc registerAndReturnError:&err] : [svc unregisterAndReturnError:&err];
+                return ok ? JNI_TRUE : JNI_FALSE;
+            } @catch (NSException *exception) {
+                return JNI_FALSE;
+            }
+        }
+        return JNI_FALSE;
+    }
+}
+
+JNIEXPORT jboolean JNICALL JFN(isLaunchAtLoginEnabled)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        if (!isPackagedAppBundle()) return JNI_FALSE;
+        if (@available(macOS 13.0, *)) {
+            @try {
+                return SMAppService.mainAppService.status == SMAppServiceStatusEnabled ? JNI_TRUE : JNI_FALSE;
+            } @catch (NSException *exception) {
+                return JNI_FALSE;
+            }
+        }
+        return JNI_FALSE;
     }
 }

@@ -67,7 +67,7 @@ object SystemPromptSections {
         val userSkills = if (linux) "/mnt/skills" else builtinUserSkillsPath?.takeIf(String::isNotBlank) ?: "\$INFINITY_SKILLS"
         appendRuntimeIdentity(modelId, "智能体", isDesktop)
         if (isDesktop) {
-            appendLine("- 本会话运行模式：macOS 桌面内置（Seatbelt 沙箱）；权限档：${if (mode == com.promenar.infinity.domain.model.ExecutionMode.WORKSPACE) "按风险审批" else "免批准"}。")
+            appendLine("- 本会话运行模式：macOS 桌面内置（默认使用 Seatbelt 沙箱）；权限档：${if (mode == com.promenar.infinity.domain.model.ExecutionMode.WORKSPACE) "按风险审批" else "免批准"}。")
             appendLine("- 应用工作区：$root（命令中使用 \$INFINITY_WORKSPACE）；文件工具和命令使用同一真实路径，相对路径从此处解析。")
             appendLine("- 成果文件按项目规则放入工作区中的合适子目录。")
             appendLine("- 用户技能：$userSkills（命令中通过 \$INFINITY_SKILLS 只读访问）；目录型工作区的项目技能：${root.trimEnd('/')}/.agents/skills；私有会话不扫描项目技能。")
@@ -103,7 +103,10 @@ object SystemPromptSections {
         runMode: SessionRunMode = SessionRunMode.BUILTIN,
         isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
     ): String =
-        if (isDesktop) "shell_exec 在 macOS Seatbelt 沙箱中使用 /bin/zsh。PATH 优先采用宿主机登录 PATH，并补入已安装的 Homebrew 与用户 CLI 目录；用 command -v 核对命令入口。\$INFINITY_WORKSPACE 与 \$TMPDIR 可写，真实家目录（\$HOME）默认只读，~/.ssh、钥匙串、应用数据库与凭据由内核沙箱隔离。\$INFINITY_SKILLS 是只读用户技能目录。"
+        if (isDesktop) "shell_exec 在 macOS 使用 /bin/zsh，普通命令和后台命令使用真实 PTY。前台默认 15 秒让出，可用 job_wait 等待、job_input 继续交互或 job_stop 停止。前台传 stdin 或 capture_secret 时使用独立管道，capture_secret 可捕获标准输出或文件到会话保密库。" +
+            "PATH 优先采用宿主机登录 PATH，并补入已安装的 Homebrew 与用户 CLI 目录；用 command -v 核对命令入口。" +
+            "Seatbelt 默认按读写选择 READ_ONLY 或 WORKSPACE_WRITE。WORKSPACE_WRITE 开放 \$INFINITY_WORKSPACE、\$TMPDIR 和已启用的开发缓存；显式授权目录按设置开放。\$INFINITY_SKILLS 默认只读，凭据、钥匙串和应用关键数据受保护。" +
+            "brew、docker、xcodebuild 等确需宿主能力或访问未授权路径时，传 sandbox_mode=\"unrestricted\" 与 escalation_reason 说明目的。"
         else if (runMode == SessionRunMode.LINUX) LINUX_SHELL_POINTER +
             if (state is LinuxRuntimeState.Ready) "" else "当前 Linux 环境不可用，需由用户在会话中修复或手动切换模式。"
         else "shell_exec 在本会话固定使用系统 /system/bin/sh；不能安装系统软件包。临时文件请用 \$TMPDIR（Android 无可写 /tmp）；命令起始目录 \$INFINITY_WORKSPACE 与文件工具使用同一套真实 Android 路径，命令输出直接保留真实路径。"
@@ -124,18 +127,19 @@ object SystemPromptSections {
             appendLine("- Linux rootfs 变更在按风险审批档需审批，免批准档免批。Linux 装包属正常使用，/root 不进入备份。")
         }
         if (isDesktop) {
-            appendLine("- shell_exec、python_exec 与 git_exec 都受 macOS Seatbelt 内核沙箱限制。仅工作区和受控临时目录可写，用户技能仅可读，应用数据库、偏好、日志与凭据隔离。SSH 在远端执行。")
+            appendLine("- shell_exec、python_exec 与 git_exec 默认受 macOS Seatbelt 内核沙箱限制。WORKSPACE_WRITE 允许工作区、受控临时目录与配置中的开发缓存；显式授权目录按设置开放。用户技能默认只读，应用数据库、偏好、日志与凭据受保护。SSH 在远端执行。")
         } else {
             appendLine("- 内置 shell_exec、python_exec 与 Linux 命令以应用 Android UID 运行，有权访问应用数据。按风险审批是工具策略，无进程路径沙盒。termux_exec 用 Termux 身份，SSH 在远端执行。")
         }
         if (mode == com.promenar.infinity.domain.model.ExecutionMode.WORKSPACE) {
             if (isDesktop) {
                 appendLine("- 按风险审批档：严格解析的零副作用只读 shell_exec 与安全只读 git_exec 免批。其余命令、SSH 执行与交互、SFTP 传输、browser_eval、job_input、删除和工作区外文件写入需审批。")
+                appendLine("- shell_exec 的 sandbox_mode=\"unrestricted\" 请求宿主无沙箱执行，每次逐次确认，常规命令限时授权不适用。申请时用 escalation_reason 说明所需权限及用途。")
             } else {
                 appendLine("- 按风险审批档：严格解析的零副作用只读 shell_exec 命令免批，其余 shell_exec、python_exec、termux_exec、SSH 执行与交互、SFTP 传输、browser_eval、job_input、删除和工作区外写入需审批。")
             }
         } else {
-            appendLine(if (isDesktop) "- 免批准档：常规命令、删除与工作区外文件写入免逐次审批；命令仍受 Seatbelt 路径限制。" else "- 免批准档：常规命令、删除与工作区外写入免逐次审批。")
+            appendLine(if (isDesktop) "- 免批准档：常规命令、删除与工作区外文件写入免逐次审批。默认命令仍受 Seatbelt 路径限制；shell_exec 显式请求 sandbox_mode=\"unrestricted\" 时直接在宿主执行。" else "- 免批准档：常规命令、删除与工作区外写入免逐次审批。")
         }
         appendLine("- 审批被拒后不得重试同一操作或改换参数、工具、环境或子代理绕过。")
         appendLine(if (isDesktop) "- 两档均硬拦截工具策略识别的针对系统根、应用数据根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。" else "- 两档均硬拦截针对系统根、Android 共享存储根、应用数据根、Linux 系统根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。")
@@ -194,7 +198,7 @@ object SystemPromptSections {
             appendLine("### 保密信息输入与输出")
             appendLine("- 需要用户提供密码、令牌或密钥时调用 request_secret，不要用 ask_user 或普通消息索取，不要让用户粘贴到聊天里。默认阻塞等待，须单独调用，同批其它调用不会执行。")
             if (isDesktop) {
-                appendLine("- 命令可以用同名环境变量 \$NAME 引用会话保密库中的保密值，需要交给用户时调用 show_secret。")
+                appendLine("- 用 capture_secret 从前台命令的标准输出或文件捕获保密值。后续用同名环境变量 \$NAME 引用，需要交给用户时调用 show_secret。")
             } else {
                 appendLine("- 命令会产生保密信息时用 capture_secret 捕获到本会话保密库，后续用同名环境变量 \$NAME 引用，需要交给用户时调用 show_secret。")
             }

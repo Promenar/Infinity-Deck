@@ -894,6 +894,7 @@ internal fun ApprovalKindBand(
     modifier: Modifier = Modifier,
     /** 完整授权目标；Linux 会话的命令据此显示为 Linux 命令。 */
     executionTarget: String? = null,
+    hostEscalation: Boolean = false,
 ) {
     val backend = CommandToolClassification.backendFor(toolName, ToolExecutionTargets.runsInLinux(executionTarget))
     val label = approvalKindLabelResource(toolName, executionTarget)
@@ -905,8 +906,15 @@ internal fun ApprovalKindBand(
     val comfyManagement = isComfyManagementTool(toolName)
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
-    val accent = if (backend != null) scheme.primary else scheme.onSurfaceVariant
+    val escalationAmber = MaterialTheme.infinityDomainColors.warning
+    val accent = when {
+        hostEscalation -> escalationAmber
+        backend != null -> scheme.primary
+        else -> scheme.onSurfaceVariant
+    }
     val band = when {
+        hostEscalation && dark -> escalationAmber.copy(alpha = 0.16f).compositeOver(InfinityObsidianDialogContainer)
+        hostEscalation -> escalationAmber.copy(alpha = 0.12f).compositeOver(scheme.surfaceContainerLow)
         dark && backend != null -> scheme.primary.copy(alpha = 0.12f).compositeOver(InfinityObsidianDialogContainer)
         dark -> InfinityObsidianDialogChip
         backend != null -> scheme.primary.copy(alpha = 0.10f).compositeOver(scheme.surfaceContainerLow)
@@ -924,6 +932,7 @@ internal fun ApprovalKindBand(
     ) {
         Icon(
             imageVector = when {
+                hostEscalation -> Icons.Rounded.Warning
                 transfer -> Icons.Rounded.ImportExport
                 remoteMount -> Icons.Rounded.CloudUpload
                 backend != null -> Icons.Rounded.Terminal
@@ -939,14 +948,14 @@ internal fun ApprovalKindBand(
         )
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(label),
+                if (hostEscalation) "宿主无沙箱提权请求" else stringResource(label),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (backend != null) accent else scheme.onSurface,
+                color = if (hostEscalation || backend != null) accent else scheme.onSurface,
                 maxLines = 1,
                 softWrap = false,
             )
-            if (!where.isNullOrBlank()) {
+            if (!hostEscalation && !where.isNullOrBlank()) {
                 Text(
                     text = " $InfinityMetaSeparator $where",
                     style = MaterialTheme.typography.bodySmall,
@@ -956,8 +965,11 @@ internal fun ApprovalKindBand(
                 )
             }
         }
-        // 位置已写明类别（如“访问授权”）时不再重复同名风险标签。
-        if (riskLabel.isNotBlank() && riskLabel != where) ApprovalTag(riskLabel)
+        if (hostEscalation) {
+            ApprovalTag("UNRESTRICTED_HOST（仅本次）")
+        } else if (riskLabel.isNotBlank() && riskLabel != where) {
+            ApprovalTag(riskLabel)
+        }
     }
 }
 
@@ -1116,6 +1128,30 @@ private fun ApprovalCallBody(call: ApprovalDisplayCall, description: String, pen
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ApprovalCallTitle(call.name, pending)
+        if (preview?.hostEscalation == true && !preview.escalationReason.isNullOrBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = InfinityShapeTokens.Field,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "智能体说明的提权原因",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = preview.escalationReason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
         ApprovalReason(description)
         if (call.schedule != null) {
             ScheduleApprovalBlock(call.schedule)
@@ -1308,6 +1344,8 @@ fun ApprovalCard(
         mutableStateOf(false)
     }
     val dark = MaterialTheme.infinityDomainColors.isDark
+    val hostEscalation = first?.preview?.hostEscalation == true
+    val escalationAmber = MaterialTheme.infinityDomainColors.warning
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1319,7 +1357,11 @@ fun ApprovalCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             1.dp,
-            if (dark) InfinityPureWhite.copy(alpha = 0.13f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            when {
+                hostEscalation -> escalationAmber.copy(alpha = if (dark) 0.45f else 0.40f)
+                dark -> InfinityPureWhite.copy(alpha = 0.13f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            },
         ),
         tonalElevation = InfinityElevation.Level0,
     ) {
@@ -1334,6 +1376,7 @@ fun ApprovalCard(
                 where = first?.let { approvalCallWhere(it) },
                 riskLabel = first?.riskLabel.orEmpty(),
                 executionTarget = first?.executionTarget,
+                hostEscalation = hostEscalation,
             )
             Column(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
@@ -1369,6 +1412,7 @@ fun ApprovalCard(
                             stringResource(if (access.readWrite) Res.string.knowledge_access_approve_rw else Res.string.knowledge_access_approve_ro)
                         }
                         when {
+                            currentCall?.preview?.hostEscalation == true -> "批准本次提权执行"
                             knowledgeApprove != null -> knowledgeApprove
                             currentCall?.name == "remote_mount_archive" -> stringResource(Res.string.remote_mount_approval_approve_archive)
                             currentCall?.name == "remote_mount_download" -> stringResource(Res.string.remote_mount_approval_approve_download)

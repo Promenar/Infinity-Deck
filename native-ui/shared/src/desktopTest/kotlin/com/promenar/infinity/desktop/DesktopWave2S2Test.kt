@@ -78,7 +78,7 @@ class DesktopWave2S2Test {
                         assertTrue(request.messages.any { it.role == "user" && it.content.contains("6 * 7") })
                         assertTrue(request.tools.orEmpty().any { it.function.name == "calculator" })
                         val system = request.messages.filter { it.role == "system" }.joinToString("\n") { it.content }
-                        assertTrue("macOS 桌面内置（Seatbelt 沙箱）" in system)
+                        assertTrue("macOS 桌面内置（默认使用 Seatbelt 沙箱）" in system)
                         assertTrue(expectedWorkspace in system)
                         assertTrue(expectedSkills in system)
                         assertFalse("/mnt/skills" in system)

@@ -4,10 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.ui.common.motion.PlatformRuntimeShader
 
 @Composable expect fun PlatformSystemBarEffect(darkTheme: Boolean)
 @Composable expect fun PlatformDialogWindowEffect(dimAmount: Float = 0.5f, fullscreen: Boolean = false)
+expect fun platformConfirmDialogProperties(usePlatformDefaultWidth: Boolean = false): DialogProperties
 @Composable expect fun PlatformKeepScreenOnEffect(enabled: Boolean)
 
 enum class PlatformHapticKind { Tap, Confirm, Reject, Segment, LongPress, Success, Warning, Error }

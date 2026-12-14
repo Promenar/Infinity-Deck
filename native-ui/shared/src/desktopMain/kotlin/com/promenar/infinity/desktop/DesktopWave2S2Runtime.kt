@@ -137,6 +137,7 @@ class DesktopWave2S2Runtime internal constructor(
     private val ledger = ToolExecutionLedgerRepository(database)
     internal val grants = TimedApprovalGrantStore(scope)
     internal val vault = SessionSecretVault()
+    private val commandRedactor = com.promenar.infinity.data.secret.SecretOutputRedactor(vault)
     private val activeExecs = ExecRunRegistry()
     private val keepAlive = object : ExecKeepAlive {
         override suspend fun <T> hold(run: ExecRunInfo, stop: () -> Unit, block: suspend () -> T): ExecHeld<T> {
@@ -149,7 +150,11 @@ class DesktopWave2S2Runtime internal constructor(
     val sshPrompts = com.promenar.infinity.data.ssh.SshUserPromptBroker()
     internal val ssh = SshRuntime(graph.sshHostStore, liveOutput = live, vault = vault)
     private val userSkillsDir = graph.platformPaths.filesDir.resolve("agent_skills")
-    private val runner = DesktopS2CommandExecutor(graph.seatbeltExecutor, paths, userSkillsDir = userSkillsDir)
+    private val runner = DesktopS2CommandExecutor(
+        graph.seatbeltExecutor, paths, userSkillsDir = userSkillsDir,
+        writableCachePathsProvider = { home -> graph.settingsStore.state.value.resolveWritableCachePaths(home) },
+        customAuthorizedPathsProvider = { graph.settingsStore.state.value.resolveCustomAuthorizedPaths() },
+    )
     private val searchClient = HttpClient(OkHttp) { engine { preconfigured = http } }
     private val search = WebSearchContextProvider(graph.platformServices.preferences.open("infinity_search"), searchClient, graph.secretStore)
     private val workspace = graph.indexedWorkspace
@@ -193,7 +198,7 @@ class DesktopWave2S2Runtime internal constructor(
         isSessionGenerating = { generationCoordinator.isSessionBusy(it) },
     )
     val builtinExecService: com.promenar.infinity.data.exec.BuiltinExecService =
-        DesktopBuiltinExecService(runner, ::workingDirectory, ::runMode, vault)
+        DesktopBuiltinExecService(runner, ::workingDirectory, ::runMode, vault, commandRedactor)
     val backgroundJobManager = BackgroundJobManager(
         scope, BackgroundJobStore(paths.dataDir.resolve("background-jobs")), paths.cachesDir.resolve("job-runs"), runner,
         prepareWorkspace = { job ->
@@ -211,6 +216,7 @@ class DesktopWave2S2Runtime internal constructor(
         sessionMode = ::runMode,
         liveOutput = live,
         vault = vault,
+        redactor = commandRedactor,
     )
 
     private val mediaViewer = WorkspaceMediaViewer(graph.s2WorkspaceFiles, DesktopMediaViewPreprocessor(graph.s2WorkspaceFiles))

@@ -31,6 +31,7 @@ import com.promenar.infinity.data.remote.mcp.DesktopChromeMcpPreset
 import com.promenar.infinity.data.remote.mcp.McpEndpointPolicy
 import com.promenar.infinity.data.skills.AgentSkillStore
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.desktop.DesktopKeepAliveSnapshot
 import com.promenar.infinity.domain.generation.DEFAULT_STREAM_RETRY_LIMIT
 import com.promenar.infinity.domain.generation.MAX_STREAM_RETRY_LIMIT
 import com.promenar.infinity.domain.generation.STREAM_RETRY_LIMIT_KEY
@@ -75,7 +76,6 @@ import com.promenar.infinity.resources.production_tool_update_desc
 import com.promenar.infinity.resources.settings_default_user_name
 import com.promenar.infinity.resources.desktop_mcp_chrome_desc
 import com.promenar.infinity.resources.skill_agent_task
-import com.promenar.infinity.resources.desktop_mcp_chrome_desc
 import com.promenar.infinity.resources.skill_agent_task_desc
 import com.promenar.infinity.resources.skill_calculator
 import com.promenar.infinity.resources.skill_calculator_desc
@@ -179,6 +179,8 @@ import com.promenar.infinity.ui.settings.BackupSettingsScreen
 import com.promenar.infinity.ui.settings.BackupViewModel
 import com.promenar.infinity.ui.settings.BuiltinToolEntry
 import com.promenar.infinity.ui.settings.DefaultModelsScreen
+import com.promenar.infinity.ui.settings.DesktopKeepAliveSettingsSection
+import com.promenar.infinity.ui.settings.DesktopSandboxSettingsScreen
 import com.promenar.infinity.ui.settings.DesktopSshSettingsScreen
 import com.promenar.infinity.ui.settings.McpServerConfigError
 import com.promenar.infinity.ui.settings.McpServerEntry
@@ -241,6 +243,7 @@ fun DesktopSettingsHost(
     themePreferenceStore: ThemePreferenceStore,
     mainTabsState: MainTabsState,
     externalRouteRequest: Pair<String, Int>? = null,
+    keepAliveSnapshot: StateFlow<DesktopKeepAliveSnapshot>? = null,
     onOpenSession: (String) -> Unit,
     onOpenLibraryMemory: () -> Unit,
     onOpenKnowledgeGraph: (String?) -> Unit,
@@ -406,20 +409,42 @@ fun DesktopSettingsHost(
 
     val activeSelectRoot = remember { arrayOfNulls<(String) -> Unit>(1) }
     val activePaneNavigator = remember { arrayOfNulls<SettingsNavigator>(1) }
+    var pendingExternalRoute by remember { mutableStateOf<String?>(null) }
 
-    val openRequestedRoute: (String) -> Unit = remember(handleOutsideRoute) {
+    val openRequestedRoute: (String) -> Boolean = remember(handleOutsideRoute) {
         { route ->
             val clean = route.trim()
-            if (clean.isNotEmpty()) {
-                when {
-                    clean.startsWith("chat_hero/") ||
-                        clean.startsWith("ssh_terminal/") ||
-                        clean.startsWith("knowledge_graph") -> handleOutsideRoute(clean)
-                    clean in SettingsPaneRoots -> {
-                        val select = activeSelectRoot[0]
-                        if (select != null) select(clean) else activePaneNavigator[0]?.open(clean)
+            when {
+                clean.isEmpty() -> true
+                clean.startsWith("chat_hero/") ||
+                    clean.startsWith("ssh_terminal/") ||
+                    clean.startsWith("knowledge_graph") -> {
+                    handleOutsideRoute(clean)
+                    true
+                }
+                clean in SettingsPaneRoots -> {
+                    val select = activeSelectRoot[0]
+                    val nav = activePaneNavigator[0]
+                    when {
+                        select != null -> {
+                            select(clean)
+                            true
+                        }
+                        nav != null -> {
+                            nav.open(clean)
+                            true
+                        }
+                        else -> false
                     }
-                    else -> activePaneNavigator[0]?.open(clean)
+                }
+                else -> {
+                    val nav = activePaneNavigator[0]
+                    if (nav != null) {
+                        nav.open(clean)
+                        true
+                    } else {
+                        false
+                    }
                 }
             }
         }
@@ -427,7 +452,9 @@ fun DesktopSettingsHost(
 
     LaunchedEffect(externalRouteRequest) {
         val (route, _) = externalRouteRequest ?: return@LaunchedEffect
-        openRequestedRoute(route)
+        if (!openRequestedRoute(route)) {
+            pendingExternalRoute = route
+        }
     }
 
     val registerSettingsGraph: NavGraphBuilder.(SettingsNavigator) -> Unit = { navigator ->
@@ -436,6 +463,7 @@ fun DesktopSettingsHost(
             navigator = navigator,
             graph = graph,
             themePreferenceStore = themePreferenceStore,
+            keepAliveSnapshot = keepAliveSnapshot,
             providerViewModel = providerViewModel,
             tokenUsageViewModel = tokenUsageViewModel,
             ragViewModel = ragViewModel,
@@ -519,6 +547,12 @@ fun DesktopSettingsHost(
                 registerSettingsGraph(navigator)
             }
         }
+        LaunchedEffect(pendingExternalRoute, twoPane, settingsRootValid) {
+            val route = pendingExternalRoute ?: return@LaunchedEffect
+            if (openRequestedRoute(route)) {
+                pendingExternalRoute = null
+            }
+        }
     }
 }
 
@@ -538,6 +572,7 @@ private val DESKTOP_VALID_SETTINGS_ROOTS = setOf(
     NavDestinations.RAG_DEBUG,
     NavDestinations.TOKEN_USAGE,
     NavDestinations.SSH_CONFIG,
+    NavDestinations.DESKTOP_SANDBOX,
     NavDestinations.NETWORK_ACCESS,
     NavDestinations.KEYCHAIN,
     NavDestinations.BACKGROUND_ACTIVITY,
@@ -550,6 +585,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
     navigator: SettingsNavigator,
     graph: DesktopAppGraph,
     themePreferenceStore: ThemePreferenceStore,
+    keepAliveSnapshot: StateFlow<DesktopKeepAliveSnapshot>?,
     providerViewModel: ProviderSettingsViewModel,
     tokenUsageViewModel: TokenUsageViewModel,
     ragViewModel: RagViewModel,
@@ -805,6 +841,16 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
         }
     }
 
+    composablePage(NavDestinations.DESKTOP_SANDBOX) { entry ->
+        navigator.Page(entry) {
+            DesktopSandboxSettingsScreen(
+                graph = graph,
+                onBack = { navigator.back() },
+                onNotify = onNotify,
+            )
+        }
+    }
+
     composablePage(NavDestinations.BACKGROUND_ACTIVITY) { entry ->
         navigator.Page(entry) {
             val sessionTitles = remember(graph) {
@@ -812,12 +858,20 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
                     rows.associate { it.id to it.title }
                 }
             }
+            val liveKeepAlive = keepAliveSnapshot?.collectAsState()?.value ?: DesktopKeepAliveSnapshot()
             BackgroundActivitySettingsScreen(
                 backgroundJobController = graph.backgroundJobManager,
                 scheduledTaskController = graph.scheduledTaskController,
                 sessionTitles = sessionTitles,
                 onBack = { navigator.back() },
                 onOpenSession = onOpenSession,
+                desktopKeepAliveSlot = {
+                    DesktopKeepAliveSettingsSection(
+                        graph = graph,
+                        snapshot = liveKeepAlive,
+                        onNotify = onNotify,
+                    )
+                },
             )
         }
     }

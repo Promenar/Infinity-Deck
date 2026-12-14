@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.platform.PlatformDialogWindowEffect
+import com.promenar.infinity.platform.platformConfirmDialogProperties
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
@@ -50,6 +51,7 @@ import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityShapes
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -78,7 +80,7 @@ fun InfinityConfirmDialog(
     confirmEnabled: Boolean = true,
     cancelEnabled: Boolean = true,
     onDismissRequest: () -> Unit = onCancel,
-    properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+    properties: DialogProperties = platformConfirmDialogProperties(usePlatformDefaultWidth = false),
     icon: ImageVector? = null,
     /** 多段元数据正文：非空时取代 [message]。 */
     messageSegments: List<String>? = null,
@@ -89,21 +91,23 @@ fun InfinityConfirmDialog(
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         CompositionLocalProvider(LocalRowHeightGroup provides null) {
             PlatformDialogWindowEffect(dimAmount = DIALOG_DIM_AMOUNT)
-            // 预览与截图只渲染首帧，直接从终态开始。
-            val settled = LocalInspectionMode.current
+            // 预览、截图与开启系统减少动态效果时直接从终态开始。
+            val settled = LocalInspectionMode.current || LocalDesktopReduceMotion.current
             val alpha = remember { Animatable(if (settled) 1f else 0f) }
             val scale = remember { Animatable(if (settled) 1f else DIALOG_ENTER_SCALE) }
             LaunchedEffect(Unit) {
-                launch { alpha.animateTo(1f, tween(DIALOG_FADE_MILLIS)) }
-                launch { scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+                if (!settled) {
+                    launch { alpha.animateTo(1f, tween(DIALOG_FADE_MILLIS)) }
+                    launch { scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+                }
             }
             val dialogWidthModifier = if (properties.usePlatformDefaultWidth) {
                 Modifier
             } else {
                 Modifier
-                    .fillMaxWidth()
                     .padding(horizontal = 24.dp)
                     .widthIn(max = 360.dp)
+                    .fillMaxWidth()
             }
             InfinityConfirmDialogCard(
                 title = title,

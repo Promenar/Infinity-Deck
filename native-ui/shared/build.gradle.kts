@@ -90,7 +90,7 @@ val nativeJavaHome = providers.systemProperty("java.home")
 val buildMacChromeDylib = tasks.register<CompileMacNativeDylib>("buildMacChromeDylib") {
     sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/macchrome/MacChrome.m"))
     libraryName.set("macchrome")
-    frameworks.set(listOf("Cocoa", "QuartzCore"))
+    frameworks.set(listOf("Cocoa", "QuartzCore", "ServiceManagement", "UserNotifications"))
     extraFlags.set(listOf("-fobjc-arc"))
     outputFile.set(macNativeDirectory.map { it.file("libmacchrome.dylib") })
 }

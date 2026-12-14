@@ -411,7 +411,11 @@ class BackgroundJobManager(
             store.put(it); active[id]=Active().also { handle -> handle.sshControl = sshControl; handle.control.logStartedAtMillis = it.startedAtMillis }; publish()
         }
     }
-    suspend fun startBuiltin(sessionId:String, workspaceRootUuid:String, kind:BackgroundJobRunner, source:String, stdin:String?, minutes:Int, action:BackgroundJobExitAction, expectedMode: com.promenar.infinity.domain.model.SessionRunMode? = null, title:String? = null):BackgroundJobRecord = scope.async(Dispatchers.IO) { admitted(sessionId) {
+    suspend fun startBuiltin(
+        sessionId: String, workspaceRootUuid: String, kind: BackgroundJobRunner, source: String, stdin: String?,
+        minutes: Int, action: BackgroundJobExitAction, expectedMode: com.promenar.infinity.domain.model.SessionRunMode? = null,
+        title: String? = null, desktopSandboxMode: String? = null,
+    ): BackgroundJobRecord = scope.async(Dispatchers.IO) { admitted(sessionId) {
         initialize()
         require(kind in setOf(BackgroundJobRunner.SHELL, BackgroundJobRunner.PYTHON, BackgroundJobRunner.LINUX))
         val mode = sessionMode(sessionId) ?: throw JobAccessException("EXEC_RUN_MODE_REQUIRED", messages(RunModeMessage.MODE_REQUIRED))
@@ -463,6 +467,7 @@ class BackgroundJobManager(
                             original.request.copy(
                                 environment = original.request.environment + commandEnvironment,
                                 outputTransform = redactor?.let { secretCommandOutput(sessionId, it) },
+                                desktopSandboxMode = desktopSandboxMode ?: original.request.desktopSandboxMode,
                             ),
                             close = { try { original.close() } finally { releaseProxySecrets() } },
                             afterRun = original.afterRun,
@@ -694,7 +699,8 @@ class BackgroundJobManager(
             val rawTail = if (output == null) withContext(Dispatchers.IO) { readJobLogTail(logFile(record)) } else null
             val fields = kotlinx.serialization.json.buildJsonObject {
                 put("runtime", kotlinx.serialization.json.JsonPrimitive(if (kind == BackgroundJobRunner.LINUX) "linux" else "system"))
-                put("stderr_merged", kotlinx.serialization.json.JsonPrimitive(kind == BackgroundJobRunner.LINUX))
+                put("stderr_merged", kotlinx.serialization.json.JsonPrimitive(kind == BackgroundJobRunner.LINUX ||
+                    com.promenar.infinity.platform.defaultPlatformCapabilities().isDesktop && handle.control.terminalText != null))
                 put("state", kotlinx.serialization.json.JsonPrimitive("running")); put("job_id", kotlinx.serialization.json.JsonPrimitive(record.id))
                 put("yielded_after_seconds", kotlinx.serialization.json.JsonPrimitive(((now() - record.startedAtMillis).coerceAtLeast(0) / 1000)))
                 put("workspace_mode", kotlinx.serialization.json.JsonPrimitive("direct_reconcile_on_exit"))
@@ -707,7 +713,9 @@ class BackgroundJobManager(
                 stdout = output?.stdout ?: rawTail?.text.orEmpty(),
                 stderr = output?.stderr.orEmpty(), stdoutOriginalLength = output?.stdoutOriginalLength ?: rawTail?.takeUnless { it.truncated }?.text?.length?.toLong(),
                 stderrOriginalLength = output?.stderrOriginalLength ?: 0, stdoutTruncated = output?.stdoutTruncated ?: rawTail?.truncated ?: false,
-                stderrTruncated = output?.stderrTruncated ?: false, backendFields = fields,
+                stderrTruncated = output?.stderrTruncated ?: false,
+                removedWhenTruncated = output?.truncation ?: com.promenar.infinity.domain.tool.CommandTruncation.HEAD_REMOVED,
+                backendFields = fields,
             )
         } catch (failure: Throwable) {
             if (!yielded.get()) withContext(NonCancellable) {

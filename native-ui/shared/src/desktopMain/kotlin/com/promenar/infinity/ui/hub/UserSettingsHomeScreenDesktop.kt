@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.hub
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WorkHistory
 import androidx.compose.runtime.Composable
@@ -29,6 +30,14 @@ internal actual fun ColumnScope.DefaultUserSettingsEnvironmentRows(
         subtitle = sshHostCount?.let { stringResource(Res.string.settings_ssh_hosts_count, it) } ?: loading,
         onClick = { onOpen(NavDestinations.SSH_CONFIG) },
         selected = selectedRoute == NavDestinations.SSH_CONFIG,
+    )
+    UserSettingsNavigationItem(
+        icon = Icons.Rounded.Shield,
+        title = "桌面沙箱与可写目录",
+        subtitle = "Seatbelt 缓存白名单与自定义授权目录",
+        onClick = { onOpen(NavDestinations.DESKTOP_SANDBOX) },
+        selected = selectedRoute == NavDestinations.DESKTOP_SANDBOX,
+        modifier = Modifier.testTag("desktop_sandbox_entry"),
     )
     UserSettingsNavigationItem(
         icon = Icons.Rounded.WorkHistory,

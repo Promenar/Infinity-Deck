@@ -10,6 +10,7 @@ import kotlinx.serialization.json.put
 enum class CommandTruncation(val wire: String) {
     HEAD_REMOVED("head_removed"),
     TAIL_REMOVED("tail_removed"),
+    MIDDLE_REMOVED("middle_removed"),
 }
 
 /**

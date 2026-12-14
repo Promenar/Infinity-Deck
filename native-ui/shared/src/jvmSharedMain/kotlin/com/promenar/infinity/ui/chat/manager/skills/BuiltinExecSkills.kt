@@ -1,10 +1,12 @@
 package com.promenar.infinity.ui.chat.manager.skills
 
-import com.promenar.infinity.data.secret.SecretCapture
 import com.promenar.infinity.data.exec.BuiltinExecService
+import com.promenar.infinity.data.exec.CommandAttachment
 import com.promenar.infinity.data.model.ToolResult
+import com.promenar.infinity.data.secret.SecretCapture
 import com.promenar.infinity.domain.tool.CommandToolResult
 import com.promenar.infinity.domain.tool.ExecToolArguments
+import com.promenar.infinity.domain.tool.ToolLiveOutputSink
 import com.promenar.infinity.domain.tool.ToolRisk
 import com.promenar.infinity.domain.tool.ToolSchemaValidation
 import com.promenar.infinity.domain.tool.ToolSchemaValidator
@@ -19,8 +21,9 @@ import java.util.UUID
 
 private fun workspaceNote(linux: Boolean = false, isDesktop: Boolean = defaultPlatformCapabilities().isDesktop): String =
     if (isDesktop) {
-        "命令在 macOS Seatbelt 沙箱中运行，可写入当前工作区（\$INFINITY_WORKSPACE）和临时目录（\$TMPDIR）。用户技能目录（\$INFINITY_SKILLS）只读，项目技能位于工作区 .agents/skills/。" +
-            "真实家目录默认只读，凭据与应用关键数据隔离。使用 background:true 启动后台任务，保持主命令在前台运行，并用 job_* 查询或管理任务。"
+        "macOS Seatbelt 的 WORKSPACE_WRITE 档可写入当前工作区（\$INFINITY_WORKSPACE）、临时目录（\$TMPDIR）和设置中启用的开发缓存。" +
+            "READ_ONLY 档限制写入。用户技能目录（\$INFINITY_SKILLS）默认只读，项目技能位于工作区 .agents/skills/。" +
+            "真实家目录默认只读，凭据与应用关键数据受保护，显式授权目录按设置开放。使用 background:true 启动后台任务，保持主命令在前台运行，并用 job_* 查询或管理任务。"
     } else "命令以本应用的 Android 用户运行，可访问应用数据，不受工作区路径约束；按风险审批档下严格解析的零副作用只读 shell 命令免审批，其余命令与脚本逐条审批，免批准档常规命令免审批，被拒后不要重复。针对系统根目录（/）、共享存储根目录（/sdcard、/storage/emulated/0）、应用数据根目录、Linux 系统根目录或未展开根目录变量的毁灭性删除/覆盖命令在两档下均直接硬拦截（EXEC_BLOCKED_CATASTROPHIC_COMMAND）且不可审批。修改 databases/、shared_prefs/、no_backup/ 或诊断日志前，必须向用户说明目的与影响并取得明确书面同意；修改用户技能改用技能真实路径下的文件工具，由审批卡确认，不用命令改 files/agent_skills/；files/python-user 的 pip 安装属于正常使用。结果 runtime_changes 报告关键数据元数据变化，runtime_scan_notes 说明扫描跳过。" +
     "background:true 立即返回后台任务号，任务不随生成取消；主命令须保持前台运行，退出时任务结束并清理子进程，不要自行守护化；检测结果在结束后的 job_status/job_wait 中提供。max_runtime_minutes 默认120、上限1440，后台不使用 timeout_seconds；on_exit 为 none/notify/wake，默认 notify，长任务优先 wake。私有根后台任务在快照中运行，结束合入，冲突保留到 jobs/；运行中日志通过状态查询发布。Play版只在应用前台保证运行。" +
     "命令直接读写会话工作区：删除或覆盖的文件无法恢复；结束后自动对账，结果的 workspace_changes 列出新增、修改、删除与移动的工作区路径。" +
@@ -42,6 +45,9 @@ class ShellExecSkill(
     override val risk = ToolRisk.PROCESS
     override val description: String get() = if (isDesktop) {
         "使用 /bin/zsh 执行命令。PATH 优先采用宿主机登录 PATH，并补入已安装的 Homebrew 与用户 CLI 目录；用 command -v 查询实际入口。" +
+            "普通命令和显式后台命令使用真实 PTY，stdout 与 stderr 合流。前台默认 15 秒让出，之后可用 job_wait、job_input 和 job_stop 接管。" +
+            "前台传入 stdin 或 capture_secret 时使用独立管道。capture_secret 可捕获标准输出或文件到会话保密库，只返回安全占位。" +
+            "sandbox_mode 默认 auto，严格只读命令用 READ_ONLY，其余用 WORKSPACE_WRITE。需要宿主执行时传 unrestricted 与 escalation_reason；按风险审批档逐次确认，免批准档直接执行。" +
             workspaceNote(isDesktop = isDesktop)
     } else "在本机用系统 /system/bin/sh 执行命令（POSIX sh 与系统 toybox，可用命令随设备不同），无需 Termux；" +
         "python3/python 调用内置 Python 3.14（仅 arm64 设备）；git 为内置 dulwich 包装，支持 clone/status/add/commit/log/diff/branch/checkout/pull/push 等常用子命令，" +
@@ -51,14 +57,27 @@ class ShellExecSkill(
         "（可改用 python3 -m infinity_git" + (if (service.pipAvailable) " / python3 -m infinity_pip" else "") + "，或用 . 脚本 在当前 shell 执行）。" + workspaceNote(isDesktop = isDesktop) +
         "需要 apt 包、编译工具链或原生 Python 扩展时改用 termux_exec 或 ssh_exec。"
     override val mcpServerId: String? = null
-    override val parametersSchema = """{"type":"object","properties":{"command":{"type":"string","description":"在 ${if (isDesktop) "/bin/zsh" else "sh"} -c 中执行的命令"},${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},"stdin":{"type":"string","description":"可选标准输入；Linux 交互命令请省略"},"yield_after_seconds":{"type":"integer","description":"Linux 前台自动让出阈值，0 关闭自动让出，用户和插队仍可让出；默认 min(15,timeout_seconds)，不得超过 timeout_seconds"},${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["command"],"additionalProperties":false}"""
+    override val parametersSchema = if (isDesktop) """
+        {"type":"object","properties":{"command":{"type":"string","description":"在 /bin/zsh -c 中执行的命令"},
+        ${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},
+        "stdin":{"type":"string","description":"可选标准输入；前台交互命令请省略，保留 PTY 供 job_input 使用"},
+        "yield_after_seconds":{"type":"integer","description":"macOS 前台自动让出阈值，默认 min(15,timeout_seconds)，0 关闭；不得超过 timeout_seconds，保密捕获期间不让出"},
+        "sandbox_mode":{"type":"string","enum":["auto","workspace_write","unrestricted"],"description":"默认 auto，按命令风险选择只读或工作区可写；unrestricted 请求宿主无沙箱执行"},
+        "escalation_reason":{"type":"string","description":"请求 unrestricted 时建议说明需要访问的位置或能力及用途"},
+        ${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["command"],"additionalProperties":false}
+    """.trimIndent() else """{"type":"object","properties":{"command":{"type":"string","description":"在 sh -c 中执行的命令"},${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},"stdin":{"type":"string","description":"可选标准输入；Linux 交互命令请省略"},"yield_after_seconds":{"type":"integer","description":"Linux 前台自动让出阈值，0 关闭自动让出，用户和插队仍可让出；默认 min(15,timeout_seconds)，不得超过 timeout_seconds"},${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["command"],"additionalProperties":false}"""
     private val validator = ToolSchemaValidator()
 
     override suspend fun execute(args: JsonObject, context: SkillExecutionContext): ToolResult {
         val normalized = ExecToolArguments.normalize(args)
         val values = normalized.arguments
+        val sandboxMode = if (isDesktop) (values["sandbox_mode"] as? JsonPrimitive)?.content else null
+        val escalationReason = if (isDesktop) (values["escalation_reason"] as? JsonPrimitive)?.content else null
         if (values.backgroundRequested() && "capture_secret" in values) return secretCaptureBackgroundFailure(id)
-        if (values.backgroundRequested()) return runBackgroundExec(id, parametersSchema, args, context, jobs, com.promenar.infinity.domain.jobs.BackgroundJobRunner.SHELL, "command")
+        if (values.backgroundRequested()) return runBackgroundExec(
+            id, parametersSchema, args, context, jobs, com.promenar.infinity.domain.jobs.BackgroundJobRunner.SHELL, "command",
+            desktopSandboxMode = sandboxMode,
+        )
         val result = runBuiltin(id, validator, parametersSchema, values, ::invalid) { timeout, stdin ->
             val capture = SecretCapture.parse(values)
             val command = (values.getValue("command") as JsonPrimitive).content
@@ -66,17 +85,23 @@ class ShellExecSkill(
             if (command.length > MAX_COMMAND_CHARS) return@runBuiltin invalid("command 超过 $MAX_COMMAND_CHARS 字符，请把脚本写入工作区文件后执行")
             val mode = context.runMode ?: service.runModeForSession(context.sessionId)
             val threshold = ExecToolArguments.integer(values, "yield_after_seconds", minOf(15, timeout), 0..timeout)
-            if (jobs != null) {
+            suspend fun run(live: ToolLiveOutputSink, attachment: CommandAttachment? = null): CommandToolResult =
+                if (isDesktop) service.runShell(context.workspaceRootUuid, context.sessionId, command, stdin, timeout, live,
+                    expectedMode = mode, attachment = attachment, capture = capture,
+                    sandboxMode = sandboxMode, escalationReason = escalationReason)
+                else service.runShell(context.workspaceRootUuid, context.sessionId, command, stdin, timeout, live,
+                    expectedMode = mode, attachment = attachment, capture = capture)
+            if (jobs != null && (!isDesktop || capture == null)) {
                 val minutes = ExecToolArguments.integer(values, "max_runtime_minutes", 120, 1..1440)
                 val action = com.promenar.infinity.domain.jobs.BackgroundJobExitAction.fromWire((values["on_exit"] as? JsonPrimitive)?.content ?: "notify")!!
                 jobs.runForeground(context.sessionId, context.workspaceRootUuid, command,
-                    if (mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX && capture == null) threshold else 0,
+                    if ((mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX || isDesktop) && capture == null) threshold else 0,
                     minutes, action, context.liveOutput, ExecToolArguments.title(values),
                     if (mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX) com.promenar.infinity.domain.jobs.BackgroundJobRunner.LINUX else com.promenar.infinity.domain.jobs.BackgroundJobRunner.SHELL) { attachment, live ->
-                    service.runShell(context.workspaceRootUuid, context.sessionId, command, stdin, timeout, live, expectedMode = mode, attachment = attachment, capture = capture)
+                    run(live, attachment)
                 }
             } else com.promenar.infinity.data.exec.ToolExecutionControls.controlled(com.promenar.infinity.data.exec.ToolExecutionControls.Kind.FOREGROUND) {
-                service.runShell(context.workspaceRootUuid, context.sessionId, command, stdin, timeout, context.liveOutput, expectedMode = mode, capture = capture)
+                run(context.liveOutput)
             }
         }
         return result.copy(content = normalized.result(kotlinx.serialization.json.Json.parseToJsonElement(result.content) as JsonObject).toString())
@@ -124,7 +149,7 @@ class PythonExecSkill(
                 code.length > MAX_CODE_CHARS -> invalid("code 超过 $MAX_CODE_CHARS 字符，请把代码写入工作区文件后用 shell_exec 运行 python3 文件")
                 // 单个 execve 参数上限 128 KiB。
                 code.toByteArray(Charsets.UTF_8).size > MAX_CODE_BYTES -> invalid("code 的 UTF-8 编码超过 $MAX_CODE_BYTES 字节，请把代码写入工作区文件后用 shell_exec 运行 python3 文件")
-                else -> if (jobs == null) service.runPython(context.workspaceRootUuid, context.sessionId, code, stdin, timeout, context.liveOutput, expectedMode = context.runMode, capture = capture)
+                else -> if (jobs == null || isDesktop && capture != null) service.runPython(context.workspaceRootUuid, context.sessionId, code, stdin, timeout, context.liveOutput, expectedMode = context.runMode, capture = capture)
                 else {
                     val mode = context.runMode ?: service.runModeForSession(context.sessionId)
                     val minutes = ExecToolArguments.integer(args, "max_runtime_minutes", 120, 1..1440)

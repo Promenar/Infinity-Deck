@@ -4,6 +4,7 @@ import com.promenar.infinity.data.jobs.*
 import com.promenar.infinity.data.model.ToolResult
 import com.promenar.infinity.domain.jobs.*
 import com.promenar.infinity.domain.tool.*
+import com.promenar.infinity.platform.defaultPlatformCapabilities
 import com.promenar.infinity.ui.chat.manager.registry.*
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -20,11 +21,13 @@ internal fun backgroundStartJson(record: BackgroundJobRecord): JsonObject = buil
     put("launch_confirmed",confirmed)
     put("guidance",if(record.runnerKind==BackgroundJobRunner.SSH) "SSH 后台任务已登记；连接与启动结果通过 job_status/job_wait 查看，job_stop 只断开通道，远端进程可能仍在运行。" else if(confirmed) "后台任务已启动；可以继续其它工作，需要结果时用 job_status 或 job_wait；不要循环轮询。" else record.guidance ?: "启动结果尚未确认；请用 job_status 查询或 job_stop 撤销，避免重复执行。")
     record.guidance?.let { put("warning",it) }
-    if(record.runnerKind == BackgroundJobRunner.LINUX) put("stderr_merged",true)
+    if (record.runnerKind == BackgroundJobRunner.LINUX ||
+        defaultPlatformCapabilities().isDesktop && record.runnerKind == BackgroundJobRunner.SHELL) put("stderr_merged", true)
     if(record.isolatedWorkspace) put("workspace_mode","snapshot_merge_on_exit")
 }
 internal suspend fun runBackgroundExec(
     id:String, schema:String, rawArgs:JsonObject, context:SkillExecutionContext, jobs:BackgroundJobManager?, kind:BackgroundJobRunner, sourceField:String,
+    desktopSandboxMode: String? = null,
 ): ToolResult = jobToolResult(id) {
     val normalized = if (kind == BackgroundJobRunner.SHELL || kind == BackgroundJobRunner.LINUX) ExecToolArguments.normalize(rawArgs) else ExecToolArguments.Normalized(rawArgs, emptyList())
     val args = normalized.arguments
@@ -40,7 +43,8 @@ internal suspend fun runBackgroundExec(
     val stdin=(args["stdin"] as? JsonPrimitive)?.content
     val title=ExecToolArguments.title(args)
     val record=if(kind==BackgroundJobRunner.TERMUX) manager.startTermux(context.sessionId,context.workspaceRootUuid,source,(args["workdir"] as? JsonPrimitive)?.content?.trim()?.takeUnless{it.isEmpty() || it=="~" || it=="\$HOME"},stdin,minutes,action,title)
-        else manager.startBuiltin(context.sessionId,context.workspaceRootUuid,kind,source,stdin,minutes,action, expectedMode = context.runMode, title = title)
+        else manager.startBuiltin(context.sessionId, context.workspaceRootUuid, kind, source, stdin, minutes, action,
+            expectedMode = context.runMode, title = title, desktopSandboxMode = desktopSandboxMode)
     normalized.result(backgroundStartJson(record))
 }
 internal suspend fun jobToolResult(id:String, body:suspend()->JsonObject):ToolResult = try {
@@ -58,7 +62,17 @@ private class JobSkill(private val jobs:BackgroundJobManager,private val operati
     override val name=id
     override val risk=if (operation == "input") ToolRisk.PROCESS else ToolRisk.SESSION_STATE
     override val mcpServerId:String?=null
-    override val description=when(operation) {"status"->"读取本会话后台任务状态和最多 8000 字符日志末尾；state 为 running、exited、stopped、timed_out、interrupted 或 failed。工具读不到完整日志，需要全文时让命令把输出写入工作区文件。";"wait"->"等待本会话后台任务结束、后续新输出匹配 until_output 正则、until_file 工作区路径出现或 1–600 秒超时，任一条件触发即返回；用户立即检查与插队可提前返回，任务继续运行。";"stop"->"停止本会话后台任务：进程内任务取消请求；命令任务停止整个进程组（TERM，2 秒后 KILL）；SSH 任务断开通道，远端进程可能仍在运行。";"input"->"向本会话运行中的 Linux 任务输入文本；工作区档逐次审批，完全访问档免批。需要交互的命令不要传 stdin；newline 默认 true 追加回车，eof 默认 false；返回写入后1秒的输出尾部。";else->"列出本会话后台任务，不包含日志。"}
+    override val description = when (operation) {
+        "status" -> "读取本会话后台任务状态和最多 8000 字符日志末尾；state 为 running、exited、stopped、timed_out、interrupted 或 failed。工具读不到完整日志，需要全文时让命令把输出写入工作区文件。"
+        "wait" -> "等待本会话后台任务结束、后续新输出匹配 until_output 正则、until_file 工作区路径出现或 1–600 秒超时，任一条件触发即返回；用户立即检查与插队可提前返回，任务继续运行。"
+        "stop" -> if (defaultPlatformCapabilities().isDesktop) {
+            "停止本会话后台任务。macOS 命令任务向进程组发送 TERM，宽限后仍存活则发送 KILL。进程内任务取消请求；SSH 任务断开通道。"
+        } else "停止本会话后台任务：进程内任务取消请求；命令任务停止整个进程组（TERM，2 秒后 KILL）；SSH 任务断开通道，远端进程可能仍在运行。"
+        "input" -> if (defaultPlatformCapabilities().isDesktop) {
+            "向本会话运行中的 macOS PTY 写入文本。交互式前台命令请省略 stdin；newline 默认追加回车，eof 发送 Ctrl-D。按风险审批档需审批，免批准档免批。"
+        } else "向本会话运行中的 Linux 任务输入文本；工作区档逐次审批，完全访问档免批。需要交互的命令不要传 stdin；newline 默认 true 追加回车，eof 默认 false；返回写入后1秒的输出尾部。"
+        else -> "列出本会话后台任务，不包含日志。"
+    }
     override val parametersSchema=if(operation=="input") """{"type":"object","properties":{"job_id":{"type":"string"},"text":{"type":"string","description":"要写入的文本，可为空，最多32000字符"},"newline":{"type":"boolean"},"eof":{"type":"boolean"}},"required":["job_id","text"],"additionalProperties":false}""" else if(operation=="list") """{"type":"object","properties":{},"additionalProperties":false}""" else """{"type":"object","properties":{"job_id":{"type":"string"}${if(operation=="wait") ",\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"1–600 秒，默认 60\"},\"until_output\":{\"type\":\"string\",\"description\":\"匹配后续新输出的正则，返回匹配所在行\"},\"until_file\":{\"type\":\"string\",\"description\":\"工作区相对路径或 /workspace 路径，文件或目录出现即返回；SSH 任务不支持\"}" else ""}},"required":["job_id"],"additionalProperties":false}"""
     override suspend fun execute(rawArgs:JsonObject,context:SkillExecutionContext): ToolResult {
         var mediaResult: ToolResult? = null

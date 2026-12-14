@@ -81,6 +81,7 @@ object NavDestinations {
     const val KEYCHAIN_ENTRY = "keychain_entry/{ref}"
     const val KEYCHAIN_EDIT = "keychain_edit?ref={ref}"
     const val BACKGROUND_ACTIVITY = "background_activity"
+    const val DESKTOP_SANDBOX = "desktop_sandbox"
     const val THEME_CONFIG = "theme_config"
     const val WALLPAPER_SETTINGS = "wallpaper_settings"
     const val PET_SETTINGS = "pet_settings"

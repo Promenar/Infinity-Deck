@@ -274,6 +274,7 @@ fun BackgroundActivitySettingsScreen(
     sessionTitles: Flow<Map<String, String>>,
     onBack: () -> Unit,
     onOpenSession: (String) -> Unit,
+    desktopKeepAliveSlot: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val currentOnOpenSession by rememberUpdatedState(onOpenSession)
@@ -305,6 +306,7 @@ fun BackgroundActivitySettingsScreen(
         nowMillis = now,
         actions = actions,
         onBack = onBack,
+        desktopKeepAliveSlot = desktopKeepAliveSlot,
     )
 }
 
@@ -317,6 +319,7 @@ internal fun BackgroundActivitySettingsHost(
     nowMillis: Long,
     actions: BackgroundActivitySettingsActions,
     onBack: () -> Unit,
+    desktopKeepAliveSlot: (@Composable () -> Unit)? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     InfinitySettingsPageLayout(
@@ -331,6 +334,7 @@ internal fun BackgroundActivitySettingsHost(
             sessionTitles = sessionTitles,
             nowMillis = nowMillis,
             actions = actions,
+            desktopKeepAliveSlot = desktopKeepAliveSlot,
             contentPadding = PaddingValues(
                 start = padding.calculateStartPadding(layoutDirection),
                 top = padding.calculateTopPadding() + 16.dp,
@@ -365,6 +369,7 @@ internal fun BackgroundActivitySettingsContent(
     actions: BackgroundActivitySettingsActions,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(vertical = 16.dp),
+    desktopKeepAliveSlot: (@Composable () -> Unit)? = null,
 ) {
     val supportsAndroidForegroundService = LocalPlatformCapabilities.current.supportsAndroidForegroundService
     var deleting by remember { mutableStateOf<ScheduledTask?>(null) }
@@ -377,6 +382,11 @@ internal fun BackgroundActivitySettingsContent(
         modifier = modifier.fillMaxSize().testTag(BACKGROUND_SETTINGS_TAG),
         contentPadding = contentPadding,
     ) {
+        if (desktopKeepAliveSlot != null) {
+            item(key = "desktop_keep_alive", contentType = "desktop_keep_alive") {
+                desktopKeepAliveSlot()
+            }
+        }
         if (supportsAndroidForegroundService) {
             item(key = "conditions", contentType = "conditions") {
                 InfinitySettingsSection(stringResource(Res.string.settings_background_conditions)) {

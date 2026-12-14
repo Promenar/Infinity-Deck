@@ -35,6 +35,10 @@ object ApprovalPreview {
         val scriptAllowsNetwork: Boolean = false,
         /** 内置执行后端：命令直接改动工作区且可访问应用私有数据与网络。 */
         val commandRunsInWorkspace: Boolean = false,
+        /** 桌面端请求以 UNRESTRICTED_HOST 绕过 Seatbelt 沙箱单次执行。 */
+        val hostEscalation: Boolean = false,
+        /** 桌面端宿主提权时由智能体提供的原因说明。 */
+        val escalationReason: String? = null,
     )
 
     fun forCall(
@@ -81,12 +85,19 @@ object ApprovalPreview {
             }.trimEnd().ifEmpty { null },
                 scriptAllowsNetwork = (args["allow_network"] as? JsonPrimitive)?.booleanOrNull == true)
             "browser_eval" -> Preview(Action.SCRIPT, "", args.string("code"))
-            "shell_exec", "python_exec" -> Preview(
-                Action.SCRIPT,
-                "",
-                args.string("command") ?: args.string("code"),
-                commandRunsInWorkspace = true,
-            )
+            "shell_exec", "python_exec" -> {
+                val hostEscalation = capabilities.isDesktop &&
+                    toolName == "shell_exec" &&
+                    args.string("sandbox_mode")?.equals("unrestricted", ignoreCase = true) == true
+                Preview(
+                    Action.SCRIPT,
+                    "",
+                    args.string("command") ?: args.string("code"),
+                    commandRunsInWorkspace = !hostEscalation,
+                    hostEscalation = hostEscalation,
+                    escalationReason = if (hostEscalation) args.string("escalation_reason")?.take(500) else null,
+                )
+            }
             "git_exec" -> Preview(
                 Action.SCRIPT, args.string("cwd").orEmpty(),
                 (args["args"] as? JsonArray)?.let { "git $it" },

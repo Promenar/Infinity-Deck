@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -34,13 +35,18 @@ import com.promenar.infinity.desktop.shell.applyDesktopThemeMode
 import com.promenar.infinity.desktop.ui.DesktopAppRoot
 import com.promenar.infinity.desktop.ui.DesktopRootUiState
 import com.promenar.infinity.desktop.ui.DesktopWorkspace
+import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.awt.Color as AwtColor
 import java.awt.Component
 import java.awt.Container
+import java.awt.Desktop
 import java.awt.Dimension
 import java.awt.EventQueue
 import java.awt.Taskbar
+import java.awt.desktop.AppReopenedEvent
+import java.awt.desktop.AppReopenedListener
+import java.awt.desktop.QuitHandler
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
@@ -51,11 +57,14 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlin.system.exitProcess
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skiko.SkiaLayer
 
 internal data class DesktopLaunchOptions(
     val renderOutputDir: File? = null,
+    val renderAdeOutputDir: File? = null,
     val baseDir: File? = null,
     val ephemeral: Boolean = false,
     val verificationFixture: Boolean = false,
@@ -69,6 +78,7 @@ internal fun parseDesktopLaunchOptions(
     systemProperties: (String) -> String? = { key -> System.getProperty(key) },
 ): DesktopLaunchOptions {
     var renderOutputDir: File? = null
+    var renderAdeOutputDir: File? = null
     var baseDirPath: String? = systemProperties("infinity.desktop.baseDir")?.trim()?.takeIf { it.isNotEmpty() }
     var ephemeral = systemProperties("infinity.desktop.ephemeral")?.equals("true", ignoreCase = true) == true
     var verificationFixture =
@@ -84,6 +94,12 @@ internal fun parseDesktopLaunchOptions(
                 val path = args.getOrNull(index + 1)
                 require(!path.isNullOrBlank() && !path.startsWith("--")) { "请为无头渲染参数指定输出目录" }
                 renderOutputDir = File(path)
+                index += 2
+            }
+            arg == "--render-ade-verification" -> {
+                val path = args.getOrNull(index + 1)
+                require(!path.isNullOrBlank() && !path.startsWith("--")) { "请为 --render-ade-verification 指定输出目录" }
+                renderAdeOutputDir = File(path)
                 index += 2
             }
             arg == "--base-dir" -> {
@@ -136,6 +152,7 @@ internal fun parseDesktopLaunchOptions(
     val workspace = workspaceRaw?.let(::parseDesktopWorkspaceOption) ?: DesktopWorkspace.CHAT
     return DesktopLaunchOptions(
         renderOutputDir = renderOutputDir,
+        renderAdeOutputDir = renderAdeOutputDir,
         baseDir = baseDirPath?.let { File(it) },
         ephemeral = ephemeral,
         verificationFixture = verificationFixture,
@@ -169,6 +186,11 @@ fun main(args: Array<String>) {
     options.renderOutputDir?.let { outputDir ->
         System.setProperty("java.awt.headless", "true")
         renderDesktopPrototypes(outputDir)
+        exitProcess(0)
+    }
+    options.renderAdeOutputDir?.let { outputDir ->
+        System.setProperty("java.awt.headless", "true")
+        renderDesktopAdeVerificationScreens(outputDir)
         exitProcess(0)
     }
 
@@ -216,39 +238,155 @@ fun main(args: Array<String>) {
                 applyDesktopThemeMode(activeGraph, dark = false)
             }
             val bypassOnboarding = options.verificationFixture || options.workspaceExplicit
-            application(exitProcessOnExit = false) {
-                val windowIcon = remember(appIconImage) {
-                    appIconImage?.toComposeImageBitmap()?.let(::BitmapPainter)
-                }
-                Window(
-                    onCloseRequest = ::exitApplication,
-                    title = "Infinity Deck",
-                    icon = windowIcon,
-                    state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
-                ) {
-                    val localeTag by activeGraph.platformServices.localeController.languageTag.collectAsState()
-                    val localeKey = remember(localeTag) {
-                        activeGraph.platformServices.localeController.currentLocale().toLanguageTag()
+            val keepAlive = DesktopKeepAliveController(activeGraph, enableNativeTray = !useEphemeral)
+            keepAlive.start()
+            try {
+                application(exitProcessOnExit = false) {
+                    val windowIcon = remember(appIconImage) {
+                        appIconImage?.toComposeImageBitmap()?.let(::BitmapPainter)
                     }
-                    val strings = androidx.compose.runtime.key(localeKey) { desktopShellStrings() }
-                    LaunchedEffect(strings.title) {
-                        window.title = strings.title
+                    var windowVisible by remember { mutableStateOf(true) }
+                    var showQuitDialog by remember { mutableStateOf(false) }
+                    var trayNewChatTrigger by remember { mutableIntStateOf(0) }
+                    var externalOpenSessionRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
+                    var externalOpenSettingsRouteRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
+                    var externalSeq by remember { mutableIntStateOf(0) }
+
+                    fun showMainWindow() {
+                        windowVisible = true
+                        keepAlive.windowHidden = false
+                        MacChromeBridge.activate()
+                        MacChromeBridge.setTrafficLights(12.0, 14.0)
                     }
-                    ProvideDesktopLocaleEnvironment(
-                        localeController = activeGraph.platformServices.localeController,
-                        recreateSubtreeOnChange = false,
+
+                    fun hideMainWindow() {
+                        showQuitDialog = false
+                        windowVisible = false
+                        keepAlive.windowHidden = true
+                        MacChromeBridge.hideWindow()
+                    }
+
+                    fun performQuit() {
+                        showQuitDialog = false
+                        keepAlive.close()
+                        exitApplication()
+                    }
+
+                    fun requestExplicitQuit() {
+                        if (!useEphemeral && keepAlive.snapshot.value.shouldConfirmQuit) {
+                            showMainWindow()
+                            showQuitDialog = true
+                        } else {
+                            performQuit()
+                        }
+                    }
+
+                    fun handleWindowClose() {
+                        if (!useEphemeral && activeGraph.settingsStore.state.value.keepRunningInBackground) {
+                            hideMainWindow()
+                        } else {
+                            requestExplicitQuit()
+                        }
+                    }
+
+                    val currentShowMainWindow by rememberUpdatedState(::showMainWindow)
+                    val currentRequestExplicitQuit by rememberUpdatedState(::requestExplicitQuit)
+
+                    DisposableEffect(useEphemeral) {
+                        if (useEphemeral || !Desktop.isDesktopSupported()) {
+                            return@DisposableEffect onDispose {}
+                        }
+                        val desktop = Desktop.getDesktop()
+                        val reopenListener = object : AppReopenedListener {
+                            override fun appReopened(e: AppReopenedEvent?) {
+                                EventQueue.invokeLater { currentShowMainWindow() }
+                            }
+                        }
+                        runCatching { desktop.addAppEventListener(reopenListener) }
+                        val quitHandler = QuitHandler { _, response ->
+                            response.cancelQuit()
+                            EventQueue.invokeLater { currentRequestExplicitQuit() }
+                        }
+                        runCatching {
+                            if (desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER)) {
+                                desktop.setQuitHandler(quitHandler)
+                            }
+                        }
+                        onDispose {
+                            runCatching { desktop.removeAppEventListener(reopenListener) }
+                            runCatching {
+                                if (desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER)) {
+                                    desktop.setQuitHandler(null)
+                                }
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(keepAlive) {
+                        keepAlive.commands.collect { cmd ->
+                            when (cmd) {
+                                DesktopHostCommand.ShowWindow -> showMainWindow()
+                                DesktopHostCommand.NewChat -> {
+                                    showMainWindow()
+                                    trayNewChatTrigger += 1
+                                }
+                                DesktopHostCommand.OpenBackgroundSettings -> {
+                                    showMainWindow()
+                                    externalSeq += 1
+                                    externalOpenSettingsRouteRequest = NavDestinations.BACKGROUND_ACTIVITY to externalSeq
+                                }
+                                is DesktopHostCommand.OpenSession -> {
+                                    showMainWindow()
+                                    externalSeq += 1
+                                    externalOpenSessionRequest = cmd.sessionId to externalSeq
+                                }
+                                DesktopHostCommand.RequestQuit -> requestExplicitQuit()
+                            }
+                        }
+                    }
+
+                    Window(
+                        visible = windowVisible,
+                        onCloseRequest = ::handleWindowClose,
+                        title = "Infinity Deck",
+                        icon = windowIcon,
+                        state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
                     ) {
-                        DesktopWindowContent(
-                            graph = activeGraph,
-                            strings = strings,
-                            initialWorkspace = options.initialWorkspace,
-                            bypassOnboarding = bypassOnboarding,
-                            initialSessionId = seedResult?.primarySessionId,
-                            initialTheaterRoomId = seedResult?.primaryTheaterRoomId,
-                            close = ::exitApplication,
-                        )
+                        val localeTag by activeGraph.platformServices.localeController.languageTag.collectAsState()
+                        val localeKey = remember(localeTag) {
+                            activeGraph.platformServices.localeController.currentLocale().toLanguageTag()
+                        }
+                        val strings = androidx.compose.runtime.key(localeKey) { desktopShellStrings() }
+                        LaunchedEffect(strings.title) {
+                            window.title = strings.title
+                        }
+                        ProvideDesktopLocaleEnvironment(
+                            localeController = activeGraph.platformServices.localeController,
+                            recreateSubtreeOnChange = false,
+                        ) {
+                            DesktopWindowContent(
+                                graph = activeGraph,
+                                strings = strings,
+                                initialWorkspace = options.initialWorkspace,
+                                bypassOnboarding = bypassOnboarding,
+                                initialSessionId = seedResult?.primarySessionId,
+                                initialTheaterRoomId = seedResult?.primaryTheaterRoomId,
+                                windowVisible = windowVisible,
+                                keepAliveSnapshot = keepAlive.snapshot,
+                                externalNewChatTrigger = trayNewChatTrigger,
+                                externalOpenSessionRequest = externalOpenSessionRequest,
+                                externalOpenSettingsRouteRequest = externalOpenSettingsRouteRequest,
+                                showQuitDialog = showQuitDialog,
+                                onDismissQuitDialog = { showQuitDialog = false },
+                                onHideToBackgroundFromQuit = ::hideMainWindow,
+                                onConfirmQuit = ::performQuit,
+                                close = ::handleWindowClose,
+                            )
+                        }
                     }
                 }
+            } finally {
+                keepAlive.close()
             }
         }
     } finally {
@@ -324,6 +462,64 @@ fun renderDesktopPrototypes(outputDir: File) {
     }
 }
 
+/** 渲染桌面端 ADE 升级新增界面（沙箱目录配置、后台保活控制、退出确认弹窗）的 Retina 2x 视觉验收帧。 */
+@OptIn(ExperimentalComposeUiApi::class)
+fun renderDesktopAdeVerificationScreens(outputDir: File) {
+    Files.createDirectories(outputDir.toPath())
+    val previousLocale = Locale.getDefault()
+    val stagingDir = Files.createTempDirectory("infinity-desktop-ade-verify-").toFile()
+    try {
+        DesktopVerificationSeeder.seedAndRun(stagingDir.resolve("seeded")) { graph, seed ->
+            graph.platformServices.localeController.applyLanguage("zh")
+            val activeSnap = MutableStateFlow(
+                DesktopKeepAliveSnapshot(
+                    activeGenerations = 1,
+                    runningJobs = 2,
+                    pendingApprovals = 1,
+                    enabledSchedules = 3,
+                    isRecording = false,
+                    keepAliveAsserted = true,
+                ),
+            )
+            val targets = listOf(
+                Triple("settings-sandbox-dark.png", true, NavDestinations.DESKTOP_SANDBOX),
+                Triple("settings-sandbox-light.png", false, NavDestinations.DESKTOP_SANDBOX),
+                Triple("settings-background-dark.png", true, NavDestinations.BACKGROUND_ACTIVITY),
+            )
+            for ((filename, dark, route) in targets) {
+                applyDesktopThemeMode(graph, dark = dark)
+                val png = renderDesktopScenePng {
+                    DesktopAppRoot(
+                        graph = graph,
+                        uiState = DesktopRootUiState(workspace = DesktopWorkspace.SETTINGS),
+                        onUiStateChange = {},
+                        bypassOnboarding = true,
+                        keepAliveSnapshot = activeSnap,
+                        externalOpenSettingsRouteRequest = route to 1,
+                    )
+                }
+                outputDir.resolve(filename).writeBytes(png)
+            }
+            applyDesktopThemeMode(graph, dark = true)
+            val dialogPng = renderDesktopScenePng {
+                DesktopAppRoot(
+                    graph = graph,
+                    uiState = DesktopRootUiState(workspace = DesktopWorkspace.CHAT),
+                    onUiStateChange = {},
+                    bypassOnboarding = true,
+                    initialSessionId = seed.primarySessionId,
+                    keepAliveSnapshot = activeSnap,
+                    showQuitDialog = true,
+                )
+            }
+            outputDir.resolve("quit-dialog-dark.png").writeBytes(dialogPng)
+        }
+    } finally {
+        Locale.setDefault(previousLocale)
+        stagingDir.deleteRecursively()
+    }
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 private fun renderDesktopScenePng(content: @Composable () -> Unit): ByteArray {
     fun <T> onEdt(block: () -> T): T {
@@ -363,6 +559,15 @@ private fun FrameWindowScope.DesktopWindowContent(
     bypassOnboarding: Boolean = false,
     initialSessionId: String? = null,
     initialTheaterRoomId: String? = null,
+    windowVisible: Boolean = true,
+    keepAliveSnapshot: StateFlow<DesktopKeepAliveSnapshot>? = null,
+    externalNewChatTrigger: Int = 0,
+    externalOpenSessionRequest: Pair<String, Int>? = null,
+    externalOpenSettingsRouteRequest: Pair<String, Int>? = null,
+    showQuitDialog: Boolean = false,
+    onDismissQuitDialog: () -> Unit = {},
+    onHideToBackgroundFromQuit: () -> Unit = {},
+    onConfirmQuit: () -> Unit = {},
     close: () -> Unit,
 ) {
     val desktopSettings by graph.settingsStore.state.collectAsState()
@@ -376,6 +581,15 @@ private fun FrameWindowScope.DesktopWindowContent(
     var overlayActive by remember { mutableStateOf(false) }
     var createNewChatTrigger by remember { mutableIntStateOf(0) }
     var toggleDarkTrigger by remember { mutableIntStateOf(0) }
+    var handledExternalNewChat by remember { mutableIntStateOf(externalNewChatTrigger) }
+
+    LaunchedEffect(externalNewChatTrigger) {
+        if (externalNewChatTrigger != handledExternalNewChat) {
+            handledExternalNewChat = externalNewChatTrigger
+            createNewChatTrigger += 1
+            uiState = uiState.copy(workspace = DesktopWorkspace.CHAT, commandPaletteOpen = false)
+        }
+    }
 
     DisposableEffect(window) {
         var attached = true
@@ -410,6 +624,12 @@ private fun FrameWindowScope.DesktopWindowContent(
         }
     }
 
+    LaunchedEffect(chromeReady, windowVisible) {
+        if (chromeReady && windowVisible) {
+            MacChromeBridge.activate()
+            MacChromeBridge.setTrafficLights(12.0, 14.0)
+        }
+    }
     LaunchedEffect(chromeReady, chromeDark, chromeBaseColor) {
         if (chromeReady) {
             MacChromeBridge.setBaseColor(chromeBaseColor)
@@ -474,6 +694,13 @@ private fun FrameWindowScope.DesktopWindowContent(
             initialTheaterRoomId = initialTheaterRoomId,
             createNewChatTrigger = createNewChatTrigger,
             toggleDarkTrigger = toggleDarkTrigger,
+            keepAliveSnapshot = keepAliveSnapshot,
+            externalOpenSessionRequest = externalOpenSessionRequest,
+            externalOpenSettingsRouteRequest = externalOpenSettingsRouteRequest,
+            showQuitDialog = showQuitDialog,
+            onDismissQuitDialog = onDismissQuitDialog,
+            onHideToBackgroundFromQuit = onHideToBackgroundFromQuit,
+            onConfirmQuit = onConfirmQuit,
             onSidebarBounds = { sidebarBounds = it },
             onDragRegions = { spec -> dragRegionsSpec = spec },
             onThemeChromeChange = { dark, baseColorArgb ->

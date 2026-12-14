@@ -6,6 +6,8 @@ import com.promenar.infinity.data.exec.BuiltinCommandOutput
 import com.promenar.infinity.data.exec.BuiltinCommandRequest
 import com.promenar.infinity.data.exec.BuiltinExecService
 import com.promenar.infinity.data.exec.CommandAttachment
+import com.promenar.infinity.data.exec.CommandTerminalOutput
+import com.promenar.infinity.data.exec.desktopCommandTerminalText
 import com.promenar.infinity.data.exec.GitHostCommandPolicy
 import com.promenar.infinity.data.exec.GitRepositoryGuard
 import com.promenar.infinity.data.exec.HostToolException
@@ -18,22 +20,38 @@ import com.promenar.infinity.data.jobs.RotatingJobLog
 import com.promenar.infinity.data.secret.SecretCapture
 import com.promenar.infinity.data.secret.SecretOutputRedactor
 import com.promenar.infinity.data.secret.SessionSecretVault
+import com.promenar.infinity.desktop.nativebridge.MacPtyBridge
+import com.promenar.infinity.desktop.nativebridge.MacPtySession
 import com.promenar.infinity.domain.jobs.BackgroundJobRunner
+import com.promenar.infinity.domain.secret.SecretIoLimits
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.tool.CommandToolResult
-import com.promenar.infinity.domain.tool.CommandTruncation
+import com.promenar.infinity.domain.tool.CommandSafetyDecision
 import com.promenar.infinity.domain.tool.GitExecArguments
 import com.promenar.infinity.domain.tool.ShellCommandSafetyClassifier
 import com.promenar.infinity.domain.tool.CommandSafetyVerdict
 import com.promenar.infinity.domain.tool.ToolLiveOutputSink
 import com.promenar.infinity.domain.tool.ToolOutputStream
+import com.promenar.infinity.utils.AtomicFileOps
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
+import java.util.Base64
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** 使用同一 Seatbelt 入口处理前台工具与持久后台任务。 */
 internal class DesktopS2CommandExecutor(
@@ -42,7 +60,12 @@ internal class DesktopS2CommandExecutor(
     private val userHome: File = File(System.getProperty("user.home")),
     private val userSkillsDir: File = paths.dataDir.resolve("agent_skills"),
     private val pathResolver: suspend (File) -> String = DesktopShellPath::resolve,
+    private val writableCachePathsProvider: (File) -> List<File> = { emptyList() },
+    private val customAuthorizedPathsProvider: () -> List<File> = { emptyList() },
 ) : BackgroundCommandRunner {
+    fun classifyShell(command: String): CommandSafetyDecision =
+        ShellCommandSafetyClassifier.classifyShell(command, appDataDir = paths.dataDir.path)
+
     suspend fun execute(
         request: BuiltinCommandRequest,
         control: BuiltinCommandControl,
@@ -51,16 +74,20 @@ internal class DesktopS2CommandExecutor(
         denyNetwork: Boolean = false,
         workspaceRoot: File = request.workingDirectory,
         policy: MacExecutionPolicy = MacExecutionPolicy.WORKSPACE_WRITE,
+        onTerminalOutput: ((String) -> Unit)? = null,
+        processGroupFile: File? = null,
+        publishOutput: Boolean = true,
     ): BuiltinCommandOutput = withContext(Dispatchers.IO) {
-        require(!request.terminal) { "桌面命令工具暂未开放交互终端" }
+        val limit = request.outputLimitOverride ?: 32_000
+        require(limit >= 0 && request.timeoutSeconds > 0) { "超时必须大于零，输出上限不能为负数" }
         val scratch = Files.createTempDirectory(paths.cachesDir.toPath(), "s2-process-").toFile()
+        val processRecord = processGroupFile?.let(::DesktopProcessRecord)
         try {
             val home = File(userHome.canonicalPathOrAbsolute())
             val cache = scratch.resolve("cache")
             Files.createDirectory(cache.toPath())
-            val path = pathResolver(home)
-            val baseEnvironment = buildMap {
-                put("PATH", path)
+            val environment = buildMap {
+                put("PATH", pathResolver(home))
                 put("HOME", home.path)
                 put("SHELL", "/bin/zsh")
                 System.getProperty("user.name")?.takeIf(String::isNotBlank)?.let { put("USER", it) }
@@ -69,42 +96,232 @@ internal class DesktopS2CommandExecutor(
                 put("LANG", "en_US.UTF-8")
                 put("INFINITY_WORKSPACE", workspaceRoot.canonicalPathOrAbsolute())
                 put("INFINITY_SKILLS", userSkillsDir.canonicalPathOrAbsolute())
+                putAll(request.environment)
             }
             val deniedPaths = listOf(
-                paths.dataDir, paths.logsDir, paths.databaseFile.parentFile,
+                paths.dataDir, paths.logsDir, paths.databaseFile.parentFile, paths.cachesDir.resolve("job-runs"),
                 paths.dataDir.resolve("prefs"), paths.dataDir.resolve("preferences"),
                 paths.dataDir.resolve("secret-index.json"),
             )
-            val result = executor.execute(
-                request.argv, request.workingDirectory, policy, scratch,
-                request.timeoutSeconds * 1_000L, request.outputLimitOverride ?: 32_000,
-                extraEnv = baseEnvironment + request.environment,
-                extraDeniedReadPaths = deniedPaths,
-                inheritEnvironment = false,
-                stdin = request.stdin,
-                onStarted = { control.started.complete(Unit); onStarted() },
-                onOutput = { error, output ->
-                    val stream = if (error) ToolOutputStream.STDERR else ToolOutputStream.STDOUT
-                    onOutput(stream, request.outputTransform?.accept?.invoke(stream, output) ?: output)
-                },
-                stopRequested = { control.stopRequested },
-                denyNetwork = denyNetwork,
-                workspaceRoot = workspaceRoot,
-                extraAllowedReadPaths = listOf(userSkillsDir),
-                appDataDir = paths.dataDir,
-            )
-            for (stream in ToolOutputStream.entries) {
-                val tail = request.outputTransform?.finish?.invoke(stream).orEmpty()
-                if (tail.isNotEmpty()) onOutput(stream, tail)
+            val writable = if (policy == MacExecutionPolicy.WORKSPACE_WRITE) writableCachePathsProvider(home) else emptyList()
+            val authorized = if (policy == MacExecutionPolicy.UNRESTRICTED_HOST) emptyList() else customAuthorizedPathsProvider()
+            fun started() {
+                control.started.complete(Unit)
+                onStarted()
             }
-            val sanitize = request.outputTransform?.snapshot
-            BuiltinCommandOutput(
-                result.exitCode, result.timedOut, sanitize?.invoke(result.stdout) ?: result.stdout, sanitize?.invoke(result.stderr) ?: result.stderr,
-                result.stdoutBytes, result.stderrBytes, result.stdoutTruncated, result.stderrTruncated,
-                stoppedByUser = result.stopped,
-            )
+            fun emit(stream: ToolOutputStream, text: String) {
+                if (!publishOutput || text.isEmpty()) return
+                onOutput(stream, text)
+            }
+
+            if (request.terminal) {
+                currentCoroutineContext().ensureActive()
+                MacPtySession.spawn(
+                    request.argv, request.workingDirectory, tier = policy, environment = environment, userHome = home,
+                    tempDir = scratch, extraDeniedReadPaths = deniedPaths, extraAllowedReadPaths = listOf(userSkillsDir),
+                    extraWritablePaths = writable, customAuthorizedPaths = authorized, denyNetwork = denyNetwork,
+                    appDataDir = paths.dataDir, inheritHostEnvironment = false, workspaceRoot = workspaceRoot,
+                ).use { session ->
+                    try {
+                        processRecord?.record(session.processId)
+                        runPty(session, request, control, limit, ::started,
+                            { emit(ToolOutputStream.STDOUT, it) }, onTerminalOutput.takeIf { publishOutput })
+                    } finally {
+                        if (session.terminateGracefully()) processRecord?.clear()
+                    }
+                }
+            } else {
+                val transform = request.outputTransform
+                val result = executor.execute(
+                    request.argv, request.workingDirectory, policy, scratch,
+                    request.timeoutSeconds * 1_000L, limit,
+                    extraEnv = environment,
+                    extraDeniedReadPaths = deniedPaths,
+                    inheritEnvironment = false,
+                    stdin = request.stdin,
+                    onStarted = ::started,
+                    onOutput = { error, output ->
+                        val stream = if (error) ToolOutputStream.STDERR else ToolOutputStream.STDOUT
+                        if (publishOutput) control.outputEvents?.invoke(stream, output)
+                        emit(stream, output)
+                    },
+                    stopRequested = { control.stopRequested },
+                    denyNetwork = denyNetwork,
+                    workspaceRoot = workspaceRoot,
+                    extraAllowedReadPaths = listOf(userSkillsDir),
+                    appDataDir = paths.dataDir,
+                    extraWritablePaths = writable,
+                    customAuthorizedPaths = authorized,
+                    onProcessStarted = { pid -> processRecord?.record(pid) },
+                    onProcessCleaned = { processRecord?.clear() },
+                    timeoutForElapsed = { elapsed -> timeoutBudget(request, control, elapsed) },
+                    prepareOutput = transform?.let { filter ->
+                        { error, text, final ->
+                            val stream = if (error) ToolOutputStream.STDERR else ToolOutputStream.STDOUT
+                            filter.accept(stream, text) + if (final) filter.finish(stream) else ""
+                        }
+                    },
+                )
+                BuiltinCommandOutput(
+                    result.exitCode, result.timedOut,
+                    transform?.snapshot?.invoke(result.stdout) ?: result.stdout,
+                    transform?.snapshot?.invoke(result.stderr) ?: result.stderr,
+                    result.stdoutLength, result.stderrLength, result.stdoutTruncated, result.stderrTruncated,
+                    stoppedByUser = result.stopped, truncation = result.truncation,
+                )
+            }
         } finally {
             scratch.deleteRecursively()
+        }
+    }
+
+    private suspend fun runPty(
+        session: MacPtySession,
+        request: BuiltinCommandRequest,
+        control: BuiltinCommandControl,
+        limit: Int,
+        onStarted: () -> Unit,
+        onOutput: (String) -> Unit,
+        onTerminalOutput: ((String) -> Unit)?,
+    ): BuiltinCommandOutput = coroutineScope {
+        val stream = ToolOutputStream.STDOUT
+        val transform = request.outputTransform
+        val terminal = desktopCommandTerminalText(limit, transform)
+        val eventTransform = transform?.normalized?.invoke()
+
+        fun write(bytes: ByteArray, eof: Boolean) {
+            if (!eof) {
+                session.write(bytes)
+            } else {
+                val input = bytes + byteArrayOf(4)
+                try { session.write(input) } finally { input.fill(0) }
+            }
+        }
+
+        val chunk = ByteArray(8_192)
+        val pending = ByteBuffer.allocate(chunk.size + 4)
+        val chars = CharBuffer.allocate(chunk.size + 4)
+        val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+
+        fun publish(text: String) {
+            val complete = terminal.accept(text) { event ->
+                val safe = eventTransform?.accept?.invoke(stream, event) ?: event
+                if (safe.isNotEmpty()) control.outputEvents?.invoke(stream, safe)
+            }
+            if (complete.isNotEmpty()) onOutput(complete)
+            onTerminalOutput?.invoke(terminal.snapshot().stdout)
+        }
+
+        fun decode(final: Boolean) {
+            pending.flip()
+            decoder.decode(pending, chars, final)
+            if (final) decoder.flush(chars)
+            pending.compact()
+            chars.flip()
+            if (chars.hasRemaining()) {
+                val text = chars.toString()
+                publish(transform?.accept?.invoke(stream, text) ?: text)
+            }
+            chars.clear()
+        }
+
+        fun read(timeoutMs: Int): Int {
+            val count = session.read(chunk, timeoutMs)
+            if (count > 0) {
+                pending.put(chunk, 0, count)
+                decode(final = false)
+            }
+            return count
+        }
+
+        control.terminalText = CommandTerminalOutput(terminal::snapshot)
+        control.inputBytes = ::write
+        control.input = { text, eof ->
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            try { write(bytes, eof) } finally { bytes.fill(0) }
+        }
+        val startedAt = System.nanoTime()
+        val firstInput = request.stdin?.takeIf(String::isNotEmpty)?.let { text ->
+            async(Dispatchers.IO) {
+                val bytes = text.toByteArray(Charsets.UTF_8)
+                try {
+                    // 末行无换行时第一个 EOF 提交已缓冲字符，第二个 EOF 结束标准输入。
+                    write(bytes, true)
+                    if (!text.endsWith('\n') && !text.endsWith('\r')) write(byteArrayOf(4), false)
+                } catch (failure: IOException) {
+                    if (control.input != null && !control.stopRequested && session.pollExit() == Int.MIN_VALUE) throw failure
+                } finally { bytes.fill(0) }
+            }
+        }
+        var eof = false
+        var stopped = false
+        var timedOut = false
+        var exit = Int.MIN_VALUE
+        try {
+            onStarted()
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                stopped = control.stopRequested
+                exit = session.pollExit()
+                val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+                timedOut = !stopped && exit == Int.MIN_VALUE && elapsed >= timeoutBudget(request, control, elapsed)
+                if (stopped || timedOut || exit != Int.MIN_VALUE) break
+                if (eof) delay(20) else eof = read(25) < 0
+                val reply = terminal.takeReplies()
+                if (reply.isNotEmpty()) {
+                    try { session.write(reply.toByteArray(Charsets.UTF_8)) }
+                    catch (failure: IOException) { if (session.pollExit() == Int.MIN_VALUE && !control.stopRequested) throw failure }
+                }
+            }
+        } finally {
+            control.input = null
+            control.inputBytes = null
+            session.terminateGracefully()
+            firstInput?.cancel()
+        }
+        if (!eof) {
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500)
+            while (System.nanoTime() < deadline && read(25) > 0) Unit
+        }
+        decode(final = true)
+        val rawTail = transform?.finish?.invoke(stream).orEmpty()
+        if (rawTail.isNotEmpty()) publish(rawTail)
+        eventTransform?.finish?.invoke(stream)?.takeIf(String::isNotEmpty)?.let { control.outputEvents?.invoke(stream, it) }
+        val finalText = terminal.finish()
+        if (finalText.isNotEmpty()) onOutput(finalText)
+        val output = terminal.snapshot()
+        onTerminalOutput?.invoke(output.stdout)
+        output.copy(
+            exitCode = if (stopped || timedOut) null else exit,
+            timedOut = timedOut, stoppedByUser = stopped,
+        )
+    }
+
+    private fun timeoutBudget(request: BuiltinCommandRequest, control: BuiltinCommandControl, elapsed: Long): Long {
+        val threshold = control.yieldAfterSeconds
+        if (threshold > 0 && !control.yielded.isCompleted && elapsed >= threshold * 1_000L) control.requestYield()
+        return (control.timeoutSecondsOverride ?: request.timeoutSeconds) * 1_000L
+    }
+
+    suspend fun executeLogged(
+        request: BuiltinCommandRequest,
+        control: BuiltinCommandControl,
+        logFile: File,
+        processGroupFile: File,
+        policy: MacExecutionPolicy,
+        onStarted: () -> Unit = {},
+        onOutput: ((ToolOutputStream, String) -> Unit)? = null,
+        onTerminalOutput: ((String) -> Unit)? = null,
+        workspaceRoot: File = request.workingDirectory,
+    ): BuiltinCommandOutput = withContext(Dispatchers.IO) {
+        val startedAt = System.currentTimeMillis()
+        control.logStartedAtMillis = startedAt
+        RotatingJobLog(logFile, startedAtMillis = startedAt).use { output ->
+            execute(request, control, onStarted, { stream, chunk ->
+                output.write(chunk.toByteArray(Charsets.UTF_8))
+                onOutput?.invoke(stream, chunk)
+            }, workspaceRoot = workspaceRoot, policy = policy, onTerminalOutput = onTerminalOutput, processGroupFile = processGroupFile)
         }
     }
 
@@ -116,19 +333,70 @@ internal class DesktopS2CommandExecutor(
         onStarted: () -> Unit,
         onOutput: ((ToolOutputStream, String) -> Unit)?,
         onTerminalOutput: ((String) -> Unit)?,
-    ): BuiltinCommandOutput = withContext(Dispatchers.IO) {
-        logFile.parentFile?.mkdirs()
-        val startedAt = System.currentTimeMillis()
-        control.logStartedAtMillis = startedAt
-        RotatingJobLog(logFile, startedAtMillis = startedAt).use { output ->
-            execute(request, control, onStarted, { stream, chunk ->
-                output.write(chunk.toByteArray(Charsets.UTF_8))
-                onOutput?.invoke(stream, chunk)
-            })
+    ): BuiltinCommandOutput {
+        val policy = request.desktopSandboxMode?.let {
+            val decision = classifyShell(request.argv.last())
+            require(decision.verdict != CommandSafetyVerdict.BLOCKED_CATASTROPHIC) { "命令触及根目录保护规则" }
+            shellPolicy(decision.verdict, it)
+        } ?: MacExecutionPolicy.WORKSPACE_WRITE
+        return executeLogged(request, control, logFile, processGroupFile, policy, onStarted,
+            if (request.terminal && onTerminalOutput != null) null else onOutput, onTerminalOutput)
+    }
+
+    override suspend fun interruptBackground(processGroupFile: File): Boolean = withContext(Dispatchers.IO) {
+        DesktopProcessRecord(processGroupFile).interrupt()
+    }
+}
+
+private fun shellPolicy(verdict: CommandSafetyVerdict, sandboxMode: String?): MacExecutionPolicy = when (sandboxMode) {
+    "unrestricted" -> MacExecutionPolicy.UNRESTRICTED_HOST
+    "workspace_write" -> MacExecutionPolicy.WORKSPACE_WRITE
+    null, "auto" -> if (verdict == CommandSafetyVerdict.SAFE_READ_ONLY)
+        MacExecutionPolicy.READ_ONLY else MacExecutionPolicy.WORKSPACE_WRITE
+    else -> throw IllegalArgumentException("沙箱模式必须是 auto、workspace_write 或 unrestricted")
+}
+
+/** 数字标识用于诊断，启动时间用于防止重启后向已复用的进程号发信号。 */
+private class DesktopProcessRecord(private val file: File) {
+    private val identityFile = File(file.path + ".identity")
+    private var ownedId: Int? = null
+
+    fun record(pid: Int) = synchronized(lock) {
+        val start = ProcessHandle.of(pid.toLong()).orElse(null)?.info()?.startInstant()?.orElse(null)
+        AtomicFileOps.writeTextAtomically(identityFile, "$pid ${start ?: "unknown"}\n")
+        AtomicFileOps.writeTextAtomically(file, "$pid\n")
+        ownedId = pid
+    }
+
+    fun clear() = synchronized(lock) {
+        if (ownedId != null && file.takeIf(File::isFile)?.readText()?.trim()?.toIntOrNull() == ownedId) delete()
+    }
+
+    fun interrupt(): Boolean = synchronized(lock) {
+        try {
+            if (!file.exists()) return true
+            val pid = file.readText().trim().toIntOrNull()?.takeIf { it > 0 } ?: return false
+            val identity = identityFile.takeIf(File::isFile)?.readText()?.trim()?.split(' ') ?: return false
+            val process = ProcessHandle.of(pid.toLong()).orElse(null) ?: return false
+            val start = process.info().startInstant().orElse(null) ?: return false
+            if (identity.size != 2 || identity[0] != pid.toString() || identity[1] != start.toString()) return false
+            MacPtyBridge.load()
+            val cleaned = MacPtyBridge.terminateProcessGroup(pid)
+            if (cleaned) delete()
+            cleaned
+        } catch (_: IOException) {
+            false
         }
     }
 
-    override suspend fun interruptBackground(processGroupFile: File): Boolean = !processGroupFile.exists()
+    private fun delete() {
+        Files.deleteIfExists(file.toPath())
+        Files.deleteIfExists(identityFile.toPath())
+    }
+
+    private companion object {
+        val lock = Any()
+    }
 }
 
 internal object DesktopShellPath {
@@ -194,18 +462,30 @@ internal class DesktopBuiltinExecService(
     private val root: suspend (String) -> File,
     private val mode: suspend (String) -> SessionRunMode?,
     private val vault: SessionSecretVault,
+    private val redactor: SecretOutputRedactor = SecretOutputRedactor(vault),
 ) : BuiltinExecService {
-    private val redactor = SecretOutputRedactor(vault)
     override val pipAvailable = false
     override suspend fun runModeForSession(sessionId: String?) = sessionId?.let { mode(it) }
 
     override suspend fun runShell(
         workspaceRootUuid: String, sessionId: String?, command: String, stdin: String?, timeoutSeconds: Int,
         live: ToolLiveOutputSink, expectedMode: SessionRunMode?, attachment: CommandAttachment?, capture: SecretCapture?,
+    ): CommandToolResult = runShell(
+        workspaceRootUuid, sessionId, command, stdin, timeoutSeconds, live, expectedMode, attachment, capture,
+        sandboxMode = null, escalationReason = null,
+    )
+
+    override suspend fun runShell(
+        workspaceRootUuid: String, sessionId: String?, command: String, stdin: String?, timeoutSeconds: Int,
+        live: ToolLiveOutputSink, expectedMode: SessionRunMode?, attachment: CommandAttachment?, capture: SecretCapture?,
+        sandboxMode: String?, escalationReason: String?,
     ): CommandToolResult {
-        val verdict = ShellCommandSafetyClassifier.classifyShell(command)
+        val verdict = runner.classifyShell(command)
         if (verdict.verdict == CommandSafetyVerdict.BLOCKED_CATASTROPHIC) return blocked()
-        return execute(sessionId, expectedMode, listOf("/bin/zsh", "-f", "-c", command), stdin, timeoutSeconds, live, attachment, capture)
+        return execute(
+            sessionId, expectedMode, listOf("/bin/zsh", "-f", "-c", command), stdin, timeoutSeconds, live, attachment, capture,
+            terminal = capture == null && stdin == null, policy = shellPolicy(verdict.verdict, sandboxMode),
+        )
     }
 
     override suspend fun runPython(
@@ -231,27 +511,32 @@ internal class DesktopBuiltinExecService(
     ): PreparedBackgroundCommand {
         val argv = when (kind) {
             BackgroundJobRunner.SHELL, BackgroundJobRunner.PYTHON -> if (kind == BackgroundJobRunner.PYTHON || location.pythonSource) {
-                require(ShellCommandSafetyClassifier.classifyPython(source).verdict != CommandSafetyVerdict.BLOCKED_CATASTROPHIC)
+                require(ShellCommandSafetyClassifier.classifyPython(source).verdict != CommandSafetyVerdict.BLOCKED_CATASTROPHIC) { "命令触及根目录保护规则" }
                 pythonCommand(source)
             } else {
-                require(ShellCommandSafetyClassifier.classifyShell(source).verdict != CommandSafetyVerdict.BLOCKED_CATASTROPHIC)
+                require(runner.classifyShell(source).verdict != CommandSafetyVerdict.BLOCKED_CATASTROPHIC) { "命令触及根目录保护规则" }
                 listOf("/bin/zsh", "-f", "-c", source)
             }
             else -> throw IllegalArgumentException("此执行模式在桌面端不可用")
         }
-        return PreparedBackgroundCommand(BuiltinCommandRequest(argv, location.commandDirectory, emptyMap(), stdin, minutes * 60))
+        val shell = kind == BackgroundJobRunner.SHELL && !location.pythonSource
+        return PreparedBackgroundCommand(BuiltinCommandRequest(
+            argv, location.commandDirectory, emptyMap(), stdin, minutes * 60,
+            terminal = shell, desktopSandboxMode = "auto".takeIf { shell },
+        ))
     }
 
     private suspend fun execute(
         sessionId: String?, expected: SessionRunMode?, argv: List<String>, stdin: String?, timeout: Int,
         live: ToolLiveOutputSink, attachment: CommandAttachment?, capture: SecretCapture?, cwd: String? = null,
         gitArguments: List<String>? = null,
+        terminal: Boolean = false,
+        policy: MacExecutionPolicy = MacExecutionPolicy.WORKSPACE_WRITE,
     ): CommandToolResult {
         if (sessionId == null || runModeForSession(sessionId) != SessionRunMode.BUILTIN ||
             expected != null && expected != SessionRunMode.BUILTIN) {
             return CommandToolResult(errorCode = "EXEC_MODE_CHANGED", guidance = "当前会话未启用内置执行模式。")
         }
-        if (capture != null) return CommandToolResult(errorCode = "SECRET_CAPTURE_UNAVAILABLE", guidance = "桌面命令当前未启用输出凭据捕获。")
         val control = attachment?.control ?: BuiltinCommandControl()
         live.onStop(control::requestStop)
         val secrets = try { if (gitArguments == null) vault.environment(sessionId, argv.last()) else emptyMap() }
@@ -266,7 +551,12 @@ internal class DesktopBuiltinExecService(
             if (!directory.toPath().startsWith(workspace.toPath()) || !directory.isDirectory) {
                 return CommandToolResult(errorCode = "EXEC_INVALID_WORKSPACE", guidance = "命令目录须位于当前会话工作区。")
             }
-            val request = if (gitArguments == null) BuiltinCommandRequest(argv, directory, secrets, stdin, timeout, outputTransform = secretCommandOutput(sessionId, redactor))
+            attachment?.onDirectory?.invoke(directory)
+            val request = if (gitArguments == null) BuiltinCommandRequest(
+                argv, directory, secrets, stdin, timeout, terminal = terminal,
+                outputLimitOverride = capture?.let { SecretIoLimits.MAX_SECRET_BYTES + 2 },
+                outputTransform = if (capture == null) secretCommandOutput(sessionId, redactor) else null,
+            )
             else {
                 GitHostCommandPolicy.validateArguments(gitArguments)
                 val workspacePath = workspace.toPath()
@@ -291,18 +581,34 @@ internal class DesktopBuiltinExecService(
                 }
                 prepareGitHostCommand(argv.first(), directory, gitArguments, timeout, environment, guard)
             }
-            val result = runner.execute(request, control, onOutput = sink::emit, workspaceRoot = workspace)
-            val cleanOut = redactor.redact(sessionId, result.stdout)
-            val cleanErr = redactor.redact(sessionId, result.stderr)
-            return CommandToolResult(
+            val replace: ((String) -> Unit)? = if (terminal) ({ text -> sink.replace(ToolOutputStream.STDOUT, text) }) else null
+            val result = when {
+                capture != null -> runner.execute(request, control, workspaceRoot = workspace, policy = policy, publishOutput = false)
+                attachment != null -> runner.executeLogged(
+                    request, control, attachment.logFile, attachment.processGroupFile, policy,
+                    onOutput = if (terminal) null else sink::emit, onTerminalOutput = replace, workspaceRoot = workspace,
+                )
+                else -> runner.execute(
+                    request, control, onOutput = if (terminal) ({ _, _ -> }) else sink::emit,
+                    workspaceRoot = workspace, policy = policy, onTerminalOutput = replace,
+                )
+            }
+            val rawResult = CommandToolResult(
                 errorCode = if (result.stoppedByUser) "EXEC_STOPPED" else null,
                 exitCode = result.exitCode, timedOut = result.timedOut,
-                stdout = cleanOut, stderr = cleanErr,
-                stdoutOriginalLength = cleanOut.length.toLong().takeUnless { result.stdoutTruncated },
-                stderrOriginalLength = cleanErr.length.toLong().takeUnless { result.stderrTruncated },
-                stdoutTruncated = result.stdoutTruncated, stderrTruncated = result.stderrTruncated,
-                removedWhenTruncated = CommandTruncation.TAIL_REMOVED,
+                stdout = result.stdout, stderr = if (capture == null) result.stderr else "",
+                stdoutOriginalLength = result.stdoutOriginalLength,
+                stderrOriginalLength = result.stderrOriginalLength.takeIf { capture == null },
+                stdoutTruncated = result.stdoutTruncated, stderrTruncated = capture == null && result.stderrTruncated,
+                removedWhenTruncated = result.truncation,
+                backendFields = buildJsonObject { if (terminal) put("stderr_merged", true) },
             )
+            return if (capture == null) rawResult.copy(
+                stdout = redactor.redact(sessionId, rawResult.stdout),
+                stderr = redactor.redact(sessionId, rawResult.stderr),
+            ) else capture.complete(sessionId, vault, rawResult) { file ->
+                readCaptureFile(workspace, file, policy, timeout)
+            }
         } catch (failure: HostToolException) {
             return CommandToolResult(errorCode = failure.code, guidance = failure.message)
         } catch (_: IOException) {
@@ -311,6 +617,25 @@ internal class DesktopBuiltinExecService(
             try { redactor.finish(sink) } finally { releaseSecrets() }
         }
     }
+
+    private suspend fun readCaptureFile(workspace: File, path: String, policy: MacExecutionPolicy, timeout: Int): ByteArray =
+        withContext(Dispatchers.IO) {
+            val requested = File(path)
+            val file = (if (requested.isAbsolute) requested else workspace.resolve(requested)).canonicalFile
+            require(requested.isAbsolute || file.toPath().startsWith(workspace.toPath())) { "保密文件相对路径越出工作区" }
+            val byteLimit = SecretIoLimits.MAX_SECRET_BYTES + 1
+            // 在同一档沙箱内有界读取，保留二进制内容并沿用应用数据与凭据目录的读权限。
+            val command = "setopt PIPE_FAIL; test -f \"\$1\" && /usr/bin/head -c $byteLimit < \"\$1\" | /usr/bin/base64"
+            val result = runner.execute(
+                BuiltinCommandRequest(
+                    listOf("/bin/zsh", "-f", "-c", command, "zsh", file.path), workspace, emptyMap(),
+                    timeoutSeconds = timeout, outputLimitOverride = byteLimit * 2,
+                ),
+                BuiltinCommandControl(), workspaceRoot = workspace, policy = policy, denyNetwork = true, publishOutput = false,
+            )
+            require(result.exitCode == 0 && !result.stdoutTruncated) { "无法读取待捕获文件" }
+            Base64.getMimeDecoder().decode(result.stdout)
+        }
 
     private suspend fun pythonCommand(source: String): List<String> =
         listOf(hostExecutable("python3"), "-B", "-c", source)

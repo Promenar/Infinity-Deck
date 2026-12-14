@@ -1,6 +1,10 @@
 package com.promenar.infinity.domain.tool
 
 import com.promenar.infinity.domain.model.ExecutionMode
+import com.promenar.infinity.platform.defaultPlatformCapabilities
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 object ToolExecutionPolicy {
     /**
@@ -54,10 +58,12 @@ object ToolExecutionPolicy {
         arguments: String = "{}",
         resolvedTarget: String? = null,
         usesLinux: Boolean = false,
+        isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
     ): Boolean = !isHardBlockedTarget(resolvedTarget) && (
         (toolName in setOf("browser_eval", "remote_mount_download") && mode == ExecutionMode.WORKSPACE) ||
+            (mode == ExecutionMode.WORKSPACE && requestsUnrestrictedHost(toolName, arguments, isDesktop)) ||
             requiresNonGrantableApproval(toolName, risk, resolvedTarget) ||
-            grantCategory(mode, toolName, risk, arguments, resolvedTarget, usesLinux) != null
+            grantCategory(mode, toolName, risk, arguments, resolvedTarget, usesLinux, isDesktop) != null
         )
 
     fun grantCategory(
@@ -67,10 +73,12 @@ object ToolExecutionPolicy {
         arguments: String = "{}",
         resolvedTarget: String? = null,
         usesLinux: Boolean = false,
+        isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
     ): ApprovalGrantCategory? {
         if (isHardBlockedTarget(resolvedTarget)) return null
         // 页面脚本在风险审批档逐次确认，不受命令的限时授权影响。
         if (toolName in setOf("browser_eval", "remote_mount_download")) return null
+        if (requestsUnrestrictedHost(toolName, arguments, isDesktop)) return null
         if (requiresNonGrantableApproval(toolName, risk, resolvedTarget)) return null
         val target = resolvedTarget ?: ToolExecutionTargets.extract(
             com.promenar.infinity.data.remote.protocol.ProtocolTool(
@@ -88,6 +96,13 @@ object ToolExecutionPolicy {
             !usesLinux && ToolExecutionTargets.isPathMutation(toolName) && isOutsideWorkspaceTarget(resolvedTarget) -> ApprovalGrantCategory.OUTSIDE_WORKSPACE
             else -> null
         }
+    }
+
+    private fun requestsUnrestrictedHost(toolName: String, arguments: String, isDesktop: Boolean): Boolean {
+        if (!isDesktop || toolName != "shell_exec") return false
+        val args = runCatching { Json.parseToJsonElement(arguments) as? JsonObject }.getOrNull()
+        val sandbox = args?.get("sandbox_mode") as? JsonPrimitive
+        return sandbox?.isString == true && sandbox.content == "unrestricted"
     }
 
     private fun shellGrantCategory(arguments: String, usesLinux: Boolean): ApprovalGrantCategory? {

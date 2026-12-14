@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.promenar.infinity.ui.common.motion.PlatformRuntimeShader
@@ -68,6 +69,9 @@ actual fun PlatformDialogWindowEffect(dimAmount: Float, fullscreen: Boolean) {
         onDispose { window.attributes = previous }
     }
 }
+
+actual fun platformConfirmDialogProperties(usePlatformDefaultWidth: Boolean): DialogProperties =
+    DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
 
 @Composable
 actual fun PlatformKeepScreenOnEffect(enabled: Boolean) {

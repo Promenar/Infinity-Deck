@@ -113,6 +113,7 @@ internal val SettingsPaneRoots: List<String> = listOf(
     NavDestinations.TAILSCALE_CONFIG,
     NavDestinations.BUILT_IN_PROXY,
     NavDestinations.NETWORK_ACCESS,
+    NavDestinations.DESKTOP_SANDBOX,
     NavDestinations.BACKGROUND_ACTIVITY,
     NavDestinations.KEYCHAIN,
     NavDestinations.TOKEN_USAGE,
@@ -204,6 +205,7 @@ private val OpenedFromSessionRoots: Set<String> = setOf(
     NavDestinations.TAILSCALE_CONFIG,
     NavDestinations.BUILT_IN_PROXY,
     NavDestinations.NETWORK_ACCESS,
+    NavDestinations.DESKTOP_SANDBOX,
     NavDestinations.BACKGROUND_ACTIVITY,
 )
 

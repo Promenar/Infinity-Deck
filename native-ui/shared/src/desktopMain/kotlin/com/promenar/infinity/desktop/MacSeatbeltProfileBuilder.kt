@@ -3,6 +3,7 @@ package com.promenar.infinity.desktop
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 
 enum class MacExecutionPolicy { READ_ONLY, WORKSPACE_WRITE, UNRESTRICTED_HOST }
@@ -17,6 +18,8 @@ object MacSeatbeltProfileBuilder {
         denyNetwork: Boolean = false,
         extraAllowedReadPaths: List<File> = emptyList(),
         appDataDir: File? = null,
+        extraWritablePaths: List<File> = emptyList(),
+        customAuthorizedPaths: List<File> = emptyList(),
     ): String {
         if (policy == MacExecutionPolicy.UNRESTRICTED_HOST) return "(version 1)\n(allow default)\n"
         val workspace = realPath(workspaceRoot.toPath())
@@ -50,7 +53,9 @@ object MacSeatbeltProfileBuilder {
             appendLine("""(allow file-write* (literal "/dev/null"))""")
             appendLine("""(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db"))""")
             if (policy == MacExecutionPolicy.WORKSPACE_WRITE) {
-                listOf(workspace, temp).distinct().forEach { appendLine("(allow file-write* ${subpath(it)})") }
+                val caches = extraWritablePaths.flatMap { rulePaths(it.toPath()) }.filterNot { home.startsWith(it) }
+                (listOf(workspace, temp) + caches)
+                    .distinct().forEach { appendLine("(allow file-write* ${subpath(it)})") }
             }
             extraDeniedReadPaths.flatMap { rulePaths(it.toPath()) }.distinct().forEach { path ->
                 val filter = if (privateWorkspace != null && path in dataPaths) {
@@ -67,6 +72,16 @@ object MacSeatbeltProfileBuilder {
                 } else listOf(path, resolved)
             }.distinct().forEach { appendLine("(allow file-read* ${subpath(it)})") }
             sensitive.flatMap(::rulePaths).distinct().forEach { denyAccess(subpath(it)) }
+            if (policy == MacExecutionPolicy.WORKSPACE_WRITE) {
+                // 构建工具仍可读取已有配置，缓存授权只扩大缓存数据的写权限。
+                listOf(".cargo/credentials", ".cargo/credentials.toml", ".gradle/gradle.properties", ".m2/settings.xml")
+                    .map(home::resolve).flatMap(::rulePaths).distinct()
+                    .forEach { appendLine("(deny file-write* ${subpath(it)})") }
+            }
+            customAuthorizedPaths.flatMap { rulePaths(it.toPath()) }.distinct().forEach { path ->
+                appendLine("(allow file-read* ${subpath(path)})")
+                if (policy == MacExecutionPolicy.WORKSPACE_WRITE) appendLine("(allow file-write* ${subpath(path)})")
+            }
         }
     }
 
@@ -79,7 +94,13 @@ object MacSeatbeltProfileBuilder {
 
     private fun realPath(path: Path): Path {
         val normalized = path.toAbsolutePath().normalize()
-        if (Files.exists(normalized, NOFOLLOW_LINKS)) return normalized.toRealPath()
+        if (Files.exists(normalized, NOFOLLOW_LINKS)) {
+            try { return normalized.toRealPath() }
+            catch (_: NoSuchFileException) {
+                // 已失效的符号链接没有可解析的当前目标，仍保留对原路径的规则。
+                return normalized
+            }
+        }
         // 路径尚未创建时，仍解析现有祖先中的符号链接。
         val parent = normalized.parent ?: return normalized
         return realPath(parent).resolve(normalized.fileName)

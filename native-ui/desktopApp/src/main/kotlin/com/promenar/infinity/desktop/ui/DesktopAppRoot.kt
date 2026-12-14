@@ -82,6 +82,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.desktop.DesktopKeepAliveSnapshot
 import com.promenar.infinity.desktop.shell.DesktopChatHubHost
 import com.promenar.infinity.desktop.shell.DesktopCrossDeviceSyncHost
 import com.promenar.infinity.desktop.shell.DesktopFirstChatOnboardingEffect
@@ -121,10 +122,12 @@ import com.promenar.infinity.resources.desktop_settings
 import com.promenar.infinity.resources.desktop_sync
 import com.promenar.infinity.resources.desktop_theater
 import com.promenar.infinity.ui.rememberMainTabsState
+import com.promenar.infinity.ui.settings.DesktopActiveQuitDialog
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.desktopInfinityColorScheme
 import java.util.Locale
+import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.stringResource
 
 private const val DESKTOP_NAV_RAIL_WIDTH_DP = 76f
@@ -255,6 +258,13 @@ internal fun DesktopAppRoot(
     initialTheaterRoomId: String? = null,
     createNewChatTrigger: Int = 0,
     toggleDarkTrigger: Int = 0,
+    keepAliveSnapshot: StateFlow<DesktopKeepAliveSnapshot>? = null,
+    externalOpenSessionRequest: Pair<String, Int>? = null,
+    externalOpenSettingsRouteRequest: Pair<String, Int>? = null,
+    showQuitDialog: Boolean = false,
+    onDismissQuitDialog: () -> Unit = {},
+    onHideToBackgroundFromQuit: () -> Unit = {},
+    onConfirmQuit: () -> Unit = {},
     onSidebarBounds: (Rect) -> Unit = {},
     onDragRegions: (String) -> Unit = {},
     onThemeChromeChange: (dark: Boolean, baseColorArgb: Int) -> Unit = { _, _ -> },
@@ -287,6 +297,8 @@ internal fun DesktopAppRoot(
     var incomingRecordingRev by remember { mutableIntStateOf(0) }
     var localNewChatSeq by remember { mutableIntStateOf(0) }
     var handledToggleDarkTrigger by remember { mutableIntStateOf(toggleDarkTrigger) }
+    var handledExternalSessionSeq by remember { mutableIntStateOf(0) }
+    var handledExternalSettingsSeq by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(toggleDarkTrigger) {
         if (toggleDarkTrigger != handledToggleDarkTrigger) {
@@ -343,6 +355,21 @@ internal fun DesktopAppRoot(
             openSettingsRouteSeq += 1
             openSettingsRouteRequest = route to openSettingsRouteSeq
             onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SETTINGS, commandPaletteOpen = false))
+        }
+    }
+
+    LaunchedEffect(externalOpenSessionRequest) {
+        val (sessionId, seq) = externalOpenSessionRequest ?: return@LaunchedEffect
+        if (seq != handledExternalSessionSeq && sessionId.isNotBlank()) {
+            handledExternalSessionSeq = seq
+            openChatSession(sessionId)
+        }
+    }
+    LaunchedEffect(externalOpenSettingsRouteRequest) {
+        val (route, seq) = externalOpenSettingsRouteRequest ?: return@LaunchedEffect
+        if (seq != handledExternalSettingsSeq && route.isNotBlank()) {
+            handledExternalSettingsSeq = seq
+            dispatchSecondaryRoute(route)
         }
     }
 
@@ -528,6 +555,7 @@ internal fun DesktopAppRoot(
                                             themePreferenceStore = themeStore,
                                             mainTabsState = mainTabsState,
                                             externalRouteRequest = openSettingsRouteRequest,
+                                            keepAliveSnapshot = keepAliveSnapshot,
                                             onOpenSession = openChatSession,
                                             onOpenLibraryMemory = {
                                                 openDesktopLibraryMemoryRoot(mainTabsState)
@@ -586,6 +614,16 @@ internal fun DesktopAppRoot(
                                 toggleDesktopDarkTheme(themeStore, isDark)
                                 onUiStateChange(uiState.copy(commandPaletteOpen = false))
                             },
+                        )
+                    }
+
+                    if (showQuitDialog) {
+                        val liveSnapshot = keepAliveSnapshot?.collectAsState()?.value ?: DesktopKeepAliveSnapshot()
+                        DesktopActiveQuitDialog(
+                            snapshot = liveSnapshot,
+                            onDismiss = onDismissQuitDialog,
+                            onHideToBackground = onHideToBackgroundFromQuit,
+                            onConfirmQuit = onConfirmQuit,
                         )
                     }
                 }
