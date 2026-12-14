@@ -75,7 +75,7 @@ class StoryBackupRestoreTest {
             source.validateStaged(it)
             source.restore(it)
         }
-        assertThat(db.openHelper.readableDatabase.version).isEqualTo(41)
+        assertThat(db.openHelper.readableDatabase.version).isEqualTo(42)
         assertThat(dao.getStateVersion("room", "root")!!.snapshotJson).isEqualTo(oldJson)
         val restored = dao.getStateVersion("room", "gm-line")!!.snapshotJson
         assertThat(restored).isEqualTo(currentJson)
@@ -104,7 +104,7 @@ class StoryBackupRestoreTest {
             source.validateStaged(it)
             source.restore(it)
         }
-        assertThat(db.openHelper.readableDatabase.version).isEqualTo(41)
+        assertThat(db.openHelper.readableDatabase.version).isEqualTo(42)
         val restored = rooms.getParticipants("room").single { it.kind == "GM" }
         assertThat(restored).isEqualTo(legacy)
         val projected = StoryRoomSnapshotService(db).observeRoomSnapshot("room", StoryReader.Player)

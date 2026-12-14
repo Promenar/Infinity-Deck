@@ -231,7 +231,7 @@ class SftpBackupRestoreTest {
     fun `旧包空段沿用原恢复 marker 摘要`() = runBlocking {
         val digest = MessageDigest.getInstance("SHA-256")
         val bytes = captureLegacy { payload ->
-            val previousFormat = payload.copy(tables = payload.tables - table)
+            val previousFormat = payload.copy(tables = payload.tables - setOf(table, BackupLayerPolicy.TOOL_LEDGER_TABLE))
             previousFormat.tables.toSortedMap().forEach { (name, rows) ->
                 digest.update(name.encodeToByteArray())
                 rows.forEach { row ->

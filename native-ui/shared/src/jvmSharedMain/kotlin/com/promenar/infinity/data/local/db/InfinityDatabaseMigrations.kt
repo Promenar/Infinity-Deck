@@ -1046,8 +1046,7 @@ val MIGRATION_41_42 = sqlMigration(41, 42) { db ->
     applyRealtimeSyncSchema(db::execSql)
 }
 
-// 主控使用 Room 导出的 v42 结构替换此占位值。
-internal const val INFINITY_SCHEMA_V42_IDENTITY_HASH = "待填入 Room v42 identityHash"
+internal const val INFINITY_SCHEMA_V42_IDENTITY_HASH = "46503b5f8b5c6c49a6af10998094290d"
 
 internal fun applyRealtimeSyncSchema(exec: (String) -> Unit) {
     exec("""CREATE TABLE IF NOT EXISTS sync_replica_state (

@@ -183,8 +183,8 @@ abstract class GenerateCurrentRoomSchemaContracts : DefaultTask() {
         val schemas = schemaFiles.files.map { file ->
             (JsonSlurper().parseText(file.readText()) as Map<*, *>).objectMap("database")
         }.sortedBy { (it.requiredValue("version") as Number).toInt() }
-        require(schemas.map { (it.requiredValue("version") as Number).toInt() } == (18..41).toList()) {
-            "完整数据库校验必须包含 v18 至 v41 的导出合同"
+        require(schemas.map { (it.requiredValue("version") as Number).toInt() } == (18..42).toList()) {
+            "完整数据库校验必须包含 v18 至 v42 的导出合同"
         }
         val source = buildString {
             appendLine("package com.promenar.infinity.data.local.db")
@@ -336,8 +336,8 @@ abstract class GenerateBuildConfigShim : DefaultTask() {
 val schemaDirectory = layout.projectDirectory.dir("schemas")
 val currentRoomSchemaContracts = tasks.register<GenerateCurrentRoomSchemaContracts>("generateCurrentRoomSchemaContracts") {
     group = "build setup"
-    description = "依据 v18 至 v41 导出版本生成完整数据库结构校验合同。"
-    schemaFiles.from((18..41).map { version ->
+    description = "依据 v18 至 v42 导出版本生成完整数据库结构校验合同。"
+    schemaFiles.from((18..42).map { version ->
         schemaDirectory.file("com.promenar.infinity.data.local.db.InfinityDatabase/$version.json")
     })
     outputDirectory.set(layout.buildDirectory.dir("generated/sources/currentRoomSchemaContracts"))

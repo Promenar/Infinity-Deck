@@ -405,7 +405,7 @@ class RoomSyncOpLogStore(
             arrayOf(id),
         ) { row ->
             if (!row.step()) null else {
-                MutationPointer(row.mutationAt(readLane(row.getInt(0)), offset = 1).copy(dependencyKey = row.getString(8)), row.getInt(9))
+                MutationPointer(row.mutationAt(readLane(row.getInt(0)), offset = 1).copy(dependencyKey = row.getString(7)), row.getInt(8))
             }
         } ?: return null
         return decodePending(pointer.mutation, readBlob("sync_pending_mutations", id, pointer.size, MAX_STORED_BODY_BYTES))

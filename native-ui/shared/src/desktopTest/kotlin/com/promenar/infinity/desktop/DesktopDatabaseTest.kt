@@ -7,7 +7,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.keychain.KeychainEntryEntity
 import com.promenar.infinity.data.local.db.DesktopDatabaseFactory
-import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V41_IDENTITY_HASH
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V42_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.columnExists
 import com.promenar.infinity.data.local.db.entity.AgentEntity
@@ -50,7 +50,7 @@ class DesktopDatabaseTest {
         val file = directory.resolve("子目录/infinity.db")
         DesktopDatabaseFactory.open(file).use { handle ->
             assertThat(handle.dbFile).isEqualTo(file.canonicalFile)
-            assertVersion41(handle.database)
+            assertVersion42(handle.database)
             assertThat(handle.database.queryString("PRAGMA journal_mode")).isEqualTo("wal")
             assertThat(handle.database.queryLong("PRAGMA foreign_keys")).isEqualTo(1L)
             assertThat(handle.database.queryLong("PRAGMA busy_timeout")).isEqualTo(5000L)
@@ -298,7 +298,7 @@ class DesktopDatabaseTest {
         createVersion39File(file)
         DesktopDatabaseFactory.open(file).use { handle ->
             val db = handle.database
-            assertVersion41(db)
+            assertVersion42(db)
             assertThat(db.sessionDao().getById("legacy-session")?.title).isEqualTo("旧会话")
             assertThat(db.messageDao().getById("legacy-message")?.content).isEqualTo("保留旧消息")
             assertThat(db.workspaceSeqDao().getSeq("2026-12-12")).isEqualTo(7)
@@ -345,10 +345,10 @@ class DesktopDatabaseTest {
         }
     }
 
-    private suspend fun assertVersion41(db: InfinityDatabase) {
-        assertThat(db.queryLong("PRAGMA user_version")).isEqualTo(41L)
+    private suspend fun assertVersion42(db: InfinityDatabase) {
+        assertThat(db.queryLong("PRAGMA user_version")).isEqualTo(42L)
         assertThat(db.queryString("SELECT identity_hash FROM room_master_table WHERE id = 42"))
-            .isEqualTo(INFINITY_SCHEMA_V41_IDENTITY_HASH)
+            .isEqualTo(INFINITY_SCHEMA_V42_IDENTITY_HASH)
     }
 
     private suspend fun InfinityDatabase.queryLong(sql: String): Long? =

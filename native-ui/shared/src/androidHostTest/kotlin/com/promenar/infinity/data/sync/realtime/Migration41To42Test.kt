@@ -67,9 +67,9 @@ class Migration41To42Test {
             schema.getValue("entities").jsonArray.forEach { element ->
                 val entity = element.jsonObject
                 val table = entity.sqlText("tableName")
-                sqlite.execSQL(entity.sqlText("createSql").replace("${TABLE_NAME}", table))
+                sqlite.execSQL(entity.sqlText("createSql").replace("\${TABLE_NAME}", table))
                 entity["indices"]?.jsonArray?.forEach {
-                    sqlite.execSQL(it.jsonObject.sqlText("createSql").replace("${TABLE_NAME}", table))
+                    sqlite.execSQL(it.jsonObject.sqlText("createSql").replace("\${TABLE_NAME}", table))
                 }
                 entity["contentSyncTriggers"]?.jsonArray?.forEach { sqlite.execSQL(it.jsonPrimitive.content) }
             }
@@ -124,10 +124,10 @@ class Migration41To42Test {
             val columns = fields.mapIndexed { position, field ->
                 val name = field.sqlText("columnName")
                 listOf(position.toString(), name, field.sqlText("affinity"),
-                    if (field.sqlText("notNull") == "true") "1" else "0", null, (key.indexOf(name) + 1).toString())
+                    if (field["notNull"]?.jsonPrimitive?.content == "true") "1" else "0", null, (key.indexOf(name) + 1).toString())
             }
             assertThat(sqlite.rows("PRAGMA table_info(`$table`)", 6)).containsExactlyElementsIn(columns).inOrder()
-            val indices = entity.getValue("indices").jsonArray.map { it.jsonObject }
+            val indices = entity["indices"]?.jsonArray?.map { it.jsonObject }.orEmpty()
             assertThat(sqlite.rows("PRAGMA index_list(`$table`)", 5).filter { it[3] != "pk" }.map { it[1] })
                 .containsExactlyElementsIn(indices.map { it.sqlText("name") })
             for (index in indices) {
