@@ -21,16 +21,26 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class SyncRoleTab { SEND, RECEIVE }
 
+internal enum class SyncModeTab { REALTIME, MIGRATION }
+
 internal class CrossDeviceSyncViewModel(
     private val controller: SyncSessionController,
 ) : ViewModel() {
     val syncState: StateFlow<SyncUiSnapshot> = controller.state
+
+    private val _selectedMode = MutableStateFlow(SyncModeTab.REALTIME)
+    val selectedMode: StateFlow<SyncModeTab> = _selectedMode.asStateFlow()
 
     private val _selectedTab = MutableStateFlow(SyncRoleTab.SEND)
     val selectedTab: StateFlow<SyncRoleTab> = _selectedTab.asStateFlow()
 
     private val _invalidScanHint = MutableStateFlow(false)
     val invalidScanHint: StateFlow<Boolean> = _invalidScanHint.asStateFlow()
+
+    fun selectMode(mode: SyncModeTab) {
+        _selectedMode.value = mode
+        _invalidScanHint.value = false
+    }
 
     fun selectTab(tab: SyncRoleTab) {
         _selectedTab.value = tab

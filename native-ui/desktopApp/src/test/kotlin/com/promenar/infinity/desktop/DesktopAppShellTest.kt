@@ -70,10 +70,11 @@ class DesktopAppShellTest {
         assertThat(pointBlocked(librarySpec, 290f, 26f)).isFalse()
         assertThat(pointBlocked(librarySpec, 340f, 26f)).isFalse()
 
-        // 跨设备同步页居中限宽 840dp，← 返回键位于居中列左侧（x≈360, y=26），不得被拖动热区覆盖。
+        // 跨设备同步页居中限宽 880dp，← 返回键与右上角「扫码配对」按钮均不得被拖动热区覆盖。
         val syncSpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.SYNC, commandPaletteOpen = false)
         assertThat(pointBlocked(syncSpec, 360f, 26f)).isFalse()
         assertThat(pointBlocked(syncSpec, 420f, 26f)).isFalse()
+        assertThat(pointBlocked(syncSpec, 1180f, 26f)).isFalse()
 
         // 录音页左侧返回键（x≈110, y=26）与右侧设置图标（x≈1410, y=26）不得被拖动热区覆盖。
         val recSpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.RECORDING, commandPaletteOpen = false)

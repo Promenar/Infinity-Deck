@@ -36,6 +36,7 @@ import com.promenar.infinity.ui.ssh.DesktopSshTerminalScreen
 import com.promenar.infinity.ui.story.DesktopTheaterWorkspaceHost
 import com.promenar.infinity.ui.sync.CrossDeviceSyncScreen
 import com.promenar.infinity.ui.sync.DesktopSyncQrScannerCard
+import com.promenar.infinity.ui.sync.RealtimeQrPairingDialog
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.net.URLDecoder
@@ -199,6 +200,7 @@ fun DesktopCrossDeviceSyncHost(
             CrossDeviceSyncScreen(
                 controller = graph.syncSessionController,
                 onNavigateBack = onBack,
+                realtimeCoordinator = graph.realtimeSyncCoordinator,
                 scannerContent = { invalidHint, onQrScanned ->
                     DesktopSyncQrScannerCard(
                         invalidCodeHint = invalidHint,
@@ -209,6 +211,24 @@ fun DesktopCrossDeviceSyncHost(
             )
         }
     }
+}
+
+/** 桌面端悬浮监控窗与顶层唤起的局域网实时同步二维码配对弹窗（复用摄像头与图片识别卡片）。 */
+@Composable
+fun DesktopRealtimeQrPairingDialog(
+    graph: DesktopAppGraph,
+    onDismiss: () -> Unit,
+) {
+    RealtimeQrPairingDialog(
+        coordinator = graph.realtimeSyncCoordinator,
+        scannerContent = { invalidHint, onQrScanned ->
+            DesktopSyncQrScannerCard(
+                invalidCodeHint = invalidHint,
+                onQrScanned = onQrScanned,
+            )
+        },
+        onDismiss = onDismiss,
+    )
 }
 
 /**

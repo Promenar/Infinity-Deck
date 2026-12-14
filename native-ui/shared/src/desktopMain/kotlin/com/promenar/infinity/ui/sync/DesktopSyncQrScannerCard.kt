@@ -15,8 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -102,6 +100,7 @@ import com.promenar.infinity.resources.desktop_sync_scanner_hint
 import com.promenar.infinity.resources.sync_scanner_invalid_code
 import com.promenar.infinity.resources.sync_scanner_title
 import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonGroup
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityTextField
@@ -137,7 +136,6 @@ private enum class DesktopCameraState {
  * - 选择二维码图片（PNG/JPG/WebP/HEIC）与 `⌘V` 粘贴剪贴板截图识码；
  * - 手动输入配对链接默认折叠收起，避免突兀裸文本框。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DesktopSyncQrScannerCard(
     invalidCodeHint: Boolean,
@@ -526,10 +524,8 @@ internal fun DesktopSyncQrScannerCard(
                     )
                 }
 
-                FlowRow(
+                InfinityButtonGroup(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     InfinityButton(
                         text = stringResource(Res.string.desktop_sync_pick_image),

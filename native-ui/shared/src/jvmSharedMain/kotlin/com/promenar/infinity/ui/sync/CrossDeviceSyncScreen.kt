@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Card
@@ -44,7 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +70,7 @@ import com.promenar.infinity.data.sync.engine.SyncSessionController
 import com.promenar.infinity.data.sync.engine.SyncSessionState
 import com.promenar.infinity.data.sync.engine.SyncTransferPhase
 import com.promenar.infinity.data.sync.engine.SyncUiSnapshot
+import com.promenar.infinity.data.sync.realtime.RealtimeSyncCoordinator
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.backup_content_library
@@ -134,6 +138,9 @@ import com.promenar.infinity.resources.sync_ready_restart_desc
 import com.promenar.infinity.resources.sync_ready_restart_title
 import com.promenar.infinity.resources.sync_role_receive
 import com.promenar.infinity.resources.sync_role_send
+import com.promenar.infinity.resources.sync_rt_action_qr_pair
+import com.promenar.infinity.resources.sync_rt_mode_migration
+import com.promenar.infinity.resources.sync_rt_mode_realtime
 import com.promenar.infinity.resources.sync_scope_estimate_header
 import com.promenar.infinity.resources.sync_scope_estimating
 import com.promenar.infinity.resources.sync_scope_footer
@@ -182,11 +189,12 @@ import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import org.jetbrains.compose.resources.stringResource
 
-/** 跨平台跨设备同步入口：直连 [SyncSessionController]，桌面端经平台能力门控隐藏 CameraX 扫码与离线热点。 */
+/** 跨平台跨设备同步入口：直连局域网实时同步 [RealtimeSyncCoordinator] 与整机迁移 [SyncSessionController]。 */
 @Composable
 fun CrossDeviceSyncScreen(
     controller: SyncSessionController,
     onNavigateBack: () -> Unit,
+    realtimeCoordinator: RealtimeSyncCoordinator? = null,
     scannerContent: (@Composable (invalidCodeHint: Boolean, onQrScanned: (String) -> Unit) -> Unit)? = null,
     onRequestHotspotSend: (() -> Unit)? = null,
 ) {
@@ -196,6 +204,7 @@ fun CrossDeviceSyncScreen(
     CrossDeviceSyncScreen(
         onNavigateBack = onNavigateBack,
         viewModel = viewModel,
+        realtimeCoordinator = realtimeCoordinator,
         scannerContent = scannerContent,
         onRequestHotspotSend = onRequestHotspotSend,
     )
@@ -205,15 +214,20 @@ fun CrossDeviceSyncScreen(
 internal fun CrossDeviceSyncScreen(
     onNavigateBack: () -> Unit,
     viewModel: CrossDeviceSyncViewModel,
+    realtimeCoordinator: RealtimeSyncCoordinator? = null,
     scannerContent: (@Composable (invalidCodeHint: Boolean, onQrScanned: (String) -> Unit) -> Unit)? = null,
     onRequestHotspotSend: (() -> Unit)? = null,
 ) {
     val capabilities = LocalPlatformCapabilities.current
     val snapshot by viewModel.syncState.collectAsState()
+    val selectedMode by viewModel.selectedMode.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsState()
     val invalidScanHint by viewModel.invalidScanHint.collectAsState()
     val supportsHotspot = !capabilities.isDesktop
     val canScanQr = capabilities.supportsCameraCapture && scannerContent != null
+    val hasRealtime = realtimeCoordinator != null
+    val showRealtimeMode = hasRealtime && snapshot.session == SyncSessionState.Idle && selectedMode == SyncModeTab.REALTIME
+    var showQrPairingDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshEstimate()
@@ -242,15 +256,29 @@ internal fun CrossDeviceSyncScreen(
     }
 
     val topBarActions: @Composable () -> Unit = {
-        if (snapshot.session is SyncSessionState.QrReady) {
-            InfinityButton(
-                text = stringResource(Res.string.sync_action_refresh),
-                onClick = { viewModel.restartSender() },
-                variant = InfinityButtonVariant.Outline,
-                size = InfinityButtonSize.Compact,
-                icon = Icons.Rounded.Refresh,
-                modifier = Modifier.padding(end = 8.dp),
-            )
+        when {
+            snapshot.session is SyncSessionState.QrReady -> {
+                InfinityButton(
+                    text = stringResource(Res.string.sync_action_refresh),
+                    onClick = { viewModel.restartSender() },
+                    variant = InfinityButtonVariant.Outline,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.Refresh,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            }
+            showRealtimeMode -> {
+                InfinityButton(
+                    text = stringResource(Res.string.sync_rt_action_qr_pair),
+                    onClick = { showQrPairingDialog = true },
+                    variant = InfinityButtonVariant.Outline,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.QrCode2,
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .testTag("sync_rt_qr_button"),
+                )
+            }
         }
     }
 
@@ -259,31 +287,73 @@ internal fun CrossDeviceSyncScreen(
         onBack = onNavigateBack,
         actions = { topBarActions() },
     ) { innerPadding ->
-        CrossDeviceSyncBody(
-            snapshot = snapshot,
-            selectedTab = if (canScanQr) selectedTab else SyncRoleTab.SEND,
-            invalidScanHint = invalidScanHint,
-            supportsCameraScanner = canScanQr,
-            supportsHotspot = supportsHotspot,
-            scannerContent = scannerContent,
-            onSelectTab = viewModel::selectTab,
-            onSelectChannel = viewModel::selectChannel,
-            onToggleLayer = viewModel::toggleLayer,
-            onStartSend = startSendWithSelectedChannel,
-            onSwitchToHotspot = switchToHotspot,
-            onQrScanned = { raw -> viewModel.handleScannedQr(raw) },
-            onConfirmReceive = { viewModel.confirmReceive() },
-            onCancel = { viewModel.cancel() },
-            onDismissResult = {
-                viewModel.dismissTerminalState()
-                viewModel.refreshEstimate()
-            },
-            onRequestWifiPermissionRetry = switchToHotspot,
-            onRequestRestart = { viewModel.requestPendingRestart() },
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(innerPadding),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (hasRealtime && snapshot.session == SyncSessionState.Idle) {
+                InfinitySegmentedControl(
+                    segments = listOf(
+                        InfinitySegment(
+                            value = SyncModeTab.REALTIME,
+                            label = stringResource(Res.string.sync_rt_mode_realtime),
+                            leading = { Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        ),
+                        InfinitySegment(
+                            value = SyncModeTab.MIGRATION,
+                            label = stringResource(Res.string.sync_rt_mode_migration),
+                            leading = { Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        ),
+                    ),
+                    selected = selectedMode,
+                    onSelect = viewModel::selectMode,
+                    fillWidth = true,
+                    modifier = Modifier.testTag("sync_mode_segmented"),
+                )
+            }
+
+            if (showRealtimeMode && realtimeCoordinator != null) {
+                RealtimeLanSyncContent(
+                    coordinator = realtimeCoordinator,
+                    onOpenQrPairing = { showQrPairingDialog = true },
+                    modifier = Modifier.padding(bottom = 24.dp),
+                )
+            } else {
+                CrossDeviceSyncBody(
+                    snapshot = snapshot,
+                    selectedTab = if (canScanQr) selectedTab else SyncRoleTab.SEND,
+                    invalidScanHint = invalidScanHint,
+                    supportsCameraScanner = canScanQr,
+                    supportsHotspot = supportsHotspot,
+                    scannerContent = scannerContent,
+                    onSelectTab = viewModel::selectTab,
+                    onSelectChannel = viewModel::selectChannel,
+                    onToggleLayer = viewModel::toggleLayer,
+                    onStartSend = startSendWithSelectedChannel,
+                    onSwitchToHotspot = switchToHotspot,
+                    onQrScanned = { raw -> viewModel.handleScannedQr(raw) },
+                    onConfirmReceive = { viewModel.confirmReceive() },
+                    onCancel = { viewModel.cancel() },
+                    onDismissResult = {
+                        viewModel.dismissTerminalState()
+                        viewModel.refreshEstimate()
+                    },
+                    onRequestWifiPermissionRetry = switchToHotspot,
+                    onRequestRestart = { viewModel.requestPendingRestart() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    if (showQrPairingDialog && realtimeCoordinator != null) {
+        RealtimeQrPairingDialog(
+            coordinator = realtimeCoordinator,
+            scannerContent = if (canScanQr) scannerContent else null,
+            onDismiss = { showQrPairingDialog = false },
         )
     }
 }
@@ -1285,7 +1355,7 @@ private fun SyncFailedCard(
 }
 
 @Composable
-private fun SyncStatusPill(
+internal fun SyncStatusPill(
     text: String,
     containerColor: Color,
     contentColor: Color,

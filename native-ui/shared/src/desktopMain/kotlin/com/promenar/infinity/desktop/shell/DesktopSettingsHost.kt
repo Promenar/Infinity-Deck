@@ -960,6 +960,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
             CrossDeviceSyncScreen(
                 controller = graph.syncSessionController,
                 onNavigateBack = { navigator.back() },
+                realtimeCoordinator = graph.realtimeSyncCoordinator,
                 scannerContent = { invalidHint, onQrScanned ->
                     DesktopSyncQrScannerCard(
                         invalidCodeHint = invalidHint,

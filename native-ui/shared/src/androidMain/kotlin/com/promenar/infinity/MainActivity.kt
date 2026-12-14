@@ -379,6 +379,7 @@ open class MainActivity : ComponentActivity() {
                             }
                         }
                         com.promenar.infinity.ui.ssh.SshUserPromptHost(app.sshUserPrompts)
+                        com.promenar.infinity.ui.sync.RealtimePairingDialogHost(app.realtimeSyncCoordinator)
                         SharePendingBanner(
                             pendingCount = importState.pendingCount,
                             visible = !importState.visible && importState.pendingCount > 0,

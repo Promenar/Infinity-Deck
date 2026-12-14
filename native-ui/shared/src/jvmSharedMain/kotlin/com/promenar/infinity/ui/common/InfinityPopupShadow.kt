@@ -24,7 +24,7 @@ internal val InfinityPopupHaloEnd: Dp = 16.dp
 internal val InfinityPopupHaloTop: Dp = 12.dp
 internal val InfinityPopupHaloBottom: Dp = 20.dp
 
-internal val InfinityPopupHaloPadding: PaddingValues = PaddingValues(
+val InfinityPopupHaloPadding: PaddingValues = PaddingValues(
     start = InfinityPopupHaloStart,
     top = InfinityPopupHaloTop,
     end = InfinityPopupHaloEnd,
@@ -85,7 +85,7 @@ internal fun resolvePopupHaloTransformOrigin(
  * 1. 紧贴接触影（radius = 3dp, y = 1dp）：保证浅色与深色底面上卡片轮廓清晰；
  * 2. 柔和扩散影（radius = 13dp, y = 5dp）：自然悬浮层次，且边界严格落在呼吸区内零裁切。
  */
-internal fun Modifier.infinityPopupDropShadow(
+fun Modifier.infinityPopupDropShadow(
     shape: Shape,
     dark: Boolean,
     obsidian: Boolean,

@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -81,6 +82,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.desktop.DesktopKeepAliveSnapshot
 import com.promenar.infinity.desktop.shell.DesktopChatHubHost
@@ -90,6 +92,7 @@ import com.promenar.infinity.desktop.shell.DesktopFullPaneDestination
 import com.promenar.infinity.desktop.shell.DesktopFullPaneOverlayHost
 import com.promenar.infinity.desktop.shell.DesktopLibraryHost
 import com.promenar.infinity.desktop.shell.DesktopOnboardingHost
+import com.promenar.infinity.desktop.shell.DesktopRealtimeQrPairingDialog
 import com.promenar.infinity.desktop.shell.DesktopRecordingHost
 import com.promenar.infinity.desktop.shell.DesktopSettingsHost
 import com.promenar.infinity.desktop.shell.DesktopTheaterHost
@@ -122,10 +125,12 @@ import com.promenar.infinity.resources.desktop_sync
 import com.promenar.infinity.resources.desktop_theater
 import com.promenar.infinity.ui.rememberMainTabsState
 import com.promenar.infinity.ui.settings.DesktopActiveQuitDialog
+import com.promenar.infinity.ui.sync.RealtimePairingDialogHost
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.desktopInfinityColorScheme
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.stringResource
 
@@ -214,11 +219,12 @@ internal fun buildDesktopDragRegionsSpec(
             addDrag(railEnd + 220f, 0f, (windowWidthDp - 96f) - (railEnd + 220f), 44f)
         }
         DesktopWorkspace.SYNC -> {
-            // 跨设备同步页居中限宽 840dp，← 返回键位于居中列左侧，拖动区严格避开 ← 与标题区。
+            // 跨设备同步页居中限宽 880dp，← 返回键位于左侧，右上角「扫码配对」/「刷新」按钮位于右侧，均避开拖动热区。
             val contentWidth = (windowWidthDp - railEnd).coerceAtLeast(0f)
-            val colWidth = minOf(840f, contentWidth)
+            val colWidth = minOf(880f, contentWidth)
             val colLeft = railEnd + (contentWidth - colWidth) / 2f
-            addDrag(colLeft + 240f, 0f, (windowWidthDp - 24f) - (colLeft + 240f), 44f)
+            val dragRight = (colLeft + colWidth - 180f).coerceAtLeast(colLeft + 240f)
+            addDrag(colLeft + 240f, 0f, dragRight - (colLeft + 240f), 44f)
         }
     }
 
@@ -275,8 +281,13 @@ internal fun DesktopAppRoot(
     val isDark = resolveDesktopDarkTheme(themePrefs, systemDark)
     val desktopSettings by graph.settingsStore.state.collectAsState()
     val onboardingState by graph.onboardingStateStore.state.collectAsState()
+    val realtimeSyncStatus by graph.realtimeSyncCoordinator.status.collectAsState()
 
     var enteredFirstChat by remember { mutableStateOf(false) }
+    var syncTriggerHovered by remember { mutableStateOf(false) }
+    var syncPopoverHovered by remember { mutableStateOf(false) }
+    var syncPopoverVisible by remember { mutableStateOf(false) }
+    var showRealtimeQrDialog by remember { mutableStateOf(false) }
     val showOnboarding = shouldShowDesktopOnboarding(
         step = onboardingState.step,
         bypassOnboarding = bypassOnboarding,
@@ -316,6 +327,32 @@ internal fun DesktopAppRoot(
 
     LaunchedEffect(uiState.commandPaletteOpen, fullPaneDestination, showOnboarding) {
         onOverlayActiveChange(uiState.commandPaletteOpen || fullPaneDestination != null || showOnboarding)
+    }
+
+    LaunchedEffect(
+        syncTriggerHovered,
+        syncPopoverHovered,
+        uiState.workspace,
+        uiState.commandPaletteOpen,
+        fullPaneDestination,
+        showQuitDialog,
+        showRealtimeQrDialog,
+        realtimeSyncStatus.activePairing,
+    ) {
+        val blocked = uiState.workspace == DesktopWorkspace.SYNC ||
+            uiState.commandPaletteOpen ||
+            fullPaneDestination != null ||
+            showQuitDialog ||
+            showRealtimeQrDialog ||
+            realtimeSyncStatus.activePairing != null
+        if (blocked) {
+            syncPopoverVisible = false
+        } else if (syncTriggerHovered || syncPopoverHovered) {
+            syncPopoverVisible = true
+        } else {
+            delay(180L)
+            syncPopoverVisible = false
+        }
     }
 
     // 首次对话成功回复后自动推进冷启动检查点至 RECORDING_SETUP。
@@ -423,6 +460,10 @@ internal fun DesktopAppRoot(
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
                             when {
+                                syncPopoverVisible -> {
+                                    syncPopoverVisible = false
+                                    true
+                                }
                                 uiState.commandPaletteOpen -> {
                                     onUiStateChange(uiState.copy(commandPaletteOpen = false))
                                     true
@@ -463,7 +504,11 @@ internal fun DesktopAppRoot(
                             selectedWorkspace = uiState.workspace,
                             darkMode = isDark,
                             frosted = nativeSidebar && desktopSettings.frostedSidebar,
+                            realtimeSyncStatus = realtimeSyncStatus,
+                            syncPopoverOpen = syncPopoverVisible,
+                            onSyncHoverChanged = { syncTriggerHovered = it },
                             onSelectWorkspace = { ws ->
+                                syncPopoverVisible = false
                                 fullPaneDestination = null
                                 onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
                             },
@@ -590,6 +635,26 @@ internal fun DesktopAppRoot(
                         }
                     }
 
+                    DesktopRailSyncMonitorPopover(
+                        visible = syncPopoverVisible,
+                        coordinator = graph.realtimeSyncCoordinator,
+                        darkTheme = isDark,
+                        obsidian = isDark && scheme.background.luminance() < 0.01f,
+                        onHoverChanged = { syncPopoverHovered = it },
+                        onOpenQrPairing = {
+                            syncPopoverVisible = false
+                            showRealtimeQrDialog = true
+                        },
+                        onOpenFullSettings = {
+                            syncPopoverVisible = false
+                            fullPaneDestination = null
+                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SYNC, commandPaletteOpen = false))
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 68.dp),
+                    )
+
                     // 全局 ⌘K 命令面板（直读真实 Room 会话与剧场房间）
                     if (uiState.commandPaletteOpen) {
                         DesktopCommandPaletteOverlay(
@@ -622,6 +687,15 @@ internal fun DesktopAppRoot(
                             onConfirmQuit = onConfirmQuit,
                         )
                     }
+
+                    if (showRealtimeQrDialog) {
+                        DesktopRealtimeQrPairingDialog(
+                            graph = graph,
+                            onDismiss = { showRealtimeQrDialog = false },
+                        )
+                    }
+
+                    RealtimePairingDialogHost(graph.realtimeSyncCoordinator)
                 }
             }
         }
@@ -633,6 +707,9 @@ private fun DesktopNavigationRail(
     selectedWorkspace: DesktopWorkspace,
     darkMode: Boolean,
     frosted: Boolean,
+    realtimeSyncStatus: RealtimeSyncStatus,
+    syncPopoverOpen: Boolean,
+    onSyncHoverChanged: (Boolean) -> Unit,
     onSelectWorkspace: (DesktopWorkspace) -> Unit,
     onToggleDark: () -> Unit,
     modifier: Modifier = Modifier,
@@ -688,12 +765,20 @@ private fun DesktopNavigationRail(
         Spacer(Modifier.weight(1f))
         DesktopHairline(Modifier.padding(horizontal = 6.dp))
 
-        // 下部快捷工具槽：离线录音（⌘5）+ 深浅外观切换（⌘K 命令面板保留键盘触发，避免与各页顶栏搜索图标视觉冗余）
+        // 下部快捷工具槽：离线录音（⌘5）+ 局域网实时同步悬停监控 + 深浅外观切换
         RailItem(
             icon = if (selectedWorkspace == DesktopWorkspace.RECORDING) Icons.Rounded.Mic else Icons.Rounded.MicNone,
             label = railRecordingLabel,
             selected = selectedWorkspace == DesktopWorkspace.RECORDING,
             onClick = { onSelectWorkspace(DesktopWorkspace.RECORDING) },
+        )
+        DesktopRailSyncButton(
+            status = realtimeSyncStatus,
+            active = selectedWorkspace == DesktopWorkspace.SYNC,
+            popoverOpen = syncPopoverOpen,
+            railSurfaceColor = if (frosted) scheme.surfaceContainerLowest else bg,
+            onHoverChanged = onSyncHoverChanged,
+            onClick = { onSelectWorkspace(DesktopWorkspace.SYNC) },
         )
         DesktopIconButton(
             icon = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,

@@ -7,6 +7,14 @@ import com.promenar.infinity.data.sync.SyncDefaults
 import com.promenar.infinity.data.sync.engine.SyncProgress
 import com.promenar.infinity.data.sync.engine.SyncSessionState
 import com.promenar.infinity.data.sync.engine.SyncTransferPhase
+import com.promenar.infinity.data.sync.realtime.DeviceId
+import com.promenar.infinity.data.sync.realtime.DiscoveryEvent
+import com.promenar.infinity.data.sync.realtime.LanPath
+import com.promenar.infinity.data.sync.realtime.NumericEndpoint
+import com.promenar.infinity.data.sync.realtime.PeerTrust
+import com.promenar.infinity.data.sync.realtime.PeerTrustState
+import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
+import java.net.InetAddress
 import org.junit.jupiter.api.Test
 
 class CrossDeviceSyncViewModelTest {
@@ -82,5 +90,68 @@ class CrossDeviceSyncViewModelTest {
             SyncStepState.DONE,
             SyncStepState.DONE,
         ).inOrder()
+    }
+
+    @Test
+    fun `局域网实时同步对端与导航轨指示状态映射准确`() {
+        val peerId = DeviceId("a".repeat(64))
+        val peer = PeerTrust(
+            deviceId = peerId,
+            spkiSha256 = ByteArray(32) { 1 },
+            state = PeerTrustState.ACTIVE,
+            trustGeneration = 2L,
+            pairId = null,
+            transcriptHash = null,
+            pairExpiresAtMs = null,
+            displayName = "OPPO Find N5",
+            platform = "Android",
+            syncSecretsEnabled = true,
+            updatedAtMs = 1_000L,
+        )
+        val lanPath = LanPath(
+            interfaceIndex = 4,
+            interfaceName = "en0",
+            localAddress = InetAddress.getByAddress(byteArrayOf(192.toByte(), 168.toByte(), 0, 16)),
+            prefixLength = 24,
+            networkGeneration = 1L,
+            isWifi = true,
+            isIpv6LinkLocal = false,
+        )
+        val nearby = DiscoveryEvent.Discovered(
+            serviceInstance = "infd-deadbeef",
+            endpoints = listOf(NumericEndpoint(byteArrayOf(192.toByte(), 168.toByte(), 0, 124), 48123)),
+            protocolVersion = 1,
+            path = lanPath,
+        )
+        val base = RealtimeSyncStatus(
+            enabled = true,
+            localDeviceName = "MacBook Pro",
+            localPlatform = "macOS",
+            activeLanSummary = "en0 · 192.168.0.16",
+            pairedPeers = listOf(peer),
+            nearbyPeers = emptyList(),
+            activePairing = null,
+            syncingPeerIds = emptySet(),
+            connectedPeerIds = emptySet(),
+        )
+        assertThat(resolveRealtimePeerVisualState(peer, base)).isEqualTo(RealtimePeerVisualState.OFFLINE)
+        assertThat(resolveRealtimeRailIndicatorState(base)).isEqualTo(RealtimeRailIndicatorState.IDLE)
+
+        val online = base.copy(connectedPeerIds = setOf(peerId))
+        assertThat(resolveRealtimePeerVisualState(peer, online)).isEqualTo(RealtimePeerVisualState.ONLINE)
+        assertThat(resolveRealtimeRailIndicatorState(online)).isEqualTo(RealtimeRailIndicatorState.ONLINE)
+
+        val syncing = online.copy(syncingPeerIds = setOf(peerId))
+        assertThat(resolveRealtimePeerVisualState(peer, syncing)).isEqualTo(RealtimePeerVisualState.SYNCING)
+        assertThat(resolveRealtimeRailIndicatorState(syncing)).isEqualTo(RealtimeRailIndicatorState.SYNCING)
+
+        val withNearby = online.copy(nearbyPeers = listOf(nearby))
+        assertThat(resolveRealtimeRailIndicatorState(withNearby)).isEqualTo(RealtimeRailIndicatorState.NEARBY)
+
+        val pausedPeer = peer.copy(state = PeerTrustState.PAUSED)
+        assertThat(resolveRealtimePeerVisualState(pausedPeer, online)).isEqualTo(RealtimePeerVisualState.PAUSED)
+        assertThat(resolveRealtimeRailIndicatorState(base.copy(enabled = false))).isEqualTo(RealtimeRailIndicatorState.OFF)
+        assertThat(formatRealtimeEndpoint(nearby.endpoints.single())).isEqualTo("192.168.0.124:48123")
+        assertThat(realtimePeerDisplayTitle(peer.copy(displayName = null))).isEqualTo("aaaaaaaa")
     }
 }
