@@ -47,8 +47,7 @@ class DesktopPlatformServices internal constructor(
     private val settings = preferences.open(LocaleStore.PREFERENCES_NAME)
 
     val localeStore = LocaleStore(settings)
-    private val locale = lazy { DesktopPlatformLocaleController(settings) }
-    val localeController get() = locale.value
+    val localeController = DesktopPlatformLocaleController(settings)
     val developerModeStore = DeveloperModeStore(settings)
     val avatarStore = AvatarStore(avatarDirectory(paths))
     val wallpaperAssetStore = WallpaperAssetStore(paths, DesktopWallpaperImageCodec)
@@ -119,7 +118,7 @@ class DesktopPlatformServices internal constructor(
             providerManager.refreshAll()
             providerManager.refreshCatalogMetadata()
         }
-        if (locale.isInitialized()) localeController.applyLanguage(localeStore.read())
+        localeController.applyLanguage(localeStore.read())
         developerModeStore.setEnabled(settings.getBoolean(DeveloperModeStore.KEY_ENABLED, false))
         developerModeStore.setAdbBridgeEnabled(settings.getBoolean(DeveloperModeStore.KEY_ADB_BRIDGE_ENABLED, true))
     }

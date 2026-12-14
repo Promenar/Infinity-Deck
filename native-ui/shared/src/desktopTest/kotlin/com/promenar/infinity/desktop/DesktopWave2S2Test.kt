@@ -46,10 +46,15 @@ class DesktopWave2S2Test {
             assertEquals(tools.size, names.size)
             assertTrue(names.size >= 50)
             assertTrue(names.containsAll(setOf(
-                "calculator", "read_file", "write_file", "job_status", "shell_exec", "browser_snapshot",
+                "calculator", "read_file", "write_file", "job_status", "shell_exec", "web_search", "web_fetch",
                 "theater_query", "theater_media",
             )))
-            assertFalse(names.any { it in setOf("termux_exec", "tailnet_status", "copy_knowledge_to_linux", "pet") })
+            assertFalse(names.any {
+                it in setOf(
+                    "termux_exec", "tailnet_status", "copy_knowledge_to_linux", "pet",
+                    "browser_open", "browser_snapshot", "browser_click", "browser_type",
+                )
+            })
         }
     }
 

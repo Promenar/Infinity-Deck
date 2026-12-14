@@ -39,6 +39,7 @@ import com.promenar.infinity.data.rag.FileIndexEvent
 import com.promenar.infinity.data.rag.FileIndexEventSink
 import com.promenar.infinity.data.remote.ProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderResolution
+import com.promenar.infinity.data.remote.mcp.DesktopChromeMcpPreset
 import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
@@ -354,6 +355,12 @@ class DesktopAppGraph private constructor(
         platformRuntime = DesktopPlatformServices(
             paths, database, secretStore, platformPaths, platformAssets, preferences, installGlobalTimeouts,
         )
+        runCatching {
+            DesktopChromeMcpPreset.ensureSeeded(
+                preferences = preferences.open(com.promenar.infinity.util.LocaleStore.PREFERENCES_NAME),
+                skillRepository = skillRepository,
+            )
+        }
         ragRuntime = DesktopWave3RagLibraryRuntime.create(
             database, platformPaths, preferences, providerManager, providerRouter, sessionExecutionGate,
             ensureLibraryRoot = ::ensureLibraryRoot,

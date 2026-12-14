@@ -29,6 +29,7 @@ import com.promenar.infinity.desktop.nativebridge.MacChromeBridge
 import com.promenar.infinity.desktop.nativebridge.MacPtyBridge
 import com.promenar.infinity.desktop.nativebridge.WkBridgeNative
 import com.promenar.infinity.desktop.shell.DesktopVerificationSeedResult
+import com.promenar.infinity.desktop.shell.ProvideDesktopLocaleEnvironment
 import com.promenar.infinity.desktop.shell.applyDesktopThemeMode
 import com.promenar.infinity.desktop.ui.DesktopAppRoot
 import com.promenar.infinity.desktop.ui.DesktopRootUiState
@@ -193,21 +194,33 @@ fun main(args: Array<String>) {
             }
             val bypassOnboarding = options.verificationFixture || options.workspaceExplicit
             application(exitProcessOnExit = false) {
-                val strings = desktopShellStrings()
                 Window(
                     onCloseRequest = ::exitApplication,
-                    title = strings.title,
+                    title = "Infinity Deck",
                     state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
                 ) {
-                    DesktopWindowContent(
-                        graph = activeGraph,
-                        strings = strings,
-                        initialWorkspace = options.initialWorkspace,
-                        bypassOnboarding = bypassOnboarding,
-                        initialSessionId = seedResult?.primarySessionId,
-                        initialTheaterRoomId = seedResult?.primaryTheaterRoomId,
-                        close = ::exitApplication,
-                    )
+                    val localeTag by activeGraph.platformServices.localeController.languageTag.collectAsState()
+                    val localeKey = remember(localeTag) {
+                        activeGraph.platformServices.localeController.currentLocale().toLanguageTag()
+                    }
+                    val strings = androidx.compose.runtime.key(localeKey) { desktopShellStrings() }
+                    LaunchedEffect(strings.title) {
+                        window.title = strings.title
+                    }
+                    ProvideDesktopLocaleEnvironment(
+                        localeController = activeGraph.platformServices.localeController,
+                        recreateSubtreeOnChange = false,
+                    ) {
+                        DesktopWindowContent(
+                            graph = activeGraph,
+                            strings = strings,
+                            initialWorkspace = options.initialWorkspace,
+                            bypassOnboarding = bypassOnboarding,
+                            initialSessionId = seedResult?.primarySessionId,
+                            initialTheaterRoomId = seedResult?.primaryTheaterRoomId,
+                            close = ::exitApplication,
+                        )
+                    }
                 }
             }
         }
@@ -240,12 +253,12 @@ private val seededVerificationShots = listOf(
 fun renderDesktopPrototypes(outputDir: File) {
     Files.createDirectories(outputDir.toPath())
     val previousLocale = Locale.getDefault()
-    Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
     val stagingDir = Files.createTempDirectory("infinity-desktop-verify-").toFile()
     try {
-        // 1. 纯净未播种冷启动实例导出真实共享初始化向导截图
+        // 1. 纯净未播种冷启动实例导出真实共享初始化向导截图（显式通过 localeController 切换 "zh" 验收运行时语言切换路径）
         val onboardingDir = stagingDir.resolve("onboarding")
         DesktopAppGraph.createEphemeral(DesktopAppPaths.fromBaseDir(onboardingDir)).use { onboardingGraph ->
+            onboardingGraph.platformServices.localeController.applyLanguage("zh")
             applyDesktopThemeMode(onboardingGraph, dark = true)
             val png = renderDesktopScenePng {
                 DesktopAppRoot(
@@ -261,6 +274,7 @@ fun renderDesktopPrototypes(outputDir: File) {
         // 2. 写入真实演示实体，导出全部 7 张工作区生产 UI 截图
         val seededDir = stagingDir.resolve("seeded")
         DesktopVerificationSeeder.seedAndRun(seededDir) { graph, seed ->
+            graph.platformServices.localeController.applyLanguage("zh")
             for (shot in seededVerificationShots) {
                 applyDesktopThemeMode(graph, dark = shot.dark)
                 val uiState = DesktopRootUiState(workspace = shot.workspace)
@@ -464,16 +478,15 @@ private fun FrameWindowScope.DesktopMenuBar(
     toggleDark: () -> Unit,
     toggleCommands: () -> Unit,
 ) {
-    val isChinese = Locale.getDefault().language.equals("zh", ignoreCase = true)
     // strings.workspaces 顺序保持与既有资源表兼容：[0]=对话, [1]=剧场, [2]=离线录音, [3]=多端同步, [4]=设置
     val chatLabel = strings.workspaces.getOrNull(0) ?: DesktopWorkspace.CHAT.label
     val theaterLabel = strings.workspaces.getOrNull(1) ?: DesktopWorkspace.THEATER.label
     val recordingLabel = strings.workspaces.getOrNull(2) ?: DesktopWorkspace.RECORDING.label
     val syncLabel = strings.workspaces.getOrNull(3) ?: DesktopWorkspace.SYNC.label
     val settingsLabel = strings.workspaces.getOrNull(4) ?: DesktopWorkspace.SETTINGS.label
-    val libraryLabel = if (isChinese) DesktopWorkspace.LIBRARY.label else "Library"
-    val newChatLabel = if (isChinese) "新建对话" else "New Chat"
-    val preferencesLabel = if (isChinese) "偏好设置…" else "Preferences…"
+    val libraryLabel = strings.library
+    val newChatLabel = strings.newChat
+    val preferencesLabel = strings.preferences
 
     MenuBar {
         Menu(strings.file) {

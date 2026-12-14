@@ -108,6 +108,13 @@ val buildMacPtyDylib = tasks.register<CompileMacNativeDylib>("buildMacPtyDylib")
     extraFlags.set(listOf("-std=c11", "-lutil"))
     outputFile.set(macNativeDirectory.map { it.file("libmacpty.dylib") })
 }
+val buildMacCameraDylib = tasks.register<CompileMacNativeDylib>("buildMacCameraDylib") {
+    sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/maccamera/MacQrCamera.m"))
+    libraryName.set("maccamera")
+    frameworks.set(listOf("AVFoundation", "CoreMedia", "CoreVideo", "CoreGraphics", "Foundation", "Vision"))
+    extraFlags.set(listOf("-fobjc-arc"))
+    outputFile.set(macNativeDirectory.map { it.file("libmaccamera.dylib") })
+}
 tasks.withType<CompileMacNativeDylib>().configureEach {
     group = "build"
     jdkHome.set(nativeJavaHome)
@@ -117,7 +124,7 @@ tasks.withType<CompileMacNativeDylib>().configureEach {
 
 val buildMacNativeDylibs = tasks.register("buildMacNativeDylibs") {
     group = "build"
-    dependsOn(buildMacChromeDylib, buildWkBridgeDylib, buildMacPtyDylib)
+    dependsOn(buildMacChromeDylib, buildWkBridgeDylib, buildMacPtyDylib, buildMacCameraDylib)
 }
 tasks.matching { it.name == "desktopProcessResources" || it.name == "desktopJar" }.configureEach {
     dependsOn(buildMacNativeDylibs)

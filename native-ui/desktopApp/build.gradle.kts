@@ -69,6 +69,22 @@ tasks.withType<Test>().configureEach {
 
 compose.desktop.application {
     mainClass = "com.promenar.infinity.desktop.MainKt"
+    // 桌面端低内存 JVM 与图形管线参数：
+    // 1. 避免 OpenJDK 在大内存 Mac（32–64 GB）上按服务端默认将堆拉到 -Xms768m / -Xmx12g 与 12+ JIT/GC 线程；
+    // 2. SerialGC 消除 G1 约 66 MB 常驻元数据，配合空闲堆回收将堆顶压在 512 MB 内；
+    // 3. 关闭冗余的 Java2D Metal/OpenGL 管线（全界面由 Skiko Metal 绘制），避免双份 GPU 帧缓冲开销。
+    jvmArgs(
+        "-Xms64m",
+        "-Xmx512m",
+        "-XX:+UseSerialGC",
+        "-XX:MaxHeapFreeRatio=30",
+        "-XX:MinHeapFreeRatio=15",
+        "-XX:CICompilerCount=2",
+        "-XX:ReservedCodeCacheSize=64m",
+        "-XX:SoftRefLRUPolicyMSPerMB=50",
+        "-Dsun.java2d.metal=false",
+        "-Dsun.java2d.opengl=false",
+    )
     nativeDistributions {
         targetFormats(TargetFormat.Dmg)
         packageName = "Infinity Deck"
@@ -83,8 +99,26 @@ compose.desktop.application {
                 extraKeysRawXml = """
                     <key>NSMicrophoneUsageDescription</key>
                     <string>Infinity Deck 需要访问麦克风以进行本地离线录音与语音转写。</string>
+                    <key>NSCameraUsageDescription</key>
+                    <string>Infinity Deck 需要访问前置摄像头以扫描跨设备同步二维码。</string>
                 """.trimIndent()
             }
         }
     }
+}
+
+/** 阻止 macOS Spotlight / LaunchServices 将 Gradle 中间构建产物 .app 注册为 Launchpad 重复图标（兼容配置缓存）。 */
+class MarkComposeBinariesNoSpotlight(
+    private val binariesDir: File,
+) : org.gradle.api.Action<org.gradle.api.Task> {
+    override fun execute(task: org.gradle.api.Task) {
+        if (binariesDir.isDirectory) {
+            binariesDir.resolve(".metadata_never_index").writeText("")
+        }
+    }
+}
+
+val composeBinariesDirFile = layout.buildDirectory.dir("compose/binaries").get().asFile
+tasks.matching { it.name in setOf("createDistributable", "packageDmg") }.configureEach {
+    doLast(MarkComposeBinariesNoSpotlight(composeBinariesDirFile))
 }

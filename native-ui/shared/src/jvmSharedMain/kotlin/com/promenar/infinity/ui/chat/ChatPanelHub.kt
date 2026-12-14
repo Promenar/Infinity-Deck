@@ -113,10 +113,13 @@ internal fun chatPanelHubEntries(
     signals: ChatPanelHubSignals,
     summary: (ChatPage) -> String?,
     onOpen: (ChatPage) -> Unit,
+    includeBrowser: Boolean = true,
 ): List<PanelHubEntry> {
     val used = panelHubUsage(signals.used, panelHubActive(signals.canvases, signals.canvasCandidates, signals.hasStateBoard, signals.production.enabled))
     return panelHubOrder(
-        ChatPage.entries.map { page ->
+        ChatPage.entries
+            .filter { includeBrowser || it != ChatPage.Browser }
+            .map { page ->
             val pending = when (page) {
                 ChatPage.Run -> signals.pendingApprovals
                 ChatPage.Browser -> if (signals.browser == BrowserMode.HANDOFF) 1 else 0

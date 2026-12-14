@@ -7,13 +7,21 @@ class PlatformCapabilitiesTest {
     @Test fun `桌面首发仅启用已确定的 macOS 能力`() {
         val capabilities = defaultPlatformCapabilities()
         assertEquals(PlatformCapabilities(
-            isDesktop = true, supportsNativeMacWindowChrome = true,
-            supportsSeatbeltShell = true, supportsWkWebViewBrowser = true,
+            isDesktop = true,
+            supportsNativeMacWindowChrome = true,
+            supportsSeatbeltShell = true,
+            supportsBuiltInBrowser = false,
+            supportsWkWebViewBrowser = false,
+            supportsLocalStdioMcp = true,
+            supportsCameraCapture = true,
         ), capabilities)
         assertTrue(capabilities.isDesktop)
         assertTrue(capabilities.supportsNativeMacWindowChrome)
         assertTrue(capabilities.supportsSeatbeltShell)
-        assertTrue(capabilities.supportsWkWebViewBrowser)
+        assertTrue(capabilities.supportsLocalStdioMcp)
+        assertTrue(capabilities.supportsCameraCapture)
+        assertFalse(capabilities.supportsBuiltInBrowser)
+        assertFalse(capabilities.supportsWkWebViewBrowser)
         assertFalse(capabilities.supportsLocalLinuxRuntime)
         assertFalse(capabilities.supportsBuiltInTailscale)
         assertFalse(capabilities.supportsBuiltInProxy)
@@ -24,7 +32,6 @@ class PlatformCapabilitiesTest {
         assertFalse(capabilities.supportsAppleContainer)
         assertFalse(capabilities.supportsHaptics)
         assertFalse(capabilities.supportsSystemDynamicColor)
-        assertFalse(capabilities.supportsCameraCapture)
         assertFalse(capabilities.supportsAndroidForegroundService)
         assertFalse(capabilities.supportsSystemBackGesture)
     }

@@ -85,7 +85,7 @@ class McpSkillRegistry(
         if (!server.enabled) return McpSyncResult.Failure("MCP_SERVER_DISABLED")
         val connectionRevision = connection.revision?.value
         return try {
-            val tools = connection.connect(server.url, server.id) {
+            val tools = connection.connect(server.type, server.url, server.id) {
                 // 分页前也核对撤销、改址和新发现请求，避免旧任务继续携带凭据联网。
                 repository.currentMcpConfigRevision(serverId) == configRevision &&
                     connection.revision?.value == connectionRevision &&
@@ -163,7 +163,7 @@ class McpSkillRegistry(
                 description = row.description,
                 parametersSchema = schema.json,
                 headerParameters = schema.headerParameters,
-                mcpClient = connection.connect(row.serverUrl, row.serverId) {
+                mcpClient = connection.connect(row.serverType, row.serverUrl, row.serverId) {
                     repository.isMcpSnapshotCurrent(row.serverId, row.serverUrl, row.serverType)
                 },
                 mcpServerId = row.serverId,
@@ -227,6 +227,8 @@ interface McpRegistryConnection {
     val revision: StateFlow<Long>?
     fun isSupported(id: String, type: String, url: String): Boolean
     fun connect(url: String, id: String, allowed: () -> Boolean): McpClientPort
+    fun connect(type: String, url: String, id: String, allowed: () -> Boolean): McpClientPort =
+        connect(url, id, allowed)
     fun parseSchema(raw: String): McpPublishedSchema
 }
 

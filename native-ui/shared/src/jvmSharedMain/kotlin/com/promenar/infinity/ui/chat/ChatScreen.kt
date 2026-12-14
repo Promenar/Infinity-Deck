@@ -1385,12 +1385,13 @@ private fun ChatScreenContentBody(
                 currentOnSetInspectorPages(openChatPageRoot(page))
             }
         }
+        val hubCapabilities = com.promenar.infinity.platform.LocalPlatformCapabilities.current
         val hubEntries = chatPanelHubEntries(
             signals = ChatPanelHubSignals(
                 generating = uiState.isGenerating,
                 pendingApprovals = pendingApprovals,
                 runningJobs = activitySummary?.runningJobs ?: 0,
-                browser = state.browser?.mode,
+                browser = if (hubCapabilities.supportsBuiltInBrowser) state.browser?.mode else null,
                 canvases = sideArtifacts.size,
                 canvasCandidates = sideCandidates.size,
                 hasStateBoard = sideBoard != null,
@@ -1399,6 +1400,7 @@ private fun ChatScreenContentBody(
             ),
             summary = hubSummaries::get,
             onOpen = openHubPage,
+            includeBrowser = hubCapabilities.supportsBuiltInBrowser,
         )
         // 会话列表把自己录进背景来源：仅在毛玻璃材质下启用录制；环境光省电档跳过背景录制，顶栏/悬浮检视器/胶囊条/浮岛同步切至实底。
         val composerSurface = LocalInfinityMotionStyles.current.surface

@@ -70,6 +70,9 @@ data class McpServerEntry(
     val tools: List<String>,
     val isSupported: Boolean = true,
     val syncError: String? = null,
+    val isPreset: Boolean = false,
+    val subtitleHint: String? = null,
+    val helperUrl: String? = null,
 )
 
 /** 跨平台 MCP 配置保存错误码（与 Android `McpConfigError` 同构）。 */

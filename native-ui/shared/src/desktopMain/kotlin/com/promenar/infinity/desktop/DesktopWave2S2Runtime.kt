@@ -324,6 +324,8 @@ class DesktopWave2S2Runtime internal constructor(
             override fun isSupported(id: String, type: String, url: String) =
                 systems.mcpConnectionSettings.isAllowed(id, type, url)
             override fun connect(url: String, id: String, allowed: () -> Boolean) = systems.mcpClient(url, id, allowed)
+            override fun connect(type: String, url: String, id: String, allowed: () -> Boolean) =
+                systems.mcpClientFor(type, url, id, allowed)
             override fun parseSchema(raw: String): McpPublishedSchema =
                 McpInputSchemaPolicy.parse(raw).let { McpPublishedSchema(it.schema.toString(), it.headerParameters) }
         },

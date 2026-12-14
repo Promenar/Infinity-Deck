@@ -1183,6 +1183,7 @@ private fun SharedChatRouteBody(
         val browserState by produceState<BrowserUiState?>(null, browserFlow) {
             if (browserFlow == null) value = null else browserFlow.collect { value = it }
         }
+        val platformCapabilities = com.promenar.infinity.platform.LocalPlatformCapabilities.current
         // 供三形态统一检视器（内屏固定/扩大抽屉与竖屏 93% 熏黑上滑抽屉）按页签按需渲染的页面槽位。
         val inspectorPageSlot: @Composable (ChatPage, (() -> Unit)?) -> Unit = { page, back ->
             when (page) {
@@ -1199,10 +1200,12 @@ private fun SharedChatRouteBody(
                     sessionId = sessionId,
                     onExit = back,
                 )
-                ChatPage.Browser -> BrowserPage(
-                    sessionId = sessionId,
-                    onBack = back,
-                )
+                ChatPage.Browser -> if (platformCapabilities.supportsBuiltInBrowser) {
+                    BrowserPage(
+                        sessionId = sessionId,
+                        onBack = back,
+                    )
+                }
                 ChatPage.Canvas, ChatPage.Production, ChatPage.Run, ChatPage.State -> Unit
             }
         }
@@ -1221,8 +1224,9 @@ private fun SharedChatRouteBody(
                 chatPagesToken,
                 persistedWideInspectorToken,
                 chatPages,
+                platformCapabilities.supportsBuiltInBrowser,
             ) {
-                if (
+                val base = if (
                     hostInspector &&
                     !wideInspectorRestored &&
                     chatPagesToken.isEmpty() &&
@@ -1232,6 +1236,7 @@ private fun SharedChatRouteBody(
                 } else {
                     chatPages
                 }
+                if (platformCapabilities.supportsBuiltInBrowser) base else base.filterNot { it == ChatPage.Browser }
             }
             SideEffect {
                 if (paneInspector != hostInspector) paneInspector = hostInspector

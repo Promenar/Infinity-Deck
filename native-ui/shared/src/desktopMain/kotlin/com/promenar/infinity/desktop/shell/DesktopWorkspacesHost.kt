@@ -35,6 +35,7 @@ import com.promenar.infinity.ui.remote.RemoteSettingsLink
 import com.promenar.infinity.ui.ssh.DesktopSshTerminalScreen
 import com.promenar.infinity.ui.story.DesktopTheaterWorkspaceHost
 import com.promenar.infinity.ui.sync.CrossDeviceSyncScreen
+import com.promenar.infinity.ui.sync.DesktopSyncQrScannerCard
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.net.URLDecoder
@@ -198,7 +199,12 @@ fun DesktopCrossDeviceSyncHost(
             CrossDeviceSyncScreen(
                 controller = graph.syncSessionController,
                 onNavigateBack = onBack,
-                scannerContent = null,
+                scannerContent = { invalidHint, onQrScanned ->
+                    DesktopSyncQrScannerCard(
+                        invalidCodeHint = invalidHint,
+                        onQrScanned = onQrScanned,
+                    )
+                },
                 onRequestHotspotSend = null,
             )
         }

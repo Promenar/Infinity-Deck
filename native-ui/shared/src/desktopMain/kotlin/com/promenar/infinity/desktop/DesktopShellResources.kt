@@ -9,8 +9,11 @@ import com.promenar.infinity.resources.desktop_close
 import com.promenar.infinity.resources.desktop_commands
 import com.promenar.infinity.resources.desktop_copy
 import com.promenar.infinity.resources.desktop_inspector
+import com.promenar.infinity.resources.desktop_library
 import com.promenar.infinity.resources.desktop_menu_edit
 import com.promenar.infinity.resources.desktop_menu_file
+import com.promenar.infinity.resources.desktop_menu_new_chat
+import com.promenar.infinity.resources.desktop_menu_preferences
 import com.promenar.infinity.resources.desktop_menu_view
 import com.promenar.infinity.resources.desktop_menu_workspace
 import com.promenar.infinity.resources.desktop_paste
@@ -37,6 +40,9 @@ data class DesktopShellStrings(
     val appearance: String,
     val commands: String,
     val workspaces: List<String>,
+    val library: String = "Library",
+    val newChat: String = "New Chat",
+    val preferences: String = "Preferences…",
 )
 
 @Composable
@@ -57,6 +63,9 @@ fun desktopShellStrings(): DesktopShellStrings = DesktopShellStrings(
         stringResource(Res.string.desktop_recording), stringResource(Res.string.desktop_sync),
         stringResource(Res.string.desktop_settings),
     ),
+    library = stringResource(Res.string.desktop_library),
+    newChat = stringResource(Res.string.desktop_menu_new_chat),
+    preferences = stringResource(Res.string.desktop_menu_preferences),
 )
 
 /** 桌面和 Android 原样共用浮岛光晕的 AGSL/SkSL 源码。 */

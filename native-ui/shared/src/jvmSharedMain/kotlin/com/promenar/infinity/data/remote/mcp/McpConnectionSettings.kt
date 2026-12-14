@@ -18,9 +18,10 @@ import kotlinx.coroutines.withContext
 class McpConnectionSettings(
     private val preferences: KeyValueStore,
     private val secretStore: SecretStore,
+    private val allowStdio: Boolean = false,
 ) {
     constructor(preferences: LegacyPreferences, secretStore: SecretStore) :
-        this(preferences.asKeyValueStore("infinity_settings"), secretStore)
+        this(preferences.asKeyValueStore("infinity_settings"), secretStore, allowStdio = false)
 
     init { preferences.edit().remove("mcp_allow_loopback_http").apply() }
 
@@ -30,7 +31,8 @@ class McpConnectionSettings(
     fun hasBearerToken(serverId: String): Boolean =
         serverId.isNotBlank() && runCatching { secretStore.contains(secretId(serverId)) }.getOrDefault(false)
 
-    fun isAllowed(serverId: String, type: String, url: String): Boolean = McpEndpointPolicy.isAllowed(type, url)
+    fun isAllowed(serverId: String, type: String, url: String): Boolean =
+        McpEndpointPolicy.isAllowed(type, url, allowStdio = allowStdio)
 
     suspend fun saveBearerToken(serverId: String, token: String) {
         require(serverId.isNotBlank()) { "MCP_SERVER_ID_REQUIRED" }

@@ -44,12 +44,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.remote.mcp.McpEndpointPolicy
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_skills_conflict_message
 import com.promenar.infinity.resources.agent_skills_conflict_title
 import com.promenar.infinity.resources.agent_skills_import_failed
 import com.promenar.infinity.resources.agent_skills_replace
 import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.desktop_mcp_fill_chrome_preset
+import com.promenar.infinity.resources.desktop_mcp_stdio_command_help
+import com.promenar.infinity.resources.desktop_mcp_stdio_command_label
+import com.promenar.infinity.resources.desktop_mcp_transport_http
+import com.promenar.infinity.resources.desktop_mcp_transport_stdio
 import com.promenar.infinity.resources.mcp_bearer_required
 import com.promenar.infinity.resources.mcp_bearer_token
 import com.promenar.infinity.resources.mcp_bearer_token_storage
@@ -100,6 +106,8 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityNumericSetting
 import com.promenar.infinity.ui.common.InfinityOptionItem
@@ -289,12 +297,17 @@ fun SkillsScreenHost(
     }
 
     if (showAddMcp) {
+        val supportsStdio = LocalPlatformCapabilities.current.supportsLocalStdioMcp
+        var mcpType by remember { mutableStateOf("http") }
         var mcpName by remember { mutableStateOf("") }
         var mcpUrl by remember { mutableStateOf("") }
         var mcpBearer by remember { mutableStateOf("") }
         var mcpSaving by remember { mutableStateOf(false) }
+        val effectiveType = if (supportsStdio) mcpType else "http"
         val canSave = mcpName.isNotBlank() && !mcpSaving && McpEndpointPolicy.isAllowed(
-            "http", mcpUrl.trim(),
+            type = effectiveType,
+            url = mcpUrl.trim(),
+            allowStdio = supportsStdio,
         )
         LaunchedEffect(Unit) { onClearMcpConfigError() }
         InfinityModalSheet(onDismissRequest = { if (!mcpSaving) showAddMcp = false }, height = InfinitySheetHeight.Large) {
@@ -308,6 +321,26 @@ fun SkillsScreenHost(
             ) {
                 Text(stringResource(Res.string.skills_add_mcp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
 
+                if (supportsStdio) {
+                    InfinitySegmentedControl(
+                        segments = listOf(
+                            InfinitySegment("http", stringResource(Res.string.desktop_mcp_transport_http)),
+                            InfinitySegment("stdio", stringResource(Res.string.desktop_mcp_transport_stdio)),
+                        ),
+                        selected = mcpType,
+                        onSelect = { next ->
+                            if (next != mcpType) {
+                                mcpType = next
+                                mcpUrl = ""
+                                mcpBearer = ""
+                                onClearMcpConfigError()
+                            }
+                        },
+                        fillWidth = true,
+                        modifier = Modifier.testTag("mcp_transport_segmented"),
+                    )
+                }
+
                 InfinityTextField(
                     textStyle = LocalTextStyle.current.forInput(),
                     value = mcpName,
@@ -318,31 +351,53 @@ fun SkillsScreenHost(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                val urlHint = cleartextUrlHelp(mcpUrl)
-                InfinityTextField(
-                    textStyle = LocalTextStyle.current.forInput(),
-                    value = mcpUrl,
-                    onValueChange = { mcpUrl = it },
-                    enabled = !mcpSaving,
-                    label = { Text(stringResource(Res.string.skills_mcp_url_placeholder)) },
-                    supportingText = if (urlHint != null) ({ Text(urlHint) }) else null,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                SecretTextInput {
+                if (effectiveType == "stdio") {
+                    InfinityTextField(
+                        textStyle = LocalTextStyle.current.forInput().copy(fontFamily = com.promenar.infinity.ui.theme.InfinityMonospace),
+                        value = mcpUrl,
+                        onValueChange = { mcpUrl = it },
+                        enabled = !mcpSaving,
+                        label = { Text(stringResource(Res.string.desktop_mcp_stdio_command_label)) },
+                        supportingText = { Text(stringResource(Res.string.desktop_mcp_stdio_command_help)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InfinityButton(
+                        text = stringResource(Res.string.desktop_mcp_fill_chrome_preset),
+                        onClick = {
+                            mcpName = "Chrome DevTools"
+                            mcpUrl = "npx -y chrome-devtools-mcp@latest --autoConnect --backgroundNewPages --idleTimeout 15m"
+                        },
+                        variant = InfinityButtonVariant.AccentSurface,
+                        size = InfinityButtonSize.Compact,
+                    )
+                } else {
+                    val urlHint = cleartextUrlHelp(mcpUrl)
                     InfinityTextField(
                         textStyle = LocalTextStyle.current.forInput(),
-                        value = mcpBearer,
-                        onValueChange = { mcpBearer = it },
+                        value = mcpUrl,
+                        onValueChange = { mcpUrl = it },
                         enabled = !mcpSaving,
-                        label = { Text(stringResource(Res.string.mcp_bearer_token)) },
-                        supportingText = { Text(stringResource(Res.string.mcp_bearer_token_storage)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = SecretKeyboardOptions,
+                        label = { Text(stringResource(Res.string.skills_mcp_url_placeholder)) },
+                        supportingText = if (urlHint != null) ({ Text(urlHint) }) else null,
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().excludeFromAutofill(),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+
+                    SecretTextInput {
+                        InfinityTextField(
+                            textStyle = LocalTextStyle.current.forInput(),
+                            value = mcpBearer,
+                            onValueChange = { mcpBearer = it },
+                            enabled = !mcpSaving,
+                            label = { Text(stringResource(Res.string.mcp_bearer_token)) },
+                            supportingText = { Text(stringResource(Res.string.mcp_bearer_token_storage)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = SecretKeyboardOptions,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().excludeFromAutofill(),
+                        )
+                    }
                 }
                 val errorMessage: StringResource? = when (mcpConfigError) {
                     McpServerConfigError.INVALID_ENDPOINT -> Res.string.mcp_invalid_endpoint
@@ -368,7 +423,12 @@ fun SkillsScreenHost(
                     text = stringResource(if (mcpSaving) Res.string.mcp_config_saving else Res.string.skills_mcp_add_btn),
                     onClick = {
                         mcpSaving = true
-                        onAddMcpServer(mcpName, mcpUrl, "http", mcpBearer) { saved ->
+                        onAddMcpServer(
+                            mcpName,
+                            mcpUrl,
+                            effectiveType,
+                            if (effectiveType == "http") mcpBearer else "",
+                        ) { saved ->
                             mcpSaving = false
                             if (saved) {
                                 mcpBearer = ""

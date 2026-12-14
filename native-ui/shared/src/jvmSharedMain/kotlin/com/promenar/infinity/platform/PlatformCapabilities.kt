@@ -18,7 +18,9 @@ data class PlatformCapabilities(
     val supportsAndroidForegroundService: Boolean = false,
     val supportsNativeMacWindowChrome: Boolean = false,
     val supportsSeatbeltShell: Boolean = false,
+    val supportsBuiltInBrowser: Boolean = true,
     val supportsWkWebViewBrowser: Boolean = false,
+    val supportsLocalStdioMcp: Boolean = false,
     val supportsSystemBackGesture: Boolean = false,
     val isDesktop: Boolean = false,
 )

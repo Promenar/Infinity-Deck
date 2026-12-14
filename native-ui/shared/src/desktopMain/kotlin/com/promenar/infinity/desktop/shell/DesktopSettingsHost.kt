@@ -27,6 +27,7 @@ import androidx.savedstate.read
 import com.promenar.infinity.data.generation.BuiltinToolPreferences
 import com.promenar.infinity.data.generation.UnlimitedAutomationConsent
 import com.promenar.infinity.data.local.db.entity.McpServerEntity
+import com.promenar.infinity.data.remote.mcp.DesktopChromeMcpPreset
 import com.promenar.infinity.data.remote.mcp.McpEndpointPolicy
 import com.promenar.infinity.data.skills.AgentSkillStore
 import com.promenar.infinity.desktop.DesktopAppGraph
@@ -72,16 +73,10 @@ import com.promenar.infinity.resources.production_tool_remove_desc
 import com.promenar.infinity.resources.production_tool_update
 import com.promenar.infinity.resources.production_tool_update_desc
 import com.promenar.infinity.resources.settings_default_user_name
+import com.promenar.infinity.resources.desktop_mcp_chrome_desc
 import com.promenar.infinity.resources.skill_agent_task
+import com.promenar.infinity.resources.desktop_mcp_chrome_desc
 import com.promenar.infinity.resources.skill_agent_task_desc
-import com.promenar.infinity.resources.skill_browser_click
-import com.promenar.infinity.resources.skill_browser_click_desc
-import com.promenar.infinity.resources.skill_browser_open
-import com.promenar.infinity.resources.skill_browser_open_desc
-import com.promenar.infinity.resources.skill_browser_snapshot
-import com.promenar.infinity.resources.skill_browser_snapshot_desc
-import com.promenar.infinity.resources.skill_browser_type
-import com.promenar.infinity.resources.skill_browser_type_desc
 import com.promenar.infinity.resources.skill_calculator
 import com.promenar.infinity.resources.skill_calculator_desc
 import com.promenar.infinity.resources.skill_create_directory
@@ -209,6 +204,7 @@ import com.promenar.infinity.ui.skills.store.SkillStoreScreen
 import com.promenar.infinity.ui.skills.store.SkillStoreSourcesScreen
 import com.promenar.infinity.ui.skills.store.SkillStoreViewModel
 import com.promenar.infinity.ui.sync.CrossDeviceSyncScreen
+import com.promenar.infinity.ui.sync.DesktopSyncQrScannerCard
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.welcome.saveSharedProviderConfiguration
 import java.io.File
@@ -909,7 +905,12 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
             CrossDeviceSyncScreen(
                 controller = graph.syncSessionController,
                 onNavigateBack = { navigator.back() },
-                scannerContent = null,
+                scannerContent = { invalidHint, onQrScanned ->
+                    DesktopSyncQrScannerCard(
+                        invalidCodeHint = invalidHint,
+                        onQrScanned = onQrScanned,
+                    )
+                },
                 onRequestHotspotSend = null,
             )
         }
@@ -1089,12 +1090,13 @@ internal class DesktopAgentRuntimeSettingsViewModel(
         onComplete: (Boolean) -> Unit = {},
     ) {
         val normalizedUrl = url.trim()
-        if (bearerToken.isNotEmpty() && !McpEndpointPolicy.isValidBearerToken(bearerToken)) {
+        val isStdio = type.equals("stdio", ignoreCase = true)
+        if (!isStdio && bearerToken.isNotEmpty() && !McpEndpointPolicy.isValidBearerToken(bearerToken)) {
             _mcpConfigError.value = McpServerConfigError.BEARER_REQUIRED
             onComplete(false)
             return
         }
-        if (name.isBlank() || !McpEndpointPolicy.isAllowed(type = type, url = normalizedUrl)) {
+        if (name.isBlank() || !McpEndpointPolicy.isAllowed(type = type, url = normalizedUrl, allowStdio = true)) {
             _mcpConfigError.value = McpServerConfigError.INVALID_ENDPOINT
             onComplete(false)
             return
@@ -1105,12 +1107,12 @@ internal class DesktopAgentRuntimeSettingsViewModel(
                 id = "mcp_${IdGenerator.uuid()}",
                 name = name.trim(),
                 url = normalizedUrl,
-                type = type,
+                type = if (isStdio) "stdio" else "http",
             )
             var bearerSaved = false
             var serverSaved = false
             val success = try {
-                if (bearerToken.isNotEmpty()) {
+                if (!isStdio && bearerToken.isNotEmpty()) {
                     graph.mcpConnectionSettings.saveBearerToken(server.id, bearerToken)
                     bearerSaved = true
                     check(graph.mcpConnectionSettings.isAllowed(server.id, type, normalizedUrl))
@@ -1130,6 +1132,9 @@ internal class DesktopAgentRuntimeSettingsViewModel(
                     }
                 }
             }
+            if (success && isStdio) {
+                syncMcpServer(server.id)
+            }
             onComplete(success)
         }
     }
@@ -1137,6 +1142,7 @@ internal class DesktopAgentRuntimeSettingsViewModel(
     fun deleteMcpServer(id: String) {
         viewModelScope.launch {
             val server = _mcpServers.value.find { it.id == id } ?: return@launch
+            graph.wave4SysSync.invalidateStdioMcpServer(id)
             graph.skillRepository.deleteMcpServer(
                 McpServerEntity(
                     id = server.id,
@@ -1163,6 +1169,14 @@ internal class DesktopAgentRuntimeSettingsViewModel(
     fun toggleMcpServer(id: String, enabled: Boolean) {
         viewModelScope.launch {
             graph.skillRepository.updateMcpServerEnabled(id, enabled)
+            if (!enabled) {
+                graph.wave4SysSync.invalidateStdioMcpServer(id)
+            } else {
+                val entry = _mcpServers.value.find { it.id == id }
+                if (entry != null && entry.type.equals("stdio", ignoreCase = true) && entry.tools.isEmpty()) {
+                    syncMcpServer(id)
+                }
+            }
         }
     }
 
@@ -1211,10 +1225,13 @@ internal class DesktopAgentRuntimeSettingsViewModel(
 
     private fun observeMcpServers() {
         viewModelScope.launch {
+            val chromeDesc = runCatching { getString(Res.string.desktop_mcp_chrome_desc) }.getOrNull()
             graph.skillRepository.getAllMcpServers().collectLatest { entities ->
                 _mcpServers.value = entities.map { entity ->
                     val snapshots = graph.skillRepository.getMcpToolSnapshots(entity.id)
                     val supported = graph.mcpConnectionSettings.isAllowed(entity.id, entity.type, entity.url)
+                    val isChromePreset = entity.id == DesktopChromeMcpPreset.SERVER_ID ||
+                        entity.url.contains("chrome-devtools-mcp", ignoreCase = true)
                     McpServerEntry(
                         id = entity.id,
                         name = entity.name,
@@ -1227,6 +1244,9 @@ internal class DesktopAgentRuntimeSettingsViewModel(
                         tools = snapshots.map { it.remoteToolName },
                         isSupported = supported,
                         syncError = mcpSyncErrors[entity.id],
+                        isPreset = entity.id == DesktopChromeMcpPreset.SERVER_ID,
+                        subtitleHint = if (isChromePreset) chromeDesc else null,
+                        helperUrl = if (isChromePreset) DesktopChromeMcpPreset.REMOTE_DEBUGGING_URL else null,
                     )
                 }
             }
@@ -1258,10 +1278,6 @@ internal class DesktopAgentRuntimeSettingsViewModel(
             Triple("shell_exec", Res.string.skill_shell_exec, Res.string.skill_shell_exec_desc),
             Triple("python_exec", Res.string.skill_python_exec, Res.string.skill_python_exec_desc),
             Triple("python_sandbox", Res.string.skill_python_sandbox, Res.string.skill_python_sandbox_desc),
-            Triple("browser_open", Res.string.skill_browser_open, Res.string.skill_browser_open_desc),
-            Triple("browser_snapshot", Res.string.skill_browser_snapshot, Res.string.skill_browser_snapshot_desc),
-            Triple("browser_click", Res.string.skill_browser_click, Res.string.skill_browser_click_desc),
-            Triple("browser_type", Res.string.skill_browser_type, Res.string.skill_browser_type_desc),
             Triple("media_fetch", Res.string.skill_media_fetch, Res.string.skill_media_fetch_desc),
             Triple("state_define", Res.string.state_tool_define, Res.string.state_tool_define_desc),
             Triple("state_update", Res.string.state_tool_update, Res.string.state_tool_update_desc),

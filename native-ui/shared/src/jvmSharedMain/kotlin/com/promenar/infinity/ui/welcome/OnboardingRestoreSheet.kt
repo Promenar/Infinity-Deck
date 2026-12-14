@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -320,8 +321,30 @@ private fun SourcesPage(state: OnboardingRestoreSheetState, actions: OnboardingR
     )
 }
 
+/** 平台可选注入的局域网扫码组件槽位（桌面端注入前置摄像头/图片/剪贴板扫码卡，替换默认手填文本框）。 */
+val LocalOnboardingLanSyncScanner = staticCompositionLocalOf<(@Composable (enabled: Boolean, invalidHint: Boolean, onQrScanned: (String) -> Unit) -> Unit)?> { null }
+
 @Composable
 private fun LanSyncPage(state: OnboardingRestoreSheetState, actions: OnboardingRestoreSheetActions) {
+    val platformScanner = LocalOnboardingLanSyncScanner.current
+    if (platformScanner != null) {
+        SheetTitle(stringResource(Res.string.sync_title))
+        SheetLead(stringResource(Res.string.sync_scanner_hint))
+        platformScanner(state.canExecute, state.status.isFailure) { payload ->
+            actions.onStartLanSync(payload.trim())
+        }
+        if (state.status.isFailure) {
+            onboardingRestoreStatusText(state.status)?.let { StatusText(it, error = true) }
+        }
+        InfinityButton(
+            text = stringResource(Res.string.onboarding_restore_back),
+            onClick = actions.onBackToSources,
+            variant = InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Standard,
+        )
+        return
+    }
+
     // 局域网配对载荷只留在内存，离开面板即清空。
     var pairingPayload by remember { mutableStateOf("") }
     DisposableEffect(Unit) { onDispose { pairingPayload = "" } }

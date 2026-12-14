@@ -15,8 +15,10 @@ import com.promenar.infinity.data.backup.RoomBackupDataSource
 import com.promenar.infinity.data.backup.appBackupSourceBases
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.manager.ProviderConfigurationRevision
+import com.promenar.infinity.data.remote.mcp.DesktopStdioMcpPool
 import com.promenar.infinity.data.remote.mcp.McpClient
 import com.promenar.infinity.data.remote.mcp.McpConnectionSettings
+import com.promenar.infinity.domain.ports.McpClientPort
 import com.promenar.infinity.data.remote.webdav.KtorWebDavBackupClient
 import com.promenar.infinity.data.remote.webdav.createDefaultWebDavOkHttpClient
 import com.promenar.infinity.data.repository.BackupRepository
@@ -99,7 +101,9 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     }
     private val updateHttp = lazy { createAppUpdateClient() }
 
-    val mcpConnectionSettings = McpConnectionSettings(settings, secrets)
+    val mcpConnectionSettings = McpConnectionSettings(settings, secrets, allowStdio = true)
+    private val stdioMcpPool = DesktopStdioMcpPool()
+
     fun mcpClient(serverUrl: String, serverId: String? = null, isCurrent: () -> Boolean = { true }): McpClient =
         synchronized(networkLock) {
             check(!closed.get())
@@ -107,6 +111,27 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                 !closed.get() && !restoring.get() && backupRuntime.isWriterGateOpen && isCurrent()
             }
         }
+
+    fun mcpClientFor(
+        type: String,
+        serverUrl: String,
+        serverId: String? = null,
+        isCurrent: () -> Boolean = { true },
+    ): McpClientPort = synchronized(networkLock) {
+        check(!closed.get())
+        val activeCheck = {
+            !closed.get() && !restoring.get() && backupRuntime.isWriterGateOpen && isCurrent()
+        }
+        if (type.equals("stdio", ignoreCase = true)) {
+            stdioMcpPool.clientFor(serverUrl, serverId, activeCheck)
+        } else {
+            McpClient(network.value, serverUrl, mcpConnectionSettings, serverId, activeCheck)
+        }
+    }
+
+    fun invalidateStdioMcpServer(serverId: String) {
+        stdioMcpPool.invalidateServer(serverId)
+    }
 
     val fileSkillCatalog = FileSkillCatalog(paths.filesDir.resolve("agent_skills"), settings, paths.noBackupFilesDir.resolve("skill_state"))
     val builtinSkillCatalog = BuiltinSkillCatalog(fileSkillCatalog, assets, includePetAuthoring = includePetAuthoring)
@@ -257,6 +282,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                     closeDesktopResourcesImmediately({ client.close() }, { engine.close() })
                 }
             },
+            { stdioMcpPool.close() },
             { if (network.isInitialized()) network.value.close() },
             {
                 if (updateHttp.isInitialized()) {

@@ -101,11 +101,31 @@ import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
 import com.promenar.infinity.desktop.shell.toggleDesktopDarkTheme
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_chat
+import com.promenar.infinity.resources.desktop_cmd_empty
+import com.promenar.infinity.resources.desktop_cmd_open_sync
+import com.promenar.infinity.resources.desktop_cmd_placeholder
+import com.promenar.infinity.resources.desktop_cmd_session_prefix
+import com.promenar.infinity.resources.desktop_cmd_switch_to
+import com.promenar.infinity.resources.desktop_cmd_theater_prefix
+import com.promenar.infinity.resources.desktop_cmd_toggle_theme
+import com.promenar.infinity.resources.desktop_library
+import com.promenar.infinity.resources.desktop_menu_new_chat
+import com.promenar.infinity.resources.desktop_rail_quick_jump
+import com.promenar.infinity.resources.desktop_rail_recording
+import com.promenar.infinity.resources.desktop_rail_switch_dark
+import com.promenar.infinity.resources.desktop_rail_switch_light
+import com.promenar.infinity.resources.desktop_recording
+import com.promenar.infinity.resources.desktop_settings
+import com.promenar.infinity.resources.desktop_sync
+import com.promenar.infinity.resources.desktop_theater
 import com.promenar.infinity.ui.rememberMainTabsState
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.desktopInfinityColorScheme
 import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
 
 private const val DESKTOP_NAV_RAIL_WIDTH_DP = 76f
 private const val DESKTOP_DIVIDER_WIDTH_DP = 1f
@@ -598,32 +618,38 @@ private fun DesktopNavigationRail(
         Spacer(Modifier.height(4.dp))
 
         // 1:1 对齐 Android MainTabScaffold.kt 四大一级主标签：对话 / 剧场 / 资料 / 设置
+        val chatLabel = stringResource(Res.string.desktop_chat)
+        val theaterLabel = stringResource(Res.string.desktop_theater)
+        val libraryLabel = stringResource(Res.string.desktop_library)
+        val settingsLabel = stringResource(Res.string.desktop_settings)
+        val railRecordingLabel = stringResource(Res.string.desktop_rail_recording)
         val primaryTabs = listOf(
             Triple(
                 DesktopWorkspace.CHAT,
                 if (selectedWorkspace == DesktopWorkspace.CHAT) Icons.Rounded.ChatBubble else Icons.Rounded.ChatBubbleOutline,
-                selectedWorkspace == DesktopWorkspace.CHAT,
+                chatLabel,
             ),
             Triple(
                 DesktopWorkspace.THEATER,
                 Icons.Rounded.TheaterComedy,
-                selectedWorkspace == DesktopWorkspace.THEATER,
+                theaterLabel,
             ),
             Triple(
                 DesktopWorkspace.LIBRARY,
                 if (selectedWorkspace == DesktopWorkspace.LIBRARY) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
-                selectedWorkspace == DesktopWorkspace.LIBRARY,
+                libraryLabel,
             ),
             Triple(
                 DesktopWorkspace.SETTINGS,
                 Icons.Rounded.Settings,
-                selectedWorkspace == DesktopWorkspace.SETTINGS || selectedWorkspace == DesktopWorkspace.SYNC,
+                settingsLabel,
             ),
         )
-        primaryTabs.forEach { (ws, icon, isSelected) ->
+        primaryTabs.forEach { (ws, icon, label) ->
+            val isSelected = selectedWorkspace == ws || (ws == DesktopWorkspace.SETTINGS && selectedWorkspace == DesktopWorkspace.SYNC)
             RailItem(
                 icon = icon,
-                label = ws.label,
+                label = label,
                 selected = isSelected,
                 onClick = { onSelectWorkspace(ws) },
             )
@@ -635,19 +661,21 @@ private fun DesktopNavigationRail(
         // 下部快捷工具槽：离线录音（⌘5）+ 命令面板（⌘K）+ 深浅外观切换（与主题设置页双向同步）
         RailItem(
             icon = if (selectedWorkspace == DesktopWorkspace.RECORDING) Icons.Rounded.Mic else Icons.Rounded.MicNone,
-            label = DesktopWorkspace.RECORDING.label,
+            label = railRecordingLabel,
             selected = selectedWorkspace == DesktopWorkspace.RECORDING,
             onClick = { onSelectWorkspace(DesktopWorkspace.RECORDING) },
         )
         DesktopIconButton(
             icon = Icons.Rounded.Search,
-            contentDescription = "快速跳转 ⌘K",
+            contentDescription = stringResource(Res.string.desktop_rail_quick_jump),
             size = 34.dp,
             onClick = onOpenCommands,
         )
         DesktopIconButton(
             icon = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-            contentDescription = if (darkMode) "切换浅色云白" else "切换深色黑曜石",
+            contentDescription = stringResource(
+                if (darkMode) Res.string.desktop_rail_switch_light else Res.string.desktop_rail_switch_dark,
+            ),
             size = 34.dp,
             onClick = onToggleDark,
         )
@@ -735,24 +763,52 @@ private fun DesktopCommandPaletteOverlay(
     val currentSelectTheaterRoom by rememberUpdatedState(onSelectTheaterRoom)
     val currentToggleDark by rememberUpdatedState(onToggleDark)
 
-    val commands = remember(query, snapshot) {
+    val newChatText = stringResource(Res.string.desktop_menu_new_chat)
+    val switchChatText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_chat))
+    val switchTheaterText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_theater))
+    val switchLibraryText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_library))
+    val switchSettingsText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_settings))
+    val switchRecordingText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_recording))
+    val openSyncText = stringResource(Res.string.desktop_cmd_open_sync)
+    val syncBadgeText = stringResource(Res.string.desktop_sync)
+    val toggleThemeText = stringResource(Res.string.desktop_cmd_toggle_theme)
+    val theaterBadgeText = stringResource(Res.string.desktop_theater)
+    val sessionLabels = snapshot.sessions.take(5).map { s ->
+        Triple(stringResource(Res.string.desktop_cmd_session_prefix, s.title), s.agentName) {
+            currentSelectChatSession(s.id)
+        }
+    }
+    val roomLabels = snapshot.theaterRooms.take(5).map { r ->
+        Triple(stringResource(Res.string.desktop_cmd_theater_prefix, r.title), theaterBadgeText) {
+            currentSelectTheaterRoom(r.id)
+        }
+    }
+
+    val commands = remember(
+        query,
+        newChatText,
+        switchChatText,
+        switchTheaterText,
+        switchLibraryText,
+        switchSettingsText,
+        switchRecordingText,
+        openSyncText,
+        syncBadgeText,
+        toggleThemeText,
+        sessionLabels,
+        roomLabels,
+    ) {
         val base = listOf(
-            Triple("新建对话", "⌘N") { currentCreateNewChat() },
-            Triple("切换到：对话", "⌘1") { currentSelectWorkspace(DesktopWorkspace.CHAT) },
-            Triple("切换到：剧场", "⌘2") { currentSelectWorkspace(DesktopWorkspace.THEATER) },
-            Triple("切换到：资料", "⌘3") { currentSelectWorkspace(DesktopWorkspace.LIBRARY) },
-            Triple("切换到：设置", "⌘4") { currentSelectWorkspace(DesktopWorkspace.SETTINGS) },
-            Triple("切换到：离线录音", "⌘5") { currentSelectWorkspace(DesktopWorkspace.RECORDING) },
-            Triple("打开：跨设备同步", "同步") { currentSelectWorkspace(DesktopWorkspace.SYNC) },
-            Triple("切换深色黑曜石 / 浅色云白主题", "⌘⇧D") { currentToggleDark() },
+            Triple(newChatText, "⌘N") { currentCreateNewChat() },
+            Triple(switchChatText, "⌘1") { currentSelectWorkspace(DesktopWorkspace.CHAT) },
+            Triple(switchTheaterText, "⌘2") { currentSelectWorkspace(DesktopWorkspace.THEATER) },
+            Triple(switchLibraryText, "⌘3") { currentSelectWorkspace(DesktopWorkspace.LIBRARY) },
+            Triple(switchSettingsText, "⌘4") { currentSelectWorkspace(DesktopWorkspace.SETTINGS) },
+            Triple(switchRecordingText, "⌘5") { currentSelectWorkspace(DesktopWorkspace.RECORDING) },
+            Triple(openSyncText, syncBadgeText) { currentSelectWorkspace(DesktopWorkspace.SYNC) },
+            Triple(toggleThemeText, "⌘⇧D") { currentToggleDark() },
         )
-        val sessionCmds = snapshot.sessions.take(5).map { s ->
-            Triple("会话 · ${s.title}", s.agentName) { currentSelectChatSession(s.id) }
-        }
-        val roomCmds = snapshot.theaterRooms.take(5).map { r ->
-            Triple("剧场房间 · ${r.title}", "剧场") { currentSelectTheaterRoom(r.id) }
-        }
-        val all = base + sessionCmds + roomCmds
+        val all = base + sessionLabels + roomLabels
         if (query.isBlank()) all else all.filter { it.first.contains(query, ignoreCase = true) }
     }
 
@@ -780,7 +836,7 @@ private fun DesktopCommandPaletteOverlay(
             DesktopTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "快速跳转工作区、新建对话、搜索会话或剧场房间...",
+                placeholder = stringResource(Res.string.desktop_cmd_placeholder),
                 leadingIcon = Icons.Rounded.Search,
             )
             DesktopHairline()
@@ -794,7 +850,7 @@ private fun DesktopCommandPaletteOverlay(
                 if (commands.isEmpty()) {
                     Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
                         DesktopOneLine(
-                            text = "未找到匹配命令",
+                            text = stringResource(Res.string.desktop_cmd_empty),
                             color = scheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )

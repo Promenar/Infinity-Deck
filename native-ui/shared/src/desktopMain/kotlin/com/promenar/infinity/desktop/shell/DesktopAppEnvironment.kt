@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -76,6 +77,10 @@ import com.promenar.infinity.platform.PlatformTerminalSurface
 import com.promenar.infinity.platform.PlatformUiActions
 import com.promenar.infinity.platform.PlatformWebHost
 import com.promenar.infinity.platform.defaultPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_palette_default_agent
+import com.promenar.infinity.resources.desktop_palette_untitled_session
+import com.promenar.infinity.resources.desktop_palette_untitled_theater
 import com.promenar.infinity.ui.chat.LocalDesktopReadAloudCacheDir
 import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeHost
@@ -98,10 +103,12 @@ import com.promenar.infinity.ui.renderer.ProvideSharedMarkdownRichRenderers
 import com.promenar.infinity.ui.settings.LocalMediaSettingsViewModelFactory
 import com.promenar.infinity.ui.settings.createDesktopMediaSettingsViewModelFactory
 import com.promenar.infinity.ui.ssh.ProvideDesktopKeychainSshHost
+import com.promenar.infinity.ui.sync.DesktopSyncQrScannerCard
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.wallpaper.LocalWallpaperAssetStore
+import com.promenar.infinity.ui.welcome.LocalOnboardingLanSyncScanner
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -115,9 +122,34 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.skia.Bitmap as SkiaBitmap
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image as SkiaImage
+
+/**
+ * 订阅桌面端 [PlatformLocaleController.languageTag] 并在语言切换时以 [key] 重建子组合树，
+ * 使 Compose Resources 的 `DefaultComposeEnvironment`（读取 `Locale.current`）立即按归一化后的 `Locale.getDefault()`
+ * 重新解析全部 `stringResource` / `pluralStringResource` 与菜单栏文案，同时保留上层图与窗口状态。
+ */
+@Composable
+fun ProvideDesktopLocaleEnvironment(
+    localeController: PlatformLocaleController,
+    recreateSubtreeOnChange: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val localeTag by localeController.languageTag.collectAsState()
+    val effectiveLocaleKey = remember(localeTag) { localeController.currentLocale().toLanguageTag() }
+    CompositionLocalProvider(LocalAppLocale provides localeTag) {
+        if (recreateSubtreeOnChange) {
+            key(effectiveLocaleKey) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
+}
 
 /** ⌘K 命令面板的真实 Room 快照条目。 */
 data class DesktopPaletteSessionItem(
@@ -139,7 +171,10 @@ data class DesktopCommandPaletteSnapshot(
 /** 观察真实 Room 中的会话与剧场房间列表，供桌面壳 ⌘K 命令面板直接消费。 */
 @Composable
 fun rememberDesktopCommandPaletteSnapshot(graph: DesktopAppGraph): DesktopCommandPaletteSnapshot {
-    val flow = remember(graph) {
+    val untitledSession = stringResource(Res.string.desktop_palette_untitled_session)
+    val defaultAgent = stringResource(Res.string.desktop_palette_default_agent)
+    val untitledTheater = stringResource(Res.string.desktop_palette_untitled_theater)
+    val flow = remember(graph, untitledSession, defaultAgent, untitledTheater) {
         combine(
             graph.database.sessionDao().observeAll(),
             graph.database.agentDao().observeAll(),
@@ -161,8 +196,8 @@ fun rememberDesktopCommandPaletteSnapshot(graph: DesktopAppGraph): DesktopComman
                 .map { entity ->
                     DesktopPaletteSessionItem(
                         id = entity.id,
-                        title = entity.title.ifBlank { "未命名会话" },
-                        agentName = agentNames[entity.agentId].orEmpty().ifBlank { "智能体" },
+                        title = entity.title.ifBlank { untitledSession },
+                        agentName = agentNames[entity.agentId].orEmpty().ifBlank { defaultAgent },
                     )
                 }
                 .toList()
@@ -171,7 +206,7 @@ fun rememberDesktopCommandPaletteSnapshot(graph: DesktopAppGraph): DesktopComman
                 .map { entity ->
                     DesktopPaletteTheaterItem(
                         id = entity.id,
-                        title = entity.title.ifBlank { "未命名剧场" },
+                        title = entity.title.ifBlank { untitledTheater },
                     )
                 }
             DesktopCommandPaletteSnapshot(sessions = chatItems, theaterRooms = roomItems)
@@ -293,8 +328,8 @@ fun ProvideDesktopAppEnvironment(
         )
     }
 
-    LaunchedEffect(productionPanelHost) {
-        productionPanelHost.ensureInstalled()
+    LaunchedEffect(productionPanelHost, localeTag) {
+        productionPanelHost.ensureInstalled(forceReloadStrings = true)
     }
 
     DisposableEffect(lifecycleBridge, runtimeScope) {
@@ -304,42 +339,51 @@ fun ProvideDesktopAppEnvironment(
         }
     }
 
-    CompositionLocalProvider(
-        LocalPlatformServices provides platformServices,
-        LocalPlatformCapabilities provides capabilities,
-        LocalPlatformUiActions provides uiActions,
-        LocalPlatformLocaleController provides graph.platformServices.localeController,
-        LocalAppLocale provides localeTag,
-        LocalPlatformHaptics provides haptics,
-        LocalPlatformLifecycleBridge provides lifecycleBridge,
-        LocalKeyValueStoreFactory provides graph.preferences,
-        LocalInfinityNoticeController provides noticeController,
-        LocalLightboxWallpaperTarget provides lightboxWallpaperTarget,
-        LocalWallpaperAssetStore provides graph.platformServices.wallpaperAssetStore,
-        LocalSessionWorkspaceMediaResolver provides graph.s2WorkspaceFiles,
-        LocalWorkspaceHtmlMediaRootResolver provides htmlMediaRootResolver,
-        LocalMediaSettingsViewModelFactory provides mediaSettingsFactory,
-        LocalGitPanelViewModelFactory provides gitPanelFactoryProvider,
-        LocalFileManagerRemoteActions provides fileManagerRemoteActions,
-        LocalProductionPanelRuntimeHost provides productionPanelHost,
-        LocalDesktopLibraryRuntime provides libraryRuntime,
-        LocalDesktopReadAloudCacheDir provides graph.paths.cachesDir,
-        LocalDesktopWindowTitle provides windowTitle,
-    ) {
-        ProvideSharedMarkdownRichRenderers {
-            ProvideDesktopKeychainSshHost(
-                graph = graph,
-                sshRuntime = graph.wave2S2.ssh,
-                toolLiveOutputStore = graph.wave2S2.live,
-                mountUserPromptHost = true,
-            ) {
-                Box(Modifier.fillMaxSize()) {
-                    content()
-                    InfinityNoticeHost(
-                        controller = noticeController,
-                        backdrop = null,
-                        respectStatusBarInset = false,
-                    )
+    ProvideDesktopLocaleEnvironment(graph.platformServices.localeController) {
+        CompositionLocalProvider(
+            LocalPlatformServices provides platformServices,
+            LocalPlatformCapabilities provides capabilities,
+            LocalPlatformUiActions provides uiActions,
+            LocalPlatformLocaleController provides graph.platformServices.localeController,
+            LocalPlatformHaptics provides haptics,
+            LocalPlatformLifecycleBridge provides lifecycleBridge,
+            LocalKeyValueStoreFactory provides graph.preferences,
+            LocalInfinityNoticeController provides noticeController,
+            LocalLightboxWallpaperTarget provides lightboxWallpaperTarget,
+            LocalWallpaperAssetStore provides graph.platformServices.wallpaperAssetStore,
+            LocalSessionWorkspaceMediaResolver provides graph.s2WorkspaceFiles,
+            LocalWorkspaceHtmlMediaRootResolver provides htmlMediaRootResolver,
+            LocalMediaSettingsViewModelFactory provides mediaSettingsFactory,
+            LocalGitPanelViewModelFactory provides gitPanelFactoryProvider,
+            LocalFileManagerRemoteActions provides fileManagerRemoteActions,
+            LocalProductionPanelRuntimeHost provides productionPanelHost,
+            LocalDesktopLibraryRuntime provides libraryRuntime,
+            LocalDesktopReadAloudCacheDir provides graph.paths.cachesDir,
+            LocalDesktopWindowTitle provides windowTitle,
+            LocalOnboardingLanSyncScanner provides { enabled, invalidHint, onQrScanned ->
+                DesktopSyncQrScannerCard(
+                    invalidCodeHint = invalidHint,
+                    onQrScanned = onQrScanned,
+                    compact = true,
+                    enabled = enabled,
+                )
+            },
+        ) {
+            ProvideSharedMarkdownRichRenderers {
+                ProvideDesktopKeychainSshHost(
+                    graph = graph,
+                    sshRuntime = graph.wave2S2.ssh,
+                    toolLiveOutputStore = graph.wave2S2.live,
+                    mountUserPromptHost = true,
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        content()
+                        InfinityNoticeHost(
+                            controller = noticeController,
+                            backdrop = null,
+                            respectStatusBarInset = false,
+                        )
+                    }
                 }
             }
         }
@@ -644,8 +688,8 @@ private class DesktopProductionPanelRuntimeHost(
         ProductionPrevisStore(workspaceFiles)
     }
 
-    suspend fun ensureInstalled() {
-        if (loadedReviewStrings == null) {
+    suspend fun ensureInstalled(forceReloadStrings: Boolean = false) {
+        if (forceReloadStrings || loadedReviewStrings == null) {
             try {
                 loadedReviewStrings = loadReviewMessageStrings()
             } catch (cancelled: CancellationException) {
