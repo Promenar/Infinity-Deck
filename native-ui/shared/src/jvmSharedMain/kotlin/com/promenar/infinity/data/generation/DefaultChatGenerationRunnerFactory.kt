@@ -79,6 +79,7 @@ internal class DefaultChatGenerationRunnerFactory(
     private val comfyRepository: com.promenar.infinity.data.mediagen.comfy.ComfyRepository? = null,
     private val builtinWorkspacePathProvider: (suspend (String) -> String?)? = null,
     private val builtinUserSkillsPathProvider: (() -> String?)? = null,
+    private val runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
 ) : GenerationRunnerFactory {
     override fun create(request: GenerationRequest, taskId: String): GenerationRunner =
         ChatGenerationRunner(createRuntime(request.sessionId, taskId),
@@ -133,6 +134,7 @@ internal class DefaultChatGenerationRunnerFactory(
             builtinFiles = builtinFiles,
             builtinWorkspacePathProvider = builtinWorkspacePathProvider,
             builtinUserSkillsPathProvider = builtinUserSkillsPathProvider,
+            runtimeHostIdentity = runtimeHostIdentity,
             askUserLedger = askUserLedger,
             secretInputLedger = secretInputLedger,
             subagentCompletions = subagentCompletions,

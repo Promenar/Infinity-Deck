@@ -41,7 +41,7 @@ data class ContextBuilderResult(
     ),
     /** 模型请求所见的状态版本，工具续轮创建新助手消息时继承此值。 */
     val stateBoardRevision: Long = 0,
-    /** 仅发送给模型、随用户消息持久化的本轮上下文原文。 */
+    /** 随用户消息持久化的本轮上下文，模型输入会剥离内部快照字段。 */
     val turnContext: String = "",
     /** 与系统提示原文对应的真实段落边界，仅供本地上下文估算使用。 */
     val systemPromptSections: List<com.promenar.infinity.data.generation.ContextPromptSection> = emptyList(),
@@ -105,6 +105,8 @@ data class ContextBuilderParams(
     val builtinPrivateWorkspacePath: String? = null,
     /** 内置模式真实路径体系下的用户技能目录规范路径；null 时退回 `$INFINITY_SKILLS`。 */
     val builtinUserSkillsPath: String? = null,
+    val currentRuntime: TurnRuntimeSnapshot? = null,
+    val previousRuntime: TurnRuntimeSnapshot? = null,
 )
 
 interface WebSearchProvider {
@@ -599,6 +601,7 @@ class ContextBuilder(
                 val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm EEEE", java.util.Locale.US).format(java.util.Date())
                 appendLine("[System Time: $now (${java.util.TimeZone.getDefault().id})]")
             }
+            detectRuntimeHandoff(params.previousRuntime, params.currentRuntime)?.let { appendRuntimeHandoff(it) }
             val references = buildString {
                 if (includesKnowledgeCatalog(params) && params.knowledgeCatalog.isNotBlank()) {
                     appendLine("### Available Material Snapshot")
@@ -638,8 +641,17 @@ class ContextBuilder(
                 append(com.promenar.infinity.ui.chat.manager.skills.SlashSkillPrompt.promptSection(it))
             }
         }
-        return "<turn_context>\n<snapshot_metadata>${json.encodeToString(TurnContextMetadata(stateRevision, params.assistantMsgId,
-            params.turnConfiguration ?: TurnConfigurationSnapshot(params.agentSystemPrompt, params.sessionCustomPrompt ?: params.session.customPrompt), productionRevision, productionId))}</snapshot_metadata>\n$body</turn_context>"
+        val metadata = TurnContextMetadata(
+            stateRevision = stateRevision,
+            assistantMessageId = params.assistantMsgId,
+            configuration = params.turnConfiguration ?: TurnConfigurationSnapshot(
+                params.agentSystemPrompt, params.sessionCustomPrompt ?: params.session.customPrompt,
+            ),
+            productionRevision = productionRevision,
+            productionId = productionId,
+            runtime = params.currentRuntime,
+        )
+        return "<turn_context>\n<snapshot_metadata>${json.encodeToString(metadata)}</snapshot_metadata>\n$body</turn_context>"
     }
 
     /** 已完成步骤仅保留标题，当前与未完成步骤保留完整说明。 */

@@ -2,6 +2,9 @@ package com.promenar.infinity.data.model
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.ui.chat.manager.TurnContextMetadata
+import com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot
+import com.promenar.infinity.ui.chat.manager.turnContextMetadata
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import org.junit.Test
@@ -33,6 +36,17 @@ class TurnContextPersistenceTest {
         assertThat(restored.requestInstruction).isNull()
         assertThat(restored.toEntity("session").toDomain().turnContext).isNull()
         assertThat(MessageEntity("legacy", "session", "user", "旧正文", createdAt = 1).toDomain().turnContext).isNull()
+    }
+
+    @Test
+    fun `用户轮次环境快照通过现有实体和消息序列化保留`() {
+        val metadata = TurnContextMetadata(0, "assistant",
+            runtime = TurnRuntimeSnapshot("device", "Mac", "macos", "desktop_seatbelt", "private"))
+        val stored = "<turn_context>\n<snapshot_metadata>${json.encodeToString(metadata)}</snapshot_metadata>\n</turn_context>"
+        val message = Message("user", MessageRole.USER, "继续", turnContext = stored)
+        val entity = json.decodeFromString<MessageEntity>(json.encodeToString(message.toEntity("session")))
+        assertThat(entity.toDomain().turnContext).isEqualTo(stored)
+        assertThat(turnContextMetadata(entity.toDomain().turnContext)).isEqualTo(metadata)
     }
 
     companion object {

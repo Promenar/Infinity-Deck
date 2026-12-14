@@ -17,6 +17,7 @@ import com.promenar.infinity.data.exec.ToolLiveOutputStore
 import com.promenar.infinity.data.generation.ChatProviderRouteGate
 import com.promenar.infinity.data.generation.ContextCompactionService
 import com.promenar.infinity.data.generation.DefaultChatGenerationRunnerFactory
+import com.promenar.infinity.data.generation.localRuntimeHostIdentity
 import com.promenar.infinity.data.generation.DefaultGenerationCoordinator
 import com.promenar.infinity.data.generation.DefaultSessionToolResolver
 import com.promenar.infinity.data.generation.DesktopMediaViewPreprocessor
@@ -445,6 +446,9 @@ class DesktopWave2S2Runtime internal constructor(
             skillRegistry = skillRegistry, toolResolver = resolver, presentationStore = presentations, skillCatalog = skillCatalog,
             workspaceRepository = workspace, externalFolders = mounts, outputStore = output, interactionStore = interactions, sshRuntime = ssh,
             compactionService = contextCompactionService, sessionWorkspace = graph::resolveS2Workspace,
+            runtimeHostIdentity = localRuntimeHostIdentity({ graph.secretStore }, "macos") {
+                runCatching { java.net.InetAddress.getLocalHost().hostName.substringBefore(".local") }.getOrDefault("macOS")
+            },
             builtinWorkspacePathProvider = { workingDirectory(it).path },
             builtinUserSkillsPathProvider = { userSkillsDir.canonicalFile.path },
             mediaContextLoader = ViewedMediaContextLoader(mediaViewer, ::mediaTarget),

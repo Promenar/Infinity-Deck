@@ -3,12 +3,15 @@ package com.promenar.infinity.data.sync.realtime
 import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
+import com.promenar.infinity.data.generation.localRuntimeHostIdentity
 import com.promenar.infinity.data.sync.realtime.transport.LanSockets
 import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
 import com.promenar.infinity.data.sync.realtime.transport.socketIo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -24,6 +27,36 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLException
 
 class RealtimeTlsAndIdentityTest {
+    @Test
+    fun `同步启动前读取的本机指纹与同步身份一致且凭据不进入备份`() = runTest {
+        val storage = MemoryRealtimeSecrets()
+        val manager = RealtimeIdentityManager(storage) { 1_800_000_000_000L }
+        val deviceId = withContext(Dispatchers.IO) { manager.loadOrCreateLocalDeviceId() }
+        assertTrue(deviceId.value.matches(Regex("[0-9a-f]{64}")))
+        assertEquals(deviceId, manager.loadOrCreate().deviceId)
+        assertTrue(storage.ids().none { SecretCatalog.isBackupEligible(it, emptyList()) })
+    }
+
+    @Test
+    fun `同步重建密钥后生成端重新读取公钥指纹`() = runTest {
+        val entries = MemoryRealtimeSecrets()
+        val storage = object : SecretStore by entries {
+            override val changes = MutableStateFlow(0L)
+            override fun put(id: SecretId, value: ByteArray) {
+                entries.put(id, value)
+                changes.update { it + 1 }
+            }
+        }
+        val manager = RealtimeIdentityManager(storage)
+        val first = manager.loadOrCreate().deviceId
+        val readHost = localRuntimeHostIdentity({ storage }, "android") { "手机" }
+        assertEquals(first.value, withContext(Dispatchers.IO) { readHost().deviceId })
+        storage.put(SecretId("realtime_sync_identity_key_v1"), byteArrayOf(1, 2, 3))
+        val rebuilt = manager.loadOrCreate().deviceId
+        assertNotEquals(first, rebuilt)
+        assertEquals(rebuilt.value, withContext(Dispatchers.IO) { readHost().deviceId })
+    }
+
     @Test
     fun `重载及进入提前续签窗口后保持公钥和设备标识`() = runTest {
         val storage = MemoryRealtimeSecrets()

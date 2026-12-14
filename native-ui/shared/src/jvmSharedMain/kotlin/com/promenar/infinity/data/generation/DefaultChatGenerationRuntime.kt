@@ -97,12 +97,17 @@ import com.promenar.infinity.ui.chat.manager.PostProcessorParams
 import com.promenar.infinity.ui.chat.manager.SessionManager
 import com.promenar.infinity.ui.chat.manager.SummaryManager
 import com.promenar.infinity.ui.chat.manager.ToolExecutor
+import com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot
+import com.promenar.infinity.ui.chat.manager.detectRuntimeHandoff
+import com.promenar.infinity.ui.chat.manager.turnContextMetadata
+import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import com.promenar.infinity.utils.InfinityLogger
 import com.promenar.infinity.data.trigger.isUnstartedCompletionPlaceholder
 import com.promenar.infinity.domain.trigger.SystemTriggerMessage
 import com.promenar.infinity.domain.trigger.usesSteeringDelivery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -232,6 +237,7 @@ internal class DefaultChatGenerationRuntime(
     private val comfyRepository: com.promenar.infinity.data.mediagen.comfy.ComfyRepository? = null,
     private val builtinWorkspacePathProvider: (suspend (String) -> String?)? = null,
     private val builtinUserSkillsPathProvider: (() -> String?)? = null,
+    private val runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
 ) : ChatGenerationRuntime {
     private var interactionMode = com.promenar.infinity.domain.generation.GenerationInteractionMode.INTERACTIVE
     private val compactionTurnState = ContextCompactionTurnState()
@@ -622,6 +628,26 @@ internal class DefaultChatGenerationRuntime(
         return (runMode ?: SessionRunMode.BUILTIN) == SessionRunMode.BUILTIN
     }
 
+    private suspend fun readRuntimeHostIdentity(): RuntimeHostIdentity? {
+        val readIdentity = runtimeHostIdentity ?: return null
+        return try {
+            withContext(Dispatchers.IO) { readIdentity() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 本机身份存储暂时不可用时，允许生成继续，后续轮次可重试读取。
+            null
+        }
+    }
+
+    private fun previousRuntimeSnapshot(messages: List<Message>, request: GenerationRequest): TurnRuntimeSnapshot? {
+        val anchor = messages.indexOfFirst { it.id == request.userMessageId && it.role == MessageRole.USER }
+        if (anchor < 0) return null
+        return messages.subList(0, anchor).asReversed().asSequence()
+            .filter { it.role == MessageRole.USER && it.id !in request.messageIdsToReplace }
+            .firstNotNullOfOrNull { turnContextMetadata(it.turnContext)?.runtime }
+    }
+
     private suspend fun resolveBuiltinWorkspacePath(sessionId: String): String? =
         runCatching { builtinFiles?.workingDirectory(sessionId) }.getOrNull()
             ?: runCatching { builtinWorkspacePathProvider?.invoke(sessionId) }
@@ -763,7 +789,7 @@ internal class DefaultChatGenerationRuntime(
         val turnMessages = store.getSession(request.sessionId)?.messages.orEmpty()
             .dropWhile { it.id != request.userMessageId }.drop(1).takeWhile { !it.startsNewUserTurn() }
         val hasPreviousAssistant = turnMessages.any { it.role == MessageRole.ASSISTANT && it.id != assistantMessageId(request) && it.id !in request.messageIdsToReplace }
-        val originalOwner = com.promenar.infinity.ui.chat.manager.turnContextMetadata(storedUser?.turnContext)?.assistantMessageId
+        val originalOwner = turnContextMetadata(storedUser?.turnContext)?.assistantMessageId
         val regenerate = request.messageIdsToReplace.isNotEmpty() || hasStagedUserEdit(request) ||
             (originalOwner != null && originalOwner != request.assistantMessageId && !hasPreviousAssistant)
         val legacyResumption = storedUser?.turnContext == null && hasPreviousAssistant && !regenerate
@@ -778,7 +804,7 @@ internal class DefaultChatGenerationRuntime(
         val sendConfiguration = if (refreshingForSend || emptyReplyReminder) null else sendConfiguration()
         val stagedUserEdit = hasStagedUserEdit(request)
         var session = (store.getSession(request.sessionId) ?: error("生成会话不存在")).forReplacementContext(request)
-        val savedConfiguration = com.promenar.infinity.ui.chat.manager.turnContextMetadata(savedTurnContext)?.configuration
+        val savedConfiguration = turnContextMetadata(savedTurnContext)?.configuration
         val agent = agentRepository.getById(session.agentId)
         val agentConfig = configResolver.resolve(agent)
         val inference = savedConfiguration?.inferenceParams ?: session.inferenceParams.withDefaults(agentConfig.inferenceDefaults())
@@ -825,6 +851,10 @@ internal class DefaultChatGenerationRuntime(
             builtinPrivateWorkspacePath = turnBuiltinPrivatePath,
             builtinUserSkillsPath = turnBuiltinSkillsPath,
         )
+        val currentRuntime = if (savedTurnContext == null) {
+            readRuntimeHostIdentity()?.snapshot(session.runMode, params.workspace)
+        } else null
+        val previousRuntime = currentRuntime?.let { previousRuntimeSnapshot(session.messages, request) }
         val turnId = request.userMessageId ?: generationTurnId(session, assistantMessageId(request))
         knowledge?.seed(session, turnId)
         val citationScope = knowledge?.citationContext(session.id, turnId)
@@ -846,6 +876,8 @@ internal class DefaultChatGenerationRuntime(
                         session, PromptRequest(model = route.remoteModelId ?: model, messages = emptyList()), preferences, route.modelId,
                     ).modelContextTokens,
                     cachedRetrieval = reusedRetrieval,
+                    currentRuntime = currentRuntime,
+                    previousRuntime = previousRuntime,
                 )
                 if (citationScope == null) contextBuilder.buildContext(contextParams) else withContext(citationScope) {
                     contextBuilder.buildContext(contextParams)
@@ -903,6 +935,15 @@ internal class DefaultChatGenerationRuntime(
                 messageManager.persistModelInputs(request.sessionId, storedUser.id, mapOf("turnContext" to context.turnContext))
             }
             frozenTurnContext = context.turnContext
+            detectRuntimeHandoff(previousRuntime, currentRuntime)?.let { handoff ->
+                AppDiagnostics.record("generation.runtime_handoff", mapOf(
+                    "fromPlatform" to handoff.previous.platform,
+                    "toPlatform" to handoff.current.platform,
+                    "fromRunMode" to handoff.previous.runMode,
+                    "toRunMode" to handoff.current.runMode,
+                    "deviceChanged" to handoff.deviceChanged,
+                ))
+            }
         }
         val target = store.getSession(request.sessionId)?.messages?.firstOrNull { it.id == assistantMessageId(request) }
         if (target != null && (target.requestInstruction == null || target.id in unsentInstructionIds)) {

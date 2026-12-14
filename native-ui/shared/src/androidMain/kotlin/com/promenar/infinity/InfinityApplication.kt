@@ -1598,6 +1598,9 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             compactionPipeline = contextCompactionPipeline,
             compactionService = contextCompactionService,
             sessionWorkspace = sessionWorkspaceResolver::resolve,
+            runtimeHostIdentity = com.promenar.infinity.data.generation.localRuntimeHostIdentity({ secretStore }, "android") {
+                android.os.Build.MODEL.orEmpty()
+            },
             mediaContextLoader = com.promenar.infinity.data.generation.ViewedMediaContextLoader(workspaceMediaViewer, ::resolveMediaViewTarget),
             sessionGraph = sessionGraphScheduler,
             sessionState = sessionStateScheduler,

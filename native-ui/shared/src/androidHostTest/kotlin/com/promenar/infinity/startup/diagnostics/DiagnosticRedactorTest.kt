@@ -6,6 +6,30 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class DiagnosticRedactorTest {
+    @Test fun `运行环境交接诊断只暴露平台模式和换机标志`() {
+        val event = "generation.runtime_handoff"
+        val fields = mapOf(
+            "fromPlatform" to JsonPrimitive("macos"),
+            "toPlatform" to JsonPrimitive("android"),
+            "fromRunMode" to JsonPrimitive("desktop_seatbelt"),
+            "toRunMode" to JsonPrimitive("linux"),
+            "deviceChanged" to JsonPrimitive(true),
+        )
+        val safe = DiagnosticRedactor.projectStructuredFields(event, fields + mapOf(
+            "deviceId" to JsonPrimitive("synthetic-device"),
+            "deviceLabel" to JsonPrimitive("synthetic-host"),
+            "workspaceState" to JsonPrimitive("/private/path"),
+            "prompt" to JsonPrimitive("合成提示词"),
+        ))
+        assertThat(safe).containsExactlyEntriesIn(fields)
+        assertThat(DiagnosticRedactor.projectStructuredFields(event, safe, projected = true)).isEqualTo(safe)
+        assertThat(DiagnosticRedactor.projectStructuredFields(event, fields + mapOf(
+            "fromPlatform" to JsonPrimitive("synthetic-host"),
+            "fromRunMode" to JsonPrimitive("/private/path"),
+            "deviceChanged" to JsonPrimitive("true"),
+        )).keys).containsExactly("toPlatform", "toRunMode")
+    }
+
     @Test fun `跨设备同步失败仅投影已登记阶段枚举异常名和规则`() {
         val event = "cross_device_sync_failed"
         val fields = mapOf(

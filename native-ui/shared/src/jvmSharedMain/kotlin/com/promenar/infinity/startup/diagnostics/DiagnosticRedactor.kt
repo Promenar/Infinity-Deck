@@ -204,6 +204,7 @@ object DiagnosticRedactor {
         "generation.failed" to keys("sessionId code elapsedMs retryable providerId"),
         "generation.latency" to keys("sessionId traceId messageId targetId attempt stage elapsedMs monotonicMs chars index"),
         "generation.presentation_first_text" to keys("sessionId traceId messageId elapsedMs monotonicMs chars"),
+        "generation.runtime_handoff" to keys("fromPlatform toPlatform fromRunMode toRunMode deviceChanged"),
         "generation.send_accepted" to keys("sessionId traceId messageId monotonicMs"),
         "generation.stream_retry" to keys("sessionId providerId code elapsedMs attempt retry_after_s"),
         "generation.tool_budget_exhausted" to keys("sessionId rounds calls"),
@@ -287,6 +288,7 @@ object DiagnosticRedactor {
             val safe = when {
                 event == SYNC_FAILURE_EVENT -> syncFailureField(key, value)
                 event == "realtime_sync.event" -> realtimeSyncField(key, value)
+                event == "generation.runtime_handoff" -> runtimeHandoffField(key, value)
                 event in theaterHostEvents -> theaterHostField(event, key, value, projected, fields["stage"] as? JsonPrimitive)
                 event == "theater.sync_turn" -> theaterSyncTurnField(key, value, projected)
                 value == JsonNull -> value
@@ -309,6 +311,15 @@ object DiagnosticRedactor {
             }
             if (safe != null) put(key, safe)
         }
+    }
+
+    private fun runtimeHandoffField(key: String, value: JsonPrimitive): JsonPrimitive? = when (key) {
+        "fromPlatform", "toPlatform" -> value.takeIf { it.isString && (it.content == "android" || it.content == "macos") }
+        "fromRunMode", "toRunMode" -> value.takeIf {
+            it.isString && (it.content == "linux" || it.content == "builtin" || it.content == "desktop_seatbelt")
+        }
+        "deviceChanged" -> value.takeUnless { it.isString }?.booleanOrNull?.let(::JsonPrimitive)
+        else -> null
     }
 
     private val realtimeActions = setOf(

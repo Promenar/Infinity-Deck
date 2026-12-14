@@ -82,7 +82,24 @@ class RealtimeIdentityManager(
     private val secretStore: SecretStore,
     private val clockMillis: () -> Long = System::currentTimeMillis,
 ) {
+    private var cachedDeviceId: Pair<Long, DeviceId>? = null
+
     suspend fun loadOrCreate(): DeviceIdentityHandle = withContext(Dispatchers.IO) {
+        loadOrCreateIdentity()
+    }
+
+    /** 在 IO 线程按需读取或初始化本机身份，只向调用方返回公钥指纹。 */
+    internal fun loadOrCreateLocalDeviceId(): DeviceId = synchronized(secretStore) {
+        val revisions = secretStore.changes as? StateFlow<Long>
+        val revision = revisions?.value
+        cachedDeviceId?.takeIf { it.first == revision }?.let { return@synchronized it.second }
+        val deviceId = loadOrCreateIdentity().deviceId
+        // 出现密钥重建或并发凭据变更时，下次读取重新核对存储。
+        if (revision != null && revision == revisions?.value) cachedDeviceId = revision to deviceId
+        deviceId
+    }
+
+    private fun loadOrCreateIdentity(): DeviceIdentityHandle =
         synchronized(secretStore) {
             val now = clockMillis()
             val factory = KeyFactory.getInstance("EC")
@@ -123,7 +140,6 @@ class RealtimeIdentityManager(
             secretStore.put(CERT_ID, certificate.encoded)
             identityHandle(pair.private, certificate)
         }
-    }
 
     private fun readPrivateKey(factory: KeyFactory): ECPrivateKey? {
         val bytes = readSecret(KEY_ID) ?: return null

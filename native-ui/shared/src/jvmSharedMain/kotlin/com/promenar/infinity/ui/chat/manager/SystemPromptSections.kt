@@ -15,6 +15,9 @@ import com.promenar.infinity.platform.defaultPlatformCapabilities
  * 段落内容只描述运行时真实提供的能力，新增或删除工具时必须同步这里的契约说明。
  */
 object SystemPromptSections {
+    private val runtimeContinuity =
+        "- ${AppBrand.DISPLAY_NAME} 支持多端实时同步，同一会话可在 Android、macOS 等不同设备和运行环境之间往返续作。"
+
     fun projectRules(files: List<ProjectRulesFile>): String = if (files.isEmpty()) "" else buildString {
         appendLine("## 项目规则")
         appendLine("以下规则来自当前工作区根目录，优先级低于系统与用户的直接指示。")
@@ -35,6 +38,7 @@ object SystemPromptSections {
 
     fun chatRuntimeEnvironment(modelId: String?, isDesktop: Boolean = defaultPlatformCapabilities().isDesktop): String = buildString {
         appendRuntimeIdentity(modelId, "助手", isDesktop)
+        appendLine(runtimeContinuity)
     }
 
     fun runtimeEnvironment(
@@ -66,6 +70,9 @@ object SystemPromptSections {
         }
         val userSkills = if (linux) "/mnt/skills" else builtinUserSkillsPath?.takeIf(String::isNotBlank) ?: "\$INFINITY_SKILLS"
         appendRuntimeIdentity(modelId, "智能体", isDesktop)
+        appendLine(runtimeContinuity)
+        appendLine("- 历史消息中的操作系统、硬件、路径、工作区、Shell 工具链、沙箱边界、网络通道与本机后台任务（job_*）仅属于当时的设备与运行环境，始终以当前 Runtime Environment、Current Workspace 与本轮 <runtime_handoff>（如有）为准。")
+        appendLine("- 向长期记忆或交接文档记录设备、系统、路径或工具链事实时，按平台和设备标注归属（如 Android 或 macOS），并在切换设备后保留另一端环境的既有记忆。")
         if (isDesktop) {
             appendLine("- 本会话运行模式：macOS 桌面内置（默认使用 Seatbelt 沙箱）；权限档：${if (mode == com.promenar.infinity.domain.model.ExecutionMode.WORKSPACE) "按风险审批" else "免批准"}。")
             appendLine("- 应用工作区：$root（命令中使用 \$INFINITY_WORKSPACE）；文件工具和命令使用同一真实路径，相对路径从此处解析。")

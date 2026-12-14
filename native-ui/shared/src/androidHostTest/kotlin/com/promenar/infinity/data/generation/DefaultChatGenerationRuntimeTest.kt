@@ -4,6 +4,9 @@ import android.content.SharedPreferences
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.domain.tool.ToolRisk
 import com.promenar.infinity.data.model.Session
+import com.promenar.infinity.data.model.json
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.ExecutionStep
 import com.promenar.infinity.data.model.MessageRole
@@ -56,6 +59,10 @@ import com.promenar.infinity.ui.chat.manager.PostProcessor
 import com.promenar.infinity.ui.chat.manager.SessionManager
 import com.promenar.infinity.ui.chat.manager.SummaryManager
 import com.promenar.infinity.ui.chat.manager.ToolExecutor
+import com.promenar.infinity.ui.chat.manager.TurnContextMetadata
+import com.promenar.infinity.ui.chat.manager.TurnRuntimeSnapshot
+import com.promenar.infinity.ui.chat.manager.turnContextMetadata
+import com.promenar.infinity.ui.chat.manager.turnContextForModel
 import com.promenar.infinity.ui.chat.manager.registry.SkillRegistry
 import com.promenar.infinity.data.model.TurnMemoryState
 import io.mockk.coEvery
@@ -71,9 +78,74 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
 import org.junit.Test
 
 class DefaultChatGenerationRuntimeTest {
+    @Test fun `生成只从锚点前未替换的用户轮次取环境并持久化本轮快照`() = runTest {
+        val workspace = WorkspaceEntity("project", "project", "协作项目", "/private/workspace", 0)
+        val catalog = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        var host = RuntimeHostIdentity("phone-local", "  手机\u0007\n  ", "android")
+        val fixture = skillsFixture(
+            catalog,
+            workspace = { SessionWorkspace.Unavailable(workspace.id, workspace, "无法访问 /private/workspace") },
+            runtimeHostIdentity = { host },
+        )
+        fun historical(id: String, label: String, role: MessageRole = MessageRole.USER): Message {
+            val metadata = TurnContextMetadata(0, "owner-$id",
+                runtime = TurnRuntimeSnapshot(id, label, "macos", "desktop_seatbelt"))
+            return Message(id, role, "历史消息",
+                turnContext = "<turn_context>\n<snapshot_metadata>${json.encodeToString(metadata)}</snapshot_metadata>\n</turn_context>")
+        }
+        fixture.store.updateSession(fixture.request.sessionId) { session ->
+            val (user, assistant) = session.messages
+            session.copy(runMode = com.promenar.infinity.domain.model.SessionRunMode.LINUX, messages = listOf(
+                historical("older", "更早设备"),
+                historical("previous", "正确的 Mac"),
+                Message("legacy", MessageRole.USER, "旧格式消息"),
+                historical("other-role", "助手设备", MessageRole.ASSISTANT),
+                historical("replaced", "替换设备"),
+                user.copy(turnContext = historical("anchor", "锚点设备").turnContext),
+                assistant,
+                historical("later", "后续设备"),
+            ))
+        }
+
+        val request = fixture.request.copy(messageIdsToReplace = setOf("replaced"))
+        assertThat(fixture.runtime.buildContext(request)).isEqualTo(GenerationPreparationOutcome.Ready)
+        val stored = requireNotNull(fixture.store.getSession(request.sessionId)?.messages
+            ?.single { it.id == request.userMessageId }?.turnContext)
+        assertThat(turnContextMetadata(stored)?.runtime)
+            .isEqualTo(TurnRuntimeSnapshot("phone-local", "手机", "android", "linux", "unavailable:协作项目"))
+        assertThat(stored).contains("<runtime_handoff>")
+        assertThat(stored).contains("正确的 Mac（macos / desktop_seatbelt）")
+        assertThat(stored).contains("当前工作区不可用（协作项目）")
+        for (label in listOf("更早设备", "助手设备", "替换设备", "锚点设备", "后续设备", "/private/workspace")) {
+            assertThat(stored).doesNotContain(label)
+        }
+        host = RuntimeHostIdentity("mac-other", "另一台 Mac", "macos")
+        assertThat(fixture.runtime.buildContext(request)).isEqualTo(GenerationPreparationOutcome.Ready)
+        assertThat(fixture.store.getSession(request.sessionId)?.messages?.single { it.id == request.userMessageId }?.turnContext)
+            .isEqualTo(stored)
+        val protocolStrategy = DefaultChatGenerationContentStrategy(mockk(relaxed = true), null)
+        var restoredModelInput: String? = null
+        val resumed = skillsFixture(catalog, initialTurnContext = stored, runtimeHostIdentity = { host },
+            protocolMessages = { session, prompt, model ->
+                protocolStrategy.buildProtocolMessages(session, prompt, "user", replaySource = model).also { messages ->
+                    restoredModelInput = messages.single { it.role == "user" && !it.isRuntimeInstruction }.turnContext
+                }
+            },
+        )
+        assertThat(resumed.runtime.buildContext(resumed.request)).isEqualTo(GenerationPreparationOutcome.Ready)
+        assertThat(resumed.store.getSession(resumed.request.sessionId)?.messages
+            ?.single { it.id == resumed.request.userMessageId }?.turnContext).isEqualTo(stored)
+        assertThat(restoredModelInput).isEqualTo(turnContextForModel(stored))
+        assertThat(restoredModelInput).contains("<runtime_handoff>")
+        assertThat(restoredModelInput).doesNotContain("phone-local")
+    }
+
     @Test fun `草稿预警重建下一轮历史而不重复预留已保存文档全文`() = runTest {
         val strategy = DefaultChatGenerationContentStrategy(mockk(relaxed = true), null)
         val fixture = skillsFixture(mockk<com.promenar.infinity.data.skills.SkillCatalog> {
@@ -585,6 +657,7 @@ class DefaultChatGenerationRuntimeTest {
         protocolMessages: ((Session, String, String?) -> List<com.promenar.infinity.data.remote.protocol.ProtocolMessage>)? = null,
         secretLedger: com.promenar.infinity.data.secret.SecretInputLedgerRepository? = null,
         composerQueue: com.promenar.infinity.data.chat.queue.ComposerQueueStore? = null,
+        runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
     ): SkillsFixture {
         val settings = mockk<SharedPreferences> {
             every { getInt(any(), any()) } answers { secondArg() }
@@ -655,6 +728,7 @@ class DefaultChatGenerationRuntimeTest {
             knowledgeCatalog = knowledgeCatalog, knowledgeAccessPlanner = knowledgePlanner, knowledgeTurns = knowledgeTurns,
             timedGrants = timedGrants, linuxFiles = linuxFiles,
             agentConfigService = agentConfigService?.let { service -> { service } },
+            runtimeHostIdentity = runtimeHostIdentity,
         )
         return SkillsFixture(runtime, GenerationRequest("skills-session", "assistant", "user", content, emptyList(), GenerationRuntimePolicy.BACKGROUND_ALLOWED), prompts, toolThreads, executor, store, toolSessions)
     }
