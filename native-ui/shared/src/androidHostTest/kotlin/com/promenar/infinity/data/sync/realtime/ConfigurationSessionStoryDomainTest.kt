@@ -1,0 +1,241 @@
+package com.promenar.infinity.data.sync.realtime
+
+import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
+import com.promenar.infinity.data.local.db.executeBoundSql
+import com.promenar.infinity.data.local.db.runInDatabaseTransaction
+import com.promenar.infinity.data.story.access.StoryReader
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
+import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
+import com.promenar.infinity.data.sync.realtime.domain.ToolIntentKind
+import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerIntent
+import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerIntentClaimer
+import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerKey
+import com.promenar.infinity.data.sync.realtime.domain.syncJson
+import com.promenar.infinity.data.sync.realtime.store.RoomSyncOpLogStore
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class ConfigurationSessionStoryDomainTest {
+    @Test
+    fun `配置字段独立收敛并保护凭据和本机主机信任`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            fun config(entity: String, key: String, json: String, clock: Long = 5) =
+                f.mutation(SyncDomain.CONFIGURATION, entity, key, json.encodeToByteArray(), clock)
+            f.receive(config("agent:a", "system_prompt", "\"并发提示\"", 7))
+            f.receive(config("agent:a", "name", "\"并发名称\"", 6))
+            assertThat(f.database.agentDao().getById("a")?.systemPrompt).isEqualTo("并发提示")
+            assertThat(f.database.agentDao().getById("a")?.name).isEqualTo("并发名称")
+            expectSyncFailure<IllegalArgumentException> {
+                f.receive(config("agent:a", "avatar_path", "\"../头像.png\"", 8))
+            }
+
+            val mcp = config("mcp:server", "config",
+                """{"name":"服务","url":"https://example.com/mcp","type":"http","enabled":true,"callIntervalMs":5,"isDefault":false,"createdAt":1}""")
+            f.receive(mcp)
+            assertThat(f.scalar("SELECT callIntervalMs FROM mcp_servers WHERE id = 'server'")).isEqualTo(5)
+            expectSyncFailure<IllegalArgumentException> {
+                f.receive(mcp.copy(version = mcp.version.copy(lamport = 9), payload = mcp.payload!!
+                    .decodeToString().replace("\"name\"", "\"bearerToken\":\"模拟值\",\"name\"").encodeToByteArray()))
+            }
+
+            val ssh = config("ssh:host", "config", """{"alias":"主机","hostname":"example.com","port":22,"username":"user",
+                "authType":"KEY","jumpAlias":null,"keepTerminal":false,"localForwardPort":null,"forwardHost":"127.0.0.1",
+                "forwardPort":null,"keyEntryId":null}""", 10)
+            f.receive(ssh)
+            f.database.runInDatabaseTransaction {
+                f.database.executeBoundSql("UPDATE ssh_hosts SET trusted_key_type = ?, trusted_fingerprint = ? WHERE id = ?",
+                    arrayOf("ssh-ed25519", "模拟指纹", "host"))
+            }
+            f.receive(ssh.copy(version = ssh.version.copy(lamport = 11),
+                payload = ssh.payload!!.decodeToString().replace("22", "23").encodeToByteArray()))
+            f.receive(ssh.copy(entityId = "ssh:a", version = ssh.version.copy(lamport = 12)))
+            assertThat(f.scalar("SELECT COUNT(*) FROM ssh_hosts WHERE id = 'host' AND port = 23 AND trusted_key_type = 'ssh-ed25519' AND trusted_fingerprint = '模拟指纹'"))
+                .isEqualTo(1)
+            assertThat(f.scalar("SELECT COUNT(DISTINCT alias) FROM ssh_hosts")).isEqualTo(2)
+
+            val skill = config("skill:s", "body", """{"parametersSchema":"{}","code":"示例","type":"script"}""", 14)
+            val scheme = config("scheme:p", "body", """{"modelKey":"模型","name":"参数","params":"{}","createdAt":1,"updatedAt":2}""", 14)
+            val publicKeychain = config("keychain:k", "meta", """{"category":"SSH_KEY","name":"公开条目","url":null,"username":null,
+                "note":null,"createdAt":1,"updatedAt":1,"origin":"MANUAL","addedBySessionId":null,"keyType":"ed25519",
+                "fingerprintSha256":"模拟指纹","publicKey":"模拟公钥","hasPassphrase":false,"agentEnabled":true}""", 14)
+            for ((record, table) in listOf(skill to "custom_skills", scheme to "parameter_schemes", publicKeychain to "keychain_entries")) {
+                f.receive(record)
+                assertThat(f.scalar("SELECT COUNT(*) FROM $table")).isEqualTo(1)
+                f.receive(f.deleted(record, 15, "__entity__"))
+                f.receive(record.copy(version = record.version.copy(lamport = 13)))
+                assertThat(f.scalar("SELECT COUNT(*) FROM $table")).isEqualTo(0)
+            }
+        }
+    }
+
+    @Test
+    fun `两级缺依赖记录唤醒并保留并发兄弟消息`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            val child = f.message("session", "左分支", "父消息", clock = 15)
+            f.receive(child)
+            assertThat(f.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(1)
+            f.receive(f.meta("session"))
+            assertThat(f.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(1)
+            f.receive(f.message("session", "父消息"))
+            assertThat(f.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
+            f.receive(f.message("session", "右分支", "父消息", clock = 15))
+            assertThat(f.scalar("SELECT COUNT(*) FROM messages WHERE parent_message_id = '父消息'")).isEqualTo(2)
+            expectSyncFailure<IllegalArgumentException> { f.receive(f.message("session", "流式分片", status = "streaming")) }
+
+            val runMode = f.mutation(SyncDomain.SESSION, "session", "run_mode", "\"LINUX\"".encodeToByteArray(), 8)
+            f.receive(runMode)
+            f.receive(runMode.copy(recordKey = "loop_status", payload = "\"running\"".encodeToByteArray()))
+            expectSyncFailure<IllegalArgumentException> {
+                f.receive(runMode.copy(recordKey = "workspace_path", payload = "\"/local/private\"".encodeToByteArray()))
+            }
+            val row = f.database.sessionDao().getById("session")
+            assertThat(row?.runMode).isEqualTo("LINUX")
+            assertThat(row?.loopStatus).isEqualTo("idle")
+            assertThat(row?.workspacePath).isNull()
+        }
+    }
+
+    @Test
+    fun `答复与审批分别单次认领且终态不能恢复运行`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            f.receive(f.meta("s"))
+            f.receive(f.message("s", "a"))
+            val owner = f.device()
+            val observer = DeviceId("b".repeat(64))
+            val db = f.database
+            f.receive(f.mutation(SyncDomain.SESSION, "s", "loop_status", "\"waiting_for_input\"".encodeToByteArray()))
+            for ((call, start, kind, expected) in listOf(
+                listOf("ask:1", "WAITING_INPUT", "ANSWER", "INPUT_ANSWERED"),
+                listOf("approve:1", "PENDING_APPROVAL", "REJECT", "REJECTED"),
+                listOf("approve:2", "PENDING_APPROVAL", "APPROVE", "APPROVED"),
+            )) {
+                val id = ToolLedgerKey.encode("s", "a", call)
+                val state = f.mutation(SyncDomain.TOOL_LEDGER, id, "state", """
+                    {"ownerDeviceId":"${owner.value}","requestRevision":0,"sessionId":"s","assistantMessageId":"a",
+                    "toolCallId":"$call","toolName":"ask_user","runtimeToolId":"工具","argumentsDigest":"参数",
+                    "definitionDigest":"定义","requiresApproval":${start == "PENDING_APPROVAL"},"status":"$start",
+                    "resultMessageId":null,"error":null,"createdAt":1,"updatedAt":2}
+                """.trimIndent().encodeToByteArray(), 20, writer = owner)
+                f.receive(state)
+                assertThat(db.toolExecutionLedgerDao().get("s", "a", call)?.status?.name).isEqualTo(start)
+                for ((label, revision, clock) in listOf(Triple("后到", 0L, 42L), Triple("先认领", 0L, 41L), Triple("未来", 9L, 40L))) {
+                    val intent = ToolLedgerIntent(label, revision, observer.value, ToolIntentKind.valueOf(kind),
+                        if (kind == "ANSWER") "{\"选项\":\"甲\"}" else null, clock)
+                    f.receive(f.mutation(SyncDomain.TOOL_LEDGER, id, "intent:$label",
+                        syncJson.encodeToString(intent).encodeToByteArray(), clock, writer = observer))
+                }
+                db.runInDatabaseTransaction {
+                    assertThat(ToolLedgerIntentClaimer.claimNextIntentInTx(db, observer, "s", "a", call)).isNull()
+                    val claimed = checkNotNull(ToolLedgerIntentClaimer.claimNextIntentInTx(db, owner, "s", "a", call))
+                    assertThat(claimed.intent.intentId).isEqualTo("先认领")
+                    assertThat(ToolLedgerIntentClaimer.claimNextIntentInTx(db, owner, "s", "a", call)).isNull()
+                    f.store.commitLocal(LocalMutationBatch(SyncLane.DATA, SyncDomain.TOOL_LEDGER, listOf(claimed.stateMutation)))
+                }
+                assertThat(db.toolExecutionLedgerDao().get("s", "a", call)?.status?.name).isEqualTo(expected)
+                val terminalStatus = if (expected == "REJECTED") ToolLedgerStatus.REJECTED else ToolLedgerStatus.SUCCEEDED
+                val terminal = state.copy(payload = state.payload!!.decodeToString()
+                    .replace("\"$start\"", "\"${terminalStatus.name}\"").replace("\"requestRevision\":0", "\"requestRevision\":1").encodeToByteArray(),
+                    version = state.version.copy(lamport = 80, writerSeq = 80))
+                f.receive(terminal)
+                f.receive(state.copy(payload = checkNotNull(state.payload).decodeToString().replace("\"$start\"", "\"RUNNING\"")
+                    .replace("\"requestRevision\":0", "\"requestRevision\":2").encodeToByteArray(),
+                    version = state.version.copy(lamport = 81, writerSeq = 81)))
+                assertThat(db.toolExecutionLedgerDao().get("s", "a", call)?.status).isEqualTo(terminalStatus)
+            }
+            assertThat(db.sessionDao().getById("s")?.loopStatus).isEqualTo("paused")
+        }
+    }
+
+    @Test
+    fun `剧场并发回合保留两支产物与状态板并保留本机活动分支`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            f.receive(f.meta("room", "__theater__"))
+            f.receive(f.mutation(SyncDomain.SESSION, "room", "session_mode", "\"theater\"".encodeToByteArray()))
+            val room = f.mutation(SyncDomain.STORY_CATALOG, "room:room", "body", """
+                {"sessionId":"room","playerSnapshotJson":"{}","perspectiveMode":"PLAYER","schedulingMode":"MANUAL","createdAt":1,"updatedAt":1}
+            """.trimIndent().encodeToByteArray())
+            f.receive(room)
+            fun turn(id: String, parent: String?, clock: Long): Mutation {
+                val payload = buildJsonObject {
+                    put("commitId", id)
+                    put("roomId", "room")
+                    put("logicalTurnId", if (parent == null) "开场" else "并发回合")
+                    put("parentCommitId", parent)
+                    put("message", buildJsonObject {
+                        put("id", id)
+                        put("sessionId", "room")
+                        put("role", "user")
+                        put("storyAuthorKind", "PLAYER")
+                        put("content", id)
+                        put("createdAt", clock)
+                        put("parentMessageId", parent)
+                    })
+                    put("turnCommit", buildJsonObject {
+                        put("messageId", id)
+                        put("sessionId", "room")
+                        put("runId", "仅源设备存在的运行")
+                        put("stepIndex", 1)
+                        put("createdAt", clock)
+                    })
+                    put("stateBoardVersion", if (parent == null) JsonNull else buildJsonObject {
+                        put("id", "状态-$id")
+                        put("sessionId", "room")
+                        put("anchorMessageId", id)
+                        put("source", "TURN")
+                        put("snapshotJson", "{}")
+                        put("createdAt", clock)
+                    })
+                    put("diceRolls", JsonArray(emptyList()))
+                    put("artifacts", JsonArray(if (parent == null) emptyList() else listOf(buildJsonObject {
+                        put("id", "产物-$id")
+                        put("sessionId", "room")
+                        put("anchorMessageId", id)
+                        put("kind", "SYNC_FIXTURE")
+                        put("scopeKey", "公共")
+                        put("itemKey", "物品")
+                        put("payloadJson", "{}")
+                        put("embeddingModelKey", "派生模型")
+                        put("createdAt", clock)
+                    })))
+                }.toString().encodeToByteArray()
+                return f.mutation(SyncDomain.STORY_TURN, "room", "commit:$id", payload, clock,
+                    RoomSyncOpLogStore.dependencyKey(SyncDomain.STORY_CATALOG, "room:room", "body"))
+            }
+            f.receive(turn("父回合", null, 5))
+            f.receive(turn("左回合", "父回合", 6))
+            val rooms = f.database.storyRoomDao()
+            rooms.updateRoom(checkNotNull(rooms.getRoom("room")).copy(activeHeadMessageId = "左回合", headRevision = 7))
+            f.receive(turn("右回合", "父回合", 6).let { it.copy(version = it.version.copy(writerId = DeviceId("d".repeat(64)))) })
+            f.receive(room.copy(payload = room.payload!!.decodeToString().replace("\"updatedAt\":1",
+                "\"updatedAt\":2,\"activeHeadMessageId\":\"右回合\",\"headRevision\":8").encodeToByteArray(),
+                version = room.version.copy(lamport = 9)))
+
+            assertThat(f.database.realtimeSyncDao().storyCommits("room", "并发回合").map { it.commitId })
+                .containsExactly("左回合", "右回合")
+            assertThat(rooms.getRoom("room")?.activeHeadMessageId).isEqualTo("左回合")
+            assertThat(rooms.getRoom("room")?.headRevision).isEqualTo(7L)
+            assertThat(f.scalar("SELECT COUNT(*) FROM story_state_board_versions")).isEqualTo(2)
+            assertThat(f.scalar("SELECT COUNT(*) FROM story_artifacts WHERE embedding IS NULL AND embedding_model_key IS NULL")).isEqualTo(2)
+            assertThat(f.scalar("SELECT COUNT(*) FROM story_turn_commits WHERE run_id IS NULL")).isEqualTo(3)
+            val snapshot = withTimeout(10_000) {
+                StoryRoomSnapshotService(f.database).observeRoomSnapshot("room", StoryReader.Player).filterNotNull().first()
+            }
+            val left = snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().single { it.messageId == "左回合" }
+            assertThat(left.orderedBranchMessageIds).containsExactly("左回合", "右回合")
+        }
+    }
+}

@@ -169,4 +169,18 @@ abstract class RealtimeSyncDao {
         clearLog()
         clearCursors()
     }
+
+    @Query("SELECT * FROM sync_records WHERE lane = :lane AND domain = :domain AND entity_id = :entity AND record_key = :key")
+    abstract suspend fun record(lane: Int, domain: Int, entity: String, key: String): SyncRecordEntity?
+
+    @Query("SELECT * FROM sync_records WHERE lane = :lane AND domain = :domain AND projection_state = 1 ORDER BY entity_id, record_key")
+    abstract suspend fun pendingProjection(lane: Int, domain: Int): List<SyncRecordEntity>
+
+    @Query("""SELECT t.* FROM sync_tombstones t WHERE t.lane = :lane AND t.domain = :domain
+        AND NOT EXISTS (SELECT 1 FROM sync_records r WHERE r.lane = t.lane AND r.domain = t.domain
+            AND r.entity_id = t.entity_id AND r.record_key = t.record_key) ORDER BY t.entity_id, t.record_key""")
+    abstract suspend fun unshadowedTombstones(lane: Int, domain: Int): List<SyncTombstoneEntity>
+
+    @Query("SELECT * FROM sync_cas_objects WHERE state IN (0, 1) ORDER BY sha256")
+    abstract suspend fun missingCasObjects(): List<SyncCasObjectEntity>
 }

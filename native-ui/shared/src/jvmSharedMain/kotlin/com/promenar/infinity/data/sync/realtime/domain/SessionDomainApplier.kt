@@ -1,0 +1,423 @@
+package com.promenar.infinity.data.sync.realtime.domain
+
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
+import com.promenar.infinity.data.local.db.executeBoundSql
+import com.promenar.infinity.data.local.db.isInPlatformDatabaseTransaction
+import com.promenar.infinity.data.local.db.withReadSql
+import com.promenar.infinity.data.repository.InteractiveInputReconciler
+import com.promenar.infinity.data.sync.realtime.*
+import com.promenar.infinity.domain.secret.SecretIoLimits
+import java.util.Base64
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+
+internal val sessionTable = SyncTable("sessions", listOf("id"), fields("""
+    id:s agent_id:s created_at:i title:s last_message:s? time:s? unread:i model_id:s?
+    custom_prompt:s? is_pinned:i execution_mode:s loop_status:s rag_options:s? inference_params:s?
+    active_mcp_server_ids:s? active_skill_ids:s? workspace_id:s? workspace_root_uuid:s? run_mode:s?
+    parent_session_id:s? branch_plan_json:s? parent_session_deleted:b session_mode:s? updated_at:i
+    pending_intervention:s? approval_request:s? stats:s? options:s?
+"""))
+internal val sessionMetaColumns = setOf("agentId", "createdAt")
+internal val sessionFields = sessionTable.fields.filterNot { it.column == "id" || it.name in sessionMetaColumns }
+internal val transientLoopStatuses = setOf("running", "streaming")
+internal fun defaultSessionField(field: SyncField, createdAt: JsonElement): JsonElement = when (field.column) {
+    "title" -> JsonPrimitive("")
+    "unread", "is_pinned" -> JsonPrimitive(0)
+    "execution_mode" -> JsonPrimitive("semi")
+    "loop_status" -> JsonPrimitive("idle")
+    "updated_at" -> createdAt
+    "parent_session_deleted" -> JsonPrimitive(false)
+    else -> JsonNull
+}
+
+internal fun normalizeSessionField(column: String, value: JsonElement): JsonElement =
+    if (column == "loop_status" && value.textValue() in transientLoopStatuses) JsonPrimitive("idle") else value
+
+private val localPathField = Regex("(?i)(?:workspace_?path|worktree_?directory|local_?path|absolute_?path)")
+private val absolutePath = Regex("^(?:/|\\\\|[A-Za-z]:[/\\\\]|file:)", RegexOption.IGNORE_CASE)
+
+internal fun checkEmbeddedPaths(value: JsonElement) {
+    when (value) {
+        is JsonObject -> value.forEach { (key, item) ->
+            if (localPathField.matches(key) || key in setOf("path", "avatarPath", "avatar_path")) {
+                val path = item.textValue()
+                require(path == null || !absolutePath.containsMatchIn(path)) { "同步载荷包含本机绝对路径" }
+            }
+            checkEmbeddedPaths(item)
+        }
+        is JsonArray -> value.forEach(::checkEmbeddedPaths)
+        else -> Unit
+    }
+}
+
+class SessionDomainApplier : DomainApplier {
+    override val domain = SyncDomain.SESSION
+
+    override fun validate(mutation: Mutation) {
+        mutation.requireDomain(domain)
+        if (mutation.deletedAtMs != null) {
+            require(mutation.recordKey == ENTITY_DELETE) { "会话删除须使用实体墓碑" }
+        } else if (mutation.recordKey == ENTITY_META) {
+            val meta = mutation.json().objectValue()
+            sessionTable.validate(meta, complete = false)
+            require(meta["id"].textValue()?.let { it == mutation.entityId } != false) { "会话基础记录标识不一致" }
+            meta["agentId"].requiredText()
+            meta["createdAt"].integerValue()
+            for (field in sessionFields) meta[field.name]?.let { validateField(field, it) }
+        } else {
+            validateField(field(mutation.recordKey), mutation.json())
+        }
+    }
+
+    private fun validateField(field: SyncField, value: JsonElement) {
+        field.bind(value)
+        if (field.column in setOf("workspace_id", "workspace_root_uuid")) {
+            require(value.textValue()?.let { !absolutePath.containsMatchIn(it) } != false) { "会话工作区标识包含本机路径" }
+        }
+        if (field.column in setOf("branch_plan_json", "approval_request", "options", "pending_intervention")) {
+            value.textValue()?.let { runCatching { syncJson.parseToJsonElement(it) }.getOrNull()?.let(::checkEmbeddedPaths) }
+        }
+    }
+
+    private fun field(key: String) = requireNotNull(sessionFields.firstOrNull { it.column == key }) { "会话字段不允许同步" }
+
+    override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
+        validate(mutation)
+        val db = tx.database
+        val id = mutation.entityId
+        if (mutation.deletedAtMs != null) {
+            db.realtimeSyncDao().deleteWorkspaceBinding(id)
+            db.executeBoundSql("DELETE FROM sync_story_commit_nodes WHERE room_id = ?", arrayOf(id))
+            db.discardSyncProjection(SyncDomain.STORY_TURN, id)
+            if (!mutation.isCapturedLocalWrite()) {
+                db.discardSyncProjection(SyncDomain.MESSAGE, id)
+                db.discardLedgerProjections(id)
+                db.discardRoomProjections(id)
+                sessionTable.delete(db, id)
+            }
+            db.dropEntityFields(mutation)
+            db.retargetDependencies(sessionDependency(id), recordDependency(domain, id, ENTITY_DELETE))
+            return MergeResult.MERGED
+        }
+        if (mutation.isCapturedLocalWrite()) return MergeResult.MERGED
+        if (db.blockedByEntityDeletion(mutation)) return MergeResult.IDEMPOTENT_NOOP
+
+        if (mutation.recordKey == ENTITY_META) {
+            val meta = mutation.json().objectValue()
+            if (db.sessionPresent(id)) {
+                db.executeBoundSql("UPDATE sessions SET agent_id = ?, created_at = ? WHERE id = ?",
+                    arrayOf(meta["agentId"].requiredText(), meta["createdAt"].integerValue(), id))
+            } else {
+                val columns = sessionFields.associate { field ->
+                    field.name to normalizeSessionField(field.column, meta[field.name] ?: defaultSessionField(field, meta.getValue("createdAt")))
+                }
+                sessionTable.upsert(db, JsonObject(meta + columns + ("id" to JsonPrimitive(id))))
+            }
+        } else {
+            if (!db.sessionPresent(id)) return db.awaitDependency(mutation, sessionDependency(id))
+            val field = field(mutation.recordKey)
+            val value = field.bind(normalizeSessionField(field.column, mutation.json()))
+            db.executeBoundSql("UPDATE sessions SET ${field.column} = ? WHERE id = ?", arrayOf(value, id))
+        }
+        return MergeResult.MERGED
+    }
+}
+
+internal fun sessionDependency(id: String) = recordDependency(SyncDomain.SESSION, id, ENTITY_META)
+internal fun messageDependency(session: String, message: String) = recordDependency(SyncDomain.MESSAGE, session, message)
+internal suspend fun InfinityDatabase.sessionPresent(id: String) = exists("SELECT 1 FROM sessions WHERE id = ?", id)
+internal suspend fun InfinityDatabase.messagePresent(session: String, id: String) =
+    exists("SELECT 1 FROM messages WHERE session_id = ? AND id = ?", session, id)
+
+internal val messageTable = SyncTable("messages", listOf("id"), fields("""
+    id:s session_id:s role:s content:s model_id:s? status:s? reasoning:s? thought_signature:s?
+    images:s? tokens:s? citations:s? rag_references:s? kg_paths:s? rag_metadata:s?
+    execution_steps:s? tool_calls:s? pending_approval_tool_ids:s? tool_call_id:s?
+    parent_message_id:s? name:s? planning_task:s? is_archived:i tool_results:s? files:s?
+    legacy_attachments:s? user_images:s? quotes:s? is_error:i error_message:s? created_at:i
+    turn_context:s? request_instruction:s? story_author_kind:s? story_participant_id:s? visible_to_json:s?
+"""))
+internal val unfinishedMessageStatuses = setOf("streaming", "pending", "generating")
+private val messageLocalFields = arrayOf("layoutHeight", "vectorizationStatus", "ragProgress", "ragReferencesLoading")
+
+internal fun normalizeMessage(obj: JsonObject, sessionId: String, messageId: String): JsonObject {
+    require(obj["sessionId"].requiredText() == sessionId && obj["id"].requiredText() == messageId &&
+        obj["parentMessageId"].textValue() != messageId && obj["status"].textValue() !in unfinishedMessageStatuses) {
+        "消息标识无效或消息尚未提交"
+    }
+    require(obj["layoutHeight"].let { it == null || it == JsonNull }) { "消息禁止同步本机布局高度" }
+    val row = obj.without(*messageLocalFields)
+    messageTable.validate(row, complete = false)
+    row["role"].requiredText()
+    row["content"].requiredText()
+    row["createdAt"].integerValue()
+    for (key in listOf("files", "legacyAttachments", "userImages", "images", "citations", "executionSteps", "toolResults")) {
+        row[key].textValue()?.let { runCatching { syncJson.parseToJsonElement(it) }.getOrNull()?.let(::checkEmbeddedPaths) }
+    }
+    return row
+}
+
+internal suspend fun InfinityDatabase.missingMessageDependency(row: JsonObject, storyParent: Boolean = false): String? {
+    val sessionId = row["sessionId"].requiredText()
+    if (!sessionPresent(sessionId)) return sessionDependency(sessionId)
+    val participant = row["storyParticipantId"].textValue()
+    if (participant != null && !exists("SELECT 1 FROM session_participants WHERE session_id = ? AND id = ?", sessionId, participant)) {
+        require(!exists("SELECT 1 FROM session_participants WHERE id = ?", participant)) { "消息引用其他房间的参与者" }
+        return recordDependency(SyncDomain.STORY_CATALOG, "participant:$participant", "body")
+    }
+    val parent = row["parentMessageId"].textValue()
+    if (parent != null && !messagePresent(sessionId, parent)) {
+        require(!exists("SELECT 1 FROM messages WHERE id = ?", parent)) { "消息父节点归属不同会话" }
+        return recordDependency(if (storyParent) SyncDomain.STORY_TURN else SyncDomain.MESSAGE,
+            sessionId, if (storyParent) "commit:$parent" else parent)
+    }
+    return null
+}
+
+internal suspend fun InfinityDatabase.mergeMessage(row: JsonObject) {
+    val id = row["id"].requiredText()
+    val existing = messageTable.read(this, id)
+    if (existing != null) {
+        require(existing["sessionId"] == row["sessionId"]) { "消息标识已被其他会话占用" }
+        if (existing["status"].textValue() !in unfinishedMessageStatuses) {
+            require(existing["parentMessageId"].textValue() == row["parentMessageId"].textValue()) {
+                "已提交消息的父节点不可改变"
+            }
+        }
+    }
+    messageTable.upsert(this, row)
+}
+
+class MessageDomainApplier : DomainApplier {
+    override val domain = SyncDomain.MESSAGE
+
+    override fun validate(mutation: Mutation) {
+        mutation.requireDomain(domain)
+        if (mutation.deletedAtMs == null) normalizeMessage(mutation.json().objectValue(), mutation.entityId, mutation.recordKey)
+    }
+
+    override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
+        validate(mutation)
+        val db = tx.database
+        if (mutation.deletedAtMs != null) {
+            val descendants = db.withReadSql(
+                """WITH RECURSIVE descendants(id) AS (
+                   SELECT id FROM messages WHERE session_id = ? AND id = ?
+                   UNION SELECT m.id FROM messages m JOIN descendants d ON m.parent_message_id = d.id WHERE m.session_id = ?
+                   ) SELECT id FROM descendants""", arrayOf(mutation.entityId, mutation.recordKey, mutation.entityId),
+            ) { rows -> buildList { while (rows.step()) add(rows.getString(0)) } }
+            for (id in descendants.ifEmpty { listOf(mutation.recordKey) }) {
+                if (id != mutation.recordKey) db.discardSyncProjection(SyncDomain.MESSAGE, mutation.entityId, id)
+                db.discardSyncProjection(SyncDomain.STORY_TURN, mutation.entityId, "commit:$id")
+                db.discardLedgerProjections(mutation.entityId, id)
+            }
+            db.executeBoundSql(
+                """WITH RECURSIVE descendants(id) AS (
+                   SELECT id FROM messages WHERE session_id = ? AND id = ?
+                   UNION SELECT m.id FROM messages m JOIN descendants d ON m.parent_message_id = d.id WHERE m.session_id = ?
+                   ) UPDATE story_rooms SET active_head_message_id = (SELECT parent_message_id FROM messages WHERE session_id = ? AND id = ?),
+                   head_revision = head_revision + 1 WHERE session_id = ? AND active_head_message_id IN (SELECT id FROM descendants)""",
+                arrayOf(mutation.entityId, mutation.recordKey, mutation.entityId, mutation.entityId, mutation.recordKey, mutation.entityId),
+            )
+            db.executeBoundSql(
+                """DELETE FROM sync_story_commit_nodes WHERE commit_id IN (
+                   WITH RECURSIVE descendants(id) AS (
+                       SELECT id FROM messages WHERE session_id = ? AND id = ?
+                       UNION SELECT m.id FROM messages m JOIN descendants d ON m.parent_message_id = d.id WHERE m.session_id = ?
+                   ) SELECT id FROM descendants)""",
+                arrayOf(mutation.entityId, mutation.recordKey, mutation.entityId),
+            )
+            db.executeBoundSql("DELETE FROM sync_story_commit_nodes WHERE room_id = ? AND commit_id = ?",
+                arrayOf(mutation.entityId, mutation.recordKey))
+            db.executeBoundSql("DELETE FROM messages WHERE session_id = ? AND id = ?", arrayOf(mutation.entityId, mutation.recordKey))
+        } else if (!mutation.isCapturedLocalWrite()) {
+            val row = normalizeMessage(mutation.json().objectValue(), mutation.entityId, mutation.recordKey)
+            if (db.hasSyncTombstone(SyncDomain.SESSION, mutation.entityId, ENTITY_DELETE)) return MergeResult.IDEMPOTENT_NOOP
+            val parent = row["parentMessageId"].textValue()
+            if (parent != null && db.hasSyncTombstone(domain, mutation.entityId, parent) &&
+                !db.messagePresent(mutation.entityId, parent)) return MergeResult.IDEMPOTENT_NOOP
+            db.missingMessageDependency(row)?.let { return db.awaitDependency(mutation, it) }
+            db.mergeMessage(row)
+        }
+        db.retargetDependencies(
+            recordDependency(SyncDomain.STORY_TURN, mutation.entityId, "commit:${mutation.recordKey}"),
+            messageDependency(mutation.entityId, mutation.recordKey),
+        )
+        return MergeResult.MERGED
+    }
+}
+
+object ToolLedgerKey {
+    fun encode(sessionId: String, assistantMessageId: String, toolCallId: String): String =
+        listOf(sessionId, assistantMessageId, toolCallId).joinToString(".") {
+            require(it.isNotBlank()) { "账本标识不能为空" }
+            Base64.getUrlEncoder().withoutPadding().encodeToString(it.encodeToByteArray())
+        }
+
+    fun decode(key: String): Triple<String, String, String> {
+        val parts = key.split('.')
+        require(parts.size == 3) { "账本记录键无效" }
+        val ids = runCatching { parts.map { Base64.getUrlDecoder().decode(it).decodeToString(throwOnInvalidSequence = true) } }
+            .getOrElse { throw IllegalArgumentException("账本记录键编码无效") }
+        require(encode(ids[0], ids[1], ids[2]) == key) { "账本记录键须使用规范编码" }
+        return Triple(ids[0], ids[1], ids[2])
+    }
+}
+
+internal val ledgerTable = SyncTable("tool_execution_ledger", listOf("session_id", "assistant_message_id", "tool_call_id"), fields("""
+    session_id:s assistant_message_id:s tool_call_id:s tool_name:s runtime_tool_id:s arguments_digest:s
+    definition_digest:s requires_approval:b status:s result_message_id:s? error:s? created_at:i updated_at:i
+"""))
+internal val terminalLedgerStatuses = setOf(
+    ToolLedgerStatus.SUCCEEDED, ToolLedgerStatus.FAILED, ToolLedgerStatus.REJECTED,
+    ToolLedgerStatus.CANCELLED, ToolLedgerStatus.TIMED_OUT,
+).map { it.name }.toSet()
+internal val reconciledLedgerStatuses = terminalLedgerStatuses + setOf("WAITING_INPUT", "INPUT_ANSWERED", "PENDING_APPROVAL")
+
+enum class ToolIntentKind { ANSWER, APPROVE, REJECT }
+
+@Serializable
+data class ToolLedgerIntent(
+    val intentId: String,
+    val requestRevision: Long,
+    val actorDeviceId: String,
+    val kind: ToolIntentKind,
+    val answerPayloadJson: String? = null,
+    val createdAt: Long,
+)
+
+private fun Mutation.intent(): ToolLedgerIntent = runCatching { syncJson.decodeFromJsonElement<ToolLedgerIntent>(json()) }
+    .getOrElse { throw IllegalArgumentException("工具交互意图格式无效") }
+
+internal fun ledgerPayload(row: JsonObject, owner: DeviceId, revision: Long) = JsonObject(row + mapOf(
+    "ownerDeviceId" to JsonPrimitive(owner.value), "requestRevision" to JsonPrimitive(revision),
+))
+
+internal fun ledgerBody(value: JsonObject) = value.without("ownerDeviceId", "requestRevision")
+
+class ToolLedgerDomainApplier : DomainApplier {
+    override val domain = SyncDomain.TOOL_LEDGER
+
+    override fun validate(mutation: Mutation) {
+        mutation.requireDomain(domain)
+        val (session, assistant, call) = ToolLedgerKey.decode(mutation.entityId)
+        if (mutation.recordKey == "state") {
+            if (mutation.deletedAtMs != null) return
+            val obj = mutation.json().objectValue()
+            require(obj["ownerDeviceId"].requiredText() == mutation.version.writerId.value &&
+                obj["requestRevision"].integerValue() in 0 until Long.MAX_VALUE &&
+                obj["sessionId"].textValue() == session && obj["assistantMessageId"].textValue() == assistant &&
+                obj["toolCallId"].textValue() == call &&
+                ToolLedgerStatus.entries.any { it.name == obj["status"].textValue() }) { "账本权威状态无效" }
+            ledgerTable.validate(ledgerBody(obj))
+        } else {
+            require(mutation.recordKey.startsWith("intent:") && mutation.deletedAtMs == null) { "工具账本记录键无效" }
+            val intent = mutation.intent()
+            require(intent.intentId.isNotBlank() && mutation.recordKey == "intent:${intent.intentId}" &&
+                intent.actorDeviceId == mutation.version.writerId.value && intent.requestRevision in 0 until Long.MAX_VALUE &&
+                intent.createdAt >= 0 && (intent.kind == ToolIntentKind.ANSWER) == (intent.answerPayloadJson != null)) {
+                "工具交互意图的身份、修订号或载荷无效"
+            }
+            intent.answerPayloadJson?.let { checkEmbeddedPaths(parseSyncJson(it.encodeToByteArray())) }
+        }
+    }
+
+    override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
+        validate(mutation)
+        val db = tx.database
+        if (mutation.recordKey != "state") {
+            val intent = mutation.intent()
+            if (intent.kind == ToolIntentKind.ANSWER) {
+                val state = db.ledgerState(mutation.entityId) ?: return db.awaitDependency(
+                    mutation, recordDependency(domain, mutation.entityId, "state"),
+                )
+                require(state["toolName"].textValue() != SecretIoLimits.REQUEST_TOOL_NAME) {
+                    "保密工具的答复不能经普通同步流写入"
+                }
+            }
+            return MergeResult.MERGED
+        }
+        val (session, assistant, call) = ToolLedgerKey.decode(mutation.entityId)
+        val existing = ledgerTable.read(db, session, assistant, call)
+        val previous = db.ledgerState(mutation.entityId)
+        if (previous != null && previous["ownerDeviceId"].requiredText() != mutation.version.writerId.value) return MergeResult.IDEMPOTENT_NOOP
+        if (mutation.deletedAtMs != null) {
+            ledgerTable.delete(db, session, assistant, call)
+            return MergeResult.MERGED
+        }
+        val obj = mutation.json().objectValue()
+        val status = obj["status"].requiredText()
+        if (previous != null && obj["requestRevision"].integerValue() < previous["requestRevision"].integerValue()) {
+            return MergeResult.IDEMPOTENT_NOOP
+        }
+        if ((existing?.get("status").textValue() in terminalLedgerStatuses || previous?.get("status").textValue() in terminalLedgerStatuses) &&
+            status !in terminalLedgerStatuses) return MergeResult.IDEMPOTENT_NOOP
+        if (mutation.isCapturedLocalWrite()) return MergeResult.MERGED
+        if (db.hasSyncTombstone(SyncDomain.SESSION, session, ENTITY_DELETE) ||
+            db.hasSyncTombstone(SyncDomain.MESSAGE, session, assistant) && !db.messagePresent(session, assistant)) {
+            return MergeResult.IDEMPOTENT_NOOP
+        }
+        if (!db.sessionPresent(session)) return db.awaitDependency(mutation, sessionDependency(session))
+        if (!db.messagePresent(session, assistant)) return db.awaitDependency(mutation, messageDependency(session, assistant))
+        ledgerTable.upsert(db, ledgerBody(obj))
+        if (status in reconciledLedgerStatuses) {
+            val storedTime = sessionTable.read(db, session)?.get("updatedAt")?.integerValue()
+            InteractiveInputReconciler(db) { storedTime ?: obj["updatedAt"].integerValue() }.reconcileInTransaction(setOf(session))
+        }
+        return MergeResult.MERGED
+    }
+}
+
+internal suspend fun InfinityDatabase.ledgerState(entity: String): JsonObject? =
+    realtimeSyncDao().record(SyncLane.DATA.code, SyncDomain.TOOL_LEDGER.code, entity, "state")
+        ?.let { parseSyncJson(it.payload).objectValue() }
+
+data class ClaimedToolLedgerIntent(val intent: ToolLedgerIntent, val stateMutation: Mutation)
+
+object ToolLedgerIntentClaimer {
+    /** 调用方在同一个数据库写事务内认领、持久化答复并提交返回的权威状态。 */
+    suspend fun claimNextIntentInTx(
+        database: InfinityDatabase, localDeviceId: DeviceId, sessionId: String, assistantMessageId: String, toolCallId: String,
+    ): ClaimedToolLedgerIntent? {
+        check(database.isInPlatformDatabaseTransaction()) { "工具交互意图必须在写事务内认领" }
+        val key = ToolLedgerKey.encode(sessionId, assistantMessageId, toolCallId)
+        val state = database.ledgerState(key) ?: return null
+        if (state["ownerDeviceId"].requiredText() != localDeviceId.value) return null
+        val revision = state["requestRevision"].integerValue()
+        val row = ledgerTable.read(database, sessionId, assistantMessageId, toolCallId) ?: return null
+        val status = row["status"].requiredText()
+        if (row["toolName"].textValue() == SecretIoLimits.REQUEST_TOOL_NAME || revision >= Long.MAX_VALUE - 1) return null
+        val allowed = when (status) {
+            "WAITING_INPUT" -> setOf(ToolIntentKind.ANSWER)
+            "PENDING_APPROVAL" -> setOf(ToolIntentKind.APPROVE, ToolIntentKind.REJECT)
+            else -> return null
+        }
+        val intent = database.withReadSql(
+            """SELECT payload FROM sync_records WHERE lane = ? AND domain = ? AND entity_id = ?
+               AND record_key LIKE 'intent:%' ORDER BY lamport, writer_id, writer_seq, record_key""",
+            arrayOf(SyncLane.DATA.code, SyncDomain.TOOL_LEDGER.code, key),
+        ) { rows ->
+            var matching: ToolLedgerIntent? = null
+            while (matching == null && rows.step()) {
+                val candidate = syncJson.decodeFromJsonElement<ToolLedgerIntent>(parseSyncJson(rows.getBlob(0)))
+                if (candidate.requestRevision == revision && candidate.kind in allowed) matching = candidate
+            }
+            matching
+        } ?: return null
+        val newStatus = when (intent.kind) {
+            ToolIntentKind.ANSWER -> "INPUT_ANSWERED"
+            ToolIntentKind.APPROVE -> "APPROVED"
+            ToolIntentKind.REJECT -> "REJECTED"
+        }
+        val updatedAt = maxOf(row["updatedAt"].integerValue(), intent.createdAt)
+        val next = row.withValue("status", JsonPrimitive(newStatus)).withValue("updatedAt", JsonPrimitive(updatedAt))
+        ledgerTable.upsert(database, next)
+        InteractiveInputReconciler(database) { updatedAt }.reconcileInTransaction(setOf(sessionId))
+        return ClaimedToolLedgerIntent(intent, newMutation(
+            localDeviceId, SyncDomain.TOOL_LEDGER, key, "state", ledgerPayload(next, localDeviceId, revision + 1),
+            messageDependency(sessionId, assistantMessageId),
+        ))
+    }
+}
