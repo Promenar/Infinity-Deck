@@ -2690,7 +2690,7 @@
     <string name="sync_rt_qr_dialog_title">二维码配对</string>
     <string name="sync_rt_qr_tab_show">出示配对码</string>
     <string name="sync_rt_qr_tab_scan">扫描配对码</string>
-    <string name="sync_rt_qr_show_hint">在另一台设备打开「扫码配对 → 扫描配对码」直连并核对 6 位码</string>
+    <string name="sync_rt_qr_show_hint">在另一台设备扫描此码直连并核对 6 位码</string>
     <string name="sync_rt_qr_generate_failed">当前无法生成配对码，请确认已开启实时同步并接入物理局域网</string>
     <string name="sync_rt_qr_invalid_code">未识别为有效的实时同步配对码</string>
     <string name="sync_rt_qr_close">关闭</string>

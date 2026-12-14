@@ -2698,7 +2698,7 @@
     <string name="sync_rt_qr_dialog_title">Pair by QR Code</string>
     <string name="sync_rt_qr_tab_show">Show QR</string>
     <string name="sync_rt_qr_tab_scan">Scan QR</string>
-    <string name="sync_rt_qr_show_hint">Scan on the other device under Pair by QR to connect and verify the 6-digit code</string>
+    <string name="sync_rt_qr_show_hint">Scan on the other device to verify the 6-digit code</string>
     <string name="sync_rt_qr_generate_failed">Unable to generate pairing QR. Ensure LAN sync is on and connected to physical LAN.</string>
     <string name="sync_rt_qr_invalid_code">Not a valid real-time sync pairing QR code</string>
     <string name="sync_rt_qr_close">Close</string>

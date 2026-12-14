@@ -14,6 +14,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.118.1-beta] - 2026-12-14
+
+- **移动端实时同步卡片窄屏排版精修**：在 `RealtimeLanSyncComponents` 附近设备卡片直接展示完整等宽 `IP:端口`（消除窄屏下网卡前缀挤掉地址的截断）、去除「尚未配对」空状态卡与顶栏重复的扫码按钮使说明行单行完整呈现，并收紧二维码配对提示文案消除两行孤尾。
+
 ## [0.118.0-beta] - 2026-12-14
 
 - **多端物理局域网实时自动同步一期（Android + macOS 跨端，Room v41 → v42，既有整机扫码迁移完整保留）**：

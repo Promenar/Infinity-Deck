@@ -2,8 +2,8 @@ package com.promenar.infinity.distribution
 
 actual object AppBuildInfo {
     actual val debug: Boolean get() = System.getProperty("infinity.debug")?.toBooleanStrictOrNull() ?: true
-    actual val versionCode: Int = 349
-    actual val versionName: String = "0.118.0-beta"
+    actual val versionCode: Int = 350
+    actual val versionName: String = "0.118.1-beta"
     actual val distribution: String = "desktop"
     actual val allFilesAccessAvailable: Boolean = true
     actual val exactAlarmAvailable: Boolean = false

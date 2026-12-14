@@ -304,9 +304,6 @@ internal fun RealtimeLanSyncContent(
                 icon = Icons.Rounded.Devices,
                 title = stringResource(Res.string.sync_rt_paired_empty_title),
                 description = stringResource(Res.string.sync_rt_paired_empty_desc),
-                actionText = stringResource(Res.string.sync_rt_action_qr_pair),
-                actionIcon = Icons.Rounded.QrCode2,
-                onAction = onOpenQrPairing,
             )
         } else {
             Column(
@@ -848,11 +845,12 @@ private fun RealtimeNearbyPeerCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                InfinityMetaLine(
-                    segments = listOf(discovered.path.interfaceName, primaryEndpoint),
+                Text(
+                    text = primaryEndpoint.ifEmpty { discovered.path.interfaceName },
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             InfinityButton(
