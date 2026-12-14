@@ -180,6 +180,7 @@ object DiagnosticRedactor {
     private val structuredFields = mapOf(
         "app.uncaught" to keys("exception"),
         SYNC_FAILURE_EVENT to keys("stage code backupReason backupDetail exception rule cause"),
+        "realtime_sync.event" to keys("action peerPrefix lane outcome lanInterface errorCode appliedSeq pairedCount nearbyCount"),
         "llm.route" to keys("sessionId providerId protocol sessionHeaderInjected sessionHeaderName"),
         "llm.complete" to llmFields,
         "llm.error" to llmFields,
@@ -285,6 +286,7 @@ object DiagnosticRedactor {
             val value = fields[key] as? JsonPrimitive ?: continue
             val safe = when {
                 event == SYNC_FAILURE_EVENT -> syncFailureField(key, value)
+                event == "realtime_sync.event" -> realtimeSyncField(key, value)
                 event in theaterHostEvents -> theaterHostField(event, key, value, projected, fields["stage"] as? JsonPrimitive)
                 event == "theater.sync_turn" -> theaterSyncTurnField(key, value, projected)
                 value == JsonNull -> value
@@ -306,6 +308,34 @@ object DiagnosticRedactor {
                 else -> JsonPrimitive(safeLabel(value.content) ?: "[omitted]")
             }
             if (safe != null) put(key, safe)
+        }
+    }
+
+    private val realtimeActions = setOf(
+        "启动", "停止", "启动失败", "运行失败", "恢复交接失败", "全局凭据策略", "对端凭据策略",
+        "暂停对端", "恢复对端", "撤销", "收到撤销", "撤销通知未送达", "本机变更捕获失败",
+        "同步维护失败", "建链失败", "发布局域网服务", "局域网服务发布失败", "发现变化", "局域网服务发现失败",
+        "等待配对确认", "配对激活", "配对失败", "复制链路已建立", "复制链路中断", "确认", "增量", "基准",
+    )
+    private val realtimePeerPrefix = Regex("[0-9a-f]{8}")
+    private val realtimeInterfaceName = Regex("[A-Za-z0-9._-]{1,64}")
+    private val realtimeErrors = setOf(
+        "SYNC_START_FAILED", "SYNC_RUNTIME_FAILED", "SYNC_RESTORE_HANDOFF_FAILED", "SYNC_CAPTURE_FAILED",
+        "SYNC_MAINTENANCE_FAILED", "SYNC_CONNECT_FAILED", "SYNC_PUBLISH_FAILED", "SYNC_DISCOVERY_FAILED",
+        "SYNC_PAIRING_FAILED", "SYNC_LINK_FAILED", "SYNC_REVOKE_NOTIFY_FAILED",
+    )
+
+    private fun realtimeSyncField(key: String, value: JsonPrimitive): JsonPrimitive? {
+        val text = value.content
+        return when (key) {
+            "action" -> value.takeIf { it.isString && text in realtimeActions }
+            "peerPrefix" -> value.takeIf { it.isString && realtimePeerPrefix.matches(text) }
+            "lane" -> value.takeIf { it.isString && (text == "DATA" || text == "SECRET") }
+            "outcome" -> value.takeIf { it.isString && (text == "成功" || text == "失败" || text == "开启" || text == "关闭") }
+            "lanInterface" -> value.takeIf { it.isString && realtimeInterfaceName.matches(text) && safeLabel(text) == text }
+            "errorCode" -> value.takeIf { it.isString && text in realtimeErrors }
+            "appliedSeq", "pairedCount", "nearbyCount" -> value.longOrNull?.takeIf { it >= 0 }?.let(::JsonPrimitive)
+            else -> null
         }
     }
 

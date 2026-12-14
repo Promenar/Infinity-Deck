@@ -32,6 +32,11 @@ import com.promenar.infinity.data.skills.store.SkillStoreRepository
 import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import com.promenar.infinity.data.sync.engine.RepositorySyncPackageStore
 import com.promenar.infinity.data.sync.engine.SyncSessionController
+import com.promenar.infinity.data.sync.realtime.DefaultRealtimeSyncCoordinator
+import com.promenar.infinity.data.sync.realtime.DesktopRealtimeTransport
+import com.promenar.infinity.data.sync.realtime.discovery.JmDnsPeerDiscovery
+import com.promenar.infinity.data.sync.realtime.resolvePrivateRealtimeOwnerRoot
+import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import com.promenar.infinity.data.sync.transport.DesktopSyncLanProvider
 import com.promenar.infinity.data.sync.transport.SyncHotspotFactory
 import com.promenar.infinity.data.update.AppUpdateChecker
@@ -46,11 +51,18 @@ import com.promenar.infinity.platform.PlatformPaths
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.File
+import java.net.InetAddress
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -184,6 +196,59 @@ internal class DesktopWave4SysSyncRuntime private constructor(
         portraitRoot = portraitRoot.toPath(),
     )
     val backupRuntime = BackupRuntime(dataSource, pending, codec, spool, syncTemp)
+    private val realtimeOwner = lazy {
+        val transport = DesktopRealtimeTransport()
+        val discovery = JmDnsPeerDiscovery(transport.paths)
+        try {
+            DefaultRealtimeSyncCoordinator(
+                database = database,
+                preferences = preferences,
+                secretStore = secrets,
+                transport = transport,
+                discovery = discovery,
+                casRoot = paths.noBackupFilesDir.resolve("realtime-sync-cas").toPath(),
+                ownerRootResolver = { resolvePrivateRealtimeOwnerRoot(paths.workspacesDir.toPath(), it) },
+                deviceName = runCatching { InetAddress.getLocalHost().hostName.substringBefore(".local") }
+                    .getOrNull()?.takeIf { it.isNotBlank() } ?: deviceName,
+                platform = "macOS",
+                onDiagnosticEvent = AppDiagnostics::record,
+                refreshPaths = transport::refreshPaths,
+                clockMillis = clock,
+                canStart = { !closed.get() && !restoring.get() && backupRuntime.isWriterGateOpen },
+            )
+        } catch (failure: Throwable) {
+            runCatching { discovery.close() }
+            runCatching { transport.close() }
+            throw failure
+        }
+    }
+    val realtimeSyncCoordinator: DefaultRealtimeSyncCoordinator by realtimeOwner
+    private var realtimeWork: Job? = null
+
+    private fun startRealtimeWork() {
+        if (closed.get() || !backupRuntime.isWriterGateOpen || realtimeWork?.isActive == true) return
+        realtimeWork = scope.launch {
+            try {
+                realtimeSyncCoordinator.start()
+                while (isActive) {
+                    delay(10_000)
+                    realtimeSyncCoordinator.refreshNetworkPaths(false)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                AppDiagnostics.record("realtime_sync.event", mapOf(
+                    "action" to "运行失败", "outcome" to "失败", "errorCode" to "SYNC_RUNTIME_FAILED",
+                ))
+            }
+        }
+    }
+
+    private suspend fun pauseRealtimeWork() {
+        realtimeWork?.cancelAndJoin()
+        realtimeWork = null
+        if (realtimeOwner.isInitialized()) realtimeSyncCoordinator.stop()
+    }
     private val repository = lazy { BackupRepository(dataSource, codec, webDavBackupClient, pending, clock, spool) }
     val backupRepository: BackupRepository get() = synchronized(networkLock) {
         check(!closed.get())
@@ -234,6 +299,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
         try {
             scheduleBackend.pauseAndDrain()
             scheduledTaskController.awaitMutationDrain()
+            pauseRealtimeWork()
             beforeRestore()
             backupRuntime.applyPendingInProcess {
                 skillCatalog.scan(null)
@@ -247,6 +313,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                 restoring.set(false)
                 if (!closed.get() && backupRuntime.isWriterGateOpen) {
                     try {
+                        startRealtimeWork()
                         onRestoreSettled()
                         scheduleBackend.resumeTimers()
                         scheduledTaskController.initialize()
@@ -269,7 +336,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
             }
         },
         { job.join() },
-        { restoreMutex.withLock { } },
+        { restoreMutex.withLock { if (realtimeOwner.isInitialized()) realtimeSyncCoordinator.close() } },
     )
 
     internal fun closeNetwork() = synchronized(networkLock) {
@@ -327,8 +394,9 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                         paths, database, preferences, secrets, assets, dispatcher, beforeRestore, afterRestore, onRestoreSettled,
                         lan, avatarRoot, portraitRoot, includePetAuthoring, deviceName, clock, embeddingSpaceKey,
                     ).also { opened = it }
-                    if (runtime.backupRuntime.recoverBeforeWriters() == BackupStartupState.Ready && startSchedules) {
-                        runtime.startSchedules()
+                    if (runtime.backupRuntime.recoverBeforeWriters() == BackupStartupState.Ready) {
+                        if (startSchedules) runtime.startSchedules()
+                        runtime.startRealtimeWork()
                     }
                     runtime
                 }

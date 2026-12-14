@@ -41,6 +41,7 @@ import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLContext
@@ -189,25 +190,32 @@ private fun verifiedFingerprint(certificate: X509Certificate, now: Long): ByteAr
 
 internal class RealtimeTls private constructor(
     identity: DeviceIdentityHandle,
-    private val purpose: LinkPurpose,
+    purposes: Set<LinkPurpose>,
     private val server: Boolean,
-    private val trust: RealtimeTrustManager,
+    expected: ByteArray?,
+    verifier: PeerTrustVerifier?,
 ) {
     constructor(config: ListenerTls) : this(
-        config.identity, config.purpose, true, RealtimeTrustManager(config.purpose, null, config.verifier),
+        config.identity, config.acceptedPurposes, true, null, config.verifier,
     )
 
     constructor(config: DialTrust) : this(
-        config.identity, config.purpose, false,
-        RealtimeTrustManager(config.purpose, config.expectedSpkiSha256, config.verifier),
+        config.identity, setOf(config.purpose), false, config.expectedSpkiSha256, config.verifier,
     )
 
+    private val protocols = purposes.associateBy {
+        when (it) {
+            LinkPurpose.PAIRING -> "infd-sync-pair/1"
+            LinkPurpose.REPLICATION -> "infd-sync-rep/1"
+        }
+    }
+    // JSSE 在同一阻塞握手调用中执行 ALPN 和证书回调。每次调用独立绑定用途。
+    private val selectedPurpose = ThreadLocal<LinkPurpose>()
+    private val trust = RealtimeTrustManager(expected, verifier) {
+        selectedPurpose.get() ?: throw CertificateException("TLS 尚未锁定同步用途")
+    }
     private val context = SSLContext.getInstance(TLS_PROTOCOL).apply {
         init(arrayOf(IdentityKeyManager(identity)), arrayOf(trust), null)
-    }
-    private val applicationProtocol = when (purpose) {
-        LinkPurpose.PAIRING -> "infd-sync-pair/1"
-        LinkPurpose.REPLICATION -> "infd-sync-repl/1"
     }
 
     suspend fun connect(
@@ -223,24 +231,37 @@ internal class RealtimeTls private constructor(
                 ssl.useClientMode = !server
                 ssl.enabledProtocols = arrayOf(TLS_PROTOCOL)
                 ssl.sslParameters = ssl.sslParameters.apply {
-                    applicationProtocols = arrayOf(this@RealtimeTls.applicationProtocol)
+                    applicationProtocols = protocols.keys.toTypedArray()
                 }
-                if (server) ssl.needClientAuth = true
+                if (server) {
+                    ssl.needClientAuth = true
+                    ssl.setHandshakeApplicationProtocolSelector { _, offered ->
+                        val chosen = offered.firstOrNull(protocols::containsKey)
+                        selectedPurpose.set(chosen?.let(protocols::get))
+                        chosen
+                    }
+                } else {
+                    selectedPurpose.set(protocols.values.single())
+                }
                 ssl.soTimeout = TLS_HANDSHAKE_TIMEOUT_MS
                 ssl.startHandshake()
                 val session = ssl.session
-                if (session.protocol != TLS_PROTOCOL || ssl.applicationProtocol != applicationProtocol) {
+                val purpose = protocols[ssl.applicationProtocol]
+                if (session.protocol != TLS_PROTOCOL || purpose == null || selectedPurpose.get() != purpose) {
                     throw IOException("实时同步链路用途或 TLS 版本不匹配")
                 }
                 val peerCertificate = session.peerCertificates.singleOrNull() as? X509Certificate
                     ?: throw CertificateException("对端须提供单张 X.509 证书")
                 val fingerprint = trust.verify(peerCertificate)
                 session.invalidate()
-                ssl.soTimeout = DEAD_LINK_TIMEOUT_MS
+                ssl.soTimeout = if (purpose == LinkPurpose.PAIRING) PAIRING_WINDOW_MS.toInt() else DEAD_LINK_TIMEOUT_MS
                 TlsLink(ssl, socket, purpose, path, endpoint, fingerprint, release)
             } catch (error: Throwable) {
+                socket.closeQuietly()
                 ssl.closeQuietly()
                 throw error
+            } finally {
+                selectedPurpose.remove()
             }
         }
     }
@@ -260,14 +281,14 @@ internal class RealtimeTls private constructor(
         override val inputStream = socket.inputStream
         override val outputStream = socket.outputStream
         override val tlsProtocol = TLS_PROTOCOL
+        private val closed = AtomicBoolean()
 
         override fun close() {
+            if (!closed.compareAndSet(false, true)) return
             try {
-                // 缩短关闭等待并先发 TLS 1.3 半关闭通知，避免对端未回 close_notify 时阻塞长达 DEAD_LINK_TIMEOUT_MS。
-                runCatching { socket.soTimeout = 200 }
-                runCatching { socket.shutdownOutput() }
-                runCatching { rawSocket.close() }
-                runCatching { socket.close() }
+                // 先唤醒阻塞的读写，后释放 TLS 封装。
+                rawSocket.closeQuietly()
+                socket.closeQuietly()
             } finally {
                 release()
             }
@@ -280,9 +301,9 @@ internal class RealtimeTls private constructor(
 }
 
 private class RealtimeTrustManager(
-    private val purpose: LinkPurpose,
     private val expected: ByteArray?,
     private val verifier: PeerTrustVerifier?,
+    private val purpose: () -> LinkPurpose,
 ) : X509TrustManager {
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 
@@ -299,7 +320,7 @@ private class RealtimeTrustManager(
         if (expected != null && !MessageDigest.isEqual(expected, actual)) {
             throw CertificateException("对端公钥指纹不匹配")
         }
-        if (purpose == LinkPurpose.REPLICATION &&
+        if (purpose() == LinkPurpose.REPLICATION &&
             verifier?.isActiveTrusted(DeviceId(actual.hexLower()), actual.copyOf()) != true
         ) throw CertificateException("对端未取得活跃同步信任")
         return actual

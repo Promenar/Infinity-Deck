@@ -84,7 +84,14 @@ fun interface PeerTrustVerifier {
     fun isActiveTrusted(deviceId: DeviceId, spkiSha256: ByteArray): Boolean
 }
 
-data class ListenerTls(val identity: DeviceIdentityHandle, val purpose: LinkPurpose, val verifier: PeerTrustVerifier)
+data class ListenerTls(
+    val identity: DeviceIdentityHandle,
+    val purpose: LinkPurpose,
+    val verifier: PeerTrustVerifier,
+    val acceptedPurposes: Set<LinkPurpose> = setOf(purpose),
+) {
+    init { require(acceptedPurposes.isNotEmpty()) { "监听端须声明至少一种链路用途" } }
+}
 
 class DialTrust(
     val identity: DeviceIdentityHandle,
@@ -276,6 +283,14 @@ data class PairingChallenge(
     val expiresAtMs: Long,
 )
 
+data class GeneratedPairingQr(
+    val qrUri: String,
+    val displayEndpoint: String,
+    val expiresAtMs: Long,
+) {
+    override fun toString(): String = "GeneratedPairingQr(expiresAtMs=$expiresAtMs)"
+}
+
 data class RealtimeSyncStatus(
     val enabled: Boolean,
     val localDeviceName: String,
@@ -285,6 +300,11 @@ data class RealtimeSyncStatus(
     val nearbyPeers: List<DiscoveryEvent.Discovered>,
     val activePairing: PairingChallenge?,
     val syncingPeerIds: Set<DeviceId>,
+    val globalSecretsEnabled: Boolean = true,
+    val connectedPeerIds: Set<DeviceId> = emptySet(),
+    val lastSyncedAtByPeer: Map<DeviceId, Long> = emptyMap(),
+    val lastErrorByPeer: Map<DeviceId, String> = emptyMap(),
+    val lastGlobalError: String? = null,
 )
 
 interface TransportProvider {
@@ -323,13 +343,18 @@ interface DomainApplier {
     suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult
 }
 
-interface RealtimeSyncCoordinator {
+interface RealtimeSyncCoordinator : AutoCloseable {
     val status: StateFlow<RealtimeSyncStatus>
     suspend fun start()
     suspend fun stop()
     suspend fun beginPairing(target: PairingTarget): PairingId
-    suspend fun confirmPairing(id: PairingId, accepted: Boolean)
+    suspend fun confirmPairing(id: PairingId, accepted: Boolean, syncSecretsEnabled: Boolean? = null)
     suspend fun setPeerPaused(deviceId: DeviceId, paused: Boolean)
     suspend fun revokePeer(deviceId: DeviceId)
     suspend fun setSecretsEnabled(enabled: Boolean)
+    suspend fun setEnabled(enabled: Boolean)
+    suspend fun setPeerSecretsEnabled(deviceId: DeviceId, enabled: Boolean)
+    suspend fun syncPeerNow(deviceId: DeviceId)
+    suspend fun generatePairingQr(): GeneratedPairingQr
+    suspend fun refreshNetworkPaths(force: Boolean = false)
 }

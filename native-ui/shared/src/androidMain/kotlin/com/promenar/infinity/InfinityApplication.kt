@@ -24,7 +24,9 @@ import kotlinx.serialization.encodeToString
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Bundle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -42,6 +44,14 @@ import com.promenar.infinity.data.repository.ToolExecutionLedger
 import com.promenar.infinity.data.local.db.SessionMountNormalizationCallback
 import com.promenar.infinity.data.local.db.LegacyDatabasePromoter
 import com.promenar.infinity.data.backup.BackupRuntime
+import com.promenar.infinity.data.sync.realtime.AndroidRealtimeTransport
+import com.promenar.infinity.data.sync.realtime.DefaultRealtimeSyncCoordinator
+import com.promenar.infinity.data.sync.realtime.discovery.JmDnsPeerDiscovery
+import com.promenar.infinity.data.sync.realtime.resolvePrivateRealtimeOwnerRoot
+import com.promenar.infinity.platform.AndroidKeyValueStoreFactory
+import com.promenar.infinity.startup.diagnostics.AppDiagnostics
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.cancelAndJoin
 import com.promenar.infinity.data.story.agent.TheaterAgentService
 import com.promenar.infinity.data.story.agent.TheaterWorkspaceMedia
 import com.promenar.infinity.data.story.catalog.StoryAvatarStore
@@ -326,6 +336,78 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         ChatRouteDependencies.production(this)
 
     private lateinit var backupRuntime: BackupRuntime
+    private val realtimeRestoreRequested = AtomicBoolean()
+    @Volatile private var realtimeSyncStartJob: Job? = null
+    private val realtimeSyncOwner = lazy {
+        check(startupState.value == BackupStartupState.Ready) { "安全恢复未完成，实时同步尚不能启动" }
+        val syncDatabase = database
+        val transport = AndroidRealtimeTransport(this)
+        val discovery = JmDnsPeerDiscovery(transport.paths, transport::acquireMulticastLock)
+        try {
+            DefaultRealtimeSyncCoordinator(
+                database = syncDatabase,
+                preferences = AndroidKeyValueStoreFactory(this),
+                secretStore = secretStore,
+                transport = transport,
+                discovery = discovery,
+                casRoot = File(noBackupFilesDir, "realtime-sync-cas").toPath(),
+                ownerRootResolver = { resolvePrivateRealtimeOwnerRoot(File(filesDir, "workspaces").toPath(), it) },
+                deviceName = android.os.Build.MODEL,
+                platform = "Android",
+                onDiagnosticEvent = AppDiagnostics::record,
+                canStart = { startupState.value == BackupStartupState.Ready && !realtimeRestoreRequested.get() },
+            )
+        } catch (failure: Throwable) {
+            runCatching { discovery.close() }
+            runCatching { transport.close() }
+            throw failure
+        }
+    }
+    val realtimeSyncCoordinator: DefaultRealtimeSyncCoordinator by realtimeSyncOwner
+
+    private fun startRealtimeSyncAfterRecovery() {
+        if (realtimeRestoreRequested.get() || realtimeSyncStartJob?.isActive == true) return
+        realtimeSyncStartJob = startupScope.launch(Dispatchers.IO) {
+            try {
+                realtimeSyncCoordinator.start()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                AppDiagnostics.record("realtime_sync.event", mapOf(
+                    "action" to "启动失败", "outcome" to "失败", "errorCode" to "SYNC_START_FAILED",
+                ))
+            }
+        }
+    }
+
+    override fun startActivity(intent: Intent) = startActivity(intent, null)
+
+    override fun startActivity(intent: Intent, options: Bundle?) {
+        if (intent.action != RestoreRelayActivity.ACTION_RESTART_MAIN ||
+            intent.component?.className != RestoreRelayActivity::class.java.name
+        ) {
+            super.startActivity(intent, options)
+            return
+        }
+        if (!realtimeRestoreRequested.compareAndSet(false, true)) return
+        // 中继终止当前进程，主进程须先停止同步写入。新进程在恢复闸门再次放行后重新装配。
+        val request = Intent(intent)
+        startupScope.launch {
+            try {
+                realtimeSyncStartJob?.cancelAndJoin()
+                if (realtimeSyncOwner.isInitialized()) realtimeSyncCoordinator.stop()
+                super.startActivity(request, options)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                AppDiagnostics.record("realtime_sync.event", mapOf(
+                    "action" to "恢复交接失败", "outcome" to "失败", "errorCode" to "SYNC_RESTORE_HANDOFF_FAILED",
+                ))
+                realtimeRestoreRequested.set(false)
+                if (startupState.value == BackupStartupState.Ready) startRealtimeSyncAfterRecovery()
+            }
+        }
+    }
     private val dualDatabaseRecoveryBootstrap: DualDatabaseRecoveryBootstrap by lazy {
         createDualDatabaseRecoveryBootstrap()
     }
@@ -1885,7 +1967,12 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         try {
             if (hostToolBridgeOwner.isInitialized()) hostToolBridge?.close()
         } finally {
-            super.onTerminate()
+            try {
+                realtimeSyncStartJob?.cancel()
+                if (realtimeSyncOwner.isInitialized()) realtimeSyncCoordinator.close()
+            } finally {
+                super.onTerminate()
+            }
         }
     }
     private suspend fun commandLaunchBinding(sessionId: String): com.promenar.infinity.data.branch.BranchLinuxCommandWorkspace? {
@@ -3145,6 +3232,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                         conversationMemoryLifecycle.purgeExpired()
                     }
                 }
+                startRealtimeSyncAfterRecovery()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

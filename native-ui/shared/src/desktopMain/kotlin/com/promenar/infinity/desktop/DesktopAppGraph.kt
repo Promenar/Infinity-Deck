@@ -130,6 +130,7 @@ class DesktopAppGraph private constructor(
     private val installGlobalTimeouts: Boolean,
     s2Router: ProviderRequestRouter?,
 ) : AutoCloseable {
+    val realtimeSyncCoordinator get() = wave4SysSync.realtimeSyncCoordinator
     private val closed = AtomicBoolean(false)
     private val resumeRestoredIndex = AtomicBoolean(false)
     internal val database: InfinityDatabase = databaseHandle.database
