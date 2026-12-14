@@ -3,11 +3,12 @@ package com.promenar.infinity.data.local.db
 import android.database.sqlite.SQLiteDatabase
 import java.util.Locale
 
-/** 历史合同由导出结构生成，v40 和 v41 依次应用新增表结构。 */
+/** 历史合同由导出结构生成，v40 至 v42 依次应用新增表结构。 */
 internal fun SQLiteDatabase.hasCompleteCurrentRoomSchema(version: Int, identity: String?): Boolean {
     val expected = when (version) {
         40 -> storyRoomSchema
         41 -> resourceRoomSchema
+        42 -> realtimeSyncRoomSchema
         else -> GeneratedCurrentRoomSchemas.schemas[version]
     } ?: return false
     if (identity != expected.identityHash) return false
@@ -61,6 +62,18 @@ private val resourceRoomSchema: ExportedRoomSchema by lazy {
             "SELECT name FROM sqlite_master WHERE type='table'", null,
         ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
         ExportedRoomSchema(INFINITY_SCHEMA_V41_IDENTITY_HASH, storyRoomSchema.tables + newTables.map { name ->
+            ExportedRoomTable(name, scratch.readColumns(name), scratch.readExportedIndices(name), scratch.readForeignKeys(name), null)
+        })
+    }
+}
+
+private val realtimeSyncRoomSchema: ExportedRoomSchema by lazy {
+    SQLiteDatabase.create(null).use { scratch ->
+        applyRealtimeSyncSchema(scratch::execSQL)
+        val newTables = scratch.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table'", null,
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        ExportedRoomSchema(INFINITY_SCHEMA_V42_IDENTITY_HASH, resourceRoomSchema.tables + newTables.map { name ->
             ExportedRoomTable(name, scratch.readColumns(name), scratch.readExportedIndices(name), scratch.readForeignKeys(name), null)
         })
     }

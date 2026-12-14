@@ -88,6 +88,18 @@ import com.promenar.infinity.data.story.storage.StoryRunEntity
 import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
 import com.promenar.infinity.data.story.storage.StoryStorage
 import com.promenar.infinity.data.story.storage.StoryTurnCommitEntity
+import com.promenar.infinity.data.sync.realtime.store.RealtimeSyncDao
+import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncCasObjectEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncCasRefEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncOpLogEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPairedPeerEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPeerCursorEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPendingMutationEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncRecordEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncReplicaStateEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncStoryCommitNodeEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
 
 @Database(
     entities = [
@@ -159,13 +171,25 @@ import com.promenar.infinity.data.story.storage.StoryTurnCommitEntity
         com.promenar.infinity.data.local.db.entity.StateBoardVersionEntity::class,
         com.promenar.infinity.data.local.db.entity.ProductionEntity::class,
         com.promenar.infinity.data.local.db.entity.SessionProductionEntity::class,
+        SyncReplicaStateEntity::class,
+        SyncPairedPeerEntity::class,
+        SyncPeerCursorEntity::class,
+        SyncOpLogEntity::class,
+        SyncRecordEntity::class,
+        SyncTombstoneEntity::class,
+        SyncPendingMutationEntity::class,
+        SyncStoryCommitNodeEntity::class,
+        SessionLocalWorkspaceBindingEntity::class,
+        SyncCasObjectEntity::class,
+        SyncCasRefEntity::class,
     ],
-    version = 41,
+    version = 42,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
 @ConstructedBy(InfinityDatabaseConstructor::class)
 abstract class InfinityDatabase : RoomDatabase(), StoryStorage {
+    abstract fun realtimeSyncDao(): RealtimeSyncDao
     abstract fun mediaGenerationDao(): com.promenar.infinity.data.mediagen.queue.MediaGenerationDao
     abstract fun knowledgeCitationDao(): com.promenar.infinity.data.library.ask.KnowledgeCitationDao
     abstract fun longTermMemoryDao(): com.promenar.infinity.data.memory.LongTermMemoryDao

@@ -28,6 +28,7 @@ import java.security.MessageDigest
 class InfinityDatabaseBaselineTest {
     @Test
     fun backupSchemaGateMatchesExportedRoomIdentityHash() {
+        assertThat(INFINITY_SCHEMA_V42_IDENTITY_HASH).isEqualTo(exportedSchema(42).identityHash)
         assertThat(INFINITY_SCHEMA_V40_IDENTITY_HASH).isEqualTo(exportedSchema(40).identityHash)
         assertThat(com.promenar.infinity.data.local.db.recovery.CURRENT_V39_IDENTITY).isEqualTo(exportedSchema(39).identityHash)
         assertThat(com.promenar.infinity.data.local.db.recovery.CURRENT_V38_IDENTITY).isEqualTo(exportedSchema(38).identityHash)
@@ -200,10 +201,10 @@ class InfinityDatabaseBaselineTest {
         val edges = INFINITY_DATABASE_MIGRATIONS.map { it.startVersion to it.endVersion }
         assertThat(edges).containsAtLeast(
             1 to 2, 2 to 3, 3 to 4, 4 to 5, 5 to 18, 17 to 18, 18 to 19, 19 to 20, 20 to 21, 21 to 22,
-            22 to 23, 23 to 24, 24 to 25, 25 to 26, 26 to 27, 27 to 28, 28 to 29, 29 to 30, 30 to 31, 31 to 32, 32 to 33, 33 to 34, 34 to 35, 35 to 36, 36 to 37, 37 to 38, 38 to 39, 39 to 40, 40 to 41,
+            22 to 23, 23 to 24, 24 to 25, 25 to 26, 26 to 27, 27 to 28, 28 to 29, 29 to 30, 30 to 31, 31 to 32, 32 to 33, 33 to 34, 34 to 35, 35 to 36, 36 to 37, 37 to 38, 38 to 39, 39 to 40, 40 to 41, 41 to 42,
         )
         // 每个已发布过的起点版本都能沿注册的迁移前进到当前版本。
-        val current = 41
+        val current = 42
         for (start in listOf(1, 17) + (18 until current)) {
             var version = start
             while (version < current) {
@@ -220,7 +221,7 @@ class InfinityDatabaseBaselineTest {
             .allowMainThreadQueries()
             .build()
 
-    private fun exportedSchema(version: Int = 40): ExportedSchema {
+    private fun exportedSchema(version: Int = 42): ExportedSchema {
         val file = File("shared/schemas/com.promenar.infinity.data.local.db.InfinityDatabase/$version.json")
         assertThat(file.isFile).isTrue()
         val database = Json.parseToJsonElement(file.readText()).jsonObject
@@ -263,8 +264,8 @@ class InfinityDatabaseBaselineTest {
         database: SupportSQLiteDatabase,
         schema: ExportedSchema,
     ) {
-        assertThat(schema.version).isEqualTo(40)
-        assertThat(database.longQuery("PRAGMA user_version")).isEqualTo(41L)
+        assertThat(schema.version).isEqualTo(42)
+        assertThat(database.longQuery("PRAGMA user_version")).isEqualTo(42L)
         assertThat(database.longQuery("PRAGMA foreign_keys")).isEqualTo(1L)
 
         val runtimeTables = database.stringColumnQuery(
@@ -274,8 +275,7 @@ class InfinityDatabaseBaselineTest {
                 table.startsWith("vectors_fts_")
         }.toSet()
         val expectedTables = schema.entities.mapTo(mutableSetOf()) { it.tableName }
-            .apply { addAll(listOf("room_master_table", "resources", "resource_legacy_refs", "resource_source_claims",
-                "session_resource_bindings", "resource_file_ops")) }
+            .apply { add("room_master_table") }
 
         assertThat(runtimeTables).containsExactlyElementsIn(expectedTables)
         assertThat(runtimeTables).containsAtLeast(
@@ -285,7 +285,7 @@ class InfinityDatabaseBaselineTest {
             "room_master_table",
         )
         assertThat(database.stringQuery("SELECT identity_hash FROM room_master_table WHERE id = 42"))
-            .isEqualTo(INFINITY_SCHEMA_V41_IDENTITY_HASH)
+            .isEqualTo(schema.identityHash)
 
         schema.entities.forEach { entity ->
             assertIndices(database, entity)

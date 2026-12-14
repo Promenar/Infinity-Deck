@@ -12,7 +12,7 @@ val INFINITY_DATABASE_MIGRATIONS: Array<Migration>
         MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24,
         MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30,
         MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36_TIMELINE, MIGRATION_36_37_KEYCHAIN, MIGRATION_37_38_PRODUCTION,
-        MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40, MIGRATION_40_41,
+        MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42,
     )
 
 /** 引用记录随来源删除；记忆向量仅是可重建缓存。 */
@@ -1040,4 +1040,126 @@ internal fun applyResourceRegistrySchema(exec: (String) -> Unit) {
         operation_id TEXT NOT NULL PRIMARY KEY, op_type TEXT NOT NULL, phase TEXT NOT NULL, source_uri TEXT NOT NULL,
         target_uri TEXT NOT NULL, session_id TEXT, payload_json TEXT NOT NULL, updated_at INTEGER NOT NULL)""")
     exec("CREATE UNIQUE INDEX IF NOT EXISTS index_resource_file_ops_session_id ON resource_file_ops (session_id)")
+}
+
+val MIGRATION_41_42 = sqlMigration(41, 42) { db ->
+    applyRealtimeSyncSchema(db::execSql)
+}
+
+// 主控使用 Room 导出的 v42 结构替换此占位值。
+internal const val INFINITY_SCHEMA_V42_IDENTITY_HASH = "待填入 Room v42 identityHash"
+
+internal fun applyRealtimeSyncSchema(exec: (String) -> Unit) {
+    exec("""CREATE TABLE IF NOT EXISTS sync_replica_state (
+        id INTEGER NOT NULL PRIMARY KEY,
+        replica_epoch TEXT NOT NULL,
+        lamport INTEGER NOT NULL,
+        writer_seq INTEGER NOT NULL,
+        data_seq INTEGER NOT NULL,
+        secret_seq INTEGER NOT NULL,
+        data_pruned_through INTEGER NOT NULL,
+        secret_pruned_through INTEGER NOT NULL,
+        secrets_enabled INTEGER NOT NULL,
+        policy_epoch INTEGER NOT NULL,
+        seed_state INTEGER NOT NULL)""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_paired_peers (
+        device_id TEXT NOT NULL PRIMARY KEY,
+        spki_sha256 BLOB NOT NULL,
+        state INTEGER NOT NULL,
+        trust_generation INTEGER NOT NULL,
+        pair_id TEXT,
+        transcript_hash BLOB,
+        pair_expires_at_ms INTEGER,
+        display_name TEXT,
+        platform TEXT,
+        sync_secrets_enabled INTEGER NOT NULL,
+        updated_at_ms INTEGER NOT NULL)""")
+    exec("""CREATE INDEX IF NOT EXISTS index_sync_paired_peers_state
+        ON sync_paired_peers (state)""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_peer_cursors (
+        peer_id TEXT NOT NULL,
+        lane INTEGER NOT NULL,
+        remote_epoch TEXT,
+        applied_seq INTEGER NOT NULL,
+        local_epoch TEXT NOT NULL,
+        acked_seq INTEGER NOT NULL,
+        updated_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (peer_id, lane))""")
+    exec("""CREATE INDEX IF NOT EXISTS index_sync_peer_cursors_lane_acked_seq
+        ON sync_peer_cursors (lane, acked_seq)""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_op_log (
+        lane INTEGER NOT NULL,
+        seq INTEGER NOT NULL,
+        writer_id TEXT NOT NULL,
+        writer_seq INTEGER NOT NULL,
+        lamport INTEGER NOT NULL,
+        domain INTEGER NOT NULL,
+        payload BLOB NOT NULL,
+        created_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (lane, seq))""")
+    exec("""CREATE INDEX IF NOT EXISTS index_sync_op_log_lane_created_at_ms_seq
+        ON sync_op_log (lane, created_at_ms, seq)""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_records (
+        lane INTEGER NOT NULL,
+        domain INTEGER NOT NULL,
+        entity_id TEXT NOT NULL,
+        record_key TEXT NOT NULL,
+        lamport INTEGER NOT NULL,
+        writer_id TEXT NOT NULL,
+        writer_seq INTEGER NOT NULL,
+        payload BLOB NOT NULL,
+        projection_state INTEGER NOT NULL,
+        PRIMARY KEY (lane, domain, entity_id, record_key))""")
+    exec("""CREATE INDEX IF NOT EXISTS index_sync_records_projection_state_lane_domain
+        ON sync_records (projection_state, lane, domain)""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_tombstones (
+        lane INTEGER NOT NULL,
+        domain INTEGER NOT NULL,
+        entity_id TEXT NOT NULL,
+        record_key TEXT NOT NULL,
+        lamport INTEGER NOT NULL,
+        writer_id TEXT NOT NULL,
+        writer_seq INTEGER NOT NULL,
+        deleted_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (lane, domain, entity_id, record_key))""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_pending_mutations (
+        lane INTEGER NOT NULL,
+        domain INTEGER NOT NULL,
+        entity_id TEXT NOT NULL,
+        record_key TEXT NOT NULL,
+        writer_id TEXT NOT NULL,
+        writer_seq INTEGER NOT NULL,
+        lamport INTEGER NOT NULL,
+        dependency_key TEXT NOT NULL,
+        payload BLOB NOT NULL,
+        PRIMARY KEY (lane, domain, entity_id, record_key, writer_id, writer_seq))""")
+    exec("""CREATE INDEX IF NOT EXISTS index_sync_pending_mutations_dependency_key
+        ON sync_pending_mutations (dependency_key)""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_story_commit_nodes (
+        commit_id TEXT NOT NULL PRIMARY KEY,
+        room_id TEXT NOT NULL,
+        logical_turn_id TEXT NOT NULL,
+        parent_commit_id TEXT)""")
+    exec("""CREATE INDEX IF NOT EXISTS index_sync_story_commit_nodes_room_id_logical_turn_id
+        ON sync_story_commit_nodes (room_id, logical_turn_id)""")
+    exec("""CREATE INDEX IF NOT EXISTS index_sync_story_commit_nodes_parent_commit_id
+        ON sync_story_commit_nodes (parent_commit_id)""")
+    exec("""CREATE TABLE IF NOT EXISTS session_local_workspace_bindings (
+        session_id TEXT NOT NULL PRIMARY KEY,
+        workspace_id TEXT,
+        local_path TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL)""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_cas_objects (
+        sha256 TEXT NOT NULL PRIMARY KEY,
+        byte_size INTEGER NOT NULL,
+        state INTEGER NOT NULL)""")
+    exec("""CREATE TABLE IF NOT EXISTS sync_cas_refs (
+        domain INTEGER NOT NULL,
+        owner_id TEXT NOT NULL,
+        relative_path TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        byte_size INTEGER NOT NULL,
+        PRIMARY KEY (domain, owner_id, relative_path))""")
+    exec("""CREATE INDEX IF NOT EXISTS index_sync_cas_refs_sha256
+        ON sync_cas_refs (sha256)""")
 }

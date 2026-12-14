@@ -1,0 +1,394 @@
+package com.promenar.infinity.data.sync.realtime
+
+import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.runInDatabaseTransaction
+import com.promenar.infinity.data.local.db.withReadSql
+import com.promenar.infinity.data.security.SecretCatalog
+import com.promenar.infinity.data.security.SecretId
+import com.promenar.infinity.data.sync.realtime.store.BaselineRequiredException
+import com.promenar.infinity.data.sync.realtime.store.DeltaGapException
+import com.promenar.infinity.data.sync.realtime.store.RoomPeerTrustStore
+import com.promenar.infinity.data.sync.realtime.store.RoomSyncOpLogStore
+import com.promenar.infinity.data.sync.realtime.store.RoomSyncWriteTx
+import com.promenar.infinity.data.sync.realtime.store.SecretPayloadAead
+import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncCasRefEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPolicyBlockedException
+import com.promenar.infinity.data.sync.realtime.store.rotateRealtimeReplicaAfterRestoreInTx
+import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class RoomSyncOpLogStoreTest {
+    @Test
+    fun `播种中断可重扫且保留已播种较新版本`(): Unit = runBlocking {
+        Fixture().use { f ->
+            f.connect()
+            val initial = f.store.ensureInitialized()
+            val newer = mutation("已有", 3, "新版本")
+            expectSyncFailure<IOException> {
+                f.store.seedExistingRecords { offset ->
+                    if (offset == 0L) listOf(newer) else throw IOException("模拟播种中断")
+                }
+            }
+            assertThat(f.store.ensureInitialized().seedState).isEqualTo(RoomSyncOpLogStore.SEED_IN_PROGRESS)
+            expectSyncFailure<IllegalStateException> { f.store.state(f.fence, SyncLane.DATA) }
+            expectSyncFailure<IllegalStateException> { f.commit(newer) }
+            f.store.seedExistingRecords { offset ->
+                if (offset == 0L) listOf(newer.copy(version = newer.version.copy(lamport = 2), payload = "旧版本".encodeToByteArray()),
+                    mutation("新增", 4, "补齐")) else emptyList()
+            }
+            assertThat(f.store.ensureInitialized().replicaEpoch).isEqualTo(initial.replicaEpoch)
+            assertThat(f.record("已有")).isEqualTo("新版本")
+            assertThat(f.record("新增")).isEqualTo("补齐")
+            assertThat(f.store.state(f.fence, SyncLane.DATA).lastLocalSeq).isEqualTo(0L)
+            assertThat(f.commit(mutation("本机", 0)).version.lamport).isEqualTo(5L)
+        }
+    }
+
+    @Test
+    fun `两流独立计数且凭据记录日志和暂存均为密文`(): Unit = runBlocking {
+        val plaintext = "用于检查密文的测试字节"
+        val secret = mutation("凭据", 0, plaintext, lane = SyncLane.SECRET)
+        val dependent = secret.copy(entityId = "暂存", dependencyKey = "等待依赖", version = secret.version.copy(lamport = 6))
+        Fixture(applier(SyncDomain.CREDENTIALS) { _, m ->
+            if (m.dependencyKey == null) MergeResult.MERGED else MergeResult.DEFERRED_PENDING_DEPENDENCY
+        }).use { f ->
+            f.ready()
+            assertThat(f.commit(mutation("普通", 0)).seq).isEqualTo(1L)
+            val receipt = f.commit(secret)
+            assertThat(receipt.seq).isEqualTo(1L)
+            assertThat(f.commit(mutation("普通二", 0)).seq).isEqualTo(2L)
+            val pendingAck = f.apply(1, dependent)
+            assertThat(pendingAck.appliedSeq).isEqualTo(1L)
+            for (table in listOf("sync_records", "sync_op_log", "sync_pending_mutations")) {
+                val bytes = f.blob("SELECT payload FROM $table WHERE lane = 2")
+                assertThat(bytes.decodeToString()).doesNotContain(plaintext)
+                assertThat(bytes.size).isGreaterThan(plaintext.encodeToByteArray().size)
+            }
+            val keyId = SecretId("realtime_sync_aead_wrap_key_v1")
+            assertThat(f.secrets.contains(keyId)).isTrue()
+            assertThat(SecretCatalog.isBackupEligible(keyId, emptyList())).isFalse()
+            val delta = f.store.readDelta(f.fence, SyncLane.SECRET, 0, 1)
+            assertThat(delta.entries.single().mutations.single().payload?.decodeToString()).isEqualTo(plaintext)
+            assertThat(f.store.state(f.fence, SyncLane.DATA).lastLocalSeq).isEqualTo(2L)
+            assertThat(f.store.state(f.fence, SyncLane.SECRET).lastLocalSeq).isEqualTo(1L)
+            val wrapped = f.blob("SELECT payload FROM sync_records WHERE lane = 2")
+            val assigned = secret.copy(version = receipt.version)
+            expectSyncFailure<GeneralSecurityException> { f.aead.decrypt(assigned.copy(recordKey = "篡改"), wrapped) }
+            wrapped[wrapped.lastIndex] = (wrapped.last().toInt() xor 1).toByte()
+            expectSyncFailure<GeneralSecurityException> { f.aead.decrypt(assigned, wrapped) }
+        }
+    }
+
+    @Test
+    fun `同一事件逆序到达依旧收敛且墓碑防止旧记录复活`(): Unit = runBlocking {
+        Fixture().use { left ->
+            Fixture().use { right ->
+                left.ready()
+                right.ready()
+                val earlier = mutation("记录", 5, "旧记录", writer = DeviceId("1".repeat(64)))
+                val newer = mutation("记录", 5, "胜出记录", writer = DeviceId("2".repeat(64)))
+                left.apply(1, earlier)
+                left.apply(2, newer)
+                right.apply(1, newer)
+                right.apply(2, earlier)
+                assertThat(left.record("记录")).isEqualTo("胜出记录")
+                assertThat(right.record("记录")).isEqualTo("胜出记录")
+                assertThat(right.store.state(right.fence, SyncLane.DATA).lastLocalSeq).isEqualTo(1L)
+                val deleted = newer.copy(version = newer.version.copy(writerSeq = 6), payload = null, deletedAtMs = 8)
+                left.apply(3, deleted)
+                left.apply(4, newer)
+                assertThat(left.record("记录")).isNull()
+                assertThat(left.count("SELECT COUNT(*) FROM sync_tombstones")).isEqualTo(1)
+                assertThat(left.store.state(left.fence, SyncLane.DATA).lastLocalSeq).isEqualTo(3L)
+                assertThat(left.commit(mutation("其他", 0)).version.lamport).isEqualTo(6L)
+            }
+        }
+    }
+
+    @Test
+    fun `缺依赖持久暂存并由依赖唤醒且记录投影状态`(): Unit = runBlocking {
+        val key = RoomSyncOpLogStore.dependencyKey(SyncDomain.SESSION, "根", "字段")
+        Fixture(applier(SyncDomain.MESSAGE) { tx, m ->
+            assertThat((tx as RoomSyncWriteTx).database.realtimeSyncDao()).isNotNull()
+            if (m.dependencyKey != null && record(tx.database, "根") == null) MergeResult.DEFERRED_PENDING_DEPENDENCY
+            else MergeResult.MERGED
+        }).use { f ->
+            f.ready()
+            val child = mutation("子", 2, "后继", domain = SyncDomain.MESSAGE).copy(dependencyKey = key)
+            assertThat(f.apply(1, child).appliedSeq).isEqualTo(1L)
+            assertThat(f.count("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(1)
+            assertThat(f.count("SELECT COUNT(*) FROM sync_op_log")).isEqualTo(0)
+            f.apply(2, mutation("根", 1, "前驱"))
+            assertThat(f.record("子")).isEqualTo("后继")
+            assertThat(f.count("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
+            val forwarded = f.store.readDelta(f.fence, SyncLane.DATA, 0, 100_000)
+            assertThat(forwarded.entries.map { it.mutations.single().entityId }).containsExactly("根", "子").inOrder()
+            assertThat(forwarded.entries.last().mutations.single().version).isEqualTo(child.version)
+            assertThat(f.count("SELECT projection_state FROM sync_records WHERE entity_id = '子'"))
+                .isEqualTo(RoomSyncOpLogStore.PENDING_PROJECTION)
+        }
+    }
+
+    @Test
+    fun `重复帧幂等且缺口回滚已处理前缀和领域写入`(): Unit = runBlocking {
+        Fixture(applier(SyncDomain.SESSION) { tx, m ->
+            (tx as RoomSyncWriteTx).database.realtimeSyncDao().putWorkspaceBinding(
+                SessionLocalWorkspaceBindingEntity(m.entityId, null, "测试绑定", 100),
+            )
+            MergeResult.MERGED
+        }).use { f ->
+            f.ready()
+            val first = DeltaEntry(1, listOf(mutation("第一条", 1)))
+            val gap = DeltaEntry(3, listOf(mutation("第三条", 3)))
+            val error = expectSyncFailure<DeltaGapException> {
+                f.store.applyDelta(f.fence, DeltaBatch("远端纪元", SyncLane.DATA, listOf(first, gap)))
+            }
+            assertThat(error.expectedNext).isEqualTo(2L)
+            assertThat(f.record("第一条")).isNull()
+            assertThat(f.database.realtimeSyncDao().workspaceBinding("第一条")).isNull()
+            assertThat(f.store.state(f.fence, SyncLane.DATA).appliedSeq).isEqualTo(0L)
+            f.apply(1, first.mutations.single())
+            f.apply(1, first.mutations.single())
+            assertThat(f.store.state(f.fence, SyncLane.DATA).lastLocalSeq).isEqualTo(1L)
+            expectSyncFailure<BaselineRequiredException> {
+                f.store.applyDelta(f.fence, DeltaBatch("新远端纪元", SyncLane.DATA, listOf(first)))
+            }
+            assertThat(f.store.state(f.fence, SyncLane.DATA).remoteEpoch).isEqualTo("远端纪元")
+        }
+    }
+
+    @Test
+    fun `日志裁剪保留活跃游标并使落后的暂停对端回退到基准`(): Unit = runBlocking {
+        Fixture().use { f ->
+            f.ready()
+            val receipts = (1..4).map { f.commit(mutation("记录$it", 0)) }
+            f.store.recordAck(f.fence, DurableAck(receipts.first().replicaEpoch, SyncLane.DATA, 2))
+            f.store.recordAck(f.fence, DurableAck(receipts.first().replicaEpoch, SyncLane.DATA, 1))
+            assertThat(f.store.compactLog(SyncLane.DATA, 1)).isEqualTo(2L)
+            assertThat(f.store.state(f.fence, SyncLane.DATA).ackedSeq).isEqualTo(2L)
+            expectSyncFailure<BaselineRequiredException> { f.store.readDelta(f.fence, SyncLane.DATA, 1, 1000) }
+            val paused = f.trust.transition(f.fence.deviceId, f.fence.trustGeneration, TrustEvent.Pause)
+            assertThat(f.store.compactLog(SyncLane.DATA, 1)).isEqualTo(3L)
+            val resumed = f.trust.transition(paused.deviceId, paused.trustGeneration, TrustEvent.Resume)
+            f.fence = f.fence.copy(trustGeneration = resumed.trustGeneration)
+            assertThat(f.store.state(f.fence, SyncLane.DATA).prunedThrough).isEqualTo(3L)
+            assertThat(f.store.readDelta(f.fence, SyncLane.DATA, 3, 1).entries.single().seq).isEqualTo(4L)
+            f.store.openBaseline(f.fence, SyncLane.DATA).use { baseline -> assertThat(baseline.baseSeq).isEqualTo(4L) }
+        }
+    }
+
+    @Test
+    fun `整库恢复钩子轮换纪元并清理旧投影，失效批次无法完成播种`(): Unit = runBlocking {
+        Fixture().use { f ->
+            f.ready()
+            f.apply(1, mutation("旧端", 7))
+            val old = f.commit(mutation("旧本机", 0))
+            f.database.realtimeSyncDao().putWorkspaceBinding(SessionLocalWorkspaceBindingEntity("旧本机", null, "测试目录", 1))
+            f.database.runInDatabaseTransaction { f.database.rotateRealtimeReplicaAfterRestoreInTx() }
+            val state = f.store.ensureInitialized()
+            assertThat(state.replicaEpoch).isNotEqualTo(old.replicaEpoch)
+            assertThat(state.lamport).isEqualTo(old.version.lamport)
+            assertThat(state.writerSeq).isEqualTo(old.version.writerSeq)
+            assertThat(state.seedState).isEqualTo(RoomSyncOpLogStore.SEED_NOT_STARTED)
+            assertThat(f.count("SELECT COUNT(*) FROM sync_op_log")).isEqualTo(0)
+            assertThat(f.count("SELECT COUNT(*) FROM sync_peer_cursors")).isEqualTo(0)
+            assertThat(f.count("SELECT COUNT(*) FROM sync_records")).isEqualTo(0)
+            assertThat(f.database.realtimeSyncDao().workspaceBinding("旧本机")).isNull()
+            assertThat(f.trust.find(f.fence.deviceId)?.state).isEqualTo(PeerTrustState.ACTIVE)
+            expectSyncFailure<BaselineRequiredException> { f.store.runSeedingBatch(old.replicaEpoch, emptyList()) }
+            f.store.seedExistingRecords { emptyList() }
+            assertThat(f.commit(mutation("恢复后", 0)).seq).isEqualTo(1L)
+            assertThat(f.store.rotateReplicaEpoch()).isNotEqualTo(state.replicaEpoch)
+        }
+    }
+
+    @Test
+    fun `基准固定快照且接收端保留更高本机版本随后衔接增量`(): Unit = runBlocking {
+        Fixture().use { sender ->
+            Fixture().use { receiver ->
+                sender.ready()
+                receiver.ready()
+                sender.commit(mutation("共同", 0, "发送端"))
+                sender.database.realtimeSyncDao().putCasRef(
+                    SyncCasRefEntity(SyncDomain.CAS_MANIFEST.code, "目录", "资料.txt", "b".repeat(64), 10),
+                )
+                sender.store.openBaseline(sender.fence, SyncLane.DATA).use { source ->
+                    sender.commit(mutation("快照后", 0, "后续写入"))
+                    receiver.commit(mutation("共同", 0, "本机初版"))
+                    receiver.commit(mutation("共同", 0, "本机新版"))
+                    val incoming = baselineFrom(source)
+                    val ack = receiver.store.applyBaseline(receiver.fence, incoming)
+                    assertThat(ack.appliedSeq).isEqualTo(1L)
+                    assertThat(receiver.record("共同")).isEqualTo("本机新版")
+                    assertThat(receiver.record("快照后")).isNull()
+                    assertThat(receiver.database.realtimeSyncDao().casObject("b".repeat(64))?.state).isEqualTo(0)
+                    val delta = sender.store.readDelta(sender.fence, SyncLane.DATA, ack.appliedSeq, 100_000)
+                    receiver.store.applyDelta(receiver.fence, delta)
+                    assertThat(receiver.record("快照后")).isEqualTo("后续写入")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `基准传输摘要或长度错误回滚记录与确认，完整基准可重试`(): Unit = runBlocking {
+        Fixture().use { sender ->
+            Fixture().use { receiver ->
+                sender.ready()
+                receiver.ready()
+                sender.commit(mutation("基准记录", 0))
+                sender.store.openBaseline(sender.fence, SyncLane.DATA).use { source ->
+                    val incoming = baselineFrom(source)
+                    val bytes = incoming.inputStream.readBytes()
+                    expectSyncFailure<IOException> {
+                        receiver.store.applyBaseline(receiver.fence, incoming.copy(sha256 = ByteArray(32), inputStream = ByteArrayInputStream(bytes)))
+                    }
+                    expectSyncFailure<IOException> {
+                        receiver.store.applyBaseline(receiver.fence, incoming.copy(inputStream = ByteArrayInputStream(bytes.copyOf(bytes.size - 1))))
+                    }
+                    assertThat(receiver.record("基准记录")).isNull()
+                    assertThat(receiver.store.state(receiver.fence, SyncLane.DATA).appliedSeq).isEqualTo(0L)
+                    val ack = receiver.store.applyBaseline(receiver.fence, incoming.copy(inputStream = ByteArrayInputStream(bytes)))
+                    assertThat(ack.appliedSeq).isEqualTo(1L)
+                    assertThat(receiver.record("基准记录")).isNotNull()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `凭据基准分块越过游标窗口并在接收端重新包装`(): Unit = runBlocking {
+        Fixture().use { sender ->
+            Fixture().use { receiver ->
+                sender.ready()
+                receiver.ready()
+                val payload = ByteArray(3 * 1024 * 1024) { (it % 251).toByte() }
+                sender.commit(mutation("大凭据", 0, lane = SyncLane.SECRET).copy(payload = payload))
+                sender.store.openBaseline(sender.fence, SyncLane.SECRET).use { source ->
+                    val baseline = baselineFrom(source)
+                    assertThat(receiver.store.applyBaseline(receiver.fence, baseline).appliedSeq).isEqualTo(1L)
+                }
+                val copy = receiver.store.readDelta(receiver.fence, SyncLane.SECRET, 0, 1)
+                    .entries.single().mutations.single().payload
+                assertThat(copy.contentEquals(payload)).isTrue()
+                assertThat(receiver.secrets.contains(SecretId("realtime_sync_aead_wrap_key_v1"))).isTrue()
+            }
+        }
+    }
+
+    @Test
+    fun `凭据开关和在途连接代次变化阻止提交与确认`(): Unit = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        Fixture(applier(SyncDomain.CREDENTIALS) { _, _ ->
+            entered.complete(Unit)
+            release.await()
+            MergeResult.MERGED
+        }).use { f ->
+            f.ready()
+            val secret = mutation("在途", 8, lane = SyncLane.SECRET)
+            val applying = async { expectSyncFailure<IllegalStateException> { f.apply(1, secret) } }
+            entered.await()
+            f.connection.incrementAndGet()
+            release.complete(Unit)
+            applying.await()
+            f.fence = f.fence.copy(connectionGeneration = f.connection.get())
+            assertThat(f.store.state(f.fence, SyncLane.SECRET).appliedSeq).isEqualTo(0L)
+            assertThat(f.count("SELECT COUNT(*) FROM sync_records WHERE lane = 2")).isEqualTo(0)
+            f.trust.setGlobalSecretsEnabled(false)
+            expectSyncFailure<SyncPolicyBlockedException> { f.apply(1, secret) }
+            expectSyncFailure<SyncPolicyBlockedException> { f.store.readDelta(f.fence, SyncLane.SECRET, 0, 100) }
+            expectSyncFailure<SyncPolicyBlockedException> { f.store.openBaseline(f.fence, SyncLane.SECRET).close() }
+            assertThat(f.store.state(f.fence, SyncLane.DATA).enabled).isTrue()
+            f.trust.setGlobalSecretsEnabled(true)
+            val disabled = f.trust.transition(f.fence.deviceId, f.fence.trustGeneration, TrustEvent.SetPeerSecretsEnabled(false))
+            f.fence = f.fence.copy(trustGeneration = disabled.trustGeneration)
+            expectSyncFailure<SyncPolicyBlockedException> { f.apply(1, secret) }
+            val active = f.trust.transition(f.fence.deviceId, f.fence.trustGeneration, TrustEvent.SetPeerSecretsEnabled(true))
+            f.fence = f.fence.copy(trustGeneration = active.trustGeneration)
+            assertThat(f.apply(1, secret).appliedSeq).isEqualTo(1L)
+        }
+    }
+
+    private class Fixture(vararg appliers: DomainApplier) : AutoCloseable {
+        val database = realtimeTestDatabase()
+        val connection = AtomicLong(1)
+        val secrets = MemoryRealtimeSecrets()
+        val aead = SecretPayloadAead(secrets)
+        private val current: (PeerFence) -> Boolean = { it.connectionGeneration == connection.get() }
+        val trust = RoomPeerTrustStore(database, RealtimeIdentityManager(secrets), { 100L }, current)
+        val store = RoomSyncOpLogStore(database, trust, aead, appliers.associateBy { it.domain }, current) { 100L }
+        lateinit var fence: PeerFence
+
+        suspend fun connect() {
+            val peer = trust.activateTestPeer(DeviceId("a".repeat(64)))
+            fence = PeerFence(peer.deviceId, peer.trustGeneration, connection.get())
+        }
+
+        suspend fun ready() {
+            connect()
+            store.seedExistingRecords { emptyList() }
+        }
+
+        suspend fun commit(mutation: Mutation) = store.commitLocal(LocalMutationBatch(mutation.lane, mutation.domain, listOf(mutation)))
+        suspend fun apply(seq: Long, mutation: Mutation) =
+            store.applyDelta(fence, DeltaBatch("远端纪元", mutation.lane, listOf(DeltaEntry(seq, listOf(mutation)))))
+
+        suspend fun record(id: String) = database.runInDatabaseTransaction { record(database, id) }
+        fun count(sql: String) = database.openHelper.readableDatabase.query(sql).use {
+            check(it.moveToFirst()) { "测试查询缺少结果" }
+            it.getInt(0)
+        }
+
+        fun blob(sql: String): ByteArray = database.openHelper.readableDatabase.query(sql).use {
+            check(it.moveToFirst()) { "测试查询缺少密文记录" }
+            it.getBlob(0)
+        }
+
+        override fun close() = database.close()
+    }
+
+    private companion object {
+        fun mutation(
+            id: String,
+            lamport: Long,
+            payload: String = "测试载荷",
+            lane: SyncLane = SyncLane.DATA,
+            domain: SyncDomain = if (lane == SyncLane.DATA) SyncDomain.SESSION else SyncDomain.CREDENTIALS,
+            writer: DeviceId = DeviceId("e".repeat(64)),
+        ) = Mutation(lane, domain, id, "字段", LamportVersion(lamport, writer, lamport), payload.encodeToByteArray())
+
+        suspend fun record(database: InfinityDatabase, id: String): String? = database.withReadSql(
+            "SELECT payload FROM sync_records WHERE lane = 1 AND entity_id = ?", arrayOf(id),
+        ) { row -> if (row.step()) row.getBlob(0).decodeToString() else null }
+
+        fun applier(domain: SyncDomain, body: suspend (SyncWriteTx, Mutation) -> MergeResult) = object : DomainApplier {
+            override val domain = domain
+            override fun validate(mutation: Mutation) = Unit
+            override suspend fun merge(tx: SyncWriteTx, mutation: Mutation) = body(tx, mutation)
+        }
+
+        fun baselineFrom(source: BaselineSource): VerifiedBaseline {
+            val bytes = source.inputStream.readBytes()
+            return VerifiedBaseline(
+                source.replicaEpoch, source.lane, source.baseSeq,
+                MessageDigest.getInstance("SHA-256").digest(bytes), ByteArrayInputStream(bytes),
+            )
+        }
+    }
+}

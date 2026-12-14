@@ -55,14 +55,14 @@ class CurrentDatabaseSchemaValidationJvmTest {
     fun productionMigrationChainFromV18PassesBothProductionGatesAtEveryVersion() {
         createLegacyDatabase()
         createCurrentDatabase(18, Mutation.NONE)
-        for (version in 18..41) {
+        for (version in 18..42) {
             for (gate in Gate.entries) {
                 val source = context.getDatabasePath("infinity_v2.db")
                 val originalBytes = source.readBytes()
                 validate(gate, version)
                 assertThat(source.readBytes()).isEqualTo(originalBytes)
             }
-            if (version < 41) migrateCurrentDatabase(version + 1)
+            if (version < 42) migrateCurrentDatabase(version + 1)
         }
     }
 
@@ -238,6 +238,7 @@ class CurrentDatabaseSchemaValidationJvmTest {
             39 -> MIGRATION_38_39_MEDIA_GENERATION
             40 -> MIGRATION_39_40
             41 -> MIGRATION_40_41
+            42 -> MIGRATION_41_42
             else -> error("数据库测试没有对应的生产迁移")
         }
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)

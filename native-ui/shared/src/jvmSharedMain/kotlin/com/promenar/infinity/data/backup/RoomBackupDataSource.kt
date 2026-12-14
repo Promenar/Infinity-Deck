@@ -6,7 +6,7 @@ import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.files.ResourceRegistryBackfill
-import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V41_IDENTITY_HASH
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V42_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
@@ -27,6 +27,7 @@ import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretMutationRevision
 import com.promenar.infinity.domain.workspace.WorkspaceInternalPaths
+import com.promenar.infinity.data.sync.realtime.store.rotateRealtimeReplicaAfterRestoreInTx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
@@ -855,6 +856,7 @@ class RoomBackupDataSource(
                 if (layerSet == null) {
                     clearAllRestorableTables()
                     insertPayload(transformed)
+                    database.rotateRealtimeReplicaAfterRestoreInTx()
                 } else replaceLayers(transformed, local!!, layerSet, validated.manifest.databaseSchemaVersion < 17)
                 if (restoredSessionIds == null || restoredSessionIds.isNotEmpty()) {
                     InteractiveInputReconciler(database).reconcileInTransaction(restoredSessionIds)
@@ -2041,8 +2043,8 @@ class RoomBackupDataSource(
             "SELECT identity_hash FROM room_master_table WHERE id = 42"
         ) { cursor -> if (cursor.step()) cursor.getString(0) else null }
         val version = database.withReadSql("PRAGMA user_version") { if (it.step()) it.getInt(0) else 0 }
-        if (version != 41 || identityHash != INFINITY_SCHEMA_V41_IDENTITY_HASH) {
-            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v41")
+        if (version != 42 || identityHash != INFINITY_SCHEMA_V42_IDENTITY_HASH) {
+            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v42")
         }
         roomBackupTables().forEach { table ->
             val columns = database.withReadSql("PRAGMA table_info(`$table`)") { cursor ->

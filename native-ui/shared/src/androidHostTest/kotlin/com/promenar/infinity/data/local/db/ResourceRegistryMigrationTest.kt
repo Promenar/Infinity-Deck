@@ -29,7 +29,7 @@ class ResourceRegistryMigrationTest {
             val workspace = WorkspaceEntity("shared", "shared", "主要目录", directory.canonicalPath, 1)
             val mount = ExternalMountEntity("mount", "参考资料", "real_path", directory.absolutePath, "reader", true, 2)
             fun open() = Room.databaseBuilder(context, InfinityDatabase::class.java, name)
-                .addMigrations(MIGRATION_40_41).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_40_41, MIGRATION_41_42).allowMainThreadQueries().build()
 
             withDatabase(open()) { db ->
                 db.workspaceDao().insert(workspace)
@@ -48,7 +48,7 @@ class ResourceRegistryMigrationTest {
             withDatabase(open()) { db ->
                 val registry = UnifiedResourceRegistry(db)
                 val sqlite = db.openHelper.writableDatabase
-                assertThat(sqlite.version).isEqualTo(41)
+                assertThat(sqlite.version).isEqualTo(42)
                 MIGRATION_40_41.migrate(sqlite)
                 registry.backfill()
                 sqlite.query("SELECT COUNT(*) FROM resources").use {
