@@ -40,11 +40,15 @@ import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
 import java.awt.EventQueue
+import java.awt.Taskbar
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
 import java.nio.file.Files
 import java.util.Locale
+import javax.imageio.ImageIO
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlin.system.exitProcess
 import kotlinx.coroutines.delay
 import org.jetbrains.skia.EncodedImageFormat
@@ -141,6 +145,13 @@ internal fun parseDesktopLaunchOptions(
     )
 }
 
+private fun loadDesktopAppIconImage(): java.awt.image.BufferedImage? = runCatching {
+    val stream = Thread.currentThread().contextClassLoader
+        ?.getResourceAsStream("icons/infinity-deck-512.png")
+        ?: DesktopLaunchOptions::class.java.getResourceAsStream("/icons/infinity-deck-512.png")
+    stream?.use { ImageIO.read(it) }
+}.getOrNull()
+
 private fun parseDesktopWorkspaceOption(raw: String): DesktopWorkspace = when (raw.lowercase(Locale.US)) {
     "chat" -> DesktopWorkspace.CHAT
     "theater" -> DesktopWorkspace.THEATER
@@ -163,6 +174,18 @@ fun main(args: Array<String>) {
 
     System.setProperty("apple.laf.useScreenMenuBar", "true")
     System.setProperty("apple.awt.application.name", "Infinity Deck")
+    val appIconImage = loadDesktopAppIconImage()
+    // 打包后的 .app 由 macOS 原生读取 CFBundleIconFile（多分辨率 .icns）；仅在开发直跑（无 jpackage.app-path）时补设 Dock 图标。
+    if (appIconImage != null && System.getProperty("jpackage.app-path").isNullOrBlank()) {
+        runCatching {
+            if (Taskbar.isTaskbarSupported()) {
+                val taskbar = Taskbar.getTaskbar()
+                if (taskbar.isSupported(Taskbar.Feature.ICON_IMAGE)) {
+                    taskbar.iconImage = appIconImage
+                }
+            }
+        }
+    }
     MacChromeBridge.load()
     WkBridgeNative.load()
     MacPtyBridge.load()
@@ -194,9 +217,13 @@ fun main(args: Array<String>) {
             }
             val bypassOnboarding = options.verificationFixture || options.workspaceExplicit
             application(exitProcessOnExit = false) {
+                val windowIcon = remember(appIconImage) {
+                    appIconImage?.toComposeImageBitmap()?.let(::BitmapPainter)
+                }
                 Window(
                     onCloseRequest = ::exitApplication,
                     title = "Infinity Deck",
+                    icon = windowIcon,
                     state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
                 ) {
                     val localeTag by activeGraph.platformServices.localeController.languageTag.collectAsState()

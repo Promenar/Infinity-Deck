@@ -93,6 +93,7 @@ compose.desktop.application {
         modules("java.logging", "java.naming", "java.net.http", "java.management", "java.security.jgss", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.unsupported")
         macOS {
             bundleID = "com.promenar.infinity.desktop"
+            iconFile.set(rootProject.layout.projectDirectory.file("../assets/branding/infinity-deck-macos.icns"))
             // CMP 自行写入 LSMinimumSystemVersion，保持生成的 plist 只有一个对应键。
             minimumSystemVersion = "13.0"
             infoPlist {

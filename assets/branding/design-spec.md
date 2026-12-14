@@ -19,6 +19,8 @@
 | `infinity-glow-master.png` | 1254 × 1254 | 彩色前景母版，只作 `GlowIcon.java` 的输入，不直接进入构建 |
 | `launcher-foreground/{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}.png` | 108dp，依次 108 / 162 / 216 / 324 / 432 像素 | 自适应图标前景，构建时复制为各密度的 `ic_launcher_foreground.png` |
 | `infinity-glow-icon.png` | 512 × 512 | README 与对外展示图：深蓝径向渐变圆角底，取中心 72dp 可见区 |
+| `infinity-deck-macos.icns` | 16–1024 多档（10 尺寸） | macOS 桌面应用图标（`:desktopApp` 打包 `CFBundleIconFile`）：按 Apple 824/1024 连续圆角网格、柔和 Dock 投影与细高光内描边由 `GlowIcon.java` + `iconutil` 确定性生成 |
+| `native-ui/desktopApp/src/main/resources/icons/infinity-deck-512.png` | 512 × 512 | macOS 桌面端窗口图标与开发态 Dock 图标，与 `.icns` 512px 档同源 |
 | `infinity-dots-master.svg` | 108 × 108 | 自适应图标背景：只使用其中 `background` 分组的满幅径向渐变路径；`foreground` 分组保留为生成器输出，构建不再使用 |
 | `infinity-dots-monochrome.svg` | 108 × 108 | Android 13+ 主题图标：4 条点线、点更大，单条纯黑路径，由桌面着色 |
 | `infinity-notification.svg` | 24 × 24 | 通知栏小图标：沿无穷中心线的 2dp 实线描边，四周留 2dp；小尺寸下点阵会糊成一团，所以不用点阵 |
