@@ -235,9 +235,11 @@ internal fun ModelInfo.withRecordedUserEdits(previous: ModelInfo): ModelInfo {
         if (contextLength != previous.contextLength) add("contextLength")
         if (maxOutputTokens != previous.maxOutputTokens) add("maxOutputTokens")
         if (mediaSettings != previous.mediaSettings) add("mediaSettings")
+        if (reasoningConfig != previous.reasoningConfig) add("reasoningConfig")
     }
-    val userFields = previous.userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS) +
-        userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS) + changedFields
+    // 提交中的思考标记只表示本次改动，合并后再按实际配置记录覆写。
+    val inheritedFields = (previous.userEditedFields + userEditedFields).intersect(USER_EDITABLE_MODEL_FIELDS)
+    val userFields = (inheritedFields - "reasoningConfig") + changedFields
     val chatSupport = when {
         disablesChatEndpoint(userFields) -> SupportState.UNSUPPORTED
         previous.disablesChatEndpoint(previous.userEditedFields) && chatEndpointCompatible == SupportState.UNSUPPORTED -> {
@@ -248,7 +250,7 @@ internal fun ModelInfo.withRecordedUserEdits(previous: ModelInfo): ModelInfo {
         }
         else -> chatEndpointCompatible
     }
-    return copy(userEditedFields = userFields.withReasoningEdit(reasoningConfig), chatEndpointCompatible = chatSupport)
+    return copy(userEditedFields = userFields, chatEndpointCompatible = chatSupport)
 }
 
 internal fun Set<String>.withReasoningEdit(config: ModelReasoningConfig?): Set<String> =

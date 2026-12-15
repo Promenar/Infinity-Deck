@@ -1260,7 +1260,7 @@ class ProviderManager private constructor(
         _providerModels.update { models ->
             models.map { current ->
                 if (current.id != submitted.id) return@map current
-                val updated = current.copy(
+                val applied = current.copy(
                     remoteModelId = if ("remoteModelId" in submittedFields) {
                         submitted.remoteModelId.trim().ifBlank { current.remoteModelId }
                     } else {
@@ -1285,9 +1285,16 @@ class ProviderManager private constructor(
                     } else {
                         current.maxOutputTokens
                     },
-                    reasoningConfig = if ("reasoningConfig" in submittedFields) submitted.reasoningConfig else current.reasoningConfig,
+                    reasoningConfig = if ("reasoningConfig" in submittedFields) {
+                        submitted.reasoningConfig?.takeIf { it.isEffectiveOverride() }
+                    } else {
+                        current.reasoningConfig
+                    },
                     userEditedFields = submittedFields,
                 ).withRecordedUserEdits(current).withCustomPricing(current.customPricing)
+                val updated = applied.copy(
+                    userEditedFields = applied.userEditedFields.withReasoningEdit(applied.reasoningConfig),
+                )
                 if (updated != current) changed = true
                 updated
             }

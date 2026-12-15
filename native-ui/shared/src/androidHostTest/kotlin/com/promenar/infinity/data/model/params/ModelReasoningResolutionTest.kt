@@ -85,6 +85,55 @@ class ModelReasoningResolutionTest {
     }
 
     @Test
+    fun `多档位覆写和服务声明为布尔方言家族选择强度字段`() {
+        val endpoint = "https://vllm.example/v1"
+        val levels = listOf("low", "medium", "high")
+        val config = ModelReasoningConfig(ModelReasoningControlMode.LEVELS, ModelReasoningWireMode.AUTO, levels)
+        for (model in listOf("gemma-4-31b-it-uncensored", "qwen4-35b-a3b")) {
+            val support = requireNotNull(resolveModelParameterProfile(compat, model, endpoint, config).reasoning)
+            assertEquals(ReasoningDialect.EFFORT, support.dialect, model)
+            assertEquals(ReasoningEffort.LOW, support.effective(ReasoningEffort.LOW), model)
+        }
+
+        val declared = ProviderReasoningMetadata(supportedEfforts = levels)
+        val endpoints = listOf(
+            "gemma-4-31b-it-uncensored" to endpoint,
+            "qwen3-8b" to endpoint,
+            "qwen3-8b" to "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "gemma-4-31b-it-uncensored" to "http://127.0.0.1:11434/v1",
+        )
+        for ((model, baseUrl) in endpoints) {
+            val support = requireNotNull(resolveModelParameterProfile(compat, model, baseUrl, providerReasoning = declared).reasoning)
+            assertEquals(ReasoningDialect.EFFORT, support.dialect, "$model / $baseUrl")
+            assertEquals(listOf(ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH), support.levels)
+        }
+    }
+
+    @Test
+    fun `多档位覆写和服务声明保留协议支持的厂商方言`() {
+        val levels = listOf("low", "medium", "high")
+        val config = ModelReasoningConfig(ModelReasoningControlMode.LEVELS, levels = levels)
+        val declared = ProviderReasoningMetadata(supportedEfforts = levels)
+        val cases = listOf(
+            Triple(ProtocolType.Google_Gemini, "gemini-2.5-pro", ReasoningDialect.GEMINI_BUDGET),
+            Triple(ProtocolType.Google_Gemini, "gemini-3-pro-preview", ReasoningDialect.GEMINI_LEVEL),
+            Triple(ProtocolType.Google_VertexAI, "gemini-2.5-pro", ReasoningDialect.GEMINI_BUDGET),
+            Triple(ProtocolType.Zhipu_GLM, "glm-5.2", ReasoningDialect.THINKING_TYPE),
+            Triple(ProtocolType.Doubao_ByteDance, "deepseek-v4-flash", ReasoningDialect.THINKING_TYPE),
+            Triple(ProtocolType.Anthropic_Messages, "claude-3-7-sonnet-20250219", ReasoningDialect.CLAUDE),
+        )
+        for ((protocol, model, dialect) in cases) {
+            val label = "$model / $protocol"
+            val overridden = resolveModelParameterProfile(protocol, model, "", modelReasoningConfig = config)
+            val advertised = resolveModelParameterProfile(protocol, model, "", providerReasoning = declared)
+            assertEquals(dialect, overridden.reasoning?.dialect, label)
+            assertEquals(dialect, advertised.reasoning?.dialect, label)
+        }
+        assertEquals(ReasoningDialect.LOCAL_TEMPLATE,
+            resolveModelParameterProfile(local, "gemma-4-31b-it-uncensored", modelReasoningConfig = config).reasoning?.dialect)
+    }
+
+    @Test
     fun `自动摘要覆盖可调 固定 未知与不支持`() {
         fun summary(id: String, marked: Boolean = false, metadata: ProviderReasoningMetadata? = null) =
             describeAutoReasoning(compat, id, null, marked, metadata, null)

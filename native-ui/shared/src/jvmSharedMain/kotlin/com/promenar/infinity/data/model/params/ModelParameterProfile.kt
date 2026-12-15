@@ -177,8 +177,7 @@ private fun declaredReasoning(
         val default = ReasoningEffort.fromWireName(metadata.defaultEffort?.trim()?.lowercase())
             ?.takeIf { it != OFF || canDisable }
             ?: if (metadata.defaultEnabled == false && canDisable) OFF else preferredLevel(levels)
-        val dialect = familySupport?.dialect?.takeIf { protocol.canExpress(it) } ?: levelsDialect(protocol, null)
-        val support = ReasoningSupport(dialect, levels, canDisable, default)
+        val support = ReasoningSupport(levelsDialect(protocol, familySupport), levels, canDisable, default)
         return support to (default != OFF)
     }
     if (!canDisable) return null to true
@@ -190,11 +189,21 @@ private fun declaredReasoning(
 
 private fun preferredLevel(levels: List<ReasoningEffort>): ReasoningEffort = M.takeIf { it in levels } ?: levels.first()
 
-private fun levelsDialect(protocol: ProtocolType, familySupport: ReasoningSupport?): ReasoningDialect = when (protocol) {
-    ProtocolType.Local -> ReasoningDialect.LOCAL_TEMPLATE
-    ProtocolType.Anthropic_Messages -> ReasoningDialect.CLAUDE
-    ProtocolType.Google_Gemini, ProtocolType.Google_VertexAI -> ReasoningDialect.GEMINI_LEVEL
-    else -> familySupport?.dialect?.takeIf { protocol.canExpress(it) } ?: ReasoningDialect.EFFORT
+private fun ReasoningDialect.supportsLevels(): Boolean = when (this) {
+    ReasoningDialect.EFFORT, ReasoningDialect.THINKING_TYPE, ReasoningDialect.CLAUDE,
+    ReasoningDialect.GEMINI_LEVEL, ReasoningDialect.GEMINI_BUDGET -> true
+    ReasoningDialect.ENABLE_THINKING, ReasoningDialect.CHAT_TEMPLATE_ENABLE_THINKING,
+    ReasoningDialect.OLLAMA_THINK, ReasoningDialect.LOCAL_TEMPLATE, ReasoningDialect.CLAUDE_BUDGET -> false
+}
+
+private fun levelsDialect(protocol: ProtocolType, familySupport: ReasoningSupport?): ReasoningDialect {
+    val familyDialect = familySupport?.dialect?.takeIf { it.supportsLevels() && protocol.canExpress(it) }
+    return when (protocol) {
+        ProtocolType.Local -> ReasoningDialect.LOCAL_TEMPLATE
+        ProtocolType.Anthropic_Messages -> ReasoningDialect.CLAUDE
+        ProtocolType.Google_Gemini, ProtocolType.Google_VertexAI -> familyDialect ?: ReasoningDialect.GEMINI_LEVEL
+        else -> familyDialect ?: ReasoningDialect.EFFORT
+    }
 }
 
 private fun toggleDialect(
