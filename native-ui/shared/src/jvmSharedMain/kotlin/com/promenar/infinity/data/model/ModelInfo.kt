@@ -6,6 +6,8 @@ import com.promenar.infinity.data.model.catalog.ModelWorkload
 import com.promenar.infinity.data.model.catalog.ResolvedModelMetadata
 import com.promenar.infinity.data.model.catalog.MetadataSource
 import com.promenar.infinity.data.model.catalog.ModelMetadataOverride
+import com.promenar.infinity.data.model.params.LocalReasoningProfile
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
 import com.promenar.infinity.data.remote.stableModelId
 
 
@@ -19,6 +21,7 @@ internal val USER_EDITABLE_MODEL_FIELDS = setOf(
     "maxOutputTokens",
     "mediaSettings",
     "pricing",
+    "reasoningConfig",
 )
 
 data class ModelInfo(
@@ -52,6 +55,8 @@ data class ModelInfo(
     val mediaSettings: MediaModelSettings? = null,
     val mediaSettingsInvalid: Boolean = false,
     val customPricing: ModelPricing? = null,
+    val reasoningConfig: ModelReasoningConfig? = null,
+    val localReasoning: LocalReasoningProfile? = null,
 )
 
 internal fun ResolvedModelMetadata.toLegacyType(): String = mediaModelPreset(remoteModelId)?.group?.name?.lowercase() ?: when (workload) {
@@ -215,7 +220,7 @@ internal fun ModelInfo.mergeResolvedMetadata(resolved: ResolvedModelMetadata): M
         autoMetadataFingerprint = resolved.autoFingerprint(),
         metadataSourceByField = resolved.sourceByField,
         metadataDiagnostics = resolved.diagnostics,
-        userEditedFields = userFields,
+        userEditedFields = userFields.withReasoningEdit(reasoningConfig),
         customPricing = customPricing.takeIf { "pricing" in userFields },
         mediaSettings = mediaSettings?.withKnownPresetId(remoteModelId),
     )
@@ -243,8 +248,11 @@ internal fun ModelInfo.withRecordedUserEdits(previous: ModelInfo): ModelInfo {
         }
         else -> chatEndpointCompatible
     }
-    return copy(userEditedFields = userFields, chatEndpointCompatible = chatSupport)
+    return copy(userEditedFields = userFields.withReasoningEdit(reasoningConfig), chatEndpointCompatible = chatSupport)
 }
+
+internal fun Set<String>.withReasoningEdit(config: ModelReasoningConfig?): Set<String> =
+    if (config?.isEffectiveOverride() == true) this + "reasoningConfig" else this - "reasoningConfig"
 
 internal fun ModelInfo.migrateLegacyMetadata(
     resolved: ResolvedModelMetadata,

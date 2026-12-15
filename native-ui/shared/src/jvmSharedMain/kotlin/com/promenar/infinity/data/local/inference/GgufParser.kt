@@ -15,13 +15,17 @@ data class GgufMetadata(
     val parameterCount: String = "",
     val vocabSize: Int = 0,
     val modelName: String = "",
-    val poolingType: Int? = null
+    val poolingType: Int? = null,
+    val chatTemplate: String? = null,
 )
 
 object GgufParser {
 
     private const val GGUF_MAGIC = "GGUF"
     private const val MAX_KV_PAIRS = 10_000L
+    private const val MAX_STRING_BYTES = 65_536L
+    private const val MAX_CHAT_TEMPLATE_BYTES = 262_144L
+    private const val CHAT_TEMPLATE_KEY = "tokenizer.chat_template"
 
     private val TYPE_SIZES = longArrayOf(
         1, 1, 2, 2, 4, 4, 4, 1,
@@ -51,7 +55,11 @@ object GgufParser {
             for (i in 0 until limit) {
                 val key = readString(raf, use64)
                 val valueType = readLeUInt32(raf).toInt()
-                raw[key] = readValue(raf, valueType, use64)
+                raw[key] = if (key == CHAT_TEMPLATE_KEY && valueType == 8) {
+                    readString(raf, use64, MAX_CHAT_TEMPLATE_BYTES)
+                } else {
+                    readValue(raf, valueType, use64)
+                }
             }
 
             return buildResult(version, raw, file.nameWithoutExtension)
@@ -61,9 +69,9 @@ object GgufParser {
     private fun readCount(raf: RandomAccessFile, use64: Boolean): Long =
         if (use64) readLeInt64(raf) else readLeUInt32(raf)
 
-    private fun readString(raf: RandomAccessFile, use64: Boolean): String {
+    private fun readString(raf: RandomAccessFile, use64: Boolean, maxBytes: Long = MAX_STRING_BYTES): String {
         val len = readCount(raf, use64)
-        require(len in 0..65536) { "String length out of range: $len" }
+        require(len in 0..maxBytes) { "String length out of range: $len" }
         val buf = ByteArray(len.toInt())
         raf.readFully(buf)
         return String(buf, StandardCharsets.UTF_8)
@@ -205,6 +213,7 @@ object GgufParser {
             vocabSize = vocabSize,
             modelName = modelName,
             poolingType = (archKey(raw, arch, "pooling_type") as? Number)?.toInt(),
+            chatTemplate = raw[CHAT_TEMPLATE_KEY] as? String,
         )
     }
 

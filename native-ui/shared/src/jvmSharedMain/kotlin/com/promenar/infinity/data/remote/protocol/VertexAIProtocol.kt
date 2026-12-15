@@ -1,5 +1,8 @@
 package com.promenar.infinity.data.remote.protocol
 
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
+
 import com.promenar.infinity.data.remote.applySessionRequestHeaders
 import com.promenar.infinity.data.remote.observeFirstByte
 
@@ -37,6 +40,8 @@ class VertexAIProtocol(
     httpClient: HttpClient? = null,
     useBuiltInProxy: Boolean = false,
     providerId: String? = null,
+    private val modelReasoningConfig: ModelReasoningConfig? = null,
+    private val providerReasoning: ProviderReasoningMetadata? = null,
 ) : LlmProtocol {
 
     override val protocolType: ProtocolType = ProtocolType.Google_VertexAI
@@ -329,7 +334,10 @@ class VertexAIProtocol(
     }
 
     private fun buildRequestBody(request: PromptRequest): String =
-        GeminiContentCodec.buildRequestBody(request, json, isVertex = true)
+        GeminiContentCodec.buildRequestBody(
+            request, json, isVertex = true, modelReasoningConfig = modelReasoningConfig,
+            providerReasoning = providerReasoning, defaultModel = model,
+        )
 
     private fun normalizeError(e: Exception): StreamChunk.Error {
         val normalized = ErrorNormalizer.normalize(e)

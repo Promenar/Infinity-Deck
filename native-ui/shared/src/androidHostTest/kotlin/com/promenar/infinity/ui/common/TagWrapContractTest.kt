@@ -29,6 +29,8 @@ class TagWrapContractTest {
         "settings/AgentSkillsSection.kt",
         // 模型编辑页仅含 9 项固定枚举类型（两行全可见防横向裁切）与至多 9 项固定能力微标摘要。
         "settings/ModelEditorScreen.kt",
+        // 模型思考控制「可选档位」仅含至多 6 项固定枚举强度微标摘要，窄屏大字号下自动折行防裁切。
+        "settings/ModelReasoningSettings.kt",
         // 提供商下拉预设行与已选摘要行仅含品牌名与至多 2 枚固定权益微标，窄屏大字号下自动折行防挤压。
         "settings/ProviderFormScreen.kt",
         // 内置代理状态卡仅含状态标题与至多 2 枚固定模式/计数徽标，窄屏大字号下自动折行防挤压。

@@ -1,5 +1,8 @@
 package com.promenar.infinity.data.generation
 
+import com.promenar.infinity.data.remote.UnifiedProviderConfig
+import com.promenar.infinity.data.remote.withModelReasoning
+
 import com.promenar.infinity.data.generation.ContextCompactionOutcome.Failure
 import com.promenar.infinity.data.generation.ContextCompactionOutcome.Success
 import com.promenar.infinity.data.model.TokenUsage
@@ -90,23 +93,24 @@ internal class RoutedToolResultSummarizer(
         }
         val remoteModelId = route.remoteModelId?.takeIf(String::isNotBlank)
             ?: return@withContext Failure(ContextCompactionFailureReason.ROUTE_UNAVAILABLE)
-        val effort = summaryReasoningEffort(route.protocolType, remoteModelId)
+        val effort = summaryReasoningEffort(route.protocolType, remoteModelId, route.config)
         val usage = RequestUsage()
         var streamFailure: ContextCompactionFailureReason? = null
         try {
             val rawContent = if (route.useLocalProvider) {
+                val request = PromptRequest(
+                    messages = messages,
+                    model = remoteModelId,
+                    maxTokens = prompt.maxTokens,
+                    reasoningEffort = effort,
+                    toolChoice = ProtocolToolChoice.NONE,
+                    stream = false,
+                    webSearch = false,
+                    enableGeminiSearch = false,
+                    sessionId = prompt.sessionId,
+                )
                 val response = localProviderFactory(remoteModelId).sendPromptSync(
-                    PromptRequest(
-                        messages = messages,
-                        model = remoteModelId,
-                        maxTokens = prompt.maxTokens,
-                        reasoningEffort = effort,
-                        toolChoice = ProtocolToolChoice.NONE,
-                        stream = false,
-                        webSearch = false,
-                        enableGeminiSearch = false,
-                        sessionId = prompt.sessionId,
-                    ),
+                    route.config?.let { request.withModelReasoning(it) } ?: request,
                 )
                 response.usage?.let(usage::include)
                 usage.reportedUsage()?.let { onUsage?.invoke(it) }
@@ -207,8 +211,15 @@ internal class RoutedToolResultSummarizer(
 }
 
 /** 可关闭时关闭思考，必需思考时选最低合法档位；未知模型由协议适配层省略字段。 */
-internal fun summaryReasoningEffort(protocolType: ProtocolType?, modelId: String): ReasoningEffort {
-    val support = protocolType?.let { resolveModelParameterProfile(it, modelId).reasoning }
+internal fun summaryReasoningEffort(
+    protocolType: ProtocolType?,
+    modelId: String,
+    config: UnifiedProviderConfig? = null,
+): ReasoningEffort {
+    val support = protocolType?.let {
+        resolveModelParameterProfile(it, modelId, config?.baseUrl, config?.modelReasoningConfig,
+            config?.providerReasoning, config?.localReasoning).reasoning
+    }
     return if (support?.canDisable == false) support.levels.minOrNull() ?: ReasoningEffort.NONE
     else ReasoningEffort.NONE
 }

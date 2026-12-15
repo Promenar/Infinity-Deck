@@ -69,15 +69,38 @@ interface ProviderRequestRouter {
                 location = config.location,
                 useBuiltInProxy = config.useBuiltInProxy,
                 providerId = route.providerId,
+                modelReasoningConfig = config.modelReasoningConfig,
+                providerReasoning = config.providerReasoning,
+                localReasoning = config.localReasoning,
             )
         },
     ): LlmProtocol = if (resolved.config.protocolType == ProtocolType.Local) {
-        rawProtocolFactory(resolved)
+        val protocol = rawProtocolFactory(resolved)
+        val config = resolved.config
+        if (config.modelReasoningConfig == null && config.localReasoning == null) protocol
+        else object : LlmProtocol by protocol {
+            override suspend fun sendPrompt(request: PromptRequest): Flow<StreamChunk> =
+                protocol.sendPrompt(request.withModelReasoning(config))
+
+            override suspend fun sendPromptSync(request: PromptRequest): PromptResponse =
+                protocol.sendPromptSync(request.withModelReasoning(config))
+        }
     } else {
         SessionHeaderRoutedProtocol(rawProtocolFactory(resolved), resolved, this, defaultSessionId)
     }
 
     suspend fun sessionHeaders(resolved: ResolvedProviderModel, sessionId: String?): SessionRequestHeaders? = null
+}
+
+/** 将模型路由参数传给由调用方自行构造协议的路径。 */
+internal fun PromptRequest.withModelReasoning(config: UnifiedProviderConfig): PromptRequest {
+    if (model.isNotBlank() && config.defaultModel.isNotBlank() && model != config.defaultModel) return this
+    if (config.modelReasoningConfig == null && config.providerReasoning == null && config.localReasoning == null) return this
+    return copy(
+        modelReasoningConfig = config.modelReasoningConfig ?: modelReasoningConfig,
+        providerReasoning = config.providerReasoning ?: providerReasoning,
+        localReasoning = config.localReasoning ?: localReasoning,
+    )
 }
 
 /**
@@ -125,7 +148,7 @@ internal class SessionHeaderRoutedProtocol(
     )
 
     private suspend fun PromptRequest.withObservedRoute(diagnostic: LlmRequestDiagnostic): PromptRequest =
-        withResolvedSessionHeaders().also { routed ->
+        withResolvedSessionHeaders().withModelReasoning(resolved.config).also { routed ->
             diagnostic.route(resolved.config.protocolType, routed.sessionHeaders?.name)
         }
 }

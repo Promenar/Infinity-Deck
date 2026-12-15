@@ -3,6 +3,7 @@ package com.promenar.infinity.data.generation
 import com.promenar.infinity.data.remote.ProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.UnifiedLlmClient
+import com.promenar.infinity.data.remote.UnifiedProviderConfig
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ internal data class ChatProviderRoute(
     /** 云端接口的主机名，用于判断请求是否发往 tailnet；本地模型为 null。 */
     val endpointHost: String? = null,
     val protocolType: ProtocolType? = null,
+    val config: UnifiedProviderConfig? = null,
 )
 
 internal sealed interface ChatRoutePreparation<out T> {
@@ -43,6 +45,7 @@ internal class ChatProviderRouteGate(
                 useLocalProvider = local,
                 modelId = resolved.modelId,
                 protocolType = resolved.config.protocolType,
+                config = resolved.config,
                 endpointHost = if (local) null else runCatching { java.net.URI(resolved.config.baseUrl).host }.getOrNull(),
             )
         }

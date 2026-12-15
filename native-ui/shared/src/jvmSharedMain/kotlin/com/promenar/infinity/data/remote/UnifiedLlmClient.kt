@@ -1,5 +1,9 @@
 package com.promenar.infinity.data.remote
 
+import com.promenar.infinity.data.model.params.LocalReasoningProfile
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
+
 import com.promenar.infinity.data.remote.lifecycle.ToolCallLifecycleHandler
 import com.promenar.infinity.data.remote.middleware.LlmMiddleware
 import com.promenar.infinity.data.remote.middleware.LlmMiddlewareChain
@@ -39,6 +43,9 @@ data class UnifiedProviderConfig(
     val sessionHeaderName: String? = null,
     val useBuiltInProxy: Boolean = false,
     val providerId: String? = null,
+    val modelReasoningConfig: ModelReasoningConfig? = null,
+    val providerReasoning: ProviderReasoningMetadata? = null,
+    val localReasoning: LocalReasoningProfile? = null,
 ) {
     override fun toString(): String =
         "UnifiedProviderConfig(protocolType=$protocolType, " +
@@ -85,6 +92,9 @@ class UnifiedLlmClient private constructor(
                 location = config.location,
                 useBuiltInProxy = config.useBuiltInProxy,
                 providerId = config.providerId,
+                modelReasoningConfig = config.modelReasoningConfig,
+                providerReasoning = config.providerReasoning,
+                localReasoning = config.localReasoning,
             )
         },
         sessionIdentifier: suspend (String) -> String? = { null },
@@ -141,7 +151,7 @@ class UnifiedLlmClient private constructor(
             streamTimeout = finalParams.streamTimeout,
             sessionHeaders = resolveSessionRequestHeaders(providerConfig.sessionHeaderName, config.sessionId, sessionIdentifier),
             latencyTrace = config.latencyTrace,
-        )
+        ).withModelReasoning(providerConfig)
         diagnostic.modelId = routeModelId?.takeIf { finalParams.model == providerConfig.defaultModel } ?: finalParams.model
         diagnostic.route(providerConfig.protocolType, request.sessionHeaders?.name)
 

@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.local.inference
 
+import com.promenar.infinity.data.model.params.LocalReasoningProfile
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +39,10 @@ data class SlotState(
     val modelSize: String = "",
     val quantization: String = "",
     val contextSize: Int = 0,
-    val error: String? = null
+    val error: String? = null,
+    val architecture: String = "",
+    val chatTemplate: String? = null,
+    val localReasoning: LocalReasoningProfile? = null,
 )
 
 class LocalInferenceEngine internal constructor(
@@ -94,6 +99,11 @@ class LocalInferenceEngine internal constructor(
                 backend.loadModel(modelPath, config).also { result ->
                     result.onSuccess {
                         val effectiveCtx = backend.contextSize.takeIf { it > 0 } ?: config.contextSize
+                        val metadata = runCatching { GgufParser.parse(modelPath) }.getOrNull()
+                        val localReasoning = LocalChatTemplateReasoningDetector.detect(
+                            metadata?.chatTemplate, metadata?.architecture.orEmpty(),
+                            listOfNotNull(metadata?.modelName, fileName).joinToString(" "),
+                        )
                         stateField.value = SlotState(
                             modelPath = modelPath,
                             isLoaded = true,
@@ -104,6 +114,9 @@ class LocalInferenceEngine internal constructor(
                             modelSize = formatFileSize(sizeBytes),
                             quantization = detectQuantization(fileName),
                             contextSize = effectiveCtx,
+                            architecture = metadata?.architecture.orEmpty(),
+                            chatTemplate = metadata?.chatTemplate,
+                            localReasoning = localReasoning,
                         )
                         onStateChanged?.invoke()
                     }.onFailure { e ->

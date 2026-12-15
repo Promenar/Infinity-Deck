@@ -18,6 +18,9 @@ enum class ReasoningDialect {
     THINKING_TYPE,
     /** `enable_thinking` 开关（通义千问混合思考模型）。 */
     ENABLE_THINKING,
+    CHAT_TEMPLATE_ENABLE_THINKING,
+    OLLAMA_THINK,
+    LOCAL_TEMPLATE,
 }
 
 data class ReasoningSupport(
@@ -102,30 +105,162 @@ fun resolveModelParameterProfile(
     protocolType: ProtocolType,
     remoteModelId: String,
     baseUrl: String? = null,
+    modelReasoningConfig: ModelReasoningConfig? = null,
+    providerReasoning: ProviderReasoningMetadata? = null,
+    localReasoning: LocalReasoningProfile? = null,
 ): ModelParameterProfile {
     val id = normalizeModelId(remoteModelId)
     val family = MODEL_FAMILIES.firstOrNull { it.pattern.containsMatchIn(id) }
-    val support = family?.reasoning?.takeIf { protocolType.canExpress(it.dialect) }
+    val familySupport = familyReasoning(protocolType, id, baseUrl, family)
+    val configuredEndpoint = baseUrl?.trim()?.ifEmpty { protocolType.defaultBaseUrl }
+    val (reasoning, thinksByDefault) = when {
+        modelReasoningConfig?.isEffectiveOverride() == true ->
+            overrideReasoning(protocolType, configuredEndpoint, modelReasoningConfig, familySupport)
+        protocolType == ProtocolType.Local && localReasoning != null ->
+            localReasoning.support to localReasoning.thinksByDefault
+        protocolType != ProtocolType.Local && providerReasoning != null ->
+            declaredReasoning(protocolType, configuredEndpoint, providerReasoning, family, familySupport)
+                ?: (familySupport to (familySupport?.thinks(null) ?: false))
+        else -> familySupport to (familySupport?.thinks(null) ?: false)
+    }
     val protocolUnsupported = protocolType.unsupportedSampling()
     return ModelParameterProfile(
-        reasoning = support,
-        thinksByDefault = family?.reasoning?.let { it.thinks(null) } ?: false,
+        reasoning = reasoning?.takeIf { protocolType.canExpress(it.dialect) },
+        thinksByDefault = thinksByDefault,
         protocolUnsupported = protocolUnsupported,
         unsupported = family?.unsupported.orEmpty() - protocolUnsupported,
         unsupportedWhileThinking = family?.unsupportedWhileThinking.orEmpty() - protocolUnsupported,
-        officialEndpoint = protocolType == ProtocolType.Google_Gemini || protocolType == ProtocolType.Google_VertexAI ||
+        officialEndpoint = protocolType != ProtocolType.Local &&
+            (protocolType == ProtocolType.Google_Gemini || protocolType == ProtocolType.Google_VertexAI ||
             family == null || baseUrl == null ||
-            isVendorEndpoint(baseUrl.trim().ifEmpty { protocolType.defaultBaseUrl }, family.domains),
+            isVendorEndpoint(baseUrl.trim().ifEmpty { protocolType.defaultBaseUrl }, family.domains)),
     )
+}
+
+private fun overrideReasoning(
+    protocol: ProtocolType,
+    baseUrl: String?,
+    config: ModelReasoningConfig,
+    familySupport: ReasoningSupport?,
+): Pair<ReasoningSupport?, Boolean> {
+    if (config.mode == ModelReasoningControlMode.NONE) return null to false
+    val toggle = config.mode == ModelReasoningControlMode.TOGGLE
+    val levels = if (toggle) emptyList() else config.normalizedLevels().ifEmpty { listOf(L, M, H) }
+    val dialect = when (config.wireMode) {
+        ModelReasoningWireMode.AUTO -> if (toggle) toggleDialect(protocol, baseUrl) else levelsDialect(protocol, familySupport)
+        ModelReasoningWireMode.REASONING_EFFORT -> ReasoningDialect.EFFORT
+        ModelReasoningWireMode.THINKING_TYPE -> ReasoningDialect.THINKING_TYPE
+        ModelReasoningWireMode.ENABLE_THINKING -> ReasoningDialect.ENABLE_THINKING
+        ModelReasoningWireMode.CHAT_TEMPLATE_ENABLE_THINKING -> ReasoningDialect.CHAT_TEMPLATE_ENABLE_THINKING
+        ModelReasoningWireMode.OLLAMA_THINK -> ReasoningDialect.OLLAMA_THINK
+        ModelReasoningWireMode.LOCAL_TEMPLATE -> ReasoningDialect.LOCAL_TEMPLATE
+    }
+    val default = if (toggle) {
+        if (config.defaultEnabled) H else OFF
+    } else {
+        preferredLevel(levels)
+    }
+    return ReasoningSupport(dialect, levels, toggle || config.canDisable, default) to (default != OFF)
+}
+
+private fun declaredReasoning(
+    protocol: ProtocolType,
+    baseUrl: String?,
+    metadata: ProviderReasoningMetadata,
+    family: ModelFamily?,
+    familySupport: ReasoningSupport?,
+): Pair<ReasoningSupport?, Boolean>? {
+    if (metadata.supported == false) return null to false
+    val levels = normalizeReasoningLevels(metadata.supportedEfforts)
+    val canDisable = metadata.mandatory != true
+    if (levels.isNotEmpty()) {
+        val default = ReasoningEffort.fromWireName(metadata.defaultEffort?.trim()?.lowercase())
+            ?.takeIf { it != OFF || canDisable }
+            ?: if (metadata.defaultEnabled == false && canDisable) OFF else preferredLevel(levels)
+        val dialect = familySupport?.dialect?.takeIf { protocol.canExpress(it) } ?: levelsDialect(protocol, null)
+        val support = ReasoningSupport(dialect, levels, canDisable, default)
+        return support to (default != OFF)
+    }
+    if (!canDisable) return null to true
+    if (family != null || (metadata.supported != true && !metadata.acceptsReasoningParam)) return null
+    val default = if (metadata.defaultEnabled == false) OFF else H
+    val support = ReasoningSupport(toggleDialect(protocol, baseUrl, useVendorThinkingType = false), emptyList(), canDisable, default)
+    return support to (default != OFF)
+}
+
+private fun preferredLevel(levels: List<ReasoningEffort>): ReasoningEffort = M.takeIf { it in levels } ?: levels.first()
+
+private fun levelsDialect(protocol: ProtocolType, familySupport: ReasoningSupport?): ReasoningDialect = when (protocol) {
+    ProtocolType.Local -> ReasoningDialect.LOCAL_TEMPLATE
+    ProtocolType.Anthropic_Messages -> ReasoningDialect.CLAUDE
+    ProtocolType.Google_Gemini, ProtocolType.Google_VertexAI -> ReasoningDialect.GEMINI_LEVEL
+    else -> familySupport?.dialect?.takeIf { protocol.canExpress(it) } ?: ReasoningDialect.EFFORT
+}
+
+private fun toggleDialect(
+    protocol: ProtocolType,
+    baseUrl: String?,
+    useVendorThinkingType: Boolean = true,
+): ReasoningDialect = when (protocol) {
+    ProtocolType.Local -> ReasoningDialect.LOCAL_TEMPLATE
+    ProtocolType.Anthropic_Messages -> ReasoningDialect.THINKING_TYPE
+    ProtocolType.Google_Gemini, ProtocolType.Google_VertexAI -> ReasoningDialect.GEMINI_BUDGET
+    else -> when {
+        useVendorThinkingType && isVendorEndpoint(baseUrl.orEmpty(), THINKING_TYPE_DOMAINS) -> ReasoningDialect.THINKING_TYPE
+        else -> openWeightToggleDialect(baseUrl, dashScopeEnabled = true)
+    }
+}
+
+private fun openWeightToggleDialect(baseUrl: String?, dashScopeEnabled: Boolean): ReasoningDialect = when {
+    isVendorEndpoint(baseUrl.orEmpty(), OPENROUTER_DOMAINS) -> ReasoningDialect.EFFORT
+    endpointUri(baseUrl.orEmpty())?.let { it.port == 11434 || it.host?.contains("ollama", ignoreCase = true) == true } == true ->
+        ReasoningDialect.OLLAMA_THINK
+    dashScopeEnabled && isVendorEndpoint(baseUrl.orEmpty(), DASHSCOPE_DOMAINS) -> ReasoningDialect.ENABLE_THINKING
+    else -> ReasoningDialect.CHAT_TEMPLATE_ENABLE_THINKING
+}
+
+private fun familyReasoning(
+    protocol: ProtocolType,
+    id: String,
+    baseUrl: String?,
+    family: ModelFamily?,
+): ReasoningSupport? {
+    val support = family?.reasoning
+    if (protocol == ProtocolType.Local) {
+        return when {
+            id.startsWith("gemma-4") || id.startsWith("gemma4") ->
+                ReasoningSupport(ReasoningDialect.LOCAL_TEMPLATE, emptyList(), true, OFF)
+            NON_HYBRID_QWEN.containsMatchIn(id) -> null
+            LOCAL_HYBRID.containsMatchIn(id) ->
+                ReasoningSupport(ReasoningDialect.LOCAL_TEMPLATE, emptyList(), true, support?.defaultEffort ?: H)
+            support?.dialect == ReasoningDialect.ENABLE_THINKING -> support.copy(dialect = ReasoningDialect.LOCAL_TEMPLATE)
+            else -> support
+        }
+    }
+    return when {
+        id.startsWith("gemma-4") || id.startsWith("gemma4") || id.startsWith("gemma_4") -> support?.copy(dialect = when (protocol) {
+            ProtocolType.Google_Gemini, ProtocolType.Google_VertexAI -> ReasoningDialect.GEMINI_BUDGET
+            else -> openWeightToggleDialect(baseUrl, dashScopeEnabled = false)
+        })
+        id.startsWith("qwen4") || id.startsWith("qwen-4") || id.startsWith("qwen_4") -> support?.copy(
+            dialect = openWeightToggleDialect(baseUrl?.trim()?.ifEmpty { protocol.defaultBaseUrl }, dashScopeEnabled = true),
+        )
+        support?.dialect == ReasoningDialect.ENABLE_THINKING && baseUrl != null ->
+            support.copy(dialect = openWeightToggleDialect(baseUrl.trim().ifEmpty { protocol.defaultBaseUrl }, dashScopeEnabled = true))
+        else -> support
+    }
 }
 
 /** 主机名等于厂商域名或是其子域名；空地址（自定义兼容接口、本地推理）不算官方。 */
 internal fun isVendorEndpoint(baseUrl: String, domains: Set<String>): Boolean {
-    val url = baseUrl.trim()
-    if (url.isEmpty()) return false
-    val host = runCatching { java.net.URI(if ("://" in url) url else "https://$url").host }.getOrNull()
-        ?.lowercase()?.trimEnd('.') ?: return false
+    val host = endpointUri(baseUrl)?.host?.lowercase()?.trimEnd('.') ?: return false
     return domains.any { host == it || host.endsWith(".$it") }
+}
+
+private fun endpointUri(baseUrl: String): java.net.URI? {
+    val url = baseUrl.trim()
+    if (url.isEmpty()) return null
+    return runCatching { java.net.URI(if ("://" in url) url else "https://$url") }.getOrNull()
 }
 
 private fun normalizeModelId(remoteModelId: String): String =
@@ -137,7 +272,9 @@ private fun ProtocolType.canExpress(dialect: ReasoningDialect): Boolean = when (
         this == ProtocolType.Google_Gemini || this == ProtocolType.Google_VertexAI
     ReasoningDialect.EFFORT -> this != ProtocolType.Anthropic_Messages && isOpenAIShaped()
     ReasoningDialect.THINKING_TYPE -> this == ProtocolType.Anthropic_Messages || isOpenAIShaped()
-    ReasoningDialect.ENABLE_THINKING -> isOpenAIShaped() && this != ProtocolType.OpenAI_Responses
+    ReasoningDialect.ENABLE_THINKING, ReasoningDialect.CHAT_TEMPLATE_ENABLE_THINKING, ReasoningDialect.OLLAMA_THINK ->
+        isOpenAIShaped() && this != ProtocolType.OpenAI_Responses
+    ReasoningDialect.LOCAL_TEMPLATE -> this == ProtocolType.Local
 }
 
 private fun ProtocolType.isOpenAIShaped(): Boolean = when (this) {
@@ -206,6 +343,14 @@ private fun vendor(domains: Set<String>, vararg families: ModelFamily): List<Mod
 private const val V = "[-.]"
 /** 版本号之后：结束、日期或其它后缀，但不能再接一位小版本号。 */
 private const val END = """(?![-.]?\d(?!\d))"""
+private val DASHSCOPE_DOMAINS = setOf("dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com")
+private val OPENROUTER_DOMAINS = setOf("openrouter.ai")
+private val THINKING_TYPE_DOMAINS = setOf(
+    "deepseek.com", "bigmodel.cn", "z.ai", "minimax.io", "minimaxi.com", "minimax.chat", "minimaxi.chat", "minimax.cn",
+    "moonshot.cn", "moonshot.ai",
+)
+private val NON_HYBRID_QWEN = Regex("^qwen[34].*-(thinking|instruct|coder)")
+private val LOCAL_HYBRID = Regex("""^(qwen[34]|glm-4\.[5-9]|glm-5|deepseek-v4)""")
 
 /**
  * 依据各厂商官方文档（2026-10-21 核对）。按顺序取第一个匹配项，具体型号写在系列通配之前。
@@ -242,6 +387,7 @@ private val MODEL_FAMILIES: List<ModelFamily> = listOf(
     // Google：3.6 Flash 及以后静默忽略 temperature / topP / topK；3.x 起不可关闭思考。
     vendor(
         setOf("googleapis.com"),
+        family("^gemma[-_]?4", ReasoningDialect.CHAT_TEMPLATE_ENABLE_THINKING, canDisable = true, default = H),
         family("^gemini-(4|3\\.8-flash)", ReasoningDialect.GEMINI_LEVEL, listOf(L, M, H), default = M, unsupported = setOf(TEMP, TOP_P, TOP_K)),
         family("^gemini-3\\.6-flash", ReasoningDialect.GEMINI_LEVEL, listOf(MIN, L, M, H), default = M, unsupported = setOf(TEMP, TOP_P, TOP_K)),
         family("^gemini-3\\.[15]-flash-lite", ReasoningDialect.GEMINI_LEVEL, listOf(MIN, L, M, H), default = MIN),
@@ -289,10 +435,12 @@ private val MODEL_FAMILIES: List<ModelFamily> = listOf(
 
     // 通义千问：兼容模式文档没有 frequency_penalty。
     vendor(
-        setOf("dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"),
+        DASHSCOPE_DOMAINS,
         family("^qwen3\\.8", ReasoningDialect.EFFORT, listOf(L, M, XH), canDisable = true, default = XH, unsupported = setOf(FREQ)),
-        family("^(qwq|qvq)|^qwen3.*-(thinking|instruct|coder)", null, unsupported = setOf(FREQ)),
+        family("^(qwq|qvq)|${NON_HYBRID_QWEN.pattern}", null, unsupported = setOf(FREQ)),
+        family("^qwen[-_]?4", ReasoningDialect.CHAT_TEMPLATE_ENABLE_THINKING, canDisable = true, default = H, unsupported = setOf(FREQ)),
         family("^qwen3\\.[5-7]", ReasoningDialect.ENABLE_THINKING, canDisable = true, default = H, unsupported = setOf(FREQ)),
+        family("""^qwen3-\d+(?:\.\d+)?b(?:\b|_)""", ReasoningDialect.ENABLE_THINKING, canDisable = true, unsupported = setOf(FREQ)),
         family("^qwen3$END", ReasoningDialect.ENABLE_THINKING, canDisable = true, unsupported = setOf(FREQ)),
         family("^qwen-(plus|flash)", ReasoningDialect.ENABLE_THINKING, canDisable = true, default = OFF, unsupported = setOf(FREQ)),
     ),

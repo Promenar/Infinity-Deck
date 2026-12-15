@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.model.catalog
 
 import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -78,6 +79,7 @@ data class ModelMetadataOverride(
     val inputTokens: Int? = null,
     val outputTokens: Int? = null,
     val pricing: ModelPricing? = null,
+    val reasoningMetadata: ProviderReasoningMetadata? = null,
 )
 
 data class ResolvedModelMetadata(

@@ -2,8 +2,10 @@ package com.promenar.infinity.data.remote.protocol
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
+import com.promenar.infinity.data.local.inference.SlotState
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -294,6 +296,7 @@ class ToolResultMediaEncodingTest {
     fun `本地流式与同步引擎收到明确降级文字且没有原始媒体字节`() = runBlocking {
         val prompts = mutableListOf<String>()
         val engine = mockk<LocalInferenceEngine>()
+        every { engine.mainSlot } returns MutableStateFlow(SlotState())
         every { engine.generate(capture(prompts), any()) } returns flowOf("完成")
         val protocol = LocalProtocol(engine, "qwen")
         val media = messages().toMutableList().apply { this[2] = mediaTool().copy(imageUrls = listOf(image)) }

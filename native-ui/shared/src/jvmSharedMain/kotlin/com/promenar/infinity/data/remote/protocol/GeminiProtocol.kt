@@ -1,5 +1,8 @@
 package com.promenar.infinity.data.remote.protocol
 
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
+
 import com.promenar.infinity.data.remote.applySessionRequestHeaders
 import com.promenar.infinity.data.remote.observeFirstByte
 
@@ -40,6 +43,8 @@ class GeminiProtocol(
     httpClient: HttpClient? = null,
     useBuiltInProxy: Boolean = false,
     providerId: String? = null,
+    private val modelReasoningConfig: ModelReasoningConfig? = null,
+    private val providerReasoning: ProviderReasoningMetadata? = null,
 ) : LlmProtocol {
 
     override val protocolType: ProtocolType = ProtocolType.Google_Gemini
@@ -75,7 +80,7 @@ class GeminiProtocol(
                 applyModelTimeout(ModelTimeoutKind.LLM)
                 contentType(ContentType.Application.Json)
                 header(API_KEY_HEADER, apiKey)
-                setBody(GeminiContentCodec.buildRequestBody(request, json))
+                setBody(buildRequestBody(request))
                 request.latencyTrace?.dispatched()
             }.execute { response ->
                 if (!response.status.isSuccess()) {
@@ -113,7 +118,7 @@ class GeminiProtocol(
             applyModelTimeout(ModelTimeoutKind.LLM)
             contentType(ContentType.Application.Json)
             header(API_KEY_HEADER, apiKey)
-            setBody(GeminiContentCodec.buildRequestBody(request, json))
+            setBody(buildRequestBody(request))
         }.execute { response ->
             val text = runCatching { response.bodyAsText() }.getOrDefault("")
             if (!response.status.isSuccess()) {
@@ -124,6 +129,12 @@ class GeminiProtocol(
             GeminiContentCodec.parseSyncResponse(text, json, "Gemini")
         }
     }
+
+    private fun buildRequestBody(request: PromptRequest): String =
+        GeminiContentCodec.buildRequestBody(
+            request, json, modelReasoningConfig = modelReasoningConfig, providerReasoning = providerReasoning,
+            defaultModel = model,
+        )
 
     override suspend fun listModels(): List<String> = listModelDescriptors().map { it.id }
 

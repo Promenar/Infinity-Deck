@@ -65,6 +65,7 @@ internal object LocalSessionModelBridge {
         val contextTokens = slot.contextSize.takeIf { it > 0 } ?: 8192
         val maxOutput = (contextTokens / 4).coerceIn(1024, 4096)
         val displayName = slot.modelName.removeSuffix(".gguf")
+        val supportsThinking = slot.localReasoning?.let { it.support != null || it.thinksByDefault } ?: true
         return ModelInfo(
             name = displayName,
             id = localModelId(slot.modelName),
@@ -73,20 +74,21 @@ internal object LocalSessionModelBridge {
                 slot.quantization.takeIf { it.isNotBlank() && it != "Unknown" },
             ).joinToString(" · "),
             enabled = true,
-            type = "reasoning",
+            type = if (supportsThinking) "reasoning" else "chat",
             contextLength = contextTokens,
-            capabilities = listOf("chat", "reasoning", "toolcalling"),
+            capabilities = if (supportsThinking) listOf("chat", "reasoning", "toolcalling") else listOf("chat", "toolcalling"),
             providerName = LOCAL_RUNTIME_PROVIDER_NAME,
             providerId = LOCAL_RUNTIME_PROVIDER_ID,
             remoteModelId = slot.modelName,
             maxOutputTokens = maxOutput,
             chatEndpointCompatible = SupportState.SUPPORTED,
+            localReasoning = slot.localReasoning,
             providerMetadata = ModelMetadataOverride(
                 displayName = displayName,
                 workload = ModelWorkload.GENERATIVE_TEXT,
                 capabilities = mapOf(
                     ModelCapability.CHAT_ENDPOINT to SupportState.SUPPORTED,
-                    ModelCapability.REASONING to SupportState.SUPPORTED,
+                    ModelCapability.REASONING to if (supportsThinking) SupportState.SUPPORTED else SupportState.UNSUPPORTED,
                     ModelCapability.TOOL_CALLING to SupportState.SUPPORTED,
                 ),
                 contextTokens = contextTokens,
@@ -179,6 +181,12 @@ internal object LocalSessionModelBridge {
             val pid = model.providerId ?: model.id.substringBefore("::").takeIf { "::" in model.id }
             pid in allLocalProviders &&
                 (!localInferenceAvailable || loadedLocalModel == null || model.remoteModelId != loadedLocalModel.remoteModelId)
+        }.map { model ->
+            if (loadedLocalModel?.localReasoning != null && model.remoteModelId == loadedLocalModel.remoteModelId &&
+                (model.providerId ?: model.id.substringBefore("::", "")) in allLocalProviders
+            ) {
+                model.copy(localReasoning = loadedLocalModel.localReasoning)
+            } else model
         }
         return if (localInferenceAvailable && loadedLocalModel != null && filtered.none { it.id == loadedLocalModel.id }) {
             filtered + loadedLocalModel

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_reasoning_title">Thinking control</string>
+    <string name="model_reasoning_state_auto">Auto</string>
+    <string name="model_reasoning_state_custom">Custom</string>
+    <string name="model_reasoning_mode_auto">Auto</string>
+    <string name="model_reasoning_mode_none">Off</string>
+    <string name="model_reasoning_mode_toggle">Toggle</string>
+    <string name="model_reasoning_mode_levels">Levels</string>
+    <string name="model_reasoning_default_on">Enabled by default</string>
+    <string name="model_reasoning_default_on_desc">Default thinking state before manual toggling</string>
+    <string name="model_reasoning_can_disable">Allow turning off</string>
+    <string name="model_reasoning_levels_label">Available levels</string>
+    <string name="model_reasoning_wire_label">Request field</string>
+    <string name="model_reasoning_wire_auto">Auto</string>
+    <string name="model_reasoning_wire_auto_resolved">Auto (%1$s)</string>
+    <string name="model_reasoning_wire_chat_template">Template kwargs (chat_template_kwargs)</string>
+    <string name="model_reasoning_wire_enable_thinking">enable_thinking</string>
+    <string name="model_reasoning_wire_thinking_type">thinking.type</string>
+    <string name="model_reasoning_wire_ollama_think">Ollama think</string>
+    <string name="model_reasoning_wire_reasoning_effort">reasoning_effort</string>
+    <string name="model_reasoning_wire_local">Local template</string>
+    <string name="model_reasoning_footer_auto_toggle_on">Auto-detected: toggle, on by default</string>
+    <string name="model_reasoning_footer_auto_toggle_off">Auto-detected: toggle, off by default</string>
+    <string name="model_reasoning_footer_auto_levels">Auto-detected: %1$d levels, default %2$s</string>
+    <string name="model_reasoning_footer_auto_levels_can_disable">Auto-detected: %1$d levels, default %2$s, can turn off</string>
+    <string name="model_reasoning_footer_auto_fixed_on">Auto-detected: always-on thinking</string>
+    <string name="model_reasoning_footer_auto_unknown">No control scheme detected; choose Toggle or Levels manually</string>
+    <string name="model_reasoning_footer_auto_unsupported">Auto-detected: thinking control unavailable</string>
+    <string name="model_reasoning_footer_none">Hides the thinking button and uses model defaults</string>
+    <string name="model_reasoning_footer_toggle">Shows a one-tap thinking toggle in the composer</string>
+    <string name="model_reasoning_footer_levels">Shows a thinking effort menu in the composer</string>
+</resources>

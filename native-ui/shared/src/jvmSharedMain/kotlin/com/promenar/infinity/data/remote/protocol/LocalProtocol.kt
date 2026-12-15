@@ -1,6 +1,12 @@
 package com.promenar.infinity.data.remote.protocol
 
 import com.promenar.infinity.data.local.inference.GenerateConfig
+import com.promenar.infinity.data.local.inference.LocalChatTemplateReasoningDetector
+import com.promenar.infinity.data.local.inference.LocalInferenceEngine
+import com.promenar.infinity.data.model.params.LocalReasoningProfile
+import com.promenar.infinity.data.model.params.LocalReasoningTemplateKind
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.domain.generation.CompletionReason
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -8,7 +14,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
@@ -16,43 +21,79 @@ class LocalProtocol(
     private val engine: LocalInferenceEngineProtocolAdapter,
     private val modelName: String = "",
     private val assistantPrefix: String = "",
+    private val localReasoning: LocalReasoningProfile? = null,
+    private val modelReasoningConfig: ModelReasoningConfig? = null,
 ) : LlmProtocol {
 
     constructor(
-        engine: com.promenar.infinity.data.local.inference.LocalInferenceEngine,
+        engine: LocalInferenceEngine,
         modelName: String = "",
         assistantPrefix: String = "",
-    ) : this(EngineProtocolAdapter(engine), modelName, assistantPrefix)
+        localReasoning: LocalReasoningProfile? = null,
+        modelReasoningConfig: ModelReasoningConfig? = null,
+    ) : this(EngineProtocolAdapter(engine), modelName, assistantPrefix, localReasoning, modelReasoningConfig)
 
     interface LocalInferenceEngineProtocolAdapter {
         fun generate(prompt: String, config: GenerateConfig): Flow<String>
     }
 
     private class EngineProtocolAdapter(
-        private val engine: com.promenar.infinity.data.local.inference.LocalInferenceEngine,
+        private val engine: LocalInferenceEngine,
     ) : LocalInferenceEngineProtocolAdapter {
         override fun generate(prompt: String, config: GenerateConfig): Flow<String> =
             engine.generate(prompt, config)
+
+        fun reasoningFor(model: String): LocalReasoningProfile? = engine.mainSlot.value
+            .takeIf { it.isLoaded && (model.isBlank() || it.modelName.equals(model.substringAfter("::"), ignoreCase = true)) }
+            ?.localReasoning
     }
 
     override val protocolType: ProtocolType = ProtocolType.Local
 
-    private val promptTemplate: PromptTemplate by lazy {
-        detectTemplate(modelName)
-    }
-
-    override suspend fun sendPrompt(request: PromptRequest): Flow<StreamChunk> = flow {
+    private fun formatPrompt(rawRequest: PromptRequest): LocalPrompt {
+        val model = modelName.ifBlank { rawRequest.model }
+        val detected = rawRequest.localReasoning ?: localReasoning ?: (engine as? EngineProtocolAdapter)?.reasoningFor(model)
+        val adapted = rawRequest.adaptedTo(
+            ProtocolType.Local, model, modelReasoningConfig = modelReasoningConfig, localReasoning = detected,
+        )
+        val request = adapted.request
         val activeTools = request.tools?.canonicalizedForRequest()
             ?.takeIf { request.toolChoice != ProtocolToolChoice.NONE && it.isNotEmpty() }
-        val formattedPrompt = promptTemplate.format(
-            messages = localMessagesWithToolMedia(request.messages),
-            tools = activeTools,
-        ) + assistantPrefix
+        val gemma4 = detected?.templateKind == LocalReasoningTemplateKind.GEMMA4_CHANNEL ||
+            model.contains("gemma-4", ignoreCase = true) || model.contains("gemma4", ignoreCase = true)
+        val detectedKind = detected?.templateKind ?: LocalChatTemplateReasoningDetector.detect(null, modelName = model).templateKind
+        val template = if (gemma4) null else detectTemplate(model, detectedKind)
+        val thinkingKind = when {
+            gemma4 -> LocalReasoningTemplateKind.GEMMA4_CHANNEL
+            detectedKind == LocalReasoningTemplateKind.THINK_TAG ||
+                (template is ChatMLTemplate && adapted.reasoning != null) -> LocalReasoningTemplateKind.THINK_TAG
+            else -> LocalReasoningTemplateKind.NONE
+        }
+        val thinkingEnabled = when {
+            adapted.reasoningDisabled -> false
+            adapted.effort != null -> adapted.effort != ReasoningEffort.NONE
+            adapted.reasoning != null -> adapted.thinksByDefault
+            else -> null
+        }
+        val messages = localMessagesWithToolMedia(request.messages).map { it.withLocalReasoningHistory(thinkingKind) }
+        val prompt = if (template == null) {
+            formatGemma4(messages, activeTools, thinkingEnabled ?: adapted.thinksByDefault)
+        } else {
+            val text = template.format(messages, activeTools)
+            if (thinkingKind == LocalReasoningTemplateKind.THINK_TAG && template is ChatMLTemplate && thinkingEnabled == false) {
+                text + "<think>\n</think>\n"
+            } else text
+        }
+        return LocalPrompt(prompt + assistantPrefix, ProtocolParamAdapter.buildGenerateConfig(request), activeTools != null)
+    }
 
-        val genConfig = ProtocolParamAdapter.buildGenerateConfig(request)
-        val parser = LocalStreamTagParser(allowToolCalls = activeTools != null)
+    private data class LocalPrompt(val text: String, val config: GenerateConfig, val allowToolCalls: Boolean)
 
-        engine.generate(formattedPrompt, genConfig).collect { tokenText ->
+    override suspend fun sendPrompt(request: PromptRequest): Flow<StreamChunk> = flow {
+        val prompt = formatPrompt(request)
+        val parser = LocalStreamTagParser(allowToolCalls = prompt.allowToolCalls)
+
+        engine.generate(prompt.text, prompt.config).collect { tokenText ->
             parser.feed(tokenText).forEach { emit(it) }
         }
         parser.finish().forEach { emit(it) }
@@ -66,15 +107,8 @@ class LocalProtocol(
     }
 
     override suspend fun sendPromptSync(request: PromptRequest): PromptResponse {
-        val activeTools = request.tools?.canonicalizedForRequest()
-            ?.takeIf { request.toolChoice != ProtocolToolChoice.NONE && it.isNotEmpty() }
-        val formattedPrompt = promptTemplate.format(
-            messages = localMessagesWithToolMedia(request.messages),
-            tools = activeTools,
-        ) + assistantPrefix
-
-        val genConfig = ProtocolParamAdapter.buildGenerateConfig(request)
-        val parser = LocalStreamTagParser(allowToolCalls = activeTools != null)
+        val prompt = formatPrompt(request)
+        val parser = LocalStreamTagParser(allowToolCalls = prompt.allowToolCalls)
         val content = StringBuilder()
         val reasoning = StringBuilder()
         val calls = mutableListOf<ProtocolToolCall>()
@@ -88,7 +122,7 @@ class LocalProtocol(
             }
         }
 
-        engine.generate(formattedPrompt, genConfig).collect { tokenText ->
+        engine.generate(prompt.text, prompt.config).collect { tokenText ->
             parser.feed(tokenText).forEach(::consume)
         }
         parser.finish().forEach(::consume)
@@ -108,9 +142,10 @@ class LocalProtocol(
         // Kotlin Flow cancellation handles this automatically
     }
 
-    private fun detectTemplate(name: String): PromptTemplate {
+    private fun detectTemplate(name: String, kind: LocalReasoningTemplateKind?): PromptTemplate {
         val lower = name.lowercase()
         return when {
+            kind == LocalReasoningTemplateKind.THINK_TAG -> ChatMLTemplate()
             "llama-3" in lower || "llama3" in lower -> Llama3Template()
             "qwen" in lower -> ChatMLTemplate()
             "mistral" in lower -> MistralTemplate()
@@ -120,8 +155,73 @@ class LocalProtocol(
     }
 }
 
+private const val THINK_OPEN = "<think>"
+private const val THINK_CLOSE = "</think>"
+private const val GEMMA_THINK_OPEN = "<|channel>thought"
+private const val GEMMA_THINK_CLOSE = "<channel|>"
+private const val GEMMA_THINK_SWITCH = "<|think|>"
+private val thoughtTags = mapOf(
+    THINK_OPEN to THINK_CLOSE,
+    GEMMA_THINK_OPEN to GEMMA_THINK_CLOSE,
+    "<|thought|>" to "<|/thought|>",
+)
+
+private fun ProtocolMessage.withLocalReasoningHistory(kind: LocalReasoningTemplateKind): ProtocolMessage {
+    if (role != "assistant") return this
+    val hasThinkBlock = thoughtTags.keys.any { it in content }
+    if (toolCalls.isNullOrEmpty()) {
+        if (!hasThinkBlock) return this
+        val parser = LocalStreamTagParser(allowToolCalls = false)
+        val text = (parser.feed(content) + parser.finish())
+            .filterIsInstance<StreamChunk.TextDelta>().joinToString("") { it.content }
+        return copy(content = text, reasoning = null)
+    }
+    val priorThought = reasoning?.takeIf { it.isNotBlank() && !hasThinkBlock } ?: return this
+    return when (kind) {
+        LocalReasoningTemplateKind.GEMMA4_CHANNEL -> copy(content = "$GEMMA_THINK_OPEN\n$priorThought\n$GEMMA_THINK_CLOSE$content")
+        LocalReasoningTemplateKind.THINK_TAG -> copy(content = "$THINK_OPEN$priorThought$THINK_CLOSE$content")
+        LocalReasoningTemplateKind.NONE -> this
+    }
+}
+
+private fun formatGemma4(
+    messages: List<ProtocolMessage>,
+    tools: List<ProtocolTool>?,
+    thinkingEnabled: Boolean,
+): String {
+    val prepared = appendToolInstructionToMessages(messages, tools)
+    val first = prepared.firstOrNull()?.takeIf { it.role == "system" || it.role == "developer" }
+    return buildString {
+        append("<bos>")
+        if (first != null || thinkingEnabled) {
+            append("<|turn>system\n")
+            if (thinkingEnabled) append(GEMMA_THINK_SWITCH).append('\n')
+            first?.let {
+                val body = it.textWithTurnContext().trimStart()
+                append(body.removePrefix(GEMMA_THINK_SWITCH).trimStart())
+            }
+            append("<turn|>\n")
+        }
+        for (msg in if (first != null) prepared.drop(1) else prepared) {
+            val role = when (msg.role) {
+                "assistant" -> "model"
+                "tool" -> "user"
+                else -> msg.role
+            }
+            val body = when (msg.role) {
+                "assistant" -> msg.renderLocalAssistantBody()
+                "tool" -> renderLocalToolResponseBody(msg)
+                else -> msg.textWithTurnContext()
+            }
+            append("<|turn>").append(role).append('\n').append(body).append("<turn|>\n")
+        }
+        append("<|turn>model\n")
+        if (!thinkingEnabled) append(GEMMA_THINK_OPEN).append('\n').append(GEMMA_THINK_CLOSE)
+    }
+}
+
 /**
- * 流式标签状态机：实时识别端侧模型输出的 `<think>...</think>` 思考块与
+ * 流式标签状态机：实时识别端侧模型输出的思考块与
  * `<tool_call>...</tool_call>` 工具调用块，兼容任意 Token 拆分边界，遇到格式无效的 JSON 时降级为普通正文。
  */
 internal class LocalStreamTagParser(
@@ -130,6 +230,8 @@ internal class LocalStreamTagParser(
     private enum class Mode { TEXT, THINK, TOOL_CALL }
 
     private var mode = Mode.TEXT
+    private var thinkClose = THINK_CLOSE
+    private val openingTags = if (allowToolCalls) thoughtTags.keys.toList() + TAG_TOOL_OPEN else thoughtTags.keys.toList()
     private val pending = StringBuilder()
     private val toolBuffer = StringBuilder()
     private var toolIndex = 0
@@ -154,26 +256,30 @@ internal class LocalStreamTagParser(
 
     private fun drain(final: Boolean, out: MutableList<StreamChunk>) {
         while (pending.isNotEmpty()) {
+            if (trimLeadingNewline) {
+                trimLeadingNewline = false
+                if (pending[0] == '\n') {
+                    pending.deleteCharAt(0)
+                    continue
+                }
+            }
             when (mode) {
                 Mode.TEXT -> {
-                    if (trimLeadingNewline) {
-                        trimLeadingNewline = false
-                        if (pending[0] == '\n') {
-                            pending.deleteCharAt(0)
-                            continue
-                        }
-                    }
-                    val thinkIdx = pending.indexOf(TAG_THINK_OPEN)
-                    val toolIdx = if (allowToolCalls) pending.indexOf(TAG_TOOL_OPEN) else -1
-                    val nextHit = pickEarliestTag(thinkIdx, toolIdx)
-                    if (nextHit != null) {
-                        val (idx, tag, nextMode) = nextHit
+                    val hit = pending.findAnyOf(openingTags)
+                    if (hit != null) {
+                        val (idx, tag) = hit
                         if (idx > 0) {
                             out += StreamChunk.TextDelta(content = pending.substring(0, idx))
                         }
                         pending.delete(0, idx + tag.length)
-                        mode = nextMode
-                        if (nextMode == Mode.TOOL_CALL) toolBuffer.clear()
+                        if (tag == TAG_TOOL_OPEN) {
+                            mode = Mode.TOOL_CALL
+                            toolBuffer.clear()
+                        } else {
+                            mode = Mode.THINK
+                            thinkClose = thoughtTags.getValue(tag)
+                            trimLeadingNewline = tag == GEMMA_THINK_OPEN
+                        }
                         continue
                     }
                     if (final) {
@@ -181,10 +287,7 @@ internal class LocalStreamTagParser(
                         pending.clear()
                         return
                     }
-                    val holdLen = longestSuffixMatchingTagPrefix(
-                        pending,
-                        if (allowToolCalls) listOf(TAG_THINK_OPEN, TAG_TOOL_OPEN) else listOf(TAG_THINK_OPEN),
-                    )
+                    val holdLen = longestSuffixMatchingTagPrefix(pending, openingTags)
                     val safeLen = pending.length - holdLen
                     if (safeLen > 0) {
                         out += StreamChunk.TextDelta(content = pending.substring(0, safeLen))
@@ -194,12 +297,12 @@ internal class LocalStreamTagParser(
                 }
 
                 Mode.THINK -> {
-                    val closeIdx = pending.indexOf(TAG_THINK_CLOSE)
+                    val closeIdx = pending.indexOf(thinkClose)
                     if (closeIdx >= 0) {
                         if (closeIdx > 0) {
                             out += StreamChunk.Thinking(content = pending.substring(0, closeIdx))
                         }
-                        pending.delete(0, closeIdx + TAG_THINK_CLOSE.length)
+                        pending.delete(0, closeIdx + thinkClose.length)
                         mode = Mode.TEXT
                         trimLeadingNewline = true
                         continue
@@ -209,7 +312,7 @@ internal class LocalStreamTagParser(
                         pending.clear()
                         return
                     }
-                    val holdLen = longestSuffixMatchingTagPrefix(pending, listOf(TAG_THINK_CLOSE))
+                    val holdLen = longestSuffixMatchingTagPrefix(pending, listOf(thinkClose))
                     val safeLen = pending.length - holdLen
                     if (safeLen > 0) {
                         out += StreamChunk.Thinking(content = pending.substring(0, safeLen))
@@ -272,12 +375,6 @@ internal class LocalStreamTagParser(
         }
     }
 
-    private fun pickEarliestTag(thinkIdx: Int, toolIdx: Int): Triple<Int, String, Mode>? = when {
-        thinkIdx >= 0 && (toolIdx < 0 || thinkIdx <= toolIdx) -> Triple(thinkIdx, TAG_THINK_OPEN, Mode.THINK)
-        toolIdx >= 0 -> Triple(toolIdx, TAG_TOOL_OPEN, Mode.TOOL_CALL)
-        else -> null
-    }
-
     private fun longestSuffixMatchingTagPrefix(text: CharSequence, tags: List<String>): Int {
         val maxCheck = minOf(text.length, tags.maxOf { it.length - 1 })
         for (len in maxCheck downTo 1) {
@@ -297,8 +394,6 @@ internal class LocalStreamTagParser(
     }
 
     companion object {
-        private const val TAG_THINK_OPEN = "<think>"
-        private const val TAG_THINK_CLOSE = "</think>"
         private const val TAG_TOOL_OPEN = "<tool_call>"
         private const val TAG_TOOL_CLOSE = "</tool_call>"
 

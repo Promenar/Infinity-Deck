@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.generation
 
+import com.promenar.infinity.data.remote.withModelReasoning
+
 import com.promenar.infinity.data.branch.BranchPlanProtocol
 import com.promenar.infinity.data.knowledge.withRetrievalExclusions
 import com.promenar.infinity.data.repository.interactiveToolNames
@@ -1181,7 +1183,7 @@ internal class DefaultChatGenerationRuntime(
         }
         latencyPreparationStart = 0L
         val source = if (route.useLocalProvider) {
-            localProviderFactory(prompt.model).sendPrompt(prompt)
+            localProviderFactory(prompt.model).sendPrompt(route.config?.let { prompt.withModelReasoning(it) } ?: prompt)
         } else {
             val client = requireNotNull(route.client) { "Router 成功但未创建云端请求客户端" }
             client.sendStream(

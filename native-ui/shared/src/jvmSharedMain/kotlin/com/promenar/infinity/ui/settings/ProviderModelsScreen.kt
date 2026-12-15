@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.model.MediaModelSettings
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.model.catalog.CatalogUpdateStatus
 import com.promenar.infinity.data.model.catalog.ResolvedModelMetadata
 import com.promenar.infinity.data.model.toLegacyType
@@ -205,6 +206,7 @@ internal data class ProviderModelsScreenState(
     val lastSyncAtMillis: Long? = null,
     /** 用于顶栏品牌图标按主机精确解析与中转网关回退。 */
     val providerBaseUrl: String? = null,
+    val providerProtocolType: ProtocolType = ProtocolType.Generic_OpenAI_Compat,
     val isTailnetProvider: Boolean = false,
 )
 
@@ -276,6 +278,7 @@ fun ProviderModelsScreen(
         catalogStatus = catalogStatus,
         lastSyncAtMillis = providerStatuses[providerId]?.lastModelSyncAtMillis,
         providerBaseUrl = provider?.baseUrl,
+        providerProtocolType = provider?.protocolType ?: ProtocolType.Generic_OpenAI_Compat,
         isTailnetProvider = isTailnetProvider,
     )
 
@@ -434,6 +437,8 @@ internal fun ProviderModelsScreenContent(
                     onOpenMediaSettings = actions.onOpenMediaModel?.let { open -> { open(editing.id) } },
                     onSetMediaSettings = actions.onSetMediaSettings?.let { set -> { settings -> set(editing.id, settings) } },
                     onSetCustomPricing = actions.onSetCustomPricing?.let { set -> { pricing -> set(editing.id, pricing) } },
+                    providerProtocolType = state.providerProtocolType,
+                    providerBaseUrl = state.providerBaseUrl,
                     onUpdate = actions.onUpdate,
                     onTest = { actions.onTest(editing.id) },
                     onCancel = { actions.onCancelTest(editing.id) },

@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.123.0-beta] - 2026-12-15
+
+- **全链路模型思考控制四层解析、开源/端侧方言扩展与模型级覆写（Android + macOS 共享，Room 保持 v42 零迁移）**：
+  - 新增 [ModelReasoningConfig.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/model/params/ModelReasoningConfig.kt) 与四级优先级解析链（用户模型级覆写 > 端侧 GGUF 自省或 `/models` 服务端声明 > 扩展家族与端点感知方言 > 安全兜底），升级 [ModelParameterProfile.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/model/params/ModelParameterProfile.kt) 与 [ReasoningRequestFields.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/remote/protocol/ReasoningRequestFields.kt)，新增 `CHAT_TEMPLATE_ENABLE_THINKING`（`chat_template_kwargs.enable_thinking`）、`OLLAMA_THINK`（`think`）与 `LOCAL_TEMPLATE` 三种方言，补齐 Gemma 4 与 Qwen 4 家族并按官方/自建/Ollama/OpenRouter 端点智能映射；
+  - 升级 [GenericModelsEnvelopeParser.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/remote/protocol/GenericModelsEnvelopeParser.kt) 保留 `/models` 接口已声明的 `reasoning` 结构字段与 `supported_parameters`，并在 [ModelInfo.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/model/ModelInfo.kt)、[ProviderManager.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/manager/ProviderManager.kt) 与 [BackupPreferencePolicy.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/backup/BackupPreferencePolicy.kt) 完整落盘、备份及实时同步模型级思考配置与服务端元数据，全链路透传至五大云端协议、本地推理及 [ChatReasoningControl.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/ChatReasoningControl.kt)；
+  - 升级端侧本地推理自省与协议：[GgufParser.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/local/inference/GgufParser.kt) 读取 `tokenizer.chat_template`，新增 [LocalChatTemplateReasoningDetector.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/local/inference/LocalChatTemplateReasoningDetector.kt) 静态识别 `enable_thinking` 开关、默认态、固定思考与模板通道，[LocalProtocol.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/remote/protocol/LocalProtocol.kt) 支持 Gemma 4 `<|think|>` 控制符与 `<|channel>thought` 流式通道解析、Qwen 空思考头抑制及普通多轮历史思考剥离（保留工具调用轮）；
+  - 按确认原型在双端 [ModelEditorScreen.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/settings/ModelEditorScreen.kt) 与 [ModelReasoningSettings.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/settings/ModelReasoningSettings.kt) 新增「思考控制」分组（`自动 / 不支持 / 开关 / 多档位` 四段切换，按需展开「默认开启」「可选档位」「允许关闭思考」与「接口字段」单选面板），补充 5 套后端/桌面端 TDD 测试套件并更新 3 张模型编辑页截图基线。
+
 ## [0.122.3-beta] - 2026-12-15
 
 - **双端重生成与编辑重发期间记忆、图谱及历史工具彻底隔离（Android + macOS 共享，Room 保持 v42 零迁移）**：

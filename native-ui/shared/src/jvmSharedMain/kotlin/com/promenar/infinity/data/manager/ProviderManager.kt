@@ -17,6 +17,11 @@ import com.promenar.infinity.data.model.mergeResolvedMetadata
 import com.promenar.infinity.data.model.migrateLegacyMetadata
 import com.promenar.infinity.data.model.toModelInfo
 import com.promenar.infinity.data.model.withRecordedUserEdits
+import com.promenar.infinity.data.model.withReasoningEdit
+import com.promenar.infinity.data.model.params.decodeModelReasoningConfig
+import com.promenar.infinity.data.model.params.decodeProviderReasoningMetadata
+import com.promenar.infinity.data.model.params.encodeModelReasoningConfig
+import com.promenar.infinity.data.model.params.encodeProviderReasoningMetadata
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.model.catalog.SupportState
 import com.promenar.infinity.data.model.catalog.MetadataSource
@@ -900,6 +905,7 @@ class ProviderManager private constructor(
             val providerOwnedBy = settingsPrefs.getString("${prefix}_provider_owned_by", null)
             val sourceProviderId = settingsPrefs.getString("${prefix}_source_provider_id", null)
             val providerMetadata = loadProviderMetadata(prefix)
+            val reasoningConfig = decodeModelReasoningConfig(settingsPrefs.getString("${prefix}_reasoning_config", null))
             val userEditedFields = settingsPrefs
                 .getStringSet("${prefix}_user_edited_fields", emptySet())
                 ?.intersect(USER_EDITABLE_MODEL_FIELDS)
@@ -929,7 +935,7 @@ class ProviderManager private constructor(
                 canonicalModelId = canonicalModelId,
                 chatEndpointCompatible = chatEndpoint,
                 autoMetadataFingerprint = autoFingerprint,
-                userEditedFields = userEditedFields.withPricingEdit(customPricing),
+                userEditedFields = userEditedFields.withPricingEdit(customPricing).withReasoningEdit(reasoningConfig),
                 metadataSourceByField = metadataSourceByField,
                 metadataDiagnostics = metadataDiagnostics,
                 providerOwnedBy = providerOwnedBy,
@@ -938,6 +944,7 @@ class ProviderManager private constructor(
                 mediaSettings = mediaSettings,
                 mediaSettingsInvalid = storedMedia != null && mediaSettings == null,
                 customPricing = customPricing,
+                reasoningConfig = reasoningConfig,
             )
 
             val inferredScopes = inferredSourceProviderScopes(storedProviderId)
@@ -985,7 +992,8 @@ class ProviderManager private constructor(
 
     fun addModel(model: ModelInfo) = mutateModels {
         val sanitized = model.copy(
-            userEditedFields = model.userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS).withPricingEdit(model.customPricing),
+            userEditedFields = model.userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS)
+                .withPricingEdit(model.customPricing).withReasoningEdit(model.reasoningConfig),
         )
         val normalized = sanitized.providerId?.let { providerId ->
             sanitized.copy(id = stableModelId(providerId, sanitized.remoteModelId))
@@ -1205,6 +1213,7 @@ class ProviderManager private constructor(
                 contextTokens = incomingMetadata.contextTokens ?: previous?.contextTokens,
                 inputTokens = incomingMetadata.inputTokens ?: previous?.inputTokens,
                 outputTokens = incomingMetadata.outputTokens ?: previous?.outputTokens,
+                reasoningMetadata = incomingMetadata.reasoningMetadata ?: previous?.reasoningMetadata,
             ),
         )
     }
@@ -1276,6 +1285,7 @@ class ProviderManager private constructor(
                     } else {
                         current.maxOutputTokens
                     },
+                    reasoningConfig = if ("reasoningConfig" in submittedFields) submitted.reasoningConfig else current.reasoningConfig,
                     userEditedFields = submittedFields,
                 ).withRecordedUserEdits(current).withCustomPricing(current.customPricing)
                 if (updated != current) changed = true
@@ -1287,7 +1297,8 @@ class ProviderManager private constructor(
 
     internal fun replaceModelFromInternalFlow(updated: ModelInfo) = mutateModels {
         val sanitized = updated.copy(
-            userEditedFields = updated.userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS),
+            userEditedFields = updated.userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS)
+                .withReasoningEdit(updated.reasoningConfig),
         )
         _providerModels.update { models ->
             models.map { if (it.id == sanitized.id) sanitized.withCustomPricing(it.customPricing) else it }
@@ -1366,6 +1377,7 @@ class ProviderManager private constructor(
                 putString("${prefix}_provider_id", model.providerId)
                 putString("${prefix}_remote_model_id", model.remoteModelId)
                 putNullableString("${prefix}_custom_pricing", model.customPricing?.let { Json.encodeToString(it) })
+                putNullableString("${prefix}_reasoning_config", model.reasoningConfig?.let(::encodeModelReasoningConfig))
                 putInt("${prefix}_maxoutput", model.maxOutputTokens)
                 putInt("${prefix}_input", model.inputTokens)
                 putString("${prefix}_chat_endpoint", model.chatEndpointCompatible.name)
@@ -1428,6 +1440,7 @@ class ProviderManager private constructor(
         putNullableString("${prefix}_provider_context", metadata?.contextTokens?.toString())
         putNullableString("${prefix}_provider_input", metadata?.inputTokens?.toString())
         putNullableString("${prefix}_provider_output", metadata?.outputTokens?.toString())
+        putNullableString("${prefix}_provider_reasoning", metadata?.reasoningMetadata?.let(::encodeProviderReasoningMetadata))
         putStringSet(
             "${prefix}_provider_capabilities",
             metadata?.capabilities?.mapTo(LinkedHashSet()) { (capability, state) ->
@@ -1453,7 +1466,8 @@ class ProviderManager private constructor(
                     ?: return@mapNotNull null
                 capability to state
             }.toMap()
-        return ModelMetadataOverride(displayName, workload, capabilities, context, input, output)
+        val reasoning = decodeProviderReasoningMetadata(settingsPrefs.getString("${prefix}_provider_reasoning", null))
+        return ModelMetadataOverride(displayName, workload, capabilities, context, input, output, reasoningMetadata = reasoning)
             .takeUnless { it == ModelMetadataOverride() }
     }
 

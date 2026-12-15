@@ -84,7 +84,8 @@ class LlamaContext private constructor(
     }
 
     fun generate(prompt: String, config: GenerateConfig = GenerateConfig()): Flow<String> = flow {
-        val promptTokens = tokenize(prompt, addBos = true)
+        // Gemma 4 模板已写入 BOS，分词时直接使用模板中的标记。
+        val promptTokens = tokenize(prompt, addBos = !prompt.startsWith("<bos><|turn>"))
         if (promptTokens.isEmpty()) return@flow
 
         ingestPrompt(promptTokens)

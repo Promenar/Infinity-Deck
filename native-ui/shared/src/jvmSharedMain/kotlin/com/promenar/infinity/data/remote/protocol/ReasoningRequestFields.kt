@@ -1,6 +1,10 @@
 package com.promenar.infinity.data.remote.protocol
 
+import com.promenar.infinity.data.model.params.LocalReasoningProfile
 import com.promenar.infinity.data.model.params.ModelParameterProfile
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ModelReasoningControlMode
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
 import com.promenar.infinity.data.model.params.ReasoningDialect
 import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.model.params.ReasoningSupport
@@ -19,15 +23,36 @@ internal class ModelAdaptedRequest(
     val request: PromptRequest,
     val reasoning: ReasoningSupport?,
     val effort: ReasoningEffort?,
+    val thinksByDefault: Boolean = reasoning?.thinks(null) ?: false,
+    val reasoningDisabled: Boolean = false,
+    val hasConfiguredLevels: Boolean = false,
 )
 
-internal fun PromptRequest.adaptedTo(protocolType: ProtocolType, modelId: String, baseUrl: String? = null): ModelAdaptedRequest {
-    val profile = resolveModelParameterProfile(protocolType, modelId, baseUrl)
+internal fun PromptRequest.adaptedTo(
+    protocolType: ProtocolType,
+    modelId: String,
+    baseUrl: String? = null,
+    modelReasoningConfig: ModelReasoningConfig? = null,
+    providerReasoning: ProviderReasoningMetadata? = null,
+    localReasoning: LocalReasoningProfile? = null,
+    configuredModel: String? = null,
+): ModelAdaptedRequest {
+    val matchesConfiguredModel = configuredModel.isNullOrBlank() || configuredModel == modelId
+    val config = this.modelReasoningConfig ?: modelReasoningConfig.takeIf { matchesConfiguredModel }
+    val metadata = this.providerReasoning ?: providerReasoning.takeIf { matchesConfiguredModel }
+    val profile = resolveModelParameterProfile(
+        protocolType, modelId, baseUrl, config, metadata, this.localReasoning ?: localReasoning,
+    )
     val support = profile.reasoning
     return ModelAdaptedRequest(
         request = withSupportedSampling(profile),
         reasoning = support,
         effort = support?.effective(reasoningEffort),
+        thinksByDefault = profile.thinksByDefault,
+        reasoningDisabled = config?.mode == ModelReasoningControlMode.NONE ||
+            (config?.isEffectiveOverride() != true && protocolType != ProtocolType.Local && metadata?.supported == false),
+        hasConfiguredLevels = config?.mode == ModelReasoningControlMode.LEVELS ||
+            (config?.isEffectiveOverride() != true && metadata?.supportedEfforts?.isNotEmpty() == true),
     )
 }
 
@@ -56,6 +81,9 @@ internal fun JsonObjectBuilder.putChatReasoning(adapted: ModelAdaptedRequest) {
             if (effort != ReasoningEffort.NONE && !support.isToggleOnly) put("reasoning_effort", effort.wireName)
         }
         ReasoningDialect.ENABLE_THINKING -> put("enable_thinking", effort != ReasoningEffort.NONE)
+        ReasoningDialect.CHAT_TEMPLATE_ENABLE_THINKING ->
+            put("chat_template_kwargs", buildJsonObject { put("enable_thinking", effort != ReasoningEffort.NONE) })
+        ReasoningDialect.OLLAMA_THINK -> put("think", effort != ReasoningEffort.NONE)
         else -> Unit
     }
 }
@@ -64,7 +92,7 @@ internal fun JsonObjectBuilder.putChatReasoning(adapted: ModelAdaptedRequest) {
 internal fun JsonObjectBuilder.putResponsesReasoning(adapted: ModelAdaptedRequest) {
     val support = adapted.reasoning ?: return
     val effort = adapted.effort ?: return
-    if (support.isToggleOnly || support.dialect !in RESPONSES_DIALECTS) return
+    if (support.dialect !in RESPONSES_DIALECTS || (support.isToggleOnly && support.dialect != ReasoningDialect.EFFORT)) return
     put("reasoning", buildJsonObject { put("effort", effort.wireName) })
 }
 
@@ -81,6 +109,7 @@ internal fun anthropicReasoningFields(
     adapted: ModelAdaptedRequest,
     maxTokens: Int,
 ): AnthropicReasoningFields {
+    if (adapted.reasoningDisabled) return AnthropicReasoningFields(null, null)
     val support = adapted.reasoning
     val effort = adapted.effort
     if (support == null || effort == null) {
@@ -91,7 +120,13 @@ internal fun anthropicReasoningFields(
         ReasoningDialect.CLAUDE -> when {
             // 默认不思考的模型省略 thinking 即可；其余可关闭的模型须显式 disabled。
             off -> AnthropicReasoningFields(thinkingType(false).takeUnless { support.defaultEffort == ReasoningEffort.NONE }, null)
-            else -> AnthropicReasoningFields(anthropicThinkingConfig(model, true, maxTokens), effort.wireName)
+            else -> {
+                val thinking = if (adapted.hasConfiguredLevels) buildJsonObject {
+                    put("type", "adaptive")
+                    put("display", "summarized")
+                } else anthropicThinkingConfig(model, true, maxTokens)
+                AnthropicReasoningFields(thinking, effort.wireName)
+            }
         }
         ReasoningDialect.CLAUDE_BUDGET ->
             AnthropicReasoningFields(if (off) null else anthropicThinkingConfig(model, true, maxTokens), null)
@@ -108,11 +143,16 @@ internal fun anthropicReasoningFields(
  * 3.x 起用 thinkingLevel，2.5 用 thinkingBudget（0 为关闭）。
  */
 internal fun geminiThinkingConfig(adapted: ModelAdaptedRequest): JsonObject? {
+    if (adapted.reasoningDisabled) return null
     val support = adapted.reasoning
     val effort = adapted.effort
     val includeThoughts = adapted.request.reasoning == true || support?.thinks(effort) == true
     val level = effort?.takeIf { support?.dialect == ReasoningDialect.GEMINI_LEVEL && it != ReasoningEffort.NONE }
-    val budget = effort?.takeIf { support?.dialect == ReasoningDialect.GEMINI_BUDGET }?.let(::geminiThinkingBudget)
+    val budget = when {
+        support?.dialect == ReasoningDialect.GEMINI_BUDGET -> effort?.let(::geminiThinkingBudget)
+        support?.dialect == ReasoningDialect.GEMINI_LEVEL && effort == ReasoningEffort.NONE -> 0
+        else -> null
+    }
     if (!includeThoughts && level == null && budget == null) return null
     return buildJsonObject {
         if (includeThoughts) put("includeThoughts", true)

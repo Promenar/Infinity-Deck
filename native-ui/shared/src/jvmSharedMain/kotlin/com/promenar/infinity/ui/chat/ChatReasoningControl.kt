@@ -134,7 +134,14 @@ internal fun sessionModelParameterProfile(
     val providerId = stableId.substringBefore("::", "").ifEmpty { model?.providerId.orEmpty() }
     val provider = providers.firstOrNull { it.id == providerId } ?: return null
     val remoteId = model?.remoteModelId ?: stableId.substringAfter("::")
-    return resolveModelParameterProfile(provider.protocolType, remoteId, provider.baseUrl)
+    return resolveModelParameterProfile(
+        provider.protocolType,
+        remoteId,
+        provider.baseUrl,
+        modelReasoningConfig = model?.reasoningConfig,
+        providerReasoning = model?.providerMetadata?.reasoningMetadata,
+        localReasoning = model?.localReasoning,
+    )
 }
 
 @Composable

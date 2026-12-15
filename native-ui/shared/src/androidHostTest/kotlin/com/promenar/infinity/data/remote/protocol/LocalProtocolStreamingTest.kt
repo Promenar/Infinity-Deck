@@ -2,9 +2,11 @@ package com.promenar.infinity.data.remote.protocol
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
+import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.domain.generation.CompletionReason
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -30,6 +32,7 @@ class LocalProtocolStreamingTest {
         val chunked = rawOutput.chunked(3).toTypedArray()
 
         val engine = mockk<LocalInferenceEngine>()
+        every { engine.mainSlot } returns MutableStateFlow(SlotState())
         every { engine.generate(capture(prompts), any()) } returns flowOf(*chunked)
 
         val protocol = LocalProtocol(engine, "qwen")
@@ -67,6 +70,7 @@ class LocalProtocolStreamingTest {
         val answerOutput = """<think>已有结果</think>文件内容已确认。"""
 
         val engine = mockk<LocalInferenceEngine>()
+        every { engine.mainSlot } returns MutableStateFlow(SlotState())
         every { engine.generate(any(), any()) } returns flowOf(*toolOutput.chunked(5).toTypedArray())
 
         val protocol = LocalProtocol(engine, "qwen")
@@ -111,6 +115,7 @@ class LocalProtocolStreamingTest {
     fun `malformed tool_call json falls back to plain text and toolChoice none suppresses tool schema`(): Unit = runBlocking {
         val capturedPrompt = mutableListOf<String>()
         val engine = mockk<LocalInferenceEngine>()
+        every { engine.mainSlot } returns MutableStateFlow(SlotState())
         every { engine.generate(capture(capturedPrompt), any()) } returns flowOf("<tool_call>not-valid-json</tool_call>")
 
         val protocol = LocalProtocol(engine, "qwen")

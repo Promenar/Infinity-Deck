@@ -1,5 +1,8 @@
 package com.promenar.infinity.data.remote.protocol
 
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
+
 import com.promenar.infinity.data.remote.applySessionRequestHeaders
 import com.promenar.infinity.data.remote.observeFirstByte
 
@@ -32,6 +35,8 @@ class OpenAIProtocol(
     httpClient: HttpClient? = null,
     useBuiltInProxy: Boolean = false,
     providerId: String? = null,
+    private val modelReasoningConfig: ModelReasoningConfig? = null,
+    private val providerReasoning: ProviderReasoningMetadata? = null,
 ) : LlmProtocol {
 
     override val protocolType: ProtocolType = ProtocolType.OpenAI_ChatCompletions
@@ -258,7 +263,10 @@ class OpenAIProtocol(
     )
 
     private fun buildRequestBody(rawRequest: PromptRequest, stream: Boolean): String {
-        val adapted = rawRequest.adaptedTo(protocolType, rawRequest.model.ifEmpty { this@OpenAIProtocol.model }, baseUrl)
+        val adapted = rawRequest.adaptedTo(
+            protocolType, rawRequest.model.ifEmpty { model }, baseUrl,
+            modelReasoningConfig, providerReasoning, configuredModel = model,
+        )
         val request = adapted.request
         val messages = chatMessagesWithToolMedia(request.messages)
         val body = buildJsonObject {

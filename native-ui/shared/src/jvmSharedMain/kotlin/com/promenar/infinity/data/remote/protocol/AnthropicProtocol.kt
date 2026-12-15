@@ -1,5 +1,8 @@
 package com.promenar.infinity.data.remote.protocol
 
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
+
 import com.promenar.infinity.data.remote.applySessionRequestHeaders
 import com.promenar.infinity.data.remote.observeFirstByte
 
@@ -54,6 +57,8 @@ class AnthropicProtocol(
     httpClient: HttpClient? = null,
     useBuiltInProxy: Boolean = false,
     providerId: String? = null,
+    private val modelReasoningConfig: ModelReasoningConfig? = null,
+    private val providerReasoning: ProviderReasoningMetadata? = null,
 ) : LlmProtocol {
 
     override val protocolType: ProtocolType = ProtocolType.Anthropic_Messages
@@ -258,7 +263,10 @@ class AnthropicProtocol(
     )
 
     private fun buildRequestBody(rawRequest: PromptRequest, stream: Boolean): String {
-        val adapted = rawRequest.adaptedTo(protocolType, rawRequest.model.ifEmpty { this@AnthropicProtocol.model }, baseUrl)
+        val adapted = rawRequest.adaptedTo(
+            protocolType, rawRequest.model.ifEmpty { model }, baseUrl,
+            modelReasoningConfig, providerReasoning, configuredModel = model,
+        )
         val request = adapted.request
         val maxTokens = request.maxTokens ?: anthropicDefaultMaxTokens(request.model.ifEmpty { this@AnthropicProtocol.model })
         val body = buildJsonObject {

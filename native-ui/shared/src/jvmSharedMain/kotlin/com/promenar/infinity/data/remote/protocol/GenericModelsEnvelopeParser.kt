@@ -12,6 +12,7 @@ import com.promenar.infinity.data.model.catalog.ModelCapability
 import com.promenar.infinity.data.model.catalog.ModelMetadataOverride
 import com.promenar.infinity.data.model.catalog.ModelWorkload
 import com.promenar.infinity.data.model.catalog.SupportState
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
 
 /** Generic OpenAI-compatible `/models` 的唯一 envelope 解析合同。 */
 internal object GenericModelsEnvelopeParser {
@@ -78,7 +79,8 @@ internal object GenericModelsEnvelopeParser {
             }
             else -> return null
         }
-        model.optionalReasoning()?.let { capabilities[ModelCapability.REASONING] = it.toState() }
+        val reasoning = model.optionalReasoning()
+        reasoning?.supported?.let { capabilities[ModelCapability.REASONING] = it.toState() }
         mapOf(
             "tool_call" to ModelCapability.TOOL_CALLING,
             "tool_calling" to ModelCapability.TOOL_CALLING,
@@ -120,6 +122,7 @@ internal object GenericModelsEnvelopeParser {
                 ?: model.optionalTokenLimit("max_output_tokens")
                 ?: model.optionalTokenLimit("max_tokens")
                 ?: model.optionalTokenLimit("outputTokenLimit"),
+            reasoningMetadata = reasoning,
         )
     }
 
@@ -147,23 +150,31 @@ internal object GenericModelsEnvelopeParser {
             ?: throw IllegalArgumentException()
     }
 
-    private fun JsonObject.optionalReasoning(): Boolean? {
-        val reasoning = this["reasoning"] as? JsonObject ?: return optionalBoolean("reasoning")
-        var supported: Boolean? = null
-        var hasKnownField = false
-        for (field in reasoning.keys) {
-            when (field) {
-                "supported" -> supported = requireNotNull(reasoning.requiredBoolean(field))
-                "mandatory", "default_enabled", "supports_max_tokens" -> reasoning.optionalBoolean(field)
-                "default_effort" -> reasoning.optionalString(field)
-                "supported_efforts" -> reasoning.optionalStringArray(field)?.let { require(it.isNotEmpty()) }
-                else -> continue
-            }
-            hasKnownField = true
+    private fun JsonObject.optionalReasoning(): ProviderReasoningMetadata? {
+        // 附加参数列表是提示信息，格式不兼容时仍保留可用的模型描述。
+        val acceptsParam = runCatching { optionalStringArray("supported_parameters") }.getOrNull()
+            .orEmpty().any { it in reasoningParameterNames }
+        val reasoning = this["reasoning"] as? JsonObject
+        if (reasoning == null) {
+            val supported = optionalBoolean("reasoning")
+            return ProviderReasoningMetadata(supported = supported, acceptsReasoningParam = acceptsParam)
+                .takeIf { supported != null || acceptsParam }
         }
-        require(hasKnownField)
-        return supported
+        require(reasoning.keys.any { it in reasoningFields })
+        reasoning.optionalBoolean("supports_max_tokens")
+        return ProviderReasoningMetadata(
+            supported = if ("supported" in reasoning) requireNotNull(reasoning.requiredBoolean("supported")) else null,
+            mandatory = reasoning.optionalBoolean("mandatory"),
+            defaultEnabled = reasoning.optionalBoolean("default_enabled"),
+            defaultEffort = reasoning.optionalString("default_effort"),
+            supportedEfforts = reasoning.optionalStringArray("supported_efforts")
+                ?.also { require(it.isNotEmpty()) }.orEmpty(),
+            acceptsReasoningParam = acceptsParam,
+        )
     }
+
+    private val reasoningParameterNames = setOf("reasoning", "include_reasoning", "reasoning_effort")
+    private val reasoningFields = setOf("supported", "mandatory", "default_enabled", "supports_max_tokens", "default_effort", "supported_efforts")
 
     private fun JsonObject.optionalTokenLimit(name: String): Int? {
         val element = this[name] ?: return null

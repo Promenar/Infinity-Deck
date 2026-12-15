@@ -70,8 +70,10 @@ import com.promenar.infinity.data.model.cloudMediaPresetsFor
 import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.model.matchCloudMediaPreset
 import com.promenar.infinity.data.model.mediaPresetSettings
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
 import com.promenar.infinity.data.model.resolveRemoteModelPricing
 import com.promenar.infinity.data.model.withRecordedUserEdits
+import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.platform.LocalPlatformUiActions
@@ -206,6 +208,8 @@ internal fun ModelEditorScreen(
     onOpenMediaSettings: (() -> Unit)? = null,
     onSetMediaSettings: ((MediaModelSettings?) -> Unit)? = null,
     onSetCustomPricing: ((ModelPricing?) -> Unit)? = null,
+    providerProtocolType: ProtocolType = ProtocolType.Generic_OpenAI_Compat,
+    providerBaseUrl: String? = null,
 ) {
     val platformUiActions = LocalPlatformUiActions.current
     @Suppress("DEPRECATION")
@@ -220,6 +224,7 @@ internal fun ModelEditorScreen(
     var editContext by remember(model.id) { mutableStateOf(model.contextLength.toString()) }
     var editOutput by remember(model.id) { mutableStateOf(model.maxOutputTokens) }
     var sessionHeaderMode by remember(model.id) { mutableStateOf(model.sessionHeaderMode) }
+    var reasoningConfig by remember(model.id) { mutableStateOf(model.reasoningConfig) }
     var activeCaps by remember(model.id) { mutableStateOf(model.capabilities.toSet()) }
     var editingLimit by remember(model.id) { mutableStateOf<ModelSpecField?>(null) }
     var showCapabilities by remember(model.id) { mutableStateOf(false) }
@@ -236,6 +241,7 @@ internal fun ModelEditorScreen(
         model.maxOutputTokens,
         model.capabilities,
         model.sessionHeaderMode,
+        model.reasoningConfig,
     ) {
         selectedType = model.type
         editName = model.name
@@ -244,9 +250,10 @@ internal fun ModelEditorScreen(
         editOutput = model.maxOutputTokens
         activeCaps = model.capabilities.toSet()
         sessionHeaderMode = model.sessionHeaderMode
+        reasoningConfig = model.reasoningConfig
     }
 
-    LaunchedEffect(selectedType, editName, editRemoteModelId, editContext, editOutput, activeCaps, sessionHeaderMode) {
+    LaunchedEffect(selectedType, editName, editRemoteModelId, editContext, editOutput, activeCaps, sessionHeaderMode, reasoningConfig) {
         val updated = model.copy(
             remoteModelId = editRemoteModelId.trim(),
             type = selectedType,
@@ -255,6 +262,7 @@ internal fun ModelEditorScreen(
             maxOutputTokens = editOutput,
             capabilities = activeCaps.toList(),
             sessionHeaderMode = sessionHeaderMode,
+            reasoningConfig = reasoningConfig?.takeIf { it.isEffectiveOverride() },
         )
         if (updated != model) {
             onUpdate(updated.withRecordedUserEdits(model))
@@ -817,6 +825,22 @@ internal fun ModelEditorScreen(
                     onToggle = { key -> activeCaps = if (key in activeCaps) activeCaps - key else activeCaps + key },
                     onDismiss = { showCapabilities = false },
                 )
+            }
+            val showReasoningControl = !isMediaModel && selectedType.lowercase() !in setOf("embedding", "rerank")
+            if (showReasoningControl) {
+                item("reasoning-control") {
+                    ModelReasoningControlSetting(
+                        modelId = model.id,
+                        remoteModelId = editRemoteModelId.trim().ifBlank { model.remoteModelId },
+                        selectedType = selectedType,
+                        protocolType = providerProtocolType,
+                        baseUrl = providerBaseUrl,
+                        providerReasoning = model.providerMetadata?.reasoningMetadata,
+                        localReasoning = model.localReasoning,
+                        config = reasoningConfig,
+                        onConfigChange = { reasoningConfig = it },
+                    )
+                }
             }
             item("session-headers") {
                 ModelSessionHeaderSetting(mode = sessionHeaderMode, onMode = { sessionHeaderMode = it })

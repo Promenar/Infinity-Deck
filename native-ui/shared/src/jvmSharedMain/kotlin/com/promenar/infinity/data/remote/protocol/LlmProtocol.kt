@@ -130,6 +130,9 @@ data class PromptRequest(
     @Transient val sessionId: String? = null,
     @Transient val sessionHeaders: com.promenar.infinity.data.remote.SessionRequestHeaders? = null,
     @Transient internal val latencyTrace: com.promenar.infinity.data.remote.ModelLatencyTrace? = null,
+    @Transient internal val modelReasoningConfig: com.promenar.infinity.data.model.params.ModelReasoningConfig? = null,
+    @Transient internal val providerReasoning: com.promenar.infinity.data.model.params.ProviderReasoningMetadata? = null,
+    @Transient internal val localReasoning: com.promenar.infinity.data.model.params.LocalReasoningProfile? = null,
 )
 
 @Serializable

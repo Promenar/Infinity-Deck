@@ -1,5 +1,8 @@
 package com.promenar.infinity.data.remote.protocol
 
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
+
 import com.promenar.infinity.data.remote.parser.ErrorNormalizer
 import com.promenar.infinity.data.remote.parser.HttpStatusException
 import com.promenar.infinity.domain.generation.CompletionReason
@@ -65,10 +68,20 @@ internal object GeminiContentCodec {
 
     fun newLocalCallId(): String = LOCAL_CALL_ID_PREFIX + UUID.randomUUID().toString()
 
-    fun buildRequestBody(rawRequest: PromptRequest, json: Json, isVertex: Boolean = false): String {
+    fun buildRequestBody(
+        rawRequest: PromptRequest,
+        json: Json,
+        isVertex: Boolean = false,
+        modelReasoningConfig: ModelReasoningConfig? = null,
+        providerReasoning: ProviderReasoningMetadata? = null,
+        defaultModel: String = "",
+    ): String {
         val adapted = rawRequest.adaptedTo(
             if (isVertex) ProtocolType.Google_VertexAI else ProtocolType.Google_Gemini,
-            rawRequest.model,
+            rawRequest.model.ifBlank { defaultModel },
+            modelReasoningConfig = modelReasoningConfig,
+            providerReasoning = providerReasoning,
+            configuredModel = defaultModel,
         )
         val request = adapted.request
         val systemMessages = request.messages.filter { it.role == "system" }

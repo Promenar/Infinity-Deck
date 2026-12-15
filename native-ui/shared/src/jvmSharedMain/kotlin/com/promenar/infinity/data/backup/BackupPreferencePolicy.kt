@@ -86,7 +86,7 @@ internal object BackupPreferencePolicy {
             "input|family|canonical_id|chat_endpoint|auto_fingerprint|user_edited_fields|" +
             "metadata_sources|metadata_diagnostics|provider_owned_by|source_provider_id|" +
             "provider_display_name|provider_workload|provider_context|provider_input|provider_output|" +
-            "provider_capabilities|media_generation)"
+            "provider_capabilities|media_generation|reasoning_config|provider_reasoning)"
     )
     private val providerField = Regex("provider_.+_(id|name|protocol|type|base_url|model|enabled)")
 

@@ -1,6 +1,9 @@
 package com.promenar.infinity.data.remote.protocol
 
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
+import com.promenar.infinity.data.model.params.LocalReasoningProfile
+import com.promenar.infinity.data.model.params.ModelReasoningConfig
+import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
 
 /**
  * Factory for creating LlmProtocol instances based on ProtocolType.
@@ -17,6 +20,9 @@ object ProtocolFactory {
         localEngine: LocalInferenceEngine? = null,
         useBuiltInProxy: Boolean = false,
         providerId: String? = null,
+        modelReasoningConfig: ModelReasoningConfig? = null,
+        providerReasoning: ProviderReasoningMetadata? = null,
+        localReasoning: LocalReasoningProfile? = null,
     ): LlmProtocol = create(
         type = ProtocolType.fromLegacyName(persistedType),
         baseUrl = baseUrl,
@@ -28,6 +34,9 @@ object ProtocolFactory {
         localEngine = localEngine,
         useBuiltInProxy = useBuiltInProxy,
         providerId = providerId,
+        modelReasoningConfig = modelReasoningConfig,
+        providerReasoning = providerReasoning,
+        localReasoning = localReasoning,
     )
 
     fun create(
@@ -41,17 +50,23 @@ object ProtocolFactory {
         localEngine: LocalInferenceEngine? = null,
         useBuiltInProxy: Boolean = false,
         providerId: String? = null,
+        modelReasoningConfig: ModelReasoningConfig? = null,
+        providerReasoning: ProviderReasoningMetadata? = null,
+        localReasoning: LocalReasoningProfile? = null,
     ): LlmProtocol {
         return when (type) {
             ProtocolType.OpenAI_ChatCompletions -> OpenAIProtocol(
                 baseUrl, apiKey, model, useBuiltInProxy = useBuiltInProxy, providerId = providerId,
+                modelReasoningConfig = modelReasoningConfig, providerReasoning = providerReasoning,
             )
             ProtocolType.OpenAI_Responses -> OpenAIResponsesProtocol(
                 baseUrl, apiKey, model, useBuiltInProxy = useBuiltInProxy, providerId = providerId,
+                modelReasoningConfig = modelReasoningConfig, providerReasoning = providerReasoning,
             )
             
             ProtocolType.Anthropic_Messages -> AnthropicProtocol(
                 baseUrl, apiKey, model, useBuiltInProxy = useBuiltInProxy, providerId = providerId,
+                modelReasoningConfig = modelReasoningConfig, providerReasoning = providerReasoning,
             )
             
             ProtocolType.Google_VertexAI -> VertexAIProtocol(
@@ -62,10 +77,13 @@ object ProtocolFactory {
                 model = model,
                 useBuiltInProxy = useBuiltInProxy,
                 providerId = providerId,
+                modelReasoningConfig = modelReasoningConfig,
+                providerReasoning = providerReasoning,
             )
             
             ProtocolType.Google_Gemini -> GeminiProtocol(
                 baseUrl, apiKey, model, useBuiltInProxy = useBuiltInProxy, providerId = providerId,
+                modelReasoningConfig = modelReasoningConfig, providerReasoning = providerReasoning,
             )
 
             ProtocolType.Cohere_Chat,
@@ -87,13 +105,15 @@ object ProtocolFactory {
                 protocolType = type,
                 useBuiltInProxy = useBuiltInProxy,
                 providerId = providerId,
+                modelReasoningConfig = modelReasoningConfig,
+                providerReasoning = providerReasoning,
             )
             
             ProtocolType.Local -> {
                 if (localEngine == null) {
                     throw IllegalArgumentException("LocalInferenceEngine is required for Local protocol")
                 }
-                LocalProtocol(localEngine, model)
+                LocalProtocol(localEngine, model, localReasoning = localReasoning, modelReasoningConfig = modelReasoningConfig)
             }
         }
     }

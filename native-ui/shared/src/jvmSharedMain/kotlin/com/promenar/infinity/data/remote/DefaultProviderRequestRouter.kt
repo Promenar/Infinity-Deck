@@ -38,9 +38,18 @@ class DefaultProviderRequestRouter(
         localRuntimeEnabled: () -> Boolean = { false },
     ) : this(
         modelResolver = { id ->
-            ProviderLocalRuntime.model(localRuntimeSlot?.invoke(), localRuntimeEnabled())?.takeIf { it.id == id }
-                ?: providerManager.providerModels.value.firstOrNull { it.id == id }?.let { model ->
-                    sessionHeaderPreferences?.let { model.copy(sessionHeaderMode = it.model(id)) } ?: model
+            val persisted = providerManager.providerModels.value.firstOrNull { it.id == id }
+            val activeLocal = ProviderLocalRuntime.model(localRuntimeSlot?.invoke(), localRuntimeEnabled())
+            activeLocal?.takeIf { it.id == id }
+                ?.copy(reasoningConfig = persisted?.reasoningConfig)
+                ?: persisted?.let { model ->
+                    val metadata = sessionHeaderPreferences?.let { model.copy(sessionHeaderMode = it.model(id)) } ?: model
+                    val localProfile = activeLocal?.takeIf { it.remoteModelId == model.remoteModelId }?.localReasoning
+                    if (localProfile != null && providerManager.providers.value.any {
+                            it.id == model.providerId && it.protocolType == ProtocolType.Local
+                        }) {
+                        metadata.copy(localReasoning = localProfile)
+                    } else metadata
                 }
         },
         providerResolver = { id ->
@@ -158,6 +167,9 @@ class DefaultProviderRequestRouter(
             location = VERTEX_DEFAULT_LOCATION,
             useBuiltInProxy = raw.useBuiltInProxy,
             providerId = providerId,
+            modelReasoningConfig = model.reasoningConfig,
+            providerReasoning = model.providerMetadata?.reasoningMetadata,
+            localReasoning = model.localReasoning,
             sessionHeaderName = com.promenar.infinity.data.model.SessionHeaderPolicy.resolveName(
                 raw.sessionHeadersEnabled, raw.sessionHeaderName, model.sessionHeaderMode,
             ),
