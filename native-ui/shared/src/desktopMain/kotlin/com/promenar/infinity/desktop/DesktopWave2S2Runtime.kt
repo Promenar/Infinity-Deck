@@ -119,6 +119,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 
 /** 应用级 S2 组装。生成、审批、工具回执和任务状态均使用共享业务实现。 */
@@ -353,7 +354,42 @@ class DesktopWave2S2Runtime internal constructor(
             MusicGenerationSkill(graph.providerManager, mediaModels, mediaInputs, { runtime().geminiAudioBackend }, graph.s2WorkspaceFiles, backgroundJobManager),
         ).map(::productionTool).forEach(::register)
         val comfy = graph.comfyModule
-        comfyTools(comfy.repository, comfy.chainStore, comfy.executionEngine, jobs = backgroundJobManager).forEach(::register)
+        val comfySubmitter = graph.comfySubmitterSupport
+        val productionComfyRun by lazy {
+            val media = runtime()
+            ComfyRunWorkflowSkill(
+                repository = comfy.repository,
+                executionEngine = comfy.executionEngine,
+                jobs = backgroundJobManager,
+                productionRunBridge = ComfyProductionRunBridge(
+                    workStore = media.workStore,
+                    runService = media.runs,
+                    queue = { media.queue },
+                ),
+            )
+        }
+        comfyTools(
+            repository = comfy.repository,
+            chainStore = comfy.chainStore,
+            executionEngine = comfy.executionEngine,
+            submitterRunner = comfy.submitterRunner,
+            jobs = backgroundJobManager,
+            readWorkspaceFile = comfySubmitter::readWorkspaceFile,
+            importSkillSubmitter = comfySubmitter::importSkillSubmitter,
+        ).forEach { tool ->
+            val registered = if (tool is ComfyRunWorkflowSkill) object : SkillDefinition by tool {
+                override suspend fun execute(args: JsonObject, context: SkillExecutionContext): com.promenar.infinity.data.model.ToolResult {
+                    // 只有制作目标需要在挂起调用中安装制作运行时。
+                    val hasProductionTarget = listOf("shot_ref", "asset_id").any { key ->
+                        (args[key] as? JsonPrimitive)?.let { it.isString && it.content.isNotBlank() } == true
+                    }
+                    if (!hasProductionTarget) return tool.execute(args, context)
+                    graph.productionMediaRuntime()
+                    return productionComfyRun.execute(args, context)
+                }
+            } else tool
+            register(registered)
+        }
     }
     internal val skillCatalog = DesktopS2SkillCatalog(systems.skillCatalog, graph::resolveS2Workspace)
     val mcpSkillRegistry = McpSkillRegistry(

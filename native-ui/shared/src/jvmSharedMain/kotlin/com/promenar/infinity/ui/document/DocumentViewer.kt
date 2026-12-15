@@ -112,7 +112,7 @@ fun DocumentViewerScaffold(
                 if (sidePane) {
                     Row(Modifier.fillMaxWidth().weight(1f)) {
                         body(Modifier.weight(1f).fillMaxHeight())
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         DocumentViewerSidePane(
                             details = details,
                             actions = actions,

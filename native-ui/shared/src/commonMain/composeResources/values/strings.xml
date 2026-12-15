@@ -2964,4 +2964,6 @@
     <string name="theater_reset_confirm">Reset Draft</string>
     <string name="theater_reset_success_notice">Room reset to opening draft</string>
     <string name="theater_reset_locked_hint">Unlock spoiler lock before resetting to draft</string>
+    <string name="desktop_sandbox_title">Desktop sandbox</string>
+    <string name="desktop_sandbox_subtitle">Writable folders and cache allowlist</string>
 </resources>

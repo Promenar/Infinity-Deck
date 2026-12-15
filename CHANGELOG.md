@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.120.2-beta] - 2026-12-15
+
+- **macOS 桌面端 ComfyUI 脚本提交器完整装配与双端三项体验精修（Room 保持 v42 零迁移）**：
+  - **桌面端 ComfyUI 脚本提交器全能力启用**：新增 [DesktopComfySubmitterSupport.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/desktop/DesktopComfySubmitterSupport.kt)，按 Homebrew 优先探测宿主机 `python3` 并复用桌面 `PATH` 合并逻辑（自动继承 `ffmpeg`/`ffprobe`/`curl` 等宿主机工具），在 `DesktopAppGraph.comfyModule` 注入 `launchProvider` 与 `stageWorkspaceDirectory`（支持已启用用户技能与会话工作区目录暂存，带路径穿越、符号链接与 256 文件 / 512 MiB 上限防护），并在 `DesktopWave2S2Runtime` 完整接通 `submitterRunner`、`readWorkspaceFile`、`importSkillSubmitter` 与惰性制作运行时桥接；消除 ComfyUI 设置页「此设备仅支持 JSON 工作流，不支持脚本提交器」误报警告，完整恢复桌面端全部脚本提交器运行、干跑与工具调用能力；
+  - **双端视觉与文案精修**：[LibraryNav.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/library/LibraryNav.kt) 移除保留会话副标题中暴露的底层时间戳目录名（如 `session-20261126-0951`），统一仅展示「保留的会话」；[FileManagerPane.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/files/FileManagerPane.kt)、[DocumentViewer.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/document/DocumentViewer.kt) 与 [RecordingContent.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/recording/RecordingContent.kt) 将双栏 `VerticalDivider` 统一收敛至全站标准的 `outlineVariant.copy(alpha = 0.5f)` 消除 OLED 纯黑下过白突兀感；桌面设置入口与子页标题（[UserSettingsHomeScreenDesktop.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/ui/hub/UserSettingsHomeScreenDesktop.kt)、[DesktopSandboxAndKeepAliveUi.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/ui/settings/DesktopSandboxAndKeepAliveUi.kt)）精简为双语词条「桌面沙箱 / 可写目录与缓存白名单」。
+
 ## [0.120.1-beta] - 2026-12-15
 
 - **移动端冷启秒开、大表内存保护与实时同步无重启生效（Android + macOS 共享，Room 保持 v42 零迁移）**：

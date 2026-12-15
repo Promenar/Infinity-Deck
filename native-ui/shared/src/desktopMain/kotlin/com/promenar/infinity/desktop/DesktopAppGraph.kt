@@ -262,9 +262,19 @@ class DesktopAppGraph private constructor(
     private val mediaLock = Mutex()
     private val workspaceHttp = OkHttpClient()
     internal val s2MediaDownloader = WorkspaceMediaDownloader(workspaceHttp, MediaFetchUrlPolicy { false }, { false })
+    internal val comfySubmitterSupport = DesktopComfySubmitterSupport(wave4SysSync.skillCatalog) { sessionId ->
+        when (val workspace = resolveS2Workspace(sessionId)) {
+            is SessionWorkspace.Directory -> workspace.root
+            is SessionWorkspace.Unavailable -> null
+            SessionWorkspace.Private -> File(ensurePrivateRoot(sessionId).physicalRootPath)
+        }
+    }
     val comfyModule by lazy {
         ComfyModule(platformServices.preferences.open("infinity_settings"), secretStore, workspaceHttp,
-            s2WorkspaceFiles, s2WorkspaceFiles, paths.dataDir, paths.cachesDir)
+            s2WorkspaceFiles, s2WorkspaceFiles, paths.dataDir, paths.cachesDir,
+            launchProvider = { comfySubmitterSupport.launchProvider() },
+            stageWorkspaceDirectory = comfySubmitterSupport::stageWorkspaceDirectory,
+        )
     }
     @Volatile private var productionRuntime: ProductionMediaRuntime? = null
     private var mediaQueue: MediaGenerationModule? = null

@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_sandbox_subtitle
+import com.promenar.infinity.resources.desktop_sandbox_title
 import com.promenar.infinity.resources.settings_background_title
 import com.promenar.infinity.resources.settings_ssh_hosts_count
 import com.promenar.infinity.resources.settings_status_loading
@@ -33,8 +35,8 @@ internal actual fun ColumnScope.DefaultUserSettingsEnvironmentRows(
     )
     UserSettingsNavigationItem(
         icon = Icons.Rounded.Shield,
-        title = "桌面沙箱与可写目录",
-        subtitle = "Seatbelt 缓存白名单与自定义授权目录",
+        title = stringResource(Res.string.desktop_sandbox_title),
+        subtitle = stringResource(Res.string.desktop_sandbox_subtitle),
         onClick = { onOpen(NavDestinations.DESKTOP_SANDBOX) },
         selected = selectedRoute == NavDestinations.DESKTOP_SANDBOX,
         modifier = Modifier.testTag("desktop_sandbox_entry"),

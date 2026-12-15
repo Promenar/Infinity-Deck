@@ -258,10 +258,7 @@ private fun FileLocation.navSubtitle(accessLostText: String, retainedSessionCoun
             if (LocalPlatformCapabilities.current.supportsLocalLinuxRuntime) Res.string.explorer_nav_skills_subtitle
             else Res.string.desktop_skills_subtitle,
         )
-        FileLocationStorageKind.RETAINED_SESSION -> listOfNotNull(
-            git ?: stringResource(Res.string.library_location_retained_session),
-            storageName,
-        ).joinToString(" · ").takeIf { it.isNotBlank() } // wrap-check: allow 单行横滑副标题
+        FileLocationStorageKind.RETAINED_SESSION -> stringResource(Res.string.library_location_retained_session)
         FileLocationStorageKind.APP_PROJECT -> listOfNotNull(
             git ?: if (storageName == null || storageName == title) stringResource(Res.string.library_location_app_workspace) else null,
             storageName?.takeIf { it != title || git != null },

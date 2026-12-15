@@ -2956,4 +2956,6 @@
     <string name="theater_reset_confirm">确认重置</string>
     <string name="theater_reset_success_notice">已重置回开场草稿</string>
     <string name="theater_reset_locked_hint">请先解除防剧透锁后再重置草稿</string>
+    <string name="desktop_sandbox_title">桌面沙箱</string>
+    <string name="desktop_sandbox_subtitle">可写目录与缓存白名单</string>
 </resources>

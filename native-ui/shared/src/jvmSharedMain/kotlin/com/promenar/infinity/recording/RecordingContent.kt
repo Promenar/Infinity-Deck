@@ -1542,7 +1542,7 @@ private fun RecordingWideBody(
                 speakerTools()
                 RecordingTranscriptList(view, null, true, padding, onPlay, Modifier.weight(1f).fillMaxWidth(), onSpeakerSelect)
             }
-            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 16.dp)) {
                 OrganizedPaneHeader(view, true, onLanguage, onEdit, onExport, editor != null)
                 RecordingOrganizedList(

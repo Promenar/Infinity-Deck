@@ -340,7 +340,7 @@ fun FileManagerPane(
                     FileManagerTopBar(state, actions)
                     Row(Modifier.fillMaxWidth().weight(1f)) {
                         FileListColumn(state, actions, Modifier.width(listWidth).fillMaxHeight())
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         FilePreviewPane(state, actions, Modifier.weight(1f).fillMaxHeight())
                     }
                 }

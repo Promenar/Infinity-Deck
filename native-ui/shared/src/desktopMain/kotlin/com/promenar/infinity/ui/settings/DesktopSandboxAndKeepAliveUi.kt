@@ -60,6 +60,8 @@ import com.promenar.infinity.desktop.service.DEFAULT_DESKTOP_CACHE_GROUP_IDS
 import com.promenar.infinity.desktop.service.DESKTOP_CACHE_GROUPS
 import com.promenar.infinity.desktop.service.DesktopCacheGroupSpec
 import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_sandbox_title
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -78,6 +80,7 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
 
 /** 「设置 → 后台与定时」桌面端 ADE 保活与系统提醒控制区。 */
 @Composable
@@ -173,7 +176,7 @@ fun DesktopKeepAliveSettingsSection(
     Spacer(Modifier.height(16.dp))
 }
 
-/** 「设置 → 桌面沙箱与可写目录」：11 项默认安全开发缓存分组与自定义授权目录管理。 */
+/** 「设置 → 桌面沙箱」：11 项默认安全开发缓存分组与自定义授权目录管理。 */
 @Composable
 fun DesktopSandboxSettingsScreen(
     graph: DesktopAppGraph,
@@ -188,7 +191,7 @@ fun DesktopSandboxSettingsScreen(
     var pathError by remember { mutableStateOf<String?>(null) }
 
     InfinitySettingsPageLayout(
-        title = "桌面沙箱与可写目录",
+        title = stringResource(Res.string.desktop_sandbox_title),
         onBack = onBack,
         topContentPadding = 0.dp,
     ) { padding ->
