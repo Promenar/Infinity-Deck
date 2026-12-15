@@ -1506,6 +1506,8 @@ private fun SharedChatRouteBody(
                         taskPanel = taskPanel,
                         generationStartedAt = generationProgress?.startedAt,
                         collapseFinishedTurns = themePreferences.collapseFinishedTurns,
+                        turnTopAnchorEnabled = themePreferences.turnTopAnchorEnabled,
+                        streamScrollMode = themePreferences.resolveStreamScrollMode(toolsEnabled),
                         turnGraphStates = turnGraphStates,
                         composerQueue = composerQueue,
                         touchLocked = touchLocked,

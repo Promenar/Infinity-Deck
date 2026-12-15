@@ -18,4 +18,16 @@
     <string name="turn_collapse_settings_section">Chat</string>
     <string name="turn_collapse_setting_title">Collapse process when done</string>
     <string name="turn_collapse_setting_summary">Fold steps into a summary line</string>
+    <string name="chat_turn_anchor_setting_title">Anchor new turns at top</string>
+    <string name="chat_turn_anchor_setting_summary">Push sent prompt to top</string>
+    <string name="chat_agent_scroll_setting_title">Agent reply scrolling</string>
+    <string name="chat_agent_scroll_setting_summary">Sessions with tools enabled</string>
+    <string name="chat_pure_scroll_setting_title">Chat reply scrolling</string>
+    <string name="chat_pure_scroll_setting_summary">Sessions with tools disabled</string>
+    <string name="chat_scroll_mode_follow_tail">Auto-follow</string>
+    <string name="chat_scroll_mode_follow_tail_agent_desc">Follow new steps past one screen</string>
+    <string name="chat_scroll_mode_follow_tail_chat_desc">Follow new lines past one screen</string>
+    <string name="chat_scroll_mode_stay_at_start">Stay at reply start</string>
+    <string name="chat_scroll_mode_stay_at_start_desc">Hold position at reply start</string>
+    <string name="chat_scroll_settings_footer">Agent mode applies when session tools are enabled; Chat mode applies when tools are disabled.</string>
 </resources>

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
 import com.promenar.infinity.platform.defaultPlatformCapabilities
+import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.EmptyChatStyle
@@ -145,6 +146,18 @@ class ThemeViewModel(
 
     fun setTouchLockUnlock(unlock: TouchLockUnlock) {
         store.setTouchLockUnlock(unlock)
+    }
+
+    fun setTurnTopAnchorEnabled(enabled: Boolean) {
+        store.setTurnTopAnchorEnabled(enabled)
+    }
+
+    fun setAgentStreamScrollMode(mode: ChatStreamScrollMode) {
+        store.setAgentStreamScrollMode(mode)
+    }
+
+    fun setChatStreamScrollMode(mode: ChatStreamScrollMode) {
+        store.setChatStreamScrollMode(mode)
     }
 
     companion object {

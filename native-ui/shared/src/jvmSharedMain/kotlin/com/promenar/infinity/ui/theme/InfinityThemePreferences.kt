@@ -32,6 +32,21 @@ enum class TouchLockUnlock {
     }
 }
 
+/** 对话流式输出超出一屏后的跟随策略。 */
+enum class ChatStreamScrollMode {
+    /** 持续跟随最新输出，用户回看历史时暂停。 */
+    FOLLOW_TAIL,
+    /** 停在阅读起点，由用户滑动或点击回底按钮继续阅读。 */
+    STAY_AT_TURN_START;
+
+    internal fun toPreferenceValue(): String = name.lowercase()
+
+    companion object {
+        internal fun fromPreferenceValue(value: String?, default: ChatStreamScrollMode): ChatStreamScrollMode =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: default
+    }
+}
+
 /** 默认主色：冰蓝预设。 */
 val InfinityDefaultPrimaryColor: Long = InfinityIceBlueSeed.value.toLong()
 
@@ -67,4 +82,10 @@ data class InfinityThemePreferences(
     val recentCustomColors: List<Int> = emptyList(),
     /** 聊天壁纸配置；默认关闭，开启后自动提供模糊、遮罩与可选助手半透阅读衬底。 */
     val wallpaper: com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig = com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig(),
-)
+    val turnTopAnchorEnabled: Boolean = true,
+    val agentStreamScrollMode: ChatStreamScrollMode = ChatStreamScrollMode.FOLLOW_TAIL,
+    val chatStreamScrollMode: ChatStreamScrollMode = ChatStreamScrollMode.STAY_AT_TURN_START,
+) {
+    fun resolveStreamScrollMode(toolsEnabled: Boolean): ChatStreamScrollMode =
+        if (toolsEnabled) agentStreamScrollMode else chatStreamScrollMode
+}

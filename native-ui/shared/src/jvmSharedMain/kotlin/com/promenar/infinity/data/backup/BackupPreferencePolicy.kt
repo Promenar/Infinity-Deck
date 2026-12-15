@@ -32,6 +32,7 @@ internal object BackupPreferencePolicy {
         ),
         "settings" to setOf(
             "comfy_configuration_v1",
+            "chat_turn_top_anchor", "chat_agent_stream_scroll_mode", "chat_pure_stream_scroll_mode",
             "language", "theme_mode", "theme_color_source", "haptic_enabled", "haptic_status_enabled", "haptic_rich_enabled", "haptic_streaming_enabled", "loop_limit", "user_name", "user_avatar", "profile_show_brand",
             "wallpaper_kind", "wallpaper_preset", "wallpaper_blur_dp", "wallpaper_dim_fraction", "wallpaper_assistant_card",
             "task_token_limit", "tool_loop_repeat_limit", "stream_retry_limit",

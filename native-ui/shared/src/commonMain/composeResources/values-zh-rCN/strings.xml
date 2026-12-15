@@ -334,7 +334,7 @@
     <string name="settings_language_zh">中文</string>
     <string name="settings_language_en">English</string>
     <string name="settings_appearance">外观</string>
-    <string name="settings_appearance_desc">主题、配色与壁纸</string>
+    <string name="settings_appearance_desc">主题、壁纸与对话</string>
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_dark">深色</string>

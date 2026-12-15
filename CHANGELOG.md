@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.121.0-beta] - 2026-12-15
+
+- **对话新消息顶锚展开与智能体 / 纯对话分模式跟随（Android + macOS 双端共享，Room 保持 v42 零迁移，剧场保持既有滚动逻辑）**：
+  - **新消息顶锚展开（Turn-Top Anchor）**：新增 [ChatTurnAnchorPolicy.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/ChatTurnAnchorPolicy.kt) 并在 [ChatScreen.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/ChatScreen.kt) 落地动态尾垫高与回合触发追踪器；发送新消息、重新生成、编辑重发或重试后，将用户提问气泡平滑推至顶栏下方并按视口净高动态预留首屏阅读画布，首屏内流式增长 1:1 收缩垫高实现零跳动展开；短回复完成后保持当前轮顶锚画布不猛然塌陷回弹，切出重进历史会话时自动恢复干净落底且不留空白；同步将「已离开底部」判定锚定最后一个真实内容项避免短回复误弹回底按钮；
+  - **智能体与纯对话分模式输出跟随**：扩展 [ChatAutoFollowPolicy.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/ChatAutoFollowPolicy.kt) 引入 `READING_HOLD` 与 `shouldRevealBlockingCard`，在 [ChatRoute.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/ChatRoute.kt) 按会话 `options.toolsEnabled` 自动解析模式策略——**智能体模式**默认超出一屏后衔接「自动追底」紧跟每一步工具与差异（手势或滚轮上滑即刻切断），**纯对话模式**默认超出一屏后「停在阅读起点」不抢视口并浮现回底按钮；处于「停在阅读起点」且用户未主动上翻旧历史时，新到的阻塞审批/提问/保密输入/分支方案卡仍自动显露防挂起；
+  - **双端设置入口、加密备份与局域网实时同步 + 桌面热更新修复**：在 [InfinityThemePreferences.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/InfinityThemePreferences.kt)、[ThemePreferenceStore.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/ThemePreferenceStore.kt)、[ThemeViewModel.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/settings/ThemeViewModel.kt) 与 [ThemeScreen.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/settings/ThemeScreen.kt) 的 `设置 → 外观 → 对话` 分组新增「新消息置顶展开」开关及「智能体输出跟随 / 纯对话输出跟随」两项独立选择器（首页「外观」副标题同步为「主题、壁纸与对话」），将 `chat_turn_top_anchor`、`chat_agent_stream_scroll_mode`、`chat_pure_stream_scroll_mode` 登记至 [BackupPreferencePolicy.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/backup/BackupPreferencePolicy.kt) 与 [DurableBackupPreferenceStore.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/backup/DurableBackupPreferenceStore.kt) 实现跨端备份与局域网实时同步；同时修复 [ChatDesktopEntry.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/ui/chat/ChatDesktopEntry.kt) 未复用 `rememberDesktopThemePreferenceStore` 导致桌面打开中的会话无法热接收外观与对话偏好变更的问题。
+
 ## [0.120.2-beta] - 2026-12-15
 
 - **macOS 桌面端 ComfyUI 脚本提交器完整装配与双端三项体验精修（Room 保持 v42 零迁移）**：

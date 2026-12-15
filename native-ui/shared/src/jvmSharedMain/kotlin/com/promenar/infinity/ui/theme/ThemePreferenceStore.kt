@@ -26,6 +26,9 @@ class ThemePreferenceStore(
         const val RICH_HAPTICS_KEY = "haptic_rich_enabled"
         const val STREAMING_HAPTICS_KEY = "haptic_streaming_enabled"
         const val TOUCH_LOCK_UNLOCK_KEY = "chat_touch_lock_unlock"
+        const val TURN_TOP_ANCHOR_KEY = "chat_turn_top_anchor"
+        const val AGENT_STREAM_SCROLL_MODE_KEY = "chat_agent_stream_scroll_mode"
+        const val CHAT_STREAM_SCROLL_MODE_KEY = "chat_pure_stream_scroll_mode"
         const val SCHEME_STYLE_KEY = "theme_scheme_style"
         const val COMPOSER_GLOW_STYLE_KEY = "motion_composer_glow"
         const val INDICATOR_STYLE_KEY = "motion_generation_indicator"
@@ -64,6 +67,9 @@ class ThemePreferenceStore(
             RICH_HAPTICS_KEY,
             STREAMING_HAPTICS_KEY,
             TOUCH_LOCK_UNLOCK_KEY,
+            TURN_TOP_ANCHOR_KEY,
+            AGENT_STREAM_SCROLL_MODE_KEY,
+            CHAT_STREAM_SCROLL_MODE_KEY,
             SCHEME_STYLE_KEY,
             COMPOSER_GLOW_STYLE_KEY,
             INDICATOR_STYLE_KEY,
@@ -174,6 +180,21 @@ class ThemePreferenceStore(
     fun setTouchLockUnlock(unlock: TouchLockUnlock) {
         _state.value = _state.value.copy(touchLockUnlock = unlock)
         preferences.edit().putString(TOUCH_LOCK_UNLOCK_KEY, unlock.name.lowercase()).apply()
+    }
+
+    fun setTurnTopAnchorEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(turnTopAnchorEnabled = enabled)
+        preferences.edit().putBoolean(TURN_TOP_ANCHOR_KEY, enabled).apply()
+    }
+
+    fun setAgentStreamScrollMode(mode: ChatStreamScrollMode) {
+        _state.value = _state.value.copy(agentStreamScrollMode = mode)
+        preferences.edit().putString(AGENT_STREAM_SCROLL_MODE_KEY, mode.toPreferenceValue()).apply()
+    }
+
+    fun setChatStreamScrollMode(mode: ChatStreamScrollMode) {
+        _state.value = _state.value.copy(chatStreamScrollMode = mode)
+        preferences.edit().putString(CHAT_STREAM_SCROLL_MODE_KEY, mode.toPreferenceValue()).apply()
     }
 
     fun setSchemeStyle(style: InfinitySchemeStyle) {
@@ -317,6 +338,16 @@ class ThemePreferenceStore(
         richHapticsEnabled = !preferences.contains(RICH_HAPTICS_KEY) || preferences.getBoolean(RICH_HAPTICS_KEY, true),
         streamingHapticsEnabled = !preferences.contains(STREAMING_HAPTICS_KEY) || preferences.getBoolean(STREAMING_HAPTICS_KEY, true),
         touchLockUnlock = TouchLockUnlock.fromPreferenceValue(preferences.getString(TOUCH_LOCK_UNLOCK_KEY, null)),
+        turnTopAnchorEnabled = !preferences.contains(TURN_TOP_ANCHOR_KEY) ||
+            preferences.getBoolean(TURN_TOP_ANCHOR_KEY, true),
+        agentStreamScrollMode = ChatStreamScrollMode.fromPreferenceValue(
+            preferences.getString(AGENT_STREAM_SCROLL_MODE_KEY, null),
+            ChatStreamScrollMode.FOLLOW_TAIL,
+        ),
+        chatStreamScrollMode = ChatStreamScrollMode.fromPreferenceValue(
+            preferences.getString(CHAT_STREAM_SCROLL_MODE_KEY, null),
+            ChatStreamScrollMode.STAY_AT_TURN_START,
+        ),
         schemeStyle = InfinitySchemeStyle.fromPreferenceValue(preferences.getString(SCHEME_STYLE_KEY, null)),
         motion = InfinityMotionStyles(
             composer = ComposerGlowStyle.fromPreferenceValue(preferences.getString(COMPOSER_GLOW_STYLE_KEY, null)),

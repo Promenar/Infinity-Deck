@@ -3,10 +3,14 @@ package com.promenar.infinity.ui.theme
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.platform.KeyValueStore
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -26,6 +30,73 @@ class ThemePreferenceStoreTest {
 
     private fun contextFor(prefs: SharedPreferences): Context = mockk(relaxed = true) {
         every { getSharedPreferences("infinity_settings", Context.MODE_PRIVATE) } returns prefs
+    }
+
+    @Test
+    fun `对话滚动缺键时默认顶锚开启并按会话模式分流`() {
+        val preferences = mockk<KeyValueStore>(relaxed = true)
+        val state = ThemePreferenceStore(preferences).state.value
+
+        assertThat(state.turnTopAnchorEnabled).isTrue()
+        assertThat(state.agentStreamScrollMode).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
+        assertThat(state.chatStreamScrollMode).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
+        assertThat(state.resolveStreamScrollMode(toolsEnabled = true)).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
+        assertThat(state.resolveStreamScrollMode(toolsEnabled = false)).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
+    }
+
+    @Test
+    fun `对话滚动策略兼容大小写并对无效值按模式回退`() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.getString("chat_agent_stream_scroll_mode", null) } returns "StAy_At_TuRn_StArT"
+        every { prefs.getString("chat_pure_stream_scroll_mode", null) } returns "FOLLOW_TAIL"
+        val configured = ThemePreferenceStore(contextFor(prefs)).state.value
+        assertThat(configured.resolveStreamScrollMode(toolsEnabled = true)).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
+        assertThat(configured.resolveStreamScrollMode(toolsEnabled = false)).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
+
+        listOf("", " ", "removed_mode").forEach { invalid ->
+            every { prefs.getString("chat_agent_stream_scroll_mode", null) } returns invalid
+            every { prefs.getString("chat_pure_stream_scroll_mode", null) } returns invalid
+            val fallback = ThemePreferenceStore(contextFor(prefs)).state.value
+            assertThat(fallback.agentStreamScrollMode).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
+            assertThat(fallback.chatStreamScrollMode).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `正在观察的 Store 对三个对话滚动键分别热更新且清空后回默认`() = runTest {
+        val changes = MutableSharedFlow<String?>()
+        val preferences = mockk<KeyValueStore>(relaxed = true) {
+            every { observeKeys() } returns changes
+        }
+        val store = ThemePreferenceStore(preferences, observeScope = backgroundScope)
+        runCurrent()
+
+        every { preferences.getBoolean("chat_turn_top_anchor", true) } returns false
+        every { preferences.contains("chat_turn_top_anchor") } returns true
+        changes.emit("chat_turn_top_anchor")
+        runCurrent()
+        assertThat(store.state.value.turnTopAnchorEnabled).isFalse()
+
+        every { preferences.getString("chat_agent_stream_scroll_mode", null) } returns "stay_at_turn_start"
+        changes.emit("chat_agent_stream_scroll_mode")
+        runCurrent()
+        assertThat(store.state.value.agentStreamScrollMode).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
+
+        every { preferences.getString("chat_pure_stream_scroll_mode", null) } returns "follow_tail"
+        changes.emit("chat_pure_stream_scroll_mode")
+        runCurrent()
+        assertThat(store.state.value.chatStreamScrollMode).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
+
+        every { preferences.getBoolean("chat_turn_top_anchor", true) } returns true
+        every { preferences.contains("chat_turn_top_anchor") } returns false
+        every { preferences.getString("chat_agent_stream_scroll_mode", null) } returns null
+        every { preferences.getString("chat_pure_stream_scroll_mode", null) } returns null
+        changes.emit(null)
+        runCurrent()
+        assertThat(store.state.value.turnTopAnchorEnabled).isTrue()
+        assertThat(store.state.value.agentStreamScrollMode).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
+        assertThat(store.state.value.chatStreamScrollMode).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
     }
 
     @Test

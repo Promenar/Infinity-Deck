@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.util.findNativeUiRoot
 import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
@@ -8,6 +9,73 @@ import org.junit.Test
 class ChatAutoFollowPolicyTest {
     private val tolerance = 48
     private val forwardThreshold = 22f
+
+    @Test
+    fun `分模式初始化跟随且只有追底和阅读停留允许自动显露阻塞卡`() {
+        val following = ChatAutoFollowPolicy.initialForTurn(ChatStreamScrollMode.FOLLOW_TAIL)
+        val reading = ChatAutoFollowPolicy.initialForTurn(ChatStreamScrollMode.STAY_AT_TURN_START)
+
+        assertThat(following).isEqualTo(ChatAutoFollowState.FOLLOWING)
+        assertThat(reading).isEqualTo(ChatAutoFollowState.READING_HOLD)
+        assertThat(reading.enabled).isFalse()
+        assertThat(following.shouldRevealBlockingCard).isTrue()
+        assertThat(reading.shouldRevealBlockingCard).isTrue()
+        assertThat(ChatAutoFollowState.PAUSED_BY_USER.shouldRevealBlockingCard).isFalse()
+    }
+
+    @Test
+    fun `阅读停留在尾部容差内或无法继续滚动时仍不自动追底且停稳清零拖动累计`() {
+        val reading = ChatAutoFollowState.READING_HOLD
+        val partialDrag = ChatAutoFollowPolicy.afterUserDrag(reading, -5f, forwardThreshold)
+        assertThat(partialDrag).isEqualTo(reading.copy(forwardDragAccumulatorPx = 5f))
+        assertThat(ChatAutoFollowPolicy.afterUserDrag(partialDrag, 0f, forwardThreshold)).isEqualTo(partialDrag)
+
+        listOf(true, false).forEach { canScrollForward ->
+            assertThat(ChatAutoFollowPolicy.afterScrollSettled(partialDrag, 20, canScrollForward, tolerance))
+                .isEqualTo(reading)
+        }
+    }
+
+    @Test
+    fun `阅读停留时回看历史立即进入用户暂停`() {
+        val reading = ChatAutoFollowState.READING_HOLD.copy(forwardDragAccumulatorPx = 5f)
+
+        assertThat(ChatAutoFollowPolicy.afterUserDrag(reading, 1f, forwardThreshold))
+            .isEqualTo(ChatAutoFollowState.PAUSED_BY_USER)
+        assertThat(ChatAutoFollowPolicy.afterUserFling(reading, velocityY = 600f))
+            .isEqualTo(ChatAutoFollowState.PAUSED_BY_USER)
+    }
+
+    @Test
+    fun `阅读停留时向尾部拖够阈值退出停留并在到达尾部后恢复追底`() {
+        val reading = ChatAutoFollowState.READING_HOLD
+        val partialDrag = ChatAutoFollowPolicy.afterUserDrag(reading, -12f, forwardThreshold)
+        val forward = ChatAutoFollowPolicy.afterUserDrag(partialDrag, -10f, forwardThreshold)
+
+        assertThat(forward).isEqualTo(ChatAutoFollowState(enabled = false))
+        assertThat(forward.shouldRevealBlockingCard).isFalse()
+        assertThat(ChatAutoFollowPolicy.afterScrollSettled(forward, 300, true, tolerance)).isEqualTo(forward)
+        assertThat(ChatAutoFollowPolicy.afterScrollSettled(forward, null, true, tolerance)).isEqualTo(forward)
+        assertThat(ChatAutoFollowPolicy.afterScrollSettled(forward, tolerance, true, tolerance))
+            .isEqualTo(ChatAutoFollowState.FOLLOWING)
+        assertThat(ChatAutoFollowPolicy.afterScrollSettled(forward, 300, false, tolerance))
+            .isEqualTo(ChatAutoFollowState.FOLLOWING)
+    }
+
+    @Test
+    fun `阅读停留时只响应超过阈值的甩动和尾部越界`() {
+        val reading = ChatAutoFollowState.READING_HOLD.copy(forwardDragAccumulatorPx = 5f)
+        val velocityThreshold = ChatAutoFollowFlingIntentVelocityPx
+
+        assertThat(ChatAutoFollowPolicy.afterUserFling(reading, velocityY = velocityThreshold)).isEqualTo(reading)
+        assertThat(ChatAutoFollowPolicy.afterUserFling(reading, velocityY = -velocityThreshold)).isEqualTo(reading)
+        assertThat(ChatAutoFollowPolicy.afterUserFling(reading, velocityY = -600f))
+            .isEqualTo(ChatAutoFollowState(enabled = false))
+        assertThat(ChatAutoFollowPolicy.afterUserOverscroll(reading, unconsumedDeltaY = 8f)).isEqualTo(reading)
+        assertThat(ChatAutoFollowPolicy.afterUserOverscroll(reading, unconsumedDeltaY = 0f)).isEqualTo(reading)
+        assertThat(ChatAutoFollowPolicy.afterUserOverscroll(reading, unconsumedDeltaY = -8f))
+            .isEqualTo(ChatAutoFollowState.FOLLOWING)
+    }
 
     @Test
     fun `往回看才切断跟随，向尾部拖动不切断`() {

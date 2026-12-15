@@ -24,6 +24,7 @@ import com.promenar.infinity.data.workspace.FolderNameError
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.WorkspaceFolder
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.ui.browser.DefaultDesktopAgentBrowserHost
 import com.promenar.infinity.ui.browser.LocalAgentBrowserHost
@@ -33,7 +34,6 @@ import com.promenar.infinity.ui.chat.export.LocalDesktopSessionExporter
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.git.GitPanelViewModel
 import com.promenar.infinity.ui.git.LocalGitPanelViewModelFactory
-import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.workspace.AgentReachViewModel
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
 import com.promenar.infinity.ui.workspace.announceDesktopKeptFiles
@@ -84,9 +84,7 @@ fun DesktopChatRoute(
         graph.preferences.open(ChatInspectorPreferenceStore.PREFS_NAME)
     }
     val inspectorPreferenceStore = graph.wave2S2.inspectorPreferences
-    val themePreferenceStore = remember(graph) {
-        ThemePreferenceStore(graph.preferences.open(ThemePreferenceStore.PREFERENCES_NAME))
-    }
+    val themePreferenceStore = rememberDesktopThemePreferenceStore(graph)
     val browserHost = remember(runtimeOverrides.agentBrowserHost) {
         runtimeOverrides.agentBrowserHost ?: DefaultDesktopAgentBrowserHost.instance
     }

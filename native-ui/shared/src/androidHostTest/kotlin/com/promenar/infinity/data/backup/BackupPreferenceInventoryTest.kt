@@ -127,6 +127,9 @@ class BackupPreferenceInventoryTest {
         }
         assertWithMessage("生产读取或写入的偏好类型不匹配").that(mismatches.sorted().distinct()).isEmpty()
         assertThat(seen).containsAtLeast(
+            "settings" to "chat_turn_top_anchor",
+            "settings" to "chat_agent_stream_scroll_mode",
+            "settings" to "chat_pure_stream_scroll_mode",
             "settings" to "profile_show_brand",
             "settings" to "wallpaper_dim_fraction",
             "settings" to "model_timeout_llm_seconds",

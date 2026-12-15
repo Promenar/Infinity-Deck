@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
@@ -59,6 +61,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_agent_scroll_setting_summary
+import com.promenar.infinity.resources.chat_agent_scroll_setting_title
+import com.promenar.infinity.resources.chat_pure_scroll_setting_summary
+import com.promenar.infinity.resources.chat_pure_scroll_setting_title
+import com.promenar.infinity.resources.chat_scroll_mode_follow_tail
+import com.promenar.infinity.resources.chat_scroll_mode_follow_tail_agent_desc
+import com.promenar.infinity.resources.chat_scroll_mode_follow_tail_chat_desc
+import com.promenar.infinity.resources.chat_scroll_mode_stay_at_start
+import com.promenar.infinity.resources.chat_scroll_mode_stay_at_start_desc
+import com.promenar.infinity.resources.chat_scroll_settings_footer
+import com.promenar.infinity.resources.chat_turn_anchor_setting_summary
+import com.promenar.infinity.resources.chat_turn_anchor_setting_title
 import com.promenar.infinity.resources.haptics_setting_summary
 import com.promenar.infinity.resources.haptics_setting_title
 import com.promenar.infinity.resources.haptics_settings_section
@@ -115,6 +129,7 @@ import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
+import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.EmptyChatStyle
@@ -166,6 +181,9 @@ fun ThemeScreen(
             onTextScaleEnabledChange = viewModel::setTextScaleEnabled,
             onTextScaleChange = viewModel::setTextScale,
             onCollapseFinishedTurnsChange = viewModel::setCollapseFinishedTurns,
+            onTurnTopAnchorChange = viewModel::setTurnTopAnchorEnabled,
+            onAgentStreamScrollModeSelect = viewModel::setAgentStreamScrollMode,
+            onChatStreamScrollModeSelect = viewModel::setChatStreamScrollMode,
             onHapticsChange = viewModel::setHapticsEnabled,
             onTouchLockUnlockChange = viewModel::setTouchLockUnlock,
             onCustomColorApply = viewModel::applyCustomColor,
@@ -195,6 +213,9 @@ fun ThemeScreenContent(
     onTextScaleEnabledChange: (Boolean) -> Unit = {},
     onTextScaleChange: (Float) -> Unit = {},
     onCollapseFinishedTurnsChange: (Boolean) -> Unit = {},
+    onTurnTopAnchorChange: (Boolean) -> Unit = {},
+    onAgentStreamScrollModeSelect: (ChatStreamScrollMode) -> Unit = {},
+    onChatStreamScrollModeSelect: (ChatStreamScrollMode) -> Unit = {},
     onHapticsChange: (Boolean) -> Unit = {},
     onTouchLockUnlockChange: (TouchLockUnlock) -> Unit = {},
     onCustomColorApply: (Int) -> Unit = {},
@@ -328,6 +349,7 @@ fun ThemeScreenContent(
             item("chat") {
                 InfinitySettingsSection(
                     title = stringResource(Res.string.turn_collapse_settings_section),
+                    footer = stringResource(Res.string.chat_scroll_settings_footer),
                 ) {
                     SettingsToggle(
                         title = stringResource(Res.string.turn_collapse_setting_title),
@@ -335,6 +357,23 @@ fun ThemeScreenContent(
                         checked = preferences.collapseFinishedTurns,
                         onCheckedChange = onCollapseFinishedTurnsChange,
                         modifier = Modifier.testTag("theme_collapse_finished_turns_switch"),
+                    )
+                    SettingsToggle(
+                        title = stringResource(Res.string.chat_turn_anchor_setting_title),
+                        description = stringResource(Res.string.chat_turn_anchor_setting_summary),
+                        checked = preferences.turnTopAnchorEnabled,
+                        onCheckedChange = onTurnTopAnchorChange,
+                        modifier = Modifier.testTag("theme_turn_top_anchor_switch"),
+                    )
+                    ChatStreamScrollModeSelector(
+                        isAgentMode = true,
+                        selected = preferences.agentStreamScrollMode,
+                        onSelect = onAgentStreamScrollModeSelect,
+                    )
+                    ChatStreamScrollModeSelector(
+                        isAgentMode = false,
+                        selected = preferences.chatStreamScrollMode,
+                        onSelect = onChatStreamScrollModeSelect,
                     )
                 }
             }
@@ -603,6 +642,60 @@ private fun CustomColorChoice(color: Color?, onClick: () -> Unit) {
                     Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                 }
             }
+        }
+    }
+}
+
+/** 对话流式输出超出一屏后的跟随策略选择器：按智能体 / 纯对话模式各自独立配置。 */
+@Composable
+private fun ChatStreamScrollModeSelector(
+    isAgentMode: Boolean,
+    selected: ChatStreamScrollMode,
+    onSelect: (ChatStreamScrollMode) -> Unit,
+) {
+    var show by remember { mutableStateOf(false) }
+    val scrollModeAnchor = rememberInfinityPopoverAnchor()
+    val titleRes = if (isAgentMode) Res.string.chat_agent_scroll_setting_title else Res.string.chat_pure_scroll_setting_title
+    val subtitleRes = if (isAgentMode) Res.string.chat_agent_scroll_setting_summary else Res.string.chat_pure_scroll_setting_summary
+    val tagPrefix = if (isAgentMode) "theme_agent_scroll_mode" else "theme_chat_scroll_mode"
+    val options = if (isAgentMode) {
+        listOf(
+            Triple(ChatStreamScrollMode.FOLLOW_TAIL, Res.string.chat_scroll_mode_follow_tail, Res.string.chat_scroll_mode_follow_tail_agent_desc),
+            Triple(ChatStreamScrollMode.STAY_AT_TURN_START, Res.string.chat_scroll_mode_stay_at_start, Res.string.chat_scroll_mode_stay_at_start_desc),
+        )
+    } else {
+        listOf(
+            Triple(ChatStreamScrollMode.STAY_AT_TURN_START, Res.string.chat_scroll_mode_stay_at_start, Res.string.chat_scroll_mode_stay_at_start_desc),
+            Triple(ChatStreamScrollMode.FOLLOW_TAIL, Res.string.chat_scroll_mode_follow_tail, Res.string.chat_scroll_mode_follow_tail_chat_desc),
+        )
+    }
+    InfinityValueRow(
+        title = stringResource(titleRes),
+        subtitle = stringResource(subtitleRes),
+        value = stringResource(options.first { it.first == selected }.second),
+        modifier = Modifier.infinityPopoverAnchor(scrollModeAnchor).testTag("${tagPrefix}_picker"),
+        onClick = { if (!scrollModeAnchor.consumeRecentDismiss()) show = true },
+    )
+    InfinityBottomSheet(
+        show = show,
+        title = stringResource(titleRes),
+        onDismiss = { show = false },
+        scrollContent = true,
+        popover = InfinityPopoverSpec(scrollModeAnchor),
+    ) {
+        options.forEach { (mode, labelRes, descRes) ->
+            val icon = when (mode) {
+                ChatStreamScrollMode.FOLLOW_TAIL -> Icons.Rounded.ArrowDownward
+                ChatStreamScrollMode.STAY_AT_TURN_START -> Icons.Rounded.AutoStories
+            }
+            InfinityOptionItem(
+                title = stringResource(labelRes),
+                subtitle = stringResource(descRes),
+                icon = icon,
+                selected = selected == mode,
+                onClick = { onSelect(mode); show = false },
+                modifier = Modifier.testTag("${tagPrefix}_${mode.name.lowercase()}"),
+            )
         }
     }
 }

@@ -16,4 +16,16 @@
     <string name="turn_collapse_settings_section">对话</string>
     <string name="turn_collapse_setting_title">完成后折叠过程</string>
     <string name="turn_collapse_setting_summary">思考与工具步骤收为一行摘要</string>
+    <string name="chat_turn_anchor_setting_title">新消息置顶展开</string>
+    <string name="chat_turn_anchor_setting_summary">发送后将提问推至顶部展开</string>
+    <string name="chat_agent_scroll_setting_title">智能体输出跟随</string>
+    <string name="chat_agent_scroll_setting_summary">开启工具的工作会话</string>
+    <string name="chat_pure_scroll_setting_title">纯对话输出跟随</string>
+    <string name="chat_pure_scroll_setting_summary">关闭工具的阅读问答会话</string>
+    <string name="chat_scroll_mode_follow_tail">自动追底</string>
+    <string name="chat_scroll_mode_follow_tail_agent_desc">超出一屏后追底，上滑即暂停</string>
+    <string name="chat_scroll_mode_follow_tail_chat_desc">超出一屏后跟随新行，上滑暂停</string>
+    <string name="chat_scroll_mode_stay_at_start">停在阅读起点</string>
+    <string name="chat_scroll_mode_stay_at_start_desc">超出一屏后留在开头，便于阅读</string>
+    <string name="chat_scroll_settings_footer">会话开启工具时按智能体模式生效，关闭工具时按纯对话模式生效。</string>
 </resources>

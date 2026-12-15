@@ -3,11 +3,12 @@ package com.promenar.infinity.ui.settings
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.common.truth.Truth.assertThat
-import com.promenar.infinity.ui.theme.TouchLockUnlock
+import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
+import com.promenar.infinity.ui.theme.TouchLockUnlock
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +25,7 @@ import org.junit.Test
 class ThemeViewModelTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
-    private val sharedPrefsMap = mutableMapOf<String, String>()
+    private val sharedPrefsMap = mutableMapOf<String, Any?>()
     private lateinit var sharedPreferences: SharedPreferences
     private lateinit var context: Context
 
@@ -35,7 +36,11 @@ class ThemeViewModelTest {
 
         val editor = mockk<SharedPreferences.Editor>(relaxed = true) {
             every { putString(any(), any()) } answers {
-                sharedPrefsMap[firstArg()] = secondArg()
+                sharedPrefsMap[firstArg()] = secondArg<String?>()
+                this@mockk
+            }
+            every { putBoolean(any(), any()) } answers {
+                sharedPrefsMap[firstArg()] = secondArg<Boolean>()
                 this@mockk
             }
             every { apply() } returns Unit
@@ -43,8 +48,10 @@ class ThemeViewModelTest {
 
         sharedPreferences = mockk(relaxed = true) {
             every { getString(any(), any()) } answers {
-                sharedPrefsMap[firstArg()] ?: secondArg() as String?
+                sharedPrefsMap[firstArg()] as String? ?: secondArg<String?>()
             }
+            every { getBoolean(any(), any()) } answers { sharedPrefsMap[firstArg()] as Boolean? ?: secondArg() }
+            every { contains(any()) } answers { firstArg<String>() in sharedPrefsMap }
             every { edit() } returns editor
         }
 
@@ -145,6 +152,28 @@ class ThemeViewModelTest {
 
         assertThat(viewModel.uiState.value.preferences.collapseFinishedTurns).isFalse()
         assertThat(store.state.value.collapseFinishedTurns).isFalse()
+    }
+
+    @Test
+    fun `顶锚与分模式流式滚动独立更新并在重建后恢复`() = runTest {
+        val store = createStore()
+        val viewModel = ThemeViewModel(store, dynamicColorAvailable = true)
+
+        viewModel.setTurnTopAnchorEnabled(false)
+        viewModel.setAgentStreamScrollMode(ChatStreamScrollMode.STAY_AT_TURN_START)
+        assertThat(viewModel.uiState.value.preferences.chatStreamScrollMode)
+            .isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
+        viewModel.setChatStreamScrollMode(ChatStreamScrollMode.FOLLOW_TAIL)
+
+        val updated = viewModel.uiState.value.preferences
+        assertThat(updated.turnTopAnchorEnabled).isFalse()
+        assertThat(updated.agentStreamScrollMode).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
+        assertThat(updated.chatStreamScrollMode).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
+        assertThat(store.state.value).isEqualTo(updated)
+        assertThat(sharedPrefsMap["chat_turn_top_anchor"]).isEqualTo(false)
+        assertThat(sharedPrefsMap["chat_agent_stream_scroll_mode"]).isEqualTo("stay_at_turn_start")
+        assertThat(sharedPrefsMap["chat_pure_stream_scroll_mode"]).isEqualTo("follow_tail")
+        assertThat(createStore().state.value).isEqualTo(updated)
     }
 
     @Test

@@ -497,6 +497,11 @@ data class ChatScreenState(
     val generationStartedAt: Long? = null,
     /** 外观页“完成后折叠过程”，由路由层从外观偏好读取后传入。 */
     val collapseFinishedTurns: Boolean = true,
+    /** 外观页“新消息置顶展开”：发送后将提问推至顶部并动态预留首屏阅读画布。 */
+    val turnTopAnchorEnabled: Boolean = true,
+    /** 按当前会话模式（智能体 / 纯对话）解析出的流式输出跟随策略。 */
+    val streamScrollMode: com.promenar.infinity.ui.theme.ChatStreamScrollMode =
+        com.promenar.infinity.ui.theme.ChatStreamScrollMode.FOLLOW_TAIL,
     /** 当前会话各轮的图谱抽取状态，键为该轮最后一条助手消息。 */
     val turnGraphStates: Map<String, com.promenar.infinity.data.rag.TurnGraphState> = emptyMap(),
     /** 生成中按发送键排队的后续消息。 */
@@ -858,6 +863,9 @@ private fun ChatScreenContentBody(
     var resolvingBranchPlan by remember { mutableStateOf<String?>(null) }
     val branchScope = rememberCoroutineScope()
     val collapseFinishedTurns = state.collapseFinishedTurns
+    val turnTopAnchorEnabled = state.turnTopAnchorEnabled
+    val currentStreamScrollMode by rememberUpdatedState(state.streamScrollMode)
+    val animationsEnabled = rememberAnimationsEnabled()
     val activeSessionId = state.sessionId ?: uiState.session?.id
     val activeInspectorRoot = state.inspectorPages.firstOrNull()
     val taskPanel = state.taskPanel
@@ -953,40 +961,25 @@ private fun ChatScreenContentBody(
             fontScale = density.fontScale,
         )
     }
-    val isUserScrolledAway by remember(pipelineGroups.size, uiState.isGenerating) {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val visibleItems = layoutInfo.visibleItemsInfo
-            if (visibleItems.isEmpty()) return@derivedStateOf false
-
-            val totalItemsCount = layoutInfo.totalItemsCount
-            val threshold = with(density) { 60.dp.toPx() }
-            val viewportBottom = layoutInfo.viewportEndOffset
-
-            val targetIndex = if (uiState.isGenerating && lastGroupListIndex >= 0) {
-                lastGroupListIndex
-            } else {
-                totalItemsCount - 1
-            }
-
-            val targetItem = visibleItems.firstOrNull { it.index == targetIndex }
-                ?: return@derivedStateOf true
-            val targetBottom = targetItem.offset + targetItem.size
-            targetBottom > viewportBottom + threshold
-        }
-    }
-
     val describeImagePrompt = stringResource(Res.string.chat_image_only_prompt)
     val documentOnlyPrompt = stringResource(Res.string.chat_document_only_prompt)
 
     // ═══════════════════════════════════════════════════════════
-    //  智能视角追踪 — Pin to Bottom
-    //  新消息发送 → 滚到底部开启追踪 → 流式输出时跟随最新行 →
+    //  智能视角追踪 — 顶锚展开 + 分模式跟随（Agent 追底 / Chat 停起点）
+    //  新消息发送 → 按顶锚设置把提问推至顶部并按当前模式初始化追踪 →
+    //  首屏内 0 抖动，超出一屏后按策略追底或停在阅读起点 →
     //  用户往回看 → 切断追踪 → 推到底、滑回尾部停下或点 FAB → 恢复追踪
     // ═══════════════════════════════════════════════════════════
 
     var autoFollowState by remember(activeSessionId) { mutableStateOf(ChatAutoFollowState.FOLLOWING) }
     val autoFollowEnabled = autoFollowState.enabled
+    val turnAnchorTracker = remember(activeSessionId) { ChatTurnAnchorTracker() }
+    var anchoredUserGroupKey by remember(activeSessionId) { mutableStateOf<String?>(null) }
+    var turnAnchorTriggerNonce by remember(activeSessionId) { mutableIntStateOf(0) }
+    fun requestTurnAnchor(explicitUserGroupKey: String? = null) {
+        turnAnchorTracker.requestUserTurnAnchor(explicitUserGroupKey)
+        turnAnchorTriggerNonce++
+    }
 
     val userScrollConnection = rememberTimelineAutoFollowConnection(
         state = { autoFollowState },
@@ -1014,10 +1007,86 @@ private fun ChatScreenContentBody(
     val secretInputItemIndex = trailingIndices.secretInput
     val branchPlanItemIndex = trailingIndices.branchPlan
     val approvalItemIndex = trailingIndices.approval
+    // 最后一个真实内容项下标（不含 bottom_spacer），供“已离开底部”判定与顶锚画布测高共用。
+    val lastContentListIndex = (
+        trailingIndices.approval +
+            (if (visibleApproval != null) 1 else 0) +
+            subagentApprovalGroups.size - 1
+        ).coerceAtLeast(lastGroupListIndex)
 
-    suspend fun scrollItemAboveComposer(activeIndex: Int, force: Boolean = false) {
+    val isUserScrolledAway by remember(pipelineGroups.size, uiState.isGenerating, lastContentListIndex, lastGroupListIndex) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val visibleItems = layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) return@derivedStateOf false
+
+            val threshold = with(density) { 60.dp.toPx() }
+            val viewportBottom = layoutInfo.viewportEndOffset
+
+            val targetIndex = if (uiState.isGenerating && lastGroupListIndex >= 0) {
+                lastGroupListIndex
+            } else {
+                lastContentListIndex
+            }
+            if (targetIndex < 0) return@derivedStateOf false
+
+            val targetItem = visibleItems.firstOrNull { it.index == targetIndex }
+                ?: return@derivedStateOf true
+            val targetBottom = targetItem.offset + targetItem.size
+            targetBottom > viewportBottom + threshold
+        }
+    }
+
+    val anchoredGroupIndex = remember(anchoredUserGroupKey, pipelineGroups) {
+        val key = anchoredUserGroupKey ?: return@remember -1
+        pipelineGroups.indexOfFirst { it.messages.firstOrNull()?.id == key }
+    }
+    val anchoredListIndex = if (anchoredGroupIndex >= 0) leadingItemCount + anchoredGroupIndex else -1
+    val anchorTopGapPx = with(density) { ChatTurnTopAnchorGap.roundToPx() }
+    val baseBottomSpacerDp = remember {
+        chatItemSpacing(previous = null, current = ChatItemKind.ASSISTANT, isLast = true).afterDp.dp
+    }
+    val baseBottomSpacerPx = with(density) { baseBottomSpacerDp.roundToPx() }
+    val provisionalTurnHeightPx = with(density) { 88.dp.roundToPx() }
+    var lastMeasuredCushionPx by remember(activeSessionId) { mutableIntStateOf(0) }
+    val turnAnchorCushionPx by remember(
+        turnTopAnchorEnabled,
+        anchoredListIndex,
+        lastContentListIndex,
+        anchorTopGapPx,
+        baseBottomSpacerPx,
+        provisionalTurnHeightPx,
+    ) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val visible = layout.visibleItemsInfo
+            val contentAreaHeightPx = (layout.viewportEndOffset - layout.afterContentPadding).coerceAtLeast(0)
+            val anchoredItem = if (anchoredListIndex >= 0) visible.firstOrNull { it.index == anchoredListIndex } else null
+            val lastContentItem = if (lastContentListIndex >= 0) visible.firstOrNull { it.index == lastContentListIndex } else null
+            resolveTurnTopAnchorCushionPx(
+                enabled = turnTopAnchorEnabled && anchoredListIndex >= 0,
+                anchoredListIndex = anchoredListIndex,
+                lastContentListIndex = lastContentListIndex,
+                firstVisibleItemIndex = visible.firstOrNull()?.index ?: -1,
+                lastVisibleItemIndex = visible.lastOrNull()?.index ?: -1,
+                anchoredItemOffsetPx = anchoredItem?.offset,
+                lastContentItemBottomPx = lastContentItem?.let { it.offset + it.size },
+                contentAreaHeightPx = contentAreaHeightPx,
+                anchorTopGapPx = anchorTopGapPx,
+                baseBottomSpacerPx = baseBottomSpacerPx,
+                previousCushionPx = lastMeasuredCushionPx,
+                provisionalTurnHeightPx = provisionalTurnHeightPx,
+            )
+        }
+    }
+    SideEffect { lastMeasuredCushionPx = turnAnchorCushionPx }
+
+    suspend fun scrollItemAboveComposer(
+        activeIndex: Int,
+        force: Boolean = false,
+        preserveTop: Boolean = approvalIdentity != null && activeIndex == approvalItemIndex,
+    ) {
         if (activeIndex < 0 || (!force && !autoFollowState.enabled)) return
-        val preserveTop = approvalIdentity != null && activeIndex == approvalItemIndex
 
         val liveComposerInsets = chatComposerInsets(
             with(density) { currentComposerHeightPx.toDp() },
@@ -1057,13 +1126,47 @@ private fun ChatScreenContentBody(
 
     suspend fun scrollToStreamingTail() = scrollItemAboveComposer(lastGroupListIndex)
 
-    // 新用户消息 → 恢复追踪 + 滚到底部
-    val latestUserMsgId = uiState.messages.lastOrNull { it.role == MessageRole.USER }?.id ?: ""
-    LaunchedEffect(latestUserMsgId) {
-        if (latestUserMsgId.isNotEmpty()) {
-            autoFollowState = ChatAutoFollowState.FOLLOWING
-            delay(32)
-            scrollToStreamingTail()
+    // 新用户消息或重生成/重试 → 按模式初始化跟随状态，开启顶锚时将提问气泡平滑推至顶栏下方。
+    val latestUserGroupKey = remember(pipelineGroups) {
+        pipelineGroups.lastOrNull { it.isUser }?.messages?.firstOrNull()?.id
+    }
+    val presentGroupKeySet = remember(pipelineGroupKeys) { pipelineGroupKeys.toHashSet() }
+    LaunchedEffect(
+        activeSessionId,
+        uiState.isLoading,
+        latestUserGroupKey,
+        presentGroupKeySet,
+        turnTopAnchorEnabled,
+        turnAnchorTriggerNonce,
+    ) {
+        val resolution = turnAnchorTracker.sync(
+            isLoading = uiState.isLoading,
+            latestUserGroupKey = latestUserGroupKey,
+            presentGroupKeys = presentGroupKeySet,
+            turnTopAnchorEnabled = turnTopAnchorEnabled,
+            streamScrollMode = currentStreamScrollMode,
+        )
+        anchoredUserGroupKey = resolution.anchoredUserGroupKey
+        if (resolution.shouldTriggerAnchorScroll) {
+            resolution.resolvedAutoFollow?.let { autoFollowState = it }
+            val anchorKey = resolution.anchoredUserGroupKey
+            if (turnTopAnchorEnabled && anchorKey != null) {
+                // 等待两帧确保新消息项与底垫高均完成测量布局，再平滑滚动至顶栏下方。
+                withFrameNanos { }
+                withFrameNanos { }
+                val idx = pipelineGroups.indexOfFirst { it.messages.firstOrNull()?.id == anchorKey }
+                if (idx >= 0) {
+                    val targetListIndex = leadingItemCount + idx
+                    if (animationsEnabled) {
+                        listState.animateScrollToItem(targetListIndex, scrollOffset = -anchorTopGapPx)
+                    } else {
+                        listState.scrollToItem(targetListIndex, scrollOffset = -anchorTopGapPx)
+                    }
+                }
+            } else {
+                delay(32)
+                scrollItemAboveComposer(lastGroupListIndex, force = true)
+            }
         }
     }
 
@@ -1077,25 +1180,33 @@ private fun ChatScreenContentBody(
     LaunchedEffect(approvalIdentity) {
         if (approvalIdentity == null) return@LaunchedEffect
         withFrameNanos { }
-        scrollItemAboveComposer(approvalItemIndex)
+        if (autoFollowState.shouldRevealBlockingCard) {
+            scrollItemAboveComposer(approvalItemIndex, force = true, preserveTop = true)
+        }
     }
     // 分支方案卡排在提问卡、保密输入卡之后：出现时滚到输入栏上方，三个选择按钮可见可点。
     LaunchedEffect(visiblePendingBranchIdentity) {
         if (visiblePendingBranchIdentity == null) return@LaunchedEffect
         withFrameNanos { }
-        scrollItemAboveComposer(branchPlanItemIndex)
+        if (autoFollowState.shouldRevealBlockingCard) {
+            scrollItemAboveComposer(branchPlanItemIndex, force = true, preserveTop = true)
+        }
     }
     // 提问卡与保密输入卡紧跟在消息（与上下文压缩反馈）之后：出现时同样滚到输入栏上方，
     // 否则自动跟随只对齐最后一条消息，卡片会被输入栏盖住，只露出顶边。
     LaunchedEffect(visiblePendingQuestionIdentity) {
         if (visiblePendingQuestionIdentity == null) return@LaunchedEffect
         withFrameNanos { }
-        scrollItemAboveComposer(questionItemIndex)
+        if (autoFollowState.shouldRevealBlockingCard) {
+            scrollItemAboveComposer(questionItemIndex, force = true, preserveTop = true)
+        }
     }
     LaunchedEffect(visiblePendingSecretIdentity) {
         if (visiblePendingSecretIdentity == null) return@LaunchedEffect
         withFrameNanos { }
-        scrollItemAboveComposer(secretInputItemIndex)
+        if (autoFollowState.shouldRevealBlockingCard) {
+            scrollItemAboveComposer(secretInputItemIndex, force = true, preserveTop = true)
+        }
     }
 
     var focusedInlineTarget by remember(activeSessionId) { mutableStateOf<ChatInlineInputTarget?>(null) }
@@ -1768,7 +1879,6 @@ private fun ChatScreenContentBody(
                 label = "chat_generating_bottom",
             )
             val focusManager = LocalFocusManager.current
-            val animationsEnabled = rememberAnimationsEnabled()
             val chatFadeInSpec = if (animationsEnabled) ChatItemFadeIn else null
             val chatFadeOutSpec = if (animationsEnabled) ChatItemFadeOut else null
             // 毛玻璃顶栏与浮岛：未开壁纸时由列表独立录进背景来源，开启壁纸后由外层壁纸+列表容器统一录制。
@@ -1907,7 +2017,13 @@ private fun ChatScreenContentBody(
                             readAloudPhase = group.assistantMessages.lastOrNull()?.id?.let { state.readAloudState.phaseFor(it) }
                                 ?: ReadAloudPhase.IDLE,
                             onDelete = actions.onDeleteMessage,
-                            onRegenerate = actions.onRegenerateMessage,
+                            onRegenerate = { msgId ->
+                                val targetUserKey = pipelineGroups.take(idx + 1)
+                                    .lastOrNull { it.isUser }
+                                    ?.messages?.firstOrNull()?.id
+                                requestTurnAnchor(targetUserKey)
+                                actions.onRegenerateMessage(msgId)
+                            },
                             onBranch = actions.onBranchMessage,
                             subsequentUserTurns = if (group.isUser) {
                                 pipelineGroups.drop(idx + 1).count {
@@ -1916,13 +2032,21 @@ private fun ChatScreenContentBody(
                                         it.messages.firstOrNull()?.name != com.promenar.infinity.data.branch.BranchPlanLedger.PLAN_MESSAGE_NAME
                                 }
                             } else 0,
-                            onEditUserMessage = actions.onEditUserMessage.takeIf { !uiState.isGenerating && !hasPendingApproval },
+                            onEditUserMessage = actions.onEditUserMessage.takeIf { !uiState.isGenerating && !hasPendingApproval }?.let { edit ->
+                                { msgId, payload ->
+                                    requestTurnAnchor(msgId)
+                                    edit(msgId, payload)
+                                }
+                            },
                             onBranchWithEdit = actions.onBranchWithEditMessage.takeIf { !uiState.isGenerating && !hasPendingApproval },
                             onOpenTurnMemory = actions.onOpenTurnMemory.takeIf { uiState.session?.let { (it.ragOptions ?: RagOptions()).enableMemory } == true },
                             turnGraphStates = state.turnGraphStates,
                             failureActions = if (idx == pipelineGroups.lastIndex && !uiState.isGenerating) {
                                 GenerationFailureActions(
-                                    onRetry = actions.onRetryLastMessage,
+                                    onRetry = {
+                                        requestTurnAnchor(latestUserGroupKey)
+                                        actions.onRetryLastMessage()
+                                    },
                                     onSwitchModel = actions.onOpenModelPicker ?: actions.onOpenSettings,
                                     onOpenTailscaleSettings = actions.onOpenTailscaleSettings,
                                 )
@@ -2182,9 +2306,8 @@ private fun ChatScreenContentBody(
                 }
 
                 item(key = "bottom_spacer") {
-                    Spacer(modifier = Modifier.height(chatItemSpacing(
-                        previous = null, current = ChatItemKind.ASSISTANT, isLast = true,
-                    ).afterDp.dp))
+                    val cushionDp = with(density) { turnAnchorCushionPx.toDp() }
+                    Spacer(modifier = Modifier.height(baseBottomSpacerDp + cushionDp))
                 }
             }
                 }
@@ -2300,7 +2423,10 @@ private fun ChatScreenContentBody(
                                             actions.onTextChange("")
                                         }
                                     } else {
-                                        submitDraft(actions.onSend)
+                                        submitDraft { text, images ->
+                                            requestTurnAnchor()
+                                            actions.onSend(text, images)
+                                        }
                                     }
                                 }
                             },
@@ -2309,7 +2435,14 @@ private fun ChatScreenContentBody(
                             isGenerating = uiState.isGenerating,
                             onStop = actions.onStop,
                             onSendSteering = { guardedSend { submitDraft(actions.onSendSteering) } },
-                            onStopAndSend = { guardedSend { submitDraft(actions.onStopAndSend) } },
+                            onStopAndSend = {
+                                guardedSend {
+                                    submitDraft { text, images ->
+                                        requestTurnAnchor()
+                                        actions.onStopAndSend(text, images)
+                                    }
+                                }
+                            },
                             onDismissError = actions.onDismissGenerationError,
                             isModelSelected = uiState.session?.modelId?.isNotBlank() == true,
                             onModelHint = {

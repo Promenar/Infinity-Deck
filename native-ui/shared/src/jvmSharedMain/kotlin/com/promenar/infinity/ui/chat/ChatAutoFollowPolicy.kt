@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.chat
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 
 /** 滚动停下时尾部离跟随位置多近仍算“回到底部”。 */
 internal val ChatAutoFollowResumeTolerance: Dp = 48.dp
@@ -20,10 +21,14 @@ internal data class ChatAutoFollowState(
     val enabled: Boolean = true,
     val lastDragBackward: Boolean = false,
     val forwardDragAccumulatorPx: Float = 0f,
+    val readingHold: Boolean = false,
 ) {
+    val shouldRevealBlockingCard: Boolean get() = enabled || readingHold
+
     companion object {
         val FOLLOWING = ChatAutoFollowState(enabled = true)
         val PAUSED_BY_USER = ChatAutoFollowState(enabled = false, lastDragBackward = true)
+        val READING_HOLD = ChatAutoFollowState(enabled = false, readingHold = true)
     }
 }
 
@@ -35,6 +40,11 @@ internal data class ChatAutoFollowState(
  * 松手后保持停留在阅读位置，绝不自动弹回。
  */
 internal object ChatAutoFollowPolicy {
+    fun initialForTurn(mode: ChatStreamScrollMode): ChatAutoFollowState = when (mode) {
+        ChatStreamScrollMode.FOLLOW_TAIL -> ChatAutoFollowState.FOLLOWING
+        ChatStreamScrollMode.STAY_AT_TURN_START -> ChatAutoFollowState.READING_HOLD
+    }
+
     /** 拖动一帧后的跟随状态；[deltaY] 为正表示手指下移、查看更早的内容。 */
     fun afterUserDrag(enabled: Boolean, deltaY: Float): Boolean = enabled && deltaY <= 0f
 
@@ -47,10 +57,10 @@ internal object ChatAutoFollowPolicy {
         if (deltaY > 0f) {
             return ChatAutoFollowState.PAUSED_BY_USER
         }
-        if (deltaY < 0f && state.lastDragBackward) {
+        if (deltaY < 0f && (state.lastDragBackward || state.readingHold)) {
             val nextForward = state.forwardDragAccumulatorPx + (-deltaY)
             return if (nextForward >= forwardIntentThresholdPx) {
-                state.copy(lastDragBackward = false, forwardDragAccumulatorPx = 0f)
+                state.copy(lastDragBackward = false, forwardDragAccumulatorPx = 0f, readingHold = false)
             } else {
                 state.copy(forwardDragAccumulatorPx = nextForward)
             }
@@ -65,7 +75,11 @@ internal object ChatAutoFollowPolicy {
         velocityThresholdPx: Float = ChatAutoFollowFlingIntentVelocityPx,
     ): ChatAutoFollowState = when {
         velocityY > velocityThresholdPx -> ChatAutoFollowState.PAUSED_BY_USER
-        velocityY < -velocityThresholdPx -> state.copy(lastDragBackward = false, forwardDragAccumulatorPx = 0f)
+        velocityY < -velocityThresholdPx -> state.copy(
+            lastDragBackward = false,
+            forwardDragAccumulatorPx = 0f,
+            readingHold = false,
+        )
         else -> state
     }
 
@@ -102,6 +116,9 @@ internal object ChatAutoFollowPolicy {
     ): ChatAutoFollowState {
         if (state.enabled) {
             return ChatAutoFollowState.FOLLOWING
+        }
+        if (state.readingHold) {
+            return state.copy(forwardDragAccumulatorPx = 0f)
         }
         return if (resumesWhenSettled(tailOverflowPx, canScrollForward, tolerancePx, state.lastDragBackward)) {
             ChatAutoFollowState.FOLLOWING

@@ -1,10 +1,28 @@
 package com.promenar.infinity.data.backup
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.sync.realtime.domain.allowedPreference
 import kotlin.random.Random
 import org.junit.Test
 
 class BackupPreferencePolicyTest {
+    @Test
+    fun `对话滚动偏好可备份和实时同步且类型与持久化一致`() {
+        val types = mapOf(
+            "chat_turn_top_anchor" to PreferenceValueType.BOOLEAN,
+            "chat_agent_stream_scroll_mode" to PreferenceValueType.STRING,
+            "chat_pure_stream_scroll_mode" to PreferenceValueType.STRING,
+        )
+
+        types.forEach { (key, type) ->
+            assertThat(BackupPreferencePolicy.isKnown("infinity_settings", key)).isTrue()
+            assertThat(BackupPreferencePolicy.isAllowed("settings", key)).isTrue()
+            assertThat(BackupPreferencePolicy.isAllowed("provider", key)).isFalse()
+            assertThat(DurableBackupPreferenceStore.expectedType("settings", key)).isEqualTo(type)
+            assertThat(allowedPreference("settings", key)).isTrue()
+        }
+    }
+
     @Test
     fun `字符扫描与旧正则一致且保留已归一化键的引用`() {
         val legacy = Regex("[^a-z0-9]+")

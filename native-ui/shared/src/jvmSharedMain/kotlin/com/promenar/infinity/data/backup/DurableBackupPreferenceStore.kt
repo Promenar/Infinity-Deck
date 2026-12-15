@@ -501,7 +501,7 @@ internal class DurableBackupPreferenceStore(
             typed("provider", PreferenceValueType.BOOLEAN, "use_built_in_proxy")
             typed("settings", PreferenceValueType.BOOLEAN,
                 "skill_store_auto_check", "haptic_enabled", "haptic_status_enabled", "haptic_rich_enabled", "haptic_streaming_enabled", "local_models_enabled", "local_auto_load", "local_auto_load_on_startup", "preset_skills_migrated_v3",
-                "profile_show_brand", "wallpaper_assistant_card", "long_term_memory_enabled",
+                "profile_show_brand", "wallpaper_assistant_card", "long_term_memory_enabled", "chat_turn_top_anchor",
                 "pet_enabled", "pet_lines_enabled", "pet_video_enabled", "pet_fling_gesture_enabled",
                 "pet_motion_sensor_enabled", "pet_haptics_enabled", "pet_blow_enabled")
             typed("settings", PreferenceValueType.INT, "loop_limit", "extra_providers_count", "default_max_tokens")

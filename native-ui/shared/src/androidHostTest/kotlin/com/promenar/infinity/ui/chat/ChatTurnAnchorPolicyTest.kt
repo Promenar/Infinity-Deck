@@ -1,0 +1,239 @@
+package com.promenar.infinity.ui.chat
+
+import androidx.compose.ui.unit.dp
+import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.ui.theme.ChatStreamScrollMode
+import org.junit.Test
+
+class ChatTurnAnchorPolicyTest {
+    @Test
+    fun `短回合尾垫补足可用高度并扣除顶锚空隙和底部基础垫片`() {
+        assertThat(ChatTurnTopAnchorGap).isEqualTo(12.dp)
+        assertThat(computeTurnTopAnchorCushionPx(600, 180, 12, 28)).isEqualTo(380)
+        assertThat(computeTurnTopAnchorCushionPx(600, 560, 12, 28)).isEqualTo(0)
+        assertThat(computeTurnTopAnchorCushionPx(600, 561, 12, 28)).isEqualTo(0)
+    }
+
+    @Test
+    fun `异常尺寸按零处理且大尺寸扣减不会溢出`() {
+        assertThat(computeTurnTopAnchorCushionPx(0, 180, 12, 28)).isEqualTo(0)
+        assertThat(computeTurnTopAnchorCushionPx(-1, 180, 12, 28)).isEqualTo(0)
+        assertThat(computeTurnTopAnchorCushionPx(600, -1, -2, -3)).isEqualTo(600)
+        assertThat(computeTurnTopAnchorCushionPx(600, Int.MAX_VALUE, Int.MAX_VALUE, 0)).isEqualTo(0)
+    }
+
+    @Test
+    fun `关闭顶锚或列表尺寸索引无效时清空尾垫`() {
+        assertThat(cushion(enabled = false)).isEqualTo(0)
+        assertThat(cushion(anchoredListIndex = -1)).isEqualTo(0)
+        assertThat(cushion(lastContentListIndex = 4)).isEqualTo(0)
+        assertThat(cushion(contentAreaHeightPx = 0)).isEqualTo(0)
+        assertThat(cushion(contentAreaHeightPx = -1)).isEqualTo(0)
+    }
+
+    @Test
+    fun `锚点和尾项可见时以实测高度替换估算并随本轮增长减垫`() {
+        assertThat(cushion(anchoredItemOffsetPx = 10, lastContentItemBottomPx = 190)).isEqualTo(380)
+        assertThat(cushion(anchoredItemOffsetPx = -20, lastContentItemBottomPx = 380)).isEqualTo(160)
+        assertThat(cushion(anchoredItemOffsetPx = -20, lastContentItemBottomPx = 542)).isEqualTo(0)
+        assertThat(cushion(anchoredItemOffsetPx = 20, lastContentItemBottomPx = 10)).isEqualTo(560)
+        assertThat(cushion(anchoredItemOffsetPx = Int.MIN_VALUE, lastContentItemBottomPx = Int.MAX_VALUE)).isEqualTo(0)
+    }
+
+    @Test
+    fun `本轮尾项流出视口或已滚过锚点时去掉尾垫`() {
+        assertThat(cushion(anchoredItemOffsetPx = 12)).isEqualTo(0)
+        assertThat(cushion(firstVisibleItemIndex = 6, lastVisibleItemIndex = 7)).isEqualTo(0)
+    }
+
+    @Test
+    fun `上翻历史保留上次尾垫而新回合首帧使用预估高度`() {
+        assertThat(cushion(lastVisibleItemIndex = 4)).isEqualTo(123)
+        assertThat(cushion(lastVisibleItemIndex = 4, previousCushionPx = 0)).isEqualTo(480)
+        assertThat(cushion(lastVisibleItemIndex = 4, previousCushionPx = 0, provisionalTurnHeightPx = 600))
+            .isEqualTo(0)
+        assertThat(cushion(firstVisibleItemIndex = -1, lastVisibleItemIndex = -1)).isEqualTo(123)
+        assertThat(cushion(firstVisibleItemIndex = -1, lastVisibleItemIndex = -1, previousCushionPx = -1))
+            .isEqualTo(0)
+    }
+
+    @Test
+    fun `加载快照不参与水合且首次打开已有会话保持无锚点`() {
+        val tracker = ChatTurnAnchorTracker()
+
+        assertThat(tracker.syncSnapshot(isLoading = true, latestUserGroupKey = "partial", presentGroupKeys = setOf("partial")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "existing", presentGroupKeys = setOf("existing")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "existing", presentGroupKeys = setOf("existing")))
+            .isEqualTo(idle())
+    }
+
+    @Test
+    fun `空会话的首条发送等待消息入列且只触发一次`() {
+        val tracker = ChatTurnAnchorTracker()
+        assertThat(tracker.syncSnapshot()).isEqualTo(idle())
+        tracker.requestUserTurnAnchor()
+
+        assertThat(tracker.syncSnapshot(isLoading = true, latestUserGroupKey = "first", presentGroupKeys = setOf("first")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "first")).isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "first", presentGroupKeys = setOf("first")))
+            .isEqualTo(TurnAnchorResolution("first", true, ChatAutoFollowState.FOLLOWING))
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "first", presentGroupKeys = setOf("first")))
+            .isEqualTo(idle("first"))
+    }
+
+    @Test
+    fun `发送请求等待最新消息推进且后续队列新消息可自动锚定`() {
+        val tracker = ChatTurnAnchorTracker()
+        tracker.syncSnapshot(latestUserGroupKey = "old", presentGroupKeys = setOf("old"))
+        tracker.requestUserTurnAnchor()
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "old", presentGroupKeys = setOf("old")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "sent", presentGroupKeys = setOf("sent")))
+            .isEqualTo(TurnAnchorResolution("sent", true, ChatAutoFollowState.FOLLOWING))
+
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "queued", presentGroupKeys = setOf("sent")))
+            .isEqualTo(idle("sent"))
+        assertThat(
+            tracker.syncSnapshot(
+                latestUserGroupKey = "queued",
+                presentGroupKeys = setOf("sent", "queued"),
+                streamScrollMode = ChatStreamScrollMode.STAY_AT_TURN_START,
+            ),
+        ).isEqualTo(TurnAnchorResolution("queued", true, ChatAutoFollowState.READING_HOLD))
+    }
+
+    @Test
+    fun `重生成重试和编辑重发可连续复用同一用户消息 ID`() {
+        val tracker = ChatTurnAnchorTracker()
+        val groups = setOf("latest")
+        tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = groups)
+
+        repeat(3) {
+            tracker.requestUserTurnAnchor(explicitUserGroupKey = "latest")
+            assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = groups))
+                .isEqualTo(TurnAnchorResolution("latest", true, ChatAutoFollowState.FOLLOWING))
+            assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = groups))
+                .isEqualTo(idle("latest"))
+        }
+    }
+
+    @Test
+    fun `待处理显式请求可在首次稳定快照触发且优先选择指定的历史消息`() {
+        val tracker = ChatTurnAnchorTracker()
+        tracker.requestUserTurnAnchor(explicitUserGroupKey = "edited")
+        assertThat(tracker.syncSnapshot(isLoading = true, latestUserGroupKey = "latest", presentGroupKeys = setOf("edited")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = setOf("latest", "edited")))
+            .isEqualTo(TurnAnchorResolution("edited", true, ChatAutoFollowState.FOLLOWING))
+    }
+
+    @Test
+    fun `指定消息缺席时等待有效目标或接受新 ID 作为编辑重发结果`() {
+        val tracker = ChatTurnAnchorTracker()
+        tracker.syncSnapshot(latestUserGroupKey = "old", presentGroupKeys = setOf("old"))
+        tracker.requestUserTurnAnchor(explicitUserGroupKey = "missing")
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "old", presentGroupKeys = setOf("old")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "edited", presentGroupKeys = setOf("edited")))
+            .isEqualTo(TurnAnchorResolution("edited", true, ChatAutoFollowState.FOLLOWING))
+    }
+
+    @Test
+    fun `稳定快照移除锚点或主动清除后不会重复锚定`() {
+        val tracker = ChatTurnAnchorTracker()
+        val groups = setOf("old", "latest")
+        tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = groups)
+        tracker.requestUserTurnAnchor("old")
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = groups).anchoredUserGroupKey)
+            .isEqualTo("old")
+        assertThat(tracker.syncSnapshot(isLoading = true)).isEqualTo(idle("old"))
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = setOf("latest")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = groups)).isEqualTo(idle())
+
+        tracker.requestUserTurnAnchor("latest")
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = groups).anchoredUserGroupKey)
+            .isEqualTo("latest")
+        tracker.clearAnchor()
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = groups)).isEqualTo(idle())
+    }
+
+    @Test
+    fun `删除末条锚定消息后退回历史不会触发新回合且下一条新消息仍可锚定`() {
+        val tracker = ChatTurnAnchorTracker()
+        tracker.syncSnapshot(latestUserGroupKey = "old", presentGroupKeys = setOf("old"))
+        tracker.requestUserTurnAnchor()
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "latest", presentGroupKeys = setOf("old", "latest")))
+            .isEqualTo(TurnAnchorResolution("latest", true, ChatAutoFollowState.FOLLOWING))
+
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "old", presentGroupKeys = setOf("old")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "old", presentGroupKeys = setOf("old")))
+            .isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "next", presentGroupKeys = setOf("old", "next")))
+            .isEqualTo(TurnAnchorResolution("next", true, ChatAutoFollowState.FOLLOWING))
+    }
+
+    @Test
+    fun `关掉顶锚会清理当前锚点且新回合继续初始化分模式跟随状态`() {
+        val tracker = ChatTurnAnchorTracker()
+        tracker.syncSnapshot()
+        tracker.requestUserTurnAnchor()
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "first", presentGroupKeys = setOf("first")).anchoredUserGroupKey)
+            .isEqualTo("first")
+        assertThat(tracker.syncSnapshot(isLoading = true, turnTopAnchorEnabled = false)).isEqualTo(idle())
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "first", presentGroupKeys = setOf("first"))).isEqualTo(idle())
+
+        tracker.requestUserTurnAnchor()
+        assertThat(
+            tracker.syncSnapshot(
+                latestUserGroupKey = "second",
+                presentGroupKeys = setOf("second"),
+                turnTopAnchorEnabled = false,
+                streamScrollMode = ChatStreamScrollMode.STAY_AT_TURN_START,
+            ),
+        ).isEqualTo(TurnAnchorResolution(null, true, ChatAutoFollowState.READING_HOLD))
+        assertThat(tracker.syncSnapshot(latestUserGroupKey = "second", presentGroupKeys = setOf("second"))).isEqualTo(idle())
+    }
+
+    private fun idle(activeAnchor: String? = null) = TurnAnchorResolution(activeAnchor, false, null)
+
+    private fun ChatTurnAnchorTracker.syncSnapshot(
+        isLoading: Boolean = false,
+        latestUserGroupKey: String? = null,
+        presentGroupKeys: Set<String> = emptySet(),
+        turnTopAnchorEnabled: Boolean = true,
+        streamScrollMode: ChatStreamScrollMode = ChatStreamScrollMode.FOLLOW_TAIL,
+        @Suppress("UNUSED_PARAMETER") useTestDefaults: Unit = Unit,
+    ): TurnAnchorResolution =
+        sync(isLoading, latestUserGroupKey, presentGroupKeys, turnTopAnchorEnabled, streamScrollMode)
+
+    private fun cushion(
+        enabled: Boolean = true,
+        anchoredListIndex: Int = 5,
+        lastContentListIndex: Int = 7,
+        firstVisibleItemIndex: Int = 0,
+        lastVisibleItemIndex: Int = 7,
+        anchoredItemOffsetPx: Int? = null,
+        lastContentItemBottomPx: Int? = null,
+        contentAreaHeightPx: Int = 600,
+        previousCushionPx: Int = 123,
+        provisionalTurnHeightPx: Int = 80,
+    ): Int = resolveTurnTopAnchorCushionPx(
+        enabled = enabled,
+        anchoredListIndex = anchoredListIndex,
+        lastContentListIndex = lastContentListIndex,
+        firstVisibleItemIndex = firstVisibleItemIndex,
+        lastVisibleItemIndex = lastVisibleItemIndex,
+        anchoredItemOffsetPx = anchoredItemOffsetPx,
+        lastContentItemBottomPx = lastContentItemBottomPx,
+        contentAreaHeightPx = contentAreaHeightPx,
+        anchorTopGapPx = 12,
+        baseBottomSpacerPx = 28,
+        previousCushionPx = previousCushionPx,
+        provisionalTurnHeightPx = provisionalTurnHeightPx,
+    )
+}
