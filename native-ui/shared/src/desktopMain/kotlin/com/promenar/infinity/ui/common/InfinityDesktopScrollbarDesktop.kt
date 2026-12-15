@@ -8,6 +8,7 @@ import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
@@ -53,23 +54,29 @@ actual fun BoxScope.InfinityVerticalScrollbar(
         label = "desktop_list_scrollbar_alpha",
     )
     val onSurface = MaterialTheme.colorScheme.onSurface
-    VerticalScrollbar(
-        adapter = rememberScrollbarAdapter(listState),
-        style = ScrollbarStyle(
-            minimalHeight = 28.dp,
-            thickness = 6.dp,
-            shape = RoundedCornerShape(999.dp),
-            hoverDurationMillis = 120,
-            unhoverColor = onSurface.copy(alpha = 0.22f),
-            hoverColor = onSurface.copy(alpha = 0.44f),
-        ),
-        modifier = modifier
-            .align(Alignment.CenterEnd)
-            .fillMaxHeight()
-            .padding(end = 2.dp, top = 4.dp, bottom = 4.dp)
-            .hoverable(interaction)
-            .graphicsLayer { this.alpha = alpha },
-    )
+    // 使用 matchParentSize() 延后至兄弟内容完成测量后再按父 Box 实际有限高度布局，
+    // 防止在 LazyColumn / verticalScroll / AnimatedVisibility 无界高度约束下触发 Size(12 x 2147483647) 越界崩溃。
+    Box(
+        modifier = Modifier.matchParentSize(),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(listState),
+            style = ScrollbarStyle(
+                minimalHeight = 28.dp,
+                thickness = 6.dp,
+                shape = RoundedCornerShape(999.dp),
+                hoverDurationMillis = 120,
+                unhoverColor = onSurface.copy(alpha = 0.22f),
+                hoverColor = onSurface.copy(alpha = 0.44f),
+            ),
+            modifier = modifier
+                .fillMaxHeight()
+                .padding(end = 2.dp, top = 4.dp, bottom = 4.dp)
+                .hoverable(interaction)
+                .graphicsLayer { this.alpha = alpha },
+        )
+    }
 }
 
 @Composable
@@ -97,21 +104,25 @@ actual fun BoxScope.InfinityVerticalScrollbar(
         label = "desktop_scroll_scrollbar_alpha",
     )
     val onSurface = MaterialTheme.colorScheme.onSurface
-    VerticalScrollbar(
-        adapter = rememberScrollbarAdapter(scrollState),
-        style = ScrollbarStyle(
-            minimalHeight = 28.dp,
-            thickness = 6.dp,
-            shape = RoundedCornerShape(999.dp),
-            hoverDurationMillis = 120,
-            unhoverColor = onSurface.copy(alpha = 0.22f),
-            hoverColor = onSurface.copy(alpha = 0.44f),
-        ),
-        modifier = modifier
-            .align(Alignment.CenterEnd)
-            .fillMaxHeight()
-            .padding(end = 2.dp, top = 4.dp, bottom = 4.dp)
-            .hoverable(interaction)
-            .graphicsLayer { this.alpha = alpha },
-    )
+    Box(
+        modifier = Modifier.matchParentSize(),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(scrollState),
+            style = ScrollbarStyle(
+                minimalHeight = 28.dp,
+                thickness = 6.dp,
+                shape = RoundedCornerShape(999.dp),
+                hoverDurationMillis = 120,
+                unhoverColor = onSurface.copy(alpha = 0.22f),
+                hoverColor = onSurface.copy(alpha = 0.44f),
+            ),
+            modifier = modifier
+                .fillMaxHeight()
+                .padding(end = 2.dp, top = 4.dp, bottom = 4.dp)
+                .hoverable(interaction)
+                .graphicsLayer { this.alpha = alpha },
+        )
+    }
 }

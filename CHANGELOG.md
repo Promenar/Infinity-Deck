@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.122.1-beta] - 2026-12-15
+
+- **macOS 桌面端无界高度容器内联滚动条崩溃热修复（仅桌面端 `desktopMain`，Android 端无影响，Room 保持 v42 零迁移）**：
+  - [InfinityDesktopScrollbarDesktop.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/ui/common/InfinityDesktopScrollbarDesktop.kt) 将 `LazyListState` 与 `ScrollState` 两个 `InfinityVerticalScrollbar` 重载统一改用外层 `Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd)` 包裹内部 `VerticalScrollbar`，延后至兄弟滚动内容完成测量后再按父 `Box` 实际有限高度布局，根治在 `LazyColumn` / `Column` / `AnimatedVisibility` 无界高度约束下展开后台任务内联日志或打开全屏任务日志弹窗时触发 `Size(12 x 2147483647) is out of range` 异常的问题，并新增桌面无头渲染回归测试 [InfinityDesktopScrollbarTest.kt](native-ui/shared/src/desktopTest/kotlin/com/promenar/infinity/ui/common/InfinityDesktopScrollbarTest.kt)。
+
 ## [0.122.0-beta] - 2026-12-15
 
 - **macOS 桌面端原生跟手感与运行时深度优化（P0 + P1，视觉质感零降级，移动端既有动效保持不变）**：
