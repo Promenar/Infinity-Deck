@@ -3,10 +3,16 @@ package com.promenar.infinity.ui.story
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -132,6 +138,7 @@ import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityObsidianMenuContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -959,6 +966,7 @@ private fun TheaterRoomsListPane(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val animationsEnabled = rememberAnimationsEnabled()
     LazyColumn(
         modifier = modifier
             .fillMaxWidth()
@@ -1031,12 +1039,20 @@ private fun TheaterRoomsListPane(
                 )
             }
             items(items = rooms, key = { it.sessionId }) { room ->
-                TheaterRoomRow(
-                    room = room,
-                    selected = room.sessionId == selectedRoomId,
-                    onClick = { onOpenRoom(room.sessionId) },
-                    onCloneDraft = { onCloneRoom(room) },
-                )
+                Box(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                        placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                        fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                    ),
+                ) {
+                    TheaterRoomRow(
+                        room = room,
+                        selected = room.sessionId == selectedRoomId,
+                        onClick = { onOpenRoom(room.sessionId) },
+                        onCloneDraft = { onCloneRoom(room) },
+                    )
+                }
             }
         }
 
@@ -1387,7 +1403,14 @@ private fun TheaterCharactersListPane(
             }
         } else {
             item(key = "char-list") {
-                BettboxListGroup {
+                val animationsEnabled = rememberAnimationsEnabled()
+                BettboxListGroup(
+                    modifier = if (animationsEnabled) {
+                        Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
+                    } else {
+                        Modifier
+                    },
+                ) {
                     characters.forEachIndexed { idx, card ->
                         if (idx > 0) InfinityGroupDivider()
                         val tags = parseCardTags(card.tagsJson)
@@ -1568,6 +1591,7 @@ private fun TheaterSetupListPane(
         }
 
         item(key = "personas-list") {
+            val animationsEnabled = rememberAnimationsEnabled()
             if (personas.isEmpty()) {
                 Text(
                     text = stringResource(Res.string.theater_empty_personas_desc),
@@ -1575,7 +1599,13 @@ private fun TheaterSetupListPane(
                     color = scheme.onSurfaceVariant,
                 )
             } else {
-                BettboxListGroup {
+                BettboxListGroup(
+                    modifier = if (animationsEnabled) {
+                        Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
+                    } else {
+                        Modifier
+                    },
+                ) {
                     personas.forEachIndexed { idx, persona ->
                         if (idx > 0) InfinityGroupDivider()
                         Row(
@@ -1636,6 +1666,7 @@ private fun TheaterSetupListPane(
         }
 
         item(key = "lorebooks-list") {
+            val animationsEnabled = rememberAnimationsEnabled()
             if (lorebooks.isEmpty()) {
                 Text(
                     text = stringResource(Res.string.theater_empty_lorebooks_desc),
@@ -1643,7 +1674,13 @@ private fun TheaterSetupListPane(
                     color = scheme.onSurfaceVariant,
                 )
             } else {
-                BettboxListGroup {
+                BettboxListGroup(
+                    modifier = if (animationsEnabled) {
+                        Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
+                    } else {
+                        Modifier
+                    },
+                ) {
                     lorebooks.forEachIndexed { idx, book ->
                         if (idx > 0) InfinityGroupDivider()
                         val isSelected = selectedLorebookId != null && book.id == selectedLorebookId

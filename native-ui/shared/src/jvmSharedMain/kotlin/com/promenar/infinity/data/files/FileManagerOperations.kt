@@ -14,8 +14,10 @@ import com.promenar.infinity.data.rag.FileIndexEventSink
 import com.promenar.infinity.data.repository.WorkspaceLifecycleErrorCode
 import com.promenar.infinity.data.repository.WorkspaceLifecycleException
 import com.promenar.infinity.data.session.SessionExecutionGate
+import com.promenar.infinity.data.ssh.SshFailure
 import com.promenar.infinity.data.storage.ExternalTreeTransfer
 import com.promenar.infinity.data.storage.copyExternalStream
+import com.promenar.infinity.data.storage.sftpFolderFailure
 import com.promenar.infinity.data.storage.streamHash
 import com.promenar.infinity.domain.files.*
 import com.promenar.infinity.domain.repository.IFileOperationRepository
@@ -653,20 +655,21 @@ internal fun isGraphOnlyIssue(status: String, error: String?): Boolean = status 
 
 internal fun mapped(error: Exception): FileOpException {
     if (error is FileOpException) return error
-    val code = when (error) {
-        is ExternalFolderException -> when (error.code) {
+    val failure = if (error is SshFailure) sftpFolderFailure(error) else error
+    val code = when (failure) {
+        is ExternalFolderException -> when (failure.code) {
             "NAME_EXISTS" -> FileOpCode.NAME_EXISTS
-            "INVALID_PATH", "INVALID_ARGUMENT" -> FileOpCode.INVALID_NAME
-            "NOT_FOUND" -> FileOpCode.NOT_FOUND
+            "INVALID_PATH", "INVALID_ARGUMENT", "INVALID_REMOTE_PATH" -> FileOpCode.INVALID_NAME
+            "NOT_FOUND", "NOT_DIRECTORY", "SSH_HOST_MISSING" -> FileOpCode.NOT_FOUND
             "READ_ONLY" -> FileOpCode.READ_ONLY
-            "UNAVAILABLE", "MOUNT_CHANGED", "PERMISSION_LOST" -> FileOpCode.PERMISSION_LOST
+            "UNAVAILABLE", "MOUNT_CHANGED", "PERMISSION_LOST", "ACCESS_DENIED" -> FileOpCode.PERMISSION_LOST
             "TOO_LARGE" -> FileOpCode.TOO_LARGE
             "NO_SPACE" -> FileOpCode.NO_SPACE
             "UNSUPPORTED" -> FileOpCode.UNSUPPORTED
             "CONFLICT", "RECOVERY_REQUIRED" -> FileOpCode.CONFLICT
             else -> FileOpCode.IO
         }
-        is DirectoryFileOpException -> when (error.code.name) {
+        is DirectoryFileOpException -> when (failure.code.name) {
             "NAME_INVALID" -> FileOpCode.INVALID_NAME
             "NAME_EXISTS" -> FileOpCode.NAME_EXISTS
             "NOT_FOUND" -> FileOpCode.NOT_FOUND
@@ -676,7 +679,7 @@ internal fun mapped(error: Exception): FileOpException {
             "TARGET_INSIDE_SOURCE", "SESSION_BUSY" -> FileOpCode.CONFLICT
             else -> FileOpCode.IO
         }
-        is WorkspaceLifecycleException -> if (error.code == WorkspaceLifecycleErrorCode.TARGET_COLLISION) FileOpCode.NAME_EXISTS else FileOpCode.CONFLICT
+        is WorkspaceLifecycleException -> if (failure.code == WorkspaceLifecycleErrorCode.TARGET_COLLISION) FileOpCode.NAME_EXISTS else FileOpCode.CONFLICT
         is com.promenar.infinity.startup.StartupIsolationException -> FileOpCode.READ_ONLY
         is SecurityException -> FileOpCode.PERMISSION_LOST
         is UnsupportedOperationException -> FileOpCode.UNSUPPORTED
@@ -684,10 +687,13 @@ internal fun mapped(error: Exception): FileOpException {
         is java.nio.file.FileAlreadyExistsException -> FileOpCode.NAME_EXISTS
         is java.nio.file.FileSystemLoopException -> FileOpCode.CONFLICT
         is com.promenar.infinity.data.session.SessionDeletingException -> FileOpCode.CONFLICT
-        is IOException -> if (error.message?.contains("ENOSPC", true) == true) FileOpCode.NO_SPACE else FileOpCode.IO
+        is IOException -> if (failure.message?.contains("ENOSPC", true) == true) FileOpCode.NO_SPACE else FileOpCode.IO
         else -> FileOpCode.IO
     }
-    return FileOpException(code, cause = error)
+    val message = (failure as? ExternalFolderException)?.let {
+        if (it.code == "RUNTIME_CLOSED") "远程目录当前不可用，请刷新重试" else it.message
+    }
+    return FileOpException(code, message = message, cause = error)
 }
 
 internal suspend fun copyTree(

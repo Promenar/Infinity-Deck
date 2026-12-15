@@ -460,6 +460,20 @@ private fun SharedChatRouteBody(
     val inboxPending by host.composerDocumentInbox.pending.collectAsStateWithLifecycle()
     val pendingForSession = inboxPending[sessionId]
     val loadedSessionId = uiState.session?.id
+    var hadLoadedSession by remember(sessionId) { mutableStateOf(false) }
+    var locallyDeletingSession by remember(sessionId) { mutableStateOf(false) }
+    var exitedOnRemoteDelete by remember(sessionId) { mutableStateOf(false) }
+    val latestOnNavigateBack by rememberUpdatedState(onNavigateBack)
+    LaunchedEffect(sessionId, loadedSessionId, locallyDeletingSession) {
+        if (loadedSessionId == sessionId) {
+            hadLoadedSession = true
+        } else if (hadLoadedSession && loadedSessionId == null && !locallyDeletingSession && !exitedOnRemoteDelete) {
+            // 远端实时同步删除当前打开的会话时，自动退出避免残留在空白会话面板。
+            exitedOnRemoteDelete = true
+            ChatSessionDockCache.shared.remove(sessionId)
+            latestOnNavigateBack()
+        }
+    }
     LaunchedEffect(loadedSessionId, pendingForSession) {
         if (loadedSessionId == sessionId && !pendingForSession.isNullOrEmpty()) {
             chatViewModel.addDraftDocuments(host.composerDocumentInbox.take(sessionId))
@@ -1729,6 +1743,7 @@ private fun SharedChatRouteBody(
             sessionId = sessionId,
             loadSummary = host.loadDeleteSessionSummary,
             onConfirm = { retentionMode, removeWorktree ->
+                locallyDeletingSession = true
                 activeOverlayToken = null
                 ChatSessionDockCache.shared.remove(sessionId)
                 val remover = host.removeBranchWorktree

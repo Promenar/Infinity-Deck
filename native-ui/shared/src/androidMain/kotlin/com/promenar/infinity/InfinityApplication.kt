@@ -48,8 +48,11 @@ import com.promenar.infinity.data.sync.realtime.AndroidRealtimeTransport
 import com.promenar.infinity.data.sync.realtime.DefaultRealtimeSyncCoordinator
 import com.promenar.infinity.data.sync.realtime.LegacyRealtimeSessionRootRepair
 import com.promenar.infinity.data.sync.realtime.discovery.JmDnsPeerDiscovery
+import com.promenar.infinity.data.sync.realtime.domain.DeviceBoundSessionRepository
+import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
 import com.promenar.infinity.data.sync.realtime.resolvePrivateRealtimeOwnerRoot
 import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
+import com.promenar.infinity.data.workspace.LegacyForeignWorkspaceCleanup
 import com.promenar.infinity.platform.AndroidKeyValueStoreFactory
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import java.util.concurrent.atomic.AtomicBoolean
@@ -367,6 +370,16 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         }
     }
     val realtimeSyncCoordinator: DefaultRealtimeSyncCoordinator by realtimeSyncOwner
+    private var chatStoreRemoteSyncBridgeJob: kotlinx.coroutines.Job? = null
+    private val chatStoreRemoteSyncBridge by lazy {
+        com.promenar.infinity.data.sync.realtime.ChatStoreRemoteSyncBridge(
+            database = database,
+            sessionRepository = sessionRepository,
+            chatStore = chatStore,
+            isSessionBusy = { sessionId -> generationCoordinator.isSessionBusy(sessionId) },
+            remoteTriggers = realtimeSyncCoordinator.remoteAppliedDomains,
+        )
+    }
 
     private fun startRealtimeSyncAfterRecovery() {
         if (realtimeRestoreRequested.get() || realtimeSyncStartJob?.isActive == true) return
@@ -374,6 +387,9 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             try {
                 com.promenar.infinity.data.session.RemoteSessionDeletionCleanup(database).resume(::finishRemoteSessionDeletion)
                 realtimeSyncCoordinator.start()
+                if (chatStoreRemoteSyncBridgeJob?.isActive != true) {
+                    chatStoreRemoteSyncBridgeJob = chatStoreRemoteSyncBridge.start(startupScope)
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -399,6 +415,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         startupScope.launch {
             try {
                 realtimeSyncStartJob?.cancelAndJoin()
+                chatStoreRemoteSyncBridgeJob?.cancelAndJoin()
+                chatStoreRemoteSyncBridgeJob = null
                 if (realtimeSyncOwner.isInitialized()) realtimeSyncCoordinator.stop()
                 super.startActivity(request, options)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -619,9 +637,14 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         com.promenar.infinity.domain.usecase.DeleteAgentUseCase(agentRepository, sessionRepository)
     }
 
+    private val localWorkspaceBindings by lazy { LocalWorkspaceBindingStore(database) }
+
     val sessionRepository: SessionRepository by lazy {
-        SessionRepository(database.sessionDao(), database.messageDao(), newSessionRunMode = sessionRunModes::newSessionMode,
-            onSessionCreated = { session -> knowledgeAccessPlanner.mountIfAlways(session) }, database = database)
+        DeviceBoundSessionRepository(
+            database, localWorkspaceBindings,
+            newSessionRunMode = sessionRunModes::newSessionMode,
+            onSessionCreated = { session -> knowledgeAccessPlanner.mountIfAlways(session) },
+        )
     }
 
     val sessionRunModes by lazy {
@@ -2143,7 +2166,10 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             linuxHome = com.promenar.infinity.data.workspace.LinuxHomeWorkspaceSource(linux.runtime),
             branchWorktreeResolver = com.promenar.infinity.data.branch.BranchWorktreeWorkspaceResolver(linux.runtime, ::branchMountedDirectory),
             resolveSharedPrivateRoot = { uuid -> database.fileEntryDao().getAnyStateByUuidForLifecycle(uuid, uuid)?.physicalRootPath?.let(::File) },
-            localWorkspaceBindings = com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore(database),
+            localWorkspaceBindings = localWorkspaceBindings,
+            materializeMissingProjects = true,
+            // 系统管理的 filesDir 可能通过 /data/user/0 链接访问。
+            canonicalizeProjectParent = true,
         )
     }
 
@@ -3138,6 +3164,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                         check(backupRuntime.recoverBeforeWriters() == BackupStartupState.Ready) {
                             backupRuntime.failureSummary.value ?: "备份恢复失败"
                         }
+                        LegacyForeignWorkspaceCleanup(database, isDesktop = false).recover()
                     }
                 }
                 // 备份恢复已收敛，业务 writer 尚未开放；重复启动只升级未自定义的出厂头像。

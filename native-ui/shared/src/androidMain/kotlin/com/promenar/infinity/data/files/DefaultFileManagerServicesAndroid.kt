@@ -87,5 +87,8 @@ internal actual fun createPlatformFileManagerServices(
         PreferencesPinPersistence(app.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)),
         locations.observePinnableLocationIds(),
     )
-    return DefaultFileManagerServices(locations, operations, pins, DefaultExplorerSearch(operations))
+    val remoteInvalidations = app.database.invalidationTracker
+        .createFlow("sync_cas_refs", "workspaces", "workspace_files", "sessions", emitInitialState = false)
+        .map { Unit }
+    return DefaultFileManagerServices(locations, operations, pins, DefaultExplorerSearch(operations), remoteInvalidations)
 }

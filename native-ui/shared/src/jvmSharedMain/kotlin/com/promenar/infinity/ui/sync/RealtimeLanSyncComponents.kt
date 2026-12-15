@@ -77,6 +77,7 @@ import com.promenar.infinity.data.sync.realtime.PeerTrust
 import com.promenar.infinity.data.sync.realtime.PeerTrustState
 import com.promenar.infinity.data.sync.realtime.RealtimeSyncCoordinator
 import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
+import com.promenar.infinity.data.sync.realtime.SyncPeerNowResult
 import com.promenar.infinity.data.sync.realtime.transport.unscopedAddress
 import com.promenar.infinity.data.sync.realtime.trust.RealtimePairingQrPayload
 import com.promenar.infinity.resources.Res
@@ -104,6 +105,16 @@ import com.promenar.infinity.resources.sync_rt_peer_action_pause
 import com.promenar.infinity.resources.sync_rt_peer_action_resume
 import com.promenar.infinity.resources.sync_rt_peer_action_sync_now
 import com.promenar.infinity.resources.sync_rt_peer_action_unpair
+import com.promenar.infinity.resources.sync_rt_peer_btn_checking
+import com.promenar.infinity.resources.sync_rt_peer_btn_reconnecting
+import com.promenar.infinity.resources.sync_rt_peer_btn_retry
+import com.promenar.infinity.resources.sync_rt_peer_checking
+import com.promenar.infinity.resources.sync_rt_peer_feedback_failed
+import com.promenar.infinity.resources.sync_rt_peer_feedback_offline
+import com.promenar.infinity.resources.sync_rt_peer_feedback_reconnecting
+import com.promenar.infinity.resources.sync_rt_peer_feedback_synced
+import com.promenar.infinity.resources.sync_rt_peer_feedback_uptodate
+import com.promenar.infinity.resources.sync_rt_peer_reconnecting
 import com.promenar.infinity.resources.sync_rt_peer_last_hours
 import com.promenar.infinity.resources.sync_rt_peer_last_just_now
 import com.promenar.infinity.resources.sync_rt_peer_last_minutes
@@ -239,6 +250,45 @@ fun formatRealtimeLastSyncedText(
     }
 }
 
+/** 手动点击「同步」的行内原地反馈状态（零高度变化，绝不展开外挂通知条）。 */
+sealed interface RealtimePeerManualFeedback {
+    data object Checking : RealtimePeerManualFeedback
+    data object AlignedUpToDate : RealtimePeerManualFeedback
+    data object SyncedChanges : RealtimePeerManualFeedback
+    data object Reconnecting : RealtimePeerManualFeedback
+    data class Offline(val reason: String? = null) : RealtimePeerManualFeedback
+    data class Failed(val reason: String? = null) : RealtimePeerManualFeedback
+}
+
+/** 驱动单设备的手动同步请求，保证至少 260ms 核对态防闪屏并在 2.6s 后自动收拢成功反馈。 */
+suspend fun executeManualPeerSync(
+    coordinator: RealtimeSyncCoordinator,
+    deviceId: DeviceId,
+    onFeedback: (RealtimePeerManualFeedback?) -> Unit,
+) {
+    onFeedback(RealtimePeerManualFeedback.Checking)
+    val startedAt = System.currentTimeMillis()
+    val result = runCatching { coordinator.syncPeerNow(deviceId) }
+        .getOrElse { SyncPeerNowResult.Failed(it.message.orEmpty()) }
+    val elapsed = System.currentTimeMillis() - startedAt
+    if (elapsed < 260L) delay(260L - elapsed)
+    val feedback = when (result) {
+        SyncPeerNowResult.AlignedUpToDate -> RealtimePeerManualFeedback.AlignedUpToDate
+        SyncPeerNowResult.SyncedChanges -> RealtimePeerManualFeedback.SyncedChanges
+        SyncPeerNowResult.Reconnecting -> RealtimePeerManualFeedback.Reconnecting
+        is SyncPeerNowResult.Offline -> RealtimePeerManualFeedback.Offline(result.reason)
+        SyncPeerNowResult.Paused, SyncPeerNowResult.Disabled -> null
+        is SyncPeerNowResult.Failed -> RealtimePeerManualFeedback.Failed(result.message)
+    }
+    onFeedback(feedback)
+    if (feedback is RealtimePeerManualFeedback.AlignedUpToDate ||
+        feedback is RealtimePeerManualFeedback.SyncedChanges
+    ) {
+        delay(2_600L)
+        onFeedback(null)
+    }
+}
+
 /** 局域网实时同步主视图（Android 与 macOS 共享，1:1 对齐已确认原型）。 */
 @Composable
 internal fun RealtimeLanSyncContent(
@@ -252,6 +302,14 @@ internal fun RealtimeLanSyncContent(
     var pairingInstance by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var pendingUnpairPeer by remember { mutableStateOf<PeerTrust?>(null) }
+    var manualFeedbackByPeer by remember { mutableStateOf<Map<DeviceId, RealtimePeerManualFeedback>>(emptyMap()) }
+    val syncJobs = remember { mutableMapOf<DeviceId, kotlinx.coroutines.Job>() }
+
+    LaunchedEffect(status.connectedPeerIds, status.lastSyncedAtByPeer) {
+        manualFeedbackByPeer = manualFeedbackByPeer.filterNot { (id, fb) ->
+            id in status.connectedPeerIds && (fb is RealtimePeerManualFeedback.Offline || fb is RealtimePeerManualFeedback.Reconnecting)
+        }
+    }
 
     LaunchedEffect(status.lastSyncedAtByPeer, status.connectedPeerIds) {
         while (true) {
@@ -315,11 +373,19 @@ internal fun RealtimeLanSyncContent(
                         peer = peer,
                         status = status,
                         nowMs = nowMs,
+                        manualFeedback = manualFeedbackByPeer[peer.deviceId],
                         onSyncNow = {
                             actionError = null
-                            scope.launch {
-                                runCatching { coordinator.syncPeerNow(peer.deviceId) }
-                                    .onFailure { actionError = it.message }
+                            syncJobs[peer.deviceId]?.cancel()
+                            syncJobs[peer.deviceId] = scope.launch {
+                                executeManualPeerSync(coordinator, peer.deviceId) { fb ->
+                                    manualFeedbackByPeer = if (fb == null) {
+                                        manualFeedbackByPeer - peer.deviceId
+                                    } else {
+                                        manualFeedbackByPeer + (peer.deviceId to fb)
+                                    }
+                                    nowMs = System.currentTimeMillis()
+                                }
                             }
                         },
                         onSetPaused = { paused ->
@@ -597,6 +663,7 @@ private fun RealtimePairedPeerCard(
     peer: PeerTrust,
     status: RealtimeSyncStatus,
     nowMs: Long,
+    manualFeedback: RealtimePeerManualFeedback? = null,
     onSyncNow: () -> Unit,
     onSetPaused: (Boolean) -> Unit,
     onToggleSecrets: (Boolean) -> Unit,
@@ -612,11 +679,52 @@ private fun RealtimePairedPeerCard(
         nowMs = nowMs,
         isSyncing = visualState == RealtimePeerVisualState.SYNCING,
     )
-    val metaSegments = listOfNotNull(
-        platformLabel.takeIf { it.isNotEmpty() },
-        lastSyncedText,
-        status.lastErrorByPeer[peer.deviceId],
-    )
+    val inlineFeedbackText = when (manualFeedback) {
+        RealtimePeerManualFeedback.Checking -> stringResource(Res.string.sync_rt_peer_checking)
+        RealtimePeerManualFeedback.AlignedUpToDate -> stringResource(Res.string.sync_rt_peer_feedback_uptodate)
+        RealtimePeerManualFeedback.SyncedChanges -> stringResource(Res.string.sync_rt_peer_feedback_synced)
+        RealtimePeerManualFeedback.Reconnecting -> stringResource(Res.string.sync_rt_peer_feedback_reconnecting)
+        is RealtimePeerManualFeedback.Offline -> stringResource(Res.string.sync_rt_peer_feedback_offline)
+        is RealtimePeerManualFeedback.Failed -> stringResource(Res.string.sync_rt_peer_feedback_failed)
+        null -> null
+    }
+    val metaSegments = when (manualFeedback) {
+        RealtimePeerManualFeedback.Checking -> listOfNotNull(
+            platformLabel.takeIf { it.isNotEmpty() },
+            inlineFeedbackText,
+        )
+        RealtimePeerManualFeedback.Reconnecting -> listOfNotNull(
+            stringResource(Res.string.sync_rt_peer_reconnecting),
+            inlineFeedbackText,
+        )
+        is RealtimePeerManualFeedback.Offline, is RealtimePeerManualFeedback.Failed -> listOfNotNull(
+            platformLabel.takeIf { it.isNotEmpty() },
+            inlineFeedbackText,
+        )
+        RealtimePeerManualFeedback.AlignedUpToDate, RealtimePeerManualFeedback.SyncedChanges -> listOfNotNull(
+            platformLabel.takeIf { it.isNotEmpty() },
+            lastSyncedText,
+            inlineFeedbackText,
+        )
+        null -> listOfNotNull(
+            platformLabel.takeIf { it.isNotEmpty() },
+            lastSyncedText,
+            status.lastErrorByPeer[peer.deviceId],
+        )
+    }
+    val metaColor = when (manualFeedback) {
+        RealtimePeerManualFeedback.Checking -> scheme.primary
+        RealtimePeerManualFeedback.AlignedUpToDate, RealtimePeerManualFeedback.SyncedChanges -> domain.success
+        RealtimePeerManualFeedback.Reconnecting -> domain.warning
+        is RealtimePeerManualFeedback.Offline, is RealtimePeerManualFeedback.Failed -> scheme.error
+        null -> scheme.onSurfaceVariant
+    }
+    val cardBorderColor = when (manualFeedback) {
+        RealtimePeerManualFeedback.AlignedUpToDate, RealtimePeerManualFeedback.SyncedChanges -> domain.success.copy(alpha = 0.45f)
+        RealtimePeerManualFeedback.Reconnecting -> domain.warning.copy(alpha = 0.45f)
+        is RealtimePeerManualFeedback.Offline, is RealtimePeerManualFeedback.Failed -> scheme.error.copy(alpha = 0.45f)
+        else -> scheme.outlineVariant.copy(alpha = 0.55f)
+    }
     val (badgeLabel, badgeContainer, badgeContent) = when (visualState) {
         RealtimePeerVisualState.ONLINE -> Triple(
             stringResource(Res.string.sync_rt_peer_status_online),
@@ -644,7 +752,7 @@ private fun RealtimePairedPeerCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f), InfinityShapeTokens.Large)
+            .border(0.75.dp, cardBorderColor, InfinityShapeTokens.Large)
             .testTag("sync_rt_peer_${peer.deviceId.value.take(8)}"),
         shape = InfinityShapeTokens.Large,
         colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
@@ -701,7 +809,7 @@ private fun RealtimePairedPeerCard(
                     InfinityMetaLine(
                         segments = metaSegments,
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
+                        color = metaColor,
                         maxLines = 1,
                     )
                 }
@@ -722,13 +830,23 @@ private fun RealtimePairedPeerCard(
                         enabled = status.enabled,
                     )
                 } else {
+                    val syncButtonText = when (manualFeedback) {
+                        RealtimePeerManualFeedback.Checking -> stringResource(Res.string.sync_rt_peer_btn_checking)
+                        RealtimePeerManualFeedback.Reconnecting -> stringResource(Res.string.sync_rt_peer_btn_reconnecting)
+                        is RealtimePeerManualFeedback.Offline, is RealtimePeerManualFeedback.Failed ->
+                            stringResource(Res.string.sync_rt_peer_btn_retry)
+                        else -> stringResource(Res.string.sync_rt_peer_action_sync_now)
+                    }
+                    val syncBusy = visualState == RealtimePeerVisualState.SYNCING ||
+                        manualFeedback == RealtimePeerManualFeedback.Checking ||
+                        manualFeedback == RealtimePeerManualFeedback.Reconnecting
                     InfinityButton(
-                        text = stringResource(Res.string.sync_rt_peer_action_sync_now),
+                        text = syncButtonText,
                         onClick = onSyncNow,
                         variant = InfinityButtonVariant.AccentSurface,
                         size = InfinityButtonSize.Compact,
                         icon = Icons.Rounded.Sync,
-                        enabled = status.enabled && visualState != RealtimePeerVisualState.SYNCING,
+                        enabled = status.enabled && !syncBusy,
                     )
                     InfinityButton(
                         text = stringResource(Res.string.sync_rt_peer_action_pause),

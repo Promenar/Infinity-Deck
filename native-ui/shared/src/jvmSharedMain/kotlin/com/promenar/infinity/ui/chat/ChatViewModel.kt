@@ -137,8 +137,10 @@ import com.promenar.infinity.data.generation.ChatGenerationRunner
 import com.promenar.infinity.data.generation.ChatGenerationRuntime
 import com.promenar.infinity.data.repository.IMessageRepository
 import com.promenar.infinity.data.repository.ISessionRepository
+import com.promenar.infinity.data.repository.SessionRepository
 import com.promenar.infinity.data.session.BranchSessionResult
 import com.promenar.infinity.data.session.BranchSessionUseCase
+import com.promenar.infinity.data.sync.realtime.ChatStoreRemoteSyncBridge
 import com.promenar.infinity.domain.repository.IAgentRepository
 import com.promenar.infinity.ui.chat.manager.ApprovalManager
 import com.promenar.infinity.ui.chat.manager.ContextBuilder
@@ -647,6 +649,8 @@ class ChatViewModel(
     val isImportingDocument: StateFlow<Boolean> = _isImportingDocument
 
     private val _currentSessionId = MutableStateFlow<String?>(null)
+    private var sessionLoadJob: Job? = null
+    private var sessionLoadVersion = 0L
     private data class HistoryWindowRequest(val sessionId: String? = null, val limit: Int = DEFAULT_HISTORY_WINDOW_SIZE)
     private val historyWindowRequest = MutableStateFlow(HistoryWindowRequest())
 
@@ -701,8 +705,8 @@ class ChatViewModel(
             interactiveSubmissions.find(InteractiveSubmissions.Key(expected.sessionId, expected.assistantMessageId,
                 expected.toolCallId, InteractiveSubmissionKind.SECRET_INPUT))?.let { markInteractivePersisted(it) }
         },
-        onSettledForResume = { sessionId, _, _ ->
-            launchQuestionResumption(sessionId)
+        onSettledForResume = { sessionId, toolCallId, _ ->
+            launchQuestionResumption(sessionId, expectedToolCallId = toolCallId)
         },
     )
     /** 本会话等待用户输入的保密请求；卡片与 `ask_user` 提问卡在同一位置。 */
@@ -737,7 +741,9 @@ class ChatViewModel(
                     service.resolvePlan(pending, answer) { settlement ->
                         persisted = true
                         markInteractivePersisted(entry, settlement.continuation?.assistant?.id)
-                        if (settlement.continuation != null) launchQuestionResumption(pending.sessionId, entry)
+                        settlement.continuation?.let {
+                            launchQuestionResumption(pending.sessionId, entry, expectedAssistantId = it.assistant.id)
+                        }
                     }
                     if (!persisted) throw IllegalStateException("工作方案已变化或已经处理")
                 } catch (cancelled: CancellationException) {
@@ -764,6 +770,8 @@ class ChatViewModel(
     )
 
     private fun markInteractivePersisted(entry: InteractiveSubmissions.Entry, continuationId: String? = null) {
+        // 只有本机成功提交的回执可以通过账本观察触发再次续跑。
+        continuationId?.let { store.noteLocalQuestionContinuation(entry.key.sessionId, it) }
         if (entry.isAsync) {
             interactiveSubmissions.clear(entry)
             // 保密输入另有含保存去向的专属回执胶囊，此处仅对提问与分支方案发异步入队提示避免重复弹窗。
@@ -799,7 +807,20 @@ class ChatViewModel(
     internal fun saveComposerGitToken(host: String, username: String, token: CharArray, onResult: (Boolean) -> Unit) =
         secretIo.saveComposerGitToken(host, username, token, onResult)
 
-    private val _agentName = MutableStateFlow("")
+    private val activeAgentId = combine(_currentSessionId, store.state) { sessionId, state ->
+        state.sessions.firstOrNull { it.id == sessionId }?.agentId
+    }.distinctUntilChanged()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val activeAgent: StateFlow<com.promenar.infinity.domain.model.Agent?> = activeAgentId.flatMapLatest { agentId ->
+        if (agentId == null) flowOf(null) else agentRepository.observeById(agentId)
+            .catch { failure ->
+                InfinityLogger.logError("观察当前会话助手失败", failure)
+                emit(null)
+            }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val agentName = activeAgent.map(configResolver::resolveName)
 
     private data class StreamingOverlay(
         val content: String = "",
@@ -1044,7 +1065,7 @@ class ChatViewModel(
     val uiState: StateFlow<ChatUiState> = combine(
         store.state,
         historyWindowRequest,
-        _agentName,
+        agentName,
         _isGenerating,
         _isLoading,
         _generationStatus,
@@ -1149,6 +1170,23 @@ class ChatViewModel(
     }
 
     init {
+        if (sessionRepository is SessionRepository) {
+            ChatStoreRemoteSyncBridge(
+                database = host.database(),
+                sessionRepository = sessionRepository,
+                chatStore = store,
+                isSessionBusy = { id ->
+                    generationCoordinator.isSessionBusy(id) || id in preparingSessions ||
+                        (_currentSessionId.value == id && isSessionGenerating(id))
+                },
+                hasPendingMessageFlush = {
+                    val pending = messageManager.coordinationState()
+                    pending.pendingUi > 0 || pending.inFlightUi > 0 || pending.pendingDb > 0 ||
+                        pending.dbJobs > 0 || pending.purging > 0
+                },
+                activeSessionIdProvider = { _currentSessionId.value },
+            ).startFromDatabase(viewModelScope)
+        }
         viewModelScope.launch {
             combine(store.state, _currentSessionId, _inputText, _draftDocuments, _draftQuotes) { state, id, text, documents, quotes ->
                 state.sessions.firstOrNull { it.id == id }?.let { session -> Triple(session,
@@ -1171,12 +1209,17 @@ class ChatViewModel(
                 if (sessionId == null) flowOf(null)
                 else combine(askUserLedger.observeResumption(sessionId), generationCoordinator.observe(sessionId)) { resumption, task ->
                     resumption?.takeIf {
-                        task == null || task.phase in FOREGROUND_STOPPING_PHASES ||
-                            task.assistantMessageId == it.result.parentMessageId
+                        store.ownsLocalQuestionContinuation(sessionId, it.assistant.id) &&
+                            (task == null || task.phase in FOREGROUND_STOPPING_PHASES ||
+                                task.assistantMessageId == it.result.parentMessageId)
                     }?.let { sessionId to it.assistant.id }
                 }.distinctUntilChanged()
             }
-            resumptions.collect { candidate -> candidate?.let { (sessionId, _) -> launchQuestionResumption(sessionId) } }
+            resumptions.collect { candidate ->
+                candidate?.let { (sessionId, assistantId) ->
+                    launchQuestionResumption(sessionId, expectedAssistantId = assistantId)
+                }
+            }
         }
         viewModelScope.launch {
             _currentSessionId.collectLatest { sessionId ->
@@ -2772,23 +2815,28 @@ class ChatViewModel(
         viewModelScope.launch {
             var persisted = false
             try {
-                val needsIdleWait = sendPreparationMutex(expected.sessionId).withLock {
+                val deferredAssistantId = sendPreparationMutex(expected.sessionId).withLock {
                     val result = askUserLedger.answer(expected, frozenAnswer)
                         ?: error("提问已变化或已经处理")
                     persisted = true
-                    markInteractivePersisted(entry, result.continuation?.assistant?.id)
+                    val continuation = result.continuation
+                    markInteractivePersisted(entry, continuation?.assistant?.id)
                     synchronized(questionSubmissionLock) { lastAnsweredQuestion = expected }
                     messageManager.mirrorPersistedMessage(expected.sessionId, result.result)
-                    val continuation = result.continuation ?: return@withLock false
+                    if (continuation == null) return@withLock null
                     messageManager.mirrorPersistedMessage(expected.sessionId, continuation.assistant)
                     store.updateSession(expected.sessionId) { it.copy(loopStatus = LoopStatus.INPUT_ANSWERED) }
                     val oldPhase = generationCoordinator.observe(expected.sessionId).value?.phase
                     if (oldPhase == GenerationPhase.WAITING_INPUT || oldPhase == GenerationPhase.WAITING_APPROVAL)
-                        return@withLock true
+                        return@withLock continuation.assistant.id
                     // 旧任务已退出时，在本次准备租约内直接续跑。
-                    !tryStartQuestionResumption(expected.sessionId, continuation.assistant.id, entry)
+                    continuation.assistant.id.takeUnless {
+                        tryStartQuestionResumption(expected.sessionId, it, entry)
+                    }
                 }
-                if (needsIdleWait) launchQuestionResumption(expected.sessionId, entry)
+                deferredAssistantId?.let {
+                    launchQuestionResumption(expected.sessionId, entry, expectedAssistantId = it)
+                }
             } catch (cancelled: CancellationException) {
                 interactiveSubmissions.clear(entry)
                 throw cancelled
@@ -2806,10 +2854,15 @@ class ChatViewModel(
         return true
     }
 
-    private fun launchQuestionResumption(sessionId: String, entry: InteractiveSubmissions.Entry? = null) {
+    private fun launchQuestionResumption(
+        sessionId: String,
+        entry: InteractiveSubmissions.Entry? = null,
+        expectedAssistantId: String? = null,
+        expectedToolCallId: String? = null,
+    ) {
         viewModelScope.launch {
             try {
-                resumeAfterQuestion(sessionId, entry)
+                resumeAfterQuestion(sessionId, entry, expectedAssistantId, expectedToolCallId)
             } catch (cancelled: CancellationException) {
                 entry?.let(interactiveSubmissions::clear)
                 throw cancelled
@@ -2820,13 +2873,22 @@ class ChatViewModel(
         }
     }
 
-    private suspend fun resumeAfterQuestion(sessionId: String, fallbackEntry: InteractiveSubmissions.Entry? = null) {
-        val continuation = askUserLedger.resumption(sessionId)
+    private suspend fun resumeAfterQuestion(
+        sessionId: String,
+        fallbackEntry: InteractiveSubmissions.Entry?,
+        expectedAssistantId: String?,
+        expectedToolCallId: String?,
+    ) {
+        val continuation = askUserLedger.resumption(sessionId)?.takeIf {
+            (expectedAssistantId != null && expectedAssistantId == it.assistant.id) ||
+                (expectedToolCallId != null && expectedToolCallId == it.result.toolCallId && it.result.name == "request_secret")
+        }
         if (continuation == null) {
             fallbackEntry?.let(interactiveSubmissions::clear)
             return
         }
         val continuationId = continuation.assistant.id
+        if (expectedToolCallId != null) store.noteLocalQuestionContinuation(sessionId, continuationId)
         if (!resumptionInFlight.add(continuationId)) return
         var submission: InteractiveSubmissions.Entry? = null
         try {
@@ -3069,6 +3131,8 @@ class ChatViewModel(
     }
 
     fun loadSession(sessionId: String) {
+        val requestVersion = ++sessionLoadVersion
+        sessionLoadJob?.cancel()
         host.onSelectSessionInteraction(sessionId)
         viewModelScope.launch(Dispatchers.IO) { host.onCheckSessionRunMode(sessionId) }
         // 折叠屏展开或旋转会让界面重建并重新载入同一会话：会话 id 不变时各收集器不会重启，
@@ -3085,8 +3149,9 @@ class ChatViewModel(
             composerImages = emptyList()
             resetSessionTransientState()
         }
-        val existing = store.getSession(sessionId)
+        val existing = store.getHydratedSession(sessionId)
         if (existing != null) {
+            _isLoading.value = false
             if (existing.workspaceRootUuid.isNullOrBlank()) {
                 viewModelScope.launch { ensureSessionWorkspace(sessionId) }
             }
@@ -3094,7 +3159,6 @@ class ChatViewModel(
             if (!reattaching) restoreComposerAttachments(sessionId)
             selectSessionId(sessionId)
             abandonedPermissionSession?.let(generationPresentationStore::markSubmittedDraftRecoverable)
-            updateAgentName(existing.agentId)
             viewModelScope.launch { messageManager.reconcileTurnMemory(sessionId) }
             // 同步当前会话的 ragOptions 到缓存
             existing.ragOptions?.let { _currentRagOptions.value = it }
@@ -3113,61 +3177,38 @@ class ChatViewModel(
             return
         }
 
-        viewModelScope.launch {
+        sessionLoadJob = viewModelScope.launch {
             _isLoading.update { true }
             try {
                 val session = store.getOrLoadSession(sessionId) { sessionRepository.getById(sessionId) }
                 if (session != null) {
-                    var hydrated = session
-                    if (hydrated.ragOptions == null) {
+                    if (session.ragOptions == null) {
                         val defaultOptions = getDefaultRagOptions(session.agentId)
-                        hydrated = hydrated.copy(ragOptions = defaultOptions)
                         sessionManager.updateSession(sessionId, mapOf("ragOptions" to defaultOptions))
                     }
-                    if (hydrated.workspaceRootUuid.isNullOrBlank()) {
-                        val root = resolveSessionWorkspace(sessionId)
-                        if (root != null) {
-                            hydrated = hydrated.copy(workspaceRootUuid = root.first, workspacePath = root.second)
-                            sessionManager.updateSession(
-                                sessionId,
-                                mapOf("workspaceRootUuid" to root.first, "workspacePath" to root.second),
-                            )
-                        }
-                    }
-                    store.update { state ->
-                        if (state.sessions.any { it.id == sessionId }) state
-                        else state.copy(sessions = state.sessions + hydrated)
-                    }
+                    if (session.workspaceRootUuid.isNullOrBlank()) ensureSessionWorkspace(sessionId)
+                    if (requestVersion != sessionLoadVersion) return@launch
+                    val hydrated = store.getHydratedSession(sessionId) ?: return@launch
                     _inputText.value = liveInput ?: generationPresentationStore.composerText(sessionId) ?: hydrated.draft.orEmpty()
                     if (!reattaching) restoreComposerAttachments(sessionId)
                     selectSessionId(sessionId)
-                    updateAgentName(hydrated.agentId)
                     autoStartBranchIfPending(sessionId)
-                    messageManager.reconcileTurnMemory(sessionId)
                     // 同步当前会话的 ragOptions 到缓存
                     hydrated.ragOptions?.let { _currentRagOptions.value = it }
-                // P0 持久化修复: 若会话中已有检索结果，恢复指示器为历史完成态
-                val lastAssistantMsg = hydrated.messages.lastOrNull { it.role == MessageRole.ASSISTANT && !it.ragReferences.isNullOrEmpty() }
-                if (lastAssistantMsg?.ragReferences.isNullOrEmpty() == false) {
-                    _ragPhases.update {
-                        listOf(
-                            RagPhase("retrieved", "已检索", PhaseStatus.DONE, 100,
-                                "${lastAssistantMsg!!.ragReferences!!.size} 个来源")
-                        )
-                    }
-                }
-                // 从 DB 恢复未发送的草稿
+                    restoreHistoricalRagProjection(sessionId)
+                    messageManager.reconcileTurnMemory(sessionId)
                     restoreFailedComposerDraft(sessionId)
-                } else {
-                    _error.update { "Session not found: $sessionId" }
+                } else if (requestVersion == sessionLoadVersion) {
+                    _error.value = "会话不存在"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (e: Exception) {
-                _error.update { "Failed to load session: ${e.message}" }
+            } catch (failure: Exception) {
+                InfinityLogger.logError("加载会话失败", failure)
+                if (requestVersion == sessionLoadVersion) _error.value = "加载会话失败"
             } finally {
                 abandonedPermissionSession?.let(generationPresentationStore::markSubmittedDraftRecoverable)
-                _isLoading.update { false }
+                if (requestVersion == sessionLoadVersion) _isLoading.value = false
             }
         }
     }
@@ -3216,7 +3257,6 @@ class ChatViewModel(
             val sessionId = insertNewSession(agentId)
             selectSessionId(sessionId)
             host.onSelectSessionInteraction(sessionId)
-            updateAgentName(agentId)
         }
     }
 
@@ -3273,17 +3313,6 @@ class ChatViewModel(
             providerManager.summaryModelId.value.takeIf { it.isNotBlank() }
                 ?: providerManager.getMainConfiguredModelId()
         }.getOrNull()
-    }
-
-    private fun updateAgentName(agentId: String?) {
-        if (agentId == null) {
-            _agentName.value = ""
-            return
-        }
-        viewModelScope.launch {
-            val agent = agentRepository.getById(agentId)
-            _agentName.value = configResolver.resolveName(agent)
-        }
     }
 
     fun stopGeneration() {
@@ -3773,16 +3802,8 @@ class ChatViewModel(
     }
 
     /** 当前会话所属助手保存的推理强度（原始取值），输入区胶囊在会话未设置时沿用。 */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val agentReasoningEffort: StateFlow<String?> = _currentSessionId
-        .flatMapLatest { sessionId ->
-            val agentId = sessionId?.let(store::getSession)?.agentId
-            if (agentId == null) flowOf(null) else agentRepository.observeById(agentId).map { it?.reasoningEffort }
-        }
-        .catch { error ->
-            InfinityLogger.logError("[ChatViewModel] 读取助手推理强度失败", error)
-            emit(null)
-        }
+    val agentReasoningEffort: StateFlow<String?> = activeAgent
+        .map { it?.reasoningEffort }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val parameterSchemeRepository by lazy { host.parameterSchemeRepository() }

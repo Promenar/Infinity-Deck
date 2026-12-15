@@ -63,9 +63,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.sync.realtime.domain.isUnboundWorkspacePath
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.storage.ExternalFolderException
-import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_storage_local_disk
@@ -641,7 +641,7 @@ private fun LazyListScope.homeItems(
         return
     }
     val projects = state.registered.filter { it.kind == WorkspaceEntity.KIND_PROJECT }
-    val shared = state.registered.filter { it.kind == WorkspaceEntity.KIND_SHARED }
+    val shared = state.registered.filter { it.kind == WorkspaceEntity.KIND_SHARED && !isUnboundWorkspacePath(it.location) }
     // 应用内存储：本会话文件夹与共享文件夹。
     item(key = "app_header") { WorkspaceStorageHeader(null) }
     if (state.showPrivate) {

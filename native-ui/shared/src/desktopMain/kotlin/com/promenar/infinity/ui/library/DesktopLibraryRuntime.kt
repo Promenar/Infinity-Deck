@@ -133,7 +133,7 @@ class DesktopLibraryRuntime(
     val graph: DesktopAppGraph,
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
-    private val sshRuntime = SshRuntime(graph.sshHostStore)
+    internal val sshRuntime = graph.wave2S2.ssh
     val remotePreviewCache: RemotePreviewCache = RemotePreviewCache(graph.paths.cachesDir)
     val externalFolderManager: IExternalFolderManager = DesktopLibraryExternalFolderManager(graph, sshRuntime)
     private val internalMounts = externalFolderManager as DesktopLibraryExternalFolderManager
@@ -185,7 +185,6 @@ class DesktopLibraryRuntime(
         if (!closed.compareAndSet(false, true)) return
         runCatching { internalTransfers.close() }
         runCatching { remotePreviewCache.close() }
-        runCatching { sshRuntime.close() }
     }
 
     private fun createFileManagerServices(): DefaultFileManagerServices {
@@ -261,16 +260,26 @@ class DesktopLibraryRuntime(
             persistence = PreferencesPinPersistence(graph.preferences.open("infinity_settings")),
             validLocations = locations.observePinnableLocationIds(),
         )
+        val remoteInvalidations = graph.database.invalidationTracker
+            .createFlow("sync_cas_refs", "workspaces", "workspace_files", "sessions", emitInitialState = false)
+            .map { Unit }
         return DefaultFileManagerServices(
             locations = locations,
             operations = operations,
             pins = pins,
             explorerSearch = DefaultExplorerSearch(operations),
+            remoteInvalidations = remoteInvalidations,
         )
     }
 }
 
 internal val LocalDesktopLibraryRuntime = staticCompositionLocalOf<DesktopLibraryRuntime?> { null }
+
+@Composable
+internal fun rememberSharedOrCreateDesktopLibraryRuntime(graph: DesktopAppGraph): DesktopLibraryRuntime {
+    val shared = LocalDesktopLibraryRuntime.current
+    return if (shared != null && shared.graph === graph) shared else rememberDesktopLibraryRuntime(graph)
+}
 
 @Composable
 fun rememberDesktopLibraryRuntime(graph: DesktopAppGraph): DesktopLibraryRuntime {
@@ -342,7 +351,20 @@ private class DesktopLibraryFileBackends(
                 .takeIf { key.id.startsWith(BranchWorktreeWorkspaceResolver.ID_PREFIX) }
             val resolved = if (branch != null) graph.resolveS2Workspace(branch)
             else graph.sessionWorkspaceResolver.resolveWorkspace(key.id)
-            val directory = resolved as? SessionWorkspace.Directory ?: throw FileOpException(FileOpCode.PERMISSION_LOST)
+            val directory = when (resolved) {
+                is SessionWorkspace.Directory -> resolved
+                is SessionWorkspace.Unavailable -> {
+                    val code = when (resolved.code) {
+                        "NOT_FOUND" -> FileOpCode.NOT_FOUND
+                        "ACCESS_DENIED", "PERMISSION_LOST" -> FileOpCode.PERMISSION_LOST
+                        "INVALID_PATH" -> FileOpCode.INVALID_NAME
+                        "UNSUPPORTED" -> FileOpCode.UNSUPPORTED
+                        else -> FileOpCode.IO
+                    }
+                    throw FileOpException(code, message = resolved.reason)
+                }
+                SessionWorkspace.Private -> throw FileOpException(FileOpCode.NOT_FOUND, message = "工作区登记已删除")
+            }
             if (directory.workspace.id != key.id) throw FileOpException(FileOpCode.NOT_FOUND)
             val owners = sessions.filter { session ->
                 session.id == branch || (branch == null && session.workspaceId == key.id && session.worktreeDirectory == null)

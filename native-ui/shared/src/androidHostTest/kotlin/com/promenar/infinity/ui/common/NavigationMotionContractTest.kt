@@ -167,7 +167,8 @@ class NavigationMotionContractTest {
     fun `聊天消息只淡入不做位移以免干扰跟随滚动`() {
         val chat = source("chat/ChatScreen.kt")
 
-        assertThat(chat).contains(".animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = null)")
+        assertThat(chat).contains("val chatFadeInSpec = if (animationsEnabled) ChatItemFadeIn else null")
+        assertThat(chat).contains(".animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = null)")
         // 压缩卡与审批卡同样不做位移。
         assertThat(chat.split("placementSpec = null").size - 1).isAtLeast(3)
         assertThat(chat).doesNotContain("if (panel == null && postProcessTasks.isEmpty() && retry == null) return")

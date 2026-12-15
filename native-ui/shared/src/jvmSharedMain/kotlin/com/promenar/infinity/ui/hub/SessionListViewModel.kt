@@ -11,6 +11,7 @@ import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.rag.RagConfiguration
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.data.repository.ISessionRepository
+import com.promenar.infinity.data.repository.getAllSummaries
 import com.promenar.infinity.domain.model.ExecutionModeCodec
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.usecase.IdGenerator
@@ -61,6 +62,9 @@ class SessionListViewModel(
                 .thenByDescending { it.updatedAt },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 近期经局域网实时同步新增或更新的会话 ID，供对话列表渲染极轻背景提示。 */
+    val recentRemoteUpdatedSessionIds: StateFlow<Set<String>> = store.recentRemoteUpdatedSessionIds
 
     fun loadSessions() {
         viewModelScope.launch {
@@ -184,9 +188,9 @@ class SessionListViewModel(
 
     private suspend fun refreshSessionsFromRepository() {
         repeat(2) {
-            val expectedVersion = store.get().sessionCatalogVersion
-            val all = sessionRepository.getAll()
-            if (store.replaceSessionsIfCatalogUnchanged(expectedVersion, all)) return
+            val beforeRead = store.get()
+            val summaries = sessionRepository.getAllSummaries()
+            if (store.replaceSessionsIfCatalogUnchanged(beforeRead.sessionCatalogVersion, summaries, beforeRead.sessions)) return
         }
     }
 

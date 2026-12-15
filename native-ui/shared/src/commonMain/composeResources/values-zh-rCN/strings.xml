@@ -2698,6 +2698,16 @@
     <string name="sync_rt_peer_syncing_detail">正在比对并合并增量…</string>
     <string name="sync_rt_peer_action_sync_now">立即同步</string>
     <string name="sync_rt_peer_action_sync_short">同步</string>
+    <string name="sync_rt_peer_checking">正在核对…</string>
+    <string name="sync_rt_peer_reconnecting">连接失效</string>
+    <string name="sync_rt_peer_btn_checking">核对中…</string>
+    <string name="sync_rt_peer_btn_reconnecting">重连中…</string>
+    <string name="sync_rt_peer_btn_retry">重试</string>
+    <string name="sync_rt_peer_feedback_uptodate">已最新</string>
+    <string name="sync_rt_peer_feedback_synced">已同步变更</string>
+    <string name="sync_rt_peer_feedback_reconnecting">正在重连…</string>
+    <string name="sync_rt_peer_feedback_offline">无连接</string>
+    <string name="sync_rt_peer_feedback_failed">核对失败</string>
     <string name="sync_rt_peer_action_pause">暂停</string>
     <string name="sync_rt_peer_action_resume">恢复</string>
     <string name="sync_rt_peer_action_unpair">解除配对</string>

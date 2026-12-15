@@ -15,6 +15,7 @@ class DefaultFileManagerServices(
     override val operations: FileOperations,
     override val pins: PinnedFolderStore,
     override val explorerSearch: ExplorerSearch? = null,
+    override val remoteInvalidations: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
 ) : FileManagerServices {
     companion object {
         fun create(app: LegacyApplication, isSessionBusy: suspend (String) -> Boolean): DefaultFileManagerServices =

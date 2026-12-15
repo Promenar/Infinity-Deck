@@ -14,6 +14,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.120.1-beta] - 2026-12-15
+
+- **移动端冷启秒开、大表内存保护与实时同步无重启生效（Android + macOS 共享，Room 保持 v42 零迁移）**：
+  - **冷启与内存减负**：`ISessionRepository` 新增轻量元数据查询 `getAllSummaries()`，会话列表冷启不再全量加载全部消息正文与上下文快照，`ChatStore` 按需懒水合已打开会话；`RealtimeSyncDomainRegistry` 将大载荷域分批页长收紧至 `LARGE_PAYLOAD_PAGE_SIZE = 16`、后台全表巡检由 30 秒调整为 5 分钟并延迟 1.5 秒启动，彻底消除 2 MiB `CursorWindow` `NO_MEMORY` 与 30 秒周期性 700 MB GC 抖动；
+  - **手动同步即时行内反馈与断链自动重连**：`RealtimeReplicationSession` 新增双 `Ping` 手动探测机制（与 15 秒保活心跳隔离，保持 Protocol v1 兼容）及应用计数回调，`DefaultRealtimeSyncCoordinator.syncPeerNow()` 返回结构化 `SyncPeerNowResult`（自动识别半开死链并断开重连）；桌面同步监控浮窗与设置页配对卡改为零高度跳动的原地行内状态切换（`正在核对…` / `已最新` / `已同步变更` / `无连接`），并在 [docs/design-system/DESIGN_SYSTEM.md](docs/design-system/DESIGN_SYSTEM.md) 将零高度跳动内联反馈固化为设计宪法铁律；
+  - **实时无重启界面收敛与动效**：新增代次安全防抖桥接 `ChatStoreRemoteSyncBridge`、剧场线性推进快进 `StoryTurnDomainApplier`、资料库文件静默刷新 `DefaultFileManagerController.remoteInvalidations` 与长期记忆实时开关观察；同步升级 Android `AnimationSettingsBridgeAndroid` 为实时 `ContentObserver` 监听，在对话列表/消息流、剧场房间/角色/世界书/状态板、资料库文件列表与长期记忆补齐受 `rememberAnimationsEnabled()` 门控的增删更新过渡动效，远端删除当前打开的会话时自动退出避免残留空白页；
+  - **跨设备问答卡收敛与启动自愈**：允许已配对设备跨端驱动交互式工具账本（`WAITING_INPUT -> SUCCEEDED/CANCELLED/FAILED/REJECTED`），`MessageDomainApplier` 在收到对应 `role = 'tool'` 结果时自动收敛旧挂起账本，`InteractiveInputReconciler` 启动自愈历史悬空行，`AskUserLedgerRepository.observePending` 联合观察会话更新并保护被动端不误拉起生成循环。
+- **双端资料库视觉精修与五项根因缺陷修复**：
+  - **撤回桌面端小树状并重构双端 Git 页头与空间徽章**：桌面端文件列表与检视器撤回根目录小树状模式与一键折叠按钮，恢复与移动端一致的卡片列表（保留检视器底部位置页签条）；移除双端笨重的顶部绿色 `GitStrip` 与移动端高频文件页冗余 `SpaceTruthStrip` 提示徽章，桌面端在宽页头右侧改为紧凑纯平 Git 胶囊，移动端改为 B 档双行轻页头，根目录统一显示文件夹/文件计数避免重复标题；
+  - **受管项目目录自动物化与 SFTP 生命周期修复**：`SessionWorkspaceResolver` 对同步到达的受管项目目录（`KIND_PROJECT`）缺失磁盘目录时自动按统一数据目录物化，`DesktopLibraryRuntime` 区分 `NOT_FOUND` 与 `PERMISSION_LOST` 并复用应用级 `SshRuntime`（`LibraryScreenDesktop`/`LibraryDocumentRouteDesktop` 改用 `LocalDesktopLibraryRuntime.current`），彻底修复桌面端切换标签后 `codex-assets` 等 SFTP 远端挂载因重复关闭运行时报 `读写出错`；
+  - **双端对称外部工作区绑定与遗留占位清理**：将 `LegacyForeignWorkspaceCleanup` 升级至 `jvmSharedMain` 在 Android 与桌面端启动共同执行，彻底清理此前跨端遗留的 `/.infinity-unbound-remote/...` 与异端外部目录记录；`WorkspacePicker` 过滤未绑定占位项，双端对称接入 `DeviceBoundSessionRepository` 使同一会话在不同设备上独立保留各自的本机外部工作区绑定，同时可移植内部空间正常跨端同步。
+
 ## [0.120.0-beta] - 2026-12-15
 
 - **macOS 桌面端第一阶段体验精修与移动端残留系统性清扫（Room 保持 v42 零迁移）**：

@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.model.LoopStatus
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.model.Session
@@ -13,6 +14,62 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatStoreConcurrencyTest {
+    @Test fun `目录摘要按需水合并保留本地草稿和已加载历史`() = runTest {
+        val store = ChatStore()
+        val row = Session("a", "agent", title = "旧标题")
+        val message = Message("m", MessageRole.USER, "历史消息")
+        assertThat(store.replaceSessionsIfCatalogUnchanged(0, listOf(row))).isTrue()
+        assertThat(store.hydratedSessionIds()).isEmpty()
+        store.updateSession(row.id) { it.copy(draft = "本地草稿", loopStatus = LoopStatus.RUNNING) }
+
+        val hydrated = store.getOrLoadSession(row.id) { row.copy(messages = listOf(message), summary = "摘要") }
+        assertThat(hydrated?.messages).containsExactly(message)
+        assertThat(hydrated?.draft).isEqualTo("本地草稿")
+        assertThat(hydrated?.loopStatus).isEqualTo(LoopStatus.RUNNING)
+        store.replaceSessionsIfCatalogUnchanged(
+            store.get().sessionCatalogVersion,
+            listOf(row.copy(title = "新标题", workspaceId = "workspace")),
+        )
+
+        val updated = store.getOrLoadSession(row.id) { error("已水合的会话无需回库") }
+        assertThat(updated?.title).isEqualTo("新标题")
+        assertThat(updated?.workspaceId).isEqualTo("workspace")
+        assertThat(updated?.messages).containsExactly(message)
+        assertThat(updated?.summary).isEqualTo("摘要")
+        assertThat(updated?.draft).isEqualTo("本地草稿")
+        assertThat(updated?.loopStatus).isEqualTo(LoopStatus.RUNNING)
+    }
+
+    @Test fun `远端目录增删改并保护忙碌会话和待提交编辑`() {
+        val store = ChatStore()
+        val old = Message("old", MessageRole.USER, "正在编辑")
+        val live = Session("live", "agent", draft = "本地草稿", loopStatus = LoopStatus.RUNNING, messages = listOf(old))
+        val removed = Session("removed", "agent")
+        val new = Session("new", "agent")
+        val busyRemoved = Session("busy-removed", "agent")
+        listOf(live, removed, busyRemoved).forEach { store.upsertSession(it) }
+        val summary = live.copy(title = "远端标题", loopStatus = LoopStatus.IDLE, messages = emptyList(), draft = null)
+
+        val changed = store.reconcileRemoteSummaries(listOf(summary, new), setOf(live.id, busyRemoved.id))
+
+        assertThat(changed).containsExactly(live.id, new.id)
+        assertThat(store.get().sessions.map { it.id }).containsExactly(live.id, new.id, busyRemoved.id)
+        assertThat(store.hydratedSessionIds()).containsExactly(live.id, busyRemoved.id)
+        assertThat(store.getSession(live.id)).isEqualTo(live.copy(title = summary.title))
+        val remote = summary.copy(messages = listOf(old.copy(content = "远端正文")))
+        assertThat(store.reconcileRemoteSessionDetail(remote, isBusy = true)).isFalse()
+        store.pendingUserEditSnapshots["${live.id}:${old.id}"] = old
+        assertThat(store.reconcileRemoteSessionDetail(remote, isBusy = false)).isFalse()
+        assertThat(store.pendingUserEditSnapshots["${live.id}:${old.id}"]).isEqualTo(old)
+        assertThat(store.getSession(live.id)?.messages).containsExactly(old)
+        store.pendingUserEditSnapshots.clear()
+        assertThat(store.reconcileRemoteSessionDetail(remote, isBusy = false)).isTrue()
+        assertThat(store.getSession(live.id)).isEqualTo(remote.copy(draft = live.draft))
+        store.removeSession(live.id)
+        store.clear()
+        assertThat(store.hydratedSessionIds()).isEmpty()
+    }
+
     @Test fun `不同会话冷加载互不等待且同会话去重`() = runTest {
         val store = ChatStore()
         val release = CompletableDeferred<Unit>()
@@ -46,5 +103,26 @@ class ChatStoreConcurrencyTest {
         runCurrent()
         cancelled.cancelAndJoin()
         assertThat(store.getOrLoadSession("b") { Session("b", "agent") }?.id).isEqualTo("b")
+    }
+
+    @Test fun `远端删除或清空之后迟到的水合结果不会复活会话`() = runTest {
+        val store = ChatStore()
+        val row = Session("a", "agent")
+        store.upsertSession(row, hydrated = false)
+        val release = CompletableDeferred<Unit>()
+        val loading = async { store.getOrLoadSession(row.id) { release.await(); row } }
+        runCurrent()
+        store.reconcileRemoteSummaries(emptyList(), emptySet())
+        release.complete(Unit)
+        assertThat(loading.await()).isNull()
+        assertThat(store.getSession(row.id)).isNull()
+
+        val releaseAfterClear = CompletableDeferred<Unit>()
+        val loadingBeforeClear = async { store.getOrLoadSession("b") { releaseAfterClear.await(); Session("b", "agent") } }
+        runCurrent()
+        store.clear()
+        releaseAfterClear.complete(Unit)
+        assertThat(loadingBeforeClear.await()).isNull()
+        assertThat(store.hydratedSessionIds()).isEmpty()
     }
 }

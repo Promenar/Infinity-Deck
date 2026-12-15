@@ -212,7 +212,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 弹出菜单与气泡面板 | `InfinityDropdownMenu` / `InfinityPopover` | 裸 MD3 `DropdownMenu` |
 | 单选分段切换 | `InfinitySegmentedControl` | 裸 MD3 `TabRow` |
 | 滑块与步进 | `InfinitySlider` / `InfinitySliderInt` / `InfinityInlineStepper` | 裸 MD3 `Slider` |
-| 一次性反馈 vs 持久状态 | 一次性结果走 `LocalInfinityNoticeController`（顶部悬浮胶囊）；持久阻塞/校验错误留原位 `InfinityStatusStrip` | 页面私有 `SnackbarHost`、会引发列表跳动的一次性内联结果条 |
+| 一次性反馈 vs 持久状态 | 一次性结果走 `LocalInfinityNoticeController`（顶部悬浮胶囊），浮窗/卡片内瞬时反馈原地复用既有行内副标、按钮文案或常驻徽章位（`+0px` 高度变化）；持久阻塞/校验错误留原位 `InfinityStatusStrip` | 页面私有 `SnackbarHost`、会引发浮窗或列表高度跳动的外挂一次性内联通知条/展开区 |
 | 单行溢出与多段元数据 | 焦点状态槽 `InfinityMarqueeLine` / `InfinityMarqueeText`（T1）；列表与顶栏 `InfinityScrollingLine` / `InfinityHeaderTitle` / `InfinityTagScrollRow`（T2）；分段元数据 `InfinityMetaLine` | 裸 `.horizontalScroll` 无渐隐、单值框漏写 `singleLine = true`、`maxLines = 1` 漏写 `overflow`、多段 `" · "` 裸拼串 |
 
 > **自动化防退化门禁**：[scripts/ci/check-design-system.py](../../scripts/ci/check-design-system.py)、[scripts/ci/check-text-wrapping.py](../../scripts/ci/check-text-wrapping.py) 与 [scripts/ci/check-component-tree-geometry.py](../../scripts/ci/check-component-tree-geometry.py) 已并入 `scripts/ci/android-static-checks.sh`，每次静态门禁自动拦截 `ui/theme/` 外的裸色 `Color(0x...)`、未受控的原生 MD3 控件与裸 `Dialog(`、已退役组件、全量拆分 XML 与 `<plurals>` 未分类声明豁免（`<!-- wrap-check: allow (non-ui|title|single-line|sentence): <原因> -->`）的含 `"·"` 拼接串、新增非 T4 `subtitleMaxLines > 1`、中文列表槽超过 16 净字或带句尾句号的文案，并结合 Layoutlib 组件树几何校验（同组兄弟行高度差 `≤ 2px`）；存量棘轮（`scripts/ci/baselines/text-wrapping-ratchet.json`）已清零至 `0 / 0 / 0`。
@@ -232,7 +232,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 按钮按压反馈 | `graphicsLayer { scaleX/Y = 0.975f }` | 按下 `60ms` / 回弹 `150ms` |
 
 - **系统减少动效铁律**：所有自定义动画（按压缩放、光晕、环境光浸润、LED 点阵、`InfinityMarqueeLine` 跑马灯）必须尊重 `rememberAnimationsEnabled()` 与系统移除动画设置；关闭时保持静默零帧循环（跑马灯自动降级为静态渐隐横滑）。
-- **布局稳定性铁律**：交互中谨慎改变已渲染区域高度；测连中/同步中等状态优先复用按钮内加载态与顶部悬浮胶囊，杜绝整页抖动。
+- **布局稳定性铁律**：交互中严禁通过增删外挂通知条或展开区域改变已渲染浮窗、卡片或列表的容器高度；测连中/同步中/已最新/无连接等瞬时或一次性反馈必须原地复用既有行内副标、按钮加载态、常驻徽章位或顶部悬浮胶囊，确保零高度抖动（`+0px`）。
 
 ### 7.2 线性马达自适应触感与极简开关契约（[InfinityHaptics.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)）
 

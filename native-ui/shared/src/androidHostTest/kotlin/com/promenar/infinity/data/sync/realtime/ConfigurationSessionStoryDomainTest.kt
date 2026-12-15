@@ -2,11 +2,13 @@ package com.promenar.infinity.data.sync.realtime
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
+import com.promenar.infinity.data.repository.ASYNC_PAIR_PREFIX
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
@@ -14,6 +16,7 @@ import com.promenar.infinity.data.sync.realtime.domain.ToolIntentKind
 import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerIntent
 import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerIntentClaimer
 import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerKey
+import com.promenar.infinity.data.sync.realtime.domain.ledgerState
 import com.promenar.infinity.data.sync.realtime.domain.syncJson
 import com.promenar.infinity.data.sync.realtime.store.RoomSyncOpLogStore
 import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
@@ -237,6 +240,81 @@ class ConfigurationSessionStoryDomainTest {
     }
 
     @Test
+    fun `其他设备只接管交互挂起的账本且终态胜过旧修订`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            f.receive(f.meta("s"))
+            f.receive(f.message("s", "a"))
+            val owner = DeviceId("b".repeat(64))
+            val other = DeviceId("c".repeat(64))
+            val ledger = f.database.toolExecutionLedgerDao()
+            f.receive(ledgerState(f, "问答", "WAITING_INPUT", owner, clock = 10, revision = 3))
+            f.receive(ledgerState(f, "问答", "INPUT_ANSWERED", other, clock = 11, revision = 3))
+            assertThat(ledger.get("s", "a", "问答")?.status).isEqualTo(ToolLedgerStatus.WAITING_INPUT)
+            f.receive(ledgerState(f, "问答", "INPUT_ANSWERED", other, clock = 12, revision = 4))
+            assertThat(ledger.get("s", "a", "问答")?.status).isEqualTo(ToolLedgerStatus.INPUT_ANSWERED)
+            f.receive(ledgerState(f, "问答", "SUCCEEDED", owner, clock = 13, revision = 3))
+            f.receive(ledgerState(f, "问答", "RUNNING", other, clock = 14, revision = 5))
+            assertThat(ledger.get("s", "a", "问答")?.status).isEqualTo(ToolLedgerStatus.SUCCEEDED)
+
+            f.receive(ledgerState(f, "直接结束", "WAITING_INPUT", owner, clock = 15, revision = 3))
+            f.receive(ledgerState(f, "直接结束", "SUCCEEDED", other, clock = 16, revision = 4))
+            assertThat(ledger.get("s", "a", "直接结束")?.status).isEqualTo(ToolLedgerStatus.SUCCEEDED)
+
+            f.receive(ledgerState(f, "执行中", "RUNNING", owner, clock = 17, revision = 1))
+            f.receive(ledgerState(f, "执行中", "SUCCEEDED", other, clock = 18, revision = 2))
+            assertThat(ledger.get("s", "a", "执行中")?.status).isEqualTo(ToolLedgerStatus.RUNNING)
+        }
+    }
+
+    @Test
+    fun `同步工具结果收敛账本且捕获以本机身份提交新修订`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            val remote = DeviceId("b".repeat(64))
+            f.ready(remote)
+            f.receive(f.meta("s"))
+            f.receive(f.message("s", "a"))
+            f.receive(ledgerState(f, "问答", "WAITING_INPUT", remote, clock = 10, revision = 3))
+            f.receive(f.mutation(SyncDomain.SESSION, "s", "loop_status", JsonPrimitive("waiting_for_input").toString().encodeToByteArray(), 11))
+            val ledger = f.database.toolExecutionLedgerDao()
+            fun result(id: String, clock: Long, archived: Boolean = false): Mutation {
+                val message = MessageEntity(id, "s", "tool", "工具回执", toolCallId = "问答",
+                    parentMessageId = "a", isArchived = if (archived) 1 else 0, createdAt = clock)
+                return f.mutation(SyncDomain.MESSAGE, "s", id, syncJson.encodeToString(message).encodeToByteArray(), clock)
+            }
+            f.receive(result("${ASYNC_PAIR_PREFIX}测试", 12))
+            f.receive(result("归档结果", 13, archived = true))
+            assertThat(ledger.get("s", "a", "问答")?.status).isEqualTo(ToolLedgerStatus.WAITING_INPUT)
+            f.receive(result("真实结果", 14))
+            val settled = checkNotNull(ledger.get("s", "a", "问答"))
+            assertThat(settled.status).isEqualTo(ToolLedgerStatus.SUCCEEDED)
+            assertThat(settled.resultMessageId).isEqualTo("真实结果")
+            assertThat(settled.updatedAt).isEqualTo(14L)
+            assertThat(f.database.sessionDao().getById("s")?.loopStatus).isEqualTo("paused")
+
+            f.registry.localBridge(f.store, f.device()).captureLocalChangesOnce()
+            val state = checkNotNull(f.database.ledgerState(ToolLedgerKey.encode("s", "a", "问答")))
+            assertThat(state["ownerDeviceId"]).isEqualTo(JsonPrimitive(f.device().value))
+            assertThat(state["status"]).isEqualTo(JsonPrimitive("SUCCEEDED"))
+            assertThat(state["requestRevision"]).isEqualTo(JsonPrimitive(4))
+        }
+    }
+
+    private fun ledgerState(
+        fixture: DomainFixture,
+        call: String,
+        status: String,
+        owner: DeviceId,
+        clock: Long,
+        revision: Long,
+    ): Mutation = fixture.mutation(SyncDomain.TOOL_LEDGER, ToolLedgerKey.encode("s", "a", call), "state", """
+        {"ownerDeviceId":"${owner.value}","requestRevision":$revision,"sessionId":"s","assistantMessageId":"a",
+        "toolCallId":"$call","toolName":"ask_user","runtimeToolId":"工具","argumentsDigest":"参数",
+        "definitionDigest":"定义","requiresApproval":false,"status":"$status","resultMessageId":null,
+        "error":null,"createdAt":1,"updatedAt":$clock}
+    """.trimIndent().encodeToByteArray(), clock, writer = owner)
+
+    @Test
     fun `剧场并发回合保留两支产物与状态板并保留本机活动分支`(): Unit = runBlocking {
         DomainFixture().use { f ->
             f.ready()
@@ -295,7 +373,9 @@ class ConfigurationSessionStoryDomainTest {
             f.receive(turn("父回合", null, 5))
             f.receive(turn("左回合", "父回合", 6))
             val rooms = f.database.storyRoomDao()
-            rooms.updateRoom(checkNotNull(rooms.getRoom("room")).copy(activeHeadMessageId = "左回合", headRevision = 7))
+            assertThat(rooms.getRoom("room")?.activeHeadMessageId).isEqualTo("左回合")
+            val advancedRevision = checkNotNull(rooms.getRoom("room")?.headRevision)
+            assertThat(advancedRevision).isEqualTo(2L)
             f.receive(turn("右回合", "父回合", 6).let { it.copy(version = it.version.copy(writerId = DeviceId("d".repeat(64)))) })
             f.receive(room.copy(payload = room.payload!!.decodeToString().replace("\"updatedAt\":1",
                 "\"updatedAt\":2,\"activeHeadMessageId\":\"右回合\",\"headRevision\":8").encodeToByteArray(),
@@ -304,7 +384,7 @@ class ConfigurationSessionStoryDomainTest {
             assertThat(f.database.realtimeSyncDao().storyCommits("room", "并发回合").map { it.commitId })
                 .containsExactly("左回合", "右回合")
             assertThat(rooms.getRoom("room")?.activeHeadMessageId).isEqualTo("左回合")
-            assertThat(rooms.getRoom("room")?.headRevision).isEqualTo(7L)
+            assertThat(rooms.getRoom("room")?.headRevision).isEqualTo(advancedRevision)
             assertThat(f.scalar("SELECT COUNT(*) FROM story_state_board_versions")).isEqualTo(2)
             assertThat(f.scalar("SELECT COUNT(*) FROM story_artifacts WHERE embedding IS NULL AND embedding_model_key IS NULL")).isEqualTo(2)
             assertThat(f.scalar("SELECT COUNT(*) FROM story_turn_commits WHERE run_id IS NULL")).isEqualTo(3)

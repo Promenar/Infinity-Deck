@@ -5,9 +5,14 @@ import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.withReadSql
+import com.promenar.infinity.data.model.Session
+import com.promenar.infinity.data.repository.SessionRepository
 import com.promenar.infinity.data.sync.realtime.*
 import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
+import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.utils.InfinityLogger
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 
 internal val workspaceTable = SyncTable("workspaces", listOf("id"), fields("id:s kind:s display_name:s location:s created_at:i"))
@@ -85,7 +90,9 @@ class WorkspaceDomainApplier : DomainApplier {
         val value = mutation.json().objectValue()
         val kind = value["kind"].requiredText()
         if (kind in externalWorkspaceKinds) return MergeResult.IDEMPOTENT_NOOP
-        val location = chooseLocation(db, id, kind, value["portableLocation"].requiredText())
+        val portableLocation = value["portableLocation"].textValue() ?: return MergeResult.IDEMPOTENT_NOOP
+        // 这里只投影便携登记，缺失的项目目录在本机解析时按需创建。
+        val location = chooseLocation(db, id, kind, portableLocation)
         workspaceTable.upsert(db, JsonObject(mapOf(
             "id" to JsonPrimitive(id), "kind" to JsonPrimitive(kind), "location" to JsonPrimitive(location),
             "displayName" to value.getValue("displayName"), "createdAt" to value.getValue("createdAt"),
@@ -138,6 +145,15 @@ class LocalWorkspaceBindingStore(private val database: InfinityDatabase) {
 
     suspend fun remove(sessionId: String) = database.realtimeSyncDao().deleteWorkspaceBinding(sessionId)
 
+    internal suspend fun create(session: Session, persist: suspend () -> Unit): Boolean =
+        database.runInDatabaseTransaction {
+            val isNew = database.sessionDao().getById(session.id) == null
+            val workspace = session.workspaceId?.let { database.workspaceDao().getById(it) }
+            persist()
+            writeSelection(session.id, workspace)
+            isNew
+        }
+
     internal suspend fun switch(sessionId: String, target: WorkspaceEntity?, persist: suspend () -> Unit) =
         database.runInDatabaseTransaction {
             check(database.sessionDao().getById(sessionId) != null) { "会话不存在" }
@@ -146,16 +162,20 @@ class LocalWorkspaceBindingStore(private val database: InfinityDatabase) {
                     check(current.kind == it.kind && current.location == it.location) { "工作区登记已变化" }
                 }
             }
-            if (workspace != null && workspace.kind in externalWorkspaceKinds) {
-                put(SessionLocalWorkspaceBindingEntity(sessionId, workspace.id, workspace.location, System.currentTimeMillis()))
-            } else {
-                database.executeBoundSql(
-                    "UPDATE session_local_workspace_bindings SET workspace_id = NULL WHERE session_id = ? AND workspace_id IS NOT NULL",
-                    arrayOf(sessionId),
-                )
-            }
+            writeSelection(sessionId, workspace)
             persist()
         }
+
+    private suspend fun writeSelection(sessionId: String, workspace: WorkspaceEntity?) {
+        if (workspace != null && workspace.kind in externalWorkspaceKinds) {
+            put(SessionLocalWorkspaceBindingEntity(sessionId, workspace.id, workspace.location, System.currentTimeMillis()))
+        } else {
+            database.executeBoundSql(
+                "UPDATE session_local_workspace_bindings SET workspace_id = NULL WHERE session_id = ? AND workspace_id IS NOT NULL",
+                arrayOf(sessionId),
+            )
+        }
+    }
 
     suspend fun initializeExisting() = database.runInDatabaseTransaction {
         database.executeBoundSql(
@@ -166,5 +186,34 @@ class LocalWorkspaceBindingStore(private val database: InfinityDatabase) {
                  AND COALESCE(w.location, NULLIF(s.workspace_path, '')) NOT LIKE '/.infinity-unbound-remote/%'
                  AND COALESCE(w.location, NULLIF(s.workspace_path, '')) NOT LIKE '/home/.infinity-unbound-remote/%'""",
         )
+    }
+}
+
+/** Android 与桌面以同一事务保存会话选择和本机外部工作区绑定。 */
+internal class DeviceBoundSessionRepository(
+    private val database: InfinityDatabase,
+    private val bindings: LocalWorkspaceBindingStore,
+    private val newSessionRunMode: () -> SessionRunMode = { SessionRunMode.BUILTIN },
+    private val onSessionCreated: suspend (Session) -> Unit = {},
+) : SessionRepository(database.sessionDao(), database.messageDao(), newSessionRunMode = newSessionRunMode, database = database) {
+    override suspend fun create(session: Session) {
+        val created = session.copy(runMode = session.runMode ?: newSessionRunMode())
+        val isNew = bindings.create(created) { super.create(created) }
+        // 自动挂载在提交后运行，避免持有数据库写锁等待挂载锁。
+        if (isNew) try {
+            onSessionCreated(created)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            InfinityLogger.logError("[SessionRepository] 新会话创建回调失败", failure)
+        }
+    }
+
+    override suspend fun updatePartial(id: String, updates: Map<String, Any?>) {
+        if ("workspaceId" !in updates) return super.updatePartial(id, updates)
+        val workspace = (updates["workspaceId"] as? String)?.let {
+            checkNotNull(database.workspaceDao().getById(it)) { "工作区登记已删除" }
+        }
+        bindings.switch(id, workspace) { super.updatePartial(id, updates) }
     }
 }

@@ -2,6 +2,9 @@ package com.promenar.infinity.ui.hub
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -116,6 +119,7 @@ import com.promenar.infinity.ui.common.backdropSource
 import com.promenar.infinity.ui.common.motion.MotionPalette
 import com.promenar.infinity.ui.common.motion.rememberMotionClock
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
+import androidx.compose.ui.unit.IntOffset
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberBackdropSource
 import com.promenar.infinity.ui.common.rememberFrostedChromeMaterial
@@ -566,16 +570,24 @@ internal fun HubSessionStrip(
             contentPadding = PaddingValues(vertical = 4.dp),
         ) {
             items(clusters, key = { it.root.session.id }) { cluster ->
-                HubStripClusterSection(
-                    cluster = cluster,
-                    activity = activity,
-                    generation = generation,
-                    selectedSessionId = selectedSessionId,
-                    enabled = enabled,
-                    surfaceColor = container,
-                    timeSeconds = { clock.time },
-                    onSelect = onSelect,
-                )
+                Box(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = if (animate) tween(InfinityMotion.DurationMedium) else null,
+                        placementSpec = if (animate) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                        fadeOutSpec = if (animate) tween(InfinityMotion.DurationShort) else null,
+                    ),
+                ) {
+                    HubStripClusterSection(
+                        cluster = cluster,
+                        activity = activity,
+                        generation = generation,
+                        selectedSessionId = selectedSessionId,
+                        enabled = enabled,
+                        surfaceColor = container,
+                        timeSeconds = { clock.time },
+                        onSelect = onSelect,
+                    )
+                }
             }
         }
     }

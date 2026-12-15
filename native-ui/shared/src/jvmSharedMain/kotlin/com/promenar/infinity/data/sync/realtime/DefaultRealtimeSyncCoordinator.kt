@@ -64,6 +64,8 @@ class DefaultRealtimeSyncCoordinator(
         null, emptySet(),
     ))
     override val status: StateFlow<RealtimeSyncStatus> = _status.asStateFlow()
+    private val _remoteAppliedDomains = MutableSharedFlow<Set<SyncDomain>>(extraBufferCapacity = 64)
+    override val remoteAppliedDomains: Flow<Set<SyncDomain>> = _remoteAppliedDomains.asSharedFlow()
 
     override suspend fun start() = onIo { lifecycle.withLock { startLocked() } }
 
@@ -244,17 +246,71 @@ class DefaultRealtimeSyncCoordinator(
         }
     }
 
-    override suspend fun syncPeerNow(deviceId: DeviceId) = onIo {
-        lifecycle.withLock {
-            val active = requireRuntime()
-            val peer = checkNotNull(active.trust.find(deviceId)?.takeIf { it.state == PeerTrustState.ACTIVE }) {
-                "仅可同步活跃对端"
+    override suspend fun syncPeerNow(deviceId: DeviceId): SyncPeerNowResult = onIo {
+        if (!status.value.enabled) return@onIo SyncPeerNowResult.Disabled
+        val active = running
+        try {
+            val trust = active?.trust ?: RoomPeerTrustStore(database, identityManager)
+            val peer = trust.find(deviceId) ?: return@onIo SyncPeerNowResult.Failed("未找到已配对设备")
+            when (peer.state) {
+                PeerTrustState.PAUSED -> return@onIo SyncPeerNowResult.Paused
+                PeerTrustState.ACTIVE -> Unit
+                else -> return@onIo SyncPeerNowResult.Failed("该设备尚未激活同步")
             }
+            if (active == null) return@onIo noteOffline(deviceId)
+
+            val existing = active.links[deviceId]
+            // 捕获落盘会唤醒常驻发送器，因此对已有链路提前采样。
+            val beforeCapture = existing?.activitySnapshot()
             active.bridge.captureLocalChangesOnce()
-            active.gate.withLock {
-                active.replaceKnownPeer(peer)
-                active.links[deviceId]?.signal() ?: active.wakeDial(deviceId)
+            val session = active.links[deviceId] ?: run {
+                active.wakeDial(deviceId)
+                withTimeoutOrNull(MANUAL_CONNECT_TIMEOUT_MS) {
+                    var connected = active.links[deviceId]
+                    while (connected == null && running === active && status.value.enabled) {
+                        delay(MANUAL_POLL_MS)
+                        connected = active.links[deviceId]
+                    }
+                    connected
+                } ?: active.links[deviceId]
             }
+            if (session == null) {
+                if (!status.value.enabled) return@onIo SyncPeerNowResult.Disabled
+                return@onIo noteOffline(deviceId)
+            }
+
+            val before = beforeCapture?.takeIf { existing === session } ?: session.activitySnapshot()
+            if (!active.beginManualSync(deviceId, session)) return@onIo SyncPeerNowResult.Reconnecting
+            try {
+                session.signal()
+                val alive = session.probePeer()
+                if (!alive) {
+                    active.gate.withLock {
+                        if (active.links[deviceId] === session) active.detach(deviceId)?.close()
+                        active.wakeDial(deviceId)
+                    }
+                    emit("复制链路中断", deviceId, error = "SYNC_LINK_FAILED")
+                    return@onIo SyncPeerNowResult.Reconnecting
+                }
+
+                withTimeoutOrNull(MANUAL_SETTLE_TIMEOUT_MS) {
+                    delay(MANUAL_CAPTURE_WINDOW_MS)
+                    while (session.hasReplicationInFlight()) delay(MANUAL_POLL_MS)
+                }
+                val after = session.activitySnapshot()
+                if (!status.value.enabled) return@onIo SyncPeerNowResult.Disabled
+                if (active.links[deviceId] !== session) return@onIo SyncPeerNowResult.Reconnecting
+                notePeerSynced(deviceId)
+                if (after != before) SyncPeerNowResult.SyncedChanges else SyncPeerNowResult.AlignedUpToDate
+            } finally {
+                active.endManualSync(deviceId, session)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            val message = "手动同步失败"
+            _status.update { it.copy(lastErrorByPeer = it.lastErrorByPeer + (deviceId to message)) }
+            SyncPeerNowResult.Failed(message)
         }
     }
 
@@ -344,6 +400,7 @@ class DefaultRealtimeSyncCoordinator(
         val gate = Mutex()
         val networkRevision = MutableStateFlow(0L)
         val links = ConcurrentHashMap<DeviceId, RealtimeReplicationSession>()
+        private val manualSyncs = mutableMapOf<RealtimeReplicationSession, Int>()
         val nearby = ConcurrentHashMap<Pair<LanPath, String>, DiscoveryEvent.Discovered>()
         val advertised = ConcurrentHashMap<LanPath, Int>()
         private val peers = ConcurrentHashMap<DeviceId, PeerTrust>()
@@ -487,12 +544,34 @@ class DefaultRealtimeSyncCoordinator(
             }
         }
 
-        fun detach(id: DeviceId): RealtimeReplicationSession? {
+        fun detach(id: DeviceId): RealtimeReplicationSession? = synchronized(manualSyncs) {
             val previous = links.remove(id)
             if (previous != null) _status.update {
                 it.copy(connectedPeerIds = it.connectedPeerIds - id, syncingPeerIds = it.syncingPeerIds - id)
             }
-            return previous
+            previous
+        }
+
+        fun beginManualSync(id: DeviceId, session: RealtimeReplicationSession): Boolean = synchronized(manualSyncs) {
+            if (links[id] !== session) return@synchronized false
+            manualSyncs[session] = (manualSyncs[session] ?: 0) + 1
+            noteSyncing(id, true)
+            true
+        }
+
+        fun endManualSync(id: DeviceId, session: RealtimeReplicationSession) = synchronized(manualSyncs) {
+            val count = manualSyncs.getValue(session)
+            if (count > 1) {
+                manualSyncs[session] = count - 1
+            } else {
+                manualSyncs.remove(session)
+                if (links[id] === session) noteSyncing(id, false)
+            }
+        }
+
+        private fun noteLinkSyncing(id: DeviceId, link: SyncLink, syncing: Boolean) = synchronized(manualSyncs) {
+            val session = links[id]
+            if (session?.link === link) noteSyncing(id, syncing || session in manualSyncs)
         }
 
         fun wakeDial(id: DeviceId) { dials[id]?.wake?.trySend(Unit) }
@@ -800,8 +879,10 @@ class DefaultRealtimeSyncCoordinator(
                         link, outbound, ordering, wire, fence, local, remote, database, store, smallObjectStore,
                         incomingDirectory, gate, isCurrent,
                         onReceipt = { action, ack -> if (links[id]?.link === link) noteReceipt(id, action, ack) },
-                        onSyncing = { syncing -> if (links[id]?.link === link) noteSyncing(id, syncing) },
+                        onSyncing = { syncing -> noteLinkSyncing(id, link, syncing) },
                         onRevoked = { withContext(NonCancellable) { revoke(id, notify = false, expectedLink = link) } },
+                        onPingReceived = { bridge.requestImmediateCapture() },
+                        onRemoteApplied = { domains -> if (domains.isNotEmpty()) _remoteAppliedDomains.tryEmit(domains) },
                     )
                     val replica = checkNotNull(database.realtimeSyncDao().replicaState()) { "本机同步副本尚未初始化" }
                     val enabled = replica.secretsEnabled && peer.syncSecretsEnabled
@@ -809,10 +890,12 @@ class DefaultRealtimeSyncCoordinator(
                         created.updateLocalPolicy(peer.trustGeneration, WirePolicy(enabled, maxOf(replica.policyEpoch, local.policy.epoch + 1)))
                     }
                     if (stopping.get()) return
-                    links[id] = created
+                    synchronized(manualSyncs) {
+                        links[id] = created
+                        _status.update { it.copy(connectedPeerIds = it.connectedPeerIds + id, syncingPeerIds = it.syncingPeerIds - id,
+                            lastErrorByPeer = it.lastErrorByPeer - id) }
+                    }
                     previous?.close()
-                    _status.update { it.copy(connectedPeerIds = it.connectedPeerIds + id, syncingPeerIds = it.syncingPeerIds - id,
-                        lastErrorByPeer = it.lastErrorByPeer - id) }
                     created
                 }
                 session = current
@@ -913,9 +996,20 @@ class DefaultRealtimeSyncCoordinator(
         }
     }
 
-    private fun noteReceipt(id: DeviceId, action: String, ack: DurableAck) {
-        _status.update { it.copy(lastSyncedAtByPeer = it.lastSyncedAtByPeer + (id to clockMillis()),
+    private fun noteOffline(id: DeviceId): SyncPeerNowResult.Offline {
+        val message = "无连接"
+        _status.update { it.copy(lastErrorByPeer = it.lastErrorByPeer + (id to message)) }
+        return SyncPeerNowResult.Offline(message)
+    }
+
+    private fun notePeerSynced(id: DeviceId) {
+        val syncedAt = clockMillis()
+        _status.update { it.copy(lastSyncedAtByPeer = it.lastSyncedAtByPeer + (id to syncedAt),
             lastErrorByPeer = it.lastErrorByPeer - id) }
+    }
+
+    private fun noteReceipt(id: DeviceId, action: String, ack: DurableAck) {
+        notePeerSynced(id)
         emit(action, id, ack.lane, appliedSeq = ack.appliedSeq)
     }
 
@@ -963,6 +1057,10 @@ class DefaultRealtimeSyncCoordinator(
     private suspend fun <T> onIo(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     private companion object {
+        const val MANUAL_CONNECT_TIMEOUT_MS = 2_500L
+        const val MANUAL_POLL_MS = 150L
+        const val MANUAL_CAPTURE_WINDOW_MS = 300L
+        const val MANUAL_SETTLE_TIMEOUT_MS = 1_500L
         val displayedTrust = setOf(PeerTrustState.ACTIVE, PeerTrustState.PAUSED)
         val pendingTrust = setOf(PeerTrustState.SAS_PENDING, PeerTrustState.LOCAL_CONFIRMED, PeerTrustState.PREPARED)
         val interfaceNamePattern = Regex("[A-Za-z0-9._-]{1,64}")

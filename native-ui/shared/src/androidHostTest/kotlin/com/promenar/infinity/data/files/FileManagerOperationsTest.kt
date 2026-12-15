@@ -7,16 +7,19 @@ import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.rag.FileIndexEventSink
 import com.promenar.infinity.data.session.SessionExecutionGate
+import com.promenar.infinity.data.ssh.SshFailure
 import com.promenar.infinity.domain.files.*
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
 import com.promenar.infinity.domain.storage.ExternalFolderBackend
 import com.promenar.infinity.domain.storage.ExternalFolderEntry
+import com.promenar.infinity.domain.storage.ExternalFolderException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +27,33 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class FileManagerOperationsTest {
+    @Test fun `外部文件夹保留原映射和可读原因`() {
+        val original = ExternalFolderException("UNAVAILABLE", "目录授权已失效")
+        val failure = mapped(original)
+        assertEquals(FileOpCode.PERMISSION_LOST, failure.code)
+        assertEquals("目录授权已失效", failure.message)
+        assertSame(original, failure.cause)
+    }
+
+    @Test fun `远程目录读取返回细分错误和可读原因`() = runBlocking<Unit> {
+        val remote = "external:remote"
+        val backend = mockk<ExternalFolderBackend>()
+        val ops = operations(mapOf(remote to backend))
+        val failures = listOf(
+            Triple(ExternalFolderException("TIMEOUT", "远程目录当前不可用，请刷新重试"), FileOpCode.IO, "远程目录当前不可用，请刷新重试"),
+            Triple(ExternalFolderException("ACCESS_DENIED", "远程服务器拒绝文件访问"), FileOpCode.PERMISSION_LOST, "远程服务器拒绝文件访问"),
+            Triple(SshFailure("HOST_NOT_FOUND"), FileOpCode.NOT_FOUND, "SSH 主机配置缺失"),
+            Triple(SshFailure("RUNTIME_CLOSED"), FileOpCode.IO, "远程目录当前不可用，请刷新重试"),
+        )
+        for ((original, code, message) in failures) {
+            coEvery { backend.stat("/") } throws original
+            val failure = runCatching { ops.list(remote, "/") }.exceptionOrNull() as FileOpException
+            assertEquals(code, failure.code)
+            assertEquals(message, failure.message)
+            assertSame(original, failure.cause)
+        }
+    }
+
     @Test fun 超过八MiB的未缓存远程预览只返回元数据且分享拒绝隐式拉取() = runBlocking<Unit> {
         val root = java.nio.file.Files.createTempDirectory("sftp-preview").toFile()
         val size = com.promenar.infinity.data.storage.REMOTE_AUTO_PREVIEW_MAX_BYTES + 1

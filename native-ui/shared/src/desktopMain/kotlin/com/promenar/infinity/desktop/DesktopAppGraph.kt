@@ -65,17 +65,20 @@ import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.orchestration.StoryLlmGateway
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.sync.realtime.domain.DeviceBoundSessionRepository
+import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
 import com.promenar.infinity.data.sync.transport.DesktopSyncLanProvider
 import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.DesktopWorkspaceFiles
+import com.promenar.infinity.data.workspace.LegacyForeignWorkspaceCleanup
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
-import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
 import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
 import com.promenar.infinity.desktop.service.*
 import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
 import com.promenar.infinity.domain.repository.WriteResult
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
+import com.promenar.infinity.domain.storage.ExternalFolderException
 import com.promenar.infinity.domain.trigger.SystemTurnDispatcher
 import com.promenar.infinity.domain.trigger.SystemTurnRequest
 import com.promenar.infinity.infra.util.Sha256Utils
@@ -90,7 +93,9 @@ import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
 import java.io.File
 import java.net.URI
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
@@ -179,16 +184,7 @@ class DesktopAppGraph private constructor(
     val agentRepository = AgentRepository(database.agentDao(), database.agentRuleRevisionDao(), database)
     val parameterSchemeRepository = ParameterSchemeRepository(database.parameterSchemeDao())
     internal val localWorkspaceBindings = LocalWorkspaceBindingStore(database)
-    val sessionRepository: SessionRepository = object :
-        SessionRepository(database.sessionDao(), database.messageDao(), database = database) {
-        override suspend fun updatePartial(id: String, updates: Map<String, Any?>) {
-            if ("workspaceId" !in updates) return super.updatePartial(id, updates)
-            val workspace = (updates["workspaceId"] as? String)?.let {
-                checkNotNull(this@DesktopAppGraph.database.workspaceDao().getById(it)) { "工作区登记已删除" }
-            }
-            localWorkspaceBindings.switch(id, workspace) { super.updatePartial(id, updates) }
-        }
-    }
+    val sessionRepository: SessionRepository = DeviceBoundSessionRepository(database, localWorkspaceBindings)
     val messageRepository = MessageRepository(database.messageDao())
     val skillRepository get() = wave4SysSync.skillRepository
     val stateBoardRepository = StateBoardRepository(database)
@@ -219,7 +215,7 @@ class DesktopAppGraph private constructor(
             database.fileEntryDao().getActiveByUuid(source, source)?.takeIf {
                 it.isDirectory && it.parentUuid == null && it.materializedPath == "/"
             }?.physicalRootPath?.let(::File)
-        }, localWorkspaceBindings = localWorkspaceBindings)
+        }, localWorkspaceBindings = localWorkspaceBindings, materializeMissingProjects = true)
 
     internal fun observeWorkspaceChanges() =
         database.invalidationTracker.createFlow("sessions", "workspaces", "session_local_workspace_bindings")
@@ -309,13 +305,24 @@ class DesktopAppGraph private constructor(
         val target = row?.worktreeDirectory ?: return sessionWorkspaceResolver.resolve(sessionId)
         val id = "branch-worktree:$sessionId"
         return try {
-            val parent = sessionWorkspaceResolver.resolveBinding(row.id, row.workspaceId) as? SessionWorkspace.Directory
-                ?: error("分支的授权工作区不可用")
+            val parent = when (val binding = sessionWorkspaceResolver.resolveBinding(row.id, row.workspaceId)) {
+                is SessionWorkspace.Directory -> binding
+                is SessionWorkspace.Unavailable -> return binding.copy(workspaceId = id)
+                SessionWorkspace.Private -> error("分支的授权工作区不可用")
+            }
             val root = DesktopWorkspaceAccess.root(target)
             require(root.toPath().startsWith(parent.root.toPath()) && root != parent.root) { "分支目录越出授权工作区" }
             SessionWorkspace.Directory(WorkspaceEntity(id, WorkspaceEntity.KIND_SHARED, row.title, root.path, row.createdAt), root)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
+        } catch (failure: ExternalFolderException) {
+            SessionWorkspace.Unavailable(id, null, failure.message, failure.code)
+        } catch (_: NoSuchFileException) {
+            SessionWorkspace.Unavailable(id, null, "分支目录不存在", "NOT_FOUND")
+        } catch (_: AccessDeniedException) {
+            SessionWorkspace.Unavailable(id, null, "分支目录访问被拒绝", "ACCESS_DENIED")
+        } catch (_: SecurityException) {
+            SessionWorkspace.Unavailable(id, null, "分支目录访问被拒绝", "ACCESS_DENIED")
         } catch (_: Exception) {
             SessionWorkspace.Unavailable(id, null, "分支 worktree 不可用或授权目录已变化")
         }
@@ -389,7 +396,7 @@ class DesktopAppGraph private constructor(
     private fun currentEmbeddingSpaceKey() = if (::ragRuntime.isInitialized) wave3.embeddingSpaceKey() else null
 
     private suspend fun assemble(embeddingHttp: HttpClient?) {
-        if (backupRuntime.state.value == BackupStartupState.Ready) LegacyForeignWorkspaceCleanup(database).recover()
+        if (backupRuntime.state.value == BackupStartupState.Ready) LegacyForeignWorkspaceCleanup(database, isDesktop = true).recover()
         platformRuntime = DesktopPlatformServices(
             paths, database, secretStore, platformPaths, platformAssets, preferences, installGlobalTimeouts,
         )
@@ -427,6 +434,16 @@ class DesktopAppGraph private constructor(
         sessionDeletion.resumeAfterStartup()
         wave4SysSync.startSchedules()
         wave4SysSync.startRealtimeWork()
+        com.promenar.infinity.data.sync.realtime.ChatStoreRemoteSyncBridge(
+            database = database,
+            sessionRepository = sessionRepository,
+            chatStore = wave2S2.store,
+            isSessionBusy = { sessionId ->
+                generationCoordinator.isSessionBusy(sessionId) ||
+                    chatService.sessions.value.any { it.id == sessionId && it.isGenerating }
+            },
+            remoteTriggers = realtimeSyncCoordinator.remoteAppliedDomains,
+        ).start(workspaceServicesScope)
     }
 
     internal suspend fun ensureLibraryRoot(): FileEntry = libraryRootLock.withLock {

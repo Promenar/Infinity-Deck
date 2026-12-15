@@ -27,6 +27,7 @@ import kotlinx.serialization.json.*
 internal const val ENTITY_DELETE = "__entity__"
 internal const val ENTITY_META = "__meta__"
 internal const val PAGE_SIZE = 128
+internal const val LARGE_PAYLOAD_PAGE_SIZE = 16
 internal val syncJson = Json { encodeDefaults = true }
 
 internal val SyncWriteTx.database: InfinityDatabase get() = (this as RoomSyncWriteTx).database
@@ -235,8 +236,8 @@ internal class SyncTable(val name: String, val keys: List<String>, val fields: L
             if (row.step()) readRow(row) else null
         }
 
-    suspend fun page(database: InfinityDatabase, after: Long): List<Pair<Long, JsonObject>> =
-        database.withReadSql("SELECT rowid, $select FROM $name WHERE rowid > ? ORDER BY rowid LIMIT $PAGE_SIZE", arrayOf(after)) { row ->
+    suspend fun page(database: InfinityDatabase, after: Long, limit: Int = PAGE_SIZE): List<Pair<Long, JsonObject>> =
+        database.withReadSql("SELECT rowid, $select FROM $name WHERE rowid > ? ORDER BY rowid LIMIT ?", arrayOf(after, limit)) { row ->
             buildList { while (row.step()) add(row.getLong(0) to readRow(row, 1)) }
         }
 

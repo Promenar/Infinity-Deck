@@ -4,11 +4,13 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.sync.realtime.*
 import com.promenar.infinity.data.sync.realtime.cas.SmallObjectStore
+import com.promenar.infinity.data.sync.realtime.store.BaselineCodec
 import com.promenar.infinity.data.sync.realtime.store.BaselineRequiredException
 import com.promenar.infinity.data.sync.realtime.store.DeltaGapException
 import com.promenar.infinity.data.sync.realtime.store.checkSyncWire
 import com.promenar.infinity.data.sync.realtime.transport.closeQuietly
 import com.promenar.infinity.data.sync.realtime.transport.hexLower
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Path
@@ -16,6 +18,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -42,6 +45,8 @@ internal class RealtimeReplicationSession(
     private val onReceipt: (String, DurableAck) -> Unit,
     private val onSyncing: (Boolean) -> Unit,
     private val onRevoked: suspend () -> Unit,
+    private val onPingReceived: () -> Unit = {},
+    private val onRemoteApplied: (Set<SyncDomain>) -> Unit = {},
 ) {
     private data class Policies(val local: WirePolicy, val remote: WirePolicy) {
         fun route(outgoing: Boolean): WireLane? {
@@ -53,6 +58,12 @@ internal class RealtimeReplicationSession(
 
     private data class IncomingBaseline(val begin: WireFrame.BaselineBegin, val file: RealtimeIncomingTransfer)
     private data class Sent(val epoch: String, val seq: Long)
+    private data class Control(val frame: WireFrame, val probe: Probe? = null)
+    private class Probe {
+        val written = CompletableDeferred<Boolean>()
+        val pong = CompletableDeferred<Boolean>()
+        var writing = false
+    }
     private class Progress(initial: WireLane, epoch: String?, seq: Long) {
         var route = initial
         var epoch = epoch
@@ -67,10 +78,17 @@ internal class RealtimeReplicationSession(
     @Volatile private var announced = local.policy
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val casRequests = Channel<WireFrame.CasGet>(8)
-    private val controls = Channel<WireFrame>(32)
+    private val controls = Channel<Control>(32)
+    private val pongWaiters = mutableSetOf<Probe>()
+    private var probesClosed = false
+    @Volatile private var lastPingReceivedNanos = 0L
+    private val outboundFramesCount = AtomicLong()
+    private val inboundAppliedCount = AtomicLong()
+    @Volatile private var pushing = false
+    @Volatile private var applying = false
     private val baselineRequests = SyncLane.entries.associateWith { AtomicLong() }
     private val receipts = ConcurrentHashMap<WireLane, DurableAck>()
-    private val baselines = mutableMapOf<SyncLane, IncomingBaseline>()
+    private val baselines = ConcurrentHashMap<SyncLane, IncomingBaseline>()
     private val declinedObjects = LinkedHashMap<String, Long>()
     private var requestedObject: WireFrame.CasGet? = null
     private var receivedObject: RealtimeIncomingTransfer? = null
@@ -78,6 +96,26 @@ internal class RealtimeReplicationSession(
     private var materialize = false
 
     fun signal() { wake.trySend(Unit) }
+
+    fun activitySnapshot(): Pair<Long, Long> = outboundFramesCount.get() to inboundAppliedCount.get()
+
+    fun hasReplicationInFlight(): Boolean = pushing || applying || baselines.isNotEmpty()
+
+    suspend fun probePeer(timeoutMs: Long = 4_000L): Boolean {
+        val probe = Probe()
+        synchronized(pongWaiters) {
+            if (probesClosed) return false
+            pongWaiters.add(probe)
+        }
+        return try {
+            // 连续发送两帧 Ping 区分手动双向核对与 15 秒空闲心跳，保持 Protocol v1 线协议零变更。
+            queueControl(WireFrame.Ping) &&
+                queueControl(WireFrame.Ping, probe) &&
+                withTimeoutOrNull(timeoutMs) { probe.written.await() && probe.pong.await() } == true
+        } finally {
+            synchronized(pongWaiters) { pongWaiters.remove(probe) }
+        }
+    }
 
     fun close() = link.closeQuietly()
 
@@ -109,13 +147,29 @@ internal class RealtimeReplicationSession(
             (streamRoute.lane == SyncLane.DATA || announced == policies.local)
 
     suspend fun run() = coroutineScope {
-        val sender = launch { for (ignored in wake) push() }
+        val sender = launch {
+            for (ignored in wake) {
+                pushing = true
+                try {
+                    push()
+                } finally {
+                    pushing = false
+                }
+            }
+        }
         val heartbeat = launch { wire.heartbeat() }
         val watchdog = launch { wire.watchdog() }
         val casSender = launch { for (request in casRequests) serveObject(request) }
         val controlSender = launch {
-            for (frame in controls) wire.write(frame) {
-                isCurrent(fence) && (frame !is WireFrame.LaneFrame || frame.route == route(frame.route.lane, outgoing = true))
+            for ((frame, probe) in controls) {
+                val written = wire.write(frame) {
+                    isCurrent(fence) &&
+                        (frame !is WireFrame.LaneFrame || frame.route == route(frame.route.lane, outgoing = true)) &&
+                        (probe == null || synchronized(pongWaiters) {
+                            (probe in pongWaiters).also { probe.writing = it }
+                        })
+                }
+                probe?.written?.complete(written)
             }
         }
         signal()
@@ -133,6 +187,15 @@ internal class RealtimeReplicationSession(
                 }
             }
         } finally {
+            val pendingProbes = synchronized(pongWaiters) {
+                probesClosed = true
+                pongWaiters.toList().also { pongWaiters.clear() }
+            }
+            for (probe in pendingProbes) {
+                probe.written.complete(false)
+                probe.pong.complete(false)
+            }
+            controls.cancel()
             close()
             sender.cancel()
             heartbeat.cancel()
@@ -208,6 +271,7 @@ internal class RealtimeReplicationSession(
                 batch.copy(entries = batch.entries.take(MAX_DELTA_ENTRIES))
             val seq = frameBatch.entries.last().seq
             if (wire.write(WireFrame.Delta(route, frameBatch)) { canSend(route) }) {
+                outboundFramesCount.incrementAndGet()
                 state.seq = seq
                 state.waiting = Sent(batch.replicaEpoch, seq)
                 onSyncing(true)
@@ -237,6 +301,7 @@ internal class RealtimeReplicationSession(
             onSyncing(true)
             val sent = stream(source.inputStream, { canSend(route) }) { WireFrame.BaselineChunk(route, it) } ?: return
             if (wire.write(WireFrame.BaselineEnd(route, sent)) { canSend(route) }) {
+                outboundFramesCount.incrementAndGet()
                 state.epoch = begin.epoch
                 state.seq = begin.seq
                 state.waiting = Sent(begin.epoch, begin.seq)
@@ -259,23 +324,56 @@ internal class RealtimeReplicationSession(
             }
             is WireFrame.CasDataBegin, is WireFrame.CasDataChunk, is WireFrame.CasDataEnd, is WireFrame.CasNotFound ->
                 gate.withLock { if (isCurrent(fence)) receiveObject(frame) }
-            WireFrame.Ping -> queueControl(WireFrame.Pong)
-            WireFrame.Pong, WireFrame.Revoke -> Unit
+            WireFrame.Ping -> {
+                if (isCurrent(fence)) {
+                    queueControl(WireFrame.Pong)
+                    signal()
+                    val now = System.nanoTime()
+                    val previous = lastPingReceivedNanos
+                    if (previous != 0L && now - previous <= MANUAL_PROBE_WINDOW_NANOS) {
+                        lastPingReceivedNanos = 0L
+                        onPingReceived()
+                    } else {
+                        lastPingReceivedNanos = now
+                    }
+                }
+            }
+            WireFrame.Pong -> {
+                val waiters = synchronized(pongWaiters) { pongWaiters.filter { it.writing } }
+                waiters.forEach { it.pong.complete(true) }
+            }
+            WireFrame.Revoke -> Unit
             is WireFrame.Hello -> throw IOException("复制链路重复收到握手帧")
         }
     }
 
     private suspend fun receiveLane(frame: WireFrame.LaneFrame) {
+        applying = frame is WireFrame.Delta || frame is WireFrame.BaselineEnd
+        try {
+            applyLaneFrame(frame)
+        } finally {
+            applying = false
+        }
+    }
+
+    private suspend fun applyLaneFrame(frame: WireFrame.LaneFrame) {
         val lane = frame.route.lane
         var receipt: DurableAck? = null
+        var appliedDomains: Set<SyncDomain> = emptySet()
         var baselineRequired = false
         gate.withLock {
             if (!isCurrent(fence) || frame.route != route(lane, outgoing = false)) return
             try {
                 when (frame) {
                     is WireFrame.Delta -> {
-                        checkSyncWire(frame.batch.replicaEpoch == remote[lane].localEpoch && lane !in baselines, "增量纪元或传输顺序无效")
-                        receipt = store.applyDelta(fence, frame.batch)
+                        checkSyncWire(frame.batch.replicaEpoch == remote[lane].localEpoch && !baselines.containsKey(lane), "增量纪元或传输顺序无效")
+                        val cursor = database.realtimeSyncDao().cursor(fence.deviceId.value, lane.code)
+                        val ack = store.applyDelta(fence, frame.batch)
+                        receipt = ack
+                        val after = ack.appliedSeq
+                        val before = cursor?.appliedSeq ?: 0L
+                        appliedDomains = frame.batch.entries.asSequence().filter { it.seq > before && it.seq <= after }
+                            .flatMap { it.mutations.asSequence() }.map { it.domain }.toSet()
                         frame.batch.wipeSecrets()
                     }
                     is WireFrame.Ack -> {
@@ -290,7 +388,7 @@ internal class RealtimeReplicationSession(
                         signal()
                     }
                     is WireFrame.BaselineBegin -> {
-                        checkSyncWire(frame.epoch == remote[lane].localEpoch && lane !in baselines, "基准纪元或传输顺序无效")
+                        checkSyncWire(frame.epoch == remote[lane].localEpoch && !baselines.containsKey(lane), "基准纪元或传输顺序无效")
                         val file = RealtimeIncomingTransfer(incomingDirectory, MAX_INCOMING_BASELINE_BYTES, lane == SyncLane.SECRET)
                         baselines[lane] = IncomingBaseline(frame, file)
                         onSyncing(true)
@@ -302,9 +400,16 @@ internal class RealtimeReplicationSession(
                         baseline.file.use { file ->
                             file.verifiedInput(frame.sha256).use {
                                 resetImpossibleCursor(baseline.begin)
+                                val cursor = database.realtimeSyncDao().cursor(fence.deviceId.value, lane.code)
                                 receipt = store.applyBaseline(fence, VerifiedBaseline(
                                     baseline.begin.epoch, lane, baseline.begin.seq, frame.sha256, it,
                                 ))
+                                if ((cursor?.remoteEpoch != baseline.begin.epoch || baseline.begin.seq >= (cursor?.appliedSeq ?: 0L)) &&
+                                    hasBaselineRecords(baseline.begin, frame.sha256)
+                                ) {
+                                    appliedDomains = if (lane == SyncLane.SECRET) setOf(SyncDomain.CREDENTIALS)
+                                    else SyncDomain.entries.filterTo(mutableSetOf()) { domain -> domain != SyncDomain.CREDENTIALS }
+                                }
                             }
                         }
                     }
@@ -315,6 +420,7 @@ internal class RealtimeReplicationSession(
             } catch (_: DeltaGapException) {
                 baselineRequired = true
             }
+            if (appliedDomains.isNotEmpty()) inboundAppliedCount.incrementAndGet()
             receipt?.let {
                 onReceipt(if (frame is WireFrame.Delta) "增量" else "基准", it)
                 onSyncing(false)
@@ -326,13 +432,26 @@ internal class RealtimeReplicationSession(
                 signal()
             }
         }
+        if (appliedDomains.isNotEmpty()) onRemoteApplied(appliedDomains)
         val replyRoute = WireLane(lane, frame.route.receiverPolicy, frame.route.senderPolicy)
         if (baselineRequired) queueControl(WireFrame.BaselineRequest(replyRoute))
         receipt?.let { queueControl(WireFrame.Ack(replyRoute, it)) }
     }
 
-    private fun queueControl(frame: WireFrame) {
-        checkSyncWire(controls.trySend(frame).isSuccess, "待发送复制控制帧过多")
+    private suspend fun hasBaselineRecords(begin: WireFrame.BaselineBegin, digest: ByteArray): Boolean {
+        // 播种基准可以有记录但序号为零。用空基准的规范摘要判断，无需重读载荷。
+        val emptyDigest = BaselineCodec.write(
+            ByteArrayOutputStream(),
+            BaselineCodec.Header(begin.route.lane, begin.epoch, begin.seq),
+            BaselineCodec.Section.entries.associateWith { 0 },
+        ) { _, _ -> }
+        return !MessageDigest.isEqual(digest, emptyDigest)
+    }
+
+    private fun queueControl(frame: WireFrame, probe: Probe? = null): Boolean {
+        val queued = controls.trySend(Control(frame, probe)).isSuccess
+        if (probe == null) checkSyncWire(queued, "待发送复制控制帧过多")
+        return queued
     }
 
     private fun currentBaseline(lane: SyncLane): IncomingBaseline =
@@ -464,5 +583,6 @@ internal class RealtimeReplicationSession(
     private companion object {
         const val DELTA_TARGET_BYTES = 1024 * 1024
         const val CAS_RESPONSE_TIMEOUT_NS = 60_000_000_000L
+        const val MANUAL_PROBE_WINDOW_NANOS = 1_500_000_000L
     }
 }

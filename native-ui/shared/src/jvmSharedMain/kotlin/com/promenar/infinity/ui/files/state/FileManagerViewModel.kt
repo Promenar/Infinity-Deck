@@ -39,6 +39,7 @@ class FileManagerViewModel(
             }
         },
         initial,
+        remoteInvalidations = services.remoteInvalidations,
     )
     override val state: StateFlow<FileManagerUiState> get() = controller.state
     override fun openLocation(locationId: String, path: String) = controller.openLocation(locationId, path)

@@ -1,5 +1,10 @@
 package com.promenar.infinity.ui.memory
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,8 +42,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.data.memory.LongTermMemory
 import com.promenar.infinity.data.memory.LongTermMemoryKind
 import com.promenar.infinity.resources.Res
@@ -260,9 +268,25 @@ internal fun LongTermMemoryContent(
         }
         groups.forEach { (kind, group) ->
             item(key = "group-${kind.name}") {
-                InfinitySettingsSection(title = stringResource(Res.string.ltm_group_title, stringResource(kind.labelResource), group.size)) {
-                    group.forEach { item ->
-                        LongTermMemoryRow(item, nowMs, isNew = item.memory.id in newIds, onClick = { onOpen(item.memory) })
+                val animationsEnabled = rememberAnimationsEnabled()
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.ltm_group_title, stringResource(kind.labelResource), group.size),
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                        placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                        fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                    ),
+                ) {
+                    Column(
+                        if (animationsEnabled) {
+                            Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
+                        } else {
+                            Modifier
+                        },
+                    ) {
+                        group.forEach { item ->
+                            LongTermMemoryRow(item, nowMs, isNew = item.memory.id in newIds, onClick = { onOpen(item.memory) })
+                        }
                     }
                 }
             }

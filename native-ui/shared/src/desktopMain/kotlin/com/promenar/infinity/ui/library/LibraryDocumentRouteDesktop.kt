@@ -33,7 +33,7 @@ fun LibraryDocumentRoute(
     onOpenSession: (String) -> Unit,
     onOpenRecording: ((String?) -> Unit)? = null,
 ) {
-    val runtime = rememberDesktopLibraryRuntime(graph)
+    val runtime = rememberSharedOrCreateDesktopLibraryRuntime(graph)
     val noticeController = LocalInfinityNoticeController.current
     var recordingOpen by rememberSaveable(documentId) { mutableStateOf(false) }
     var recordingDocId by rememberSaveable(documentId) { mutableStateOf<String?>(null) }

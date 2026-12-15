@@ -2,6 +2,7 @@ package com.promenar.infinity.data.sync.realtime
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet6Address
@@ -343,8 +344,19 @@ interface DomainApplier {
     suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult
 }
 
+sealed interface SyncPeerNowResult {
+    data object AlignedUpToDate : SyncPeerNowResult
+    data object SyncedChanges : SyncPeerNowResult
+    data object Reconnecting : SyncPeerNowResult
+    data class Offline(val reason: String? = null) : SyncPeerNowResult
+    data object Paused : SyncPeerNowResult
+    data object Disabled : SyncPeerNowResult
+    data class Failed(val message: String) : SyncPeerNowResult
+}
+
 interface RealtimeSyncCoordinator : AutoCloseable {
     val status: StateFlow<RealtimeSyncStatus>
+    val remoteAppliedDomains: Flow<Set<SyncDomain>> get() = emptyFlow()
     suspend fun start()
     suspend fun stop()
     suspend fun beginPairing(target: PairingTarget): PairingId
@@ -354,7 +366,7 @@ interface RealtimeSyncCoordinator : AutoCloseable {
     suspend fun setSecretsEnabled(enabled: Boolean)
     suspend fun setEnabled(enabled: Boolean)
     suspend fun setPeerSecretsEnabled(deviceId: DeviceId, enabled: Boolean)
-    suspend fun syncPeerNow(deviceId: DeviceId)
+    suspend fun syncPeerNow(deviceId: DeviceId): SyncPeerNowResult
     suspend fun generatePairingQr(): GeneratedPairingQr
     suspend fun refreshNetworkPaths(force: Boolean = false)
 }

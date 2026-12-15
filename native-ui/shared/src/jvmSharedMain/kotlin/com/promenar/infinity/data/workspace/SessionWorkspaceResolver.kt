@@ -10,8 +10,14 @@ import com.promenar.infinity.data.sync.realtime.domain.isUnboundWorkspacePath
 import com.promenar.infinity.domain.storage.ExternalFolderBackend
 import com.promenar.infinity.domain.storage.ExternalFolderException
 import java.io.File
+import java.io.IOException
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,7 +32,12 @@ sealed interface SessionWorkspace {
     }
 
     /** 会话绑定了自选工作区但当前不可用；调用方拒绝执行，不回退到会话私有工作区。 */
-    data class Unavailable(val workspaceId: String, val workspace: WorkspaceEntity?, val reason: String) : SessionWorkspace
+    data class Unavailable(
+        val workspaceId: String,
+        val workspace: WorkspaceEntity?,
+        val reason: String,
+        val code: String = "UNAVAILABLE",
+    ) : SessionWorkspace
 }
 
 /** 共享存储根只在侧载渠道可用：需要“所有文件访问”授权，并限制在共享卷内、不进入 `Android/`、不经过符号链接。 */
@@ -51,6 +62,8 @@ class SessionWorkspaceResolver(
     private val branchWorktreeResolver: com.promenar.infinity.data.branch.BranchWorktreeWorkspaceResolver? = null,
     private val resolveSharedPrivateRoot: suspend (String) -> File? = { null },
     private val localWorkspaceBindings: LocalWorkspaceBindingStore? = null,
+    private val materializeMissingProjects: Boolean = false,
+    private val canonicalizeProjectParent: Boolean = false,
 ) {
     suspend fun resolve(sessionId: String?): SessionWorkspace = withContext(Dispatchers.IO) {
         val session = sessionId?.takeIf(String::isNotBlank)?.let { sessionDao.getById(it) }
@@ -87,33 +100,27 @@ class SessionWorkspaceResolver(
     /** 只返回 [SessionWorkspace.Directory] 或 [SessionWorkspace.Unavailable]。 */
     suspend fun resolveWorkspace(workspaceId: String): SessionWorkspace = withContext(Dispatchers.IO) {
         val workspace = workspaceDao.getById(workspaceId)
-            ?: return@withContext SessionWorkspace.Unavailable(workspaceId, null, "工作区登记已删除")
+            ?: return@withContext SessionWorkspace.Unavailable(workspaceId, null, "工作区登记已删除", "NOT_FOUND")
         if (isUnboundWorkspacePath(workspace.location)) {
             return@withContext SessionWorkspace.Unavailable(workspaceId, workspace, "外部工作区未在本机绑定")
         }
         if (!WorkspaceEntity.isValidLocation(workspace.kind, workspace.location)) {
-            return@withContext SessionWorkspace.Unavailable(workspaceId, workspace, "工作区位置格式无效")
+            return@withContext SessionWorkspace.Unavailable(workspaceId, workspace, "工作区位置格式无效", "INVALID_PATH")
         }
         try {
             val root = when (workspace.kind) {
-                // Android 的 filesDir 位于 /data/user/0 这一系统符号链接下；目录后端逐级拒绝符号链接，
-                // 因此先规范化项目根本身，项目目录仍以不跟随链接的方式核验。
-                WorkspaceEntity.KIND_PROJECT -> File(projectsRoot.canonicalFile, workspace.location).also {
-                    if (!Files.isDirectory(it.toPath(), NOFOLLOW_LINKS)) throw ExternalFolderException("NOT_FOUND", "项目文件夹不存在")
-                }
+                WorkspaceEntity.KIND_PROJECT -> projectRoot(workspace.location)
                 WorkspaceEntity.KIND_SHARED -> sharedAccess.root(workspace.location)
                 WorkspaceEntity.KIND_LINUX_HOME -> linuxHome?.root(workspace.location)
                     ?: throw ExternalFolderException("UNAVAILABLE", "Linux 主目录不可用")
                 "branch_shared" -> {
                     val path = (resolveSharedPrivateRoot(workspace.location)
-                        ?: throw ExternalFolderException("UNAVAILABLE", "共用分支工作区根已删除")).absoluteFile.toPath().normalize()
+                        ?: throw ExternalFolderException("NOT_FOUND", "共用分支工作区根已删除")).absoluteFile.toPath().normalize()
                     if (!path.isAbsolute || path.parent == null) throw ExternalFolderException("INVALID_PATH", "共用分支工作区路径无效")
                     var current = path.root
                     for (name in path) {
                         current = current.resolve(name)
-                        if (!Files.isDirectory(current, NOFOLLOW_LINKS) || Files.isSymbolicLink(current)) {
-                            throw ExternalFolderException("UNAVAILABLE", "共用分支工作区不存在或经过符号链接")
-                        }
+                        requireRealDirectory(current, "共用分支工作区经过符号链接或包含非目录项")
                     }
                     path.toFile()
                 }
@@ -123,11 +130,50 @@ class SessionWorkspaceResolver(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: ExternalFolderException) {
-            SessionWorkspace.Unavailable(workspaceId, workspace, failure.message ?: "目录不可用")
+            SessionWorkspace.Unavailable(workspaceId, workspace, failure.message, failure.code)
+        } catch (_: NoSuchFileException) {
+            val reason = if (workspace.kind == WorkspaceEntity.KIND_PROJECT) "项目文件夹不存在" else "工作区目录不存在"
+            SessionWorkspace.Unavailable(workspaceId, workspace, reason, "NOT_FOUND")
+        } catch (_: AccessDeniedException) {
+            SessionWorkspace.Unavailable(workspaceId, workspace, "目录访问被拒绝", "ACCESS_DENIED")
         } catch (_: SecurityException) {
-            SessionWorkspace.Unavailable(workspaceId, workspace, "目录访问被拒绝")
-        } catch (_: java.io.IOException) {
+            SessionWorkspace.Unavailable(workspaceId, workspace, "目录访问被拒绝", "ACCESS_DENIED")
+        } catch (_: IOException) {
             SessionWorkspace.Unavailable(workspaceId, workspace, "目录不可用")
+        }
+    }
+
+    private fun projectRoot(location: String): File {
+        val configured = projectsRoot.absoluteFile.normalize()
+        val parent = configured.parentFile ?: throw ExternalFolderException("INVALID_PATH", "项目根位置无效")
+        val root = if (canonicalizeProjectParent) {
+            File(parent.canonicalFile, configured.name).toPath()
+        } else configured.toPath()
+        val invalidRoot = "项目根经过符号链接或包含非目录项"
+        if (materializeMissingProjects && Files.notExists(root, NOFOLLOW_LINKS)) {
+            for (ancestor in generateSequence(root.parent) { it.parent }) {
+                if (!Files.notExists(ancestor, NOFOLLOW_LINKS)) requireRealDirectory(ancestor, invalidRoot)
+            }
+            Files.createDirectories(root)
+        }
+        val canonicalRoot = File(root.parent.toFile().canonicalFile, root.fileName.toString()).toPath()
+        requireRealDirectory(canonicalRoot, invalidRoot)
+        val target = canonicalRoot.resolve(location)
+        if (materializeMissingProjects && Files.notExists(target, NOFOLLOW_LINKS)) {
+            try {
+                Files.createDirectory(target)
+            } catch (_: FileAlreadyExistsException) {
+                // 并发访问可能已创建目录，下方按同一规则核验。
+            }
+        }
+        requireRealDirectory(target, "项目文件夹经过符号链接或不是目录")
+        return target.toFile()
+    }
+
+    private fun requireRealDirectory(path: Path, invalidMessage: String) {
+        val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        if (!attributes.isDirectory || attributes.isSymbolicLink) {
+            throw ExternalFolderException("INVALID_PATH", invalidMessage)
         }
     }
 

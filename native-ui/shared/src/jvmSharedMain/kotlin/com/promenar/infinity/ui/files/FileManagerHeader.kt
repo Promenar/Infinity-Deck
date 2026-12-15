@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -268,7 +271,9 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
         return
     }
     val inInspector = LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val hasLeading = host.leading != FileManagerLeading.None
+    val desktopHeaderGitBranch = if (isDesktop && !inInspector) state.location?.gitLabel() else null
     Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -308,6 +313,14 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
             val inlineBadge = host.folderBadge?.takeUnless { badgeInMeta }
             if (inlineBadge != null) {
                 HostBadge(inlineBadge)
+            }
+            if (desktopHeaderGitBranch != null) {
+                DesktopHeaderGitPill(
+                    branch = desktopHeaderGitBranch,
+                    changes = state.location?.gitChangeCount,
+                    onOpenGit = host.onOpenGit,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
             }
             val currentLoc = state.location
             if (currentLoc?.capabilities?.supportsRootToggle == true) {
@@ -416,13 +429,98 @@ private fun FileSettingsBrowseBar(state: FileManagerUiState, actions: FileManage
 }
 
 /**
- * 页头的 Git 副标题所指的分支：宿主支持打开 Git 面板且当前位置是 Git 仓库时返回分支标签，
- * 在检视器内统一并入 B 档双行轻页头，根目录不再额外重复展示 Git 状态条。
+ * 页头的 Git 副标题所指的分支：桌面端资料库宽顶栏使用独立右侧胶囊 [DesktopHeaderGitPill]，
+ * 其余场景（移动端与桌面端检视器）统一并入 B 档双行轻页头，根目录不再额外重复展示 Git 状态条。
  */
 @Composable
-internal fun FileManagerUiState.gitHeaderBranch(host: FileManagerHostSpec): String? {
-    if (host.onOpenGit == null) return null
+internal fun FileManagerUiState.gitHeaderBranch(
+    host: FileManagerHostSpec,
+    inInspector: Boolean = LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector,
+    isDesktop: Boolean = LocalPlatformCapabilities.current.isDesktop,
+): String? {
+    if (isDesktop && !inInspector) return null
     return location?.gitLabel()
+}
+
+/** 桌面端资料库宽顶栏右侧轻量化 Git 状态胶囊：Flat Precision 精密微边，可选点击打开 Git 面板。 */
+@Composable
+private fun DesktopHeaderGitPill(
+    branch: String,
+    changes: Int?,
+    onOpenGit: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    Surface(
+        shape = CircleShape,
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.72f)),
+        modifier = modifier
+            .height(28.dp)
+            .clip(CircleShape)
+            .then(
+                if (onOpenGit != null) {
+                    Modifier
+                        .infinityPointerHand()
+                        .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
+                } else {
+                    Modifier
+                },
+            )
+            .testTag(UiTags.FM_GIT_STRIP),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                Icons.Rounded.AccountTree,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = branch,
+                style = InfinityTypography.labelMedium.copy(fontFamily = InfinityMonospace),
+                color = scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 140.dp),
+            )
+            if (changes != null) {
+                Text(
+                    text = "·",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.outline,
+                    maxLines = 1,
+                    softWrap = false, // wrap-check: allow 桌面端资料库页头 Git 状态胶囊分隔符
+                )
+                Text(
+                    text = if (changes > 0) {
+                        pluralStringResource(Res.plurals.fm_git_changes, changes, changes)
+                    } else {
+                        stringResource(Res.string.fm_git_clean)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (changes > 0) domain.onWarningContainer else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (onOpenGit != null) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+    }
 }
 
 /** 非 Git 普通文件夹在检视器双行页头第二行展示的目录来源/属性标签。 */
@@ -449,9 +547,9 @@ internal fun plainFolderSubtitleResource(
     }
 }
 
-/** B 档双行轻页头的 Git 元信息行：分支树图标 + 等宽分支名 + 改动计数（暖琥珀）或干净态 + 跳转箭头。 */
+/** B 档双行轻页头的 Git 元信息行：分支树图标 + 等宽分支名 + 改动计数（暖琥珀）或干净态 + 可选跳转箭头。 */
 @Composable
-private fun ExplorerGitMetaRow(branch: String, changes: Int?) {
+private fun ExplorerGitMetaRow(branch: String, changes: Int?, showChevron: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     Row(
@@ -491,12 +589,14 @@ private fun ExplorerGitMetaRow(branch: String, changes: Int?) {
                 softWrap = false, // wrap-check: allow 共享页头信息行固定单行横滑
             )
         }
-        Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = scheme.onSurfaceVariant,
-            modifier = Modifier.size(15.dp),
-        )
+        if (showChevron) {
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp),
+            )
+        }
     }
 }
 
@@ -534,9 +634,10 @@ private fun FileHeaderTitle(
     badgeInMeta: Boolean = false,
 ) {
     val host = actions.host
-    val gitBranch = state.gitHeaderBranch(host)
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    val gitBranch = state.gitHeaderBranch(host, inInspector = inInspector, isDesktop = isDesktop)
     val onOpenGit = host.onOpenGit
-    val hasGitHeader = gitBranch != null && onOpenGit != null
+    val hasGitHeader = gitBranch != null
     val title = if (inInspector || hasGitHeader) {
         host.title ?: state.location?.title?.takeIf { it.isNotBlank() } ?: state.currentFolderTitle()
     } else {
@@ -547,9 +648,10 @@ private fun FileHeaderTitle(
     val locationTitle = state.location?.title.orEmpty()
     val freeBytes = state.location?.freeBytes
     val currentLocation = state.location
-    val plainInspectorSubtitle = if (inInspector && !hasGitHeader && currentLocation != null) {
+    val switchableRootInlineTitle = switchable && !hasGitHeader && title == locationTitle
+    val plainInspectorSubtitle = if ((inInspector || switchableRootInlineTitle) && !hasGitHeader && currentLocation != null) {
         val sourceLabel = stringResource(
-            plainFolderSubtitleResource(currentLocation, isDesktop = LocalPlatformCapabilities.current.isDesktop),
+            plainFolderSubtitleResource(currentLocation, isDesktop = isDesktop),
         )
         when {
             sourceLabel != title -> sourceLabel
@@ -567,14 +669,14 @@ private fun FileHeaderTitle(
         else -> null
     }
     var open by remember { mutableStateOf(false) }
-    val inner = host.leading.isInnerScreen || inInspector || hasGitHeader
+    val inner = host.leading.isInnerScreen || inInspector || hasGitHeader || switchableRootInlineTitle
     val usePaneMetaTitle = inner || (badgeInMeta && !hasGitHeader)
     val badge = host.folderBadge?.takeIf { badgeInMeta && !hasGitHeader }
     val badgeClick = badge?.onClick
     val scheme = MaterialTheme.colorScheme
     Box(modifier) {
         if (switchable && hasGitHeader) {
-            // 多位置 + Git 仓库：上行切位置，下行跳 Git，维持标准 B 档 56dp 高度与零卡片外观。
+            // 多位置 + Git 仓库：上行切位置，下行展示 Git（有 onOpenGit 时可点跳转），维持标准 B 档 56dp 高度与零卡片外观。
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -613,10 +715,16 @@ private fun FileHeaderTitle(
                         .fillMaxWidth()
                         .heightIn(min = 24.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
+                        .then(
+                            if (onOpenGit != null) {
+                                Modifier.clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .testTag(UiTags.FM_GIT_STRIP),
                 ) {
-                    ExplorerGitMetaRow(gitBranch, state.location?.gitChangeCount)
+                    ExplorerGitMetaRow(gitBranch, state.location?.gitChangeCount, showChevron = onOpenGit != null)
                 }
             }
         } else {
@@ -627,8 +735,10 @@ private fun FileHeaderTitle(
                     .clip(InfinityShapeTokens.Chip)
                     .then(
                         when {
-                            hasGitHeader -> Modifier
+                            hasGitHeader && onOpenGit != null -> Modifier
                                 .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
+                                .testTag(UiTags.FM_GIT_STRIP)
+                            hasGitHeader -> Modifier
                                 .testTag(UiTags.FM_GIT_STRIP)
                             switchable -> Modifier
                                 .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_switch_location)) { open = true }
@@ -647,10 +757,10 @@ private fun FileHeaderTitle(
                             InfinityPaneHeaderTitle(
                                 title = title,
                                 modifier = Modifier.fillMaxWidth(),
-                                meta = { ExplorerGitMetaRow(gitBranch, state.location?.gitChangeCount) },
+                                meta = { ExplorerGitMetaRow(gitBranch, state.location?.gitChangeCount, showChevron = onOpenGit != null) },
                             )
                         }
-                        switchable && inInspector -> {
+                        switchable && (inInspector || switchableRootInlineTitle) -> {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
@@ -671,13 +781,14 @@ private fun FileHeaderTitle(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                            if (subtitle != null) {
+                            val secondaryLine = badge?.description ?: subtitle
+                            if (secondaryLine != null) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     Text(
-                                        text = subtitle,
+                                        text = secondaryLine,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = scheme.onSurfaceVariant,
                                         maxLines = 1,

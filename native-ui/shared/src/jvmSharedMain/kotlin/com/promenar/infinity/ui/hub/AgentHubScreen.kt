@@ -3,7 +3,12 @@ package com.promenar.infinity.ui.hub
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -164,6 +169,8 @@ import com.promenar.infinity.ui.common.ambientGlassInfiltration
 import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityMenuTouch
+import androidx.compose.ui.unit.IntOffset
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
 import com.promenar.infinity.ui.common.motion.generationMotionPhase
 import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
@@ -236,6 +243,7 @@ fun AgentHubScreen(
     val agents by viewModel.agents.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val allSessions by sessionListViewModel.sessions.collectAsState()
+    val recentRemoteUpdatedSessionIds by sessionListViewModel.recentRemoteUpdatedSessionIds.collectAsState()
     val sessionsByAgent = remember(allSessions) {
         allSessions.groupBy { it.agentId }
     }
@@ -276,6 +284,7 @@ fun AgentHubScreen(
             sessionActivity = sessionActivity,
             sessionGeneration = activeGeneration,
             selectedSessionId = selectedSessionId,
+            recentRemoteUpdatedSessionIds = recentRemoteUpdatedSessionIds,
         )
         val actions = AgentHubScreenActions(
             onSearch = viewModel::updateSearchQuery,
@@ -661,6 +670,8 @@ internal data class AgentHubScreenState(
     val sessionGeneration: Map<String, GenerationTaskSnapshot> = emptyMap(),
     /** 内屏三列时会话列正在显示的会话，列表中高亮。 */
     val selectedSessionId: String? = null,
+    /** 近期经远端实时同步新增或更新的会话，用于极轻背景微光过渡。 */
+    val recentRemoteUpdatedSessionIds: Set<String> = emptySet(),
 )
 
 internal enum class HubSessionActivity { GENERATING, QUEUED, AWAITING_APPROVAL, AWAITING_ANSWER }
@@ -901,6 +912,7 @@ internal fun AgentHubScreenContent(
                     1 -> HubSearchEmptyState(modifier = Modifier.padding(paddingValues))
 
                     else -> ProvideGroupedPress {
+                        val animationsEnabled = rememberAnimationsEnabled()
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -914,12 +926,17 @@ internal fun AgentHubScreenContent(
                             if (sections.pinnedSessions.isNotEmpty()) {
                                 item(key = "pinned") {
                                     HubSessionSection(
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                                            placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                                            fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                                        ),
                                         title = stringResource(Res.string.hub_section_pinned),
                                         entries = sections.pinnedSessions,
                                         activity = state.sessionActivity,
                                         generation = state.sessionGeneration,
                                         selectedSessionId = state.selectedSessionId,
+                                        recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
                                         actions = actions,
                                     )
                                 }
@@ -927,12 +944,17 @@ internal fun AgentHubScreenContent(
                             if (sections.sessions.isNotEmpty()) {
                                 item(key = "sessions") {
                                     HubSessionSection(
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                                            placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                                            fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                                        ),
                                         title = stringResource(if (searching) Res.string.hub_section_sessions else Res.string.hub_section_recent),
                                         entries = sections.sessions,
                                         activity = state.sessionActivity,
                                         generation = state.sessionGeneration,
                                         selectedSessionId = state.selectedSessionId,
+                                        recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
                                         actions = actions,
                                     )
                                 }
@@ -942,7 +964,11 @@ internal fun AgentHubScreenContent(
                                     InfinitySettingsSection(
                                         title = stringResource(Res.string.hub_section_agents),
                                         headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                                            placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                                            fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                                        ),
                                     ) {
                                         sections.agents.forEach { entry ->
                                             val agentId = entry.item.agent.id
@@ -966,6 +992,7 @@ internal fun AgentHubScreenContent(
                                                         activity = state.sessionActivity,
                                                         generation = state.sessionGeneration,
                                                         selectedSessionId = state.selectedSessionId,
+                                                        recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
                                                         actions = actions,
                                                     )
                                                 }
@@ -991,14 +1018,22 @@ private fun HubSessionSection(
     modifier: Modifier = Modifier,
     generation: Map<String, GenerationTaskSnapshot> = emptyMap(),
     selectedSessionId: String? = null,
+    recentRemoteUpdatedSessionIds: Set<String> = emptySet(),
 ) {
+    val animationsEnabled = rememberAnimationsEnabled()
     InfinitySettingsSection(
         title = title,
         headerStartPadding = InfinitySpacing.ScreenHorizontal,
         modifier = modifier,
     ) {
         // 置顶、删除或新会话进入时，分组高度平滑变化而不是整块跳动。
-        Column(Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))) {
+        Column(
+            if (animationsEnabled) {
+                Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
+            } else {
+                Modifier
+            },
+        ) {
             val nestedEntries = remember(entries) { nestBranchSessions(entries) { it.session } }
             nestedEntries.forEach { (entry, nested) ->
                 val sessionId = entry.session.id
@@ -1010,6 +1045,7 @@ private fun HubSessionSection(
                         activity = activity[sessionId],
                         generation = generation[sessionId],
                         selected = sessionId == selectedSessionId,
+                        remoteUpdated = sessionId in recentRemoteUpdatedSessionIds,
                         onOpen = { actions.onOpenChat(sessionId) },
                         onTogglePin = { actions.onToggleSessionPin(sessionId) },
                         onRequestDelete = { actions.onRequestDeleteSession(sessionId) },
@@ -1124,6 +1160,7 @@ private fun HubSessionRow(
     /** 该会话的生成任务；生成中的指示按它的阶段、重试与出字量变化。 */
     generation: GenerationTaskSnapshot? = null,
     selected: Boolean = false,
+    remoteUpdated: Boolean = false,
     tag: String = UiTags.hubSession(session.id),
     /** 分支排在主会话之下时缩进。 */
     nested: Boolean = false,
@@ -1142,6 +1179,16 @@ private fun HubSessionRow(
         formatHubSessionTime(session.updatedAt, System.currentTimeMillis())
     }
     val chrome = LocalFrostedChromeMaterial.current
+    val animationsEnabled = rememberAnimationsEnabled()
+    val remoteTintColor by animateColorAsState(
+        targetValue = if (remoteUpdated && !selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
+        } else {
+            androidx.compose.ui.graphics.Color.Transparent
+        },
+        animationSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else snap(),
+        label = "hub_session_remote_sync_tint",
+    )
     Box {
         InfinitySettingsRowLayout(
             title = session.title.ifBlank { stringResource(Res.string.hub_session_untitled) },
@@ -1152,8 +1199,14 @@ private fun HubSessionRow(
             modifier = Modifier
                 .testTag(tag)
                 .then(if (rowShape != RectangleShape) Modifier.clip(rowShape) else Modifier)
-                // 内屏三列：会话列正在显示的会话与设置目录的选中项同样高亮。
-                .then(if (selected) Modifier.background(chrome?.innerCard ?: MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+                // 内屏三列：会话列正在显示的会话与设置目录的选中项同样高亮；远端同步命中时叠极轻主色淡层（0px 高度变化）。
+                .then(
+                    when {
+                        selected -> Modifier.background(chrome?.innerCard ?: MaterialTheme.colorScheme.secondaryContainer)
+                        remoteTintColor.alpha > 0f -> Modifier.background(remoteTintColor)
+                        else -> Modifier
+                    },
+                )
                 .semantics {
                     if (selected) this.selected = true
                     listOfNotNull(branchState.takeIf { isBranch }, pinnedState.takeIf { session.isPinned }, activityState)
@@ -1394,9 +1447,21 @@ private fun HubAgentSessions(
     actions: AgentHubScreenActions,
     generation: Map<String, GenerationTaskSnapshot> = emptyMap(),
     selectedSessionId: String? = null,
+    recentRemoteUpdatedSessionIds: Set<String> = emptySet(),
 ) {
     val guideColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-    Column(Modifier.fillMaxWidth().animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))) {
+    val animationsEnabled = rememberAnimationsEnabled()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (animationsEnabled) {
+                    Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         if (sessions.isEmpty()) {
             Text(
                 text = stringResource(Res.string.hub_sessions_empty),
@@ -1439,6 +1504,7 @@ private fun HubAgentSessions(
                         activity = activity[session.id],
                         generation = generation[session.id],
                         selected = session.id == selectedSessionId,
+                        remoteUpdated = session.id in recentRemoteUpdatedSessionIds,
                         rowShape = RoundedCornerShape(10.dp),
                         horizontalPadding = 12.dp,
                         onOpen = { actions.onOpenChat(session.id) },

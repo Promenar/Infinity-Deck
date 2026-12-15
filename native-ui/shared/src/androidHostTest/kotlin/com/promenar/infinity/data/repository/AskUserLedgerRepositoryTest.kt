@@ -6,12 +6,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.model.*
 import com.promenar.infinity.domain.ask.AskUserAnswer
 import com.promenar.infinity.domain.ask.PendingQuestion
 import com.promenar.infinity.ui.chat.manager.AskUserTool
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
@@ -57,6 +60,58 @@ class AskUserLedgerRepositoryTest {
         assertThat(repository.pending("s")).isEqualTo(expected)
         InteractiveInputReconciler(db) { 200L }.reconcile()
         assertThat(ledger.getForAssistant("s", "m")).containsExactly(rebuilt)
+    }
+
+    @Test fun `会话等待状态晚于账本到达时观察者更新问题`(): Unit = runBlocking {
+        val expected = checkNotNull(create().pending)
+        val ledger = db.toolExecutionLedgerDao()
+        val entry = checkNotNull(ledger.get("s", "m", call.id))
+        ledger.deleteBySession("s")
+        db.sessionDao().updateToolApprovalState("s", null, "idle", 10)
+        val observed = Channel<PendingQuestion?>(Channel.UNLIMITED)
+        val collector = launch { repository.observePending("s").collect { observed.send(it) } }
+        try {
+            assertThat(withTimeout(5_000) { observed.receive() }).isNull()
+            ledger.insert(entry)
+            assertThat(withTimeout(5_000) { observed.receive() }).isNull()
+            db.sessionDao().updateToolApprovalState("s", null, "waiting_for_input", 11)
+            assertThat(withTimeout(5_000) {
+                var value = observed.receive()
+                while (value == null) value = observed.receive()
+                value
+            }).isEqualTo(expected)
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test fun `历史重复等待账本只保留未收到真实结果的提问`(): Unit = runBlocking {
+        val expected = checkNotNull(create().pending)
+        val ledger = db.toolExecutionLedgerDao()
+        val current = checkNotNull(ledger.get("s", "m", call.id))
+        ledger.insert(current.copy(toolCallId = "旧问题", updatedAt = 20))
+        for ((id, createdAt) in listOf("旧回执" to 8L, "最新回执" to 9L, "${ASYNC_PAIR_PREFIX}占位" to 10L)) {
+            db.messageDao().insert(Message(id = id, role = MessageRole.TOOL, content = "工具回执",
+                parentMessageId = "m", toolCallId = "旧问题", createdAt = createdAt).toEntity("s"))
+        }
+        assertThat(repository.pending("s")).isNull()
+
+        InteractiveInputReconciler(db).reconcile()
+
+        val healed = checkNotNull(ledger.get("s", "m", "旧问题"))
+        assertThat(healed.status).isEqualTo(ToolLedgerStatus.SUCCEEDED)
+        assertThat(healed.resultMessageId).isEqualTo("最新回执")
+        assertThat(healed.updatedAt).isEqualTo(20L)
+        assertThat(InteractiveInputLedger(db).pending(checkNotNull(db.sessionDao().getById("s")), call.name)).isEqualTo(current)
+        assertThat(repository.pending("s")).isEqualTo(expected)
+    }
+
+    @Test fun `启动校准保留已有未完成续跑的本机答复`(): Unit = runBlocking {
+        create()
+        val reply = checkNotNull(repository.answer(pending(), AskUserAnswer(skipped = true)))
+        InteractiveInputReconciler(db).reconcile()
+        assertThat(repository.resumption("s")?.assistant?.id).isEqualTo(reply.continuation?.assistant?.id)
+        assertThat(db.toolExecutionLedgerDao().get("s", "m", call.id)?.status).isEqualTo(ToolLedgerStatus.INPUT_ANSWERED)
     }
 
     @Test fun `已配对的问答和无效参数只解除幽灵待答状态`(): Unit = runBlocking {

@@ -16,6 +16,7 @@ import com.promenar.infinity.ui.chat.manager.AskUserProtocol
 import com.promenar.infinity.ui.chat.manager.AskUserValidation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -44,7 +45,8 @@ class AskUserLedgerRepository(
         if (executionGate == null) block() else executionGate.withSessionMutation(sessionId, block)
     }
 
-    fun observePending(sessionId: String): Flow<PendingQuestion?> = ledger.observeInputForSession(sessionId).map { pending(sessionId) }
+    fun observePending(sessionId: String): Flow<PendingQuestion?> =
+        combine(ledger.observeInputForSession(sessionId), sessions.observeById(sessionId)) { _, _ -> pending(sessionId) }
     fun observeResumption(sessionId: String): Flow<AskUserResumption?> = ledger.observeInputForSession(sessionId).map { resumption(sessionId) }
     fun observeAllPending(): Flow<List<PendingQuestion>> = ledger.observeAllPendingInput().map { entries ->
         entries.map { it.sessionId }.distinct().mapNotNull { pending(it) }
@@ -245,5 +247,5 @@ class AskUserLedgerRepository(
 
     private fun resumeId(resultId: String) = "$RESUME_PREFIX$resultId"
     private fun digest(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-    private companion object { const val RESUME_PREFIX = "ask_resume_" }
+    internal companion object { const val RESUME_PREFIX = "ask_resume_" }
 }

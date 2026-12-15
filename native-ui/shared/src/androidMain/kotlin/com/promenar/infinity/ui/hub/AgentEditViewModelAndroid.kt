@@ -36,7 +36,7 @@ fun AgentEditViewModel.Companion.factory(application: Application): ViewModelPro
         mcpServers = app.skillRepository.getAllMcpServers(),
         countAgentSessions = { agentId ->
             withContext(Dispatchers.IO) {
-                app.sessionRepository.getAll().count { it.agentId == agentId }
+                app.sessionRepository.getAllSummaries().count { it.agentId == agentId }
             }
         },
     )

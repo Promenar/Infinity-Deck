@@ -25,6 +25,7 @@ import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManage
 import com.promenar.infinity.platform.AndroidKeyValueStoreFactory
 import com.promenar.infinity.platform.KeyValueStoreFactory
 import java.io.IOException
+import java.io.OutputStream
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.Socket
@@ -32,6 +33,8 @@ import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -66,6 +69,9 @@ class RealtimeSyncCoordinatorEndToEndTest {
                 a.writeConversation("甲历史", historicalContent)
                 b.writeConversation("乙历史", "乙端播种")
                 a.createStory()
+                val seeded = async(start = CoroutineStart.UNDISPATCHED) {
+                    b.coordinator.remoteAppliedDomains.firstWithTimeout { SyncDomain.MESSAGE in it }
+                }
                 a.coordinator.start()
                 b.coordinator.start()
 
@@ -78,6 +84,7 @@ class RealtimeSyncCoordinatorEndToEndTest {
                         a.diagnostics.any { it["action"] == "基准" && it["lane"] == "DATA" } &&
                         b.diagnostics.any { it["action"] == "基准" && it["lane"] == "DATA" }
                 }
+                assertTrue(SyncDomain.MESSAGE in seeded.await())
 
                 a.preferences.open("infinity_settings").edit(commit = true) { putString("language", "zh-CN") }
                 b.preferences.open("infinity_provider").edit(commit = true) { putBoolean("use_built_in_proxy", true) }
@@ -209,6 +216,62 @@ class RealtimeSyncCoordinatorEndToEndTest {
         }
     }
 
+    @Test
+    fun `手动同步区分禁用未配对暂停和离线设备`(): Unit = runBlocking {
+        Node(11, DiscoveryBus()).use { node ->
+            val peer = DeviceId("a".repeat(64))
+            node.coordinator.start()
+            assertEquals(SyncPeerNowResult.Failed("未找到已配对设备"), node.coordinator.syncPeerNow(peer))
+            RoomPeerTrustStore(node.database, node.identity, { 100L }).activateTestPeer(peer)
+            assertEquals(SyncPeerNowResult.Offline("无连接"), node.coordinator.syncPeerNow(peer))
+            assertEquals("无连接", node.coordinator.status.value.lastErrorByPeer[peer])
+            node.coordinator.setPeerPaused(peer, true)
+            assertEquals(SyncPeerNowResult.Paused, node.coordinator.syncPeerNow(peer))
+            node.coordinator.setEnabled(false)
+            assertEquals(SyncPeerNowResult.Disabled, node.coordinator.syncPeerNow(peer))
+        }
+    }
+
+    @Test
+    fun `探活唤醒对端捕获并在半开超时后重拨`(): Unit = runBlocking {
+        val bus = DiscoveryBus()
+        Node(11, bus).use { a ->
+            Node(12, bus).use { b ->
+                a.coordinator.start()
+                b.coordinator.start()
+                val found = a.coordinator.status.firstWithTimeout { it.nearbyPeers.isNotEmpty() }.nearbyPeers.single()
+                confirmBoth(a, b, PairingTarget.DiscoveredPeer(found.serviceInstance, found.path))
+                awaitConnected(a, b)
+                val bId = b.device()
+                eventually {
+                    listOf(a, b).all { node ->
+                        setOf("DATA", "SECRET").all { lane ->
+                            node.diagnostics.any { it["action"] == "确认" && it["lane"] == lane }
+                        }
+                    }
+                }
+                delay(1_800)
+                assertEquals(SyncPeerNowResult.AlignedUpToDate, a.coordinator.syncPeerNow(bId))
+                delay(450)
+                val applied = async(start = CoroutineStart.UNDISPATCHED) {
+                    a.coordinator.remoteAppliedDomains.firstWithTimeout { SyncDomain.CREDENTIALS in it }
+                }
+                // 静默写入绕开本地监听，只有对端探活触发的捕获能及时发现它。
+                b.secrets.putSilently(SecretCatalog.tavilyApiKey, byteArrayOf(5, 4, 3))
+                assertEquals(SyncPeerNowResult.SyncedChanges, a.coordinator.syncPeerNow(bId))
+                assertTrue(SyncDomain.CREDENTIALS in applied.await())
+                assertArrayEquals(byteArrayOf(5, 4, 3), a.secrets.get(SecretCatalog.tavilyApiKey))
+
+                val old = a.transport.liveReplication().single()
+                b.transport.liveReplication().single().suppressWrites.set(true)
+                assertEquals(SyncPeerNowResult.Reconnecting, a.coordinator.syncPeerNow(bId))
+                assertTrue(old.closed.get())
+                awaitConnected(a, b)
+                assertTrue(a.transport.liveReplication().single() !== old)
+            }
+        }
+    }
+
     private suspend fun confirmBoth(a: Node, b: Node, target: PairingTarget) {
         val pair = withTimeout(10_000) { a.coordinator.beginPairing(target) }
         val left = checkNotNull(a.coordinator.status.firstWithTimeout { it.activePairing != null }.activePairing)
@@ -334,6 +397,8 @@ class RealtimeSyncCoordinatorEndToEndTest {
 
     private class ObservableTestSecrets(private val backing: MemoryRealtimeSecrets = MemoryRealtimeSecrets()) : SecretStore by backing {
         private val listeners = CopyOnWriteArrayList<(SecretId) -> Unit>()
+        fun putSilently(id: SecretId, value: ByteArray) = backing.put(id, value)
+
         override fun put(id: SecretId, value: ByteArray) {
             backing.put(id, value)
             listeners.forEach { it(id) }
@@ -386,6 +451,21 @@ class RealtimeSyncCoordinatorEndToEndTest {
         override val remoteEndpoint: NumericEndpoint,
     ) : SyncLink by link {
         val closed = AtomicBoolean()
+        val suppressWrites = AtomicBoolean()
+        override val outputStream = object : OutputStream() {
+            override fun write(value: Int) {
+                if (!suppressWrites.get()) link.outputStream.write(value)
+            }
+
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                if (!suppressWrites.get()) link.outputStream.write(bytes, offset, length)
+            }
+
+            override fun flush() {
+                if (!suppressWrites.get()) link.outputStream.flush()
+            }
+        }
+
         override fun close() {
             if (closed.compareAndSet(false, true)) link.close()
         }

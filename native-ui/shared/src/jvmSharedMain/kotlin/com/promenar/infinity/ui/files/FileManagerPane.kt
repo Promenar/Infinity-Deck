@@ -4,12 +4,14 @@ package com.promenar.infinity.ui.files
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +34,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -44,14 +44,10 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +55,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -68,11 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.desktop.dragdrop.classifyDesktopLibraryDrop
 import com.promenar.infinity.domain.files.FileItem
@@ -81,7 +74,6 @@ import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_drop_library_imported
 import com.promenar.infinity.resources.desktop_drop_library_hint
-import com.promenar.infinity.resources.desktop_tree_collapse_all
 import com.promenar.infinity.resources.desktop_drop_library_title
 import com.promenar.infinity.resources.desktop_drop_library_truncated
 import com.promenar.infinity.resources.desktop_drop_notice_unsupported
@@ -93,8 +85,6 @@ import com.promenar.infinity.resources.fm_empty_sessions
 import com.promenar.infinity.resources.fm_fab
 import com.promenar.infinity.resources.fm_file_count
 import com.promenar.infinity.resources.fm_folder_count
-import com.promenar.infinity.resources.fm_git_changes
-import com.promenar.infinity.resources.fm_git_view
 import com.promenar.infinity.resources.fm_import
 import com.promenar.infinity.resources.fm_import_short
 import com.promenar.infinity.resources.fm_kind_share
@@ -122,23 +112,20 @@ import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
-import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.DesktopDropOverlay
 import com.promenar.infinity.ui.common.DesktopDropOverlayPill
 import com.promenar.infinity.ui.common.DesktopDropPreview
 import com.promenar.infinity.ui.common.RegisterDesktopDropTarget
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.files.state.FileManagerController
 import com.promenar.infinity.ui.files.state.FileManagerUiState
 import com.promenar.infinity.ui.files.state.FileSearchState
 import com.promenar.infinity.ui.files.state.FileViewMode
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.hierarchicalTransition
-import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.theme.rememberLastNonNull
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -396,17 +383,13 @@ fun FileManagerPane(
     FileManagerDialogHost(dialog, state, actions, onDismiss = { dialog = null })
 }
 
-/** 列表列：面包屑 + 排序、Git 状态条、列表或网格，右下角 ＋。 */
+/** 列表列：根目录计数 / 子目录面包屑 + 排序、列表或网格，右下角 ＋。 */
 @Composable
 private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActions, modifier: Modifier) {
     val controller = actions.controller
     val inInspector = LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector
     val isDesktop = LocalPlatformCapabilities.current.isDesktop
-    var treeCollapseSignal by remember { mutableIntStateOf(0) }
     val showDesktopLocationTabs = isDesktop && inInspector && state.search == null && state.locations.size > 1
-    val showGitStrip = state.search == null && state.path == "/" &&
-        state.location?.gitLabel() != null && state.gitHeaderBranch(actions.host) == null
-    val lastGitState = rememberLastNonNull(state.takeIf { showGitStrip })
     Box(modifier) {
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
@@ -418,7 +401,7 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                     locations = state.locations,
                     activeLocationId = state.location?.id,
                     onSelectLocation = { locationId -> controller.openLocation(locationId, "/") },
-                    onCollapseAll = { treeCollapseSignal++ },
+                    onCollapseAll = null,
                 )
             }
             AnimatedVisibility(
@@ -430,17 +413,10 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                     modifier = Modifier.fillMaxWidth().padding(start = InfinitySpacing.Small, end = InfinitySpacing.XSmall),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    if ((actions.host.settingsPage || inInspector || state.gitHeaderBranch(actions.host) != null) && state.path == "/") {
+                    if (state.path == "/") {
                         FolderCountLine(state, Modifier.weight(1f))
                     } else {
                         FileBreadcrumbs(crumbs = state.fullCrumbs(), onGo = controller::goTo, modifier = Modifier.weight(1f))
-                    }
-                    if (isDesktop && !showDesktopLocationTabs && state.viewMode == FileViewMode.LIST && state.location != null) {
-                        InfinityIconButton(
-                            icon = Icons.Rounded.UnfoldLess,
-                            contentDescription = stringResource(Res.string.desktop_tree_collapse_all),
-                            onClick = { treeCollapseSignal++ },
-                        )
                     }
                     FileSortButton(
                         sort = state.sort,
@@ -448,26 +424,6 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                         onToggleDirection = controller::toggleSortDirection,
                         onToggleFoldersFirst = controller::toggleFoldersFirst,
                     )
-                }
-            }
-            val showTruthStrip = !isDesktop && state.search == null && !inInspector && state.location != null
-            val lastTruthLocation = rememberLastNonNull(state.location.takeIf { showTruthStrip })
-            AnimatedVisibility(
-                visible = showTruthStrip,
-                enter = InfinityMotion.expandIn,
-                exit = InfinityMotion.shrinkOut,
-            ) {
-                if (lastTruthLocation != null) {
-                    SpaceTruthStrip(lastTruthLocation)
-                }
-            }
-            AnimatedVisibility(
-                visible = showGitStrip,
-                enter = InfinityMotion.expandIn,
-                exit = InfinityMotion.shrinkOut,
-            ) {
-                if (lastGitState != null) {
-                    GitStrip(lastGitState, actions)
                 }
             }
             AnimatedContent(
@@ -486,7 +442,7 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                 modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
                 label = "fm_folder",
             ) { page ->
-                FileListBody(page, actions, treeCollapseSignal, Modifier.fillMaxSize())
+                FileListBody(page, actions, Modifier.fillMaxSize())
             }
         }
         AnimatedVisibility(
@@ -502,7 +458,7 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
     }
 }
 
-/** 设置次级页形态的根目录：标题已是位置名，目录行改为文件夹与文件计数；首次读取时留空。 */
+/** 根目录信息行：标题已是位置名，根目录改用文件夹与文件计数，避免重复位置名；首次读取时留空。 */
 @Composable
 private fun FolderCountLine(state: FileManagerUiState, modifier: Modifier) {
     Box(modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
@@ -523,62 +479,10 @@ private fun FolderCountLine(state: FileManagerUiState, modifier: Modifier) {
     }
 }
 
-/** 根目录的 Git 状态条：分支与改动数；宿主给出 onOpenGit 时可点。页头已是 Git 分支卡片时不再重复。 */
-@Composable
-private fun GitStrip(state: FileManagerUiState, actions: FileManagerUiActions) {
-    val branch = state.location?.gitLabel() ?: return
-    if (state.path != "/" || state.gitHeaderBranch(actions.host) != null) return
-    val onOpen = actions.host.onOpenGit
-    val colors = MaterialTheme.infinityDomainColors
-    val changes = state.location?.gitChangeCount
-    val changeLabel = if (changes != null) {
-        pluralStringResource(Res.plurals.fm_git_changes, changes, changes)
-    } else {
-        null
-    }
-    Surface(
-        shape = InfinityShapeTokens.Field,
-        color = colors.successContainer,
-        contentColor = colors.onSuccessContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.XSmall)
-            .clip(InfinityShapeTokens.Field)
-            .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
-            .testTag(UiTags.FM_GIT_STRIP),
-    ) {
-        Row(
-            modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget).padding(horizontal = InfinitySpacing.Medium),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(InfinitySpacing.Small))
-            InfinityScrollingLine(Modifier.weight(1f)) {
-                InfinityMetaLine(
-                    segments = listOfNotNull(branch, changeLabel),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                )
-            }
-            if (onOpen != null) {
-                Spacer(Modifier.width(InfinitySpacing.Small))
-                Text(
-                    stringResource(Res.string.fm_git_view),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun FileListBody(
     state: FileManagerUiState,
     actions: FileManagerUiActions,
-    treeCollapseSignal: Int,
     modifier: Modifier,
 ) {
     val search = state.search
@@ -597,7 +501,7 @@ private fun FileListBody(
         modifier = modifier,
         label = "fm_list_phase",
     ) { current ->
-        FileListPhaseContent(current, state, actions, treeCollapseSignal, Modifier.fillMaxSize())
+        FileListPhaseContent(current, state, actions, Modifier.fillMaxSize())
     }
 }
 
@@ -608,13 +512,11 @@ private fun FileListPhaseContent(
     phase: FileListPhase,
     state: FileManagerUiState,
     actions: FileManagerUiActions,
-    treeCollapseSignal: Int,
     modifier: Modifier,
 ) {
     val controller = actions.controller
     val search = state.search
     val loadError = state.loadError
-    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     when {
         phase == FileListPhase.Search && search != null -> SearchResults(state, search, actions, modifier)
         phase == FileListPhase.Error && loadError != null -> Box(modifier.testTag(UiTags.FM_LOAD_ERROR)) {
@@ -630,14 +532,6 @@ private fun FileListPhaseContent(
         }
         phase == FileListPhase.Unavailable -> LocationUnavailable(modifier)
         phase == FileListPhase.Grid -> FileGrid(state, actions, modifier)
-        phase == FileListPhase.List && isDesktop && !state.selecting && !state.showUpEntry(actions.host) -> DesktopFileTree(
-            state = state,
-            actions = actions,
-            collapseSignal = treeCollapseSignal,
-            modifier = modifier,
-            emptyContent = { EmptyFolder(state, actions) },
-            folderHeader = state.folderHeaderScope(actions),
-        )
         phase == FileListPhase.List -> FileList(state, actions, modifier)
         // 退出中的一态可能已拿到新状态（如搜索刚关闭），留空等它淡出。
         else -> Box(modifier)
@@ -714,6 +608,7 @@ private fun FileList(state: FileManagerUiState, actions: FileManagerUiActions, m
     val controller = actions.controller
     val highlighted = state.previewItem?.ref
     val folderHeader = state.folderHeaderScope(actions)
+    val animationsEnabled = rememberAnimationsEnabled()
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = actions.host.listBottomPadding())) {
         if (state.showUpEntry(actions.host)) {
             item(key = "..") { FileUpRow(parentTitle = state.parentFolderTitle(), onClick = controller::goUp, enabled = !state.selecting) }
@@ -733,6 +628,11 @@ private fun FileList(state: FileManagerUiState, actions: FileManagerUiActions, m
                 checked = item.ref.path in state.selection,
                 onClick = { controller.openItem(item) },
                 onToggleSelection = { controller.toggleSelection(item) },
+                modifier = Modifier.animateItem(
+                    fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                    placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                    fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                ),
                 menu = { dismiss -> FileItemMenu(item, state, actions, dismiss) },
             )
         }
@@ -744,6 +644,7 @@ private fun FileGrid(state: FileManagerUiState, actions: FileManagerUiActions, m
     val controller = actions.controller
     val highlighted = state.previewItem?.ref
     val folderHeader = state.folderHeaderScope(actions)
+    val animationsEnabled = rememberAnimationsEnabled()
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 104.dp),
         modifier = modifier,
@@ -769,6 +670,11 @@ private fun FileGrid(state: FileManagerUiState, actions: FileManagerUiActions, m
                 checked = item.ref.path in state.selection,
                 onClick = { controller.openItem(item) },
                 onToggleSelection = { controller.toggleSelection(item) },
+                modifier = Modifier.animateItem(
+                    fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                    placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                    fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                ),
             )
         }
     }
@@ -845,6 +751,7 @@ private fun SearchResults(state: FileManagerUiState, search: FileSearchState, ac
             FolderStatusMessage(text = stringResource(Res.string.fm_search_empty), icon = Icons.Rounded.SearchOff)
         }
         else -> Box(modifier) {
+            val animationsEnabled = rememberAnimationsEnabled()
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = InfinitySpacing.XSmall, bottom = InfinitySpacing.XLarge),
@@ -857,6 +764,11 @@ private fun SearchResults(state: FileManagerUiState, search: FileSearchState, ac
                         checked = false,
                         onClick = { controller.reveal(hit) },
                         onToggleSelection = {},
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                            placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                            fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                        ),
                         location = (listOf(locationTitle) + pathCrumbs(hit.parentPath).map { it.title }).joinToString(" › "),
                     )
                 }

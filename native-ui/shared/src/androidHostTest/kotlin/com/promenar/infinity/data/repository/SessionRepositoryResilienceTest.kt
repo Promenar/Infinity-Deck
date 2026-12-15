@@ -8,8 +8,11 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import io.mockk.Called
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -36,6 +39,23 @@ class SessionRepositoryResilienceTest {
 
     @After
     fun tearDown() = database.close()
+
+    @Test
+    fun `会话摘要只读取会话行`() = runBlocking {
+        val sessions = mockk<com.promenar.infinity.data.local.db.dao.SessionDao>()
+        val messages = mockk<com.promenar.infinity.data.local.db.dao.MessageDao>()
+        coEvery { sessions.getAll() } returns listOf(session("summary", 1))
+        val repository: ISessionRepository = SessionRepository(sessions, messages)
+
+        val summary = repository.getAllSummaries().single()
+
+        assertThat(summary.id).isEqualTo("summary")
+        assertThat(summary.messages).isEmpty()
+        assertThat(summary.summary).isNull()
+        coVerify(exactly = 1) { sessions.getAll() }
+        coVerify(exactly = 0) { sessions.getContextSnapshot(any()) }
+        verify { messages wasNot Called }
+    }
 
     @Test
     fun `损坏的会话JSON不影响其它会话和消息加载也不删除原行`() = runBlocking {

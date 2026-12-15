@@ -6,6 +6,7 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
+import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.model.LoopStatus
@@ -38,8 +39,13 @@ internal class InteractiveInputReconciler(
     }
 
     /** 分层恢复时只校准刚替换的会话，避免改动未选层。 */
-    suspend fun reconcileInTransaction(sessionIds: Set<String>? = null) {
+    suspend fun reconcileInTransaction(sessionIds: Set<String>? = null, preferredResultMessageId: String? = null) {
         if (sessionIds?.isEmpty() == true) return
+        if (sessionIds == null) {
+            settleCompletedInputs(null, preferredResultMessageId)
+        } else {
+            for (id in sessionIds) settleCompletedInputs(id, preferredResultMessageId)
+        }
         val orphanIds = database.withReadSql(
             """SELECT s.id FROM sessions s
                WHERE s.loop_status = 'waiting_for_input' AND s.approval_request IS NULL
@@ -66,6 +72,35 @@ internal class InteractiveInputReconciler(
                 check(ledger.insert(recovered) != -1L)
             }
         }
+    }
+
+    private suspend fun settleCompletedInputs(sessionId: String?, preferredResultMessageId: String?) {
+        val realResults = """FROM messages m
+            WHERE m.session_id = tool_execution_ledger.session_id
+              AND m.tool_call_id = tool_execution_ledger.tool_call_id AND m.role = 'tool' AND m.is_archived = 0
+              AND substr(m.id, 1, ${ASYNC_PAIR_PREFIX.length}) != ?"""
+        val sessionFilter = if (sessionId == null) "" else "AND session_id = ?"
+        // 本机已落盘且尚可恢复的助手续跑仍需保留 INPUT_ANSWERED。
+        database.executeBoundSql(
+            """UPDATE tool_execution_ledger SET status = 'SUCCEEDED', (result_message_id, updated_at) = (
+                   SELECT m.id, max(tool_execution_ledger.updated_at, m.created_at) $realResults
+                   ORDER BY (m.id = ?) DESC, m.created_at DESC, m.rowid DESC LIMIT 1
+               )
+               WHERE status IN ('WAITING_INPUT', 'INPUT_ANSWERED') $sessionFilter
+                 AND NOT (status = 'INPUT_ANSWERED' AND EXISTS (
+                     SELECT 1 FROM messages a WHERE a.session_id = tool_execution_ledger.session_id
+                       AND a.id = ? || tool_execution_ledger.result_message_id AND a.role = 'assistant' AND a.is_archived = 0
+                       AND (a.status IS NULL OR a.status NOT IN ('success', 'error', 'cancelled', 'paused'))
+                 ))
+                 AND EXISTS (SELECT 1 $realResults)""",
+            buildList {
+                add(ASYNC_PAIR_PREFIX)
+                add(preferredResultMessageId)
+                if (sessionId != null) add(sessionId)
+                add(AskUserLedgerRepository.RESUME_PREFIX)
+                add(ASYNC_PAIR_PREFIX)
+            }.toTypedArray(),
+        )
     }
 
     private suspend fun recoverBlockingInput(session: SessionEntity): ToolExecutionLedgerEntity? {

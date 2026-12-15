@@ -3,6 +3,7 @@ package com.promenar.infinity.ui.hub
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.data.repository.ISessionRepository
+import com.promenar.infinity.data.repository.SessionRepository
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.model.ExecutionMode
 import com.promenar.infinity.ui.chat.ChatStore
@@ -61,6 +62,21 @@ class SessionListViewModelTest {
         vm.loadSessions()
 
         assertThat(store.get().sessions).hasSize(2)
+    }
+
+    @Test
+    fun `冷启列表使用轻量仓库入口且不水合会话`() = runTest {
+        val repository = mockk<SessionRepository>()
+        val session = Session("s1", "a1", title = "会话摘要")
+        coEvery { repository.getAllSummaries() } returns listOf(session)
+
+        SessionListViewModel(store, repository, agentRepo).loadSessions()
+
+        assertThat(store.get().sessions).containsExactly(session)
+        assertThat(store.hydratedSessionIds()).isEmpty()
+        coVerify(exactly = 1) { repository.getAllSummaries() }
+        coVerify(exactly = 0) { repository.getAll() }
+        coVerify(exactly = 0) { repository.getById(any()) }
     }
 
     @Test

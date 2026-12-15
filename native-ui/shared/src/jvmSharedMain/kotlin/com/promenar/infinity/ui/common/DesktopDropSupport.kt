@@ -12,8 +12,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -33,7 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -173,7 +171,6 @@ data class DesktopDropOverlayPill(
  * 桌面三工作区统一的原生拖放悬停浮层：
  * 遵循黑曜石光学工作台 L2 卡片与单层半透幕布契约（无嵌套模糊、无 Emoji、遵循减少动态效果）。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DesktopDropOverlay(
     visible: Boolean,
@@ -233,7 +230,7 @@ fun DesktopDropOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawBehind {
+                    .drawWithContent {
                         val corner = 18.dp.toPx()
                         drawRoundRect(
                             brush = Brush.radialGradient(
@@ -253,6 +250,7 @@ fun DesktopDropOverlay(
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f),
                             ),
                         )
+                        drawContent()
                     }
                     .padding(20.dp),
                 contentAlignment = Alignment.Center,
@@ -266,13 +264,14 @@ fun DesktopDropOverlay(
                 ) {
                     Column(
                         modifier = Modifier
-                            .drawBehind {
+                            .drawWithContent {
                                 drawLine(
                                     color = topGlint,
                                     start = Offset(18.dp.toPx(), 0.75.dp.toPx()),
                                     end = Offset(size.width - 18.dp.toPx(), 0.75.dp.toPx()),
                                     strokeWidth = 1.dp.toPx(),
                                 )
+                                drawContent()
                             }
                             .padding(horizontal = 24.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -309,9 +308,8 @@ fun DesktopDropOverlay(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (pills.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            InfinityTagScrollRow(
+                                spacing = 8.dp,
                             ) {
                                 pills.forEach { pill ->
                                     val pillBg = if (pill.accent) {

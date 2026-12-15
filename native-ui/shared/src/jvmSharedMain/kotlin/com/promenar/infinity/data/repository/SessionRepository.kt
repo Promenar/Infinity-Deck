@@ -27,6 +27,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.serializer
 import java.util.UUID
 
+/** 仅读取会话目录元数据。旧的仓库实现与测试替身沿用原有读取入口。 */
+suspend fun ISessionRepository.getAllSummaries(): List<Session> =
+    if (this is SessionRepository) getAllSummaries() else getAll()
+
 open class SessionRepository(
     private val sessionDao: SessionDao,
     private val messageDao: MessageDao,
@@ -102,6 +106,8 @@ open class SessionRepository(
     suspend fun getAllConfigurations(): List<Session> = sessionDao.getAll().map { it.toDomain().configurationOnly() }
 
     private fun Session.configurationOnly() = copy(messages = emptyList(), draft = null, summary = null, lastMessage = null)
+
+    suspend fun getAllSummaries(): List<Session> = sessionDao.getAll().map { it.toDomain() }
 
     override suspend fun getAll(): List<Session> {
         return sessionDao.getAll().mapNotNull { entity ->

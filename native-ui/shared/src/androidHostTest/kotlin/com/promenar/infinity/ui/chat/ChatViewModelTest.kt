@@ -54,7 +54,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
@@ -225,7 +227,44 @@ class ChatViewModelTest {
         assertThat(viewModel.activeTimedGrants.value).isEmpty()
     }
 
-    @Test fun `已受理的回答续跑快照不会重复派发账本查询`() = runTest {
+    @Test fun `打开目录摘要会加载历史并跟随远端详情和助手资料变化`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
+        val store = app.chatStore
+        val summary = Session("s1", "a1", title = "会话目录")
+        val original = Message("local", MessageRole.USER, "完整历史", createdAt = 1_000L)
+        store.upsertSession(summary, hydrated = false)
+        stubAgentRepo.update(Agent("a1", "原助手", avatarPath = "原头像"))
+        seedSession(messages = listOf(original))
+        awaitReal { viewModel.uiState.value.messages == listOf(original) }
+        assertThat(viewModel.uiState.value.messages).containsExactly(original)
+
+        val remote = Message("remote", MessageRole.ASSISTANT, "远端回复", createdAt = 1_001L)
+        val approval = ApprovalRequest()
+        store.reconcileRemoteSessionDetail(
+            store.getSession(summary.id)!!.copy(
+                title = "远端标题", messages = listOf(original, remote), workspaceId = "remote-workspace",
+                loopStatus = LoopStatus.WAITING_FOR_APPROVAL, approvalRequest = approval,
+            ),
+            isBusy = false,
+        )
+        stubAgentRepo.update(Agent("a1", "远端助手", avatarPath = "远端头像"))
+        awaitReal { viewModel.uiState.value.agentName == "远端助手" && viewModel.activeAgent.value?.avatarPath == "远端头像" }
+        val state = viewModel.uiState.value
+        assertThat(state.agentName).isEqualTo("远端助手")
+        assertThat(viewModel.activeAgent.value?.avatarPath).isEqualTo("远端头像")
+        assertThat(state.session?.title).isEqualTo("远端标题")
+        assertThat(state.session?.workspaceId).isEqualTo("remote-workspace")
+        assertThat(state.session?.loopStatus).isEqualTo(LoopStatus.WAITING_FOR_APPROVAL)
+        assertThat(state.approvalRequest).isEqualTo(approval)
+        assertThat(state.messages).containsExactly(original, remote).inOrder()
+
+        store.reconcileRemoteSummaries(emptyList(), emptySet())
+        runCurrent()
+        assertThat(viewModel.uiState.value.session).isNull()
+        assertThat(viewModel.uiState.value.messages).isEmpty()
+    }
+
+    @Test fun `旁观端收到回答和续跑快照时不会重新派发账本查询`() = runTest {
         val question = seedAskUser("active-question")
         seedSession("active-question-idle")
         awaitReal { viewModel.uiState.value.session?.id == "active-question-idle" }
@@ -247,10 +286,7 @@ class ChatViewModelTest {
             isAccessible = true
             set(viewModel, ledger)
         }
-        val states = kotlinx.coroutines.flow.MutableStateFlow<com.promenar.infinity.domain.generation.GenerationTaskSnapshot?>(
-            com.promenar.infinity.domain.generation.GenerationTaskSnapshot("active-resumption", question.sessionId,
-                continuation.assistant.id, com.promenar.infinity.domain.generation.GenerationPhase.STREAMING, 0, 0),
-        )
+        val states = MutableStateFlow<com.promenar.infinity.domain.generation.GenerationTaskSnapshot?>(null)
         val coordinator = object : com.promenar.infinity.domain.generation.GenerationCoordinator by generationCoordinator {
             override fun observe(sessionId: String) = if (sessionId == question.sessionId) states else generationCoordinator.observe(sessionId)
         }
@@ -262,6 +298,18 @@ class ChatViewModelTest {
             viewModel.loadSession(question.sessionId)
             awaitReal { observed.isCompleted }
             assertThat(observed.isCompleted).isTrue()
+            runCurrent()
+            assertThat(queries.get()).isEqualTo(0)
+            states.value = com.promenar.infinity.domain.generation.GenerationTaskSnapshot(
+                "old-task", question.sessionId, question.assistantMessageId,
+                com.promenar.infinity.domain.generation.GenerationPhase.WAITING_INPUT, 0, 0,
+            )
+            runCurrent()
+            assertThat(queries.get()).isEqualTo(0)
+            states.value = com.promenar.infinity.domain.generation.GenerationTaskSnapshot(
+                "active-resumption", question.sessionId, continuation.assistant.id,
+                com.promenar.infinity.domain.generation.GenerationPhase.STREAMING, 0, 0,
+            )
             repeat(20) { index ->
                 states.value = states.value!!.copy(generatedChars = index + 1)
                 runCurrent()
@@ -298,8 +346,10 @@ class ChatViewModelTest {
             set(viewModel, coordinator)
         }
         val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
-        assertThat(app.askUserLedger.answer(first, com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true))).isNotNull()
-        assertThat(app.askUserLedger.answer(second, com.promenar.infinity.domain.ask.AskUserAnswer(other = "自动恢复回答"))).isNotNull()
+        val firstReceipt = app.askUserLedger.answer(first, AskUserAnswer(skipped = true))!!.continuation!!
+        val secondReceipt = app.askUserLedger.answer(second, AskUserAnswer(other = "自动恢复回答"))!!.continuation!!
+        app.chatStore.noteLocalQuestionContinuation(first.sessionId, firstReceipt.assistant.id)
+        app.chatStore.noteLocalQuestionContinuation(second.sessionId, secondReceipt.assistant.id)
         fakeStreamChunks = listOf(StreamChunk.TextDelta("自动完成"),
             StreamChunk.Completed(com.promenar.infinity.domain.generation.CompletionReason.END_TURN))
         viewModel.loadSession(first.sessionId)
@@ -989,25 +1039,20 @@ class ChatViewModelTest {
     }
 
     private val stubAgentRepo = object : IAgentRepository {
-        private val agents = mutableListOf<Agent>()
-        var lastGetByIdId: String? = null
+        private val agents = MutableStateFlow<List<Agent>>(emptyList())
 
         fun seed(agent: Agent) {
-            agents.add(agent)
+            agents.value = agents.value + agent
         }
 
-        override fun observeAll() = kotlinx.coroutines.flow.flowOf(agents.toList())
-        override fun observeById(id: String) = kotlinx.coroutines.flow.flowOf(agents.find { it.id == id })
-        override suspend fun create(agent: Agent) { agents.add(agent) }
+        override fun observeAll() = agents
+        override fun observeById(id: String) = agents.map { list -> list.find { it.id == id } }
+        override suspend fun create(agent: Agent) { seed(agent) }
         override suspend fun update(agent: Agent) {
-            agents.removeAll { it.id == agent.id }
-            agents.add(agent)
+            agents.value = agents.value.filterNot { it.id == agent.id } + agent
         }
-        override suspend fun delete(id: String) { agents.removeAll { it.id == id } }
-        override suspend fun getById(id: String): Agent? {
-            lastGetByIdId = id
-            return agents.find { it.id == id }
-        }
+        override suspend fun delete(id: String) { agents.value = agents.value.filterNot { it.id == id } }
+        override suspend fun getById(id: String): Agent? = agents.value.find { it.id == id }
     }
 
     private var workspaceRootFailure: Exception? = null
@@ -4634,14 +4679,6 @@ class ChatViewModelTest {
         assertThat(providerCancelled).isFalse()
         assertThat(viewModel.uiState.value.isGenerating).isTrue()
         viewModel.stopGeneration()
-    }
-
-    @Test
-    fun loadSession_fetchesAgentNameFromRepository() = runTest {
-        backgroundScope.launch { viewModel.uiState.collect {} }
-        seedSession(); advanceUntilIdle()
-
-        assertThat(stubAgentRepo.lastGetByIdId).isEqualTo("a1")
     }
 
     @Test

@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.data.sync.realtime.DeviceId
 import com.promenar.infinity.data.sync.realtime.DiscoveryEvent
 import com.promenar.infinity.data.sync.realtime.PairingTarget
 import com.promenar.infinity.data.sync.realtime.PeerTrust
@@ -83,10 +84,22 @@ import com.promenar.infinity.resources.sync_rt_nearby_device_title
 import com.promenar.infinity.resources.sync_rt_nearby_pairing_busy
 import com.promenar.infinity.resources.sync_rt_peer_action_resume
 import com.promenar.infinity.resources.sync_rt_peer_action_sync_short
+import com.promenar.infinity.resources.sync_rt_peer_btn_checking
+import com.promenar.infinity.resources.sync_rt_peer_btn_reconnecting
+import com.promenar.infinity.resources.sync_rt_peer_btn_retry
+import com.promenar.infinity.resources.sync_rt_peer_checking
+import com.promenar.infinity.resources.sync_rt_peer_feedback_failed
+import com.promenar.infinity.resources.sync_rt_peer_feedback_offline
+import com.promenar.infinity.resources.sync_rt_peer_feedback_reconnecting
+import com.promenar.infinity.resources.sync_rt_peer_feedback_synced
+import com.promenar.infinity.resources.sync_rt_peer_feedback_uptodate
+import com.promenar.infinity.resources.sync_rt_peer_reconnecting
 import com.promenar.infinity.resources.sync_rt_peer_status_offline
 import com.promenar.infinity.resources.sync_rt_peer_status_online
 import com.promenar.infinity.resources.sync_rt_peer_status_paused
 import com.promenar.infinity.resources.sync_rt_peer_status_syncing
+import com.promenar.infinity.ui.sync.RealtimePeerManualFeedback
+import com.promenar.infinity.ui.sync.executeManualPeerSync
 import com.promenar.infinity.resources.sync_rt_pop_nearby_label
 import com.promenar.infinity.resources.sync_rt_pop_nearby_tag
 import com.promenar.infinity.resources.sync_rt_pop_open_settings
@@ -364,6 +377,14 @@ internal fun DesktopRailSyncMonitorPopover(
         }
         val masterSwitchCd = stringResource(Res.string.sync_rt_master_switch_cd)
         val cardClickBlocker = remember { MutableInteractionSource() }
+        var manualFeedbackByPeer by remember { mutableStateOf<Map<DeviceId, RealtimePeerManualFeedback>>(emptyMap()) }
+        val syncJobs = remember { mutableMapOf<DeviceId, kotlinx.coroutines.Job>() }
+        LaunchedEffect(status.connectedPeerIds, status.lastSyncedAtByPeer) {
+            manualFeedbackByPeer = manualFeedbackByPeer.filterNot { (id, fb) ->
+                id in status.connectedPeerIds &&
+                    (fb is RealtimePeerManualFeedback.Offline || fb is RealtimePeerManualFeedback.Reconnecting)
+            }
+        }
         val containerColor = when {
             darkTheme && obsidian -> scheme.surfaceContainerLow
             darkTheme -> scheme.surfaceContainer
@@ -488,8 +509,19 @@ internal fun DesktopRailSyncMonitorPopover(
                                 peer = peer,
                                 status = status,
                                 nowMs = nowMs,
+                                manualFeedback = manualFeedbackByPeer[peer.deviceId],
                                 onSyncNow = {
-                                    scope.launch { runCatching { coordinator.syncPeerNow(peer.deviceId) } }
+                                    syncJobs[peer.deviceId]?.cancel()
+                                    syncJobs[peer.deviceId] = scope.launch {
+                                        executeManualPeerSync(coordinator, peer.deviceId) { fb ->
+                                            manualFeedbackByPeer = if (fb == null) {
+                                                manualFeedbackByPeer - peer.deviceId
+                                            } else {
+                                                manualFeedbackByPeer + (peer.deviceId to fb)
+                                            }
+                                            nowMs = System.currentTimeMillis()
+                                        }
+                                    }
                                 },
                                 onResume = {
                                     scope.launch { runCatching { coordinator.setPeerPaused(peer.deviceId, false) } }
@@ -580,6 +612,7 @@ private fun PopoverPairedDeviceRow(
     peer: PeerTrust,
     status: RealtimeSyncStatus,
     nowMs: Long,
+    manualFeedback: RealtimePeerManualFeedback? = null,
     onSyncNow: () -> Unit,
     onResume: () -> Unit,
 ) {
@@ -592,7 +625,7 @@ private fun PopoverPairedDeviceRow(
         RealtimePeerVisualState.PAUSED -> stringResource(Res.string.sync_rt_peer_status_paused)
         RealtimePeerVisualState.OFFLINE -> stringResource(Res.string.sync_rt_peer_status_offline)
     }
-    val stateColor = when (visualState) {
+    val baseStateColor = when (visualState) {
         RealtimePeerVisualState.ONLINE -> domain.success
         RealtimePeerVisualState.SYNCING -> scheme.primary
         RealtimePeerVisualState.PAUSED -> domain.warning
@@ -603,14 +636,62 @@ private fun PopoverPairedDeviceRow(
         nowMs = nowMs,
         isSyncing = visualState == RealtimePeerVisualState.SYNCING,
     )
+    // 严格遵守视觉宪法零高度抖动铁律：所有一次性同步反馈原地复用设备行副标与行描边，不增删外挂条。
+    val (metaSegments, metaColor, rowBackground, rowBorder) = when (manualFeedback) {
+        RealtimePeerManualFeedback.Checking -> Quadruple(
+            listOf(stringResource(Res.string.sync_rt_peer_checking)),
+            scheme.primary,
+            scheme.surfaceContainer,
+            scheme.primary.copy(alpha = 0.42f),
+        )
+        RealtimePeerManualFeedback.AlignedUpToDate -> Quadruple(
+            listOf(stateText, lastText, stringResource(Res.string.sync_rt_peer_feedback_uptodate)),
+            domain.success,
+            domain.success.copy(alpha = 0.08f),
+            domain.success.copy(alpha = 0.44f),
+        )
+        RealtimePeerManualFeedback.SyncedChanges -> Quadruple(
+            listOf(stateText, lastText, stringResource(Res.string.sync_rt_peer_feedback_synced)),
+            domain.success,
+            domain.success.copy(alpha = 0.08f),
+            domain.success.copy(alpha = 0.44f),
+        )
+        RealtimePeerManualFeedback.Reconnecting -> Quadruple(
+            listOf(
+                stringResource(Res.string.sync_rt_peer_reconnecting),
+                stringResource(Res.string.sync_rt_peer_feedback_reconnecting),
+            ),
+            domain.warning,
+            domain.warning.copy(alpha = 0.09f),
+            domain.warning.copy(alpha = 0.42f),
+        )
+        is RealtimePeerManualFeedback.Offline -> Quadruple(
+            listOf(stringResource(Res.string.sync_rt_peer_feedback_offline)),
+            scheme.error,
+            scheme.error.copy(alpha = 0.08f),
+            scheme.error.copy(alpha = 0.42f),
+        )
+        is RealtimePeerManualFeedback.Failed -> Quadruple(
+            listOf(stringResource(Res.string.sync_rt_peer_feedback_failed)),
+            scheme.error,
+            scheme.error.copy(alpha = 0.08f),
+            scheme.error.copy(alpha = 0.42f),
+        )
+        null -> Quadruple(
+            listOf(stateText, lastText),
+            baseStateColor,
+            scheme.surfaceContainer,
+            scheme.outlineVariant.copy(alpha = 0.55f),
+        )
+    }
     val shape = RoundedCornerShape(11.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(scheme.surfaceContainer)
-            .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f), shape)
+            .background(rowBackground)
+            .border(0.75.dp, rowBorder, shape)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -654,8 +735,8 @@ private fun PopoverPairedDeviceRow(
                 }
             }
             InfinityMetaLine(
-                segments = listOf(stateText, lastText),
-                color = stateColor,
+                segments = metaSegments,
+                color = metaColor,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
             )
@@ -669,16 +750,28 @@ private fun PopoverPairedDeviceRow(
                 enabled = status.enabled,
             )
         } else {
+            val actionText = when (manualFeedback) {
+                RealtimePeerManualFeedback.Checking -> stringResource(Res.string.sync_rt_peer_btn_checking)
+                RealtimePeerManualFeedback.Reconnecting -> stringResource(Res.string.sync_rt_peer_btn_reconnecting)
+                is RealtimePeerManualFeedback.Offline, is RealtimePeerManualFeedback.Failed ->
+                    stringResource(Res.string.sync_rt_peer_btn_retry)
+                else -> stringResource(Res.string.sync_rt_peer_action_sync_short)
+            }
+            val actionBusy = visualState == RealtimePeerVisualState.SYNCING ||
+                manualFeedback == RealtimePeerManualFeedback.Checking ||
+                manualFeedback == RealtimePeerManualFeedback.Reconnecting
             InfinityButton(
-                text = stringResource(Res.string.sync_rt_peer_action_sync_short),
+                text = actionText,
                 onClick = onSyncNow,
                 variant = InfinityButtonVariant.Outline,
                 size = InfinityButtonSize.Compact,
-                enabled = status.enabled && visualState != RealtimePeerVisualState.SYNCING,
+                enabled = status.enabled && !actionBusy,
             )
         }
     }
 }
+
+private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 @Composable
 private fun PopoverNearbyDeviceRow(

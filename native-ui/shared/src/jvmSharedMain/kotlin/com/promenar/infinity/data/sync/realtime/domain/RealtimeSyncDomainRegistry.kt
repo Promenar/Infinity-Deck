@@ -230,11 +230,12 @@ private class BusinessSnapshot(
         source: SyncTable,
         onRead: ((SnapshotCheck) -> Unit)? = null,
         storyMessagesOnly: Boolean = false,
+        limit: Int = PAGE_SIZE,
         convert: suspend (JsonObject) -> List<SnapshotRecord>,
     ) = PageSource { after ->
-        val rows = if (storyMessagesOnly) storyMessagePage(after) else source.page(database, after)
+        val rows = if (storyMessagesOnly) storyMessagePage(after) else source.page(database, after, limit)
         onRead?.invoke {
-            val current = if (storyMessagesOnly) storyMessagePage(after) else source.page(database, after)
+            val current = if (storyMessagesOnly) storyMessagePage(after) else source.page(database, after, limit)
             current == rows
         }
         if (rows.isEmpty()) null else {
@@ -255,7 +256,7 @@ private class BusinessSnapshot(
         val columns = messageTable.fields.joinToString(",") { "m.${it.column}" }
         return database.withReadSql(
             """SELECT m.rowid, $columns FROM messages m JOIN story_rooms r ON r.session_id = m.session_id
-               WHERE m.rowid > ? ORDER BY m.rowid LIMIT $PAGE_SIZE""", arrayOf(after),
+               WHERE m.rowid > ? ORDER BY m.rowid LIMIT $LARGE_PAYLOAD_PAGE_SIZE""", arrayOf(after),
         ) { rows ->
             buildList {
                 while (rows.step()) {
@@ -370,7 +371,7 @@ private class BusinessSnapshot(
             }
             listOf(record(SyncDomain.STORY_CATALOG, entity, "body", value, dependency))
         })
-        if (SyncDomain.MESSAGE in domains) add(table(messageTable, onRead) { row ->
+        if (SyncDomain.MESSAGE in domains) add(table(messageTable, onRead, limit = LARGE_PAYLOAD_PAGE_SIZE) { row ->
             val session = row["sessionId"].requiredText()
             val id = row["id"].requiredText()
             val parent = row["parentMessageId"].textValue()
@@ -392,21 +393,27 @@ private class BusinessSnapshot(
             val prior = database.ledgerState(entity)
             val assistantWriter = if (prior == null) dao.record(SyncLane.DATA.code, SyncDomain.MESSAGE.code, session, assistant)?.writerId
                 else null
-            if (prior?.get("ownerDeviceId").textValue()?.let { it != device.value } == true ||
-                prior?.get("status").textValue() in terminalLedgerStatuses && row["status"].textValue() !in terminalLedgerStatuses ||
+            val priorStatus = prior?.get("status").textValue()
+            val status = row["status"].textValue()
+            val foreignOwner = prior?.get("ownerDeviceId").textValue()?.let { it != device.value } == true
+            val advancesInteraction = priorStatus in interactiveLedgerStatuses && priorStatus != status &&
+                (status in terminalLedgerStatuses || status == "INPUT_ANSWERED" || status == "APPROVED")
+            if (foreignOwner && !advancesInteraction ||
+                priorStatus in terminalLedgerStatuses && status !in terminalLedgerStatuses ||
                 assistantWriter?.let { it != device.value } == true ||
                 !committedAncestorChain(session, assistant)) {
                 listOf(dormant(SyncDomain.TOOL_LEDGER, entity, "state"))
             } else {
                 val revision = prior?.get("requestRevision")?.integerValue() ?: 0L
-                val next = if (prior != null && prior["status"] != row["status"]) revision + 1 else revision
+                val next = if (prior != null && priorStatus != status) revision + 1 else revision
                 listOf(record(SyncDomain.TOOL_LEDGER, entity, "state", ledgerPayload(row, device, next), messageDependency(session, assistant))
                     .copy(check = { committedAncestorChain(session, assistant) }))
             }
         })
         if (SyncDomain.STORY_TURN in domains) {
             if (onRead != null) for (sidecar in listOf(turnTable, boardTable, diceTable, artifactTable)) {
-                add(table(sidecar, onRead) { emptyList() })
+                val limit = if (sidecar == turnTable) LARGE_PAYLOAD_PAGE_SIZE else PAGE_SIZE
+                add(table(sidecar, onRead, limit = limit) { emptyList() })
             }
             add(table(messageTable, onRead, storyMessagesOnly = true) { row -> storyTurn(row) })
         }
@@ -530,15 +537,18 @@ private fun List<Mutation>.wipeSecrets() = forEach { if (it.lane == SyncLane.SEC
 internal class LocalCaptureRequests(private val debounceMillis: Long) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val pending = mutableSetOf<SyncDomain>()
+    private var immediate = false
 
     init {
         require(debounceMillis >= 0) { "本机同步捕获的防抖窗口不能为负数" }
     }
 
-    fun request(domains: Set<SyncDomain>) {
+    fun request(domains: Set<SyncDomain>, immediately: Boolean = false) {
+        if (domains.isEmpty()) return
         synchronized(pending) {
             pending.addAll(domains)
-            if (pending.isNotEmpty()) wake.trySend(Unit)
+            immediate = immediate || immediately
+            wake.trySend(Unit)
         }
     }
 
@@ -546,14 +556,21 @@ internal class LocalCaptureRequests(private val debounceMillis: Long) {
         while (true) {
             wake.receive()
             if (debounceMillis > 0) {
-                // 连续流式写入时也应定期捕获，避免等待静默窗口而一直推迟。
+                // 连续流式写入时也应定期捕获，立即请求可提前结束防抖。
                 withTimeoutOrNull(maxOf(1_000L, debounceMillis)) {
-                    while (withTimeoutOrNull(debounceMillis) { wake.receive() } != null) {
+                    while (!synchronized(pending) { immediate } &&
+                        withTimeoutOrNull(debounceMillis) { wake.receive() } != null
+                    ) {
                         currentCoroutineContext().ensureActive()
                     }
                 }
             }
-            val domains = synchronized(pending) { pending.toSet().also { pending.clear() } }
+            val domains = synchronized(pending) {
+                pending.toSet().also {
+                    pending.clear()
+                    immediate = false
+                }
+            }
             if (domains.isNotEmpty()) return domains
         }
     }
@@ -576,6 +593,11 @@ class RealtimeSyncLocalBridge internal constructor(
 ) {
     private val dao = database.realtimeSyncDao()
     private var observation: Job? = null
+    @Volatile private var activeSignals: LocalCaptureRequests? = null
+
+    fun requestImmediateCapture(domains: Set<SyncDomain> = allDomains) {
+        activeSignals?.request(domains, immediately = true)
+    }
 
     suspend fun captureLocalChangesOnce(): List<CommitReceipt> = captureLocalChangesOnce(allDomains)
 
@@ -840,15 +862,16 @@ class RealtimeSyncLocalBridge internal constructor(
     @Synchronized
     fun start(scope: CoroutineScope, onFailure: (Exception) -> Unit = {}): Job {
         observation?.takeIf { it.isActive }?.let { return it }
+        val signals = LocalCaptureRequests(debounceMillis)
+        activeSignals = signals
         return scope.launch(Dispatchers.IO) {
             coroutineScope {
-                val signals = LocalCaptureRequests(debounceMillis)
                 val secretObserver = secrets.observeChanges { id ->
                     if (isSyncEligibleSecretId(id)) signals.request(setOf(SyncDomain.CREDENTIALS))
                 }
                 try {
                     launch {
-                        database.invalidationTracker.createFlow(*observedTables).collect { tables ->
+                        database.invalidationTracker.createFlow(*observedTables, emitInitialState = false).collect { tables ->
                             signals.request(tables.flatMap { domainsByTable.getValue(it) }.toSet())
                         }
                     }
@@ -856,12 +879,12 @@ class RealtimeSyncLocalBridge internal constructor(
                         preferences.open(name).observeKeys().collect { signals.request(setOf(SyncDomain.SETTINGS)) }
                     }
                     launch {
+                        delay(INITIAL_CAPTURE_DELAY_MS)
                         while (isActive) {
+                            signals.request(allDomains, immediately = true)
                             delay(FULL_CAPTURE_INTERVAL_MS)
-                            signals.request(allDomains)
                         }
                     }
-                    signals.request(allDomains)
                     while (isActive) {
                         val domains = signals.next()
                         try {
@@ -876,14 +899,22 @@ class RealtimeSyncLocalBridge internal constructor(
                     }
                 } finally {
                     secretObserver.close()
+                }
+            }
+        }.also { job ->
+            observation = job
+            job.invokeOnCompletion {
+                synchronized(this) {
+                    if (activeSignals === signals) activeSignals = null
                     signals.close()
                 }
             }
-        }.also { observation = it }
+        }
     }
 
     @Synchronized
     fun stop() {
+        activeSignals = null
         observation?.cancel()
         observation = null
     }
@@ -1010,7 +1041,8 @@ class RealtimeSyncLocalBridge internal constructor(
 
     private companion object {
         const val COMMIT_BATCH_SIZE = 32
-        const val FULL_CAPTURE_INTERVAL_MS = 30_000L
+        const val INITIAL_CAPTURE_DELAY_MS = 1_500L
+        const val FULL_CAPTURE_INTERVAL_MS = 300_000L
         val allDomains = SyncDomain.entries.toSet()
         val projectedDomains = setOf(SyncDomain.SETTINGS, SyncDomain.CREDENTIALS)
         val entityTombstoneDomains = setOf(SyncDomain.CONFIGURATION, SyncDomain.SESSION, SyncDomain.STORY_CATALOG)

@@ -13,6 +13,7 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
@@ -99,6 +100,42 @@ class SessionWorkspaceResolverTest {
         val gone = resolver.resolve("s") as SessionWorkspace.Unavailable
         assertThat(gone.workspace).isNull()
         assertThat(gone.workspaceId).isEqualTo("gone")
+        assertThat(gone.code).isEqualTo("NOT_FOUND")
+    }
+
+    @Test fun `启用物化后并发解析可创建缺失的项目根和子目录`() = runBlocking<Unit> {
+        val root = File(directory.canonicalFile, "managed/projects")
+        records["p"] = WorkspaceEntity("p", WorkspaceEntity.KIND_PROJECT, "同步项目", "repo", 1)
+        val resolver = SessionWorkspaceResolver(sessionDao, workspaceDao, root, shared, materializeMissingProjects = true)
+        val first = async { resolver.resolveWorkspace("p") }
+        val second = async { resolver.resolveWorkspace("p") }
+        val target = File(root, "repo")
+        assertThat((first.await() as SessionWorkspace.Directory).root).isEqualTo(target)
+        assertThat((second.await() as SessionWorkspace.Directory).root).isEqualTo(target)
+        assertThat(target.isDirectory).isTrue()
+    }
+
+    @Test fun `启用物化时拒绝链接父目录、悬空链接及同名文件`() = runBlocking<Unit> {
+        val outside = File(directory, "outside").apply { mkdirs() }
+        val linkedParent = File(directory.canonicalFile, "linked-parent")
+        Files.createSymbolicLink(linkedParent.toPath(), outside.toPath())
+        records["p"] = WorkspaceEntity("p", WorkspaceEntity.KIND_PROJECT, "同步项目", "repo", 1)
+        val linkedRoot = SessionWorkspaceResolver(
+            sessionDao, workspaceDao, File(linkedParent, "projects"), shared, materializeMissingProjects = true,
+        )
+        assertThat((linkedRoot.resolveWorkspace("p") as SessionWorkspace.Unavailable).code).isEqualTo("INVALID_PATH")
+        assertThat(File(outside, "projects").exists()).isFalse()
+
+        val resolver = SessionWorkspaceResolver(sessionDao, workspaceDao, projects, shared, materializeMissingProjects = true)
+        val target = File(projects, "repo")
+        val missing = File(outside, "missing")
+        Files.createSymbolicLink(target.toPath(), missing.toPath())
+        assertThat((resolver.resolveWorkspace("p") as SessionWorkspace.Unavailable).code).isEqualTo("INVALID_PATH")
+        assertThat(missing.exists()).isFalse()
+        Files.delete(target.toPath())
+        target.writeText("保留")
+        assertThat((resolver.resolveWorkspace("p") as SessionWorkspace.Unavailable).code).isEqualTo("INVALID_PATH")
+        assertThat(target.readText()).isEqualTo("保留")
     }
 
     @Test fun `共享目录交给渠道校验，失败时不可用`() = runBlocking<Unit> {

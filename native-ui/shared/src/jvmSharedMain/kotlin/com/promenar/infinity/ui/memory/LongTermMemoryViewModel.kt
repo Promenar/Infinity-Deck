@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -55,8 +57,11 @@ class LongTermMemoryViewModel(
         settings = settings.asKeyValueStore(LongTermMemoryPreferences.PREFERENCES_NAME),
     )
 
-    private val _enabled = MutableStateFlow(LongTermMemoryPreferences.isEnabled(settings))
-    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+    val enabled: StateFlow<Boolean> = settings.observeKeys()
+        .filter { it == null || it == LongTermMemoryPreferences.KEY }
+        .onStart { emit(null) }
+        .map { LongTermMemoryPreferences.isEnabled(settings) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, LongTermMemoryPreferences.isEnabled(settings))
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -73,7 +78,6 @@ class LongTermMemoryViewModel(
 
     fun setEnabled(enabled: Boolean) {
         LongTermMemoryPreferences.setEnabled(settings, enabled)
-        _enabled.value = enabled
     }
 
     fun setQuery(query: String) {

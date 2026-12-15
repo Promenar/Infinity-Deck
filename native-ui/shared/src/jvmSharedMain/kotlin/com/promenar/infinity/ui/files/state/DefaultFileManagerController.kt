@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -14,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
@@ -27,6 +30,7 @@ class DefaultFileManagerController(
     private val initial: FileRef? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val preferences: FileManagerPreferences? = null,
+    private val remoteInvalidations: Flow<Unit> = emptyFlow(),
 ) : FileManagerController {
     private val mutableState = MutableStateFlow(FileManagerUiState())
     override val state: StateFlow<FileManagerUiState> = mutableState.asStateFlow()
@@ -73,7 +77,26 @@ class DefaultFileManagerController(
         scope.launch {
             locations.flowOn(io).collect { values -> applyLocations(values) }
         }
+        observeRemoteInvalidations()
     }
+
+    @OptIn(FlowPreview::class)
+    private fun observeRemoteInvalidations() {
+        scope.launch {
+            remoteInvalidations.debounce(300L).collect {
+                synchronized(this@DefaultFileManagerController) {
+                    val current = state.value
+                    val ref = currentRef(current) ?: return@synchronized
+                    if (canRefreshRemotely(current) && isLocationAvailable(ref)) {
+                        load(ref, silent = true, remoteRefresh = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun canRefreshRemotely(state: FileManagerUiState): Boolean =
+        !state.loading && state.search == null && state.selection.isEmpty()
 
     private fun observePreferences() {
         val store = preferences ?: return
@@ -316,7 +339,7 @@ class DefaultFileManagerController(
         return current.copy(items = visible, selection = current.selection.intersect(paths))
     }
 
-    private fun load(ref: FileRef, silent: Boolean = false) {
+    private fun load(ref: FileRef, silent: Boolean = false, remoteRefresh: Boolean = false) {
         cancelLoad()
         val version = loadVersion
         if (!silent) mutableState.update { it.copy(loading = true, loadError = null) }
@@ -328,17 +351,14 @@ class DefaultFileManagerController(
                 }
                 synchronized(this@DefaultFileManagerController) {
                     if (version == loadVersion && currentRef(state.value) == ref) {
+                        if (remoteRefresh && !canRefreshRemotely(state.value)) {
+                            scheduleKnowledgeRefresh(ref, version)
+                            return@synchronized
+                        }
                         blockedLocations.update { it - ref.locationId }
                         allItems = items
                         mutableState.update { withListing(it.copy(loading = false, loadError = null)) }
-                        if (items.any { it.knowledge?.state.isIndexingActive() }) {
-                            knowledgeJob = scope.launch {
-                                delay(KNOWLEDGE_REFRESH_MS)
-                                synchronized(this@DefaultFileManagerController) {
-                                    if (version == loadVersion && currentRef(state.value) == ref) load(ref, silent = true)
-                                }
-                            }
-                        }
+                        scheduleKnowledgeRefresh(ref, version)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -346,7 +366,9 @@ class DefaultFileManagerController(
             } catch (error: Exception) {
                 synchronized(this@DefaultFileManagerController) {
                     if (version == loadVersion && currentRef(state.value) == ref) {
-                        if (error.fileCode() == FileOpCode.PERMISSION_LOST) {
+                        if (remoteRefresh) {
+                            scheduleKnowledgeRefresh(ref, version)
+                        } else if (error.fileCode() == FileOpCode.PERMISSION_LOST) {
                             blockedLocations.update { it + ref.locationId }
                             cancelSearch()
                             cancelPreview()
@@ -362,6 +384,16 @@ class DefaultFileManagerController(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private fun scheduleKnowledgeRefresh(ref: FileRef, version: Long) {
+        if (allItems.none { it.knowledge?.state.isIndexingActive() }) return
+        knowledgeJob = scope.launch {
+            delay(KNOWLEDGE_REFRESH_MS)
+            synchronized(this@DefaultFileManagerController) {
+                if (version == loadVersion && currentRef(state.value) == ref) load(ref, silent = true)
             }
         }
     }

@@ -35,7 +35,7 @@ fun LibraryScreen(
     onOpenSession: (String) -> Unit,
     onOpenRecording: ((String?) -> Unit)? = null,
 ) {
-    val runtime = rememberDesktopLibraryRuntime(graph)
+    val runtime = rememberSharedOrCreateDesktopLibraryRuntime(graph)
     val noticeController = LocalInfinityNoticeController.current
     var recordingOpen by rememberSaveable { mutableStateOf(false) }
     var recordingDocId by rememberSaveable { mutableStateOf<String?>(null) }

@@ -14,9 +14,11 @@ import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import com.promenar.infinity.data.story.storage.StoryTurnCommitEntity
+import com.promenar.infinity.data.sync.realtime.domain.LARGE_PAYLOAD_PAGE_SIZE
 import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
 import com.promenar.infinity.data.sync.realtime.domain.LocalCaptureRequests
 import com.promenar.infinity.data.sync.realtime.domain.RealtimeSyncDomainRegistry
+import com.promenar.infinity.data.sync.realtime.domain.messageTable
 import com.promenar.infinity.data.sync.realtime.store.RoomPeerTrustStore
 import com.promenar.infinity.data.sync.realtime.store.RoomSyncOpLogStore
 import com.promenar.infinity.data.sync.realtime.store.SecretPayloadAead
@@ -33,6 +35,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -62,6 +65,40 @@ class RealtimeSyncBridgeAndSeederTest {
         immediate.request(setOf(SyncDomain.MESSAGE))
         immediate.request(SyncDomain.entries.toSet())
         assertThat(immediate.next()).containsExactlyElementsIn(SyncDomain.entries)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `立即捕获打断防抖且合并已排队领域`() = runTest {
+        val requests = LocalCaptureRequests(250)
+        val capture = async { requests.next() }
+        requests.request(setOf(SyncDomain.MESSAGE))
+        advanceTimeBy(100)
+        assertThat(capture.isCompleted).isFalse()
+        requests.request(setOf(SyncDomain.CREDENTIALS), immediately = true)
+        runCurrent()
+        assertThat(capture.isCompleted).isTrue()
+        assertThat(capture.await()).containsExactly(SyncDomain.MESSAGE, SyncDomain.CREDENTIALS)
+    }
+
+    @Test
+    fun `普通消息以十六行分批读取且分页锚点不丢行`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.database.sessionDao().insert(SessionEntity("s", "a", createdAt = 1, updatedAt = 1))
+            val count = LARGE_PAYLOAD_PAGE_SIZE * 2 + 1
+            repeat(count) { index ->
+                f.database.messageDao().insert(MessageEntity("消息$index", "s", "user", "正文", createdAt = index.toLong()))
+            }
+            var anchor = Long.MIN_VALUE
+            val pages = List(3) {
+                messageTable.page(f.database, anchor, LARGE_PAYLOAD_PAGE_SIZE).also { anchor = it.last().first }
+            }
+            assertThat(pages.map { it.size }).containsExactly(16, 16, 1).inOrder()
+            assertThat(pages.flatten().map { (_, row) -> row["id"] })
+                .containsExactlyElementsIn(List(count) { JsonPrimitive("消息$it") }).inOrder()
+            assertThat(messageTable.page(f.database, anchor, LARGE_PAYLOAD_PAGE_SIZE)).isEmpty()
+            assertThat(messageTable.page(f.database, Long.MIN_VALUE)).hasSize(count)
+        }
     }
 
     @Test

@@ -349,10 +349,13 @@ class StoryTurnDomainApplier : DomainApplier {
             artifactTable.upsert(db, artifact, immutable = true)
             db.restoreArtifactSources(artifact, value.room, value.id)
         }
-        db.executeBoundSql(
-            "UPDATE story_rooms SET active_head_message_id = ? WHERE session_id = ? AND active_head_message_id IS NULL",
-            arrayOf(value.id, value.room),
-        )
+        if (previous == null) {
+            db.executeBoundSql(
+                """UPDATE story_rooms SET active_head_message_id = ?, head_revision = head_revision + 1
+                   WHERE session_id = ? AND (active_head_message_id IS NULL OR active_head_message_id = ?)""",
+                arrayOf(value.id, value.room, value.parent),
+            )
+        }
         return MergeResult.MERGED
     }
 }

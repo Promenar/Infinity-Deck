@@ -40,9 +40,13 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.unit.IntOffset
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -1764,6 +1768,9 @@ private fun ChatScreenContentBody(
                 label = "chat_generating_bottom",
             )
             val focusManager = LocalFocusManager.current
+            val animationsEnabled = rememberAnimationsEnabled()
+            val chatFadeInSpec = if (animationsEnabled) ChatItemFadeIn else null
+            val chatFadeOutSpec = if (animationsEnabled) ChatItemFadeOut else null
             // 毛玻璃顶栏与浮岛：未开壁纸时由列表独立录进背景来源，开启壁纸后由外层壁纸+列表容器统一录制。
             LazyColumn(
                 state = listState,
@@ -1829,7 +1836,7 @@ private fun ChatScreenContentBody(
                     val groupSecrets = secretsByGroup[idx]
                     Column(
                         Modifier
-                            .animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = null)
+                            .animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = null)
                             .padding(top = spacing.beforeDp.dp),
                     ) {
                     CompositionLocalProvider(LocalMessageQuoteActions provides quoteActions, LocalPlanCallSnapshots provides planSnapshots) {
@@ -1933,7 +1940,7 @@ private fun ChatScreenContentBody(
 
                 if (showCompressionFeedback) {
                     item(key = "summary_card") {
-                        Box(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                        Box(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = chatFadeOutSpec)) {
                             ContextCompactionFeedback(
                                 state = compressionState,
                                 onDismiss = actions.onDismissCompressionResult,
@@ -1950,7 +1957,7 @@ private fun ChatScreenContentBody(
                     val questionIdentity = visiblePendingQuestionIdentity
                         ?: askUserStateKey(question.sessionId, question.assistantMessageId, question.toolCallId)
                     item(key = askUserListItemKey(questionIdentity)) {
-                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = chatFadeOutSpec)) {
                             Column {
                                 val questionLiveStep = liveStep?.takeIf { it.kind == LiveStepKind.QUESTION }
                                 if (questionLiveStep != null) LiveWaitBadge(questionLiveStep)
@@ -1983,7 +1990,7 @@ private fun ChatScreenContentBody(
                     val pending = visiblePendingSecretInput
                     val secretIdentity = visiblePendingSecretIdentity ?: secretInputStateKey(pending)
                     item(key = secretInputListItemKey(secretIdentity)) {
-                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = chatFadeOutSpec)) {
                             val submission = state.secretInputSubmission?.takeIf { it.toolCallId == pending.toolCallId }
                             SecretInputCard(
                                 pending = pending,
@@ -2016,7 +2023,7 @@ private fun ChatScreenContentBody(
                     val branchIdentity = visiblePendingBranchIdentity
                         ?: "${pending.sessionId}:${pending.assistantMessageId}:${pending.toolCallId}"
                     item(key = "branch_plan:$branchIdentity") {
-                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = chatFadeOutSpec)) {
                             BranchPlanCard(
                                 pending = pending,
                                 enabled = resolvingBranchPlan != pending.toolCallId,
@@ -2041,7 +2048,7 @@ private fun ChatScreenContentBody(
                 if (activeSubmission != null) {
                     val submitting = activeSubmission
                     item(key = "interactive_submission") {
-                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = chatFadeOutSpec)) {
                             val midRunAsync = submitting.isAsync && uiState.isGenerating
                             val title = when (submitting.kind) {
                                 InteractiveSubmissionKind.ASK_USER -> stringResource(
@@ -2065,7 +2072,7 @@ private fun ChatScreenContentBody(
                 if (activeApprovalRequest != null) {
                     val request = activeApprovalRequest
                     item(key = "approval_request") {
-                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = chatFadeOutSpec)) {
                             Column {
                                 val approvalLiveStep = liveStep?.takeIf { it.kind == LiveStepKind.APPROVAL }
                                 if (approvalLiveStep != null) LiveWaitBadge(approvalLiveStep)
@@ -2168,7 +2175,7 @@ private fun ChatScreenContentBody(
                 // 子代理在原地挂起等待；按子代理分组，每组一张分组卡。
                 subagentApprovalGroups.forEach { group ->
                     item(key = "subagent_approval_${group.first().subagentIndex}_${group.first().id}") {
-                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = chatFadeOutSpec)) {
                             SubagentApprovalGroup(group, onResolve = actions.onResolveSubagentApproval)
                         }
                     }
@@ -3996,6 +4003,10 @@ internal fun ChatComposerAttachments(
     val editDescription = stringResource(Res.string.annotation_cd_edit_image)
     val removeDescription = stringResource(Res.string.chat_cd_remove_document)
     val domainColors = MaterialTheme.infinityDomainColors
+    val animationsEnabled = rememberAnimationsEnabled()
+    val attachFadeInSpec = if (animationsEnabled) tween<Float>(InfinityMotion.DurationMedium) else null
+    val attachPlacementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null
+    val attachFadeOutSpec = if (animationsEnabled) tween<Float>(InfinityMotion.DurationShort) else null
     // 同一张图可能被选两次，按出现次序区分，保证删除一张时其余缩略图平滑补位。
     val imageKeys = remember(imageUris) {
         val seen = HashMap<String, Int>()
@@ -4009,7 +4020,7 @@ internal fun ChatComposerAttachments(
     ) {
         items(imageUris.size, key = { imageKeys[it] }) { index ->
             val annotationKind = imageAnnotationKinds.getOrNull(index)
-            Box(Modifier.animateItem().size(56.dp)) {
+            Box(Modifier.animateItem(fadeInSpec = attachFadeInSpec, placementSpec = attachPlacementSpec, fadeOutSpec = attachFadeOutSpec).size(56.dp)) {
                 coil3.compose.AsyncImage(
                     model = imageUris[index].toImageModel(),
                     contentDescription = stringResource(Res.string.chat_cd_selected_image),
@@ -4064,7 +4075,7 @@ internal fun ChatComposerAttachments(
             val maxCardWidth = if (LocalDensity.current.fontScale > 1.3f) 280.dp else 224.dp
             Box(
                 modifier = Modifier
-                    .animateItem()
+                    .animateItem(fadeInSpec = attachFadeInSpec, placementSpec = attachPlacementSpec, fadeOutSpec = attachFadeOutSpec)
                     .heightIn(min = 56.dp)
                     .widthIn(min = 164.dp, max = maxCardWidth)
                     .clip(InfinityShapeTokens.Medium)
@@ -4152,7 +4163,7 @@ internal fun ChatComposerAttachments(
         }
         if (isImporting) {
             item(key = "document_importing") {
-                Box(Modifier.animateItem().size(56.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), contentAlignment = Alignment.Center) {
+                Box(Modifier.animateItem(fadeInSpec = attachFadeInSpec, placementSpec = attachPlacementSpec, fadeOutSpec = attachFadeOutSpec).size(56.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), contentAlignment = Alignment.Center) {
                     InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
             }

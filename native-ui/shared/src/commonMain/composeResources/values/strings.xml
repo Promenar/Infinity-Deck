@@ -2706,6 +2706,16 @@
     <string name="sync_rt_peer_syncing_detail">Reconciling changes…</string>
     <string name="sync_rt_peer_action_sync_now">Sync Now</string>
     <string name="sync_rt_peer_action_sync_short">Sync</string>
+    <string name="sync_rt_peer_checking">Checking…</string>
+    <string name="sync_rt_peer_reconnecting">Link lost</string>
+    <string name="sync_rt_peer_btn_checking">Checking…</string>
+    <string name="sync_rt_peer_btn_reconnecting">Reconnecting…</string>
+    <string name="sync_rt_peer_btn_retry">Retry</string>
+    <string name="sync_rt_peer_feedback_uptodate">Up to date</string>
+    <string name="sync_rt_peer_feedback_synced">Synced</string>
+    <string name="sync_rt_peer_feedback_reconnecting">Reconnecting…</string>
+    <string name="sync_rt_peer_feedback_offline">No link</string>
+    <string name="sync_rt_peer_feedback_failed">Check failed</string>
     <string name="sync_rt_peer_action_pause">Pause</string>
     <string name="sync_rt_peer_action_resume">Resume</string>
     <string name="sync_rt_peer_action_unpair">Unpair</string>

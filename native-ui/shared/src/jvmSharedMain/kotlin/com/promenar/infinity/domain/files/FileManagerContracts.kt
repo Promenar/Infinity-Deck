@@ -364,4 +364,6 @@ interface FileManagerServices {
     val operations: FileOperations
     val pins: PinnedFolderStore
     val explorerSearch: ExplorerSearch? get() = null
+    /** 远端实时同步落盘文件/工作区变更后的静默刷新信号。 */
+    val remoteInvalidations: Flow<Unit> get() = kotlinx.coroutines.flow.emptyFlow()
 }

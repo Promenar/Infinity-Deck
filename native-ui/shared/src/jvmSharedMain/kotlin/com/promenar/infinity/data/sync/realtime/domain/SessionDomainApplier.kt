@@ -5,6 +5,7 @@ import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.isInPlatformDatabaseTransaction
 import com.promenar.infinity.data.local.db.withReadSql
+import com.promenar.infinity.data.repository.ASYNC_PAIR_PREFIX
 import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.data.session.RoomSessionDeletionTransaction
 import com.promenar.infinity.data.sync.realtime.*
@@ -309,6 +310,20 @@ class MessageDomainApplier : DomainApplier {
                 !db.messagePresent(mutation.entityId, parent)) return MergeResult.IDEMPOTENT_NOOP
             db.missingMessageDependency(row)?.let { return db.awaitDependency(mutation, it) }
             db.mergeMessage(row)
+            val call = row["toolCallId"].textValue()
+            if (row["role"].textValue() == "tool" && !call.isNullOrBlank() &&
+                !mutation.recordKey.startsWith(ASYNC_PAIR_PREFIX) && (row["isArchived"]?.integerValue() ?: 0L) == 0L &&
+                db.exists(
+                    """SELECT 1 FROM tool_execution_ledger WHERE session_id = ? AND tool_call_id = ?
+                       AND status IN ('WAITING_INPUT', 'INPUT_ANSWERED')""",
+                    mutation.entityId, call,
+                )
+            ) {
+                val sessionUpdatedAt = db.sessionDao().getById(mutation.entityId)?.updatedAt ?: 0L
+                val updatedAt = maxOf(row["createdAt"].integerValue(), sessionUpdatedAt)
+                InteractiveInputReconciler(db) { updatedAt }
+                    .reconcileInTransaction(setOf(mutation.entityId), preferredResultMessageId = mutation.recordKey)
+            }
         }
         db.retargetDependencies(
             recordDependency(SyncDomain.STORY_TURN, mutation.entityId, "commit:${mutation.recordKey}"),
@@ -343,7 +358,8 @@ internal val terminalLedgerStatuses = setOf(
     ToolLedgerStatus.SUCCEEDED, ToolLedgerStatus.FAILED, ToolLedgerStatus.REJECTED,
     ToolLedgerStatus.CANCELLED, ToolLedgerStatus.TIMED_OUT,
 ).map { it.name }.toSet()
-internal val reconciledLedgerStatuses = terminalLedgerStatuses + setOf("WAITING_INPUT", "INPUT_ANSWERED", "PENDING_APPROVAL")
+internal val interactiveLedgerStatuses = setOf("WAITING_INPUT", "INPUT_ANSWERED", "PENDING_APPROVAL")
+internal val reconciledLedgerStatuses = terminalLedgerStatuses + interactiveLedgerStatuses
 
 enum class ToolIntentKind { ANSWER, APPROVE, REJECT }
 
@@ -411,17 +427,25 @@ class ToolLedgerDomainApplier : DomainApplier {
         val (session, assistant, call) = ToolLedgerKey.decode(mutation.entityId)
         val existing = ledgerTable.read(db, session, assistant, call)
         val previous = db.ledgerState(mutation.entityId)
-        if (previous != null && previous["ownerDeviceId"].requiredText() != mutation.version.writerId.value) return MergeResult.IDEMPOTENT_NOOP
+        val foreignOwner = previous != null && previous["ownerDeviceId"].requiredText() != mutation.version.writerId.value
         if (mutation.deletedAtMs != null) {
+            if (foreignOwner) return MergeResult.IDEMPOTENT_NOOP
             ledgerTable.delete(db, session, assistant, call)
             return MergeResult.MERGED
         }
         val obj = mutation.json().objectValue()
         val status = obj["status"].requiredText()
-        if (previous != null && obj["requestRevision"].integerValue() < previous["requestRevision"].integerValue()) {
+        val oldStatus = previous?.get("status").textValue()
+        val revision = obj["requestRevision"].integerValue()
+        val oldRevision = previous?.get("requestRevision")?.integerValue() ?: 0L
+        if (foreignOwner) {
+            val terminalTakeover = oldStatus in interactiveLedgerStatuses && status in terminalLedgerStatuses
+            val answeredTakeover = oldStatus == "WAITING_INPUT" && status == "INPUT_ANSWERED" && revision > oldRevision
+            if (!terminalTakeover && !answeredTakeover) return MergeResult.IDEMPOTENT_NOOP
+        } else if (revision < oldRevision) {
             return MergeResult.IDEMPOTENT_NOOP
         }
-        if ((existing?.get("status").textValue() in terminalLedgerStatuses || previous?.get("status").textValue() in terminalLedgerStatuses) &&
+        if ((existing?.get("status").textValue() in terminalLedgerStatuses || oldStatus in terminalLedgerStatuses) &&
             status !in terminalLedgerStatuses) return MergeResult.IDEMPOTENT_NOOP
         if (mutation.isCapturedLocalWrite()) return MergeResult.MERGED
         if (db.hasSyncTombstone(SyncDomain.SESSION, session, ENTITY_DELETE) ||

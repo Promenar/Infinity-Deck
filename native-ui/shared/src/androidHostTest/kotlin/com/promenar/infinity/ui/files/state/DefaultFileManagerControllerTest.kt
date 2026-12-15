@@ -5,7 +5,10 @@ import com.promenar.infinity.domain.files.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -21,7 +24,95 @@ class DefaultFileManagerControllerTest {
         locations: MutableStateFlow<List<FileLocation>> = MutableStateFlow(listOf(location())),
         initial: FileRef? = null,
         preferences: FileManagerPreferences? = null,
-    ) = DefaultFileManagerController(backgroundScope, services, locations, initial, StandardTestDispatcher(testScheduler), preferences)
+        remoteInvalidations: Flow<Unit> = emptyFlow(),
+    ) = DefaultFileManagerController(
+        backgroundScope, services, locations, initial, StandardTestDispatcher(testScheduler), preferences, remoteInvalidations,
+    )
+
+    @Test fun `远端通知防抖并静默刷新且保留预览`() = runTest {
+        val services = FakeFileServices()
+        val root = FileRef("library", "/")
+        val original = file("/a.txt")
+        val added = file("/b.txt")
+        services.operations.listings[root] = listOf(original)
+        val invalidations = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
+        val controller = controller(services, remoteInvalidations = invalidations)
+        runCurrent()
+        controller.showPreview(original)
+        runCurrent()
+        val preview = controller.state.value.previewItem
+        val release = CompletableDeferred<Unit>()
+        services.operations.listHandler = { release.await(); listOf(original, added) }
+        invalidations.tryEmit(Unit)
+        runCurrent()
+        advanceTimeBy(150)
+        invalidations.tryEmit(Unit)
+        runCurrent()
+        advanceTimeBy(299)
+        runCurrent()
+        assertThat(services.operations.listCalls).containsExactly(root)
+        advanceTimeBy(1)
+        runCurrent()
+        assertThat(services.operations.listCalls).hasSize(2)
+        assertThat(controller.state.value.loading).isFalse()
+        release.complete(Unit)
+        runCurrent()
+        assertThat(controller.state.value.items).containsExactly(original, added)
+        assertThat(controller.state.value.previewItem).isSameInstanceAs(preview)
+    }
+
+    @Test fun `远端通知不打断搜索多选或已有目录加载`() = runTest {
+        val services = FakeFileServices()
+        val root = FileRef("library", "/")
+        val item = file("/a.txt")
+        services.operations.listings[root] = listOf(item)
+        val invalidations = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val controller = controller(services, remoteInvalidations = invalidations)
+        runCurrent()
+        controller.startSearch()
+        invalidations.tryEmit(Unit)
+        advanceTimeBy(301)
+        runCurrent()
+        assertThat(controller.state.value.search).isNotNull()
+        controller.closeSearch()
+        controller.toggleSelection(item)
+        invalidations.tryEmit(Unit)
+        advanceTimeBy(301)
+        runCurrent()
+        assertThat(controller.state.value.selection).containsExactly(item.ref.path)
+        assertThat(services.operations.listCalls).containsExactly(root)
+
+        val release = CompletableDeferred<Unit>()
+        services.operations.listHandler = { release.await(); listOf(item) }
+        controller.refresh()
+        runCurrent()
+        invalidations.tryEmit(Unit)
+        advanceTimeBy(301)
+        runCurrent()
+        assertThat(services.operations.listCalls).hasSize(2)
+        release.complete(Unit)
+        runCurrent()
+    }
+
+    @Test fun `静默刷新访问失败时保留列表与预览`() = runTest {
+        val services = FakeFileServices()
+        val item = file("/a.txt")
+        services.operations.listings[FileRef("library", "/")] = listOf(item)
+        val invalidations = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val controller = controller(services, remoteInvalidations = invalidations)
+        runCurrent()
+        controller.showPreview(item)
+        runCurrent()
+        val before = controller.state.value
+        services.operations.listHandler = { error("远端目录读取失败") }
+
+        invalidations.tryEmit(Unit)
+        advanceTimeBy(301)
+        runCurrent()
+
+        assertThat(services.operations.listCalls).hasSize(2)
+        assertThat(controller.state.value).isEqualTo(before)
+    }
 
     @Test fun `目录切换取消旧加载且过期结果不能覆盖`() = runTest {
         val services = FakeFileServices()

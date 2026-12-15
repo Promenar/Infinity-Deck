@@ -5,8 +5,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -692,6 +696,13 @@ internal fun TheaterStateBoardTab(
                 } else {
                     Modifier
                 }
+                val itemFadeInSpec = if (animationsEnabled) tween<Float>(InfinityMotion.DurationMedium) else null
+                val itemPlacementSpec = if (animationsEnabled) {
+                    spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold)
+                } else {
+                    null
+                }
+                val itemFadeOutSpec = if (animationsEnabled) tween<Float>(InfinityMotion.DurationShort) else null
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
@@ -700,7 +711,7 @@ internal fun TheaterStateBoardTab(
                 ) {
                     if (showShared) {
                         item(key = "shared-board") {
-                            Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                            Box(modifier = Modifier.animateItem(fadeInSpec = itemFadeInSpec, placementSpec = itemPlacementSpec, fadeOutSpec = itemFadeOutSpec).then(cardMotionModifier)) {
                                 WorldPublicStateCard(
                                     title = sharedTitle,
                                     fields = stateBoard.shared.fields,
@@ -720,7 +731,7 @@ internal fun TheaterStateBoardTab(
 
                     if (showPlayer) {
                         item(key = "player-board") {
-                            Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                            Box(modifier = Modifier.animateItem(fadeInSpec = itemFadeInSpec, placementSpec = itemPlacementSpec, fadeOutSpec = itemFadeOutSpec).then(cardMotionModifier)) {
                                 val playerTarget = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
                                 PlayerPrivateStateCard(
                                     title = playerCardTitle,
@@ -743,7 +754,7 @@ internal fun TheaterStateBoardTab(
                         val isGm = seat?.kind == "GM"
                         val cardTitle = seat?.displayName ?: card.partition.title
                         val cardTarget = StoryStateTarget.Card(card.ownerId)
-                        Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                        Box(modifier = Modifier.animateItem(fadeInSpec = itemFadeInSpec, placementSpec = itemPlacementSpec, fadeOutSpec = itemFadeOutSpec).then(cardMotionModifier)) {
                             ActorTieredStateCard(
                                 title = cardTitle,
                                 card = card,
@@ -774,7 +785,7 @@ internal fun TheaterStateBoardTab(
 
                     if (selectedFilter == "ALL" && (rules.isNotEmpty() || isDirectorView)) {
                         item(key = "micro-rules-card") {
-                            Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                            Box(modifier = Modifier.animateItem(fadeInSpec = itemFadeInSpec, placementSpec = itemPlacementSpec, fadeOutSpec = itemFadeOutSpec).then(cardMotionModifier)) {
                                 TheaterMicroRulesCard(
                                     rules = rules,
                                     fieldOptions = ruleFieldOptions,
