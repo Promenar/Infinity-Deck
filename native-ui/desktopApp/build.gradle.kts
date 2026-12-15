@@ -45,8 +45,10 @@ abstract class AppMacNativeDirArguments : CommandLineArgumentProvider {
 val sharedMacNativeDirectory = project(":shared").layout.buildDirectory.dir("generated/macosNative/native/macos-arm64")
 val isMacOsHost = providers.systemProperty("os.name").orNull?.startsWith("Mac") == true
 
+val runDebugProperty = providers.systemProperty("infinity.debug").orElse("true")
 tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
     dependsOn(":shared:buildMacNativeDylibs")
+    systemProperty("infinity.debug", runDebugProperty.get())
     if (isMacOsHost) {
         jvmArgumentProviders.add(objects.newInstance<AppMacNativeDirArguments>().apply {
             nativeDirectory.set(sharedMacNativeDirectory)
@@ -92,7 +94,7 @@ compose.desktop.application {
         targetFormats(TargetFormat.Dmg)
         packageName = "Infinity Deck"
         // Apple jpackage 要求 CFBundleShortVersionString 首段整数 >= 1，采用 1.<次>.<补丁> 对应 v0.<次>.<补丁> 内核线。
-        packageVersion = "1.123.0"
+        packageVersion = "1.123.1"
         modules("java.logging", "java.naming", "java.net.http", "java.management", "java.security.jgss", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.unsupported")
         macOS {
             bundleID = "com.promenar.infinity.desktop"

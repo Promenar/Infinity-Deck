@@ -62,6 +62,40 @@ class OnboardingStateStoreTest {
     }
 
     @Test
+    fun `实时同步从每个未完成步骤结算并持久化清除检查点`() {
+        for (step in OnboardingStep.entries.filter { it != OnboardingStep.COMPLETED }) {
+            val language = if (step == OnboardingStep.LANGUAGE) null else "en"
+            val preferences = context.getSharedPreferences(OnboardingStateStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            val legacy = context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
+            assertThat(legacy.edit().clear().commit()).isTrue()
+            assertThat(preferences.edit().clear()
+                .putString("step", step.name)
+                .putString("language", language)
+                .putString("provider_id", "provider")
+                .putString("model_id", "model")
+                .putString("agent_id", "agent")
+                .putString("session_id", "session")
+                .putString("restore_tx_id", "tx")
+                .commit()).isTrue()
+            val wizard = store(linuxOffered = true)
+            assertThat(wizard.state.value.step).isEqualTo(step)
+
+            assertThat(wizard.settleRealtimeSync()).isTrue()
+
+            val completed = OnboardingState(step = OnboardingStep.COMPLETED, languageCode = language)
+            assertThat(wizard.state.value).isEqualTo(completed)
+            assertThat(wizard.stagedRestoreTxId).isNull()
+            assertThat(preferences.all.keys).containsNoneOf("provider_id", "model_id", "agent_id", "session_id", "restore_tx_id")
+            val restarted = store(linuxOffered = true)
+            assertThat(restarted.state.value).isEqualTo(completed)
+            assertThat(restarted.stagedRestoreTxId).isNull()
+            assertThat(legacy.getBoolean("has_shown_welcome", false)).isTrue()
+            assertThat(restarted.settleRealtimeSync()).isFalse()
+            assertThat(restarted.state.value).isEqualTo(completed)
+        }
+    }
+
+    @Test
     fun `无模型时保持阻断且仅有效模型可推进到Agent`() {
         val store = store()
         assertThat(store.selectLanguage("en")).isTrue()

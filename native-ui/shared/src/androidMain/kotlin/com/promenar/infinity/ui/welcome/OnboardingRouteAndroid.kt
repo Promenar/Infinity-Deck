@@ -102,7 +102,14 @@ internal fun OnboardingRoute(
     val candidates = onboardingModelCandidates(allModels, onboarding.providerId)
     val hiddenCount = allModels.count { it.providerId == onboarding.providerId } - candidates.size
 
-    LaunchedEffect(onboarding.step) { errorMessage = null }
+    LaunchedEffect(onboarding.step) {
+        errorMessage = null
+        if (onboarding.step == OnboardingStep.COMPLETED &&
+            navController.currentDestination?.route == NavDestinations.WELCOME
+        ) {
+            completeOnboardingToMain(navController)
+        }
+    }
     LaunchedEffect(onboarding.step, onboarding.providerId) {
         val providerId = onboarding.providerId
         // 恢复到选模型步骤而本地还没有模型时补一次同步；连接成功时已经同步过。

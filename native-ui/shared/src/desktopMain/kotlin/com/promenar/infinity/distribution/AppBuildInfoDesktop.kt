@@ -1,14 +1,14 @@
 package com.promenar.infinity.distribution
 
 actual object AppBuildInfo {
-    actual val debug: Boolean get() = System.getProperty("infinity.debug")?.toBooleanStrictOrNull() ?: true
-    actual val versionCode: Int = 351
-    actual val versionName: String = "0.118.2-beta"
+    actual val debug: Boolean get() = System.getProperty("infinity.debug")?.toBooleanStrictOrNull() ?: false
+    actual val versionCode: Int = DesktopGeneratedBuildInfo.VERSION_CODE
+    actual val versionName: String = DesktopGeneratedBuildInfo.VERSION_NAME
     actual val distribution: String = "desktop"
     actual val allFilesAccessAvailable: Boolean = true
     actual val exactAlarmAvailable: Boolean = false
     actual val localInferenceAvailable: Boolean = false
-    actual val gitCommitShort: String get() = System.getProperty("infinity.gitCommit") ?: "desktop"
-    actual val githubOAuthClientId: String get() = System.getProperty("infinity.githubOAuthClientId") ?: ""
+    actual val gitCommitShort: String get() = System.getProperty("infinity.gitCommit") ?: DesktopGeneratedBuildInfo.GIT_COMMIT_SHORT
+    actual val githubOAuthClientId: String get() = System.getProperty("infinity.githubOAuthClientId") ?: DesktopGeneratedBuildInfo.GITHUB_OAUTH_CLIENT_ID
     actual val isDesktop: Boolean = true
 }

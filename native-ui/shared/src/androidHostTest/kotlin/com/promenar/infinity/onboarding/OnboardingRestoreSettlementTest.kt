@@ -1,5 +1,6 @@
 package com.promenar.infinity.onboarding
 
+import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -8,6 +9,14 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.CredentialUpdate
+import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.remote.protocol.ProtocolType
+import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import com.promenar.infinity.data.sync.realtime.MemoryRealtimeSecrets
+import com.promenar.infinity.data.sync.realtime.PeerTrustState
+import com.promenar.infinity.data.sync.realtime.store.SyncPairedPeerEntity
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.initialOnboardingDestination
 import kotlinx.coroutines.runBlocking
@@ -21,21 +30,28 @@ import org.robolectric.RobolectricTestRunner
 class OnboardingRestoreSettlementTest {
     private lateinit var context: Context
     private lateinit var database: InfinityDatabase
+    private lateinit var providers: ProviderManager
     private val persistedLanguages = mutableListOf<String>()
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences(OnboardingStateStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .edit().clear().commit()
-        context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
-            .edit().clear().commit()
+        for (name in listOf(
+            OnboardingStateStore.PREFERENCES_NAME, "infinity_prefs", "infinity_provider", "infinity_settings",
+            "infinity_provider_status",
+        )) {
+            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
         persistedLanguages.clear()
         database = Room.inMemoryDatabaseBuilder(context, InfinityDatabase::class.java).build()
+        providers = ProviderManager.createForTest(context as Application, MemoryRealtimeSecrets())
     }
 
     @After
-    fun tearDown() = database.close()
+    fun tearDown() {
+        providers.close()
+        database.close()
+    }
 
     private fun store(linuxOffered: Boolean = false) = OnboardingStateStore(context, linuxOffered)
 
@@ -223,6 +239,130 @@ class OnboardingRestoreSettlementTest {
         assertThat(store().state.value).isEqualTo(checkpoint)
         assertThat(context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
             .getBoolean("has_shown_welcome", false)).isFalse()
+    }
+
+    @Test
+    fun `实时同步无已配对设备时已有本地业务数据也不结算`() = runBlocking {
+        val wizard = providerStep()
+        saveProvider(ProtocolType.OpenAI_ChatCompletions)
+        database.agentDao().insert(AgentEntity("agent", "用户智能体", createdAt = 1))
+        database.sessionDao().insert(SessionEntity("session", "agent", createdAt = 1, updatedAt = 1))
+
+        assertThat(settleOnboardingFromRealtimeSync(wizard, database, providers)).isFalse()
+        assertThat(wizard.state.value.step).isEqualTo(OnboardingStep.PROVIDER)
+    }
+
+    @Test
+    fun `仅有有效或暂停对端及系统数据时不结算`() = runBlocking {
+        val wizard = providerStep()
+        saveProvider(ProtocolType.Local)
+        providers.addModel(ModelInfo("未启用模型", "disabled-model", "", enabled = false))
+        for (agentId in listOf("", " ", "system", "__system__", "__preset__")) {
+            database.agentDao().insert(AgentEntity(agentId, "系统智能体", createdAt = 1))
+        }
+        val systemSessions = listOf(
+            "__library__" to "__system__",
+            "__internal__" to "agent",
+            "system-session" to "system",
+            "internal-agent-session" to "__system__",
+        )
+        for ((id, agentId) in systemSessions) {
+            database.sessionDao().insert(SessionEntity(id, agentId, createdAt = 1, updatedAt = 1))
+        }
+
+        for (state in listOf(PeerTrustState.ACTIVE, PeerTrustState.PAUSED)) {
+            savePeer(state)
+            assertThat(settleOnboardingFromRealtimeSync(wizard, database, providers)).isFalse()
+            assertThat(wizard.state.value.step).isEqualTo(OnboardingStep.PROVIDER)
+        }
+    }
+
+    @Test
+    fun `已配对且仅同步到提供商即可结算`() = runBlocking {
+        saveProvider(ProtocolType.OpenAI_ChatCompletions)
+        assertRealtimeSyncSettles(PeerTrustState.ACTIVE)
+    }
+
+    @Test
+    fun `暂停对端且仅有已启用模型时可从存量数据结算`() = runBlocking {
+        providers.addModel(ModelInfo("已启用模型", "enabled-model", "", enabled = true))
+        assertRealtimeSyncSettles(PeerTrustState.PAUSED)
+    }
+
+    @Test
+    fun `已配对且仅同步到用户智能体即可结算`() = runBlocking {
+        database.agentDao().insert(AgentEntity("agent", "用户智能体", createdAt = 1))
+        assertRealtimeSyncSettles(PeerTrustState.ACTIVE)
+    }
+
+    @Test
+    fun `已配对且仅同步到用户会话即可结算`() = runBlocking {
+        database.sessionDao().insert(SessionEntity("session", "agent", createdAt = 1, updatedAt = 1))
+        assertRealtimeSyncSettles(PeerTrustState.ACTIVE)
+    }
+
+    @Test
+    fun `已配对且仅同步到剧场房间即可结算`() = runBlocking {
+        database.storyRoomDao().createRoom(
+            SessionEntity("room", "__theater__", createdAt = 1, updatedAt = 1),
+            StoryRoomEntity(
+                sessionId = "room",
+                playerSnapshotJson = "{}",
+                perspectiveMode = "DIRECTOR",
+                schedulingMode = "MANUAL",
+                createdAt = 1,
+                updatedAt = 1,
+            ),
+        )
+        assertThat(database.sessionDao().getAll()).isEmpty()
+        assertRealtimeSyncSettles(PeerTrustState.ACTIVE)
+    }
+
+    @Test
+    fun `已撤销或未完成信任的对端即使有数据也不结算`() = runBlocking {
+        val wizard = providerStep()
+        saveProvider(ProtocolType.OpenAI_ChatCompletions)
+
+        for (state in PeerTrustState.entries.filter { it !in setOf(PeerTrustState.ACTIVE, PeerTrustState.PAUSED) }) {
+            savePeer(state)
+            assertThat(settleOnboardingFromRealtimeSync(wizard, database, providers)).isFalse()
+            assertThat(wizard.state.value.step).isEqualTo(OnboardingStep.PROVIDER)
+        }
+    }
+
+    private fun saveProvider(protocol: ProtocolType) {
+        providers.updateMainProvider(protocol, "https://provider.invalid", CredentialUpdate.Preserve, model = "")
+    }
+
+    private fun providerStep(): OnboardingStateStore = store().also {
+        assertThat(it.selectLanguage("zh")).isTrue()
+        assertThat(it.state.value.step).isEqualTo(OnboardingStep.PROVIDER)
+    }
+
+    private suspend fun savePeer(state: PeerTrustState) {
+        database.realtimeSyncDao().putPairedPeer(
+            SyncPairedPeerEntity(
+                deviceId = "a".repeat(64),
+                spkiSha256 = ByteArray(32),
+                state = state.code,
+                trustGeneration = 1,
+                pairId = null,
+                transcriptHash = null,
+                pairExpiresAtMs = null,
+                displayName = "测试对端",
+                platform = "桌面",
+                updatedAtMs = 1,
+            ),
+        )
+    }
+
+    private suspend fun assertRealtimeSyncSettles(state: PeerTrustState) {
+        val wizard = providerStep()
+        savePeer(state)
+
+        assertThat(settleOnboardingFromRealtimeSync(wizard, database, providers)).isTrue()
+        assertThat(wizard.state.value).isEqualTo(OnboardingState(step = OnboardingStep.COMPLETED, languageCode = "zh"))
+        assertThat(settleOnboardingFromRealtimeSync(wizard, database, providers)).isFalse()
     }
 
     private suspend fun seedFirstChat() {

@@ -3,12 +3,8 @@ package com.promenar.infinity.desktop.shell
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -34,7 +30,6 @@ import com.promenar.infinity.ui.remote.DesktopRemotePage
 import com.promenar.infinity.ui.remote.RemoteSettingsLink
 import com.promenar.infinity.ui.ssh.DesktopSshTerminalScreen
 import com.promenar.infinity.ui.story.DesktopTheaterWorkspaceHost
-import com.promenar.infinity.ui.sync.CrossDeviceSyncScreen
 import com.promenar.infinity.ui.sync.DesktopSyncQrScannerCard
 import com.promenar.infinity.ui.sync.RealtimeQrPairingDialog
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -179,38 +174,6 @@ fun DesktopRecordingHost(
         incomingRevision = incomingRevision,
         onNotice = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message) },
     )
-}
-
-/**
- * macOS 桌面端「跨设备同步（`--workspace sync` / ⌘K 直达入口）」生产总装宿主：
- * 直接挂载真实共享 [CrossDeviceSyncScreen]，连接 [DesktopAppGraph.syncSessionController]。
- */
-@Composable
-fun DesktopCrossDeviceSyncHost(
-    graph: DesktopAppGraph,
-    onBack: () -> Unit = {},
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Box(modifier = Modifier.widthIn(max = 880.dp).fillMaxSize()) {
-            CrossDeviceSyncScreen(
-                controller = graph.syncSessionController,
-                onNavigateBack = onBack,
-                realtimeCoordinator = graph.realtimeSyncCoordinator,
-                scannerContent = { invalidHint, onQrScanned ->
-                    DesktopSyncQrScannerCard(
-                        invalidCodeHint = invalidHint,
-                        onQrScanned = onQrScanned,
-                    )
-                },
-                onRequestHotspotSend = null,
-            )
-        }
-    }
 }
 
 /** 桌面端悬浮监控窗与顶层唤起的局域网实时同步二维码配对弹窗（复用摄像头与图片识别卡片）。 */

@@ -2,7 +2,6 @@ package com.promenar.infinity.desktop
 
 import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.agent.upgradePresetAgentAvatars
-import kotlinx.coroutines.launch
 import com.promenar.infinity.data.artifact.FileSessionArtifacts
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.branch.BranchPlanLedger
@@ -28,6 +27,7 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.media.DesktopMediaMetadataReader
 import com.promenar.infinity.data.media.download.WorkspaceMediaDownloader
 import com.promenar.infinity.data.mediagen.ProductionMediaRuntime
@@ -72,6 +72,7 @@ import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.orchestration.StoryLlmGateway
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.sync.realtime.SyncDomain
 import com.promenar.infinity.data.sync.realtime.domain.DeviceBoundSessionRepository
 import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
 import com.promenar.infinity.data.sync.transport.DesktopSyncLanProvider
@@ -89,6 +90,10 @@ import com.promenar.infinity.domain.storage.ExternalFolderException
 import com.promenar.infinity.domain.trigger.SystemTurnDispatcher
 import com.promenar.infinity.domain.trigger.SystemTurnRequest
 import com.promenar.infinity.infra.util.Sha256Utils
+import com.promenar.infinity.onboarding.OnboardingStateStore
+import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.onboarding.settleOnboardingFromRealtimeSync
+import com.promenar.infinity.onboarding.settleStaleOnboardingFirstChat
 import com.promenar.infinity.platform.DesktopKeyValueStoreFactory
 import com.promenar.infinity.platform.DesktopPlatformAssets
 import com.promenar.infinity.platform.DesktopPlatformPaths
@@ -108,16 +113,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -466,9 +474,8 @@ class DesktopAppGraph private constructor(
                 skillRepository = skillRepository,
             )
         }
-        runCatching {
-            com.promenar.infinity.onboarding.settleStaleOnboardingFirstChat(onboardingStateStore, database)
-        }
+        settleDesktopRealtimeOnboarding(onboardingStateStore, database, providerManager)
+        runCatching { settleStaleOnboardingFirstChat(onboardingStateStore, database) }
         ragRuntime = DesktopWave3RagLibraryRuntime.create(
             database, platformPaths, preferences, providerManager, providerRouter, sessionExecutionGate,
             ensureLibraryRoot = ::ensureLibraryRoot,
@@ -507,7 +514,19 @@ class DesktopAppGraph private constructor(
                 if (revision > 0L) wave4SysSync.skillStoreRepository.reloadSyncedPreferences()
             }
         }
+        workspaceServicesScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            collectDesktopOnboardingRealtimeSync(
+                realtimeSyncCoordinator.remoteAppliedDomains, onboardingStateStore, database, providerManager,
+            )
+        }
         wave4SysSync.startRealtimeWork()
+        workspaceServicesScope.launch {
+            if (onboardingStateStore.state.value.step != OnboardingStep.COMPLETED) {
+                // 协调器完成启动投影后发布已配对对端，补查此次投影落盘的数据。
+                realtimeSyncCoordinator.status.first { it.pairedPeers.isNotEmpty() }
+                settleDesktopRealtimeOnboarding(onboardingStateStore, database, providerManager)
+            }
+        }
         com.promenar.infinity.data.sync.realtime.ChatStoreRemoteSyncBridge(
             database = database,
             sessionRepository = sessionRepository,
@@ -808,6 +827,33 @@ class DesktopAppGraph private constructor(
                 throw failure
             }
         }
+    }
+}
+
+internal suspend fun collectDesktopOnboardingRealtimeSync(
+    remoteAppliedDomains: Flow<Set<SyncDomain>>,
+    store: OnboardingStateStore,
+    database: InfinityDatabase,
+    providerManager: ProviderManager,
+) {
+    remoteAppliedDomains.collect { domains ->
+        if (domains.isNotEmpty() && store.state.value.step != OnboardingStep.COMPLETED) {
+            settleDesktopRealtimeOnboarding(store, database, providerManager)
+        }
+    }
+}
+
+private suspend fun settleDesktopRealtimeOnboarding(
+    store: OnboardingStateStore,
+    database: InfinityDatabase,
+    providerManager: ProviderManager,
+) {
+    try {
+        settleOnboardingFromRealtimeSync(store, database, providerManager)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        InfinityLogger.logError("OnboardingRealtimeSyncSettlement", failure)
     }
 }
 

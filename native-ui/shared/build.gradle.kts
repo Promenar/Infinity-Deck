@@ -274,6 +274,10 @@ abstract class GenerateCurrentRoomSchemaContracts : DefaultTask() {
 abstract class GenerateBuildConfigShim : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
+    abstract val appBuildFile: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
     abstract val linuxRuntimeFile: RegularFileProperty
 
     @get:InputFile
@@ -291,6 +295,7 @@ abstract class GenerateBuildConfigShim : DefaultTask() {
 
     @TaskAction
     fun generate() {
+        val (versionCode, versionName) = parseVersion(appBuildFile.get().asFile)
         val linuxRuntime = LinuxRuntimeInputs.load(linuxRuntimeFile.get().asFile.toPath())
         val packagedPython = PackagedPythonRelease.load(packagedPythonFile.get().asFile.toPath())
         val fields = linkedMapOf(
@@ -298,8 +303,8 @@ abstract class GenerateBuildConfigShim : DefaultTask() {
             "APPLICATION_ID" to quote("com.promenar.infinity.debug"),
             "BUILD_TYPE" to quote("debug"),
             "FLAVOR" to quote("sideload"),
-            "VERSION_CODE" to "351",
-            "VERSION_NAME" to quote("0.118.2-beta"),
+            "VERSION_CODE" to versionCode.toString(),
+            "VERSION_NAME" to quote(versionName),
             "DISTRIBUTION" to quote("sideload"),
             "ALL_FILES_ACCESS_AVAILABLE" to "true",
             "EXACT_ALARM_AVAILABLE" to "true",
@@ -338,6 +343,54 @@ abstract class GenerateBuildConfigShim : DefaultTask() {
     }
 
     private fun quote(value: String): String = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")}\""
+
+    private fun parseVersion(file: File): Pair<Int, String> {
+        val content = file.readText(Charsets.UTF_8)
+        val versionCode = Regex("""versionCode\s*=\s*(\d+)""").find(content)?.groupValues?.get(1)?.toIntOrNull()
+            ?: error("无法从 ${file.path} 解析 versionCode")
+        val versionName = Regex("""versionName\s*=\s*"([^"]+)"""").find(content)?.groupValues?.get(1)
+            ?: error("无法从 ${file.path} 解析 versionName")
+        return versionCode to versionName
+    }
+}
+
+abstract class GenerateDesktopBuildInfo : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val appBuildFile: RegularFileProperty
+
+    @get:Input
+    abstract val gitCommitShort: Property<String>
+
+    @get:Input
+    abstract val githubOAuthClientId: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val content = appBuildFile.get().asFile.readText(Charsets.UTF_8)
+        val versionCode = Regex("""versionCode\s*=\s*(\d+)""").find(content)?.groupValues?.get(1)?.toIntOrNull()
+            ?: error("无法解析 versionCode")
+        val versionName = Regex("""versionName\s*=\s*"([^"]+)"""").find(content)?.groupValues?.get(1)
+            ?: error("无法解析 versionName")
+        fun quote(value: String): String = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")}\""
+        val source = buildString {
+            appendLine("package com.promenar.infinity.distribution")
+            appendLine()
+            appendLine("// 由 Gradle 从 app/build.gradle.kts 自动生成，确保桌面端版本号与发布主线始终单源一致。")
+            appendLine("internal object DesktopGeneratedBuildInfo {")
+            appendLine("    const val VERSION_CODE: Int = $versionCode")
+            appendLine("    const val VERSION_NAME: String = ${quote(versionName)}")
+            appendLine("    const val GIT_COMMIT_SHORT: String = ${quote(gitCommitShort.get())}")
+            appendLine("    const val GITHUB_OAUTH_CLIENT_ID: String = ${quote(githubOAuthClientId.get())}")
+            appendLine("}")
+        }
+        val output = outputDirectory.file("com/promenar/infinity/distribution/DesktopGeneratedBuildInfo.kt").get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(source, Charsets.UTF_8)
+    }
 }
 
 val schemaDirectory = layout.projectDirectory.dir("schemas")
@@ -367,11 +420,21 @@ val oauthClientId = providers.gradleProperty("infinity.githubOAuthClientId").orE
 val buildConfigShim = tasks.register<GenerateBuildConfigShim>("generateBuildConfigShim") {
     group = "build setup"
     description = "生成读取应用安装变体配置的 BuildConfig 桥接类。"
+    appBuildFile.set(androidRoot.file("app/build.gradle.kts"))
     linuxRuntimeFile.set(androidRoot.file("app/linux/linux-runtime.properties"))
     packagedPythonFile.set(androidRoot.file("app/python/python-android.properties"))
     gitCommitShort.set(gitCommit)
     githubOAuthClientId.set(oauthClientId)
     outputDirectory.set(layout.buildDirectory.dir("generated/sources/buildConfigShim"))
+}
+
+val desktopBuildInfo = tasks.register<GenerateDesktopBuildInfo>("generateDesktopBuildInfo") {
+    group = "build setup"
+    description = "从 app/build.gradle.kts 生成桌面端版本与构建元信息，消除手动维护漂移。"
+    appBuildFile.set(androidRoot.file("app/build.gradle.kts"))
+    gitCommitShort.set(gitCommit)
+    githubOAuthClientId.set(oauthClientId)
+    outputDirectory.set(layout.buildDirectory.dir("generated/sources/desktopBuildInfo"))
 }
 
 val recordingInputs = File(gradle.gradleUserHomeDir, "caches/infinity-recording")
@@ -517,6 +580,7 @@ kotlin {
         }
 
         val desktopMain by getting {
+            kotlin.srcDir(desktopBuildInfo.map { it.outputDirectory })
             resources.srcDir(macNativeResourceRoot)
             resources.srcDir(desktopSharedAssetRoot)
         }

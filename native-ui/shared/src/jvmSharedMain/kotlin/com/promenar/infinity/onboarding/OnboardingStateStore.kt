@@ -166,6 +166,11 @@ class OnboardingStateStore private constructor(
         completeAndClearCheckpoints(current)
     }
 
+    fun settleRealtimeSync(): Boolean = synchronized(lock) {
+        val current = _state.value
+        current.step != OnboardingStep.COMPLETED && completeAndClearCheckpoints(current)
+    }
+
     private fun completeAndClearCheckpoints(current: OnboardingState): Boolean {
         val completed = OnboardingState(step = OnboardingStep.COMPLETED, languageCode = current.languageCode)
         val editor = preferences.edit()

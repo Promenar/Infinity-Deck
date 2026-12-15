@@ -83,7 +83,6 @@ import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.desktop.DesktopKeepAliveSnapshot
 import com.promenar.infinity.desktop.shell.DesktopChatHubHost
-import com.promenar.infinity.desktop.shell.DesktopCrossDeviceSyncHost
 import com.promenar.infinity.desktop.shell.DesktopFirstChatOnboardingEffect
 import com.promenar.infinity.desktop.shell.DesktopFullPaneDestination
 import com.promenar.infinity.desktop.shell.DesktopFullPaneOverlayHost
@@ -204,7 +203,9 @@ internal fun buildDesktopDragRegionsSpec(
                 addDrag(detailLeft + 240f, 0f, (windowWidthDp - 240f) - (detailLeft + 240f), 44f)
             }
         }
-        DesktopWorkspace.SETTINGS -> {
+        DesktopWorkspace.SETTINGS,
+        DesktopWorkspace.SYNC,
+        -> {
             if (twoPaneWidth) {
                 val listRight = railEnd + SHARED_SETTINGS_LIST_WIDTH_DP
                 addDrag(railEnd + 96f, 0f, (listRight - 24f) - (railEnd + 96f), 44f)
@@ -214,14 +215,6 @@ internal fun buildDesktopDragRegionsSpec(
         }
         DesktopWorkspace.RECORDING -> {
             addDrag(railEnd + 220f, 0f, (windowWidthDp - 96f) - (railEnd + 220f), 44f)
-        }
-        DesktopWorkspace.SYNC -> {
-            // 跨设备同步页居中限宽 880dp，← 返回键位于左侧，右上角「扫码配对」/「刷新」按钮位于右侧，均避开拖动热区。
-            val contentWidth = (windowWidthDp - railEnd).coerceAtLeast(0f)
-            val colWidth = minOf(880f, contentWidth)
-            val colLeft = railEnd + (contentWidth - colWidth) / 2f
-            val dragRight = (colLeft + colWidth - 180f).coerceAtLeast(colLeft + 240f)
-            addDrag(colLeft + 240f, 0f, dragRight - (colLeft + 240f), 44f)
         }
     }
 
@@ -326,10 +319,14 @@ internal fun DesktopAppRoot(
         onOverlayActiveChange(uiState.commandPaletteOpen || fullPaneDestination != null || showOnboarding)
     }
 
+    val viewingCrossDeviceSyncInSettings = uiState.workspace == DesktopWorkspace.SETTINGS &&
+        (mainTabsState.settingsStack.firstOrNull() ?: mainTabsState.settingsLastRoot) == NavDestinations.CROSS_DEVICE_SYNC
+
     LaunchedEffect(
         syncTriggerHovered,
         syncPopoverHovered,
         uiState.workspace,
+        viewingCrossDeviceSyncInSettings,
         uiState.commandPaletteOpen,
         fullPaneDestination,
         showQuitDialog,
@@ -337,6 +334,7 @@ internal fun DesktopAppRoot(
         realtimeSyncStatus.activePairing,
     ) {
         val blocked = uiState.workspace == DesktopWorkspace.SYNC ||
+            viewingCrossDeviceSyncInSettings ||
             uiState.commandPaletteOpen ||
             fullPaneDestination != null ||
             showQuitDialog ||
@@ -385,9 +383,25 @@ internal fun DesktopAppRoot(
             openChatSession(route.removePrefix("chat_hero/"))
         } else {
             fullPaneDestination = null
+            if (route == NavDestinations.CROSS_DEVICE_SYNC && uiState.workspace != DesktopWorkspace.SETTINGS) {
+                mainTabsState.settingsLastRoot = route
+                mainTabsState.settingsStack = listOf(route)
+            }
             openSettingsRouteSeq += 1
             openSettingsRouteRequest = route to openSettingsRouteSeq
             onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SETTINGS, commandPaletteOpen = false))
+        }
+    }
+
+    val openCrossDeviceSyncSettings: () -> Unit = {
+        syncPopoverVisible = false
+        dispatchSecondaryRoute(NavDestinations.CROSS_DEVICE_SYNC)
+    }
+
+    // 兼容菜单栏、命令参数等经 DesktopWorkspace.SYNC 触发的跳转，统一收口到「设置 → 跨设备同步」。
+    LaunchedEffect(uiState.workspace) {
+        if (uiState.workspace == DesktopWorkspace.SYNC) {
+            openCrossDeviceSyncSettings()
         }
     }
 
@@ -502,13 +516,19 @@ internal fun DesktopAppRoot(
                             darkMode = isDark,
                             frosted = nativeSidebar && desktopSettings.frostedSidebar,
                             realtimeSyncStatus = realtimeSyncStatus,
+                            syncActive = viewingCrossDeviceSyncInSettings,
                             syncPopoverOpen = syncPopoverVisible,
                             onSyncHoverChanged = { syncTriggerHovered = it },
                             onSelectWorkspace = { ws ->
                                 syncPopoverVisible = false
                                 fullPaneDestination = null
-                                onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
+                                if (ws == DesktopWorkspace.SYNC) {
+                                    openCrossDeviceSyncSettings()
+                                } else {
+                                    onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
+                                }
                             },
+                            onOpenSync = openCrossDeviceSyncSettings,
                             onToggleDark = {
                                 toggleDesktopDarkTheme(themeStore, isDark)
                             },
@@ -633,7 +653,7 @@ internal fun DesktopAppRoot(
                                 }
                             }
 
-                            // 录音与跨设备同步页持有设备/发现生命周期，仅在激活时挂载，退出即释放硬件资源。
+                            // 录音页持有音频采集硬件生命周期，仅在激活时挂载，退出即释放硬件资源。
                             if (activeOverlay == null && uiState.workspace == DesktopWorkspace.RECORDING) {
                                 Box(Modifier.fillMaxSize().zIndex(2f).background(scheme.background)) {
                                     DesktopRecordingHost(
@@ -645,15 +665,6 @@ internal fun DesktopAppRoot(
                                         },
                                         onOpenDefaultModels = {
                                             dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
-                                        },
-                                    )
-                                }
-                            } else if (activeOverlay == null && uiState.workspace == DesktopWorkspace.SYNC) {
-                                Box(Modifier.fillMaxSize().zIndex(2f).background(scheme.background)) {
-                                    DesktopCrossDeviceSyncHost(
-                                        graph = graph,
-                                        onBack = {
-                                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SETTINGS))
                                         },
                                     )
                                 }
@@ -684,11 +695,7 @@ internal fun DesktopAppRoot(
                             syncPopoverVisible = false
                             showRealtimeQrDialog = true
                         },
-                        onOpenFullSettings = {
-                            syncPopoverVisible = false
-                            fullPaneDestination = null
-                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SYNC, commandPaletteOpen = false))
-                        },
+                        onOpenFullSettings = openCrossDeviceSyncSettings,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(start = 68.dp),
@@ -701,7 +708,11 @@ internal fun DesktopAppRoot(
                             onDismiss = { onUiStateChange(uiState.copy(commandPaletteOpen = false)) },
                             onSelectWorkspace = { ws ->
                                 fullPaneDestination = null
-                                onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
+                                if (ws == DesktopWorkspace.SYNC) {
+                                    openCrossDeviceSyncSettings()
+                                } else {
+                                    onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
+                                }
                             },
                             onCreateNewChat = {
                                 fullPaneDestination = null
@@ -747,9 +758,11 @@ private fun DesktopNavigationRail(
     darkMode: Boolean,
     frosted: Boolean,
     realtimeSyncStatus: RealtimeSyncStatus,
+    syncActive: Boolean,
     syncPopoverOpen: Boolean,
     onSyncHoverChanged: (Boolean) -> Unit,
     onSelectWorkspace: (DesktopWorkspace) -> Unit,
+    onOpenSync: () -> Unit,
     onToggleDark: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -813,11 +826,11 @@ private fun DesktopNavigationRail(
         )
         DesktopRailSyncButton(
             status = realtimeSyncStatus,
-            active = selectedWorkspace == DesktopWorkspace.SYNC,
+            active = syncActive,
             popoverOpen = syncPopoverOpen,
             railSurfaceColor = if (frosted) scheme.surfaceContainerLowest else bg,
             onHoverChanged = onSyncHoverChanged,
-            onClick = { onSelectWorkspace(DesktopWorkspace.SYNC) },
+            onClick = onOpenSync,
         )
         DesktopIconButton(
             icon = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,

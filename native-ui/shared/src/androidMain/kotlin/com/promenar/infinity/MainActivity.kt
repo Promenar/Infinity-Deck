@@ -1,6 +1,5 @@
 package com.promenar.infinity
 
-import com.promenar.infinity.ui.welcome.offersOnboardingLinux
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -46,6 +45,7 @@ import com.promenar.infinity.navigation.AppIntentRouter
 import com.promenar.infinity.navigation.initialOnboardingDestination
 import com.promenar.infinity.onboarding.OnboardingState
 import com.promenar.infinity.onboarding.OnboardingStateStore
+import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.ui.chat.ChatRoute
 import com.promenar.infinity.ui.chat.ChatRouteDependencies
@@ -95,9 +95,7 @@ open class MainActivity : ComponentActivity() {
 
     private val appIntentRouter: AppIntentRouter
         get() = (application as InfinityApplication).appIntentRouter
-    private val onboardingStore by lazy {
-        OnboardingStateStore(applicationContext, linuxOffered = (application as InfinityApplication).offersOnboardingLinux())
-    }
+    private val onboardingStore by lazy { (application as InfinityApplication).onboardingStateStore }
     private val canvasThumbnailControllerLazy = lazy(LazyThreadSafetyMode.NONE) {
         CanvasThumbnailController(applicationContext)
     }
@@ -294,6 +292,23 @@ open class MainActivity : ComponentActivity() {
                             openGenerationRequest = openGenerationRequest,
                             onOpenGenerationConsumed = appIntentRouter::consume,
                         )
+                        val onboardingState by onboardingStore.state.collectAsStateWithLifecycle()
+                        val onboardingStep = onboardingState.step
+                        LaunchedEffect(onboardingStep, backStackEntry) {
+                            // 录音准备页是独立路由，恢复到此页时欢迎页可能不在导航栈中。
+                            if (onboardingStep == OnboardingStep.COMPLETED &&
+                                navController.currentDestination?.route == NavDestinations.RECORDING_SETUP &&
+                                !navController.popBackStack(NavDestinations.MAIN_TAB_SCAFFOLD, inclusive = false)
+                            ) {
+                                val welcomeEntry = runCatching { navController.getBackStackEntry(NavDestinations.WELCOME) }
+                                navController.navigate(NavDestinations.MAIN_TAB_SCAFFOLD) {
+                                    popUpTo(
+                                        if (welcomeEntry.isSuccess) NavDestinations.WELCOME else NavDestinations.RECORDING_SETUP,
+                                    ) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
                         LaunchedEffect(debugChatSessionId) {
                             debugChatSessionId?.let { sessionId ->
                                 navController.navigate(NavDestinations.chatHero(sessionId)) {

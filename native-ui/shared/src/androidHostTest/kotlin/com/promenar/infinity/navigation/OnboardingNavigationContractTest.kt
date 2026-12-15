@@ -77,6 +77,49 @@ class OnboardingNavigationContractTest {
     }
 
     @Test
+    fun `应用与Activity共享引导状态且欢迎页观察完成态`() {
+        assertThat(functionBody(application, "val onboardingStateStore: OnboardingStateStore by lazy"))
+            .contains("OnboardingStateStore(this, linuxOffered = offersOnboardingLinux())")
+        assertThat(functionBody(mainActivity, "private val onboardingStore by lazy"))
+            .contains("(application as InfinityApplication).onboardingStateStore")
+        val exit = functionBody(onboardingRoute, "LaunchedEffect(onboarding.step)")
+        assertThat(exit).contains("onboarding.step == OnboardingStep.COMPLETED")
+        assertThat(exit).contains("completeOnboardingToMain(navController)")
+    }
+
+    @Test
+    fun `实时同步在启动和收到远端数据后结算共享引导状态`() {
+        val startup = functionBody(application, "private suspend fun settleOnboardingRestoreAtStartup(")
+        val restore = startup.indexOf("settleOnboardingRestore(")
+        val realtime = startup.indexOf("settleOnboardingFromRealtimeSync(onboardingStateStore, database, providerManager)")
+        val stale = startup.indexOf("settleStaleOnboardingFirstChat(onboardingStateStore, database)")
+        assertThat(restore).isAtLeast(0)
+        assertThat(realtime).isGreaterThan(restore)
+        assertThat(stale).isGreaterThan(realtime)
+
+        val service = functionBody(application, "private fun startRealtimeSyncAfterRecovery()")
+        assertThat(service).contains("realtimeSyncCoordinator.start()")
+        assertThat(service).contains("settleRealtimeOnboarding()")
+        val remote = functionBody(service, "realtimeSyncCoordinator.remoteAppliedDomains.collect")
+        assertThat(remote).contains("domains.isNotEmpty()")
+        assertThat(remote).contains("OnboardingStep.COMPLETED")
+        assertThat(remote).contains("settleRealtimeOnboarding()")
+        assertThat(functionBody(application, "private suspend fun settleRealtimeOnboarding()"))
+            .contains("settleOnboardingFromRealtimeSync(onboardingStateStore, database, providerManager)")
+    }
+
+    @Test
+    fun `实时同步结算后从独立的录音准备页也可进入主界面`() {
+        val exit = functionBody(mainActivity, "LaunchedEffect(onboardingStep, backStackEntry)")
+        assertThat(exit).contains("onboardingStep == OnboardingStep.COMPLETED")
+        assertThat(exit).contains("NavDestinations.RECORDING_SETUP")
+        assertThat(exit).contains("popBackStack(NavDestinations.MAIN_TAB_SCAFFOLD, inclusive = false)")
+        assertThat(exit).contains("getBackStackEntry(NavDestinations.WELCOME)")
+        assertThat(exit).contains("if (welcomeEntry.isSuccess) NavDestinations.WELCOME else NavDestinations.RECORDING_SETUP")
+        assertThat(exit).contains("inclusive = true")
+    }
+
+    @Test
     fun `跳过引导必须持久化完成态并清空欢迎页返回栈`() {
         val skipHandler = functionBody(onboardingRoute, "onSkipOnboarding =")
 

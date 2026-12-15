@@ -167,8 +167,14 @@ import com.promenar.infinity.data.repository.SkillRepository
 import com.promenar.infinity.data.repository.ISkillRepository
 import com.promenar.infinity.data.repository.TokenStatsRepository
 import com.promenar.infinity.domain.repository.ITokenStatsRepository
+import com.promenar.infinity.onboarding.OnboardingStateStore
+import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.onboarding.settleOnboardingFromRealtimeSync
+import com.promenar.infinity.onboarding.settleOnboardingRestore
+import com.promenar.infinity.onboarding.settleStaleOnboardingFirstChat
 import com.promenar.infinity.util.LocaleHelper
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
+import com.promenar.infinity.ui.welcome.offersOnboardingLinux
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -393,6 +399,15 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             try {
                 com.promenar.infinity.data.session.RemoteSessionDeletionCleanup(database).resume(::finishRemoteSessionDeletion)
                 realtimeSyncCoordinator.start()
+                // 先订阅后补查，覆盖同步启动期间已落盘的数据及补查期间到达的事件。
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    realtimeSyncCoordinator.remoteAppliedDomains.collect { domains ->
+                        if (domains.isNotEmpty() && onboardingStateStore.state.value.step != OnboardingStep.COMPLETED) {
+                            settleRealtimeOnboarding()
+                        }
+                    }
+                }
+                settleRealtimeOnboarding()
                 if (chatStoreRemoteSyncBridgeJob?.isActive != true) {
                     chatStoreRemoteSyncBridgeJob = chatStoreRemoteSyncBridge.start(startupScope)
                 }
@@ -1804,6 +1819,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     }
 
     val providerManager: ProviderManager get() = ProviderManager.getInstance()
+    val onboardingStateStore: OnboardingStateStore by lazy { OnboardingStateStore(this, linuxOffered = offersOnboardingLinux()) }
 
     val tokenStatsRepository: ITokenStatsRepository by lazy {
         com.promenar.infinity.data.subagent.SubagentTokenStatsRepository(TokenStatsRepository(
@@ -3221,8 +3237,6 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                     InfinityLogger.logError("PresetAgentAvatarUpgrade", failure)
                 }
                 val runtime = backupRuntime
-                // 启动门禁放行前结算已提交的恢复，并检查存量首聊检查点。
-                withContext(Dispatchers.IO) { settleOnboardingRestoreAtStartup(runtime) }
                 try {
                     withContext(Dispatchers.IO) {
                         sshKeyMigration().migrate()
@@ -3286,6 +3300,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                         }
                     },
                 ).runOrThrow()
+                // 提供商初始化完成后检查已落盘的同步数据，再放行导航读取引导状态。
+                withContext(Dispatchers.IO) { settleOnboardingRestoreAtStartup(runtime) }
                 withContext(Dispatchers.IO) { cleanupLegacyRecycleOnce() }
                 _backupRestoreResult.value = runtime.restoreResult.value
                 // 恢复结果对话框已包含技能事项，不再单独弹技能提示。
@@ -3630,22 +3646,32 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     /** 恢复结算与检查点自愈都在导航读取引导状态前执行。 */
     private suspend fun settleOnboardingRestoreAtStartup(runtime: BackupRuntime) {
         try {
-            val store = com.promenar.infinity.onboarding.OnboardingStateStore(this)
             // 向导事务使用持久化回执，提交后即使进程中断，下次启动仍能认出这次恢复。
-            val committed = store.stagedRestoreTxId?.let { runtime.hasCompletedRestore(it) }
+            val committed = onboardingStateStore.stagedRestoreTxId?.let { runtime.hasCompletedRestore(it) }
                 ?: (runtime.restoreResult.value != null)
-            val completedByRestore = com.promenar.infinity.onboarding.settleOnboardingRestore(
-                store = store,
+            val completedByRestore = settleOnboardingRestore(
+                store = onboardingStateStore,
                 committed = committed,
                 persistLanguage = { com.promenar.infinity.util.LocaleController.persistLanguage(this, it) },
             )
             if (!completedByRestore) {
-                com.promenar.infinity.onboarding.settleStaleOnboardingFirstChat(store, database)
+                settleOnboardingFromRealtimeSync(onboardingStateStore, database, providerManager)
+                settleStaleOnboardingFirstChat(onboardingStateStore, database)
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             InfinityLogger.logError("OnboardingRestoreSettlement", failure)
+        }
+    }
+
+    private suspend fun settleRealtimeOnboarding() {
+        try {
+            settleOnboardingFromRealtimeSync(onboardingStateStore, database, providerManager)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            InfinityLogger.logError("OnboardingRealtimeSyncSettlement", failure)
         }
     }
 

@@ -70,11 +70,12 @@ class DesktopAppShellTest {
         assertThat(pointBlocked(librarySpec, 290f, 26f)).isFalse()
         assertThat(pointBlocked(librarySpec, 340f, 26f)).isFalse()
 
-        // 跨设备同步页居中限宽 880dp，← 返回键与右上角「扫码配对」按钮均不得被拖动热区覆盖。
+        // 跨设备同步统一跳转至「设置 → 跨设备同步」双栏，因此沿用设置页双栏拖动热区。
+        val settingsSpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.SETTINGS, commandPaletteOpen = false)
         val syncSpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.SYNC, commandPaletteOpen = false)
-        assertThat(pointBlocked(syncSpec, 360f, 26f)).isFalse()
-        assertThat(pointBlocked(syncSpec, 420f, 26f)).isFalse()
-        assertThat(pointBlocked(syncSpec, 1180f, 26f)).isFalse()
+        assertThat(syncSpec).isEqualTo(settingsSpec)
+        assertThat(pointBlocked(syncSpec, 110f, 26f)).isFalse()
+        assertThat(pointBlocked(syncSpec, 1340f, 26f)).isFalse()
 
         // 录音页左侧返回键（x≈110, y=26）与右侧设置图标（x≈1410, y=26）不得被拖动热区覆盖。
         val recSpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.RECORDING, commandPaletteOpen = false)
@@ -157,6 +158,18 @@ class DesktopAppShellTest {
             DesktopWorkspace.LIBRARY,
             DesktopWorkspace.SETTINGS,
         ).inOrder()
+    }
+
+    @Test
+    fun `桌面端应用版本信息与 Android 模块主版本声明保持单源同步`() {
+        val appGradle = listOf("../app/build.gradle.kts", "app/build.gradle.kts", "native-ui/app/build.gradle.kts")
+            .map(Path::of)
+            .first(Files::exists)
+        val content = Files.readString(appGradle)
+        val expectedCode = Regex("""versionCode\s*=\s*(\d+)""").find(content)?.groupValues?.get(1)?.toInt()
+        val expectedName = Regex("""versionName\s*=\s*"([^"]+)"""").find(content)?.groupValues?.get(1)
+        assertThat(com.promenar.infinity.distribution.AppBuildInfo.versionCode).isEqualTo(expectedCode)
+        assertThat(com.promenar.infinity.distribution.AppBuildInfo.versionName).isEqualTo(expectedName)
     }
 
     @Test

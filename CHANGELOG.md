@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.123.1-beta] - 2026-12-16
+
+- **初始化向导期局域网实时同步自动结算与自愈（Android + macOS 共享，Room 保持 v42 零迁移）**：
+  - 在 [OnboardingStateStore.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/onboarding/OnboardingStateStore.kt) 与 [OnboardingRestoreSettlement.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/onboarding/OnboardingRestoreSettlement.kt) 新增 `settleRealtimeSync()` 与 `settleOnboardingFromRealtimeSync()`，要求存在可信已配对设备且已落盘真实用户业务数据（非本地提供商、已启用模型、用户智能体、用户会话或剧场房间）时自动完成初始化向导并保留语言配置，避免空设备互配误跳过；
+  - [InfinityApplication.kt](native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/InfinityApplication.kt) 暴露共享 `onboardingStateStore` 并在提供商初始化完成后、导航放行前与实时同步域到达时触发结算，[OnboardingRouteAndroid.kt](native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/welcome/OnboardingRouteAndroid.kt) 与 [MainActivity.kt](native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/MainActivity.kt) 在进入完成态时自动退出欢迎页与独立录音准备页；[DesktopAppGraph.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/desktop/DesktopAppGraph.kt) 同步接入启动检查与实时域监听，新增 [DesktopOnboardingRealtimeSyncSettlementTest.kt](native-ui/shared/src/desktopTest/kotlin/com/promenar/infinity/desktop/DesktopOnboardingRealtimeSyncSettlementTest.kt) 并扩充 Android 端结算与导航契约测试。
+- **macOS 桌面端跨设备同步入口收口与构建版本号单源自动同步**：
+  - 在 [DesktopAppRoot.kt](native-ui/desktopApp/src/main/kotlin/com/promenar/infinity/desktop/ui/DesktopAppRoot.kt) 将左下角同步按钮、悬停监控浮窗「打开完整跨设备同步设置」、命令面板与菜单栏入口全部收口至「设置 → 跨设备同步」双栏页，移除 [DesktopWorkspacesHost.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/desktop/shell/DesktopWorkspacesHost.kt) 重复的独立同步宿主；
+  - 在 [build.gradle.kts](native-ui/shared/build.gradle.kts) 与 [AppBuildInfoDesktop.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/distribution/AppBuildInfoDesktop.kt) 新增 `generateDesktopBuildInfo` 自动从 `app/build.gradle.kts` 生成桌面端版本号、构建号与提交信息，修复 macOS「关于 Infinity Deck」与 MCP/备份/技能商店版本停留在旧硬编码的问题。
+
 ## [0.123.0-beta] - 2026-12-15
 
 - **全链路模型思考控制四层解析、开源/端侧方言扩展与模型级覆写（Android + macOS 共享，Room 保持 v42 零迁移）**：
