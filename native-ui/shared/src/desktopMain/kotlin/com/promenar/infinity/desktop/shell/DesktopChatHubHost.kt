@@ -190,7 +190,7 @@ fun DesktopChatHubHost(
         } else {
             hubExpansion.animateTo(
                 targetValue = target,
-                animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                animationSpec = tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
             )
         }
     }

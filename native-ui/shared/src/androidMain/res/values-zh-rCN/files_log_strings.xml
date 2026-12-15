@@ -22,4 +22,12 @@
     <string name="job_log_reading_slow">仍在读取…</string>
     <string name="job_log_read_cancelled">已取消读取</string>
     <string name="job_log_refresh_failed">刷新失败，显示上次内容</string>
+    <string name="job_log_ended_at">%1$s 结束</string>
+    <string name="job_log_empty_inline">无终端输出</string>
+    <string name="job_log_expand_action">放大</string>
+    <string name="job_log_copy_action">复制</string>
+    <string name="job_log_live_streaming">实时输出中</string>
+    <string name="job_log_scope_full_compact">完整输出</string>
+    <string name="job_log_scope_tail_compact">末尾 %1$d 字</string>
+    <string name="job_log_exit_code_short">退出码 %1$d</string>
 </resources>

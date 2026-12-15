@@ -87,13 +87,15 @@ internal data class CategorizedLibraryLocations(
     val knowledgeDocs: FileLocation?,
     val projects: List<FileLocation> = emptyList(),
     val sessions: FileLocation? = null,
+    val retainedSessions: List<FileLocation> = emptyList(),
     val deviceStorage: List<FileLocation> = emptyList(),
     val linux: FileLocation? = null,
     val skills: FileLocation? = null,
     val remoteSftpMounts: List<FileLocation> = emptyList(),
-    val retainedSessionCount: Int = 0,
 ) {
-    /** 本地空间有序列表（不含知识库）。 */
+    val retainedSessionCount: Int get() = retainedSessions.size
+
+    /** 本地空间有序列表（不含知识库与按单入口聚合的归档工作区）。 */
     val localSpaceItems: List<FileLocation>
         get() = projects + listOfNotNull(sessions) + deviceStorage
 
@@ -103,7 +105,7 @@ internal data class CategorizedLibraryLocations(
 
     /** 兼容属性：本地空间与环境条目汇总。 */
     val localWorkspacesAndFiles: List<FileLocation>
-        get() = localSpaceItems + listOfNotNull(linux, skills)
+        get() = localSpaceItems + retainedSessions + listOfNotNull(linux, skills)
 }
 
 /**
@@ -144,13 +146,13 @@ internal fun categorizeLibraryLocations(locations: List<FileLocation>): Categori
     }
     return CategorizedLibraryLocations(
         knowledgeDocs = knowledgeDocs,
-        projects = appProjects + retained,
+        projects = appProjects,
         sessions = sessions,
+        retainedSessions = retained,
         deviceStorage = sharedStorage + externalMounts,
         linux = linux,
         skills = skills,
         remoteSftpMounts = remoteSftp,
-        retainedSessionCount = retained.size,
     )
 }
 

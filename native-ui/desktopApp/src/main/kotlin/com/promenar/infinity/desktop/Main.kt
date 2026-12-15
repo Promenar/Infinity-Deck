@@ -39,6 +39,7 @@ import com.promenar.infinity.desktop.ui.DesktopWorkspace
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.common.DesktopDropRegistry
 import com.promenar.infinity.ui.common.LocalDesktopDropRegistry
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.awt.Color as AwtColor
 import java.awt.Component
@@ -185,6 +186,7 @@ private fun parseDesktopWorkspaceOption(raw: String): DesktopWorkspace = when (r
 }
 
 fun main(args: Array<String>) {
+    InfinityMotion.desktopProfile = true
     val options = parseDesktopLaunchOptions(args)
     options.renderOutputDir?.let { outputDir ->
         System.setProperty("java.awt.headless", "true")

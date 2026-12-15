@@ -30,6 +30,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -44,10 +45,13 @@ internal val IndicationMaxCorner = 12.dp
  */
 val LocalInfinityPressCorner = staticCompositionLocalOf<Dp> { IndicationMaxCorner }
 
-/** 状态层与水波在按下时的透明度（叠加后中心约 0.12，与 Material 按压状态层接近）；悬停态与按压状态层同档。 */
+/** 状态层与水波在按下时的透明度（叠加后中心约 0.12，与 Material 按压状态层接近）；桌面端采用更清晰的无波纹悬停与即时按压层。 */
 private const val PressLayerAlpha = 0.06f
 private const val PressWaveAlpha = 0.06f
 private const val HoverLayerAlpha = PressLayerAlpha
+private const val DesktopHoverLayerAlpha = 0.095f
+private const val DesktopPressLayerAlpha = 0.15f
+private const val DesktopReleaseFadeMillis = 60
 private const val FocusLayerAlpha = 0.10f
 
 /**
@@ -102,31 +106,42 @@ private class InfinityIndicationNode(
             val hovers = mutableListOf<HoverInteraction.Enter>()
             val focuses = mutableListOf<FocusInteraction.Focus>()
             interactionSource.interactions.collect { interaction ->
+                val isDesktop = currentValueOf(LocalPlatformCapabilities).isDesktop
                 when (interaction) {
                     is PressInteraction.Press -> {
                         presses += interaction
                         origin = interaction.pressPosition
-                        launch {
-                            wave.snapTo(0f)
-                            wave.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                        if (isDesktop) {
+                            launch { pressed.snapTo(1f) }
+                        } else {
+                            launch {
+                                wave.snapTo(0f)
+                                wave.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                            }
+                            launch { pressed.animateTo(1f, tween(90)) }
                         }
-                        launch { pressed.animateTo(1f, tween(90)) }
                     }
                     is PressInteraction.Release -> {
                         presses -= interaction.press
-                        if (presses.isEmpty()) launch { fadeOut() }
+                        if (presses.isEmpty()) launch { fadeOut(isDesktop) }
                     }
                     is PressInteraction.Cancel -> {
                         presses -= interaction.press
-                        if (presses.isEmpty()) launch { fadeOut() }
+                        if (presses.isEmpty()) launch { fadeOut(isDesktop) }
                     }
                     is HoverInteraction.Enter -> {
                         hovers += interaction
-                        launch { hovered.animateTo(1f, tween(90)) }
+                        if (isDesktop) {
+                            launch { hovered.snapTo(1f) }
+                        } else {
+                            launch { hovered.animateTo(1f, tween(90)) }
+                        }
                     }
                     is HoverInteraction.Exit -> {
                         hovers -= interaction.enter
-                        if (hovers.isEmpty()) launch { hovered.animateTo(0f, tween(140)) }
+                        if (hovers.isEmpty()) {
+                            launch { hovered.animateTo(0f, tween(if (isDesktop) DesktopReleaseFadeMillis else 140)) }
+                        }
                     }
                     is FocusInteraction.Focus -> {
                         focuses += interaction
@@ -141,8 +156,12 @@ private class InfinityIndicationNode(
         }
     }
 
-    /** 快速轻点时先让水波走完再淡出，按下的位置看得见。 */
-    private suspend fun fadeOut() {
+    /** 移动端轻点时先让水波走完再淡出；桌面端免水波 60ms 干脆退场。 */
+    private suspend fun fadeOut(isDesktop: Boolean) {
+        if (isDesktop) {
+            pressed.animateTo(0f, tween(DesktopReleaseFadeMillis))
+            return
+        }
         if (wave.value < 1f) wave.animateTo(1f, tween((320 * (1f - wave.value)).toInt(), easing = FastOutSlowInEasing))
         pressed.animateTo(0f, tween(220))
     }
@@ -153,6 +172,7 @@ private class InfinityIndicationNode(
         val hover = hovered.value
         val focus = if (focused) 1f else 0f
         if (press <= 0f && hover <= 0f && focus <= 0f) return
+        val isDesktop = currentValueOf(LocalPlatformCapabilities).isDesktop
         val color = currentValueOf(LocalContentColor)
         val corner = indicationCornerRadius(size, currentValueOf(LocalInfinityPressCorner).toPx())
         if (size != clipSize || corner != clipCorner) {
@@ -162,9 +182,11 @@ private class InfinityIndicationNode(
             clipCorner = corner
         }
         clipPath(clip) {
-            val layer = max(press * PressLayerAlpha, max(hover * HoverLayerAlpha, focus * FocusLayerAlpha))
+            val pressAlpha = if (isDesktop) DesktopPressLayerAlpha else PressLayerAlpha
+            val hoverAlpha = if (isDesktop) DesktopHoverLayerAlpha else HoverLayerAlpha
+            val layer = max(press * pressAlpha, max(hover * hoverAlpha, focus * FocusLayerAlpha))
             drawRect(color.copy(alpha = layer))
-            if (press > 0f) {
+            if (!isDesktop && press > 0f) {
                 val center = if (origin.isSpecified) origin else Offset(size.width / 2f, size.height / 2f)
                 val radius = indicationWaveRadius(size, center) * (0.25f + 0.75f * wave.value)
                 drawCircle(color.copy(alpha = press * PressWaveAlpha), radius = radius, center = center)

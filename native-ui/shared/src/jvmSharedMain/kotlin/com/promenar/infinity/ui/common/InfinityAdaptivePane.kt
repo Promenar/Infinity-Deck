@@ -140,6 +140,7 @@ internal fun InfinityInspectorResizeHandle(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
+    val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
@@ -174,8 +175,8 @@ internal fun InfinityInspectorResizeHandle(
             .pointerInput(Unit) {
                 detectTapGestures(onDoubleTap = { latestOnReset() })
             }
-            .pointerInput(density) {
-                val slopPx = viewConfiguration.touchSlop
+            .pointerInput(density, isDesktop) {
+                val dragThresholdPx = if (isDesktop) 0f else viewConfiguration.touchSlop * 0.5f
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startRootX = coords?.takeIf { it.isAttached }?.localToRoot(down.position)?.x
@@ -196,7 +197,7 @@ internal fun InfinityInspectorResizeHandle(
                         val currentRootX = coords?.takeIf { it.isAttached }?.localToRoot(change.position)?.x
                             ?: continue
                         val deltaPx = startRootX - currentRootX
-                        if (!active && abs(deltaPx) >= slopPx * 0.5f) {
+                        if (!active && abs(deltaPx) >= dragThresholdPx && (deltaPx != 0f || !isDesktop)) {
                             active = true
                             dragging = true
                             latestOnDragStart()

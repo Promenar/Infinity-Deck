@@ -15,7 +15,14 @@
     <string name="library_locations_more">More locations (%1$d)</string>
     <string name="library_locations_less">Show fewer</string>
 
-    <string name="library_location_retained_session">Retained session</string>
+    <string name="library_location_retained_session">Archived workspace</string>
+    <string name="library_page_archived_workspaces">Archived workspaces</string>
+    <plurals name="library_archived_workspaces_count">
+        <item quantity="one">%1$d retained folder</item>
+        <item quantity="other">%1$d retained folders</item>
+    </plurals>
+    <string name="library_archived_workspaces_hint">Workspace folders kept after deleting conversations. Open to browse, rename, or delete.</string>
+    <string name="library_archived_workspaces_empty">No archived workspaces</string>
     <string name="library_location_app_workspace">App workspace</string>
     <string name="library_location_branch_worktree">Branch worktree</string>
     <string name="library_location_external_mount">External mount</string>

@@ -46,16 +46,20 @@ class ThemePreferenceStoreTest {
 
     @Test
     fun `对话滚动策略兼容大小写并对无效值按模式回退`() {
-        val prefs = mockk<SharedPreferences>(relaxed = true)
-        every { prefs.getString("chat_agent_stream_scroll_mode", null) } returns "StAy_At_TuRn_StArT"
-        every { prefs.getString("chat_pure_stream_scroll_mode", null) } returns "FOLLOW_TAIL"
+        val backing = mutableMapOf<String, Any?>(
+            "chat_agent_stream_scroll_mode" to "StAy_At_TuRn_StArT",
+            "chat_pure_stream_scroll_mode" to "FOLLOW_TAIL",
+        )
+        val prefs = mockk<SharedPreferences>(relaxed = true) {
+            every { all } answers { backing.toMap() }
+        }
         val configured = ThemePreferenceStore(contextFor(prefs)).state.value
         assertThat(configured.resolveStreamScrollMode(toolsEnabled = true)).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
         assertThat(configured.resolveStreamScrollMode(toolsEnabled = false)).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
 
         listOf("", " ", "removed_mode").forEach { invalid ->
-            every { prefs.getString("chat_agent_stream_scroll_mode", null) } returns invalid
-            every { prefs.getString("chat_pure_stream_scroll_mode", null) } returns invalid
+            backing["chat_agent_stream_scroll_mode"] = invalid
+            backing["chat_pure_stream_scroll_mode"] = invalid
             val fallback = ThemePreferenceStore(contextFor(prefs)).state.value
             assertThat(fallback.agentStreamScrollMode).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
             assertThat(fallback.chatStreamScrollMode).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
@@ -66,32 +70,30 @@ class ThemePreferenceStoreTest {
     @Test
     fun `正在观察的 Store 对三个对话滚动键分别热更新且清空后回默认`() = runTest {
         val changes = MutableSharedFlow<String?>()
+        val backing = mutableMapOf<String, Any?>()
         val preferences = mockk<KeyValueStore>(relaxed = true) {
             every { observeKeys() } returns changes
+            every { all() } answers { backing.toMap() }
         }
         val store = ThemePreferenceStore(preferences, observeScope = backgroundScope)
         runCurrent()
 
-        every { preferences.getBoolean("chat_turn_top_anchor", true) } returns false
-        every { preferences.contains("chat_turn_top_anchor") } returns true
+        backing["chat_turn_top_anchor"] = false
         changes.emit("chat_turn_top_anchor")
         runCurrent()
         assertThat(store.state.value.turnTopAnchorEnabled).isFalse()
 
-        every { preferences.getString("chat_agent_stream_scroll_mode", null) } returns "stay_at_turn_start"
+        backing["chat_agent_stream_scroll_mode"] = "stay_at_turn_start"
         changes.emit("chat_agent_stream_scroll_mode")
         runCurrent()
         assertThat(store.state.value.agentStreamScrollMode).isEqualTo(ChatStreamScrollMode.STAY_AT_TURN_START)
 
-        every { preferences.getString("chat_pure_stream_scroll_mode", null) } returns "follow_tail"
+        backing["chat_pure_stream_scroll_mode"] = "follow_tail"
         changes.emit("chat_pure_stream_scroll_mode")
         runCurrent()
         assertThat(store.state.value.chatStreamScrollMode).isEqualTo(ChatStreamScrollMode.FOLLOW_TAIL)
 
-        every { preferences.getBoolean("chat_turn_top_anchor", true) } returns true
-        every { preferences.contains("chat_turn_top_anchor") } returns false
-        every { preferences.getString("chat_agent_stream_scroll_mode", null) } returns null
-        every { preferences.getString("chat_pure_stream_scroll_mode", null) } returns null
+        backing.clear()
         changes.emit(null)
         runCurrent()
         assertThat(store.state.value.turnTopAnchorEnabled).isTrue()
@@ -181,28 +183,32 @@ class ThemePreferenceStoreTest {
     @Test
     fun `外部 restore 变更无需重启直接更新状态`() {
         val changeListenerSlot = slot<SharedPreferences.OnSharedPreferenceChangeListener>()
-        val prefs = mockk<SharedPreferences>(relaxed = true)
+        val backing = mutableMapOf<String, Any?>(
+            "theme_mode" to "DARK",
+            "theme_color_source" to "INFINITY",
+        )
+        val prefs = mockk<SharedPreferences>(relaxed = true) {
+            every { all } answers { backing.toMap() }
+        }
 
         every { prefs.registerOnSharedPreferenceChangeListener(capture(changeListenerSlot)) } returns Unit
-        every { prefs.getString("theme_mode", any()) } returns "DARK"
-        every { prefs.getString("theme_color_source", any()) } returns "INFINITY"
 
         val store = ThemePreferenceStore(contextFor(prefs))
         assertThat(store.state.value.mode).isEqualTo(InfinityThemeMode.DARK)
         assertThat(store.state.value.colorSource).isEqualTo(InfinityColorSource.INFINITY)
 
-        every { prefs.getString("theme_mode", any()) } returns "LIGHT"
-        every { prefs.getString("theme_color_source", any()) } returns "DYNAMIC"
+        backing["theme_mode"] = "LIGHT"
+        backing["theme_color_source"] = "DYNAMIC"
         changeListenerSlot.captured.onSharedPreferenceChanged(prefs, "theme_mode")
 
         assertThat(store.state.value.mode).isEqualTo(InfinityThemeMode.LIGHT)
         assertThat(store.state.value.colorSource).isEqualTo(InfinityColorSource.DYNAMIC)
 
-        every { prefs.getString("motion_theater_composer_glow", any()) } returns "mesh"
+        backing["motion_theater_composer_glow"] = "mesh"
         changeListenerSlot.captured.onSharedPreferenceChanged(prefs, "motion_theater_composer_glow")
         assertThat(store.state.value.motion.theaterComposer).isEqualTo(ComposerGlowStyle.MESH)
 
-        every { prefs.getString("motion_theater_generation_indicator", any()) } returns "ports"
+        backing["motion_theater_generation_indicator"] = "ports"
         changeListenerSlot.captured.onSharedPreferenceChanged(prefs, "motion_theater_generation_indicator")
         assertThat(store.state.value.motion.theaterIndicator).isEqualTo(GenerationIndicatorStyle.PORTS)
     }
@@ -217,8 +223,7 @@ class ThemePreferenceStoreTest {
         }
         every { editor.apply() } returns Unit
         val prefs = mockk<SharedPreferences>(relaxed = true) {
-            every { contains(any()) } answers { firstArg<String>() in booleans }
-            every { getBoolean(any(), any()) } answers { booleans[firstArg()] ?: secondArg() }
+            every { all } answers { booleans.toMap() }
             every { edit() } returns editor
         }
 
@@ -242,8 +247,7 @@ class ThemePreferenceStoreTest {
         }
         every { editor.apply() } returns Unit
         val prefs = mockk<SharedPreferences>(relaxed = true) {
-            every { contains(any()) } answers { firstArg<String>() in booleans }
-            every { getBoolean(any(), any()) } answers { booleans[firstArg()] ?: secondArg() }
+            every { all } answers { booleans.toMap() }
             every { edit() } returns editor
         }
 
@@ -279,11 +283,13 @@ class ThemePreferenceStoreTest {
         every { editor.putString(any(), any()) } returns editor
         val prefs = mockk<SharedPreferences>(relaxed = true) {
             every { edit() } returns editor
-            every { getString("motion_composer_glow", any()) } returns "bottom_strip"
-            every { getString("motion_generation_indicator", any()) } returns "infinity_led"
-            every { getString("motion_empty_chat", any()) } returns "removed_style"
-            every { getString("theme_scheme_style", any()) } returns "fidelity"
-            every { getString("theme_recent_custom_colors", any()) } returns "FFFF5A1F,zz,FF10B981"
+            every { all } returns mapOf(
+                "motion_composer_glow" to "bottom_strip",
+                "motion_generation_indicator" to "infinity_led",
+                "motion_empty_chat" to "removed_style",
+                "theme_scheme_style" to "fidelity",
+                "theme_recent_custom_colors" to "FFFF5A1F,zz,FF10B981",
+            )
         }
 
         val state = ThemePreferenceStore(contextFor(prefs)).state.value
@@ -317,7 +323,7 @@ class ThemePreferenceStoreTest {
             editor
         }
         val prefs = mockk<SharedPreferences>(relaxed = true) {
-            every { getString(any(), any()) } answers { values[firstArg()] }
+            every { all } answers { values.toMap() }
             every { edit() } returns editor
         }
         val store = ThemePreferenceStore(contextFor(prefs))
@@ -404,10 +410,12 @@ class ThemePreferenceStoreTest {
     @Test
     fun `手动选过的旧默认值原样保留，不被新默认覆盖`() {
         val prefs = mockk<SharedPreferences>(relaxed = true) {
-            every { getString("motion_composer_glow", any()) } returns "aurora"
-            every { getString("motion_generation_indicator", any()) } returns "wave"
-            every { getString("motion_empty_chat", any()) } returns "flow"
-            every { getString("motion_composer_surface", any()) } returns "ambient"
+            every { all } returns mapOf(
+                "motion_composer_glow" to "aurora",
+                "motion_generation_indicator" to "wave",
+                "motion_empty_chat" to "flow",
+                "motion_composer_surface" to "ambient",
+            )
         }
 
         val motion = ThemePreferenceStore(contextFor(prefs)).state.value.motion
@@ -421,11 +429,10 @@ class ThemePreferenceStoreTest {
     @Test
     fun `选过旧点阵波形屏流光的用户迁成仅材质光，点阵屏留在运行坞`() {
         val prefs = mockk<SharedPreferences>(relaxed = true) {
-            every { getString("motion_composer_glow", any()) } returns "scope_screen"
-            every { getString("motion_scope_placement", any()) } returns "top_edge"
-            every { contains(any()) } returns false
-            every { contains("motion_composer_glow") } returns true
-            every { contains("motion_scope_placement") } returns true
+            every { all } returns mapOf(
+                "motion_composer_glow" to "scope_screen",
+                "motion_scope_placement" to "top_edge",
+            )
         }
 
         val motion = ThemePreferenceStore(contextFor(prefs)).state.value.motion
@@ -441,8 +448,7 @@ class ThemePreferenceStoreTest {
         every { editor.putBoolean(any(), any()) } returns editor
         val prefs = mockk<SharedPreferences>(relaxed = true) {
             every { edit() } returns editor
-            every { contains("motion_run_dock_scope") } returns true
-            every { getBoolean("motion_run_dock_scope", any()) } returns false
+            every { all } returns mapOf("motion_run_dock_scope" to false)
         }
         val store = ThemePreferenceStore(contextFor(prefs))
         assertThat(store.state.value.motion.runDockScope).isFalse()
@@ -475,8 +481,7 @@ class ThemePreferenceStoreTest {
         every { editor.putBoolean(any(), any()) } returns editor
         val prefs = mockk<SharedPreferences>(relaxed = true) {
             every { edit() } returns editor
-            every { contains("motion_glass_light_infiltration") } returns true
-            every { getBoolean("motion_glass_light_infiltration", any()) } returns false
+            every { all } returns mapOf("motion_glass_light_infiltration" to false)
         }
         val store = ThemePreferenceStore(contextFor(prefs))
         assertThat(store.state.value.motion.glassLightInfiltration).isFalse()
@@ -497,8 +502,7 @@ class ThemePreferenceStoreTest {
     @Test
     fun `从未设置过外观时走新默认：冰蓝主色与纯黑背景`() {
         val prefs = mockk<SharedPreferences>(relaxed = true) {
-            every { getString(any(), any()) } returns null
-            every { contains(any()) } returns false
+            every { all } returns emptyMap()
         }
 
         val state = ThemePreferenceStore(contextFor(prefs)).state.value
@@ -514,12 +518,10 @@ class ThemePreferenceStoreTest {
     fun `已有的主色与纯黑设置原样保留，不被新默认覆盖`() {
         val custom = InfinityPresetColors[3].value.toLong()
         val prefs = mockk<SharedPreferences>(relaxed = true) {
-            every { getString(any(), any()) } returns null
-            every { contains(any()) } returns false
-            every { contains("theme_primary_color") } returns true
-            every { getLong("theme_primary_color", any()) } returns custom
-            every { contains("theme_pure_black") } returns true
-            every { getBoolean("theme_pure_black", any()) } returns false
+            every { all } returns mapOf(
+                "theme_primary_color" to custom,
+                "theme_pure_black" to false,
+            )
         }
 
         val state = ThemePreferenceStore(contextFor(prefs)).state.value
@@ -534,10 +536,7 @@ class ThemePreferenceStoreTest {
         every { editor.putLong(any(), any()) } returns editor
         val prefs = mockk<SharedPreferences>(relaxed = true) {
             every { edit() } returns editor
-            every { getString(any(), any()) } returns null
-            every { contains(any()) } returns false
-            every { contains("theme_primary_color") } returns true
-            every { getLong("theme_primary_color", any()) } returns ThemePreferenceStore.BUILT_IN_PRIMARY_COLOR
+            every { all } returns mapOf("theme_primary_color" to ThemePreferenceStore.BUILT_IN_PRIMARY_COLOR)
         }
 
         val store = ThemePreferenceStore(contextFor(prefs))

@@ -24,6 +24,9 @@ object LibraryPageKeys {
     /** 远程存储专用传输管理页。 */
     const val TRANSFERS = "transfers"
 
+    /** 删除会话保留目录的统一归档工作区汇总页。 */
+    const val ARCHIVED_WORKSPACES = "archived_workspaces"
+
     /** 问资料结果，压在当前页上；弹出即清空查询。 */
     const val ASK = "ask"
 
@@ -52,6 +55,7 @@ object LibraryPageKeys {
         key == GRAPH -> LibraryPage.Graph
         key == FILES -> LibraryPage.Files
         key == TRANSFERS -> LibraryPage.Transfers
+        key == ARCHIVED_WORKSPACES -> LibraryPage.ArchivedWorkspaces
         key == ASK -> LibraryPage.Ask
         key.startsWith(FRAGMENT_SESSION_PREFIX) -> LibraryPage.FragmentSession(key.removePrefix(FRAGMENT_SESSION_PREFIX))
         key.startsWith(DOCUMENT_PREFIX) -> LibraryPage.Document(key.removePrefix(DOCUMENT_PREFIX))
@@ -90,6 +94,7 @@ sealed interface LibraryPage {
     data object Graph : LibraryPage
     data object Files : LibraryPage
     data object Transfers : LibraryPage
+    data object ArchivedWorkspaces : LibraryPage
     data object Ask : LibraryPage
     data class Document(val documentId: String) : LibraryPage
     data class Browse(val ref: FileRef, val previewFilePath: String? = null) : LibraryPage

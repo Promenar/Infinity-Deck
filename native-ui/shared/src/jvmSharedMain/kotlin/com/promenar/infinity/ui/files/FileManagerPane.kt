@@ -108,6 +108,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -583,10 +584,12 @@ private fun rememberSettledListing(state: FileManagerUiState): FileManagerUiStat
     val key = state.listingKey()
     val pending = key != shown.value.listingKey() && state.search == null &&
         state.loading && state.items.isEmpty() && state.loadError == null
+    val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
+    val settleMillis = if (isDesktop) 32L else ListingSettleMillis
     var timedOut by remember(key) { mutableStateOf(false) }
     if (pending) {
-        LaunchedEffect(key) {
-            delay(ListingSettleMillis)
+        LaunchedEffect(key, settleMillis) {
+            delay(settleMillis)
             timedOut = true
         }
     }
@@ -609,7 +612,13 @@ private fun FileList(state: FileManagerUiState, actions: FileManagerUiActions, m
     val highlighted = state.previewItem?.ref
     val folderHeader = state.folderHeaderScope(actions)
     val animationsEnabled = rememberAnimationsEnabled()
-    LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = actions.host.listBottomPadding())) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    Box(modifier = modifier) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = actions.host.listBottomPadding()),
+    ) {
         if (state.showUpEntry(actions.host)) {
             item(key = "..") { FileUpRow(parentTitle = state.parentFolderTitle(), onClick = controller::goUp, enabled = !state.selecting) }
         }
@@ -629,13 +638,15 @@ private fun FileList(state: FileManagerUiState, actions: FileManagerUiActions, m
                 onClick = { controller.openItem(item) },
                 onToggleSelection = { controller.toggleSelection(item) },
                 modifier = Modifier.animateItem(
-                    fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                    fadeInSpec = if (animationsEnabled) tween(InfinityMotion.effectiveDurationMedium) else null,
                     placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
-                    fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                    fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.effectiveDurationShort) else null,
                 ),
                 menu = { dismiss -> FileItemMenu(item, state, actions, dismiss) },
             )
         }
+    }
+    InfinityVerticalScrollbar(listState = listState)
     }
 }
 

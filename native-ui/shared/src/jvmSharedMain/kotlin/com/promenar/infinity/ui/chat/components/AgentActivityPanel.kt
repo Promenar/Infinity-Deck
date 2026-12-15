@@ -99,6 +99,8 @@ internal fun AgentActivityTabContent(state: AgentActivityState, onOpenLog: (Stri
                 modifier = Modifier.weight(1f),
                 onClearFinished = state.onClearFinished.takeIf { state.access.jobs != null },
                 liveOutput = state.access.liveOutput,
+                jobController = state.access.jobs,
+                sessionId = state.access.sessionId,
             )
         }
         if (showSchedules) {

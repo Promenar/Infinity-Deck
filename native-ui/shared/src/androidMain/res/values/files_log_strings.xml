@@ -23,4 +23,12 @@
     <string name="job_log_reading_slow">Still reading…</string>
     <string name="job_log_read_cancelled">Reading cancelled</string>
     <string name="job_log_refresh_failed">Refresh failed. Showing last output</string>
+    <string name="job_log_ended_at">Ended %1$s</string>
+    <string name="job_log_empty_inline">No output</string>
+    <string name="job_log_expand_action">Expand</string>
+    <string name="job_log_copy_action">Copy</string>
+    <string name="job_log_live_streaming">Live output</string>
+    <string name="job_log_scope_full_compact">Full output</string>
+    <string name="job_log_scope_tail_compact">Last %1$d chars</string>
+    <string name="job_log_exit_code_short">Exit %1$d</string>
 </resources>

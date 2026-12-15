@@ -6,6 +6,16 @@ import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 
 internal val ChatTurnTopAnchorGap: Dp = 12.dp
 
+/** 仅当目标会话已加载完成且与当前请求会话匹配时，才允许进入顶锚水合与新回合追踪。 */
+internal fun isTurnAnchorSessionReady(
+    isLoading: Boolean,
+    requestedSessionId: String?,
+    loadedSessionId: String?,
+): Boolean {
+    if (isLoading || loadedSessionId.isNullOrBlank()) return false
+    return requestedSessionId.isNullOrBlank() || requestedSessionId == loadedSessionId
+}
+
 internal fun computeTurnTopAnchorCushionPx(
     contentAreaHeightPx: Int,
     currentTurnHeightPx: Int,
@@ -80,6 +90,7 @@ internal class ChatTurnAnchorTracker {
         presentGroupKeys: Set<String>,
         turnTopAnchorEnabled: Boolean,
         streamScrollMode: ChatStreamScrollMode,
+        allowAutomaticAdvance: Boolean = false,
     ): TurnAnchorResolution {
         if (!turnTopAnchorEnabled) clearAnchor()
         if (isLoading) return TurnAnchorResolution(activeAnchoredKey, false, null)
@@ -100,8 +111,14 @@ internal class ChatTurnAnchorTracker {
         previousPresentGroupKeys = presentGroupKeys
         if (revealedHistory) hydratedLatestUserGroupKey = advancedLatest
 
+        val automaticAdvance = advancedLatest?.takeIf { !revealedHistory && allowAutomaticAdvance }
+        if (request == null && advancedLatest != null && !revealedHistory && !allowAutomaticAdvance) {
+            // 空闲态收到的跨端同步或延迟载入历史消息不触发新回合置顶，仅静默更新已加载基线。
+            hydratedLatestUserGroupKey = advancedLatest
+        }
+
         val targetKey = request?.explicitUserGroupKey?.takeIf { it in presentGroupKeys }
-            ?: advancedLatest?.takeUnless { revealedHistory }
+            ?: (if (request != null) advancedLatest?.takeUnless { revealedHistory } else automaticAdvance)
             ?: return TurnAnchorResolution(activeAnchoredKey, false, null)
         pendingAnchorRequest = null
         hydratedLatestUserGroupKey = latestUserGroupKey

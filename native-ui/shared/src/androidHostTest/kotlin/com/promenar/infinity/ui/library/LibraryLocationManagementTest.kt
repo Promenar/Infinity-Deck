@@ -45,7 +45,8 @@ class LibraryLocationManagementTest {
 
         val withLinux = categorizeLibraryLocations(listOf(kb, sessions, retained, branch, shared, linux, ext, sftp, skills))
         assertThat(withLinux.knowledgeDocs?.id).isEqualTo("kb")
-        assertThat(withLinux.projects.map { it.id }).containsExactly("workspace:branch:s1", "workspace:w1").inOrder()
+        assertThat(withLinux.projects.map { it.id }).containsExactly("workspace:branch:s1").inOrder()
+        assertThat(withLinux.retainedSessions.map { it.id }).containsExactly("workspace:w1").inOrder()
         assertThat(withLinux.sessions?.id).isEqualTo("sessions")
         assertThat(withLinux.deviceStorage.map { it.id }).containsExactly("workspace:w2", "external:m1").inOrder()
         assertThat(withLinux.linux?.id).isEqualTo("linux:home")
@@ -56,6 +57,7 @@ class LibraryLocationManagementTest {
         val withoutLinux = categorizeLibraryLocations(listOf(kb, sessions, shared))
         assertThat(withoutLinux.knowledgeDocs?.id).isEqualTo("kb")
         assertThat(withoutLinux.projects).isEmpty()
+        assertThat(withoutLinux.retainedSessions).isEmpty()
         assertThat(withoutLinux.sessions?.id).isEqualTo("sessions")
         assertThat(withoutLinux.deviceStorage.map { it.id }).containsExactly("workspace:w2")
         assertThat(withoutLinux.linux).isNull()

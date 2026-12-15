@@ -547,7 +547,7 @@ private fun LightboxZoomablePage(
                             val startOffset = offset
                             scope.launch {
                                 val progress = Animatable(0f)
-                                progress.animateTo(1f, tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) {
+                                progress.animateTo(1f, tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) {
                                     val t = value
                                     scale = startScale + (targetScale - startScale) * t
                                     offset = Offset(

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.theme.InfinityIndication
 
 /**
@@ -27,13 +28,20 @@ fun Modifier.pressFeedback(interactionSource: InteractionSource, shape: Shape): 
  */
 @Composable
 fun Modifier.dimOnPress(interactionSource: InteractionSource): Modifier {
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val pressed by interactionSource.collectIsPressedAsState()
     val hovered by interactionSource.collectIsHoveredAsState()
     val targetAlpha = when {
         pressed -> 0.5f
-        hovered -> 0.82f
+        hovered -> 0.80f
         else -> 1f
     }
-    val alpha by animateFloatAsState(targetAlpha, tween(if (pressed) 60 else 140), label = "dimOnPress")
+    val duration = when {
+        isDesktop && (pressed || hovered) -> 0
+        isDesktop -> 60
+        pressed -> 60
+        else -> 140
+    }
+    val alpha by animateFloatAsState(targetAlpha, tween(duration), label = "dimOnPress")
     return infinityPointerHand().graphicsLayer { this.alpha = alpha }
 }

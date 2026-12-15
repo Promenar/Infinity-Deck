@@ -6,6 +6,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.promenar.infinity.ui.common.InfinityButtonGroup
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
+import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.promenar.infinity.data.chat.queue.ComposerQuotes
@@ -1131,20 +1132,27 @@ private fun ChatScreenContentBody(
         pipelineGroups.lastOrNull { it.isUser }?.messages?.firstOrNull()?.id
     }
     val presentGroupKeySet = remember(pipelineGroupKeys) { pipelineGroupKeys.toHashSet() }
+    val sessionReadyForAnchor = isTurnAnchorSessionReady(
+        isLoading = uiState.isLoading,
+        requestedSessionId = state.sessionId,
+        loadedSessionId = uiState.session?.id,
+    )
     LaunchedEffect(
         activeSessionId,
-        uiState.isLoading,
+        sessionReadyForAnchor,
+        uiState.isGenerating,
         latestUserGroupKey,
         presentGroupKeySet,
         turnTopAnchorEnabled,
         turnAnchorTriggerNonce,
     ) {
         val resolution = turnAnchorTracker.sync(
-            isLoading = uiState.isLoading,
+            isLoading = !sessionReadyForAnchor,
             latestUserGroupKey = latestUserGroupKey,
             presentGroupKeys = presentGroupKeySet,
             turnTopAnchorEnabled = turnTopAnchorEnabled,
             streamScrollMode = currentStreamScrollMode,
+            allowAutomaticAdvance = uiState.isGenerating,
         )
         anchoredUserGroupKey = resolution.anchoredUserGroupKey
         if (resolution.shouldTriggerAnchorScroll) {
@@ -1453,7 +1461,7 @@ private fun ChatScreenContentBody(
         // 其余时候右缘常驻边缘条，只有正文列表在末端多留出边缘条的宽度，输入浮岛保持居中、左右对称。
         val animatedChatEndReserved by animateDpAsState(
             targetValue = if (inspectorMode && inspectorDockedOpen) inspectorWidth + com.promenar.infinity.ui.common.InfinityInspectorGutter else 0.dp,
-            animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+            animationSpec = tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
             label = "chat_inspector_reserved",
         )
         val chatEndReserved = if (isResizingInspector && inspectorMode && inspectorDockedOpen) {
@@ -1465,7 +1473,7 @@ private fun ChatScreenContentBody(
             targetValue = if (inspectorMode && !inspectorDockedOpen) {
                 com.promenar.infinity.ui.common.infinityInspectorStripInset(maxWidth, InfinitySpacing.ChatMaxWidth, InfinitySpacing.ChatHorizontal)
             } else 0.dp,
-            animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+            animationSpec = tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
             label = "chat_strip_inset",
         )
         val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current
@@ -1584,7 +1592,7 @@ private fun ChatScreenContentBody(
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = outerPagerState,
                     beyondViewportPageCount = 0,
-                    userScrollEnabled = stackedInspectorPage == null,
+                    userScrollEnabled = stackedInspectorPage == null && !hubCapabilities.isDesktop,
                     key = { availableInspectorPages[it].token },
                     modifier = Modifier.fillMaxSize(),
                 ) { pageIndex ->
@@ -2315,8 +2323,26 @@ private fun ChatScreenContentBody(
 
             // ── Skeleton 与其他 Overlay 及悬浮输入框位于背景来源之外，避免自我录制递归 ──
             Box(modifier = chatContentPaddingModifier) {
+            InfinityVerticalScrollbar(
+                listState = listState,
+                modifier = Modifier.padding(top = topBarInset, bottom = with(density) { composerHeightPx.toDp() }),
+            )
+            // 桌面端本地 SQLite 切换会话通常 <15ms 完成，加 80ms 宽限期消除瞬态骨架屏闪白。
+            val rawSkeletonNeeded = uiState.isLoading && uiState.messages.isEmpty()
+            var skeletonGraceElapsed by remember(activeSessionId) { mutableStateOf(!platformCapabilities.isDesktop) }
+            LaunchedEffect(activeSessionId, rawSkeletonNeeded, platformCapabilities.isDesktop) {
+                if (!platformCapabilities.isDesktop) {
+                    skeletonGraceElapsed = true
+                } else if (rawSkeletonNeeded) {
+                    skeletonGraceElapsed = false
+                    kotlinx.coroutines.delay(80L)
+                    skeletonGraceElapsed = true
+                } else {
+                    skeletonGraceElapsed = false
+                }
+            }
             AnimatedVisibility(
-                visible = uiState.isLoading && uiState.messages.isEmpty(),
+                visible = rawSkeletonNeeded && skeletonGraceElapsed,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier

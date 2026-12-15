@@ -15,7 +15,13 @@
     <string name="library_locations_more">更多位置（%1$d）</string>
     <string name="library_locations_less">收起</string>
 
-    <string name="library_location_retained_session">保留的会话</string>
+    <string name="library_location_retained_session">归档工作区</string>
+    <string name="library_page_archived_workspaces">归档工作区</string>
+    <plurals name="library_archived_workspaces_count">
+        <item quantity="other">%1$d 个保留目录</item>
+    </plurals>
+    <string name="library_archived_workspaces_hint">删除会话时选择保留的工作区目录统一收拢在此管理，可直接浏览、重命名或彻底删除。</string>
+    <string name="library_archived_workspaces_empty">暂无归档工作区</string>
     <string name="library_location_app_workspace">应用内工作区</string>
     <string name="library_location_branch_worktree">分支工作区</string>
     <string name="library_location_external_mount">外部挂载</string>

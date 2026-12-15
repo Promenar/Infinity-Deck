@@ -18,6 +18,8 @@ class TagWrapContractTest {
         // 卡片标题行仅含标题与 1 枚固定异步状态徽标，窄屏大字号下自动折行防挤压。
         "chat/AskUserCard.kt",
         "chat/BranchViews.kt",
+        // 任务日志弹窗副标题仅含状态、执行器、结束时间、耗时与范围 4–5 项固定元信息，窄屏大字号下自动折行防挤压。
+        "chat/components/BackgroundJobLogDialog.kt",
         "common/CacheSegmentBar.kt",
         "common/params/SamplingParamsEditor.kt",
         "linux/output/CommandOutputScreen.kt",

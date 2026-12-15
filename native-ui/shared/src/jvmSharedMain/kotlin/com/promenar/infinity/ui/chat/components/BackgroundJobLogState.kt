@@ -3,6 +3,11 @@ package com.promenar.infinity.ui.chat.components
 import com.promenar.infinity.domain.jobs.BackgroundJob
 import com.promenar.infinity.domain.jobs.BackgroundJobLog
 import com.promenar.infinity.domain.jobs.BackgroundJobState
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** 后端只返回日志末尾的这么多字符（与 BackgroundJobManager 的 takeLast 一致）。 */
 internal const val JOB_LOG_TAIL_CHARS = 8_000
@@ -71,9 +76,43 @@ internal fun resolveJobLogPhase(state: JobLogReadState, nowMillis: Long): JobLog
 internal fun jobLogRefreshDelayMillis(jobRunning: Boolean, state: JobLogReadState): Long? =
     JOB_LOG_REFRESH_INTERVAL_MS.takeIf { jobRunning && !state.failed && !state.cancelled }
 
-/** 距上次成功读取的整秒数；从未读到时为 null。 */
-internal fun jobLogSecondsSinceUpdate(state: JobLogReadState, nowMillis: Long): Long? =
-    state.updatedAtMillis?.let { ((nowMillis - it).coerceAtLeast(0L)) / 1_000L }
+internal fun shouldTickJobLogClock(jobRunning: Boolean, state: JobLogReadState): Boolean =
+    jobRunning || (state.log == null && state.inFlightSinceMillis != null && !state.failed && !state.cancelled)
+
+/** 运行中且有成功读取记录时，返回距上次读取的整秒数。 */
+internal fun jobLogSecondsSinceUpdate(
+    state: JobLogReadState,
+    nowMillis: Long,
+    jobRunning: Boolean = true,
+): Long? {
+    if (!jobRunning) return null
+    return state.updatedAtMillis?.let { updatedAtMillis ->
+        Duration.between(Instant.ofEpochMilli(updatedAtMillis), Instant.ofEpochMilli(nowMillis))
+            .seconds.coerceAtLeast(0L)
+    }
+}
+
+internal fun shouldOfferExpandLogDialog(log: BackgroundJobLog?): Boolean =
+    log != null && !log.logReclaimed && log.text.isNotBlank()
+
+private val jobEndedTimeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+private val jobEndedMonthDayFormat = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
+private val jobEndedFullDateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT)
+
+internal fun formatJobEndedTimeLabel(
+    endedAtMillis: Long,
+    nowMillis: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String {
+    val ended = Instant.ofEpochMilli(endedAtMillis).atZone(zoneId)
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+    val formatter = when {
+        ended.toLocalDate() == today -> jobEndedTimeFormat
+        ended.year == today.year -> jobEndedMonthDayFormat
+        else -> jobEndedFullDateFormat
+    }
+    return ended.format(formatter)
+}
 
 /** 日志标题后的状态胶囊。 */
 internal sealed interface JobLogStatus {

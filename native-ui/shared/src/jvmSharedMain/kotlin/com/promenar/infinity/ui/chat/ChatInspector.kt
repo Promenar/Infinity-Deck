@@ -118,6 +118,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPaneTags
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
+import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.LocalLabSandbox
@@ -469,24 +470,24 @@ private fun InspectorTab(
     }
     val tint by animateColorAsState(
         targetValue = targetTint,
-        animationSpec = tween(if (animate) InfinityMotion.DurationShort else 0),
+        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationShort else 0),
         label = "inspector_tab_tint",
     )
     val chrome = LocalFrostedChromeMaterial.current
     val targetBg = if (selected) (chrome?.innerCard ?: scheme.surfaceContainerHigh) else Color.Transparent
     val backgroundColor by animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(if (animate) InfinityMotion.DurationShort else 0),
+        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationShort else 0),
         label = "inspector_tab_bg",
     )
     val startPad by animateDpAsState(
         targetValue = if (selected) (if (inlineBadgesActive) InspectorTabInlineBadgePad else InspectorTabLabelStart) else 13.dp,
-        animationSpec = tween(if (animate) InfinityMotion.DurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
+        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
         label = "inspector_tab_start_pad",
     )
     val endPad by animateDpAsState(
         targetValue = if (selected) (if (inlineBadgesActive) InspectorTabInlineBadgePad else InspectorTabLabelEnd) else 13.dp,
-        animationSpec = tween(if (animate) InfinityMotion.DurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
+        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
         label = "inspector_tab_end_pad",
     )
     val description = entry.description()
@@ -500,6 +501,7 @@ private fun InspectorTab(
         modifier = modifier
             .heightIn(min = 40.dp)
             .widthIn(min = InspectorTabWidth)
+            .infinityPointerHand(entry.available)
             .semantics {
                 role = Role.Tab
                 this.selected = selected
@@ -581,23 +583,23 @@ private fun InspectorTerminalTabButton(
     val label = inspectorTerminalTabLabel()
     val tint by animateColorAsState(
         targetValue = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
-        animationSpec = tween(if (animate) InfinityMotion.DurationShort else 0),
+        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationShort else 0),
         label = "inspector_terminal_tab_tint",
     )
     val chrome = LocalFrostedChromeMaterial.current
     val backgroundColor by animateColorAsState(
         targetValue = if (selected) (chrome?.innerCard ?: scheme.surfaceContainerHigh) else Color.Transparent,
-        animationSpec = tween(if (animate) InfinityMotion.DurationShort else 0),
+        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationShort else 0),
         label = "inspector_terminal_tab_bg",
     )
     val startPad by animateDpAsState(
         targetValue = if (selected) InspectorTabLabelStart else 13.dp,
-        animationSpec = tween(if (animate) InfinityMotion.DurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
+        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
         label = "inspector_terminal_tab_start_pad",
     )
     val endPad by animateDpAsState(
         targetValue = if (selected) InspectorTabLabelEnd else 13.dp,
-        animationSpec = tween(if (animate) InfinityMotion.DurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
+        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
         label = "inspector_terminal_tab_end_pad",
     )
     Surface(
@@ -608,6 +610,7 @@ private fun InspectorTerminalTabButton(
         modifier = modifier
             .heightIn(min = 40.dp)
             .widthIn(min = InspectorTabWidth)
+            .infinityPointerHand()
             .semantics {
                 role = Role.Tab
                 this.selected = selected

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Psychology
@@ -110,6 +111,7 @@ import com.promenar.infinity.resources.explorer_smart_memory
 import com.promenar.infinity.resources.file_manager_location_library
 import com.promenar.infinity.resources.hub_pane_expand
 import com.promenar.infinity.resources.hub_pane_restore
+import com.promenar.infinity.resources.library_archived_workspaces_count
 import com.promenar.infinity.resources.library_ask_placeholder
 import com.promenar.infinity.resources.library_kb_subtitle_pending
 import com.promenar.infinity.resources.library_kb_subtitle_ready
@@ -121,6 +123,7 @@ import com.promenar.infinity.resources.library_location_retained_session
 import com.promenar.infinity.resources.library_location_shared_storage
 import com.promenar.infinity.resources.library_locations_less
 import com.promenar.infinity.resources.library_locations_more
+import com.promenar.infinity.resources.library_page_archived_workspaces
 import com.promenar.infinity.resources.library_page_transfers
 import com.promenar.infinity.resources.library_remote_archivable
 import com.promenar.infinity.resources.library_remote_host_missing
@@ -142,6 +145,7 @@ import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityTabHeader
+import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.keepsFocusOnTap
@@ -155,6 +159,7 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.onSelectionIndicator
 import com.promenar.infinity.ui.theme.selectionIndicator
 import kotlinx.coroutines.flow.flowOf
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** 资源管理器方案 A（Finder 语义范式）四组导航语义：快速访问、本地空间、环境与远程、智能视图。 */
@@ -201,7 +206,8 @@ internal fun FileLocation.navIcon(isDesktop: Boolean = false): ImageVector = whe
     FileLocationStorageKind.BRANCH_WORKTREE -> Icons.Rounded.AccountTree
     FileLocationStorageKind.LINUX_HOME -> Icons.Rounded.Terminal
     FileLocationStorageKind.USER_SKILLS -> Icons.Rounded.Extension
-    FileLocationStorageKind.APP_PROJECT, FileLocationStorageKind.RETAINED_SESSION -> Icons.Rounded.Work
+    FileLocationStorageKind.APP_PROJECT -> Icons.Rounded.Work
+    FileLocationStorageKind.RETAINED_SESSION -> Icons.Rounded.Inventory2
     FileLocationStorageKind.BUILTIN -> when (kind) {
         FileLocationKind.KNOWLEDGE_BASE -> Icons.Rounded.LocalLibrary
         FileLocationKind.SESSION_WORKSPACE -> Icons.Rounded.Forum
@@ -246,11 +252,7 @@ private fun FileLocation.navSubtitle(accessLostText: String, retainedSessionCoun
     val git = gitLabel()
     val originAndName = when (storageKind) {
         FileLocationStorageKind.BUILTIN -> when (kind) {
-            FileLocationKind.SESSION_WORKSPACE -> if (retainedSessionCount > 0) {
-                stringResource(Res.string.library_sessions_subtitle_retained, retainedSessionCount)
-            } else {
-                stringResource(Res.string.library_sessions_subtitle_active)
-            }
+            FileLocationKind.SESSION_WORKSPACE -> stringResource(Res.string.library_sessions_subtitle_active)
             else -> null
         }
         FileLocationStorageKind.LINUX_HOME -> stringResource(Res.string.explorer_nav_linux_subtitle)
@@ -332,7 +334,18 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
         badge = pending.size.takeIf { it > 0 }?.toString(),
         location = kbLocation,
     )
-    val localSpaceEntries = listOf(kbEntry) + categorized.localSpaceItems.map { toEntry(it) }
+    val archivedEntry = categorized.retainedSessions.takeIf { it.isNotEmpty() }?.let { retained ->
+        LibraryNavEntry(
+            key = LibraryPageKeys.ARCHIVED_WORKSPACES,
+            icon = Icons.Rounded.Inventory2,
+            title = stringResource(Res.string.library_page_archived_workspaces),
+            subtitle = pluralStringResource(Res.plurals.library_archived_workspaces_count, retained.size, retained.size),
+        )
+    }
+    val localSpaceEntries = listOf(kbEntry) +
+        categorized.projects.map { toEntry(it) } +
+        listOfNotNull(categorized.sessions?.let { toEntry(it) }, archivedEntry) +
+        categorized.deviceStorage.map { toEntry(it) }
     val visibleLinux = if (supportsLocalLinux) categorized.linux else null
     val linuxAndSkillsEntries = listOfNotNull(visibleLinux, categorized.skills).map { loc ->
         val base = toEntry(loc)
@@ -476,7 +489,10 @@ internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> 
             onSearch = host.ask.onSearch,
             modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Small),
         )
+        val navListState = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.fillMaxSize()) {
         LazyColumn(
+            state = navListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = InfinitySpacing.XLarge),
         ) {
@@ -547,6 +563,8 @@ internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> 
                     }
                 }
             }
+        }
+        InfinityVerticalScrollbar(listState = navListState)
         }
     }
 }
@@ -652,6 +670,7 @@ private fun LibraryFoldRow(text: String, expanded: Boolean, onClick: () -> Unit,
             .fillMaxWidth()
             .padding(horizontal = InfinitySpacing.ScreenHorizontal)
             .clip(MaterialTheme.shapes.large)
+            .infinityPointerHand()
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = navRowHeight(twoLine))
             .padding(horizontal = InfinitySpacing.Medium),
@@ -683,6 +702,7 @@ internal fun LibraryStrip(host: LibraryPageHost) {
         allEntries[LibraryPageKeys.browse(FileRef(LIBRARY_LOCATION_ID, "/"))]?.let(::add)
         categorized.projects.firstOrNull()?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
         categorized.sessions?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
+        allEntries[LibraryPageKeys.ARCHIVED_WORKSPACES]?.let(::add)
         categorized.deviceStorage.firstOrNull()?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
         if (supportsLocalLinux) {
             categorized.linux?.let { loc -> allEntries[LibraryPageKeys.browse(FileRef(loc.id, "/"))]?.let(::add) }
@@ -712,6 +732,7 @@ internal fun LibraryStrip(host: LibraryPageHost) {
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.selectionIndicator(MaterialTheme.colorScheme.surface) else MaterialTheme.colorScheme.surface,
                     )
+                    .infinityPointerHand()
                     .clickable(role = Role.Tab, onClick = { host.navigator.openRoot(entry.key) })
                     .semantics { contentDescription = entry.title }
                     .testTag(LibraryTags.navItem(entry.key)),

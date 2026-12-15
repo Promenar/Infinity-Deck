@@ -1,17 +1,26 @@
 package com.promenar.infinity.ui.chat.components
 
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_duration_hm
+import com.promenar.infinity.resources.agent_duration_ms
+import com.promenar.infinity.resources.agent_duration_s
 import com.promenar.infinity.resources.agent_jobs_log_empty
 import com.promenar.infinity.resources.agent_jobs_log_failed
 import com.promenar.infinity.resources.agent_jobs_log_loading
 import com.promenar.infinity.resources.agent_jobs_log_reclaimed
 import com.promenar.infinity.resources.agent_jobs_log_title
+import com.promenar.infinity.resources.agent_jobs_runner_python
+import com.promenar.infinity.resources.agent_jobs_runner_shell
+import com.promenar.infinity.resources.agent_jobs_runner_termux
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.common_dismiss
+import com.promenar.infinity.resources.job_log_ended_at
 import com.promenar.infinity.resources.job_log_full_output
 import com.promenar.infinity.resources.job_log_read_cancelled
 import com.promenar.infinity.resources.job_log_reading_slow
 import com.promenar.infinity.resources.job_log_refresh_failed
+import com.promenar.infinity.resources.job_log_scope_full_compact
+import com.promenar.infinity.resources.job_log_scope_tail_compact
 import com.promenar.infinity.resources.job_log_status_exited_code
 import com.promenar.infinity.resources.job_log_status_failed
 import com.promenar.infinity.resources.job_log_status_finished
@@ -20,24 +29,33 @@ import com.promenar.infinity.resources.job_log_status_live
 import com.promenar.infinity.resources.job_log_status_stopped
 import com.promenar.infinity.resources.job_log_status_timed_out
 import com.promenar.infinity.resources.job_log_tail_limit
-import com.promenar.infinity.resources.job_log_title_named
 import com.promenar.infinity.resources.job_log_updated_just_now
 import com.promenar.infinity.resources.job_log_updated_seconds_ago
+import com.promenar.infinity.resources.linux_runner_name
 import com.promenar.infinity.resources.shared_btn_copy
 import com.promenar.infinity.resources.shared_btn_retry
+import com.promenar.infinity.resources.ssh_remote_runner
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextOverflow
+import com.promenar.infinity.domain.jobs.BackgroundJob
+import com.promenar.infinity.domain.jobs.BackgroundJobRunner
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
@@ -83,6 +101,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
@@ -124,8 +143,10 @@ fun BackgroundJobLogDialog(
     val visible = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
 
     var readState by remember(sessionId, reference) { mutableStateOf(JobLogReadState()) }
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    var nowMillis by remember(sessionId, reference) { mutableLongStateOf(System.currentTimeMillis()) }
+    val shouldTickClock = shouldTickJobLogClock(jobRunning = running, state = readState)
+    LaunchedEffect(shouldTickClock) {
+        if (!shouldTickClock) return@LaunchedEffect
         while (true) {
             nowMillis = System.currentTimeMillis()
             delay(1_000L)
@@ -153,6 +174,7 @@ fun BackgroundJobLogDialog(
     val name = jobLogDisplayName(job)
     val logText = readState.log?.text.orEmpty()
     val dark = MaterialTheme.infinityDomainColors.isDark
+    val statusPill = resolveJobLogStatus(job)
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
@@ -177,29 +199,47 @@ fun BackgroundJobLogDialog(
                     .padding(InfinitySpacing.XLarge),
                 verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    InfinityScrollingLine(Modifier.weight(1f)) {
-                        val titleText = if (name != null) {
-                            stringResource(Res.string.job_log_title_named, name)
-                        } else {
-                            stringResource(Res.string.agent_jobs_log_title)
-                        }
-                        Text(
-                            text = titleText,
-                            style = InfinityTypography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    val statusPill = resolveJobLogStatus(job)
-                    if (statusPill != null) JobLogStatusPill(statusPill)
+                    Text(
+                        text = name ?: stringResource(Res.string.agent_jobs_log_title),
+                        style = InfinityTypography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    JobLogMetaLine(
+                        job = job,
+                        status = statusPill,
+                        state = readState,
+                        running = running,
+                        nowMillis = nowMillis,
+                    )
                 }
-                JobLogMetaLine(readState, nowMillis)
+                val command = job?.takeIf { !it.title.isNullOrBlank() && it.summary.isNotBlank() && it.summary != it.title }?.summary
+                if (command != null) {
+                    Surface(
+                        shape = InfinityShapeTokens.Small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = "$ $command",
+                                style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
                 JobLogBody(
                     phase = phase,
                     text = logText,
@@ -233,57 +273,103 @@ fun BackgroundJobLogDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun JobLogStatusPill(status: JobLogStatus) {
+private fun JobLogMetaLine(
+    job: BackgroundJob?,
+    status: JobLogStatus?,
+    state: JobLogReadState,
+    running: Boolean,
+    nowMillis: Long,
+) {
     val scheme = MaterialTheme.colorScheme
-    val success = MaterialTheme.infinityDomainColors
-    val (label, container, content) = when (status) {
-        JobLogStatus.Live -> Triple(stringResource(Res.string.job_log_status_live), success.successContainer, success.onSuccessContainer)
-        is JobLogStatus.Exited -> Triple(
-            status.exitCode?.let { stringResource(Res.string.job_log_status_exited_code, it) }
-                ?: stringResource(Res.string.job_log_status_finished),
-            if (status.isFailure) scheme.errorContainer else scheme.surfaceContainerHighest,
-            if (status.isFailure) scheme.onErrorContainer else scheme.onSurfaceVariant,
+    val domain = MaterialTheme.infinityDomainColors
+    val runnerText = job?.let { j ->
+        val base = stringResource(
+            when (j.runner) {
+                BackgroundJobRunner.SHELL, BackgroundJobRunner.IN_APP -> Res.string.agent_jobs_runner_shell
+                BackgroundJobRunner.LINUX -> Res.string.linux_runner_name
+                BackgroundJobRunner.PYTHON -> Res.string.agent_jobs_runner_python
+                BackgroundJobRunner.TERMUX -> Res.string.agent_jobs_runner_termux
+                BackgroundJobRunner.SSH -> Res.string.ssh_remote_runner
+            },
         )
-        JobLogStatus.Stopped -> Triple(stringResource(Res.string.job_log_status_stopped), scheme.surfaceContainerHighest, scheme.onSurfaceVariant)
-        JobLogStatus.TimedOut -> Triple(stringResource(Res.string.job_log_status_timed_out), scheme.errorContainer, scheme.onErrorContainer)
-        JobLogStatus.Interrupted -> Triple(stringResource(Res.string.job_log_status_interrupted), scheme.surfaceContainerHighest, scheme.onSurfaceVariant)
-        JobLogStatus.Failed -> Triple(stringResource(Res.string.job_log_status_failed), scheme.errorContainer, scheme.onErrorContainer)
+        listOfNotNull(base, j.remoteHost).joinToString(" · ") // wrap-check: allow 单行环境元信息
     }
-    Text(
-        text = label,
-        style = InfinityTypography.labelSmall,
-        color = content,
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier
-            .background(container, InfinityShapeTokens.Capsule)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    )
-}
+    val endedAtText = if (!running) {
+        job?.endedAtMillis?.let { ended ->
+            stringResource(Res.string.job_log_ended_at, formatJobEndedTimeLabel(ended, nowMillis))
+        }
+    } else null
+    val durationText = if (!running && job != null) {
+        val d = compactDuration((job.endedAtMillis ?: nowMillis) - job.startedAtMillis)
+        when {
+            d.hours > 0 -> stringResource(Res.string.agent_duration_hm, d.hours, d.minutes)
+            d.minutes > 0 -> stringResource(Res.string.agent_duration_ms, d.minutes, d.seconds)
+            else -> stringResource(Res.string.agent_duration_s, d.seconds)
+        }
+    } else null
+    val log = state.log
+    val scope = if (log != null) {
+        when {
+            log.logReclaimed && log.text.isEmpty() -> null
+            log.truncated -> stringResource(Res.string.job_log_scope_tail_compact, JOB_LOG_TAIL_CHARS)
+            else -> stringResource(Res.string.job_log_scope_full_compact)
+        }
+    } else null
+    val updated = if (running) {
+        when (val seconds = jobLogSecondsSinceUpdate(state, nowMillis, jobRunning = true)) {
+            null -> null
+            0L -> stringResource(Res.string.job_log_updated_just_now)
+            else -> pluralStringResource(Res.plurals.job_log_updated_seconds_ago, seconds.toIntClamped(), seconds)
+        }
+    } else null
 
-@Composable
-private fun JobLogMetaLine(state: JobLogReadState, nowMillis: Long) {
-    val log = state.log ?: return
-    val scope = when {
-        log.logReclaimed && log.text.isEmpty() -> null
-        log.truncated -> stringResource(Res.string.job_log_tail_limit, JOB_LOG_TAIL_CHARS)
-        else -> stringResource(Res.string.job_log_full_output)
-    }
-    val updated = when (val seconds = jobLogSecondsSinceUpdate(state, nowMillis)) {
-        null -> null
-        0L -> stringResource(Res.string.job_log_updated_just_now)
-        else -> pluralStringResource(Res.plurals.job_log_updated_seconds_ago, seconds.toIntClamped(), seconds)
-    }
-    val segments = listOfNotNull(scope, updated)
-    if (segments.isEmpty()) return
-    InfinityScrollingLine(Modifier.fillMaxWidth()) {
-        InfinityMetaLine(
-            segments = segments,
-            style = InfinityTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+    val trailingParts = listOfNotNull(runnerText, endedAtText, durationText, updated, scope)
+    if (status == null && trailingParts.isEmpty()) return
+
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (status != null) {
+            val (label, dotColor, textColor) = when (status) {
+                JobLogStatus.Live -> Triple(stringResource(Res.string.job_log_status_live), domain.signalOn, domain.signalOn)
+                is JobLogStatus.Exited -> Triple(
+                    status.exitCode?.let { stringResource(Res.string.job_log_status_exited_code, it) }
+                        ?: stringResource(Res.string.job_log_status_finished),
+                    if (status.isFailure) scheme.error else domain.success,
+                    if (status.isFailure) scheme.error else domain.success,
+                )
+                JobLogStatus.Stopped -> Triple(stringResource(Res.string.job_log_status_stopped), scheme.outline, scheme.onSurfaceVariant)
+                JobLogStatus.TimedOut -> Triple(stringResource(Res.string.job_log_status_timed_out), scheme.error, scheme.error)
+                JobLogStatus.Interrupted -> Triple(stringResource(Res.string.job_log_status_interrupted), scheme.outline, scheme.onSurfaceVariant)
+                JobLogStatus.Failed -> Triple(stringResource(Res.string.job_log_status_failed), scheme.error, scheme.error)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(Modifier.size(7.dp).background(dotColor, CircleShape))
+                Text(
+                    text = label,
+                    style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        trailingParts.forEach { part ->
+            Text(
+                text = part,
+                style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -357,17 +443,21 @@ private fun JobLogText(text: String, modifier: Modifier) {
     LaunchedEffect(scrollState) {
         snapshotFlow { scrollState.maxValue }.collect { max -> if (followTail) scrollState.scrollTo(max) }
     }
-    SelectionContainer {
-        Text(
-            text = text,
-            style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier
-                .heightIn(min = 96.dp, max = 360.dp)
-                .verticalScroll(scrollState)
-                .padding(InfinitySpacing.Medium)
-                .testTag(TAG_JOB_LOG_TEXT),
-        )
+    Box(modifier = modifier) {
+        SelectionContainer {
+            Text(
+                text = text,
+                style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 96.dp, max = 380.dp)
+                    .verticalScroll(scrollState)
+                    .padding(InfinitySpacing.Medium)
+                    .testTag(TAG_JOB_LOG_TEXT),
+            )
+        }
+        InfinityVerticalScrollbar(scrollState = scrollState)
     }
 }
 

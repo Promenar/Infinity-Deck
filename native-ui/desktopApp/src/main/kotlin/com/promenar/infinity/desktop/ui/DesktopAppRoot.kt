@@ -1,13 +1,7 @@
 package com.promenar.infinity.desktop.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +69,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -535,101 +532,143 @@ internal fun DesktopAppRoot(
 
                         Box(Modifier.weight(1f).fillMaxHeight().background(scheme.background)) {
                             val activeOverlay = fullPaneDestination
-                            if (activeOverlay != null) {
-                                DesktopFullPaneOverlayHost(
-                                    graph = graph,
-                                    destination = activeOverlay,
-                                    onBack = { fullPaneDestination = null },
-                                    onOpenSettingsRoute = dispatchSecondaryRoute,
-                                    onOpenSession = openChatSession,
-                                    onOpenRecording = openRecordingWithDoc,
+                            val primaryWorkspaces = remember {
+                                listOf(
+                                    DesktopWorkspace.CHAT,
+                                    DesktopWorkspace.THEATER,
+                                    DesktopWorkspace.LIBRARY,
+                                    DesktopWorkspace.SETTINGS,
                                 )
-                            } else {
-                                AnimatedContent(
-                                    targetState = uiState.workspace,
-                                    transitionSpec = {
-                                        if (reduce) EnterTransition.None togetherWith ExitTransition.None
-                                        else fadeIn(tween(140)) togetherWith fadeOut(tween(110))
-                                    },
-                                    label = "desktop_workspace_switch",
-                                ) { workspace ->
-                                    when (workspace) {
-                                        DesktopWorkspace.CHAT -> DesktopChatHubHost(
-                                            graph = graph,
-                                            mainTabsState = mainTabsState,
-                                            initialSessionId = initialSessionId,
-                                            openSessionRequest = openSessionRequest,
-                                            createNewChatTrigger = createNewChatTrigger + localNewChatSeq,
-                                            onOpenSettingsRoute = dispatchSecondaryRoute,
-                                            onOpenLibraryDocument = { docId, _ ->
-                                                fullPaneDestination = DesktopFullPaneDestination.LibraryDocument(docId)
-                                            },
-                                            onOpenKnowledgeGraph = { query ->
-                                                fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(
-                                                    query.takeIf { it.isNotBlank() },
+                            }
+                            var mountedPrimaryWorkspaces by remember {
+                                mutableStateOf(
+                                    if (uiState.workspace in primaryWorkspaces) setOf(uiState.workspace) else emptySet(),
+                                )
+                            }
+                            if (uiState.workspace in primaryWorkspaces && uiState.workspace !in mountedPrimaryWorkspaces) {
+                                mountedPrimaryWorkspaces = mountedPrimaryWorkspaces + uiState.workspace
+                            }
+
+                            // 四大核心工作区（对话/剧场/资料/设置）按首次访问懒挂载并常驻保活：
+                            // 非活跃层保持组合与 ViewModel/滚动/草稿状态，但跳过布局放置以零绘制、零事件透传实现桌面秒切。
+                            primaryWorkspaces.forEach { workspace ->
+                                if (workspace in mountedPrimaryWorkspaces) {
+                                    key(workspace) {
+                                        val isActive = activeOverlay == null && uiState.workspace == workspace
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .zIndex(if (isActive) 1f else 0f)
+                                                .layout { measurable, constraints ->
+                                                    val placeable = measurable.measure(constraints)
+                                                    layout(placeable.width, placeable.height) {
+                                                        if (isActive) placeable.place(0, 0)
+                                                    }
+                                                },
+                                        ) {
+                                            when (workspace) {
+                                                DesktopWorkspace.CHAT -> DesktopChatHubHost(
+                                                    graph = graph,
+                                                    mainTabsState = mainTabsState,
+                                                    initialSessionId = initialSessionId,
+                                                    openSessionRequest = openSessionRequest,
+                                                    createNewChatTrigger = createNewChatTrigger + localNewChatSeq,
+                                                    onOpenSettingsRoute = dispatchSecondaryRoute,
+                                                    onOpenLibraryDocument = { docId, _ ->
+                                                        fullPaneDestination = DesktopFullPaneDestination.LibraryDocument(docId)
+                                                    },
+                                                    onOpenKnowledgeGraph = { query ->
+                                                        fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(
+                                                            query.takeIf { it.isNotBlank() },
+                                                        )
+                                                    },
+                                                    onOpenRemotePage = { sessionId ->
+                                                        fullPaneDestination = DesktopFullPaneDestination.RemotePage(sessionId)
+                                                    },
                                                 )
-                                            },
-                                            onOpenRemotePage = { sessionId ->
-                                                fullPaneDestination = DesktopFullPaneDestination.RemotePage(sessionId)
-                                            },
-                                        )
 
-                                        DesktopWorkspace.THEATER -> DesktopTheaterHost(
-                                            graph = graph,
-                                            initialRoomId = initialTheaterRoomId,
-                                            selectedRoomRequest = openTheaterRoomRequest,
-                                            onOpenDefaultModels = {
-                                                dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
-                                            },
-                                        )
+                                                DesktopWorkspace.THEATER -> DesktopTheaterHost(
+                                                    graph = graph,
+                                                    initialRoomId = initialTheaterRoomId,
+                                                    selectedRoomRequest = openTheaterRoomRequest,
+                                                    onOpenDefaultModels = {
+                                                        dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
+                                                    },
+                                                )
 
-                                        DesktopWorkspace.LIBRARY -> DesktopLibraryHost(
-                                            graph = graph,
-                                            mainTabsState = mainTabsState,
-                                            onNavigateToSecondary = dispatchSecondaryRoute,
-                                            onOpenSession = openChatSession,
-                                            onOpenRecording = openRecordingWithDoc,
-                                        )
+                                                DesktopWorkspace.LIBRARY -> DesktopLibraryHost(
+                                                    graph = graph,
+                                                    mainTabsState = mainTabsState,
+                                                    onNavigateToSecondary = dispatchSecondaryRoute,
+                                                    onOpenSession = openChatSession,
+                                                    onOpenRecording = openRecordingWithDoc,
+                                                )
 
-                                        DesktopWorkspace.SETTINGS -> DesktopSettingsHost(
-                                            graph = graph,
-                                            themePreferenceStore = themeStore,
-                                            mainTabsState = mainTabsState,
-                                            externalRouteRequest = openSettingsRouteRequest,
-                                            keepAliveSnapshot = keepAliveSnapshot,
-                                            onOpenSession = openChatSession,
-                                            onOpenLibraryMemory = {
-                                                openDesktopLibraryMemoryRoot(mainTabsState)
-                                                fullPaneDestination = null
-                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
-                                            },
-                                            onOpenKnowledgeGraph = { query ->
-                                                fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(query)
-                                            },
-                                            onOpenSshTerminal = { alias ->
-                                                fullPaneDestination = DesktopFullPaneDestination.SshTerminal(alias)
-                                            },
-                                        )
+                                                DesktopWorkspace.SETTINGS -> DesktopSettingsHost(
+                                                    graph = graph,
+                                                    themePreferenceStore = themeStore,
+                                                    mainTabsState = mainTabsState,
+                                                    externalRouteRequest = openSettingsRouteRequest,
+                                                    keepAliveSnapshot = keepAliveSnapshot,
+                                                    onOpenSession = openChatSession,
+                                                    onOpenLibraryMemory = {
+                                                        openDesktopLibraryMemoryRoot(mainTabsState)
+                                                        fullPaneDestination = null
+                                                        onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
+                                                    },
+                                                    onOpenKnowledgeGraph = { query ->
+                                                        fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(query)
+                                                    },
+                                                    onOpenSshTerminal = { alias ->
+                                                        fullPaneDestination = DesktopFullPaneDestination.SshTerminal(alias)
+                                                    },
+                                                )
 
-                                        DesktopWorkspace.RECORDING -> DesktopRecordingHost(
-                                            graph = graph,
-                                            incomingDocumentId = incomingRecordingDocId,
-                                            incomingRevision = incomingRecordingRev,
-                                            onBack = {
-                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
-                                            },
-                                            onOpenDefaultModels = {
-                                                dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
-                                            },
-                                        )
-
-                                        DesktopWorkspace.SYNC -> DesktopCrossDeviceSyncHost(
-                                            graph = graph,
-                                            onBack = {
-                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SETTINGS))
-                                            },
-                                        )
+                                                DesktopWorkspace.RECORDING,
+                                                DesktopWorkspace.SYNC,
+                                                -> Unit
+                                            }
+                                        }
                                     }
+                                }
+                            }
+
+                            // 录音与跨设备同步页持有设备/发现生命周期，仅在激活时挂载，退出即释放硬件资源。
+                            if (activeOverlay == null && uiState.workspace == DesktopWorkspace.RECORDING) {
+                                Box(Modifier.fillMaxSize().zIndex(2f).background(scheme.background)) {
+                                    DesktopRecordingHost(
+                                        graph = graph,
+                                        incomingDocumentId = incomingRecordingDocId,
+                                        incomingRevision = incomingRecordingRev,
+                                        onBack = {
+                                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
+                                        },
+                                        onOpenDefaultModels = {
+                                            dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
+                                        },
+                                    )
+                                }
+                            } else if (activeOverlay == null && uiState.workspace == DesktopWorkspace.SYNC) {
+                                Box(Modifier.fillMaxSize().zIndex(2f).background(scheme.background)) {
+                                    DesktopCrossDeviceSyncHost(
+                                        graph = graph,
+                                        onBack = {
+                                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.SETTINGS))
+                                        },
+                                    )
+                                }
+                            }
+
+                            if (activeOverlay != null) {
+                                Box(Modifier.fillMaxSize().zIndex(3f).background(scheme.background)) {
+                                    DesktopFullPaneOverlayHost(
+                                        graph = graph,
+                                        destination = activeOverlay,
+                                        onBack = { fullPaneDestination = null },
+                                        onOpenSettingsRoute = dispatchSecondaryRoute,
+                                        onOpenSession = openChatSession,
+                                        onOpenRecording = openRecordingWithDoc,
+                                    )
                                 }
                             }
                         }

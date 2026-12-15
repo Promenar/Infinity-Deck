@@ -101,8 +101,54 @@ class ChatTurnAnchorPolicyTest {
                 latestUserGroupKey = "queued",
                 presentGroupKeys = setOf("sent", "queued"),
                 streamScrollMode = ChatStreamScrollMode.STAY_AT_TURN_START,
+                allowAutomaticAdvance = true,
             ),
         ).isEqualTo(TurnAnchorResolution("queued", true, ChatAutoFollowState.READING_HOLD))
+    }
+
+    @Test
+    fun `切换或进入历史会话首帧未就绪以及空闲态延迟同步都不会误触发置顶`() {
+        assertThat(isTurnAnchorSessionReady(isLoading = false, requestedSessionId = "s2", loadedSessionId = null)).isFalse()
+        assertThat(isTurnAnchorSessionReady(isLoading = false, requestedSessionId = "s2", loadedSessionId = "s1")).isFalse()
+        assertThat(isTurnAnchorSessionReady(isLoading = true, requestedSessionId = "s2", loadedSessionId = "s2")).isFalse()
+        assertThat(isTurnAnchorSessionReady(isLoading = false, requestedSessionId = "s2", loadedSessionId = "s2")).isTrue()
+        assertThat(isTurnAnchorSessionReady(isLoading = false, requestedSessionId = null, loadedSessionId = "s2")).isTrue()
+        assertThat(isTurnAnchorSessionReady(isLoading = false, requestedSessionId = null, loadedSessionId = null)).isFalse()
+
+        val tracker = ChatTurnAnchorTracker()
+        // 切入 s2 首帧仍滞留旧会话 s1 或空列表时处于未就绪态，绝不提前水合。
+        assertThat(
+            tracker.syncSnapshot(
+                isLoading = !isTurnAnchorSessionReady(false, "s2", "s1"),
+                latestUserGroupKey = "s1-last",
+                presentGroupKeys = setOf("s1-last"),
+            ),
+        ).isEqualTo(idle())
+        // s2 历史消息加载就绪后首次水合保持落底无锚点。
+        assertThat(
+            tracker.syncSnapshot(
+                isLoading = !isTurnAnchorSessionReady(false, "s2", "s2"),
+                latestUserGroupKey = "s2-history",
+                presentGroupKeys = setOf("s2-old", "s2-history"),
+            ),
+        ).isEqualTo(idle())
+        // 已停止的历史会话收到跨端同步补齐消息（非本地发送、非生成中）也不触发置顶。
+        assertThat(
+            tracker.syncSnapshot(
+                latestUserGroupKey = "s2-synced",
+                presentGroupKeys = setOf("s2-old", "s2-history", "s2-synced"),
+                allowAutomaticAdvance = false,
+            ),
+        ).isEqualTo(idle())
+        // 随后用户主动发送新消息，正常触发一次置顶。
+        tracker.requestUserTurnAnchor()
+        assertThat(
+            tracker.syncSnapshot(
+                latestUserGroupKey = "s2-new-send",
+                presentGroupKeys = setOf("s2-old", "s2-history", "s2-synced", "s2-new-send"),
+                allowAutomaticAdvance = false,
+            ),
+        ).isEqualTo(TurnAnchorResolution("s2-new-send", true, ChatAutoFollowState.FOLLOWING))
     }
 
     @Test
@@ -173,6 +219,7 @@ class ChatTurnAnchorPolicyTest {
             .isEqualTo(idle())
         assertThat(tracker.syncSnapshot(latestUserGroupKey = "old", presentGroupKeys = setOf("old")))
             .isEqualTo(idle())
+        tracker.requestUserTurnAnchor()
         assertThat(tracker.syncSnapshot(latestUserGroupKey = "next", presentGroupKeys = setOf("old", "next")))
             .isEqualTo(TurnAnchorResolution("next", true, ChatAutoFollowState.FOLLOWING))
     }
@@ -207,9 +254,17 @@ class ChatTurnAnchorPolicyTest {
         presentGroupKeys: Set<String> = emptySet(),
         turnTopAnchorEnabled: Boolean = true,
         streamScrollMode: ChatStreamScrollMode = ChatStreamScrollMode.FOLLOW_TAIL,
+        allowAutomaticAdvance: Boolean = false,
         @Suppress("UNUSED_PARAMETER") useTestDefaults: Unit = Unit,
     ): TurnAnchorResolution =
-        sync(isLoading, latestUserGroupKey, presentGroupKeys, turnTopAnchorEnabled, streamScrollMode)
+        sync(
+            isLoading = isLoading,
+            latestUserGroupKey = latestUserGroupKey,
+            presentGroupKeys = presentGroupKeys,
+            turnTopAnchorEnabled = turnTopAnchorEnabled,
+            streamScrollMode = streamScrollMode,
+            allowAutomaticAdvance = allowAutomaticAdvance,
+        )
 
     private fun cushion(
         enabled: Boolean = true,

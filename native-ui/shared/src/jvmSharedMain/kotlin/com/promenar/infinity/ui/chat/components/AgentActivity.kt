@@ -14,6 +14,10 @@ import com.promenar.infinity.resources.agent_jobs_group_finished
 import com.promenar.infinity.resources.agent_jobs_group_running
 import com.promenar.infinity.resources.agent_jobs_limit_label
 import com.promenar.infinity.resources.agent_jobs_limit_title
+import com.promenar.infinity.resources.agent_jobs_log_empty
+import com.promenar.infinity.resources.agent_jobs_log_failed
+import com.promenar.infinity.resources.agent_jobs_log_loading
+import com.promenar.infinity.resources.agent_jobs_log_reclaimed
 import com.promenar.infinity.resources.agent_jobs_open_log
 import com.promenar.infinity.resources.agent_jobs_runner_python
 import com.promenar.infinity.resources.agent_jobs_runner_shell
@@ -25,6 +29,14 @@ import com.promenar.infinity.resources.agent_jobs_state_running
 import com.promenar.infinity.resources.agent_jobs_state_stopped
 import com.promenar.infinity.resources.agent_jobs_state_timed_out
 import com.promenar.infinity.resources.agent_jobs_stop
+import com.promenar.infinity.resources.job_log_copy_action
+import com.promenar.infinity.resources.job_log_empty_inline
+import com.promenar.infinity.resources.job_log_ended_at
+import com.promenar.infinity.resources.job_log_exit_code_short
+import com.promenar.infinity.resources.job_log_expand_action
+import com.promenar.infinity.resources.job_log_scope_full_compact
+import com.promenar.infinity.resources.job_log_scope_tail_compact
+import com.promenar.infinity.resources.shared_btn_retry
 import com.promenar.infinity.resources.agent_schedules_delete_body
 import com.promenar.infinity.resources.agent_schedules_delete_confirm
 import com.promenar.infinity.resources.agent_schedules_delete_title
@@ -86,16 +98,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.HourglassBottom
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
@@ -107,7 +127,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -117,14 +139,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.domain.jobs.BackgroundJobController
+import com.promenar.infinity.domain.jobs.BackgroundJobLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.animation.core.animateFloatAsState
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import com.promenar.infinity.platform.formatPlatformShortFileSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -169,6 +203,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
@@ -193,13 +228,18 @@ internal fun BackgroundJobsContent(
     modifier: Modifier = Modifier,
     onClearFinished: (() -> Unit)? = null,
     liveOutput: @Composable (BackgroundJob) -> Unit = {},
+    jobController: BackgroundJobController? = null,
+    sessionId: String? = null,
 ) {
     val groups = remember(jobs) { backgroundJobGroups(jobs) }
     var expandedId by rememberSaveable { mutableStateOf(groups.running.firstOrNull()?.id) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     val toggle = { id: String -> expandedId = if (expandedId == id) null else id }
+    val listState = rememberLazyListState()
+    Box(modifier = modifier.fillMaxWidth()) {
     LazyColumn(
-        modifier = modifier.fillMaxWidth().testTag(UiTags.BACKGROUND_JOBS_SHEET),
+        state = listState,
+        modifier = Modifier.fillMaxWidth().testTag(UiTags.BACKGROUND_JOBS_SHEET),
         contentPadding = PaddingValues(start = InfinitySpacing.Medium, end = InfinitySpacing.Medium, bottom = InfinitySpacing.Large),
     ) {
         val limitChip: (@Composable () -> Unit)? = if (!keepAliveAvailable) {
@@ -270,12 +310,16 @@ internal fun BackgroundJobsContent(
                                 expanded = expandedId == job.id,
                                 onToggle = { toggle(job.id) },
                                 onOpenLog = job.logWorkspacePath?.let { path -> { onOpenLog(path) } },
+                                jobController = jobController,
+                                sessionId = sessionId,
                             )
                         }
                     }
                 }
             }
         }
+    }
+    InfinityVerticalScrollbar(listState = listState)
     }
     if (showClearConfirm && groups.finished.isNotEmpty() && onClearFinished != null) {
         val message = if (groups.running.isNotEmpty()) {
@@ -363,7 +407,7 @@ private fun JobGroupLabel(text: String, trailing: (@Composable () -> Unit)? = nu
     }
 }
 
-/** 运行中的任务：命令、执行环境与已运行时长，右侧停止；展开时下面是终端风格的实时输出与查看日志。 */
+/** 运行中的任务：命令、执行环境与已运行时长，右侧停止与折叠箭头；展开即见命令与实时输出。 */
 @Composable
 private fun RunningJobCard(
     job: BackgroundJob,
@@ -381,6 +425,12 @@ private fun RunningJobCard(
         hasTitle = !job.title.isNullOrBlank() || listHasTitle,
         hasTransfer = job.transfer != null || listHasTransfer,
     )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(InfinityMotion.effectiveDurationShort),
+        label = "running_job_chevron",
+    )
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     Surface(
         shape = JobGroupShape,
         color = chatCardContainerColor(),
@@ -388,32 +438,36 @@ private fun RunningJobCard(
         border = BorderStroke(0.5.dp, chatCardBorderColor()),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(
-            Modifier
-                .clickable(role = Role.Button, onClick = onToggle)
-                .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.Small, top = InfinitySpacing.Small, bottom = InfinitySpacing.Small)
-                .testTag(UiTags.backgroundJob(job.id)),
-        ) {
+        Column(Modifier.testTag(UiTags.backgroundJob(job.id))) {
             Row(
-                modifier = Modifier.heightIn(min = headerMinHeight),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .infinityPointerHand()
+                    .clickable(role = Role.Button, onClick = onToggle)
+                    .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.Small, top = InfinitySpacing.Small, bottom = InfinitySpacing.Small)
+                    .heightIn(min = headerMinHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(InfinitySpacing.Medium))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    JobLabel(job, showCommand = true, maxLines = 1)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SmallTag(jobRunnerLabel(job), MaterialTheme.colorScheme.surfaceContainerHighest)
-                        Text(
-                            jobStateText(job, nowMillis),
-                            style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    JobLabel(job, showCommand = false, maxLines = 1)
+                    val runningScheme = MaterialTheme.colorScheme
+                    val runningRunner = jobRunnerLabel(job)
+                    val runningStateText = jobStateText(job, nowMillis)
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = runningScheme.onSurfaceVariant)) { append(runningRunner) }
+                            withStyle(SpanStyle(color = runningScheme.outline)) { append(" · ") } // wrap-check: allow 单行多色状态摘要统一省略
+                            withStyle(SpanStyle(color = runningScheme.primary)) { append(runningStateText) }
+                        },
+                        style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     job.transfer?.let { SftpTransferProgress(it, Modifier.padding(top = 2.dp), metaMaxLines = 1) }
                 }
+                Spacer(Modifier.width(InfinitySpacing.Small))
                 InfinityIconButton(
                     onClick = onStop,
                     variant = InfinityIconButtonVariant.Outline,
@@ -423,21 +477,38 @@ private fun RunningJobCard(
                 ) {
                     Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(start = 2.dp, end = 4.dp)
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = chevronRotation },
+                )
             }
             AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
                 Column(
-                    Modifier.padding(top = InfinitySpacing.Small, end = InfinitySpacing.XSmall),
+                    Modifier.padding(
+                        start = if (isDesktop) 34.dp else InfinitySpacing.Medium,
+                        end = InfinitySpacing.Medium,
+                        bottom = InfinitySpacing.Medium,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
                 ) {
+                    if (!job.title.isNullOrBlank() && job.summary.isNotBlank() && job.summary != job.title) {
+                        InlineJobCommandLine(job.summary)
+                    }
                     liveOutput()
                     if (onOpenLog != null) {
-                        InfinityPillButton(
-                            text = stringResource(Res.string.agent_jobs_open_log),
-                            onClick = onOpenLog,
-                            icon = Icons.Rounded.FolderOpen,
-                            compact = true,
-                            modifier = Modifier.align(Alignment.End),
-                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            InfinityPillButton(
+                                text = stringResource(Res.string.job_log_expand_action),
+                                onClick = onOpenLog,
+                                icon = Icons.Rounded.OpenInFull,
+                                compact = true,
+                            )
+                        }
                     }
                 }
             }
@@ -445,7 +516,7 @@ private fun RunningJobCard(
     }
 }
 
-/** 已结束的任务：状态图标、单行命令与用时；非零退出码换成红色“退出 N”标签，同组收起态严格等高。 */
+/** 已结束的任务：双行清晰摘要（无实色顶右徽章），单击一步内联展开命令与限高日志框。 */
 @Composable
 private fun FinishedJobRow(
     job: BackgroundJob,
@@ -453,68 +524,333 @@ private fun FinishedJobRow(
     expanded: Boolean,
     onToggle: () -> Unit,
     onOpenLog: (() -> Unit)?,
+    jobController: BackgroundJobController? = null,
+    sessionId: String? = null,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val failedExit = job.state == BackgroundJobState.EXITED && job.exitCode != null && job.exitCode != 0
     val headerMinHeight = finishedJobHeaderMinHeight()
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(InfinityMotion.effectiveDurationShort),
+        label = "finished_job_chevron",
+    )
+    val endedLabel = job.endedAtMillis?.let { ended ->
+        stringResource(Res.string.job_log_ended_at, formatJobEndedTimeLabel(ended, nowMillis))
+    }
+    val duration = durationText(compactDuration((job.endedAtMillis ?: nowMillis) - job.startedAtMillis))
+    val transferFailure = job.transfer?.failure
+
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onToggle)
-            .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.Medium, top = 10.dp, bottom = 10.dp)
             .testTag(UiTags.backgroundJob(job.id)),
     ) {
         Row(
-            modifier = Modifier.heightIn(min = headerMinHeight),
+            modifier = Modifier
+                .fillMaxWidth()
+                .infinityPointerHand()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.Small, top = 10.dp, bottom = 10.dp)
+                .heightIn(min = headerMinHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             JobStateIcon(job, Modifier.size(18.dp))
             Spacer(Modifier.width(InfinitySpacing.Medium))
-            JobLabel(job, Modifier.weight(1f), maxLines = 1)
-            Spacer(Modifier.width(InfinitySpacing.Small))
-            val transferFailure = job.transfer?.failure
-            if (transferFailure != null) {
-                SmallTag(
-                    sftpFailureLabel(transferFailure),
-                    MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            } else if (failedExit) {
-                SmallTag(
-                    stringResource(Res.string.agent_jobs_exit_badge, job.exitCode ?: -1),
-                    MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            } else {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                JobLabel(job, maxLines = 1)
+                val runnerText = jobRunnerLabel(job)
+                val statusSegment: Pair<String, androidx.compose.ui.graphics.Color>? = when {
+                    transferFailure != null -> sftpFailureLabel(transferFailure) to scheme.error
+                    failedExit -> stringResource(Res.string.job_log_exit_code_short, job.exitCode ?: -1) to scheme.error
+                    job.state != BackgroundJobState.EXITED -> jobStateText(job, nowMillis) to (
+                        if (job.state == BackgroundJobState.TIMED_OUT || job.state == BackgroundJobState.FAILED) scheme.error else scheme.onSurfaceVariant
+                        )
+                    else -> null
+                }
                 Text(
-                    durationText(compactDuration((job.endedAtMillis ?: nowMillis) - job.startedAtMillis)),
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = scheme.onSurfaceVariant)) { append(runnerText) }
+                        if (statusSegment != null) {
+                            withStyle(SpanStyle(color = scheme.outline)) { append(" · ") } // wrap-check: allow 单行多色状态摘要统一省略
+                            withStyle(SpanStyle(color = statusSegment.second)) { append(statusSegment.first) }
+                        }
+                        if (endedLabel != null) {
+                            withStyle(SpanStyle(color = scheme.outline)) { append(" · ") } // wrap-check: allow 单行多色状态摘要统一省略
+                            withStyle(SpanStyle(color = scheme.onSurfaceVariant)) { append(endedLabel) }
+                        }
+                        if (job.state == BackgroundJobState.EXITED) {
+                            withStyle(SpanStyle(color = scheme.outline)) { append(" · ") } // wrap-check: allow 单行多色状态摘要统一省略
+                            withStyle(SpanStyle(color = scheme.onSurfaceVariant)) { append(duration) }
+                        }
+                    },
                     style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.width(InfinitySpacing.Small))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
+            )
         }
         AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp + InfinitySpacing.Medium, top = InfinitySpacing.XSmall),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                    .padding(
+                        start = if (isDesktop) 34.dp else InfinitySpacing.Medium,
+                        end = InfinitySpacing.Medium,
+                        bottom = InfinitySpacing.Medium,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
             ) {
-                InfinityMetaLine(
-                    jobMetaSegments(job, nowMillis),
-                    style = InfinityTypography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                if (onOpenLog != null) {
+                if (!job.title.isNullOrBlank() && job.summary.isNotBlank() && job.summary != job.title) {
+                    InlineJobCommandLine(job.summary)
+                }
+                val ref = job.logWorkspacePath
+                if (jobController != null && sessionId != null && ref != null) {
+                    InlineFinishedJobLogBox(
+                        job = job,
+                        endedLabel = endedLabel,
+                        controller = jobController,
+                        sessionId = sessionId,
+                        reference = ref,
+                        onOpenFull = onOpenLog,
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                    ) {
+                        InfinityMetaLine(
+                            jobMetaSegments(job, nowMillis),
+                            style = InfinityTypography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (onOpenLog != null) {
+                            InfinityPillButton(
+                                text = stringResource(Res.string.agent_jobs_open_log),
+                                onClick = onOpenLog,
+                                icon = Icons.Rounded.FolderOpen,
+                                compact = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineJobCommandLine(command: String) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = InfinityShapeTokens.Small,
+        color = scheme.surfaceContainerLowest,
+        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        SelectionContainer {
+            Text(
+                text = "$ $command",
+                style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+/** 已结束任务的内联限高日志框：一步展开即读，无输出收敛为单行轻提示，绝不读秒。 */
+@Composable
+private fun InlineFinishedJobLogBox(
+    job: BackgroundJob,
+    endedLabel: String?,
+    controller: BackgroundJobController,
+    sessionId: String,
+    reference: String,
+    onOpenFull: (() -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val uiActions = LocalPlatformUiActions.current
+    var log by remember(sessionId, reference) { mutableStateOf<BackgroundJobLog?>(null) }
+    var loading by remember(sessionId, reference) { mutableStateOf(true) }
+    var failed by remember(sessionId, reference) { mutableStateOf(false) }
+    var retryTick by remember(sessionId, reference) { mutableIntStateOf(0) }
+
+    LaunchedEffect(sessionId, reference, retryTick) {
+        loading = true
+        failed = false
+        try {
+            log = withContext(Dispatchers.IO) { controller.readLog(sessionId, reference) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            loading = false
+        }
+    }
+
+    val currentLog = log
+    when {
+        loading && currentLog == null -> {
+            Surface(
+                shape = InfinityShapeTokens.Medium,
+                color = scheme.surfaceContainerLowest,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    InfinityCircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.8.dp)
+                    Text(
+                        text = stringResource(Res.string.agent_jobs_log_loading),
+                        style = InfinityTypography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        failed && currentLog == null -> {
+            Surface(
+                shape = InfinityShapeTokens.Medium,
+                color = scheme.surfaceContainerLowest,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.agent_jobs_log_failed),
+                        style = InfinityTypography.labelSmall,
+                        color = scheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
                     InfinityPillButton(
-                        text = stringResource(Res.string.agent_jobs_open_log),
-                        onClick = onOpenLog,
-                        icon = Icons.Rounded.FolderOpen,
+                        text = stringResource(Res.string.shared_btn_retry),
+                        onClick = { retryTick++ },
+                        icon = Icons.Rounded.Refresh,
                         compact = true,
                     )
+                }
+            }
+        }
+        currentLog != null && (currentLog.logReclaimed || currentLog.text.isBlank()) -> {
+            val emptyText = stringResource(
+                if (currentLog.logReclaimed) Res.string.agent_jobs_log_reclaimed else Res.string.job_log_empty_inline,
+            )
+            Surface(
+                shape = InfinityShapeTokens.Medium,
+                color = scheme.surfaceContainerLowest,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = listOfNotNull(emptyText, endedLabel).joinToString(" · "), // wrap-check: allow 单行紧凑空输出提示
+                        style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    job.exitCode?.let { code ->
+                        Text(
+                            text = "exit $code",
+                            style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace, fontFeatureSettings = "tnum"),
+                            color = if (code != 0) scheme.error else scheme.outline,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+        currentLog != null -> {
+            val scopeText = if (currentLog.truncated) {
+                stringResource(Res.string.job_log_scope_tail_compact, JOB_LOG_TAIL_CHARS)
+            } else {
+                stringResource(Res.string.job_log_scope_full_compact)
+            }
+            val metaText = listOfNotNull(scopeText, endedLabel).joinToString(" · ") // wrap-check: allow 单行紧凑日志元信息
+            val logScroll = rememberScrollState()
+            Surface(
+                shape = InfinityShapeTokens.Medium,
+                color = scheme.surfaceContainerLowest,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = metaText,
+                            style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        InfinityPillButton(
+                            text = stringResource(Res.string.job_log_copy_action),
+                            onClick = { uiActions.copyToClipboard(currentLog.text) },
+                            icon = Icons.Rounded.ContentCopy,
+                            compact = true,
+                        )
+                        if (onOpenFull != null && shouldOfferExpandLogDialog(currentLog)) {
+                            InfinityPillButton(
+                                text = stringResource(Res.string.job_log_expand_action),
+                                onClick = onOpenFull,
+                                icon = Icons.Rounded.OpenInFull,
+                                compact = true,
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
+                    Box(Modifier.fillMaxWidth()) {
+                        SelectionContainer {
+                            Text(
+                                text = currentLog.text,
+                                style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp, max = 200.dp)
+                                    .verticalScroll(logScroll)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                        InfinityVerticalScrollbar(scrollState = logScroll)
+                    }
                 }
             }
         }
@@ -814,7 +1150,9 @@ internal fun ScheduledTasksContent(
 ) {
     var deleting by remember { mutableStateOf<ScheduledTask?>(null) }
     val grantExact = onGrantExact?.takeIf { exactAlarmAvailable && tasks.any { it.exactRequested && !it.exactEffective } }
-    LazyColumn(modifier = modifier.fillMaxWidth().testTag(UiTags.SCHEDULED_TASKS_SHEET)) {
+    val scheduleListState = rememberLazyListState()
+    Box(modifier = modifier.fillMaxWidth()) {
+    LazyColumn(state = scheduleListState, modifier = Modifier.fillMaxWidth().testTag(UiTags.SCHEDULED_TASKS_SHEET)) {
         item(key = "header") {
             SheetHeader(title = stringResource(Res.string.agent_schedules_title)) {
                 if (grantExact != null) GrantExactChip(grantExact)
@@ -839,6 +1177,8 @@ internal fun ScheduledTasksContent(
                 onDelete = { deleting = task },
             )
         }
+    }
+    InfinityVerticalScrollbar(listState = scheduleListState)
     }
     deleting?.let { task ->
         InfinityConfirmDialog(

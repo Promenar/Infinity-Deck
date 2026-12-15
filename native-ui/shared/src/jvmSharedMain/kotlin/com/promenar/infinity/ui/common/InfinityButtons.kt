@@ -241,10 +241,16 @@ internal fun InfinityButtonSurface(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val animationsEnabled = rememberAnimationsEnabled() && !LocalInspectionMode.current
+    val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && enabled && animationsEnabled) 0.975f else 1f,
+        targetValue = if (pressed && enabled && animationsEnabled) (if (isDesktop) 0.985f else 0.975f) else 1f,
         animationSpec = tween(
-            durationMillis = if (pressed) 60 else InfinityMotion.DurationShort,
+            durationMillis = when {
+                isDesktop && pressed -> 35
+                isDesktop -> 60
+                pressed -> 60
+                else -> InfinityMotion.DurationShort
+            },
             easing = InfinityMotion.EmphasizedDecelerate,
         ),
         label = "infinityButtonPressScale",
@@ -444,10 +450,16 @@ fun InfinityIconButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val animationsEnabled = rememberAnimationsEnabled() && !LocalInspectionMode.current
+    val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && enabled && animationsEnabled) 0.94f else 1f,
+        targetValue = if (pressed && enabled && animationsEnabled) (if (isDesktop) 0.96f else 0.94f) else 1f,
         animationSpec = tween(
-            durationMillis = if (pressed) 60 else InfinityMotion.DurationShort,
+            durationMillis = when {
+                isDesktop && pressed -> 35
+                isDesktop -> 60
+                pressed -> 60
+                else -> InfinityMotion.DurationShort
+            },
             easing = InfinityMotion.EmphasizedDecelerate,
         ),
         label = "infinityIconPressScale",

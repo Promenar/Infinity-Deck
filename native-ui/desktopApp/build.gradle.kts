@@ -69,18 +69,20 @@ tasks.withType<Test>().configureEach {
 
 compose.desktop.application {
     mainClass = "com.promenar.infinity.desktop.MainKt"
-    // 桌面端低内存 JVM 与图形管线参数：
-    // 1. 避免 OpenJDK 在大内存 Mac（32–64 GB）上按服务端默认将堆拉到 -Xms768m / -Xmx12g 与 12+ JIT/GC 线程；
-    // 2. SerialGC 消除 G1 约 66 MB 常驻元数据，配合空闲堆回收将堆顶压在 512 MB 内；
+    // 桌面端低停顿低内存 JVM 与图形管线参数：
+    // 1. G1GC + 12ms 停顿目标消除 SerialGC 紧缩老年代引发的高频 Full STW 冻结，并通过周期性并发回收在空闲时把堆页归还给 macOS；
+    // 2. 适度提升 JIT 编译器线程与代码缓存，缩短冷启动与高频切换页面的预热毛刺；
     // 3. 关闭冗余的 Java2D Metal/OpenGL 管线（全界面由 Skiko Metal 绘制），避免双份 GPU 帧缓冲开销。
     jvmArgs(
-        "-Xms64m",
-        "-Xmx512m",
-        "-XX:+UseSerialGC",
-        "-XX:MaxHeapFreeRatio=30",
-        "-XX:MinHeapFreeRatio=15",
-        "-XX:CICompilerCount=2",
-        "-XX:ReservedCodeCacheSize=64m",
+        "-Xms128m",
+        "-Xmx768m",
+        "-XX:+UseG1GC",
+        "-XX:MaxGCPauseMillis=12",
+        "-XX:G1PeriodicGCInterval=60000",
+        "-XX:G1PeriodicGCSystemLoadThreshold=0.5",
+        "-XX:+G1PeriodicGCInvokesConcurrent",
+        "-XX:CICompilerCount=4",
+        "-XX:ReservedCodeCacheSize=128m",
         "-XX:SoftRefLRUPolicyMSPerMB=50",
         "-Dsun.java2d.metal=false",
         "-Dsun.java2d.opengl=false",
@@ -90,7 +92,7 @@ compose.desktop.application {
         targetFormats(TargetFormat.Dmg)
         packageName = "Infinity Deck"
         // Apple jpackage 要求 CFBundleShortVersionString 首段整数 >= 1，采用 1.<次>.<补丁> 对应 v0.<次>.<补丁> 内核线。
-        packageVersion = "1.121.0"
+        packageVersion = "1.122.0"
         modules("java.logging", "java.naming", "java.net.http", "java.management", "java.security.jgss", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.unsupported")
         macOS {
             bundleID = "com.promenar.infinity.desktop"

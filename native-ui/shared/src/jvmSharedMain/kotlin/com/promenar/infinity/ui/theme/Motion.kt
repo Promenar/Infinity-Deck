@@ -40,6 +40,18 @@ object InfinityMotion {
     /** 共享轴切换中旧内容先淡出的时长，新内容在其后淡入。 */
     const val DurationFadeOut = 90
 
+    /** 桌面端极速动效分档：由桌面宿主启动时开启，移动端保持默认 false。 */
+    @Volatile
+    var desktopProfile: Boolean = false
+
+    val effectiveDurationShort: Int get() = if (desktopProfile) 70 else DurationShort
+    val effectiveDurationMedium: Int get() = if (desktopProfile) 130 else DurationMedium
+    val effectiveDurationFadeOut: Int get() = if (desktopProfile) 0 else DurationFadeOut
+    val effectiveDurationPagePush: Int get() = if (desktopProfile) 150 else DurationPagePush
+    val effectiveMenuWaitFrames: Int get() = if (desktopProfile) 0 else MenuEnterWaitFrames
+    val effectiveMenuEnterFadeMillis: Int get() = if (desktopProfile) 75 else MenuEnterFadeMillis
+    val effectiveMenuExitMillis: Int get() = if (desktopProfile) 65 else MenuExitMillis
+
     val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
     val Standard = FastOutSlowInEasing
@@ -62,20 +74,26 @@ object InfinityMotion {
     /** 共享轴滑动距离占内容宽度的比例，约等于手机上的 30–40dp。 */
     private const val SHARED_AXIS_SLIDE_FRACTION = 10
 
-    private fun <T> fadeInSpec(): FiniteAnimationSpec<T> =
-        tween(DurationMedium - DurationFadeOut, delayMillis = DurationFadeOut, easing = LinearOutSlowInEasing)
+    private fun <T> fadeInSpec(): FiniteAnimationSpec<T> {
+        val fadeOut = effectiveDurationFadeOut
+        val dur = (effectiveDurationMedium - fadeOut).coerceAtLeast(60)
+        return tween(dur, delayMillis = fadeOut, easing = LinearOutSlowInEasing)
+    }
 
-    private fun <T> fadeOutSpec(): FiniteAnimationSpec<T> = tween(DurationFadeOut, easing = FastOutLinearInEasing)
+    private fun <T> fadeOutSpec(): FiniteAnimationSpec<T> =
+        tween(if (desktopProfile) 60 else DurationFadeOut, easing = FastOutLinearInEasing)
 
     /** 层级导航的进入动画；[forward] 为 true 表示进入更深一层。 */
     fun sharedAxisXEnter(forward: Boolean): EnterTransition =
-        slideInHorizontally(tween(DurationMedium, easing = EmphasizedDecelerate)) { width ->
-            (if (forward) 1 else -1) * width / SHARED_AXIS_SLIDE_FRACTION
+        slideInHorizontally(tween(effectiveDurationMedium, easing = EmphasizedDecelerate)) { width ->
+            val divisor = if (desktopProfile) 16 else SHARED_AXIS_SLIDE_FRACTION
+            (if (forward) 1 else -1) * width / divisor
         } + fadeIn(fadeInSpec())
 
     fun sharedAxisXExit(forward: Boolean): ExitTransition =
-        slideOutHorizontally(tween(DurationMedium, easing = EmphasizedDecelerate)) { width ->
-            (if (forward) -1 else 1) * width / SHARED_AXIS_SLIDE_FRACTION
+        slideOutHorizontally(tween(effectiveDurationMedium, easing = EmphasizedDecelerate)) { width ->
+            val divisor = if (desktopProfile) 16 else SHARED_AXIS_SLIDE_FRACTION
+            (if (forward) -1 else 1) * width / divisor
         } + fadeOut(fadeOutSpec())
 
     /** 层级导航：新旧内容同时横向错位并交叉淡入，容器高度平滑过渡。 */
@@ -84,30 +102,39 @@ object InfinityMotion {
 
     /** 标题、计数等短文本的纵向替换：数值或层级增加时自下而上，减少时自上而下。 */
     fun sharedAxisY(forward: Boolean): ContentTransform = ContentTransform(
-        targetContentEnter = slideInVertically(tween(DurationMedium, easing = EmphasizedDecelerate)) { height ->
+        targetContentEnter = slideInVertically(tween(effectiveDurationMedium, easing = EmphasizedDecelerate)) { height ->
             (if (forward) 1 else -1) * height / 2
         } + fadeIn(fadeInSpec()),
-        initialContentExit = slideOutVertically(tween(DurationMedium, easing = EmphasizedDecelerate)) { height ->
+        initialContentExit = slideOutVertically(tween(effectiveDurationMedium, easing = EmphasizedDecelerate)) { height ->
             (if (forward) -1 else 1) * height / 2
         } + fadeOut(fadeOutSpec()),
         sizeTransform = sizeTransform(),
     )
 
-    /** 同级内容替换：旧内容先淡出、新内容随后淡入，避免两层文字叠在一起。 */
+    /** 同级内容替换：移动端旧内容先淡出、新内容随后淡入；桌面端取消空白死区直接平滑交叉淡入。 */
     fun fadeThrough(): ContentTransform =
         ContentTransform(fadeIn(fadeInSpec()), fadeOut(fadeOutSpec()), sizeTransform = sizeTransform())
 
     /** 视差推入的位移曲线；压暗进度也用它，与位移同步。[pop] 为 true 表示返回。 */
     fun <T> pageSpec(pop: Boolean): FiniteAnimationSpec<T> =
-        if (pop) tween(DurationMedium, easing = PageSlideEasing) else tween(DurationPagePush, easing = EmphasizedDecelerate)
+        if (pop) tween(effectiveDurationMedium, easing = PageSlideEasing)
+        else tween(effectiveDurationPagePush, easing = EmphasizedDecelerate)
 
-    /** 视差推入的进入：前进时新页从右缘整页滑入；返回时下层页从 -25% 回到原位。两页都不做淡入淡出。 */
-    fun pageEnter(pop: Boolean): EnterTransition =
+    /** 视差推入的进入：移动端新页从右缘整页滑入；桌面端改为轻位移加快速淡入。 */
+    fun pageEnter(pop: Boolean): EnterTransition = if (desktopProfile) {
+        slideInHorizontally(pageSpec(pop)) { width -> (if (pop) -1 else 1) * width / 14 } +
+            fadeIn(tween(effectiveDurationMedium, easing = LinearOutSlowInEasing))
+    } else {
         slideInHorizontally(pageSpec(pop)) { width -> if (pop) -width / PAGE_UNDER_SHIFT_DIVISOR else width }
+    }
 
-    /** 视差推入的退出：前进时旧页左移 25%（被新页盖住）；返回时被弹出的页整页向右滑出。 */
-    fun pageExit(pop: Boolean): ExitTransition =
+    /** 视差推入的退出：移动端旧页左移 25%；桌面端轻位移加快速淡出。 */
+    fun pageExit(pop: Boolean): ExitTransition = if (desktopProfile) {
+        slideOutHorizontally(pageSpec(pop)) { width -> (if (pop) 1 else -1) * width / 14 } +
+            fadeOut(tween(effectiveDurationShort, easing = FastOutLinearInEasing))
+    } else {
         slideOutHorizontally(pageSpec(pop)) { width -> if (pop) width else -width / PAGE_UNDER_SHIFT_DIVISOR }
+    }
 
     /**
      * 跟手返回（系统返回手势拖动中）的位移曲线：导航库按手势进度定位到转场的对应时刻，
@@ -142,29 +169,29 @@ object InfinityMotion {
     fun pagePredictiveCancelSpec(progress: Float): FiniteAnimationSpec<Float> =
         tween((DurationMedium * progress.coerceIn(0f, 1f)).toInt(), easing = Standard)
 
-    /** 栏内同级替换（换设置根页面、换会话）：新页盖在旧页上 150ms 淡入，旧页原地保留到淡入结束再移除。 */
-    val paneRootEnter: EnterTransition get() = fadeIn(tween(DurationShort, easing = LinearOutSlowInEasing))
+    /** 栏内同级替换（换设置根页面、换会话）：移动端 150ms、桌面端 70ms 淡入，旧页原地保留到淡入结束再移除。 */
+    val paneRootEnter: EnterTransition get() = fadeIn(tween(effectiveDurationShort, easing = LinearOutSlowInEasing))
     // 旧页不变透明，只借一段同长的“淡出到 1”把它保留到新页淡入结束，中间不留空白帧。
-    val paneRootExit: ExitTransition get() = fadeOut(tween(DurationShort), targetAlpha = 1f)
+    val paneRootExit: ExitTransition get() = fadeOut(tween(effectiveDurationShort), targetAlpha = 1f)
 
     /**
      * 标签切换：按标签顺序整页滑动，[direction] 为 1 表示目标在后（右侧或下方），-1 表示在前。
      * [vertical] 为 true 时（竖排导航轨）纵向滑动，否则（底栏）横向；两页都不透明，不做淡入淡出。
      */
     fun tabSlide(direction: Int, vertical: Boolean): ContentTransform {
-        val spec = tween<IntOffset>(DurationMedium, easing = PageSlideEasing)
+        val spec = tween<IntOffset>(effectiveDurationMedium, easing = PageSlideEasing)
         val enter = if (vertical) slideInVertically(spec) { it * direction } else slideInHorizontally(spec) { it * direction }
         val exit = if (vertical) slideOutVertically(spec) { -it * direction } else slideOutHorizontally(spec) { -it * direction }
         return ContentTransform(enter, exit, sizeTransform = null)
     }
 
     /** 局部显隐的进入与退出。 */
-    val expandIn: EnterTransition =
-        expandVertically(tween(DurationMedium, easing = EmphasizedDecelerate)) +
-            fadeIn(tween(DurationMedium, easing = LinearOutSlowInEasing))
-    val shrinkOut: ExitTransition =
-        shrinkVertically(tween(DurationShort + DurationFadeOut, easing = EmphasizedAccelerate)) +
-            fadeOut(tween(DurationShort, easing = FastOutLinearInEasing))
+    val expandIn: EnterTransition
+        get() = expandVertically(tween(effectiveDurationMedium, easing = EmphasizedDecelerate)) +
+            fadeIn(tween(effectiveDurationMedium, easing = LinearOutSlowInEasing))
+    val shrinkOut: ExitTransition
+        get() = shrinkVertically(tween(if (desktopProfile) 110 else DurationShort + DurationFadeOut, easing = EmphasizedAccelerate)) +
+            fadeOut(tween(effectiveDurationShort, easing = FastOutLinearInEasing))
 
     // ── 悬浮菜单（InfinityDropdownMenu）──────────────────────────────
     /** 弹出窗口挂载后等待的帧数，再开始入场；默认 1 帧，以真机 gfxinfo framestats 对比结果为准。 */
@@ -186,10 +213,10 @@ object InfinityMotion {
     const val MenuExitScale = 0.96f
 
     /** 容器随内容增减改变高度（animateContentSize）：与层级切换的尺寸过渡同一曲线。 */
-    fun contentSizeSpec(): FiniteAnimationSpec<IntSize> = tween(DurationMedium, easing = EmphasizedDecelerate)
+    fun contentSizeSpec(): FiniteAnimationSpec<IntSize> = tween(effectiveDurationMedium, easing = EmphasizedDecelerate)
 
     private fun sizeTransform(): SizeTransform =
-        SizeTransform(clip = false) { _: IntSize, _: IntSize -> tween(DurationMedium, easing = EmphasizedDecelerate) }
+        SizeTransform(clip = false) { _: IntSize, _: IntSize -> tween(effectiveDurationMedium, easing = EmphasizedDecelerate) }
 }
 
 /**

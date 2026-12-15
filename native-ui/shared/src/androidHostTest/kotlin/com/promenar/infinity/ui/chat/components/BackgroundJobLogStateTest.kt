@@ -6,6 +6,8 @@ import com.promenar.infinity.domain.jobs.BackgroundJobExitAction
 import com.promenar.infinity.domain.jobs.BackgroundJobLog
 import com.promenar.infinity.domain.jobs.BackgroundJobRunner
 import com.promenar.infinity.domain.jobs.BackgroundJobState
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.jupiter.api.Test
 
 class BackgroundJobLogStateTest {
@@ -77,6 +79,50 @@ class BackgroundJobLogStateTest {
         assertThat(jobLogSecondsSinceUpdate(loaded, 10_999L)).isEqualTo(0L)
         assertThat(jobLogSecondsSinceUpdate(loaded, 12_100L)).isEqualTo(2L)
         assertThat(jobLogSecondsSinceUpdate(loaded, 9_000L)).isEqualTo(0L)
+        assertThat(jobLogSecondsSinceUpdate(loaded, Long.MIN_VALUE)).isEqualTo(0L)
+        assertThat(jobLogSecondsSinceUpdate(loaded, 12_100L, jobRunning = false)).isNull()
+    }
+
+    @Test
+    fun `终态只在首次读日志期间继续计时`() {
+        val idle = JobLogReadState()
+        val reading = idle.started(1_000L)
+        val loaded = reading.succeeded(log, 4_000L)
+
+        assertThat(shouldTickJobLogClock(jobRunning = true, state = idle)).isTrue()
+        assertThat(shouldTickJobLogClock(jobRunning = true, state = reading.failedRead())).isTrue()
+        assertThat(shouldTickJobLogClock(jobRunning = false, state = idle)).isFalse()
+        assertThat(shouldTickJobLogClock(jobRunning = false, state = reading)).isTrue()
+        assertThat(shouldTickJobLogClock(jobRunning = false, state = loaded)).isFalse()
+        assertThat(shouldTickJobLogClock(jobRunning = false, state = loaded.started(5_000L))).isFalse()
+        assertThat(shouldTickJobLogClock(jobRunning = false, state = reading.failedRead())).isFalse()
+        assertThat(shouldTickJobLogClock(jobRunning = false, state = reading.cancelledRead())).isFalse()
+        assertThat(shouldTickJobLogClock(jobRunning = false, state = reading.copy(failed = true))).isFalse()
+        assertThat(shouldTickJobLogClock(jobRunning = false, state = reading.copy(cancelled = true))).isFalse()
+    }
+
+    @Test
+    fun `仅有可读内容且未回收的日志允许放大`() {
+        assertThat(shouldOfferExpandLogDialog(log)).isTrue()
+        assertThat(shouldOfferExpandLogDialog(log.copy(truncated = false))).isTrue()
+        assertThat(shouldOfferExpandLogDialog(null)).isFalse()
+        assertThat(shouldOfferExpandLogDialog(log.copy(text = ""))).isFalse()
+        assertThat(shouldOfferExpandLogDialog(log.copy(text = " \n\t"))).isFalse()
+        assertThat(shouldOfferExpandLogDialog(log.copy(logReclaimed = true))).isFalse()
+    }
+
+    @Test
+    fun `结束时间按本地时区区分同日、跨日和跨年`() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val ended = Instant.parse("2026-12-14T08:48:00Z").toEpochMilli()
+        val sameDay = Instant.parse("2026-12-14T15:59:00Z").toEpochMilli()
+        val nextDay = Instant.parse("2026-12-14T16:00:00Z").toEpochMilli()
+        val yearEnd = Instant.parse("2025-12-31T15:59:00Z").toEpochMilli()
+        val nextYear = Instant.parse("2025-12-31T16:00:00Z").toEpochMilli()
+
+        assertThat(formatJobEndedTimeLabel(ended, sameDay, zone)).isEqualTo("16:48")
+        assertThat(formatJobEndedTimeLabel(ended, nextDay, zone)).isEqualTo("12-14 16:48")
+        assertThat(formatJobEndedTimeLabel(yearEnd, nextYear, zone)).isEqualTo("2025-12-31 23:59")
     }
 
     @Test

@@ -45,10 +45,13 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
@@ -171,6 +174,11 @@ import com.promenar.infinity.resources.library_overview_preview_cache
 import com.promenar.infinity.resources.library_overview_remote_empty
 import com.promenar.infinity.resources.library_overview_remote_mounts_count
 import com.promenar.infinity.resources.library_overview_remote_title
+import com.promenar.infinity.resources.library_archived_workspaces_count
+import com.promenar.infinity.resources.library_archived_workspaces_empty
+import com.promenar.infinity.resources.library_archived_workspaces_hint
+import com.promenar.infinity.resources.library_location_retained_session
+import com.promenar.infinity.resources.library_page_archived_workspaces
 import com.promenar.infinity.resources.library_page_ask
 import com.promenar.infinity.resources.library_page_cited
 import com.promenar.infinity.resources.library_page_document
@@ -233,6 +241,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.LocalInfinitySettingsLeading
 import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.common.ProvideGroupedPress
@@ -299,6 +308,7 @@ internal fun LibraryPageContent(
                 LibraryPage.Cited -> LibraryCitedContent(host, padding)
                 LibraryPage.Fragments -> LibraryFragmentsContent(host, padding)
                 LibraryPage.Files -> LibraryFilesContent(host, padding)
+                LibraryPage.ArchivedWorkspaces -> LibraryArchivedWorkspacesContent(host, padding)
                 LibraryPage.Ask -> LibraryAskContent(host, padding)
                 else -> Unit
             }
@@ -318,6 +328,7 @@ internal fun libraryPageTitle(page: LibraryPage, host: LibraryPageHost): String 
     LibraryPage.Graph -> stringResource(Res.string.library_page_graph)
     LibraryPage.Files -> stringResource(Res.string.library_page_files)
     LibraryPage.Transfers -> stringResource(Res.string.library_page_transfers)
+    LibraryPage.ArchivedWorkspaces -> stringResource(Res.string.library_page_archived_workspaces)
     LibraryPage.Ask -> stringResource(Res.string.library_page_ask)
     is LibraryPage.Document -> {
         val recent by host.viewModel.recent.collectAsStateWithLifecycle()
@@ -1217,6 +1228,113 @@ private fun LibraryPendingContent(host: LibraryPageHost, padding: PaddingValues)
 private fun LibraryFilesContent(host: LibraryPageHost, padding: PaddingValues) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
         LibraryLocationRows(host)
+    }
+}
+
+@Composable
+private fun LibraryArchivedWorkspacesContent(host: LibraryPageHost, padding: PaddingValues) {
+    val locations by host.viewModel.locations.collectAsStateWithLifecycle()
+    val retained = remember(locations.locations) {
+        categorizeLibraryLocations(locations.locations).retainedSessions
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val locationActions = host.locationActions
+    val retainedLabel = stringResource(Res.string.library_location_retained_session)
+    Box(Modifier.fillMaxSize()) {
+        if (retained.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Inventory2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Text(
+                        text = stringResource(Res.string.library_archived_workspaces_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = padding,
+                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+            ) {
+                item(key = "archived-group") {
+                    InfinitySettingsSection(
+                        title = pluralStringResource(
+                            Res.plurals.library_archived_workspaces_count,
+                            retained.size,
+                            retained.size,
+                        ),
+                        footer = stringResource(Res.string.library_archived_workspaces_hint),
+                        bottomSpacing = 0.dp,
+                    ) {
+                        retained.forEachIndexed { index, location ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                )
+                            }
+                            var menuOpen by remember(location.id) { mutableStateOf(false) }
+                            Box {
+                                InfinitySettingsItem(
+                                    icon = Icons.Rounded.FolderOpen,
+                                    title = location.title,
+                                    subtitle = retainedLabel,
+                                    singleLineTitle = true,
+                                    subtitleMaxLines = 1,
+                                    showChevron = false,
+                                    onClick = {
+                                        host.navigator.push(
+                                            LibraryPageKeys.browse(
+                                                com.promenar.infinity.domain.files.FileRef(location.id, "/"),
+                                            ),
+                                        )
+                                    },
+                                    onLongClick = if (locationActions != null) ({ menuOpen = true }) else null,
+                                    trailingContent = if (locationActions != null) {
+                                        {
+                                            Box {
+                                                InfinityIconButton(
+                                                    icon = Icons.Rounded.MoreVert,
+                                                    contentDescription = location.title,
+                                                    variant = InfinityIconButtonVariant.Ghost,
+                                                    onClick = { menuOpen = true },
+                                                )
+                                                InfinityDropdownMenu(
+                                                    expanded = menuOpen,
+                                                    onDismissRequest = { menuOpen = false },
+                                                    alignToAnchorEnd = true,
+                                                ) {
+                                                    LibraryLocationContextMenuItems(
+                                                        entryTitle = location.title,
+                                                        location = location,
+                                                        pinRef = null,
+                                                        actions = locationActions,
+                                                        dismiss = { menuOpen = false },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        InfinityVerticalScrollbar(listState = listState)
     }
 }
 

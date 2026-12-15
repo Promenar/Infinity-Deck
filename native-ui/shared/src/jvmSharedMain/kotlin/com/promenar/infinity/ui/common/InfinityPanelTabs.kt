@@ -257,8 +257,9 @@ fun <T> rememberPanelTabPagerState(
     val selectedIndex = tabs.indexOf(selected).coerceAtLeast(0)
     val latestTabs by rememberUpdatedState(tabs)
     val latestSelected by rememberUpdatedState(selected)
+    val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
     val latestOnSelect by rememberUpdatedState(onSelect)
-    val latestAnimateSelection by rememberUpdatedState(animateSelection)
+    val latestAnimateSelection by rememberUpdatedState(animateSelection && !isDesktop)
     val pagerState = key(key) {
         rememberPagerState(
             initialPage = selectedIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
@@ -321,7 +322,7 @@ fun <T> rememberPanelTabPagerState(
             PanelTabPagerSyncAction.ANIMATE_AND_SETTLE -> {
                 pagerState.animateScrollToPage(
                     page = clamped,
-                    animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.PageSlideEasing),
+                    animationSpec = tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.PageSlideEasing),
                 )
                 if (pagerState.currentPage != clamped ||
                     kotlin.math.abs(pagerState.currentPageOffsetFraction) > PANEL_TAB_PAGER_OFFSET_EPSILON

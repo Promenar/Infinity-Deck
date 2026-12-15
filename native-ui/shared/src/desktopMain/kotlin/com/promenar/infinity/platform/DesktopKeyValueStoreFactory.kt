@@ -1,6 +1,7 @@
 package com.promenar.infinity.platform
 
 import com.promenar.infinity.utils.AtomicFileOps
+import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -8,21 +9,33 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.*
 
-/** 同步磁盘契约：调用方在 IO 调度器中执行偏好读写。 */
-class DesktopKeyValueStoreFactory(private val prefsDir: File) : KeyValueStoreFactory {
+/** 桌面偏好支持同步提交，以及立即更新内存的异步写入。 */
+class DesktopKeyValueStoreFactory internal constructor(
+    private val prefsDir: File,
+    private val writeTextAtomically: (File, String) -> Unit,
+) : KeyValueStoreFactory {
+    constructor(prefsDir: File) : this(prefsDir, { file, text -> AtomicFileOps.writeTextAtomically(file, text) })
+
     private val stores = ConcurrentHashMap<String, KeyValueStore>()
     override fun open(name: String): KeyValueStore {
         require(name.isNotBlank()) { "偏好名称不能为空" }
         return stores.computeIfAbsent(name) {
-            DesktopKeyValueStore(name, prefsDir.resolve("${sanitizeName(name)}.json"))
+            DesktopKeyValueStore(name, prefsDir.resolve("${sanitizeName(name)}.json"), writeTextAtomically)
         }
     }
+
+    /** 等待已提交的后台写入结束，包含其处理期间合并的版本。 */
+    internal fun awaitPendingWrites(timeoutMillis: Long = 5_000L) {
+        DesktopKeyValueStore.awaitPendingWrites(timeoutMillis)
+    }
+
     companion object {
         // 编码每个 UTF-8 字节，既避免路径穿越，也避免不同名称清洗后发生碰撞。
         internal fun sanitizeName(name: String): String = name.toByteArray(Charsets.UTF_8).joinToString("") {
@@ -41,12 +54,28 @@ private data class DesktopPrefsFileStamp(
 
 private data class DesktopPrefsCachedState(
     val stamp: DesktopPrefsFileStamp?,
-    val values: MutableMap<String, Any>,
-)
+    val values: Map<String, Any>,
+    val generation: Long,
+    val pendingStore: DesktopKeyValueStore? = null,
+) {
+    val dirty: Boolean get() = pendingStore != null
+}
 
-private class DesktopKeyValueStore(override val name: String, private val file: File) : KeyValueStore {
+private class DesktopPrefsPathLock {
+    val monitor = java.lang.Object()
+    var generation = 0L
+    var writeScheduled = false
+    var writeInProgress = false
+}
+
+private class DesktopKeyValueStore(
+    override val name: String,
+    private val file: File,
+    private val writeTextAtomically: (File, String) -> Unit,
+) : KeyValueStore {
     private val canonicalPath = file.canonicalPath
-    private val lock = locks.computeIfAbsent(canonicalPath) { Any() }
+    private val pathLock = locks.computeIfAbsent(canonicalPath) { DesktopPrefsPathLock() }
+    private val lock = pathLock.monitor
     private val changes = notifications.computeIfAbsent(canonicalPath) {
         MutableSharedFlow<String?>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     }
@@ -89,14 +118,15 @@ private class DesktopKeyValueStore(override val name: String, private val file: 
      * 基于文件元数据（inode/fileKey + 修改纳秒 + 字节数）校验的内存缓存：
      * 消除大型偏好文件（如数 MB 的模型元数据）逐键重复读盘与反序列化，同时对外部原子替换、删除与损坏零延迟失效。
      */
-    private fun readState(): MutableMap<String, Any> {
+    private fun readState(): Map<String, Any> {
+        val cached = states[canonicalPath]
+        if (cached?.dirty == true) return cached.values
         val stamp = readFileStamp()
         if (stamp == null) {
-            val empty = linkedMapOf<String, Any>()
-            states[canonicalPath] = DesktopPrefsCachedState(null, empty)
+            val empty = emptyMap<String, Any>()
+            states[canonicalPath] = DesktopPrefsCachedState(null, empty, pathLock.generation)
             return empty
         }
-        val cached = states[canonicalPath]
         if (cached != null && cached.stamp == stamp) {
             return cached.values
         }
@@ -122,15 +152,15 @@ private class DesktopKeyValueStore(override val name: String, private val file: 
         } catch (_: NoSuchElementException) {
             return quarantine()
         }
-        states[canonicalPath] = DesktopPrefsCachedState(stamp, parsed)
+        states[canonicalPath] = DesktopPrefsCachedState(stamp, parsed, pathLock.generation)
         return parsed
     }
 
-    private fun quarantine(): MutableMap<String, Any> {
+    private fun quarantine(): Map<String, Any> {
         // 保留损坏原件以供人工恢复，不把原始内容写进日志。
         Files.move(file.toPath(), file.resolveSibling("${file.name}.${UUID.randomUUID()}.corrupt").toPath())
-        val empty = linkedMapOf<String, Any>()
-        states[canonicalPath] = DesktopPrefsCachedState(null, empty)
+        val empty = emptyMap<String, Any>()
+        states[canonicalPath] = DesktopPrefsCachedState(null, empty, pathLock.generation)
         return empty
     }
     private fun encode(values: Map<String, Any>): String = buildJsonObject {
@@ -153,6 +183,82 @@ private class DesktopKeyValueStore(override val name: String, private val file: 
         }
     }.toString()
 
+    private fun persist(values: Map<String, Any>): DesktopPrefsFileStamp? {
+        writeTextAtomically(file, encode(values))
+        return try {
+            readFileStamp()
+        } catch (_: IOException) {
+            // 原子替换已经成功。下次读取重新校验磁盘状态。
+            null
+        }
+    }
+
+    private fun scheduleWrite() {
+        if (pathLock.writeScheduled) return
+        pathLock.writeScheduled = true
+        writer.execute {
+            while (writePendingSnapshot()) {
+                // 在途写入期间出现新版本时，下一轮只取最新快照。
+            }
+        }
+    }
+
+    private fun writePendingSnapshot(): Boolean {
+        val snapshot = synchronized(lock) {
+            val state = states[canonicalPath]
+            if (state?.dirty != true) {
+                pathLock.writeScheduled = false
+                return false
+            }
+            pathLock.writeInProgress = true
+            state
+        }
+
+        var persisted: DesktopPrefsCachedState? = null
+        var finished = false
+        val writeAgain: Boolean
+        try {
+            persisted = persistPending(snapshot)
+            finished = true
+        } finally {
+            writeAgain = synchronized(lock) {
+                val current = states[canonicalPath]
+                val saved = persisted
+                if (current?.generation == snapshot.generation && saved != null) {
+                    states[canonicalPath] = saved
+                }
+                val newer = finished && current?.dirty == true && current.generation != snapshot.generation
+                pathLock.writeScheduled = newer
+                pathLock.writeInProgress = false
+                lock.notifyAll()
+                newer
+            }
+        }
+        return writeAgain
+    }
+
+    private fun persistPending(snapshot: DesktopPrefsCachedState): DesktopPrefsCachedState? = try {
+        val store = checkNotNull(snapshot.pendingStore)
+        snapshot.copy(stamp = store.persist(snapshot.values), pendingStore = null)
+    } catch (e: IOException) {
+        InfinityLogger.logError("桌面偏好异步落盘失败", e)
+        null
+    }
+
+    private fun waitForActiveWrite() {
+        // 等待时释放状态锁，让后台写入可以发布结果，也让读取和 apply 继续执行。
+        while (pathLock.writeInProgress) lock.wait()
+    }
+
+    private fun flushPendingOnShutdown() {
+        synchronized(lock) {
+            waitForActiveWrite()
+            val snapshot = states[canonicalPath] ?: return
+            if (!snapshot.dirty) return
+            persistPending(snapshot)?.let { states[canonicalPath] = it }
+        }
+    }
+
     private inner class Editor : KeyValueEditor {
         private val updates = linkedMapOf<String, Any?>()
         private var clearFirst = false
@@ -164,26 +270,79 @@ private class DesktopKeyValueStore(override val name: String, private val file: 
         override fun putStringSet(key: String, value: Set<String>?) = apply { updates[key] = value?.toSet() }
         override fun remove(key: String) = apply { updates[key] = null }
         override fun clear() = apply { clearFirst = true }
-        override fun apply() { check(commit()) { "偏好写入失败" } }
+        override fun apply() {
+            synchronized(lock) {
+                val before = try {
+                    readState()
+                } catch (e: IOException) {
+                    InfinityLogger.logError("桌面偏好读取失败，本次编辑未应用", e)
+                    return
+                }
+                val after = merge(before)
+                states[canonicalPath] = DesktopPrefsCachedState(
+                    stamp = states[canonicalPath]?.stamp,
+                    values = after,
+                    generation = ++pathLock.generation,
+                    pendingStore = this@DesktopKeyValueStore,
+                )
+                finishEdit(before, after)
+                scheduleWrite()
+            }
+        }
+
         override fun commit(): Boolean = synchronized(lock) {
             try {
+                waitForActiveWrite()
                 val before = readState()
-                val after = if (clearFirst) linkedMapOf() else LinkedHashMap(before)
-                updates.forEach { (key, value) -> if (value == null) after.remove(key) else after[key] = value }
-                AtomicFileOps.writeTextAtomically(file, encode(after))
-                states[canonicalPath] = DesktopPrefsCachedState(readFileStamp(), after)
-                if (clearFirst) changes.tryEmit(null)
-                updates.keys.filter { before[it] != after[it] }.forEach { changes.tryEmit(it) }
-                updates.clear()
-                clearFirst = false
+                val after = merge(before)
+                val stamp = persist(after)
+                states[canonicalPath] = DesktopPrefsCachedState(stamp, after, ++pathLock.generation)
+                finishEdit(before, after)
                 true
-            } catch (_: IOException) { false }
+            } catch (_: IOException) {
+                false
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+        }
+
+        private fun merge(before: Map<String, Any>): Map<String, Any> {
+            val after = if (clearFirst) linkedMapOf() else LinkedHashMap(before)
+            updates.forEach { (key, value) -> if (value == null) after.remove(key) else after[key] = value }
+            return after
+        }
+
+        private fun finishEdit(before: Map<String, Any>, after: Map<String, Any>) {
+            val cleared = clearFirst
+            val changedKeys = updates.keys.filter { before[it] != after[it] }
+            updates.clear()
+            clearFirst = false
+            if (cleared) changes.tryEmit(null)
+            changedKeys.forEach { changes.tryEmit(it) }
         }
     }
     private fun copyValue(value: Any): Any = if (value is Set<*>) value.toSet() else value
     companion object {
-        private val locks = ConcurrentHashMap<String, Any>()
+        private val locks = ConcurrentHashMap<String, DesktopPrefsPathLock>()
         private val notifications = ConcurrentHashMap<String, MutableSharedFlow<String?>>()
         private val states = ConcurrentHashMap<String, DesktopPrefsCachedState>()
+        private val writer = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "infinity-desktop-prefs-writer").apply { isDaemon = true }
+        }
+
+        init {
+            try {
+                Runtime.getRuntime().addShutdownHook(Thread({
+                    states.values.mapNotNull { it.pendingStore }.forEach { it.flushPendingOnShutdown() }
+                }, "infinity-desktop-prefs-shutdown"))
+            } catch (_: IllegalStateException) {
+                // JVM 已经开始退出。
+            }
+        }
+
+        fun awaitPendingWrites(timeoutMillis: Long) {
+            writer.submit {}.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        }
     }
 }

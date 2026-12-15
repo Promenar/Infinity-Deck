@@ -47,6 +47,7 @@ class ThemeViewModelTest {
         }
 
         sharedPreferences = mockk(relaxed = true) {
+            every { all } answers { sharedPrefsMap.toMap() }
             every { getString(any(), any()) } answers {
                 sharedPrefsMap[firstArg()] as String? ?: secondArg<String?>()
             }

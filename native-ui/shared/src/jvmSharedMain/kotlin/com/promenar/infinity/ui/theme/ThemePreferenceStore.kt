@@ -307,98 +307,75 @@ class ThemePreferenceStore(
         setWallpaper(ChatWallpaperConfig())
     }
 
-    private fun readPreferences(): InfinityThemePreferences = InfinityThemePreferences(
-        mode = InfinityThemeMode.fromPreferenceValue(preferences.getString(MODE_KEY, null)),
-        colorSource = InfinityColorSource.fromPreferenceValue(
-            preferences.getString(COLOR_SOURCE_KEY, null),
-        ),
-        // 缺键才回退冰蓝；选过内置淡紫的写的是 BUILT_IN_PRIMARY_COLOR。
-        primaryColor = if (preferences.contains(PRIMARY_COLOR_KEY)) {
-            preferences.getLong(PRIMARY_COLOR_KEY, BUILT_IN_PRIMARY_COLOR).takeIf { it != BUILT_IN_PRIMARY_COLOR }
-        } else {
-            InfinityDefaultPrimaryColor
-        },
-        // 纯黑背景缺省开启；只有用户显式关闭后才写入 false。
-        pureBlack = !preferences.contains(PURE_BLACK_KEY) || preferences.getBoolean(PURE_BLACK_KEY, true),
-        textScaleEnabled = preferences.getBoolean(TEXT_SCALE_ENABLED_KEY, false),
-        textScale = if (preferences.contains(TEXT_SCALE_KEY)) {
-            preferences.getFloat(TEXT_SCALE_KEY, 1f).coerceIn(0.8f, 1.4f)
-        } else {
-            1f
-        },
-        // 缺省开启；只有用户显式关闭后才写入 false。
-        collapseFinishedTurns = if (preferences.contains(COLLAPSE_FINISHED_TURNS_KEY)) {
-            preferences.getBoolean(COLLAPSE_FINISHED_TURNS_KEY, true)
-        } else {
-            true
-        },
-        // 触感、状态提醒、线性马达精细波形与流式打字感均缺省开启，支持逐项手动关闭。
-        hapticsEnabled = !preferences.contains(HAPTICS_KEY) || preferences.getBoolean(HAPTICS_KEY, true),
-        statusHapticsEnabled = !preferences.contains(STATUS_HAPTICS_KEY) || preferences.getBoolean(STATUS_HAPTICS_KEY, true),
-        richHapticsEnabled = !preferences.contains(RICH_HAPTICS_KEY) || preferences.getBoolean(RICH_HAPTICS_KEY, true),
-        streamingHapticsEnabled = !preferences.contains(STREAMING_HAPTICS_KEY) || preferences.getBoolean(STREAMING_HAPTICS_KEY, true),
-        touchLockUnlock = TouchLockUnlock.fromPreferenceValue(preferences.getString(TOUCH_LOCK_UNLOCK_KEY, null)),
-        turnTopAnchorEnabled = !preferences.contains(TURN_TOP_ANCHOR_KEY) ||
-            preferences.getBoolean(TURN_TOP_ANCHOR_KEY, true),
-        agentStreamScrollMode = ChatStreamScrollMode.fromPreferenceValue(
-            preferences.getString(AGENT_STREAM_SCROLL_MODE_KEY, null),
-            ChatStreamScrollMode.FOLLOW_TAIL,
-        ),
-        chatStreamScrollMode = ChatStreamScrollMode.fromPreferenceValue(
-            preferences.getString(CHAT_STREAM_SCROLL_MODE_KEY, null),
-            ChatStreamScrollMode.STAY_AT_TURN_START,
-        ),
-        schemeStyle = InfinitySchemeStyle.fromPreferenceValue(preferences.getString(SCHEME_STYLE_KEY, null)),
-        motion = InfinityMotionStyles(
-            composer = ComposerGlowStyle.fromPreferenceValue(preferences.getString(COMPOSER_GLOW_STYLE_KEY, null)),
-            indicator = GenerationIndicatorStyle.fromPreferenceValue(preferences.getString(INDICATOR_STYLE_KEY, null)),
-            theaterComposer = ComposerGlowStyle.fromOptionalPreferenceValue(
-                preferences.getString(THEATER_COMPOSER_GLOW_STYLE_KEY, null),
+    private fun readPreferences(): InfinityThemePreferences {
+        val snapshot = preferences.all()
+        return InfinityThemePreferences(
+            mode = InfinityThemeMode.fromPreferenceValue(snapshot.preference(MODE_KEY)),
+            colorSource = InfinityColorSource.fromPreferenceValue(snapshot.preference(COLOR_SOURCE_KEY)),
+            // 缺键才回退冰蓝；选过内置淡紫的写的是 BUILT_IN_PRIMARY_COLOR。
+            primaryColor = if (PRIMARY_COLOR_KEY in snapshot) {
+                snapshot.preference<Long>(PRIMARY_COLOR_KEY)?.takeIf { it != BUILT_IN_PRIMARY_COLOR }
+            } else {
+                InfinityDefaultPrimaryColor
+            },
+            // 纯黑背景缺省开启；只有用户显式关闭后才写入 false。
+            pureBlack = snapshot.preference<Boolean>(PURE_BLACK_KEY) ?: true,
+            textScaleEnabled = snapshot.preference<Boolean>(TEXT_SCALE_ENABLED_KEY) ?: false,
+            textScale = (snapshot.preference<Float>(TEXT_SCALE_KEY) ?: 1f).coerceIn(0.8f, 1.4f),
+            collapseFinishedTurns = snapshot.preference<Boolean>(COLLAPSE_FINISHED_TURNS_KEY) ?: true,
+            // 触感、状态提醒、线性马达精细波形与流式打字感均缺省开启，支持逐项手动关闭。
+            hapticsEnabled = snapshot.preference<Boolean>(HAPTICS_KEY) ?: true,
+            statusHapticsEnabled = snapshot.preference<Boolean>(STATUS_HAPTICS_KEY) ?: true,
+            richHapticsEnabled = snapshot.preference<Boolean>(RICH_HAPTICS_KEY) ?: true,
+            streamingHapticsEnabled = snapshot.preference<Boolean>(STREAMING_HAPTICS_KEY) ?: true,
+            touchLockUnlock = TouchLockUnlock.fromPreferenceValue(snapshot.preference(TOUCH_LOCK_UNLOCK_KEY)),
+            turnTopAnchorEnabled = snapshot.preference<Boolean>(TURN_TOP_ANCHOR_KEY) ?: true,
+            agentStreamScrollMode = ChatStreamScrollMode.fromPreferenceValue(
+                snapshot.preference(AGENT_STREAM_SCROLL_MODE_KEY),
+                ChatStreamScrollMode.FOLLOW_TAIL,
             ),
-            theaterIndicator = GenerationIndicatorStyle.fromOptionalPreferenceValue(
-                preferences.getString(THEATER_INDICATOR_STYLE_KEY, null),
+            chatStreamScrollMode = ChatStreamScrollMode.fromPreferenceValue(
+                snapshot.preference(CHAT_STREAM_SCROLL_MODE_KEY),
+                ChatStreamScrollMode.STAY_AT_TURN_START,
             ),
-            emptyChat = EmptyChatStyle.fromPreferenceValue(preferences.getString(EMPTY_CHAT_STYLE_KEY, null)),
-            surface = ComposerSurfaceStyle.fromPreferenceValue(preferences.getString(COMPOSER_SURFACE_KEY, null)),
-            glassLightInfiltration = !preferences.contains(GLASS_LIGHT_INFILTRATION_KEY) ||
-                preferences.getBoolean(GLASS_LIGHT_INFILTRATION_KEY, true),
-            // 缺省显示；选过旧“点阵波形屏”流光的用户迁成仅材质光，点阵屏照样在运行坞里。
-            runDockScope = !preferences.contains(RUN_DOCK_SCOPE_KEY) || preferences.getBoolean(RUN_DOCK_SCOPE_KEY, true),
-            // 缺省显示数字。
-            scopeDigits = !preferences.contains(SCOPE_DIGITS_KEY) || preferences.getBoolean(SCOPE_DIGITS_KEY, true),
-        ),
-        recentCustomColors = decodeRecentColors(preferences.getString(RECENT_CUSTOM_COLORS_KEY, null)),
-        wallpaper = ChatWallpaperConfig.fromPersisted(
-            kind = preferences.getString(WALLPAPER_KIND_KEY, null),
-            presetKey = preferences.getString(WALLPAPER_PRESET_KEY, null),
-            imageFileName = preferences.getString(WALLPAPER_IMAGE_FILE_KEY, null),
-            extractedAccentArgb = if (preferences.contains(WALLPAPER_ACCENT_ARGB_KEY)) {
-                preferences.getInt(WALLPAPER_ACCENT_ARGB_KEY, 0)
-            } else {
-                null
-            },
-            blurDp = if (preferences.contains(WALLPAPER_BLUR_DP_KEY)) {
-                preferences.getInt(
-                    WALLPAPER_BLUR_DP_KEY,
-                    ChatWallpaperConfig.DEFAULT_PRESET_BLUR_DP,
-                )
-            } else {
-                ChatWallpaperConfig.DEFAULT_PRESET_BLUR_DP
-            },
-            dimFraction = if (preferences.contains(WALLPAPER_DIM_FRACTION_KEY)) {
-                preferences.getFloat(
-                    WALLPAPER_DIM_FRACTION_KEY,
-                    ChatWallpaperConfig.DEFAULT_PHOTO_DIM_DARK,
-                )
-            } else {
-                ChatWallpaperConfig.DEFAULT_PHOTO_DIM_DARK
-            },
-            assistantReadingCard = !preferences.contains(WALLPAPER_ASSISTANT_CARD_KEY) ||
-                preferences.getBoolean(WALLPAPER_ASSISTANT_CARD_KEY, true),
-            compactFramingEncoded = preferences.getString(WALLPAPER_COMPACT_FRAMING_KEY, null),
-            wideFramingEncoded = preferences.getString(WALLPAPER_WIDE_FRAMING_KEY, null),
-        ),
-    )
+            schemeStyle = InfinitySchemeStyle.fromPreferenceValue(snapshot.preference(SCHEME_STYLE_KEY)),
+            motion = InfinityMotionStyles(
+                composer = ComposerGlowStyle.fromPreferenceValue(snapshot.preference(COMPOSER_GLOW_STYLE_KEY)),
+                indicator = GenerationIndicatorStyle.fromPreferenceValue(snapshot.preference(INDICATOR_STYLE_KEY)),
+                theaterComposer = ComposerGlowStyle.fromOptionalPreferenceValue(
+                    snapshot.preference(THEATER_COMPOSER_GLOW_STYLE_KEY),
+                ),
+                theaterIndicator = GenerationIndicatorStyle.fromOptionalPreferenceValue(
+                    snapshot.preference(THEATER_INDICATOR_STYLE_KEY),
+                ),
+                emptyChat = EmptyChatStyle.fromPreferenceValue(snapshot.preference(EMPTY_CHAT_STYLE_KEY)),
+                surface = ComposerSurfaceStyle.fromPreferenceValue(snapshot.preference(COMPOSER_SURFACE_KEY)),
+                glassLightInfiltration = snapshot.preference<Boolean>(GLASS_LIGHT_INFILTRATION_KEY) ?: true,
+                // 缺省显示；选过旧“点阵波形屏”流光的用户迁成仅材质光，点阵屏照样在运行坞里。
+                runDockScope = snapshot.preference<Boolean>(RUN_DOCK_SCOPE_KEY) ?: true,
+                scopeDigits = snapshot.preference<Boolean>(SCOPE_DIGITS_KEY) ?: true,
+            ),
+            recentCustomColors = decodeRecentColors(snapshot.preference(RECENT_CUSTOM_COLORS_KEY)),
+            wallpaper = ChatWallpaperConfig.fromPersisted(
+                kind = snapshot.preference(WALLPAPER_KIND_KEY),
+                presetKey = snapshot.preference(WALLPAPER_PRESET_KEY),
+                imageFileName = snapshot.preference(WALLPAPER_IMAGE_FILE_KEY),
+                extractedAccentArgb = if (WALLPAPER_ACCENT_ARGB_KEY in snapshot) {
+                    snapshot.preference<Int>(WALLPAPER_ACCENT_ARGB_KEY) ?: 0
+                } else {
+                    null
+                },
+                blurDp = snapshot.preference<Int>(WALLPAPER_BLUR_DP_KEY) ?: ChatWallpaperConfig.DEFAULT_PRESET_BLUR_DP,
+                dimFraction = snapshot.preference<Float>(WALLPAPER_DIM_FRACTION_KEY) ?: ChatWallpaperConfig.DEFAULT_PHOTO_DIM_DARK,
+                assistantReadingCard = snapshot.preference<Boolean>(WALLPAPER_ASSISTANT_CARD_KEY) ?: true,
+                compactFramingEncoded = snapshot.preference(WALLPAPER_COMPACT_FRAMING_KEY),
+                wideFramingEncoded = snapshot.preference(WALLPAPER_WIDE_FRAMING_KEY),
+            ),
+        )
+    }
+
+    private inline fun <reified T : Any> Map<String, Any?>.preference(key: String): T? =
+        this[key]?.let { it as T }
 }
 
 internal fun InfinityThemeMode.toPreferenceValue(): String = name.lowercase()

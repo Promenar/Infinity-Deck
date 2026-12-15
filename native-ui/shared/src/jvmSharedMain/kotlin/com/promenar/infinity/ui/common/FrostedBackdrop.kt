@@ -95,6 +95,17 @@ fun Modifier.backdropSource(source: BackdropSource?): Modifier =
             }
     }
 
+private class FrostedBlurRecordCache {
+    var recorded = false
+    var sourceVersion = -1
+    var selfVersion = -1
+    var width = -1
+    var height = -1
+    var dx = Float.NaN
+    var dy = Float.NaN
+    var margin = -1
+}
+
 /**
  * 毛玻璃表面：先铺底色，再画 [source] 在本区域内的模糊内容，最后叠 [tint]。
  * 没有背景来源时只有底色与 [tint]。纯装饰，不进入无障碍树。
@@ -105,6 +116,7 @@ fun FrostedBackdrop(source: BackdropSource?, tint: Color, modifier: Modifier = M
     val blurLayer = if (source != null) rememberGraphicsLayer() else null
     val self = remember { arrayOf(Offset.Zero) }
     val selfVersion = remember { mutableIntStateOf(0) }
+    val blurCache = remember(source, blurLayer) { FrostedBlurRecordCache() }
     Spacer(
         modifier
             .clearAndSetSemantics {}
@@ -120,19 +132,42 @@ fun FrostedBackdrop(source: BackdropSource?, tint: Color, modifier: Modifier = M
             .drawWithCache {
                 val margin = FrostedBlurRadius.toPx().roundToInt()
                 val effect = frostedRenderEffect(FrostedBlurRadius.toPx())
+                blurLayer?.renderEffect = effect
+                blurLayer?.topLeft = IntOffset(-margin, -margin)
                 onDrawBehind {
                     drawRect(background)
                     if (source != null && blurLayer != null) {
-                        // 读取两个计数，内容重画或表面移动时重录模糊层。
-                        source.version
-                        selfVersion.intValue
+                        // 读取两个计数保持快照观察，但仅在源版本、自身位置或几何尺寸实际变化时重录模糊层。
+                        val srcVer = source.version
+                        val ownVer = selfVersion.intValue
                         val dx = source.origin.x - self[0].x + margin
                         val dy = source.origin.y - self[0].y + margin
-                        blurLayer.renderEffect = effect
-                        blurLayer.topLeft = IntOffset(-margin, -margin)
-                        // 四周多录一圈模糊半径，表面边缘也能采到外面的内容，不会发白。
-                        blurLayer.record(size = IntSize(size.width.roundToInt() + margin * 2, size.height.roundToInt() + margin * 2)) {
-                            translate(dx, dy) { drawLayer(source.layer) }
+                        val recW = size.width.roundToInt() + margin * 2
+                        val recH = size.height.roundToInt() + margin * 2
+                        if (
+                            !blurCache.recorded ||
+                            blurCache.sourceVersion != srcVer ||
+                            blurCache.selfVersion != ownVer ||
+                            blurCache.width != recW ||
+                            blurCache.height != recH ||
+                            blurCache.dx != dx ||
+                            blurCache.dy != dy ||
+                            blurCache.margin != margin
+                        ) {
+                            blurLayer.renderEffect = effect
+                            blurLayer.topLeft = IntOffset(-margin, -margin)
+                            // 四周多录一圈模糊半径，表面边缘也能采到外面的内容，不会发白。
+                            blurLayer.record(size = IntSize(recW, recH)) {
+                                translate(dx, dy) { drawLayer(source.layer) }
+                            }
+                            blurCache.recorded = true
+                            blurCache.sourceVersion = srcVer
+                            blurCache.selfVersion = ownVer
+                            blurCache.width = recW
+                            blurCache.height = recH
+                            blurCache.dx = dx
+                            blurCache.dy = dy
+                            blurCache.margin = margin
                         }
                         drawLayer(blurLayer)
                     }

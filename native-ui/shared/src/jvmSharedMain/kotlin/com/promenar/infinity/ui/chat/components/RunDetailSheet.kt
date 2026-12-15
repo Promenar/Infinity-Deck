@@ -247,6 +247,7 @@ internal fun RunDetailContent(
                 state = pagerState,
                 key = { tabs[it] },
                 verticalAlignment = Alignment.Top,
+                userScrollEnabled = !com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) { pageIndex ->
                 Box(Modifier.fillMaxSize()) {

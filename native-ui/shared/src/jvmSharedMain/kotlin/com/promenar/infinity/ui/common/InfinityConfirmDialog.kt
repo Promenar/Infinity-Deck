@@ -42,10 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.PlatformDialogWindowEffect
 import com.promenar.infinity.platform.platformConfirmDialogProperties
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -91,14 +93,21 @@ fun InfinityConfirmDialog(
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         CompositionLocalProvider(LocalRowHeightGroup provides null) {
             PlatformDialogWindowEffect(dimAmount = DIALOG_DIM_AMOUNT)
-            // 预览、截图与开启系统减少动态效果时直接从终态开始。
+            // 预览、截图与开启系统减少动态效果时直接从终态开始；桌面端采用 120ms 无回弹阻尼入场。
+            val isDesktop = LocalPlatformCapabilities.current.isDesktop
             val settled = LocalInspectionMode.current || LocalDesktopReduceMotion.current
+            val startScale = if (isDesktop) 0.96f else DIALOG_ENTER_SCALE
             val alpha = remember { Animatable(if (settled) 1f else 0f) }
-            val scale = remember { Animatable(if (settled) 1f else DIALOG_ENTER_SCALE) }
+            val scale = remember { Animatable(if (settled) 1f else startScale) }
             LaunchedEffect(Unit) {
                 if (!settled) {
-                    launch { alpha.animateTo(1f, tween(DIALOG_FADE_MILLIS)) }
-                    launch { scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+                    if (isDesktop) {
+                        launch { alpha.animateTo(1f, tween(110)) }
+                        launch { scale.animateTo(1f, tween(120, easing = InfinityMotion.EmphasizedDecelerate)) }
+                    } else {
+                        launch { alpha.animateTo(1f, tween(DIALOG_FADE_MILLIS)) }
+                        launch { scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+                    }
                 }
             }
             val dialogWidthModifier = if (properties.usePlatformDefaultWidth) {

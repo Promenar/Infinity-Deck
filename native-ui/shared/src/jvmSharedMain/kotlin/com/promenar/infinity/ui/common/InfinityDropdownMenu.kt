@@ -224,8 +224,11 @@ fun InfinityDropdownMenu(
 ) {
     // 弹出窗口挂载、取得焦点与菜单首次组合都在打开后的头几帧里，直接起动画会在这几帧掉帧。
     // 所以先以透明状态挂上并量好菜单，等弹出窗口画出若干帧后再开始入场；关闭时播完退场再移除。
+    val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
+    val enterScaleStart = if (isDesktop) 0.96f else InfinityMotion.MenuEnterScale
+    val exitMillis = InfinityMotion.effectiveMenuExitMillis
     val alpha = remember { Animatable(0f) }
-    val scale = remember { Animatable(InfinityMotion.MenuEnterScale) }
+    val scale = remember { Animatable(enterScaleStart) }
     // 入场时钟（毫秒）：菜单项按各自序号从这条时钟上取进度，读在绘制层，不触发重组。
     // 每次打开或关闭换一个实例：序号从 0 重新领取；关闭时新实例的时钟停在终点，菜单项保持完整可见。
     val stagger = remember(expanded) { InfinityMenuStagger() }
@@ -235,11 +238,11 @@ fun InfinityDropdownMenu(
             mounted = true
         } else if (mounted) {
             coroutineScope {
-                launch { alpha.animateTo(0f, tween(InfinityMotion.MenuExitMillis, easing = FastOutLinearInEasing)) }
+                launch { alpha.animateTo(0f, tween(exitMillis, easing = FastOutLinearInEasing)) }
                 launch {
                     scale.animateTo(
                         InfinityMotion.MenuExitScale,
-                        tween(InfinityMotion.MenuExitMillis, easing = FastOutLinearInEasing),
+                        tween(exitMillis, easing = FastOutLinearInEasing),
                     )
                 }
             }
@@ -306,19 +309,30 @@ fun InfinityDropdownMenu(
             LaunchedEffect(stagger) {
                 val fresh = alpha.value == 0f
                 if (fresh) {
-                    scale.snapTo(InfinityMotion.MenuEnterScale)
-                    stagger.clock.snapTo(0f)
-                    repeat(InfinityMotion.MenuEnterWaitFrames) { withFrameNanos {} }
+                    scale.snapTo(enterScaleStart)
+                    if (isDesktop) {
+                        // 桌面键鼠场景取消逐项错峰与首帧等待，80ms 整体瞬出。
+                        stagger.clock.snapTo(MenuStaggerEndMillis)
+                    } else {
+                        stagger.clock.snapTo(0f)
+                        repeat(InfinityMotion.effectiveMenuWaitFrames) { withFrameNanos {} }
+                    }
                 } else {
                     // 退场途中再次打开：菜单项已完整可见，不重播错峰。
                     stagger.clock.snapTo(MenuStaggerEndMillis)
                 }
                 coroutineScope {
                     launch {
-                        alpha.animateTo(1f, tween(InfinityMotion.MenuEnterFadeMillis, easing = LinearOutSlowInEasing))
+                        alpha.animateTo(1f, tween(InfinityMotion.effectiveMenuEnterFadeMillis, easing = LinearOutSlowInEasing))
                     }
-                    launch { scale.animateTo(1f, MenuEnterSpring) }
-                    if (fresh) {
+                    launch {
+                        if (isDesktop) {
+                            scale.animateTo(1f, tween(80, easing = InfinityMotion.EmphasizedDecelerate))
+                        } else {
+                            scale.animateTo(1f, MenuEnterSpring)
+                        }
+                    }
+                    if (fresh && !isDesktop) {
                         launch {
                             stagger.clock.animateTo(
                                 MenuStaggerEndMillis,

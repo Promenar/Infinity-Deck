@@ -24,7 +24,9 @@ fun SettingsToggle(
     InfinitySettingsRowLayout(
         title = title, subtitle = description, icon = icon, enabled = enabled, leadingSpacer = leadingSpacer,
         subtitleMaxLines = descriptionMaxLines,
-        modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = {
+        modifier = modifier
+            .infinityPointerHand(enabled)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = {
             haptics.toggle(it)
             onCheckedChange(it)
         }),
@@ -50,7 +52,7 @@ fun InfinitySwitch(
                 change(value)
             }
         },
-        modifier = modifier,
+        modifier = modifier.infinityPointerHand(enabled && onCheckedChange != null),
         enabled = enabled,
     )
 }
