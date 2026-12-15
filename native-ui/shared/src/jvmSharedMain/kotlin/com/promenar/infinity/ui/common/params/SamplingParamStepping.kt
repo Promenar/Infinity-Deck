@@ -24,7 +24,7 @@ fun samplingParamRange(param: SamplingParam): SamplingParamRange = when (param) 
     SamplingParam.TOP_P -> SamplingParamRange(0.0, 1.0, 1.0, 0.05, 2, listOf(0.5, 0.8, 0.95, 1.0))
     SamplingParam.TOP_K -> SamplingParamRange(1.0, 500.0, 40.0, 1.0, 0, listOf(10.0, 20.0, 40.0, 100.0))
     SamplingParam.MAX_TOKENS -> SamplingParamRange(256.0, 262_144.0, 4096.0, 0.0, 0,
-        listOf(4096.0, 8192.0, 16_384.0, 32_768.0, 65_536.0))
+        listOf(8_192.0, 16_384.0, 32_768.0, 65_536.0, 131_072.0))
     SamplingParam.REPETITION_PENALTY -> SamplingParamRange(0.5, 2.0, 1.0, 0.05, 2, listOf(1.0, 1.05, 1.1, 1.2))
     SamplingParam.FREQUENCY_PENALTY, SamplingParam.PRESENCE_PENALTY ->
         SamplingParamRange(-2.0, 2.0, 0.0, 0.1, 2, listOf(-0.5, 0.0, 0.5, 1.0))

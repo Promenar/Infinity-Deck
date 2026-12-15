@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.122.2-beta] - 2026-12-15
+
+- **macOS 桌面端全局模型目录运行时初始化修复（解决默认快速模型与全站选择器缺失目录内对话模型）**：
+  - [DesktopPlatformServices.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/desktop/DesktopPlatformServices.kt) 启动期对齐 Android `InfinityApplication` 调用 `ModelCatalogRuntime.initialize(assets)`，并在已发布目录热更新时同步调用 `ModelCatalogRuntime.installPublished(catalog)`，修复此前桌面端仅初始化私有 `resolver` 字段导致全局 `ModelCatalogRuntime.resolver` 停留空默认、进而使全站模型选择器（默认快速模型/对话/剧场/智能体/费用聚合等 14 处共享消费者）漏筛 `Gemini 3.5 Flash Lite`、`Gemini 3.8 Flash`、`MiniMax-M3.1-Flash`、`Qwen3.8 Flash Next` 等依赖内置目录识别的模型；新增桌面回归测试 [DesktopModelCatalogRuntimeTest.kt](native-ui/shared/src/desktopTest/kotlin/com/promenar/infinity/desktop/DesktopModelCatalogRuntimeTest.kt)。
+- **双端模型上下文窗口、输出上限与采样 `MAX_TOKENS` 快捷预设对齐 2026 主流规格（Android + macOS 共享）**：
+  - [ModelSpecGrid.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/settings/ModelSpecGrid.kt) 将模型编辑页上下文窗口快捷按钮升级为 **`128K · 256K · 1M · 2M`**（`131,072 / 262,144 / 1,048,576 / 2,097,152`），输出上限快捷按钮升级为 **`16K · 32K · 64K · 128K`**（`16,384 / 32,768 / 65,536 / 131,072`）；
+  - [SamplingParamStepping.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/params/SamplingParamStepping.kt) 将会话与智能体采样参数 `MAX_TOKENS` 快捷档同步升级为 **`8K · 16K · 32K · 64K · 128K`**，并同步单元测试与 `SessionSettingsBatch1ScreenshotTest` 2 张基线及 Linux 覆盖清单。
+
 ## [0.122.1-beta] - 2026-12-15
 
 - **macOS 桌面端无界高度容器内联滚动条崩溃热修复（仅桌面端 `desktopMain`，Android 端无影响，Room 保持 v42 零迁移）**：

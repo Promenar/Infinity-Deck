@@ -95,6 +95,8 @@ class ProvidersModelsPresentationTest {
         assertThat(formatTokenShort(0)).isEmpty()
         assertThat(formatTokenShort(-1)).isEmpty()
         assertThat(formatTokenExact(128_000, Locale.US)).isEqualTo("128,000")
+        assertThat(ContextQuickValues.map(::formatTokenShort)).containsExactly("128K", "256K", "1M", "2M").inOrder()
+        assertThat(OutputQuickValues.map(::formatTokenShort)).containsExactly("16K", "32K", "64K", "128K").inOrder()
     }
 
     @Test

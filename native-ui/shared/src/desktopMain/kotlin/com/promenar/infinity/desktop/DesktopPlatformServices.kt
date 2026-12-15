@@ -6,7 +6,6 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.manager.ProviderConfigurationRevision
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.queue.MediaUsageRepository
-import com.promenar.infinity.data.model.catalog.BundledModelCatalog
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.model.catalog.ModelCatalogUpdater
 import com.promenar.infinity.data.model.catalog.ModelMetadataResolver
@@ -54,13 +53,23 @@ class DesktopPlatformServices internal constructor(
     val diagnosticsExporter = DesktopDiagnosticsExporter(database)
 
     @Volatile
-    private var resolver: ModelMetadataResolver = ModelCatalogRuntime.resolverFor(BundledModelCatalog.load(assets))
+    private var resolver: ModelMetadataResolver = run {
+        // 与 Android 端 InfinityApplication 保持一致：桌面启动时初始化全局 ModelCatalogRuntime，
+        // 确保 DefaultModelsScreen / ModelPicker / ModelEditor / 费用聚合等全部共享消费者都读到完整目录。
+        ModelCatalogRuntime.initialize(assets)
+        ModelCatalogRuntime.resolver
+    }
 
     val providerManager = ProviderManager.create(preferences, secretStore) { resolver }
     val providerRepository = ProviderRepository(providerManager)
     val onboardingStateStore = OnboardingStateStore(preferences, linuxOffered = false)
     val modelCatalogUpdater = ModelCatalogUpdater.create(paths, preferences) { catalog ->
-        resolver = ModelCatalogRuntime.resolverForPublished(catalog)
+        if (installGlobalTimeouts) {
+            ModelCatalogRuntime.installPublished(catalog)
+            resolver = ModelCatalogRuntime.resolver
+        } else {
+            resolver = ModelCatalogRuntime.resolverForPublished(catalog)
+        }
         providerManager.refreshCatalogMetadata()
     }
 

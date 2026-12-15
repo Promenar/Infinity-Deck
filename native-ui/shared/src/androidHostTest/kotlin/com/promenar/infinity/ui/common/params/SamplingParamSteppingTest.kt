@@ -47,8 +47,11 @@ class SamplingParamSteppingTest {
     fun `显示写法：小数两位，最大输出整 K 写作 K`() {
         assertThat(formatSamplingValue(SamplingParam.TEMPERATURE, 0.7)).isEqualTo("0.70")
         assertThat(formatSamplingValue(SamplingParam.MAX_TOKENS, 8192.0)).isEqualTo("8K")
+        assertThat(formatSamplingValue(SamplingParam.MAX_TOKENS, 131_072.0)).isEqualTo("128K")
         assertThat(formatSamplingValue(SamplingParam.MAX_TOKENS, 5000.0)).isEqualTo("5000")
         assertThat(formatSamplingInput(SamplingParam.MAX_TOKENS, 8192.0)).isEqualTo("8192")
         assertThat(formatSamplingValue(SamplingParam.TOP_K, 40.0)).isEqualTo("40")
+        assertThat(samplingParamRange(SamplingParam.MAX_TOKENS).presets)
+            .containsExactly(8_192.0, 16_384.0, 32_768.0, 65_536.0, 131_072.0).inOrder()
     }
 }

@@ -330,6 +330,6 @@ internal fun ModelTokenLimitSheet(
     }
 }
 
-/** 上下文与输出上限的快捷值。 */
-internal val ContextQuickValues = listOf(32_768, 131_072, 200_000, 1_048_576)
-internal val OutputQuickValues = listOf(4_096, 8_192, 32_768, 65_536)
+/** 上下文与输出上限的 2026 主流快捷值（128K/256K/1M/2M 与 16K/32K/64K/128K）。 */
+internal val ContextQuickValues = listOf(131_072, 262_144, 1_048_576, 2_097_152)
+internal val OutputQuickValues = listOf(16_384, 32_768, 65_536, 131_072)
