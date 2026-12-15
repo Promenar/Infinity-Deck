@@ -26,7 +26,6 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.cancel
-import io.ktor.utils.io.readUTF8LineTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.flow.Flow
@@ -110,15 +109,12 @@ class OpenAIResponsesProtocol(
                 val channel = response.body<ByteReadChannel>()
                 activeChannel = channel
                 channel.observeFirstByte(request.latencyTrace)
-                val sb = StringBuilder()
+                val frames = ProtocolStreamReader(channel)
                 val toolCalls = mutableMapOf<Int, ResponsesToolAccumulator>()
                 var sawTerminal = false
-                while (!channel.isClosedForRead) {
-                    sb.clear()
-                    val readSuccess = channel.readUTF8LineTo(sb, 1_048_576)
-                    if (!readSuccess) break
-
-                    val data = extractSseData(sb.toString().trim()) ?: continue
+                while (true) {
+                    val frame = frames.next() as? ProtocolStreamFrame.Data ?: break
+                    val data = frame.value
                     if (data.trim() == "[DONE]") continue
                     val chunk = try {
                         json.parseToJsonElement(data).jsonObject
@@ -127,7 +123,7 @@ class OpenAIResponsesProtocol(
                         sawTerminal = true
                         break
                     }
-                    val terminal = processResponsesStreamChunk(chunk, toolCalls)
+                    val terminal = processResponsesStreamChunk(chunk, frame.eventName, toolCalls)
                     if (terminal != null) {
                         send(terminal)
                         sawTerminal = true
@@ -319,9 +315,10 @@ class OpenAIResponsesProtocol(
 
     private suspend fun SendChannel<StreamChunk>.processResponsesStreamChunk(
         chunk: JsonObject,
+        eventName: String,
         toolCalls: MutableMap<Int, ResponsesToolAccumulator>,
     ): StreamChunk? {
-        when (val type = chunk.stringField("type")) {
+        when (val type = chunk.stringField("type").ifEmpty { eventName }) {
             "response.output_text.delta" -> {
                 send(StreamChunk.TextDelta(chunk.stringField("delta")))
             }
@@ -509,12 +506,6 @@ class OpenAIResponsesProtocol(
     }
 
     private fun JsonObject.toResponsesUsage(): ProtocolUsage = ProtocolUsageParsers.openAiResponses(this)
-
-    private fun extractSseData(line: String): String? {
-        if (line.startsWith("data: ")) return line.substring(6)
-        if (line.startsWith("data:")) return line.substring(5)
-        return null
-    }
 
     private fun classifyProtocolError(
         statusCode: Int,

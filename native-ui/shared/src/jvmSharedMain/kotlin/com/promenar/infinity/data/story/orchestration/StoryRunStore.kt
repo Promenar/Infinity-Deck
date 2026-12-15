@@ -412,11 +412,7 @@ internal class StoryRunStore(
             val retreat = room.activeHeadMessageId in subtree
             val tip = (if (retreat) target.parentMessageId else room.activeHeadMessageId)
                 ?.let { checkNotNull(rooms.getMessage(sessionId, it)) }
-            if (retreat) {
-                val cast = rooms.getParticipants(sessionId)
-                val branch = castForBranch(sessionId, tip?.let { ancestry(it) }.orEmpty(), cast)
-                saveBranchCast(cast.associateBy { it.id }, branch, clock())
-            }
+            if (retreat) restoreCastAfterHeadRetreat(sessionId, tip)
             // 先查源再级联，避免仍锚定存活节点的摘要失去来源后被误用。
             artifacts.deleteDerivedArtifactsForSubtree(sessionId, target.id)
             val visibleTip = tip?.id?.takeIf { isVisible(scope, tip) }
@@ -424,6 +420,13 @@ internal class StoryRunStore(
             check(rooms.deleteMessage(sessionId, target.id) == 1)
             StoryMessageDeleteResult(visibleTip, next.headRevision)
         }
+
+    /** 调用方在删除子树的事务中，将席位投影到仍然存活的活跃链。 */
+    suspend fun restoreCastAfterHeadRetreat(sessionId: String, tip: MessageEntity?) {
+        val cast = rooms.getParticipants(sessionId)
+        val branch = castForBranch(sessionId, tip?.let { ancestry(it) }.orEmpty(), cast)
+        saveBranchCast(cast.associateBy { it.id }, branch, clock())
+    }
 
     suspend fun boardFor(scope: StoryScope): StoryStateBoardEnvelope {
         val versions = artifacts.getStateVersions(scope.sessionId)

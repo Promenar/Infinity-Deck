@@ -41,8 +41,9 @@ class KgEntityResolutionStore(private val database: InfinityDatabase, private va
         rows.filter { it.verdict == "same" && roots[it.fromNode] != null && roots[it.fromNode] == roots[it.toNode] }
     }
 
-    suspend fun canonicalIds(collectionId: String): Map<String, String> = database.runInDatabaseTransaction {
-        val nodes = database.kgNodeDao().getByCollection(collectionId).map {
+    suspend fun canonicalIds(collectionId: String, visibleNodeIds: Set<String>? = null): Map<String, String> = database.runInDatabaseTransaction {
+        val nodes = database.kgNodeDao().getByCollection(collectionId).mapNotNull {
+            if (visibleNodeIds != null && it.id !in visibleNodeIds) return@mapNotNull null
             KgResolutionNode(it.id, collectionId, it.name, it.type)
         }
         canonical(nodes, links(collectionId))

@@ -60,13 +60,17 @@ class KeywordSearcher(
         documents: DocumentReach?,
         expectedDimension: Int? = null,
         rankScopedDocuments: Boolean = false,
+        excludedMessageIds: Set<String> = emptySet(),
     ): List<SearchResult> {
         if (query.isBlank() || (memory == null && documents == null)) return emptyList()
         val effectiveQuery = query.take(60)
         val rows = try {
             // 两类各自取上限，避免文档命中挤掉记忆命中。
             buildList {
-                memory?.let { addAll(vectorDao.conversationFts(it, effectiveQuery).filter { row -> expectedDimension == null || row.embedding.size.toLong() == expectedDimension.toLong() * 4 }.take(limit)) }
+                memory?.let { reach ->
+                    val matches = vectorDao.conversationFts(reach, effectiveQuery, excludedMessageIds)
+                    addAll(matches.filter { expectedDimension == null || it.embedding.size.toLong() == expectedDimension.toLong() * 4 }.take(limit))
+                }
             }.map { rowToSearchResult(it, 1.0f) } + documents?.let { reach ->
                 val rows = vectorDao.documentFts(reach, effectiveQuery).filter { row ->
                     expectedDimension == null || row.embedding.size.toLong() == expectedDimension.toLong() * 4
@@ -80,7 +84,7 @@ class KeywordSearcher(
             val keywords = effectiveQuery.lowercase().split(Regex("\\s+")).filter { it.length > 1 }
             if (keywords.isEmpty()) return emptyList()
             val candidates = buildList {
-                memory?.let { reach -> CONVERSATION_TYPES.forEach { addAll(vectorDao.conversationRows(reach, it)) } }
+                memory?.let { reach -> CONVERSATION_TYPES.forEach { addAll(vectorDao.conversationRows(reach, it, excludedMessageIds)) } }
                 documents?.let { addAll(vectorDao.documentRows(it)) }
             }
             candidates.filter { row -> expectedDimension == null || row.embedding.size.toLong() == expectedDimension.toLong() * 4 }.mapNotNull { row ->

@@ -35,6 +35,7 @@ class MicroGraphKgAdapter(
             )
         }
         val extractor = extractorProvider()
+        val activeModelId = extractor.modelId
         val result = extractor.extract(
             topKResults = searchResults,
             query = query,
@@ -48,7 +49,7 @@ class MicroGraphKgAdapter(
             context = validated.context,
             paths = validated.toKgPaths(),
             jitExtractionCount = if (result.modelCalled) 1 else 0,
-            jitModel = extractor.modelId.takeIf { result.modelCalled },
+            jitModel = activeModelId.takeIf { result.modelCalled },
         )
     }
 

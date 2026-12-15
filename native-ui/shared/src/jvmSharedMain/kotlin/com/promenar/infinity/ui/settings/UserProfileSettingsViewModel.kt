@@ -1,17 +1,21 @@
 package com.promenar.infinity.ui.settings
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.promenar.infinity.platform.KeyValueStore
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class UserProfileSettingsViewModel(
     private val preferences: KeyValueStore,
     private val defaultName: () -> String,
     private val avatars: AvatarStore? = null,
+    remoteChanges: Flow<Long>? = null,
 ) : ViewModel() {
     private val name = MutableStateFlow(defaultName())
     val userName = name.asStateFlow()
@@ -24,6 +28,9 @@ class UserProfileSettingsViewModel(
 
     init {
         refresh()
+        if (remoteChanges != null) viewModelScope.launch {
+            remoteChanges.collect { refresh() }
+        }
     }
 
     fun refresh(showBrand: Boolean = preferences.getBoolean("profile_show_brand", false)) {

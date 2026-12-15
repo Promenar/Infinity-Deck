@@ -131,10 +131,10 @@ class SkillStoreRepository internal constructor(
         publishLocked()
     }
     suspend fun initialize() = withContext(io) { lock.withLock { initializeLocked() } }
-    private suspend fun publishLocked(refreshing: Boolean = false) {
+    private suspend fun publishLocked(refreshing: Boolean = false, cleanMissingRecords: Boolean = true) {
         val skills = catalog.scan(null).user.associateBy { it.name }
         val old = records(); val existing = old.filter { it.name in skills }
-        if (old != existing) saveRecords(existing)
+        if (cleanMissingRecords && old != existing) saveRecords(existing)
         val sourceList = sourceUrls().map { url ->
             val c = catalogs[url]
             SkillStoreSource(url, url == OFFICIAL_SKILL_CATALOG_URL, c?.title, statuses[url] ?: SourceStatus.Idle, c?.skills?.size ?: 0, fetched[url])
@@ -156,6 +156,12 @@ class SkillStoreRepository internal constructor(
         _updateCount.value = items.count { it.installState is StoreInstallState.UpdateAvailable }
         _snapshot.value = StoreSnapshot(sourceList, categories, items, refreshing, preferences.getBoolean("skill_store_auto_check", true), preferences.getLong("skill_store_last_checked", 0).takeIf { it > 0 })
     }
+    internal suspend fun reloadSyncedPreferences() = withContext(io) {
+        lock.withLock {
+            if (initialized) publishLocked(_snapshot.value.refreshing, cleanMissingRecords = false)
+        }
+    }
+
     suspend fun rescan() = withContext(io) { lock.withLock { initializeLocked(); publishLocked() } }
     suspend fun refresh() = withContext(io) {
         lock.withLock {

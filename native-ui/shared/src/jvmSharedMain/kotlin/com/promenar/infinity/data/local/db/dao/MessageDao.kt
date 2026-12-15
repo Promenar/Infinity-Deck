@@ -137,6 +137,33 @@ interface MessageDao {
     @Query("UPDATE messages SET is_archived = 0 WHERE session_id = :sessionId AND is_archived != 0")
     suspend fun restoreArchivedContextMessages(sessionId: String)
 
+    @Query("""
+        SELECT EXISTS (
+            SELECT 1 FROM messages AS changed
+            WHERE changed.session_id = :sessionId AND changed.id IN (:messageIds)
+              AND (changed.is_archived != 0 OR EXISTS (
+                SELECT 1 FROM context_summaries AS summary
+                JOIN messages AS span_start
+                  ON span_start.id = summary.start_message_id AND span_start.session_id = summary.session_id
+                JOIN messages AS span_end
+                  ON span_end.id = summary.end_message_id AND span_end.session_id = summary.session_id
+                WHERE summary.session_id = changed.session_id
+                  AND (changed.created_at, changed.rowid) >= (span_start.created_at, span_start.rowid)
+                  AND (changed.created_at, changed.rowid) <= (span_end.created_at, span_end.rowid)
+              ))
+        )
+    """)
+    suspend fun affectsContextSummary(sessionId: String, messageIds: List<String>): Boolean
+
+    @Transaction
+    suspend fun invalidateContextSummaryForMessages(sessionId: String, messageIds: List<String>): Boolean {
+        if (messageIds.chunked(900).none { affectsContextSummary(sessionId, it) }) return false
+        // 摘要为累积快照，统一撤销后从完整历史重新压缩。
+        clearContextSummaries(sessionId)
+        restoreArchivedContextMessages(sessionId)
+        return true
+    }
+
     @Transaction
     suspend fun deleteByIdWithContextSummary(messageId: String) {
         val message = getById(messageId) ?: return
@@ -177,13 +204,13 @@ interface MessageDao {
 
     @Transaction
     suspend fun deleteBySessionIdWithContextSummary(sessionId: String) {
-        val archivedBefore = countArchivedBySession(sessionId)
         deleteBySessionId(sessionId)
-        if (countArchivedBySession(sessionId) < archivedBefore || hasDanglingContextSummary(sessionId)) {
-            clearContextSummaries(sessionId)
-            restoreArchivedContextMessages(sessionId)
-        }
+        clearContextSummaries(sessionId)
+        clearSessionLastMessage(sessionId)
     }
+
+    @Query("UPDATE sessions SET last_message = NULL WHERE id = :sessionId")
+    suspend fun clearSessionLastMessage(sessionId: String)
 
     @Transaction
     suspend fun deleteBySessionIdAndTimestampAfterWithContextSummary(sessionId: String, timestamp: Long) {

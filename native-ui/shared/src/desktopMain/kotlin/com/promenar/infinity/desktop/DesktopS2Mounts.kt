@@ -1,22 +1,31 @@
 package com.promenar.infinity.desktop
 
-import com.promenar.infinity.data.local.db.entity.ExternalMountEntity
 import com.promenar.infinity.data.generation.ResolvedRemoteMount
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.entity.ExternalMountEntity
+import com.promenar.infinity.data.local.db.entity.ExternalSnapshotEntity
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.ssh.SftpRuntimeMountTransport
 import com.promenar.infinity.data.ssh.SshRuntime
 import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
 import com.promenar.infinity.data.storage.ExternalMountPaths
 import com.promenar.infinity.data.storage.SftpExternalFolderBackend
+import com.promenar.infinity.data.storage.externalSnapshotMime
+import com.promenar.infinity.data.storage.externalStreamHash
 import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.domain.repository.IWorkspaceRepository
 import com.promenar.infinity.domain.storage.*
 import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.ui.chat.manager.skills.BuiltinWorkspaceVersionSnapshots
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.URLConnection
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -27,6 +36,7 @@ internal class DesktopS2Mounts(
     private val workspace: DesktopS2WorkspaceRepository,
 ) : ExternalWorkspaceAccess {
     private val dao = graph.database.externalMountDao()
+    private val snapshots = DesktopMountSnapshots(graph.database, workspace)
     private val versions = BuiltinWorkspaceVersionSnapshots(4 * 1024 * 1024)
     private data class Target(val mount: ExternalMount, val path: String, val files: ExternalFolderBackend)
 
@@ -151,13 +161,18 @@ internal class DesktopS2Mounts(
     override suspend fun importSnapshot(sessionId: String, workspaceRootUuid: String, virtualPath: String): String {
         val claimed = workspace.ensureSessionRoot(sessionId)
         require(claimed.uuid == workspaceRootUuid)
-        val content = read(sessionId, virtualPath, 4L * 1024 * 1024).toString(Charsets.UTF_8)
-        val name = virtualPath.substringAfterLast('/')
-        return workspace.createFileInWorkspace(claimed.uuid, UUID.randomUUID().toString(), name, content, claimed.uuid, "/$name").uuid
+        val source = target(sessionId, virtualPath)
+        return snapshots.create(
+            source.mount, source.path, source.files, claimed.uuid, 4L * 1024 * 1024,
+            // 会话目录的虚拟挂载没有可供快照外键引用的挂载记录。
+            trackSource = source.mount.sourceType != ExternalMountPaths.WORKSPACE_SOURCE,
+        )
     }
 
-    override suspend fun snapshotChanged(sessionId: String, virtualPath: String): Boolean =
-        unsupported("桌面快照尚未配置来源追踪")
+    override suspend fun snapshotChanged(sessionId: String, virtualPath: String): Boolean {
+        val source = target(sessionId, virtualPath)
+        return snapshots.changed(source.mount, source.path, source.files)
+    }
 
     internal fun remoteBackend(sessionId: String, binding: ResolvedRemoteMount): SftpExternalFolderBackend =
         SftpExternalFolderBackend(binding.mount, binding.spec, graph.paths.cachesDir.resolve("sftp-staging")) {
@@ -208,4 +223,85 @@ internal class DesktopS2Mounts(
 
     private fun ExternalMountEntity.mount() = ExternalMount(id, alias, sourceType, sourceId, scopeKey, createdAt, unavailableReason, readOnly)
     private fun unsupported(message: String): Nothing = throw ExternalFolderException("UNSUPPORTED", message)
+}
+
+/** 后端工具与资料库共用工作区快照写入和来源校验。 */
+internal class DesktopMountSnapshots(
+    database: InfinityDatabase,
+    private val workspace: IWorkspaceRepository,
+) {
+    private val dao = database.externalMountDao()
+
+    suspend fun create(
+        mount: ExternalMount,
+        sourcePath: String,
+        source: ExternalFolderBackend,
+        rootUuid: String,
+        maxBytes: Long,
+        trackSource: Boolean = true,
+    ): String = withContext(Dispatchers.IO) {
+        val stat = source.stat(sourcePath) ?: throw ExternalFolderException("NOT_FOUND", "源文件不存在")
+        if (stat.isDirectory) throw ExternalFolderException("INVALID_PATH", "仅支持导入单个文件快照")
+        val bytes = source.readStream(sourcePath, maxBytes) { it.readBytes() }
+        val hash = Sha256Utils.hash(bytes)
+        val verified = source.stat(sourcePath)
+        if (verified != stat || bytes.size.toLong() != stat.size ||
+            (!stat.sha256.isNullOrEmpty() && !stat.sha256.equals(hash, ignoreCase = true))
+        ) {
+            throw ExternalFolderException("CONFLICT", "读取期间源文件发生变化，请重试")
+        }
+
+        val originalName = stat.name.ifBlank { sourcePath.substringAfterLast('/') }
+        val fileUuid = UUID.randomUUID().toString()
+        val prefix = "${Sha256Utils.hash(mount.id).take(8)}-$fileUuid"
+        val candidate = "$prefix-$originalName"
+        val name = if (candidate.encodeToByteArray().size <= 255) candidate else {
+            val extension = originalName.substringAfterLast('.', "")
+            if (extension.length in 1..16) "$prefix.$extension" else prefix
+        }
+        val mimeType = externalSnapshotMime(originalName).let { byName ->
+            if (byName == "application/octet-stream") URLConnection.guessContentTypeFromStream(bytes.inputStream()) ?: byName
+            else byName
+        }
+
+        currentCoroutineContext().ensureActive()
+        // 一旦开始写入，完成条目与回执发布或回滚，避免取消留下无法追踪的文件。
+        withContext(NonCancellable) {
+            val entry = workspace.createFileInWorkspaceStreaming(
+                rootUuid, fileUuid, name, mimeType, rootUuid, "/$name", bytes.size.toLong(),
+            ) { output -> output.write(bytes) }
+            try {
+                workspace.confirmCreatedEntry(rootUuid, entry.uuid)
+                if (trackSource) {
+                    dao.putSnapshot(
+                        ExternalSnapshotEntity(
+                            mount.id, sourcePath, rootUuid, entry.uuid, stat.lastModified, hash, System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            } catch (failure: Exception) {
+                runCatching { workspace.rollbackCreatedEntry(rootUuid, entry.uuid) }.onFailure(failure::addSuppressed)
+                throw failure
+            }
+            entry.uuid
+        }
+    }
+
+    suspend fun changed(mount: ExternalMount, sourcePath: String, source: ExternalFolderBackend): Boolean =
+        withContext(Dispatchers.IO) {
+            val latest = dao.snapshots(mount.id, sourcePath).maxByOrNull { it.importedAt } ?: return@withContext false
+            try {
+                val stat = source.stat(sourcePath) ?: return@withContext true
+                if (stat.isDirectory || stat.lastModified != latest.sourceModified) return@withContext true
+                val entry = workspace.getByUuid(latest.workspaceRootUuid, latest.fileUuid)
+                // 回执存储摘要，原始大小可从仍对应此摘要的工作区条目取得。
+                if (entry != null && entry.hash == latest.contentHash && entry.sizeBytes != stat.size) return@withContext true
+                source.readStream(sourcePath, stat.size, ::externalStreamHash) != latest.contentHash
+            } catch (failure: ExternalFolderException) {
+                when (failure.code) {
+                    "NOT_FOUND", "NOT_DIRECTORY", "TOO_LARGE", "CONFLICT", "IS_DIRECTORY" -> true
+                    else -> throw failure
+                }
+            }
+        }
 }

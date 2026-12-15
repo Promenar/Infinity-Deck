@@ -1,6 +1,8 @@
 package com.promenar.infinity.desktop
 
 import com.promenar.infinity.data.agent.PresetAgents
+import com.promenar.infinity.data.agent.upgradePresetAgentAvatars
+import kotlinx.coroutines.launch
 import com.promenar.infinity.data.artifact.FileSessionArtifacts
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.branch.BranchPlanLedger
@@ -31,7 +33,13 @@ import com.promenar.infinity.data.media.download.WorkspaceMediaDownloader
 import com.promenar.infinity.data.mediagen.ProductionMediaRuntime
 import com.promenar.infinity.data.mediagen.comfy.ComfyModule
 import com.promenar.infinity.data.mediagen.queue.MediaGenerationModule
+import com.promenar.infinity.data.mediagen.queue.RoomMediaTaskStore
 import com.promenar.infinity.data.mediagen.queue.loadMediaQueueMessages
+import com.promenar.infinity.data.production.ProductionFileAudit
+import com.promenar.infinity.data.production.ProductionReviewDispatcher
+import com.promenar.infinity.data.production.RepositoryProductionWorkStore
+import com.promenar.infinity.data.production.ReviewMessageStrings
+import com.promenar.infinity.data.production.RoomProductionReviewDeliveryStore
 import com.promenar.infinity.data.production.WorkspaceChainMediaOps
 import com.promenar.infinity.data.production.loadShotPlanningMessages
 import com.promenar.infinity.data.rag.DocumentReferenceExtractor
@@ -43,7 +51,6 @@ import com.promenar.infinity.data.remote.mcp.DesktopChromeMcpPreset
 import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
-import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.data.repository.FileOperationRepository
 import com.promenar.infinity.data.repository.MessageRepository
 import com.promenar.infinity.data.repository.ParameterSchemeRepository
@@ -98,6 +105,7 @@ import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -170,6 +178,12 @@ class DesktopAppGraph private constructor(
     val tokenStatsRepository get() = platformServices.tokenStatsRepository
     val usageMonitorAggregator get() = platformServices.usageMonitorAggregator
     val localeStore get() = platformServices.localeStore
+    internal val settingsRemoteSyncBridge by lazy {
+        com.promenar.infinity.data.sync.realtime.SettingsRemoteSyncBridge(providerManager) { namespace, value ->
+            recordingRuntime.controller.applySyncedLibrary(namespace, value)
+            recordingService.reloadSyncedLibrary()
+        }
+    }
 
     val settingsStore = DesktopSettingsStore(paths)
     val providerStore = DesktopProviderStore(paths, secretStore)
@@ -309,7 +323,32 @@ class DesktopAppGraph private constructor(
         isUserPersisted = { sessionId, messageId ->
             database.messageDao().getById(messageId)?.let { it.sessionId == sessionId && it.role == "user" } == true
         },
+        applicationScope = workspaceServicesScope,
+        panelMessageListener = { productionReviewDispatcher },
     )
+
+    internal val productionReviewScope: CoroutineScope get() = workspaceServicesScope
+    internal val productionFileAudit by lazy {
+        ProductionFileAudit(RepositoryProductionWorkStore(productionRepository), s2WorkspaceFiles::listProductionMedia)
+    }
+    @Volatile
+    internal var productionReviewStrings: ReviewMessageStrings? = null
+    internal val productionReviewDispatcher: ProductionReviewDispatcher by lazy {
+        ProductionReviewDispatcher(
+            repository = RoomProductionReviewDeliveryStore(database, productionRepository),
+            tasks = { withContext(Dispatchers.IO) { RoomMediaTaskStore(database).all().map { it.task } } },
+            strings = object : ReviewMessageStrings {
+                override fun text(key: String, vararg args: Any): String =
+                    productionReviewStrings?.text(key, *args)
+                        ?: if (args.isEmpty()) key else "$key: ${args.joinToString(", ")}"
+            },
+            queue = composerQueueStore,
+            sessionExists = { database.sessionDao().existsById(it) },
+            applicationScope = productionReviewScope,
+            auditFiles = { productionFileAudit.scan(it) },
+        )
+    }
+
     internal suspend fun resolveS2Workspace(sessionId: String): SessionWorkspace {
         val row = database.sessionDao().getById(sessionId)
         val target = row?.worktreeDirectory ?: return sessionWorkspaceResolver.resolve(sessionId)
@@ -389,6 +428,7 @@ class DesktopAppGraph private constructor(
         gate = sessionExecutionGate,
         track = {},
         worktreeFailedText = { it },
+        subagentTitle = { parentId, runId -> wave2S2.subagentLauncher.read(parentId, runId).description },
         historyBranches = BranchSessionUseCase(database),
         activateSession = chatService::selectSession,
     ) }
@@ -399,7 +439,9 @@ class DesktopAppGraph private constructor(
     val syncService = DesktopSyncService(paths, database, secretStore, settingsStore, providerStore, syncLanProvider,
         beforeRestore = {
             check(!recordingService.state.value.isRecording && recordingService.state.value.busyRecordingId == null) { "请先结束录音或转写" }
-            check(chatService.sessions.value.none { it.isGenerating } && theaterService.rooms.value.none { it.isGenerating } &&
+            checkTheaterIdleForRestore()
+            checkSubagentsIdleForRestore()
+            check(chatService.sessions.value.none { it.isGenerating } &&
                 (!::generationRuntime.isInitialized || generationCoordinator.active.value == null)) { "请先结束聊天与剧场生成" }
         }, afterRestore = { recordingService.refresh() })
 
@@ -407,6 +449,14 @@ class DesktopAppGraph private constructor(
 
     private suspend fun assemble(embeddingHttp: HttpClient?) {
         if (backupRuntime.state.value == BackupStartupState.Ready) LegacyForeignWorkspaceCleanup(database, isDesktop = true).recover()
+        try {
+            upgradePresetAgentAvatars(database.agentDao())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            InfinityLogger.logError("桌面出厂助手头像升级失败", failure)
+        }
+        storyRunStore.recover()
         platformRuntime = DesktopPlatformServices(
             paths, database, secretStore, platformPaths, platformAssets, preferences, installGlobalTimeouts,
         )
@@ -441,8 +491,22 @@ class DesktopAppGraph private constructor(
             },
         )
         generationRuntime = DesktopWave2S2Runtime(this, sessionExecutionGate, providerRouter, workspaceHttp)
+        generationRuntime.recoverAfterOpening()
         sessionDeletion.resumeAfterStartup()
+        productionReviewDispatcher.reconcileAll()
+        generationRuntime.recoverSubagents()
         wave4SysSync.startSchedules()
+        realtimeSyncCoordinator.registry.attachSettingsRemoteSyncBridge(settingsRemoteSyncBridge)
+        workspaceServicesScope.launch {
+            launch {
+                settingsRemoteSyncBridge.changes("settings/language").collect {
+                    platformServices.localeController.reload()
+                }
+            }
+            settingsRemoteSyncBridge.changes("settings/skills").collect { revision ->
+                if (revision > 0L) wave4SysSync.skillStoreRepository.reloadSyncedPreferences()
+            }
+        }
         wave4SysSync.startRealtimeWork()
         com.promenar.infinity.data.sync.realtime.ChatStoreRemoteSyncBridge(
             database = database,
@@ -532,13 +596,27 @@ class DesktopAppGraph private constructor(
 
     private suspend fun beforeRestore() {
         check(!closed.get()) { "桌面应用图已关闭" }
-        check(chatService.sessions.value.none { it.isGenerating } && theaterService.rooms.value.none { it.isGenerating } &&
+        checkTheaterIdleForRestore()
+        checkSubagentsIdleForRestore()
+        check(chatService.sessions.value.none { it.isGenerating } &&
             generationCoordinator.active.value == null && generationCoordinator.sessions.value.keys.none(generationCoordinator::isSessionBusy)) { "请先结束聊天与剧场生成" }
         check(!recordingService.state.value.isRecording && recordingService.state.value.busyRecordingId == null) { "请先结束录音或转写" }
         check(backgroundJobManager.observe(null).first().all { it.state.isTerminal }) { "请先结束后台任务" }
         val indexing = wave3.vectorizationQueue.state.value
         check(!indexing.isProcessing && indexing.activeTaskIds.isEmpty()) { "请先等待资料索引结束" }
         wave4StoryRecording.pauseRecordingForRestore()
+    }
+
+    private suspend fun checkTheaterIdleForRestore() {
+        check(theaterService.rooms.value.none { it.isGenerating } && database.storyRoomDao().getActiveRuns().isEmpty()) {
+            "请先结束剧场运行，再恢复应用数据"
+        }
+    }
+
+    private fun checkSubagentsIdleForRestore() {
+        check(!::generationRuntime.isInitialized || generationRuntime.subagentLauncher.activeRuns.value.isEmpty()) {
+            "请先结束子代理任务，再恢复应用数据"
+        }
     }
 
     private suspend fun afterRestore() {
@@ -634,6 +712,7 @@ class DesktopAppGraph private constructor(
                 },
                 { usageStore.close() },
                 { if (::platformRuntime.isInitialized) platformRuntime.close() },
+                { preferences.flushPendingWrites() },
                 { databaseHandle.close() },
             )
         }
@@ -716,7 +795,6 @@ class DesktopAppGraph private constructor(
                     ).also {
                         graph = it
                         it.sessionDeletion.recoverPhysical()
-                        InteractiveInputReconciler(handle.database).reconcile()
                         it.assemble(embeddingHttp)
                     }
                 }

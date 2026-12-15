@@ -6,9 +6,14 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.manager.ProviderConfigurationRevision
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.queue.MediaUsageRepository
+import com.promenar.infinity.data.model.catalog.CatalogEnvelopeVerifier
+import com.promenar.infinity.data.model.catalog.CatalogTransport
+import com.promenar.infinity.data.model.catalog.ModelCatalogCache
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.model.catalog.ModelCatalogUpdater
 import com.promenar.infinity.data.model.catalog.ModelMetadataResolver
+import com.promenar.infinity.data.model.catalog.PagesCatalogTransport
+import com.promenar.infinity.data.model.catalog.catalogPublicKeys
 import com.promenar.infinity.data.rag.PreferencesKgUsageStore
 import com.promenar.infinity.data.remote.DefaultProviderRequestRouter
 import com.promenar.infinity.data.remote.ModelRequestTimeouts
@@ -30,7 +35,12 @@ import com.promenar.infinity.ui.settings.TokenUsageViewModel
 import com.promenar.infinity.ui.settings.UsageMonitorAggregator
 import com.promenar.infinity.ui.settings.UserProfileSettingsViewModel
 import com.promenar.infinity.util.LocaleStore
+import com.promenar.infinity.utils.InfinityLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /** Wave 1 服务使用应用图持有的数据库和凭据存储。 */
@@ -42,6 +52,10 @@ class DesktopPlatformServices internal constructor(
     val assets: DesktopPlatformAssets = DesktopPlatformAssets(),
     val preferences: DesktopKeyValueStoreFactory = DesktopKeyValueStoreFactory(paths.prefsDir),
     installGlobalTimeouts: Boolean = true,
+    autoCheckModelCatalog: Boolean = installGlobalTimeouts,
+    catalogTransport: CatalogTransport = PagesCatalogTransport(),
+    catalogVerifier: CatalogEnvelopeVerifier = CatalogEnvelopeVerifier(catalogPublicKeys()),
+    catalogClock: () -> Long = System::currentTimeMillis,
 ) : AutoCloseable {
     private val settings = preferences.open(LocaleStore.PREFERENCES_NAME)
 
@@ -63,15 +77,24 @@ class DesktopPlatformServices internal constructor(
     val providerManager = ProviderManager.create(preferences, secretStore) { resolver }
     val providerRepository = ProviderRepository(providerManager)
     val onboardingStateStore = OnboardingStateStore(preferences, linuxOffered = false)
-    val modelCatalogUpdater = ModelCatalogUpdater.create(paths, preferences) { catalog ->
-        if (installGlobalTimeouts) {
-            ModelCatalogRuntime.installPublished(catalog)
-            resolver = ModelCatalogRuntime.resolver
-        } else {
-            resolver = ModelCatalogRuntime.resolverForPublished(catalog)
-        }
-        providerManager.refreshCatalogMetadata()
-    }
+    private val catalogSchedule = preferences.open("catalog_update_schedule")
+    val modelCatalogUpdater = ModelCatalogUpdater(
+        cache = ModelCatalogCache(paths.noBackupFilesDir.resolve("model-catalog"), catalogVerifier),
+        verifier = catalogVerifier,
+        transport = catalogTransport,
+        lastCheckedAt = { catalogSchedule.getLong("checkedAt", 0) },
+        markCheckedAt = { catalogSchedule.edit().putLong("checkedAt", it).apply() },
+        onInstalled = { catalog ->
+            if (installGlobalTimeouts) {
+                ModelCatalogRuntime.installPublished(catalog)
+                resolver = ModelCatalogRuntime.resolver
+            } else {
+                resolver = ModelCatalogRuntime.resolverForPublished(catalog)
+            }
+            providerManager.refreshCatalogMetadata()
+        },
+        clock = catalogClock,
+    )
 
     init {
         // 协议层的长连接在发起请求时读取最新超时设置。
@@ -97,6 +120,19 @@ class DesktopPlatformServices internal constructor(
     )
     val mediaUsageRepository = MediaUsageRepository(database.mediaGenerationDao())
 
+    // 只在启动时恢复本地缓存，联网检查在后台复用目录更新器的节流规则。
+    private val catalogStartupCheck = if (autoCheckModelCatalog) {
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                modelCatalogUpdater.refresh()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                InfinityLogger.logError("DesktopModelCatalogStartup", failure)
+            }
+        }
+    } else null
+
     /** 按调用时的提供商、目录和定价创建一致的聚合输入。 */
     val usageMonitorAggregator: UsageMonitorAggregator
         get() = UsageMonitorAggregator(
@@ -107,12 +143,16 @@ class DesktopPlatformServices internal constructor(
             resolver,
         )
 
-    fun providerSettingsViewModel() = ProviderSettingsViewModel(
+    fun providerSettingsViewModel(remoteHeaderChanges: kotlinx.coroutines.flow.Flow<Long>? = null) = ProviderSettingsViewModel(
         providerManager, sessionHeaders, { modelCatalogUpdater }, requestRouter = { providerRequestRouter },
+        remoteHeaderChanges = remoteHeaderChanges,
     )
 
-    fun userProfileSettingsViewModel(defaultName: () -> String) =
-        UserProfileSettingsViewModel(settings, defaultName, avatarStore)
+    fun userProfileSettingsViewModel(
+        remoteChanges: kotlinx.coroutines.flow.Flow<Long>? = null,
+        defaultName: () -> String,
+    ) =
+        UserProfileSettingsViewModel(settings, defaultName, avatarStore, remoteChanges)
 
     fun tokenUsageViewModel() = TokenUsageViewModel(
         tokenStatsRepository,
@@ -132,7 +172,10 @@ class DesktopPlatformServices internal constructor(
         developerModeStore.setAdbBridgeEnabled(settings.getBoolean(DeveloperModeStore.KEY_ADB_BRIDGE_ENABLED, true))
     }
 
-    override fun close() = providerManager.close()
+    override fun close() {
+        runBlocking { catalogStartupCheck?.cancelAndJoin() }
+        providerManager.close()
+    }
 
     internal companion object {
         // v3 恢复独立替换头像和立绘根目录，两个事务不能共享旧桌面立绘目录。

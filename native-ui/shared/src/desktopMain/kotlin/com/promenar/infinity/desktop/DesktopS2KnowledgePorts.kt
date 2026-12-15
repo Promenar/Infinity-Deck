@@ -31,11 +31,11 @@ internal class DesktopConversationMemoryPort(private val lifecycle: Conversation
     override suspend fun turnChunkCount(sessionId: String, assistantMessageId: String) = lifecycle.turnChunkCount(sessionId, assistantMessageId)
 }
 
-internal class DesktopGenerationMemory(private val memory: MemoryManager) : GenerationMemoryPort {
-    override val canEmbed get() = memory.canEmbed
+internal class DesktopGenerationMemory(private val currentMemory: () -> MemoryManager) : GenerationMemoryPort {
+    override val canEmbed get() = currentMemory().canEmbed
 
     override suspend fun addTurnToMemory(sessionId: String, user: String, assistant: String, userId: String, assistantId: String) =
-        memory.addTurnToMemory(sessionId, user, assistant, userId, assistantId)
+        currentMemory().addTurnToMemory(sessionId, user, assistant, userId, assistantId)
 }
 
 internal class DesktopKnowledgeToolTurns(private val turns: KnowledgeTurnState) : KnowledgeToolTurns {

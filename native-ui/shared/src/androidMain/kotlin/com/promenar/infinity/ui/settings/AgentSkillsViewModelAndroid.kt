@@ -14,6 +14,7 @@ internal actual fun legacyAgentSkillsViewModelFactory(application: LegacyApplica
                 store = app.agentSkillStore,
                 openInput = { uri -> app.contentResolver.openInputStream(uri) },
                 catalog = app.skillCatalog,
+                remoteChanges = app.settingsRemoteSyncBridge.changes("settings/skills"),
             )
         }
     }

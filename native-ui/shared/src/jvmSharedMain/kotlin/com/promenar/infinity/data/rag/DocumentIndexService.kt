@@ -93,6 +93,8 @@ class WorkspaceDocumentIndexCandidateBuilder(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val graphCandidateBuilder: KnowledgeGraphCandidateBuilder? = null,
     private val checkpointRoot: File? = null,
+    private val liveRagConfig: (() -> RagConfiguration)? = null,
+    private val liveGraphCandidate: ((RagConfiguration) -> KnowledgeGraphCandidateBuilder)? = null,
 ) : DocumentIndexCandidateBuilder {
     private fun checkpoints() = EmbeddingCheckpoints(checkpointRoot ?: defaultRagCheckpointRoot("embedding_checkpoint"))
 
@@ -101,6 +103,8 @@ class WorkspaceDocumentIndexCandidateBuilder(
     }
 
     override suspend fun build(event: FileIndexEvent.Changed): DocumentIndexCandidate = withContext(dispatcher) {
+        val ragConfig = liveRagConfig?.invoke() ?: this@WorkspaceDocumentIndexCandidateBuilder.ragConfig
+        val graphCandidateBuilder = liveGraphCandidate?.invoke(ragConfig) ?: this@WorkspaceDocumentIndexCandidateBuilder.graphCandidateBuilder
         val entry = fileEntryDao.getActiveByUuid(event.workspaceRootUuid, event.fileUuid)
             ?: throw java.io.FileNotFoundException("索引文件不存在")
         require(entry.hash == event.contentHash) { "索引事件 hash 已过期" }

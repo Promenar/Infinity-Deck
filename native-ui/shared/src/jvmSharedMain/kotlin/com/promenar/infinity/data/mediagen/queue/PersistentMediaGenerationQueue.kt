@@ -212,6 +212,9 @@ class PersistentMediaGenerationQueue(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                null
+            }
+            if (result == null || result is RemoteStatus.Failed && result.retryable) {
                 val errors = record.consecutivePollErrors + 1
                 record = if (errors >= polling.maxConsecutiveErrors) record.copy(
                     task = record.task.copy(state = MediaTaskState.FAILED, failure = MediaTaskFailure.POLL, error = messages.message(MediaTaskFailure.POLL)),

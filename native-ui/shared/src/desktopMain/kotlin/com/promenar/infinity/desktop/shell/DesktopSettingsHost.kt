@@ -260,14 +260,22 @@ fun DesktopSettingsHost(
         key = "desktop-settings-profile-$graphKey",
         factory = remember(graph, defaultUserName) {
             viewModelFactory {
-                initializer { graph.platformServices.userProfileSettingsViewModel { defaultUserName } }
+                initializer {
+                    graph.platformServices.userProfileSettingsViewModel(
+                        remoteChanges = graph.settingsRemoteSyncBridge.changes("settings"),
+                    ) { defaultUserName }
+                }
             }
         },
     )
     val providerViewModel: ProviderSettingsViewModel = viewModel(
         key = "desktop-settings-providers-$graphKey",
         factory = remember(graph) {
-            viewModelFactory { initializer { graph.platformServices.providerSettingsViewModel() } }
+            viewModelFactory {
+                initializer {
+                    graph.platformServices.providerSettingsViewModel(graph.settingsRemoteSyncBridge.changes("settings/session-headers"))
+                }
+            }
         },
     )
     val tokenUsageViewModel: TokenUsageViewModel = viewModel(
@@ -314,7 +322,10 @@ fun DesktopSettingsHost(
     val agentSkillsViewModel: AgentSkillsViewModel = viewModel(
         key = "desktop-settings-agent-skills-$graphKey",
         factory = remember(skillStore, graph) {
-            AgentSkillsViewModel.factory(store = skillStore, catalog = graph.skillCatalog)
+            AgentSkillsViewModel.factory(
+                store = skillStore, catalog = graph.skillCatalog,
+                remoteChanges = graph.settingsRemoteSyncBridge.changes("settings/skills"),
+            )
         },
     )
     val skillCatalogViewModel: SkillCatalogViewModel = viewModel(
@@ -1086,8 +1097,13 @@ internal class DesktopAgentRuntimeSettingsViewModel(
     val mcpConfigError: StateFlow<McpServerConfigError?> = _mcpConfigError.asStateFlow()
 
     init {
-        loadBuiltinTools()
         observeMcpServers()
+        viewModelScope.launch {
+            graph.settingsRemoteSyncBridge.changes("settings").collectLatest {
+                _budgetState.value = readBudgetState()
+                loadBuiltinTools()
+            }
+        }
     }
 
     fun updateLoopLimit(limit: Int) {
@@ -1265,17 +1281,14 @@ internal class DesktopAgentRuntimeSettingsViewModel(
             .coerceIn(0, MAX_STREAM_RETRY_LIMIT),
     )
 
-    private fun loadBuiltinTools() {
-        viewModelScope.launch {
-            val resolved = DESKTOP_BUILTIN_TOOL_SPECS.map { (id, titleRes, descRes) ->
-                BuiltinToolEntry(
-                    id = id,
-                    name = getString(titleRes),
-                    description = getString(descRes),
-                    enabled = BuiltinToolPreferences.isEnabled(prefs, id),
-                )
-            }
-            _builtinTools.value = resolved
+    private suspend fun loadBuiltinTools() {
+        _builtinTools.value = DESKTOP_BUILTIN_TOOL_SPECS.map { (id, titleRes, descRes) ->
+            BuiltinToolEntry(
+                id = id,
+                name = getString(titleRes),
+                description = getString(descRes),
+                enabled = BuiltinToolPreferences.isEnabled(prefs, id),
+            )
         }
     }
 

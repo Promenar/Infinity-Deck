@@ -4319,9 +4319,15 @@ class ChatViewModel(
         val sessionId = _currentSessionId.value ?: return
         cancelCurrentSessionGeneration()
         viewModelScope.launch {
-            sendPreparationMutex(sessionId).withLock {
-                terminateSessionWork(sessionId)
-                messageManager.clearMessages(sessionId)
+            try {
+                sendPreparationMutex(sessionId).withLock {
+                    terminateSessionWork(sessionId)
+                    messageManager.clearMessages(sessionId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                InfinityLogger.logError("ChatViewModel.clearHistory", failure)
             }
         }
     }

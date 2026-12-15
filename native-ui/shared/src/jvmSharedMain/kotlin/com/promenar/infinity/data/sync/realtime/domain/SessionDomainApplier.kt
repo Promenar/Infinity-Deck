@@ -8,6 +8,8 @@ import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.repository.ASYNC_PAIR_PREFIX
 import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.data.session.RoomSessionDeletionTransaction
+import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.sync.realtime.*
 import com.promenar.infinity.domain.secret.SecretIoLimits
 import java.util.Base64
@@ -211,6 +213,7 @@ internal val messageTable = SyncTable("messages", listOf("id"), fields("""
 """))
 internal val unfinishedMessageStatuses = setOf("streaming", "pending", "generating")
 private val messageLocalFields = arrayOf("layoutHeight", "vectorizationStatus", "ragProgress", "ragReferencesLoading")
+private val messageSourceFields = listOf("content", "role", "name", "quotes", "files", "userImages", "toolCallId", "toolCalls", "createdAt")
 
 internal fun normalizeMessage(obj: JsonObject, sessionId: String, messageId: String): JsonObject {
     require(obj["sessionId"].requiredText() == sessionId && obj["id"].requiredText() == messageId &&
@@ -246,9 +249,10 @@ internal suspend fun InfinityDatabase.missingMessageDependency(row: JsonObject, 
     return null
 }
 
-internal suspend fun InfinityDatabase.mergeMessage(row: JsonObject) {
+internal suspend fun InfinityDatabase.mergeMessage(row: JsonObject): JsonObject {
     val id = row["id"].requiredText()
     val existing = messageTable.read(this, id)
+    var merged = row
     if (existing != null) {
         require(existing["sessionId"] == row["sessionId"]) { "消息标识已被其他会话占用" }
         if (existing["status"].textValue() !in unfinishedMessageStatuses) {
@@ -256,8 +260,17 @@ internal suspend fun InfinityDatabase.mergeMessage(row: JsonObject) {
                 "已提交消息的父节点不可改变"
             }
         }
+        val sourceChanged = messageSourceFields.any { field -> field in row && row[field] != existing[field] }
+        if (sourceChanged) {
+            val sessionId = row["sessionId"].requiredText()
+            if (messageDao().invalidateContextSummaryForMessages(sessionId, listOf(id))) {
+                merged = row.withValue("isArchived", JsonPrimitive(0))
+            }
+            vectorDao().deleteConversationVectorsForMessage(sessionId, id)
+        }
     }
-    messageTable.upsert(this, row)
+    messageTable.upsert(this, merged)
+    return merged
 }
 
 class MessageDomainApplier : DomainApplier {
@@ -271,13 +284,24 @@ class MessageDomainApplier : DomainApplier {
     override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
         validate(mutation)
         val db = tx.database
-        if (mutation.deletedAtMs != null) {
+        val deletedAt = mutation.deletedAtMs
+        if (deletedAt != null) {
             val descendants = db.withReadSql(
                 """WITH RECURSIVE descendants(id) AS (
                    SELECT id FROM messages WHERE session_id = ? AND id = ?
                    UNION SELECT m.id FROM messages m JOIN descendants d ON m.parent_message_id = d.id WHERE m.session_id = ?
                    ) SELECT id FROM descendants""", arrayOf(mutation.entityId, mutation.recordKey, mutation.entityId),
             ) { rows -> buildList { while (rows.step()) add(rows.getString(0)) } }
+            db.messageDao().invalidateContextSummaryForMessages(mutation.entityId, descendants)
+            val rooms = db.storyRoomDao()
+            val room = rooms.getRoom(mutation.entityId)
+            if (room != null && room.activeHeadMessageId in descendants) {
+                val tip = rooms.getMessage(mutation.entityId, mutation.recordKey)?.parentMessageId?.let { parentId ->
+                    checkNotNull(rooms.getMessage(mutation.entityId, parentId))
+                }
+                StoryRunStore(db, StoryAccessPolicy(db)) { maxOf(room.updatedAt, deletedAt) }
+                    .restoreCastAfterHeadRetreat(mutation.entityId, tip)
+            }
             for (id in descendants.ifEmpty { listOf(mutation.recordKey) }) {
                 if (id != mutation.recordKey) db.discardSyncProjection(SyncDomain.MESSAGE, mutation.entityId, id)
                 db.discardSyncProjection(SyncDomain.STORY_TURN, mutation.entityId, "commit:$id")
@@ -309,10 +333,10 @@ class MessageDomainApplier : DomainApplier {
             if (parent != null && db.hasSyncTombstone(domain, mutation.entityId, parent) &&
                 !db.messagePresent(mutation.entityId, parent)) return MergeResult.IDEMPOTENT_NOOP
             db.missingMessageDependency(row)?.let { return db.awaitDependency(mutation, it) }
-            db.mergeMessage(row)
+            val merged = db.mergeMessage(row)
             val call = row["toolCallId"].textValue()
             if (row["role"].textValue() == "tool" && !call.isNullOrBlank() &&
-                !mutation.recordKey.startsWith(ASYNC_PAIR_PREFIX) && (row["isArchived"]?.integerValue() ?: 0L) == 0L &&
+                !mutation.recordKey.startsWith(ASYNC_PAIR_PREFIX) && (merged["isArchived"]?.integerValue() ?: 0L) == 0L &&
                 db.exists(
                     """SELECT 1 FROM tool_execution_ledger WHERE session_id = ? AND tool_call_id = ?
                        AND status IN ('WAITING_INPUT', 'INPUT_ANSWERED')""",

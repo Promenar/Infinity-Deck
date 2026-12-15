@@ -85,18 +85,22 @@ class KgTimelineStore(private val database: InfinityDatabase) {
 
     suspend fun snapshot(
         collectionId: String, visibleDocIds: Set<String>, asOfDocId: String? = null, documentEvidenceOnly: Boolean = false,
-    ): KgTimelineSnapshot = snapshotInternal(collectionId, visibleDocIds, asOfDocId, 3, documentEvidenceOnly)
+        excludedMessageIds: Set<String> = emptySet(), canonicalIds: Map<String, String>? = null,
+    ): KgTimelineSnapshot = snapshotInternal(collectionId, visibleDocIds, asOfDocId, 3, documentEvidenceOnly,
+        excludedMessageIds, canonicalIds)
 
     private suspend fun snapshotInternal(
         collectionId: String, visibleDocIds: Set<String>, asOfDocId: String?, historyLimit: Int,
         documentEvidenceOnly: Boolean = false,
+        excludedMessageIds: Set<String> = emptySet(),
+        canonicalIds: Map<String, String>? = null,
     ): KgTimelineSnapshot = database.runInDatabaseTransaction {
         val articles = KgCollectionOrder(database).list(collectionId)
         val visible = articles.filter { it.docId in visibleDocIds }
         val point = if (asOfDocId == null) visible.lastOrNull() else {
             requireNotNull(visible.firstOrNull { it.docId == asOfDocId }) { "时间点不在当前可见文档范围" }
         }
-        val allMentions = loadMentions(collectionId, articles, documentEvidenceOnly)
+        val allMentions = loadMentions(collectionId, articles, documentEvidenceOnly, excludedMessageIds, canonicalIds)
         val known = allMentions.mapTo(mutableSetOf()) { it.edgeId }
         val eligible = if (point == null) emptyList() else allMentions.filter { it.docId in visibleDocIds && it.order <= point.ordinal }
         val timeline = KgNarrativeTimeline.materialize(eligible)
@@ -127,10 +131,15 @@ class KgTimelineStore(private val database: InfinityDatabase) {
 
     private suspend fun loadMentions(
         collectionId: String, articles: List<KgCollectionArticle>, documentEvidenceOnly: Boolean = false,
+        excludedMessageIds: Set<String> = emptySet(), canonicalIds: Map<String, String>? = null,
     ): List<KgNarrativeMention> {
         val order = articles.associate { it.docId to it.ordinal }
-        val canonical = if (documentEvidenceOnly) emptyMap() else KgEntityResolutionStore(database).canonicalIds(collectionId)
-        val evidenceFilter = if (documentEvidenceOnly) " AND p.message_id IS NULL AND p.source_type!='jit'" else ""
+        val canonical = canonicalIds ?: if (documentEvidenceOnly) emptyMap() else KgEntityResolutionStore(database).canonicalIds(collectionId)
+        val evidenceFilter = when {
+            documentEvidenceOnly -> " AND p.message_id IS NULL AND p.source_type!='jit'"
+            excludedMessageIds.isNotEmpty() -> " AND (p.message_id IS NULL OR p.message_id NOT IN (${sqlTextValues(excludedMessageIds)}))"
+            else -> ""
+        }
         return database.withReadSql(
             "SELECT m.edge_id,e.source_id,e.target_id,m.kind,m.family,m.doc_id,m.window_index,m.char_start,m.flashback,m.char_end,m.quote,m.position_coarse " +
                 "FROM kg_edge_mentions m JOIN kg_edges e ON e.id=m.edge_id " +

@@ -5,7 +5,6 @@ import com.promenar.infinity.data.remote.parser.HttpStatusException
 import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readUTF8LineTo
 import java.util.UUID
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.serialization.json.Json
@@ -492,23 +491,21 @@ internal suspend fun SendChannel<StreamChunk>.consumeGeminiStream(
     json: Json,
     label: String,
 ) {
-    val line = StringBuilder()
-    while (!channel.isClosedForRead) {
-        line.clear()
-        val read = channel.readUTF8LineTo(line, 1_048_576)
-        if (!read) break
-        val raw = line.toString()
-        if (raw.isBlank()) continue
-        if (raw.trimStart().startsWith('<')) {
-            send(StreamChunk.Error(
-                code = GenerationFailureCode.SERVER,
-                retryable = false,
-                technical = "Received HTML response instead of JSON stream.",
-            ))
-            return
+    val frames = ProtocolStreamReader(channel, allowJsonLines = true)
+    while (true) {
+        val payload = when (val frame = frames.next()) {
+            null -> break
+            ProtocolStreamFrame.Html -> {
+                send(StreamChunk.Error(
+                    code = GenerationFailureCode.SERVER,
+                    retryable = false,
+                    technical = "Received HTML response instead of JSON stream.",
+                ))
+                return
+            }
+            is ProtocolStreamFrame.Data -> frame.value.trim()
         }
-        val payload = (if (raw.startsWith("data:")) raw.removePrefix("data:") else raw).trim().removeSuffix(",")
-        if (payload.isEmpty() || payload == "[DONE]" || payload == "[" || payload == "]") continue
+        if (payload.isEmpty() || payload == "[DONE]") continue
         val chunk = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
             ?: throw IllegalStateException("Malformed $label stream event")
         for (emitted in state.process(chunk)) {

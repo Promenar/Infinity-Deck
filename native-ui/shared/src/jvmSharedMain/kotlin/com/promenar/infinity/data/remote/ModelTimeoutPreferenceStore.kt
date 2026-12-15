@@ -28,6 +28,11 @@ internal class ModelTimeoutPreferenceStore(private val prefs: KeyValueStore) {
         mutableSettings.value = updated
     }
 
+    @Synchronized
+    fun reload() {
+        mutableSettings.value = read()
+    }
+
     private fun read(): ModelTimeoutSettings {
         val defaults = ModelTimeoutSettings()
         fun seconds(kind: ModelTimeoutKind): Int =

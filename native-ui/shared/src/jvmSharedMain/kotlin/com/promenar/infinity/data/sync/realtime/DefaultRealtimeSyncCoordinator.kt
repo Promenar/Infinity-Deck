@@ -52,7 +52,7 @@ class DefaultRealtimeSyncCoordinator(
     private val platformLabel = platform.trim().take(48).trimEnd { Character.isHighSurrogate(it) }.ifBlank { "未知平台" }
     private val localPreferences = preferences.open("realtime_sync")
     private val identityManager = RealtimeIdentityManager(secretStore)
-    private val registry = RealtimeSyncDomainRegistry(database, preferences, secretStore, onRemoteSessionDeleted = onRemoteSessionDeleted)
+    internal val registry = RealtimeSyncDomainRegistry(database, preferences, secretStore, onRemoteSessionDeleted = onRemoteSessionDeleted)
     private val smallObjectStore = SmallObjectStore(database, casRoot, ownerRootResolver)
     private val incomingDirectory = casRoot.resolve("incoming")
     private val random = SecureRandom()

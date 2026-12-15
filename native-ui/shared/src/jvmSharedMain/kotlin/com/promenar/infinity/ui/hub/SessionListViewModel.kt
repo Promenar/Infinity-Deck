@@ -19,6 +19,9 @@ import com.promenar.infinity.domain.usecase.newSessionDefaults
 import com.promenar.infinity.ui.chat.ChatStore
 import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +54,7 @@ class SessionListViewModel(
 ) : ViewModel() {
 
     private val sessionMutationMutex = Mutex()
+    private val catalogRefreshRequests = Channel<Unit>(Channel.CONFLATED)
 
     private val _operationFailed = MutableStateFlow(false)
     val operationFailed: StateFlow<Boolean> = _operationFailed.asStateFlow()
@@ -66,18 +70,27 @@ class SessionListViewModel(
     /** 近期经局域网实时同步新增或更新的会话 ID，供对话列表渲染极轻背景提示。 */
     val recentRemoteUpdatedSessionIds: StateFlow<Set<String>> = store.recentRemoteUpdatedSessionIds
 
-    fun loadSessions() {
+    init {
         viewModelScope.launch {
-            try {
-                sessionMutationMutex.withLock {
-                    refreshSessionsFromRepository()
+            catalogRefreshRequests.consumeEach {
+                try {
+                    val refreshed = sessionMutationMutex.withLock { refreshSessionsFromRepository() }
+                    if (!refreshed) {
+                        // 给并发目录写入让出时间，期间收到的刷新请求与补刷合并。
+                        delay(50)
+                        catalogRefreshRequests.trySend(Unit)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    InfinityLogger.logError("SessionListViewModel.loadSessions", failure)
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                InfinityLogger.logError("SessionListViewModel.loadSessions", failure)
             }
         }
+    }
+
+    fun loadSessions() {
+        catalogRefreshRequests.trySend(Unit)
     }
 
     fun createSession(agentId: String, onCreated: (String) -> Unit) {
@@ -186,12 +199,13 @@ class SessionListViewModel(
         }
     }
 
-    private suspend fun refreshSessionsFromRepository() {
+    private suspend fun refreshSessionsFromRepository(): Boolean {
         repeat(2) {
             val beforeRead = store.get()
             val summaries = sessionRepository.getAllSummaries()
-            if (store.replaceSessionsIfCatalogUnchanged(beforeRead.sessionCatalogVersion, summaries, beforeRead.sessions)) return
+            if (store.replaceSessionsIfCatalogUnchanged(beforeRead.sessionCatalogVersion, summaries, beforeRead.sessions)) return true
         }
+        return false
     }
 
     companion object {

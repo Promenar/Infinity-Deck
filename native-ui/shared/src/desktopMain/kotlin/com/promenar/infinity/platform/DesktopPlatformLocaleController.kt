@@ -10,8 +10,7 @@ class DesktopPlatformLocaleController(
     private val systemLocale: Locale = Locale.getDefault(),
 ) : PlatformLocaleController {
     private val language = MutableStateFlow(
-        runCatching { validatedLanguageTag(store?.getString(LocaleStore.KEY_LANGUAGE, "system") ?: "system") }
-            .getOrDefault("system"),
+        readStoredLanguage(),
     )
     override val languageTag = language.asStateFlow()
 
@@ -22,6 +21,19 @@ class DesktopPlatformLocaleController(
     override fun applyLanguage(code: String) {
         val tag = validatedLanguageTag(code)
         store?.edit(commit = true) { putString(LocaleStore.KEY_LANGUAGE, tag) }
+        publish(tag)
+    }
+
+    internal fun reload() {
+        if (store != null) publish(readStoredLanguage())
+    }
+
+    private fun readStoredLanguage(): String =
+        runCatching { validatedLanguageTag(store?.getString(LocaleStore.KEY_LANGUAGE, "system") ?: "system") }
+            .getOrDefault("system")
+
+    private fun publish(tag: String) {
+        if (language.value == tag) return
         Locale.setDefault(resolveDesktopLocale(tag, systemLocale))
         language.value = tag
     }

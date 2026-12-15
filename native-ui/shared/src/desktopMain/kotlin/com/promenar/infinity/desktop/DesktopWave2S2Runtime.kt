@@ -1,6 +1,8 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.agent.AgentSubagentModelPolicy
 import com.promenar.infinity.data.approval.TimedApprovalGrantStore
+import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.branch.BranchWorktreeCommandOutput
 import com.promenar.infinity.data.branch.BranchWorktreeService
 import com.promenar.infinity.data.branch.SessionBranchTool
@@ -27,10 +29,12 @@ import com.promenar.infinity.data.generation.FileHeadlessInteractionPersistence
 import com.promenar.infinity.data.generation.GenerationInteractionStore
 import com.promenar.infinity.data.generation.GenerationKnowledgePort
 import com.promenar.infinity.data.generation.GenerationPresentationStore
+import com.promenar.infinity.data.generation.HeadlessGenerationResumer
 import com.promenar.infinity.data.generation.MediaViewTarget
 import com.promenar.infinity.data.generation.RemoteMountTargetResolver
 import com.promenar.infinity.data.generation.RoutedToolResultSummarizer
 import com.promenar.infinity.data.generation.TransferLocalBinding
+import com.promenar.infinity.data.generation.UnlimitedAutomationConsent
 import com.promenar.infinity.data.generation.ViewedMediaContextLoader
 import com.promenar.infinity.data.generation.WorkspaceMediaViewer
 import com.promenar.infinity.data.generation.generationResumption
@@ -49,9 +53,11 @@ import com.promenar.infinity.data.network.DesktopPublicNetworkMonitor
 import com.promenar.infinity.data.remote.ProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.mcp.McpInputSchemaPolicy
+import com.promenar.infinity.data.remote.protocol.ProtocolTool
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.provider.LlmProvider
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
+import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.data.repository.TaskRepository
 import com.promenar.infinity.data.repository.ToolExecutionLedgerRepository
 import com.promenar.infinity.data.repository.ToolOutputStore
@@ -61,12 +67,22 @@ import com.promenar.infinity.data.script.QuickJsScriptEngine
 import com.promenar.infinity.data.script.ScriptFileApprovalBroker
 import com.promenar.infinity.data.secret.DefaultSecretDestinationWriter
 import com.promenar.infinity.data.secret.SecretInputLedgerRepository
+import com.promenar.infinity.data.secret.SessionSecretRecovery
 import com.promenar.infinity.data.secret.SessionSecretVault
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.data.chat.queue.ComposerDraftRecoveryStore
 import com.promenar.infinity.data.repository.ContextFoldStore
 import com.promenar.infinity.data.repository.ToolAllowlistStore
+import com.promenar.infinity.data.subagent.RoutedSubagentModelClient
+import com.promenar.infinity.data.subagent.SubagentApprovalBroker
+import com.promenar.infinity.data.subagent.SubagentLauncher
+import com.promenar.infinity.data.subagent.SubagentModelSelection
+import com.promenar.infinity.data.subagent.SubagentResultFiles
+import com.promenar.infinity.data.subagent.SubagentResultTargets
 import com.promenar.infinity.data.subagent.SubagentRunStore
+import com.promenar.infinity.data.subagent.SubagentRunner
+import com.promenar.infinity.data.subagent.SubagentToolHost
+import com.promenar.infinity.data.subagent.SubagentToolOutcome
 import com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore
 import com.promenar.infinity.data.skills.InstallApprovedSkillTool
 import com.promenar.infinity.data.ssh.SshRuntime
@@ -80,6 +96,8 @@ import com.promenar.infinity.data.trigger.DefaultSystemTurnRuntime
 import com.promenar.infinity.data.trigger.SubagentCompletionSteering
 import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.data.workspace.WorkspaceFileDestinationBinding
+import com.promenar.infinity.data.workspace.WorkspaceFileTarget
 import com.promenar.infinity.data.workspace.WorkspaceFileTargetResolver
 import com.promenar.infinity.domain.generation.GenerationRequest
 import com.promenar.infinity.domain.generation.GenerationRuntimePolicy
@@ -91,6 +109,7 @@ import com.promenar.infinity.domain.script.ScriptLanguages
 import com.promenar.infinity.domain.script.ScriptRuntime
 import com.promenar.infinity.domain.usecase.AgentConfigResolver
 import com.promenar.infinity.platform.defaultPlatformCapabilities
+import com.promenar.infinity.ui.chat.ApprovalPreview
 import com.promenar.infinity.ui.chat.ChatStore
 import com.promenar.infinity.ui.chat.manager.ApprovalManager
 import com.promenar.infinity.ui.chat.manager.AskUserTool
@@ -99,6 +118,7 @@ import com.promenar.infinity.ui.chat.manager.MessageManager
 import com.promenar.infinity.ui.chat.manager.PostProcessor
 import com.promenar.infinity.ui.chat.manager.SessionManager
 import com.promenar.infinity.ui.chat.manager.ToolExecutor
+import com.promenar.infinity.ui.chat.manager.ToolFailureSummary
 import com.promenar.infinity.ui.chat.manager.WebSearchContextProvider
 import com.promenar.infinity.ui.chat.manager.registry.DefaultSkillRegistry
 import com.promenar.infinity.ui.chat.manager.registry.McpPublishedSchema
@@ -110,14 +130,18 @@ import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
 import com.promenar.infinity.ui.chat.manager.registry.UserSkillRegistry
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import com.promenar.infinity.ui.chat.manager.skills.*
+import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
@@ -141,6 +165,7 @@ class DesktopWave2S2Runtime internal constructor(
     private val knowledgeTurns = KnowledgeTurnState()
     private val knowledge: GenerationKnowledgePort = DesktopGenerationKnowledge(database, rag.knowledgeCatalog, knowledgeTurns)
     private val settings = graph.platformServices.preferences.open("infinity_settings")
+    private val configResolver = AgentConfigResolver(settings)
     private val networkPolicy = AgentNetworkPolicy()
     internal val live = ToolLiveOutputStore()
     private val output = ToolOutputStore(paths.dataDir.resolve("tool-output"))
@@ -169,8 +194,8 @@ class DesktopWave2S2Runtime internal constructor(
     private val search = WebSearchContextProvider(graph.platformServices.preferences.open("infinity_search"), searchClient, graph.secretStore)
     private val workspace = graph.indexedWorkspace
     internal val mounts = DesktopS2Mounts(graph, ssh, workspace)
-    internal val documentWorkspaceSaver by lazy {
-        val targets = WorkspaceFileTargetResolver(
+    private val workspaceTargets by lazy {
+        WorkspaceFileTargetResolver(
             sessions = graph.sessionRepository,
             workspace = workspace,
             mounts = mounts,
@@ -178,8 +203,10 @@ class DesktopWave2S2Runtime internal constructor(
             userSkillsDirectory = userSkillsDir,
             directoryBackend = { graph.desktopExternalFolderBackend(it.root) },
         )
+    }
+    internal val documentWorkspaceSaver by lazy {
         WorkspaceDocumentSaver(
-            targets, workspace, mounts, graph.indexEvents, sessionFor = graph.sessionRepository::getById,
+            workspaceTargets, workspace, mounts, graph.indexEvents, sessionFor = graph.sessionRepository::getById,
         )
     }
     internal suspend fun visibleMounts(id: String) = mounts.visible(id)
@@ -205,13 +232,36 @@ class DesktopWave2S2Runtime internal constructor(
     )
     private val tasks = TaskRepository(database.taskNodeDao(), database)
     private val questions = AskUserLedgerRepository(database, gate)
-    internal val interactions = GenerationInteractionStore(
+    private val secretInputs by lazy {
+        SecretInputLedgerRepository(
+            database,
+            DefaultSecretDestinationWriter(
+                { SecretGitCredentialStore(graph.secretStore) }, graph.sshHostStore,
+                { graph.providerManager }, { backgroundJobManager }, vault, githubLoginAvailable = false,
+            ), gate,
+        )
+    }
+    internal val interactions: GenerationInteractionStore = GenerationInteractionStore(
         FileHeadlessInteractionPersistence(paths.dataDir.resolve("headless-generation.json")),
-    )
+    ).also { interactionStore ->
+        interactionStore.onHeadlessDecision = { prompt, allowed ->
+            scope.launch {
+                try {
+                    headlessResumer.resume(prompt, allowed)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    interactionStore.retryHeadlessResponse(prompt.id)
+                    InfinityLogger.logError("桌面后台确认结算失败", failure)
+                }
+            }
+        }
+    }
     private val subagentCompletions = SubagentCompletionSteering(scope)
     internal val presentations = GenerationPresentationStore()
     internal val draftRecovery = ComposerDraftRecoveryStore()
     internal val subagentRuns = SubagentRunStore(graph.platformPaths.noBackupFilesDir.resolve("subagent-runs"))
+    internal val subagentApprovals = SubagentApprovalBroker()
     internal val inspectorPreferences = ChatInspectorPreferenceStore(graph.preferences.open(ChatInspectorPreferenceStore.PREFS_NAME))
     private val allowlist = ToolAllowlistStore(graph.platformPaths.noBackupFilesDir.resolve("tool-allowlist"))
     private val contextFolds = ContextFoldStore(graph.platformPaths.noBackupFilesDir.resolve("context-folds"))
@@ -315,13 +365,24 @@ class DesktopWave2S2Runtime internal constructor(
         )
         theaterTools(theater).forEach(::register)
         remoteMountMutationTools(remoteMountTargets, mounts::remoteBackend).forEach(::register)
-        val branch = object : SessionAddressHandler {
+        register(AgentTaskSkill(
+            policyFor = { context ->
+                graph.sessionRepository.getById(context.sessionId)?.let { subagentPolicy(it) }
+                    ?: AgentSubagentModelPolicy()
+            },
+            modelSupportsToolCalling = ::subagentModelSupportsTools,
+        ) { subagentLauncher })
+        register(AgentWaitSkill { subagentLauncher })
+        val subagentAddress = SubagentAddressHandler({ subagentLauncher }) { context, run, message ->
+            mailbox.recordSubagentSend(context.sessionId, run.id, run.description, message)
+        }
+        val branchAddress = object : SessionAddressHandler {
             override fun accepts(id: String) = !id.startsWith("sa_")
             override suspend fun execute(operation: String, id: String, args: JsonObject, context: SkillExecutionContext) =
                 graph.branchSessionService.address(operation, id, args, context)
         }
         listOf("session_read", "session_search", "session_send", "session_stop").forEach {
-            register(SessionSubagentSkill(it, listOf(branch)))
+            register(SessionSubagentSkill(it, listOf(subagentAddress, branchAddress)))
         }
         sshTools(ssh, backgroundJobManager, SftpTransferAccess(workspaceFile = ::sftpFile, indexEvents = graph.indexEvents)).forEach(::register)
         sshHostManagementTools(graph.sshHostStore, object : SshHostManagementRuntime {
@@ -417,6 +478,92 @@ class DesktopWave2S2Runtime internal constructor(
     private val fallbackProvider = LlmProvider.resolving(ProtocolType.OpenAI_ChatCompletions) { error("请求缺少已配置的会话模型") }
     private val summarizer = RoutedToolResultSummarizer(routeGate) { error("当前制品未启用本地 GGUF 推理") }
 
+    private suspend fun subagentPolicy(session: Session): AgentSubagentModelPolicy =
+        graph.agentRepository.getById(session.agentId)?.subagentModelPolicy ?: AgentSubagentModelPolicy()
+
+    private fun subagentModelSupportsTools(modelId: String): Boolean =
+        SubagentModelSelection.supportsToolCalling(modelId, graph.providerManager.providerModels.value)
+
+    private val subagentToolHost = object : SubagentToolHost {
+        override suspend fun tools(session: Session): List<ProtocolTool> = resolver.resolveForExecution(session)
+
+        override suspend fun target(session: Session, tool: ProtocolTool, arguments: String): String? =
+            approvalTarget(session, tool, arguments)
+
+        override suspend fun isGranted(sessionId: String, toolName: String, target: String): Boolean = false
+
+        override suspend fun remember(sessionId: String, toolName: String, target: String) = Unit
+
+        override fun preview(toolName: String, arguments: JsonObject): String =
+            ApprovalPreview.format(toolName, arguments)?.let { preview ->
+                listOfNotNull(preview.target.takeIf(String::isNotBlank), preview.detail?.takeIf(String::isNotBlank))
+                    .joinToString("\n")
+            }.orEmpty()
+
+        override suspend fun execute(
+            tool: ProtocolTool,
+            arguments: JsonObject,
+            context: SkillExecutionContext,
+        ): SubagentToolOutcome = gate.withNewSessionAdmission(context.sessionId) {
+            systems.requireWritable()
+            val skill = skillRegistry.getSkillByRuntimeToolId(tool.runtimeToolId)?.takeIf { it.name == tool.function.name }
+                ?: return@withNewSessionAdmission SubagentToolOutcome("工具当前不可用", failed = true)
+            val result = try {
+                skill.execute(arguments, context)
+            } finally {
+                graph.gitStatusCache.invalidateAll()
+            }
+            val failed = result.status != "success"
+            SubagentToolOutcome(if (failed) ToolFailureSummary.format(result.content) else result.content, failed)
+        }
+    }
+
+    private val subagentResultFiles by lazy {
+        SubagentResultFiles(object : SubagentResultTargets {
+            override suspend fun primaryDestination(sessionId: String) = workspaceTargets.primaryDestination(sessionId)
+
+            override suspend fun presenter(sessionId: String) = workspaceTargets.presenter(sessionId)
+
+            override suspend fun resolveForWrite(sessionId: String, path: String, destination: WorkspaceFileDestinationBinding) =
+                workspaceTargets.resolve(sessionId, path, writing = true, destination = destination, initializeMissingPrivateRoot = true)
+
+            override suspend fun checkCurrent(target: WorkspaceFileTarget, path: String) =
+                workspaceTargets.checkCurrent(target, path)
+        }, workspace, mounts, graph.indexEvents)
+    }
+
+    internal val subagentLauncher: SubagentLauncher by lazy {
+        SubagentLauncher(
+            runner = SubagentRunner(
+                models = RoutedSubagentModelClient(routeGate) { error("当前制品未启用本地 GGUF 推理") },
+                host = subagentToolHost,
+                approvals = subagentApprovals,
+                liveOutput = live,
+                modelSupportsToolCalling = ::subagentModelSupportsTools,
+            ),
+            store = subagentRuns,
+            session = { id ->
+                if (gate.isDeleting(id)) null else graph.sessionRepository.getById(id)
+            },
+            modelFor = { session ->
+                session.modelId?.takeIf(String::isNotBlank)
+                    ?: configResolver.resolve(graph.agentRepository.getById(session.agentId)).modelId.takeIf(String::isNotBlank)
+                    ?: graph.providerManager.getMainConfiguredModelId()
+            },
+            taskTokenLimit = { settings.getInt("task_token_limit", 0).coerceAtLeast(0).toLong() },
+            applicationScope = scope,
+            dispatcher = { systemTurnDispatcher },
+            contextWindow = { id -> graph.providerManager.providerModels.value.firstOrNull { it.id == id }?.contextLength },
+            writeResult = { session, run, content ->
+                gate.withNewSessionAdmission(session.id) {
+                    systems.requireWritable()
+                    subagentResultFiles.write(session, run, content)
+                }
+            },
+            modelPolicyFor = ::subagentPolicy,
+        )
+    }
+
     private suspend fun sftpFile(id: String, claimedRoot: String, path: String, writing: Boolean): SftpToolLocalFile? {
         val session = graph.sessionRepository.getById(id) ?: return null
         if (session.workspaceRootUuid != claimedRoot) return null
@@ -429,7 +576,7 @@ class DesktopWave2S2Runtime internal constructor(
         return SftpToolLocalFile(DesktopS2SftpFile(DesktopExternalFolderBackend(root), relative), local.identity)
     }
 
-    private suspend fun approvalTarget(session: Session, tool: com.promenar.infinity.data.remote.protocol.ProtocolTool, arguments: String): String? =
+    private suspend fun approvalTarget(session: Session, tool: ProtocolTool, arguments: String): String? =
         graph.branchSessionService.approvalTarget(session, tool.function.name, arguments)
             ?: com.promenar.infinity.data.generation.resolveSharedSessionToolTarget(
                 session, tool, arguments, repository = workspace, mounts = mounts, sshHostStore = graph.sshHostStore, sshSessionHost = ssh::sessionHost, sftpRuntime = ssh,
@@ -501,10 +648,10 @@ class DesktopWave2S2Runtime internal constructor(
     private val factory: DefaultChatGenerationRunnerFactory by lazy {
         DefaultChatGenerationRunnerFactory(
             preferences = settings, applicationScope = scope, store = store, agentRepository = graph.agentRepository,
-            configResolver = AgentConfigResolver(settings), routeGate = routeGate,
+            configResolver = configResolver, routeGate = routeGate,
             contextBuilder = contextBuilder, messageManager = messageManager,
             localProviderFactory = { error("当前制品未启用本地 GGUF 推理") }, provider = fallbackProvider, toolLedger = ledger,
-            toolExecutor = toolExecutor, postProcessor = postProcessor, memoryManager = DesktopGenerationMemory(rag.memoryManager),
+            toolExecutor = toolExecutor, postProcessor = postProcessor, memoryManager = DesktopGenerationMemory { rag.memoryManager },
             knowledge = knowledge,
             sessionGraph = { session, assistant, user -> rag.sessionGraphScheduler.schedule(session, assistant, user) },
             sessionState = { session, assistant, user -> rag.sessionStateScheduler.schedule(session, assistant, user) },
@@ -520,14 +667,8 @@ class DesktopWave2S2Runtime internal constructor(
             mediaContextLoader = ViewedMediaContextLoader(mediaViewer, ::mediaTarget),
             composerQueueStore = graph.composerQueueStore, stateBoardRepository = graph.stateBoardRepository,
             productionRepository = graph.productionRepository, runModeCheck = { null }, platformToolTarget = ::approvalTarget, askUserLedger = questions,
-            secretInputLedger = SecretInputLedgerRepository(
-                database,
-                DefaultSecretDestinationWriter(
-                    { SecretGitCredentialStore(graph.secretStore) }, graph.sshHostStore,
-                    { graph.providerManager }, { backgroundJobManager }, vault, githubLoginAvailable = false,
-                ), gate,
-            ),
-            subagentCompletions = subagentCompletions, branchService = { graph.branchSessionService },
+            secretInputLedger = secretInputs,
+            subagentUsage = subagentRuns, subagentCompletions = subagentCompletions, branchService = { graph.branchSessionService },
             branchPlans = graph.s2BranchPlans, sessionMailbox = mailbox, timedGrants = grants,
             cleanupGate = gate, comfyRepository = graph.comfyModule.repository,
             attachmentWorkspaceStore = DefaultUserAttachmentWorkspaceStore(documentWorkspaceSaver),
@@ -543,19 +684,31 @@ class DesktopWave2S2Runtime internal constructor(
 
     internal val messageBridge get() = messageManager
 
-    internal val systemTurnDispatcher by lazy {
-        DefaultSystemTurnDispatcher(scope, DefaultSystemTurnRuntime(
+    private suspend fun loadGenerationSession(id: String): Session? {
+        if (!database.sessionDao().existsById(id)) return null
+        ensurePrivateRoot(id)
+        return graph.sessionRepository.getById(id)
+    }
+
+    private val headlessResumer: HeadlessGenerationResumer by lazy {
+        HeadlessGenerationResumer(
+            store = store, interactions = interactions, coordinator = generationCoordinator, messages = messageManager,
+            awaitReady = { systems.backupRuntime.state.first { it == BackupStartupState.Ready } },
+            loadSession = ::loadGenerationSession,
+            updateSession = sessionManager::updateSession,
+            confirmUnlimited = { UnlimitedAutomationConsent(settings).confirm() },
+            track = {},
+            executionGate = gate,
+        )
+    }
+
+    private val systemTurnRuntime: DefaultSystemTurnRuntime by lazy {
+        DefaultSystemTurnRuntime(
             startup = systems.backupRuntime.state,
             store = store,
-            findSession = { id ->
-                if (database.sessionDao().getById(id) == null) null
-                else {
-                    ensurePrivateRoot(id)
-                    graph.sessionRepository.getById(id)
-                }
-            },
-            exists = { database.sessionDao().getById(it) != null },
-            hasApproval = { store.getSession(it)?.approvalRequest != null },
+            findSession = ::loadGenerationSession,
+            exists = { database.sessionDao().existsById(it) },
+            hasApproval = { database.sessionDao().hasPendingUserInteraction(it) },
             messages = messageManager,
             coordinator = generationCoordinator,
             trackForeground = {},
@@ -564,9 +717,15 @@ class DesktopWave2S2Runtime internal constructor(
             notify = { _, _, _ -> },
             failureText = { it?.failure?.code?.name ?: "GENERATION_FAILED" },
             subagentCompletions = subagentCompletions,
-        ), "后台回合执行失败", "后台回合已中断")
+            admitMessageWake = mailbox::admitWake,
+        )
     }
-    internal val mailbox by lazy { SessionMessageStore(database, scope, { systemTurnDispatcher }, store, messageBridge) { "会话已暂停" } }
+    internal val systemTurnDispatcher: DefaultSystemTurnDispatcher by lazy {
+        DefaultSystemTurnDispatcher(scope, systemTurnRuntime, "后台回合执行失败", "后台回合已中断")
+    }
+    internal val mailbox: SessionMessageStore by lazy {
+        SessionMessageStore(database, scope, { systemTurnDispatcher }, store, messageBridge) { "会话已暂停" }
+    }
     internal val worktrees = BranchWorktreeService(
         resolveDirectory = { session ->
             val workspace = session.workspaceId?.let { graph.sessionWorkspaceResolver.resolveWorkspace(it) }
@@ -607,6 +766,23 @@ class DesktopWave2S2Runtime internal constructor(
 
     internal suspend fun ensurePrivateRoot(sessionId: String): FileEntry = graph.ensurePrivateRoot(sessionId)
 
+    internal suspend fun recoverAfterOpening() {
+        // 审批恢复先记录中断的工具批次，再原子结算 RUNNING 台账与配对消息。
+        ledger.recoverApprovalState()
+        // 先结算已完成的续跑，再让通用修复处理缺少台账的历史输入。
+        questions.recoverAnsweredState()
+        InteractiveInputReconciler(database).reconcile()
+        secretInputs.expirePending()
+        SessionSecretRecovery(database, vault).restoreUnavailableSlots()
+        interactions.restoreHeadless { database.sessionDao().existsById(it) }
+    }
+
+    internal suspend fun recoverSubagents() {
+        val sessions = subagentRuns.all().map { it.sessionId }.distinct()
+        systemTurnRuntime.recoverSubagentCompletions(sessions)
+        subagentLauncher.recover()
+    }
+
     internal fun reloadAfterRestore() {
         store.pendingUserEditSnapshots.clear()
         store.update { it.copy(sessions = emptyList()) }
@@ -645,7 +821,7 @@ class DesktopWave2S2Runtime internal constructor(
         { mounts.deleteSessionMounts(id) },
         { knowledgeTurns.forget(id) },
         { contextFolds.deleteSession(id) },
-        { subagentRuns.deleteSession(id) },
+        { subagentLauncher.deleteSession(id) },
         { draftRecovery.deleteSession(id) },
         { presentations.discardSubmittedDraft(id) },
         { presentations.discardComposerAttachments(id) },

@@ -17,6 +17,15 @@ class MemoryManagerRagAdapter(
         onProgress: ((stage: String, percentage: Int, subStage: String?) -> Unit)?
     ): RagRetrievalResult = retrieve(query, sessionId, options, onProgress, allowQueryRewrite = true)
 
+    override suspend fun retrieveContext(
+        query: String,
+        sessionId: String,
+        options: RagOptions,
+        onProgress: ((stage: String, percentage: Int, subStage: String?) -> Unit)?,
+        excludedMessageIds: Set<String>,
+    ): RagRetrievalResult = retrieve(query, sessionId, options, onProgress, allowQueryRewrite = true,
+        excludedMessageIds = excludedMessageIds)
+
     override suspend fun retrieveForTool(
         query: String,
         sessionId: String,
@@ -30,6 +39,7 @@ class MemoryManagerRagAdapter(
         options: RagOptions,
         onProgress: ((stage: String, percentage: Int, subStage: String?) -> Unit)?,
         allowQueryRewrite: Boolean,
+        excludedMessageIds: Set<String> = emptySet(),
     ): RagRetrievalResult {
         val memoryManager = memoryManagerProvider()
         // 检索参数一律取全局；会话只提供开关与范围，旧会话调优字段不再读取。
@@ -45,6 +55,7 @@ class MemoryManagerRagAdapter(
             enableRerank = options.enableRerank,
             allowQueryRewrite = allowQueryRewrite,
             ragOptions = options,
+            excludedMessageIds = excludedMessageIds,
             configOverride = global.copy(
                 enableMemory = options.enableMemory,
                 enableDocs = options.enableDocs,

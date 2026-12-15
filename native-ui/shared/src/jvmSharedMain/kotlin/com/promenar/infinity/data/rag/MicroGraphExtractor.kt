@@ -13,14 +13,21 @@ class MicroGraphExtractor(
     private val graphStore: GraphStore,
     private val jitCacheDao: KgJitCacheDao,
     /** 抽取所用模型的稳定 ID，供检索轨迹展示。 */
-    val modelId: String? = null,
+    modelId: String? = null,
     private val systemPrompt: String = GraphExtractor.DEFAULT_KG_PROMPT,
     private val cacheTtlSeconds: Long = 3600,
     private val timeoutMs: Long = 5000,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val executionGate: SessionExecutionGate? = null,
     private val maxOutputTokens: Int? = null,
+    private val liveConfiguration: (() -> Configuration)? = null,
 ) : AutoCloseable {
+    data class Configuration(val modelId: String?, val systemPrompt: String, val timeoutMs: Long, val maxOutputTokens: Int?)
+
+    private val initialConfiguration = Configuration(modelId, systemPrompt, timeoutMs, maxOutputTokens)
+    internal fun currentConfiguration() = liveConfiguration?.invoke() ?: initialConfiguration
+    val modelId: String? get() = currentConfiguration().modelId
+
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
     private val pendingMerges = Channel<PendingMerge>(capacity = 8)
     private val worker = scope.launch {
@@ -47,13 +54,16 @@ class MicroGraphExtractor(
         topKResults: List<SearchResult>,
         query: String,
         sessionId: String,
-        timeout: Long = timeoutMs,
+        timeout: Long? = null,
         maxChars: Int = 6000,
         expectedCollectionId: String? = null,
     ): MicroGraphResult {
-        require(timeout > 0 && maxChars > 0) { "JIT 超时和文本预算必须大于 0" }
+        val configuration = currentConfiguration()
+        val timeoutMs = timeout ?: configuration.timeoutMs
+        val (modelId, systemPrompt, _, maxOutputTokens) = configuration
+        require(timeoutMs > 0 && maxChars > 0) { "JIT 超时和文本预算必须大于 0" }
         if (!scope.isActive) return MicroGraphResult.failure(KgExtractionStatus.CANCELLED, "JIT 抽取器已关闭", query)
-        return withContext(dispatcher) { withTimeoutOrNull(timeout) {
+        return withContext(dispatcher) { withTimeoutOrNull(timeoutMs) {
             val binding = KgCollectionRepository(graphStore.database).readBinding(sessionId)
             if (expectedCollectionId != null && binding.collectionId != expectedCollectionId) {
                 return@withTimeoutOrNull MicroGraphResult.failure(KgExtractionStatus.CANCELLED, "图谱绑定已变化", query)
@@ -72,7 +82,7 @@ class MicroGraphExtractor(
             val extracted = if (text.isBlank()) ExtractionResult(emptyList(), emptyList())
             else requestClient.extract(
                 modelId, systemPrompt, "检索问题：$query\n\n请从以下文本片段提取关系：\n$text",
-                timeout, maxOutputTokens = maxOutputTokens, sessionId = sessionId,
+                timeoutMs, maxOutputTokens = maxOutputTokens, sessionId = sessionId,
             )
             if (!extracted.isSuccess) return@withTimeoutOrNull MicroGraphResult.failure(extracted.status, extracted.error.orEmpty(), query)
             val graph = ValidatedGraph.from(extracted.nodes, extracted.edges)

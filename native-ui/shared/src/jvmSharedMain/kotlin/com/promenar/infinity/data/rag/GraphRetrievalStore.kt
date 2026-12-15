@@ -11,7 +11,6 @@ import com.promenar.infinity.data.local.db.dao.SINGLE_VECTOR_DOMAIN
 import com.promenar.infinity.data.model.KgEdge
 import com.promenar.infinity.data.model.KgNode
 import com.promenar.infinity.data.model.KgPath
-import com.promenar.infinity.data.model.RagOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -30,6 +29,7 @@ data class KgRetrievalScope(
     val restriction: String? = null,
     val asOf: KgAsOf? = null,
     val documentEvidenceOnly: Boolean = false,
+    val excludedMessageIds: Set<String> = emptySet(),
 ) {
     companion object {
         fun of(scope: ResolvedRetrievalScope) = KgRetrievalScope(
@@ -73,7 +73,17 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
                     (if (wanted.second == "卷") matches.lastOrNull() else matches.singleOrNull())?.docId
                 }
             }
-            val timeline = KgTimelineStore(database).snapshot(scope.collectionId, visibleDocs, requested, scope.documentEvidenceOnly)
+            // 合并映射只使用仍有可见证据的实体，避免以旧轮次独有的名称替换保留节点。
+            val canonical = if (scope.documentEvidenceOnly) emptyMap() else {
+                val visibleNodes = if (scope.excludedMessageIds.isEmpty()) null else database.withReadSql(
+                    "$visibleCte SELECT n.id FROM kg_nodes n WHERE n.collection_id=? AND ${visibleNode(scope)}",
+                    (visibleArgs + scope.collectionId).toTypedArray(),
+                ) { cursor -> buildSet<String> { while (cursor.step()) add(cursor.getString(0)) } }
+                KgEntityResolutionStore(database).canonicalIds(scope.collectionId, visibleNodes)
+            }
+            val timeline = KgTimelineStore(database).snapshot(
+                scope.collectionId, visibleDocs, requested, scope.documentEvidenceOnly, scope.excludedMessageIds, canonical,
+            )
             // 即时抽取没有位置元数据，不能用于覆盖已经建立的时间线或明确的时间点。
             val temporalRestricted = timeline.knownEdgeIds.isNotEmpty() || queryChapter != null || scope.asOf != null
             val current = timeline.states.associateBy { it.edgeId }
@@ -84,9 +94,6 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
             val rawSeeds = database.withReadSql(seedSql, seedArgs.toTypedArray()) { cursor ->
                 buildList { while (cursor.step()) add(cursor.getString(0)) }
             }
-            // 合并映射可能只在后续章节建立，外部按直接证据保留原节点身份。
-            val canonical = if (scope.documentEvidenceOnly) emptyMap() else
-                KgEntityResolutionStore(database).canonicalIds(scope.collectionId)
             val groups = canonical.entries.groupBy({ it.value }, { it.key })
             val seeds = rawSeeds.map { canonical[it] ?: it }.distinct()
             if (seeds.isEmpty()) return@runInDatabaseTransaction PersistentGraphResult(0, emptyList(), temporalRestricted)
@@ -213,8 +220,8 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
         val ragIds = ragDocumentIds.distinct().take(64)
         val ragMatch = "n.id IN (SELECT p.node_id FROM kg_evidence p WHERE p.doc_id IN (${placeholders(ragIds.size)}) AND ${visibleEvidence(scope)})"
         val (cte, args) = scopeQuery(scope)
-        val sql = "$cte SELECT n.id FROM kg_nodes n WHERE n.collection_id=? AND (n.id IN (SELECT p.node_id FROM kg_evidence p " +
-            "WHERE p.node_id IS NOT NULL AND ${visibleEvidence(scope)}) OR EXISTS (SELECT 1 FROM kg_edges x JOIN kg_evidence p ON p.edge_id=x.id WHERE x.collection_id=n.collection_id AND (x.source_id=n.id OR x.target_id=n.id) AND ${visibleEvidence(scope)})) AND (${matches.joinToString(" OR ")} OR $ragMatch) " +
+        val sql = "$cte SELECT n.id FROM kg_nodes n WHERE n.collection_id=? AND ${visibleNode(scope)} " +
+            "AND (${matches.joinToString(" OR ")} OR $ragMatch) " +
             "ORDER BY (n.normalized_name=?) DESC, instr(?,n.normalized_name)>0 DESC,n.normalized_name,n.type LIMIT ?"
         return sql to (args + listOf(scope.collectionId) + matchArgs + ragIds + listOf(normalized, normalized, limit))
     }
@@ -225,7 +232,7 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
         val folders = if (documents == null) scope.folderIds.distinct() else emptyList()
         // 标识符仅转换为十六进制字节常量，不把原始文本作为 SQL 语法，也不消耗绑定参数。
         // 完整来源保留在同一个 CTE 中，联合 JIT 依赖不因分批而被误判不可见。
-        val values = if (docs.isEmpty()) "SELECT NULL WHERE 0" else "VALUES " + docs.joinToString { "(${sqlText(it)})" }
+        val values = sqlTextValues(docs)
         val folderValues = if (folders.isEmpty()) "NULL" else folders.joinToString { sqlText(it) }
         val liveFiles = "SELECT w.uuid FROM workspace_files w WHERE w.in_recycle_bin=0 AND w.is_directory=0"
         val explicitLiveDocs = if (scope.documentEvidenceOnly) {
@@ -244,11 +251,20 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
                 "UNION SELECT doc_id FROM vectors WHERE doc_id IS NOT NULL AND file_uuid IS NULL AND stale=0 AND doc_id NOT IN (SELECT uuid FROM workspace_files) AND $SINGLE_VECTOR_DOMAIN"
             is DocumentReach.Scoped -> "$explicitLiveDocs UNION $liveFiles AND w.workspace_root_uuid IN (${sqlList(documents.workspaceRootUuids)})"
         }
+        val excludedMessages = sqlTextValues(scope.excludedMessageIds)
         val sql = "WITH RECURSIVE ctx(session_id,allow_conversation) AS (VALUES (?,?)), explicit_docs(id) AS ($values), " +
+            "excluded_messages(id) AS ($excludedMessages), " +
             "folder_tree(id,root) AS (SELECT uuid,workspace_root_uuid FROM workspace_files WHERE uuid IN ($folderValues) AND in_recycle_bin=0 " +
             "UNION SELECT w.uuid,w.workspace_root_uuid FROM workspace_files w JOIN folder_tree f ON w.parent_uuid=f.id AND w.workspace_root_uuid=f.root WHERE w.in_recycle_bin=0), " +
             "visible_docs(id) AS ($visibleDocs) "
         return sql to listOf(scope.sessionId, if (scope.allowConversation) 1 else 0)
+    }
+
+    private fun visibleNode(scope: KgRetrievalScope): String {
+        val evidence = visibleEvidence(scope)
+        return "(n.id IN (SELECT p.node_id FROM kg_evidence p WHERE p.node_id IS NOT NULL AND $evidence) " +
+            "OR EXISTS (SELECT 1 FROM kg_edges x JOIN kg_evidence p ON p.edge_id=x.id " +
+            "WHERE x.collection_id=n.collection_id AND (x.source_id=n.id OR x.target_id=n.id) AND $evidence))"
     }
 
     private fun visibleEvidence(scope: KgRetrievalScope): String {
@@ -257,29 +273,40 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
             return "($ACTIVE_KG_EVIDENCE) AND p.doc_id IN (SELECT id FROM visible_docs) " +
                 "AND p.message_id IS NULL AND p.source_type!='jit'"
         }
+        val candidate = if (scope.excludedMessageIds.isEmpty()) "" else " AND ${replacementEvidenceVisible("p")}"
+        val dependency = if (scope.excludedMessageIds.isEmpty()) "" else " OR NOT (${replacementEvidenceVisible("dependency")})"
         return "($ACTIVE_KG_EVIDENCE) AND " +
             "(p.session_id IS NULL OR p.doc_id IS NOT NULL OR (SELECT allow_conversation FROM ctx)=1) AND " +
-            "(p.doc_id IS NULL OR p.doc_id IN (SELECT id FROM visible_docs)) AND " +
+            "(p.doc_id IS NULL OR p.doc_id IN (SELECT id FROM visible_docs))$candidate AND " +
             "(p.source_type!='jit' OR NOT EXISTS (SELECT 1 FROM kg_evidence dependency " +
             "WHERE dependency.source_type='jit' AND dependency.task_id=p.task_id AND " +
             "((dependency.doc_id IS NOT NULL AND dependency.doc_id NOT IN (SELECT id FROM visible_docs)) OR " +
-            "(dependency.session_id IS NOT NULL AND dependency.doc_id IS NULL AND (SELECT allow_conversation FROM ctx)=0))))"
+            "(dependency.session_id IS NOT NULL AND dependency.doc_id IS NULL AND (SELECT allow_conversation FROM ctx)=0)$dependency)))"
     }
+
+    private fun replacementEvidenceVisible(alias: String): String =
+        "($alias.message_id IS NULL OR $alias.message_id NOT IN (SELECT id FROM excluded_messages)) AND " +
+            // 旧的会话 JIT 证据未记录消息 ID，只有在本会话替换期间才临时排除。
+            "NOT ($alias.source_type='jit' AND $alias.doc_id IS NULL AND $alias.message_id IS NULL " +
+            "AND $alias.session_id IS (SELECT session_id FROM ctx))"
 
     /** 空列表写成空子查询：`IN (NULL)` 恒为假，`NOT IN (NULL)` 也恒为假，都不能表达“无元素”。 */
     private fun sqlList(values: Collection<String>): String =
         if (values.isEmpty()) "SELECT NULL WHERE 0" else values.joinToString { sqlText(it) }
 
     private fun placeholders(size: Int) = if (size == 0) "NULL" else List(size) { "?" }.joinToString()
+}
 
-    private fun sqlText(value: String): String = buildString {
-        val hex = "0123456789abcdef"
-        append("CAST(X'")
-        value.toByteArray(Charsets.UTF_8).forEach { byte ->
-            val unsigned = byte.toInt() and 255
-            append(hex[unsigned ushr 4])
-            append(hex[unsigned and 15])
-        }
-        append("' AS TEXT)")
+internal fun sqlTextValues(values: Collection<String>): String =
+    if (values.isEmpty()) "SELECT NULL WHERE 0" else "VALUES " + values.joinToString { "(${sqlText(it)})" }
+
+private fun sqlText(value: String): String = buildString {
+    val hex = "0123456789abcdef"
+    append("CAST(X'")
+    value.toByteArray(Charsets.UTF_8).forEach { byte ->
+        val unsigned = byte.toInt() and 255
+        append(hex[unsigned ushr 4])
+        append(hex[unsigned and 15])
     }
+    append("' AS TEXT)")
 }

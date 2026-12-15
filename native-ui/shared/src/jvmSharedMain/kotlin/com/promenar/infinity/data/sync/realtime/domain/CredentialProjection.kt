@@ -51,32 +51,42 @@ class CredentialProjector(
         database.projectionScope().mutex.withLock { projectInScope() }
     }
 
+    internal var liveReload: SettingsRemoteSyncBridge? = null
+
     internal suspend fun projectInScope() {
         val dao = database.realtimeSyncDao()
         val lane = SyncLane.SECRET
         val domain = SyncDomain.CREDENTIALS
+        val deletions = ProjectionDeletions(database, preferences)
         while (true) {
             val pending = dao.pendingProjection(lane.code, domain.code)
-            if (pending.isEmpty()) break
-            for (record in pending) {
-                if (!dao.isCurrent(record)) continue
-                val mutation = record.mutation(domain, lane)
-                CredentialDomainApplier().validate(mutation)
-                val plaintext = aead.decrypt(mutation, record.payload)
-                try {
-                    if (!dao.isCurrent(record)) continue
-                    secrets.put(SecretId(mutation.entityId), plaintext)
-                } finally {
-                    plaintext.fill(0)
+            val tombstones = deletions.pending(lane, domain)
+            if (pending.isEmpty() && tombstones.isEmpty()) return
+
+            val write = {
+                for (record in pending) {
+                    val mutation = record.mutation(domain, lane)
+                    CredentialDomainApplier().validate(mutation)
+                    val plaintext = aead.decrypt(mutation, record.payload)
+                    try {
+                        secrets.put(SecretId(mutation.entityId), plaintext)
+                    } finally {
+                        plaintext.fill(0)
+                    }
                 }
-                // 同一把锁覆盖写入和条件确认。写入期间若胜出版本变化，循环将重放新版。
-                onBeforeMarkProjected(mutation.copy(payload = null))
-                database.markProjected(record)
+                for (row in tombstones) {
+                    val id = SecretId(row.entityId)
+                    if (row.recordKey == "value" && isSyncEligibleSecretId(id) && secrets.contains(id)) secrets.remove(id)
+                }
             }
-        }
-        ProjectionDeletions(database, preferences).apply(lane, domain) { row ->
-            val id = SecretId(row.entityId)
-            if (row.recordKey == "value" && isSyncEligibleSecretId(id) && secrets.contains(id)) secrets.remove(id)
+            val bridge = liveReload
+            if (bridge == null) write() else bridge.applyCredentials(write)
+
+            for (record in pending) {
+                onBeforeMarkProjected(record.mutation(domain, lane).copy(payload = null))
+            }
+            database.markProjected(pending)
+            for (tombstone in tombstones) deletions.mark(tombstone)
         }
     }
 }

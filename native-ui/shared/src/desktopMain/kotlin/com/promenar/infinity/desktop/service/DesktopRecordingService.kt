@@ -52,6 +52,14 @@ class DesktopRecordingService internal constructor(
                 voiceprints = voices.read().map { person -> DesktopSpeakerVoiceprint(person.id, person.name, person.samples.size) }) }
         }
     }
+    internal suspend fun reloadSyncedLibrary() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val hotwords = hotwordStore.read().map { it.text }
+            val voiceprints = voices.read().map { DesktopSpeakerVoiceprint(it.id, it.name, it.samples.size) }
+            mutable.update { it.copy(hotwords = hotwords, voiceprints = voiceprints) }
+        }
+    }
+
     suspend fun selectRecording(id: String?) { selectedId = id; refresh() }
 
     suspend fun startRecording(title: String): Boolean = captureMutex.withLock {

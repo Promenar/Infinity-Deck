@@ -171,17 +171,17 @@ internal class RecordingController(
         io.launch {
             val restored = store.restore()
             val rollbacks = store.pendingDiscardIds()
-            val hotwordFailure = try {
-                _hotwords.value = hotwordStore.read()
-                null
-            } catch (failure: Exception) {
-                if (failure is CancellationException) throw failure
-                RecordingMessage.HOTWORD_STORAGE.code
-            }
-            voicePeopleValue.value = runCatching { voiceStore.read() }.getOrDefault(emptyList())
             val hardware = runCatching { platform.assessHardware() }.getOrNull()
             val savedRefineMode = runCatching { store.refineMode }.getOrDefault(RecordingRefineMode.AUTO)
             lock.withLock {
+                val hotwordFailure = try {
+                    _hotwords.value = hotwordStore.read()
+                    null
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    RecordingMessage.HOTWORD_STORAGE.code
+                }
+                voicePeopleValue.value = runCatching { voiceStore.read() }.getOrDefault(emptyList())
                 unfinishedRollbacks.addAll(rollbacks)
                 _state.value = RecordingScreenState(
                     sessions = restored,
@@ -918,6 +918,21 @@ internal class RecordingController(
         val directory = asr.installedDirectory()
         val vocabulary = asr.tokenCharacters() ?: directory?.resolve("tokens.txt")?.useLines { recordingTokenCharacters(it) }.orEmpty()
         return RecordingDecoderRequest(directory, effective(item), vocabulary)
+    }
+
+    /** 在录音的本地写锁内应用已校验的同步资料与内存快照。 */
+    internal suspend fun applySyncedLibrary(namespace: String, encoded: String?) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            when (namespace) {
+                "recording_hotwords" -> writeHotwords(encoded?.let(RecordingHotwordPolicy::decode).orEmpty())
+                "recording_voiceprints" -> {
+                    val people = encoded?.let(RecordingVoiceStore::decode).orEmpty()
+                    voiceStore.write(people)
+                    voicePeopleValue.value = people
+                }
+                else -> error("未知录音同步偏好库")
+            }
+        }
     }
 
     private suspend fun writeHotwords(entries: List<RecordingHotword>) {

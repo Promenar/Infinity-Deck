@@ -5,7 +5,6 @@ import com.promenar.infinity.data.backup.PreferenceValueType
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.sync.realtime.*
-import com.promenar.infinity.data.sync.realtime.store.RealtimeSyncDao
 import com.promenar.infinity.data.sync.realtime.store.SyncRecordEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
 import com.promenar.infinity.platform.KeyValueEditor
@@ -92,7 +91,17 @@ class SettingsDomainApplier : DomainApplier {
     override fun validate(mutation: Mutation) {
         mutation.requireDomain(domain)
         require(allowedPreference(mutation.entityId, mutation.recordKey)) { "偏好键不允许同步" }
-        if (mutation.deletedAtMs == null) mutation.preference()
+        if (mutation.deletedAtMs == null) {
+            val value = mutation.preference()
+            when (mutation.entityId) {
+                "recording_hotwords" -> com.promenar.infinity.recording.RecordingHotwordPolicy.decode(
+                    value.value as? String ?: throw IllegalArgumentException("录音热词配置类型不符"),
+                )
+                "recording_voiceprints" -> com.promenar.infinity.recording.RecordingVoiceStore.decode(
+                    value.value as? String ?: throw IllegalArgumentException("录音声纹配置类型不符"),
+                )
+            }
+        }
     }
 
     override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
@@ -112,13 +121,16 @@ private val projectionScopes = WeakHashMap<InfinityDatabase, ProjectionScope>()
 internal fun InfinityDatabase.projectionScope(): ProjectionScope =
     synchronized(projectionScopes) { projectionScopes.getOrPut(this) { ProjectionScope() } }
 
-internal suspend fun RealtimeSyncDao.isCurrent(record: SyncRecordEntity): Boolean =
-    this.record(record.lane, record.domain, record.entityId, record.recordKey) == record
-
-internal suspend fun InfinityDatabase.markProjected(record: SyncRecordEntity): Int = runInDatabaseTransaction {
-    realtimeSyncDao().markProjected(
-        record.lane, record.domain, record.entityId, record.recordKey, record.lamport, record.writerId, record.writerSeq,
-    )
+internal suspend fun InfinityDatabase.markProjected(records: List<SyncRecordEntity>) {
+    if (records.isEmpty()) return
+    runInDatabaseTransaction {
+        val dao = realtimeSyncDao()
+        for (record in records) {
+            dao.markProjected(
+                record.lane, record.domain, record.entityId, record.recordKey, record.lamport, record.writerId, record.writerSeq,
+            )
+        }
+    }
 }
 
 internal class ProjectionDeletions(
@@ -137,17 +149,14 @@ internal class ProjectionDeletions(
         database.projectionScope().deletions[key] = stamp
     }
 
-    suspend fun apply(lane: SyncLane, domain: SyncDomain, remove: (SyncTombstoneEntity) -> Unit) {
+    suspend fun pending(lane: SyncLane, domain: SyncDomain): List<SyncTombstoneEntity> {
         val dao = database.realtimeSyncDao()
         val epoch = dao.replicaState()?.replicaEpoch.orEmpty()
         val store = preferences?.open("realtime_sync_projection")
-        for (tombstone in dao.unshadowedTombstones(lane.code, domain.code)) {
+        return dao.unshadowedTombstones(lane.code, domain.code).filter { tombstone ->
             val key = key(tombstone.lane, tombstone.domain, tombstone.entityId, tombstone.recordKey)
             val stamp = "$epoch:${tombstone.lamport}:${tombstone.writerId}:${tombstone.writerSeq}"
-            if (database.projectionScope().deletions[key] == stamp || store?.getString(key) == stamp) continue
-            if (dao.record(tombstone.lane, tombstone.domain, tombstone.entityId, tombstone.recordKey) != null) continue
-            remove(tombstone)
-            mark(tombstone)
+            database.projectionScope().deletions[key] != stamp && store?.getString(key) != stamp
         }
     }
 }
@@ -161,29 +170,50 @@ class SettingsProjector(
         database.projectionScope().mutex.withLock { projectInScope() }
     }
 
+    internal var liveReload: SettingsRemoteSyncBridge? = null
+
     internal suspend fun projectInScope() {
         val dao = database.realtimeSyncDao()
         val domain = SyncDomain.SETTINGS
         val lane = SyncLane.DATA
+        val deletions = ProjectionDeletions(database, preferences)
         while (true) {
             val pending = dao.pendingProjection(lane.code, domain.code)
-            if (pending.isEmpty()) break
+            val tombstones = deletions.pending(lane, domain)
+            if (pending.isEmpty() && tombstones.isEmpty()) return
+
+            val values = pending.groupBy { it.entityId }.mapValues { (_, records) ->
+                records.associate { record ->
+                    val mutation = record.mutation(domain, lane)
+                    SettingsDomainApplier().validate(mutation)
+                    record.recordKey to mutation.preference()
+                }
+            }
+            val removals = tombstones.filter { allowedPreference(it.entityId, it.recordKey) }.groupBy { it.entityId }
+            val namespaces = values.keys + removals.keys
+            val write = {
+                for (namespace in namespaces) {
+                    val store = preferences.open(preferenceStores.getValue(namespace))
+                    val editor = store.edit()
+                    values[namespace].orEmpty().forEach { (key, value) -> value.put(editor, key) }
+                    removals[namespace].orEmpty().forEach { editor.remove(it.recordKey) }
+                    check(editor.commit()) { "同步偏好保存失败" }
+                }
+            }
+            val bridge = liveReload
+            if (bridge == null) write() else bridge.applySettings(
+                namespaces.associateWith { namespace ->
+                    values[namespace].orEmpty().keys + removals[namespace].orEmpty().map { it.recordKey }
+                },
+                write,
+            ) { namespace -> preferences.open(preferenceStores.getValue(namespace)).getString("library") }
+
+            // JVM 写入锁已释放。Room 按版本确认，交错到达的更新由下一轮重放。
             for (record in pending) {
-                if (!dao.isCurrent(record)) continue
-                val mutation = record.mutation(domain, lane)
-                SettingsDomainApplier().validate(mutation)
-                val store = preferences.open(preferenceStores.getValue(record.entityId))
-                val value = mutation.preference()
-                store.edit(commit = true) { value.put(this, record.recordKey) }
-                onBeforeMarkProjected(mutation)
-                database.markProjected(record)
+                onBeforeMarkProjected(record.mutation(domain, lane))
             }
-        }
-        ProjectionDeletions(database, preferences).apply(lane, domain) { row ->
-            if (allowedPreference(row.entityId, row.recordKey)) {
-                val store = preferences.open(preferenceStores.getValue(row.entityId))
-                if (store.contains(row.recordKey)) store.edit(commit = true) { remove(row.recordKey) }
-            }
+            database.markProjected(pending)
+            for (tombstone in tombstones) deletions.mark(tombstone)
         }
     }
 }

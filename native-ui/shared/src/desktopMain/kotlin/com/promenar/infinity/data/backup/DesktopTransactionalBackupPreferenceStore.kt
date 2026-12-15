@@ -2,10 +2,9 @@ package com.promenar.infinity.data.backup
 
 import com.promenar.infinity.data.model.CUSTOM_MODEL_PRICING_OVERRIDES_KEY
 import com.promenar.infinity.data.model.catalog.parseModelPricing
+import com.promenar.infinity.desktop.DesktopRecordingLibraryFiles
 import com.promenar.infinity.platform.DesktopKeyValueStoreFactory
 import com.promenar.infinity.platform.PlatformPaths
-import com.promenar.infinity.recording.RecordingHotwordStore
-import com.promenar.infinity.recording.RecordingVoiceStore
 import java.io.File
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -23,14 +22,24 @@ internal class DesktopTransactionalBackupPreferenceStore(
     preferences: DesktopKeyValueStoreFactory,
     paths: PlatformPaths,
     ledger: File = paths.noBackupFilesDir.resolve("backup-preference-transactions-v1.json"),
-) : TransactionalBackupPreferenceStore by DurableBackupPreferenceStore(
-    preferences = preferences,
-    ledgerFile = ledger,
-    atomicLedger = DesktopBackupAtomicFile(ledger.toPath()),
-    hotwordFile = paths.filesDir.resolve(RecordingHotwordStore.FILE_NAME),
-    voiceFile = paths.noBackupFilesDir.resolve(RecordingVoiceStore.FILE_NAME),
-    validateCustomPricing = ::validateDesktopCustomPricing,
-)
+) : TransactionalBackupPreferenceStore by createDesktopBackupPreferenceStore(preferences, paths, ledger)
+
+private fun createDesktopBackupPreferenceStore(
+    preferences: DesktopKeyValueStoreFactory,
+    paths: PlatformPaths,
+    ledger: File,
+): TransactionalBackupPreferenceStore {
+    val recordingFiles = DesktopRecordingLibraryFiles(paths)
+    recordingFiles.importLegacyBackupFiles()
+    return DurableBackupPreferenceStore(
+        preferences = preferences,
+        ledgerFile = ledger,
+        atomicLedger = DesktopBackupAtomicFile(ledger.toPath()),
+        hotwordFile = recordingFiles.hotwords,
+        voiceFile = recordingFiles.voiceprints,
+        validateCustomPricing = ::validateDesktopCustomPricing,
+    )
+}
 
 private val pricingFields = UniquePricingMapSerializer(JsonElement.serializer())
 private val pricingOverrides = UniquePricingMapSerializer(pricingFields)

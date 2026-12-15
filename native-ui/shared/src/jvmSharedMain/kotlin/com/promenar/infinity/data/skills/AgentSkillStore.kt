@@ -47,7 +47,15 @@ class AgentSkillStore(
 
     fun list(): List<InstalledAgentSkill> {
         ensureLoaded()
+        refreshEnabled()
         return _skills.value
+    }
+
+    internal fun refreshEnabled(): Unit = synchronized(lock) {
+        if (loaded) {
+            val enabled = enabledNames()
+            _skills.value = _skills.value.map { it.copy(enabled = it.metadata.name in enabled) }
+        }
     }
 
     /** 统一目录操作或 Agent 安装后同步旧设置页使用的索引。 */

@@ -906,7 +906,6 @@ class MessageManager(
         sessionId: String,
         removedIds: Set<String>,
         persistedSnapshot: Session?,
-        clearAll: Boolean = false,
         summaryInvalidated: Boolean = false,
     ) {
         val archivedById = persistedSnapshot?.messages.orEmpty().associate { it.id to it.isArchived }
@@ -919,13 +918,12 @@ class MessageManager(
                             persistedSnapshot != null -> persistedSnapshot.summary
                             else -> current.summary
                         },
-                        messages = if (clearAll) emptyList() else current.messages
+                        messages = current.messages
                             .filterNot { it.id in removedIds }
                             .map { message ->
                                 val archived = if (summaryInvalidated) false else archivedById[message.id] ?: message.isArchived
                                 if (archived == message.isArchived) message else message.copy(isArchived = archived)
                             },
-                        lastMessage = if (clearAll) null else current.lastMessage,
                     )
                 },
             )
@@ -1294,17 +1292,26 @@ class MessageManager(
             val targetIds = store.getSession(sessionId)?.messages.orEmpty().mapTo(coordinatedIds.toMutableSet()) { it.id }
             val purgeKeys = purgeMessageState(sessionId, targetIds)
             try {
-                var persistedSnapshot: Session? = null
-                try {
+                withContext(NonCancellable) {
                     messageRepository.deleteBySessionId(sessionId)
-                    persistedSnapshot = sessionRepository.getById(sessionId)
-                } catch (_: Exception) {
+                    var snapshot: Session? = null
+                    try {
+                        snapshot = sessionRepository.getById(sessionId)
+                    } finally {
+                        val persisted = snapshot
+                        store.updateSession(sessionId) { current ->
+                            current.copy(
+                                messages = persisted?.messages.orEmpty(),
+                                summary = persisted?.summary,
+                                lastMessage = persisted?.takeIf { it.messages.isNotEmpty() }?.lastMessage,
+                            )
+                        }
+                        syncMemory { onMessagesRemoved(sessionId) }
+                    }
                 }
-                mirrorDeletedMessages(sessionId, targetIds, persistedSnapshot, clearAll = true)
             } finally {
                 finishPurge(purgeKeys)
             }
-            syncMemory { onMessagesRemoved(sessionId) }
         }
     }
 

@@ -27,10 +27,10 @@ class RagConfigPersistence(
 
     /** P0 修复: 将平台偏好中的用户配置直接构建为 RagConfiguration
      *  解决 MemoryManager 始终使用硬编码默认值的问题 */
-    fun loadFullConfig(): RagConfiguration {
+    fun loadFullConfig(migrateLegacy: Boolean = true): RagConfiguration {
         val retrieval = loadRetrievalConfig()
         val rag = loadRagConfig()
-        return com.promenar.infinity.data.rag.KgAdvancedSettings.load(RagConfiguration(
+        val base = RagConfiguration(
             enableMemory = retrieval.enableMemory,
             enableDocs = retrieval.enableDocs,
             enableKnowledgeGraph = retrieval.enableKnowledgeGraph,
@@ -62,7 +62,9 @@ class RagConfigPersistence(
             jitMaxChunks = retrieval.jitMaxChunks,
             summaryTemplate = rag.summaryTemplate,
             currentPreset = rag.currentPreset
-        ), prefs)
+        )
+        val advanced = com.promenar.infinity.data.rag.KgAdvancedSettings
+        return if (migrateLegacy) advanced.load(base, prefs) else advanced.loadMigrated(base, prefs)
     }
     fun loadRagConfig(): AgentRagConfig {
         return AgentRagConfig(

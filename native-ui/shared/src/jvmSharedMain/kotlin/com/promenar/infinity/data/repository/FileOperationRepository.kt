@@ -26,6 +26,9 @@ import java.io.File
 import java.util.UUID
 import com.promenar.infinity.data.session.SessionExecutionGate
 
+internal const val WORKSPACE_VERSION_DIRECTORY = ".infinity_versions"
+internal const val LEGACY_WORKSPACE_VERSION_DIRECTORY = ".nexara_versions"
+
 class FileOperationRepository(
     private val dao: FileEntryDao,
     private val versionDao: FileVersionDao,
@@ -388,7 +391,8 @@ class FileOperationRepository(
         val version = versionDao.getByHash(entry.workspaceRootUuid, entry.uuid, basisHash)
             ?: throw NoSuchElementException("File version not found: ${entry.uuid}@$basisHash")
         val rootPath = File(entry.physicalRootPath).canonicalFile.toPath()
-        val expectedDirs = listOf(".infinity_versions", ".nexara_versions").map { rootPath.resolve(it).normalize() }
+        val expectedDirs = listOf(WORKSPACE_VERSION_DIRECTORY, LEGACY_WORKSPACE_VERSION_DIRECTORY)
+            .map { rootPath.resolve(it).normalize() }
         val rawSnapshotPath = File(version.contentPath).toPath().toAbsolutePath().normalize()
         if (expectedDirs.none { rawSnapshotPath.startsWith(it) }) {
             throw SecurityException("文件版本快照路径无效")
@@ -418,7 +422,7 @@ class FileOperationRepository(
     }
 
     private fun snapshotRelative(entry: FileEntry, versionId: String): List<String> =
-        listOf(".infinity_versions", entry.workspaceRootUuid, entry.uuid, "$versionId.snapshot")
+        listOf(WORKSPACE_VERSION_DIRECTORY, entry.workspaceRootUuid, entry.uuid, "$versionId.snapshot")
 
     private fun ensureDirectories(root: java.nio.file.Path, directories: List<String>) {
         directories.indices.forEach { index -> fileOps.ensureDirectory(root, directories.take(index + 1)) }

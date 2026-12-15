@@ -32,7 +32,10 @@ class VectorizationQueue(
     private val executionGate: SessionExecutionGate? = null,
     private val sessionGraph: SessionGraphTaskProcessor? = null,
     private val sessionState: SessionStateTaskProcessor? = null,
+    private val liveRagConfig: (() -> RagConfiguration)? = null,
 ) : FileIndexEventSink {
+    private fun currentRagConfig() = liveRagConfig?.invoke() ?: ragConfig
+
     private val queue = mutableListOf<VectorizationTask>()
     private val retainedAttention = mutableListOf<VectorizationTask>()
     @Volatile private var isProcessing = false
@@ -93,7 +96,7 @@ class VectorizationQueue(
                     targetContentHash = event.contentHash,
                     targetEpoch = event.targetEpoch,
                     kgStrategy = event.kgStrategy
-                        ?: "full".takeIf { event.useConfiguredKgStrategy && ragConfig.enableKnowledgeGraph },
+                        ?: "full".takeIf { event.useConfiguredKgStrategy && currentRagConfig().enableKnowledgeGraph },
                     skipVectorization = event.skipVectorization,
                 )
             }
@@ -576,6 +579,7 @@ class VectorizationQueue(
         task.subStatus = "正在对对话记忆进行语义切块..."
         notifyStateChange()
 
+        val ragConfig = currentRagConfig()
         val splitter = TrigramTextSplitter(
             chunkSize = ragConfig.memoryChunkSize,
             chunkOverlap = ragConfig.chunkOverlap
@@ -626,6 +630,7 @@ class VectorizationQueue(
         task.progress = 15.0
         task.subStatus = "正在对文档进行语义切块..."
         notifyStateChange()
+        val ragConfig = currentRagConfig()
         val splitter = TrigramTextSplitter(
             chunkSize = ragConfig.docChunkSize,
             chunkOverlap = ragConfig.chunkOverlap
@@ -1117,7 +1122,7 @@ class VectorizationQueue(
                         sourceMimeType = entry.mimeType ?: return@forEach,
                         targetContentHash = entry.hash,
                         targetEpoch = entry.updatedAt,
-                        kgStrategy = "full".takeIf { ragConfig.enableKnowledgeGraph },
+                        kgStrategy = "full".takeIf { currentRagConfig().enableKnowledgeGraph },
                     )
                 }
             }

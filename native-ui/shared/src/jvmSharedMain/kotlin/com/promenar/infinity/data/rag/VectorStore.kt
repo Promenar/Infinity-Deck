@@ -119,8 +119,9 @@ class VectorStore(
         threshold: Float,
         onWarning: ((String) -> Unit)? = null,
         rowFilter: ((VectorEntity) -> Boolean)? = null,
+        excludedMessageIds: Set<String> = emptySet(),
     ): List<SearchResult> {
-        val rows = vectorDao.conversationRows(reach, type).let { rows -> rowFilter?.let(rows::filter) ?: rows }
+        val rows = vectorDao.conversationRows(reach, type, excludedMessageIds).let { rows -> rowFilter?.let(rows::filter) ?: rows }
         return searchInMemory(queryEmbedding, rows, threshold, limit, onWarning)
     }
 
@@ -129,9 +130,10 @@ class VectorStore(
         queryEmbedding: FloatArray,
         reach: ConversationReach,
         type: String,
+        excludedMessageIds: Set<String> = emptySet(),
     ): List<Pair<VectorEntity, Float>> {
         val queryMag = magnitude(queryEmbedding)
-        return vectorDao.conversationRows(reach, type).mapNotNull { row ->
+        return vectorDao.conversationRows(reach, type, excludedMessageIds).mapNotNull { row ->
             val vec = fromBlob(row.embedding)
             if (vec.size == queryEmbedding.size) row to cosineSimilarity(queryEmbedding, vec, queryMag) else null
         }

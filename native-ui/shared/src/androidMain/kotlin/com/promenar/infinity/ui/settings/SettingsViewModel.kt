@@ -109,6 +109,7 @@ class SettingsViewModel(
         { app.modelCatalogUpdater },
         viewModelScope,
         requestRouter = { app.providerRequestRouter },
+        remoteHeaderChanges = app.settingsRemoteSyncBridge.changes("settings/session-headers"),
         listLocalModels = { config ->
             com.promenar.infinity.data.remote.provider.LlmProvider
                 .local(app.localInferenceEngine, config.model).listModelDescriptors()
@@ -242,6 +243,15 @@ class SettingsViewModel(
 
     init {
         loadAll()
+        viewModelScope.launch {
+            app.settingsRemoteSyncBridge.changes("settings").collectLatest { revision ->
+                if (revision > 0L) {
+                    loadUserProfile()
+                    loadPreferences()
+                    loadSkills(migrate = false)
+                }
+            }
+        }
     }
 
     private fun loadAll() {
@@ -385,14 +395,14 @@ class SettingsViewModel(
     suspend fun revealProviderCredential(providerId: String, vertex: Boolean): CharArray? =
         providerSettings.revealProviderCredential(providerId, vertex)
 
-    private fun loadSkills() {
+    private fun loadSkills(migrate: Boolean = true) {
         val allPresetSkills = setOf(
             "web_search", "web_fetch",
             "calculator", "image_generation",
             "file_read", "file_write", "file_list", "file_search", "file_diff", "file_patch",
             "exec_js", "run_script", "initialize_plan", "update_plan", "get_plan", "drop_plan"
         )
-        if (!prefs.getBoolean("preset_skills_migrated_v3", false)) {
+        if (migrate && !prefs.getBoolean("preset_skills_migrated_v3", false)) {
             prefs.edit()
                 .putStringSet("enabled_skills", allPresetSkills)
                 .putBoolean("preset_skills_migrated_v3", true)

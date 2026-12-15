@@ -136,6 +136,7 @@ class DesktopSyncedConfigCompatibilityTest {
             assertFalse(checkNotNull(pm.getProviderSummary(createdId)).useBuiltInProxy)
         } finally {
             pm.close()
+            prefs.flushPendingWrites()
         }
     }
 

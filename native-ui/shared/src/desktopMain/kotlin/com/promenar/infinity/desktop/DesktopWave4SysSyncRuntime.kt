@@ -15,6 +15,8 @@ import com.promenar.infinity.data.backup.RoomBackupDataSource
 import com.promenar.infinity.data.backup.appBackupSourceBases
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.manager.ProviderConfigurationRevision
+import com.promenar.infinity.data.network.DesktopPublicNetworkMonitor
+import com.promenar.infinity.data.network.PublicNetworkStatus
 import com.promenar.infinity.data.remote.mcp.DesktopStdioMcpPool
 import com.promenar.infinity.data.remote.mcp.McpClient
 import com.promenar.infinity.data.remote.mcp.McpConnectionSettings
@@ -62,7 +64,15 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
@@ -90,6 +100,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     clock: () -> Long,
     embeddingSpaceKey: () -> String?,
     onRemoteSessionDeleted: (suspend (String) -> Unit)?,
+    private val enableSkillStoreAutoCheck: Boolean,
 ) : AutoCloseable {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
@@ -156,13 +167,35 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     private val store = lazy {
         SkillStoreRepository(
             network.value, skillCatalog, settings, paths.cacheDir.resolve("skill_store"),
-            SkillChannel.SIDELOAD, AppBuildInfo.versionCode,
+            SkillChannel.SIDELOAD, AppBuildInfo.versionCode, clock = clock,
         )
     }
     val skillStoreRepository: SkillStoreRepository get() = synchronized(networkLock) {
         check(!closed.get())
         store.value
     }
+    private var skillStoreWork: Job? = null
+
+    private fun startSkillStoreWork() {
+        if (skillStoreWork?.isActive == true) return
+        skillStoreWork = scope.launch {
+            val online = if (enableSkillStoreAutoCheck) {
+                DesktopPublicNetworkMonitor(this).status.map { it != PublicNetworkStatus.OFFLINE }
+            } else flowOf(false)
+            monitorDesktopSkillStore(
+                revisions = skillCatalog.revision,
+                online = online,
+                maybeAutoCheck = { skillStoreRepository.maybeAutoCheck() },
+                rescan = { skillStoreRepository.rescan() },
+            )
+        }
+    }
+
+    private suspend fun pauseSkillStoreWork() {
+        skillStoreWork?.cancelAndJoin()
+        skillStoreWork = null
+    }
+
     private val updater = lazy { AppUpdateChecker(updateHttp.value) }
     val appUpdateChecker: AppUpdateChecker get() = synchronized(networkLock) {
         check(!closed.get())
@@ -238,19 +271,15 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     internal fun startRealtimeWork() {
         if (closed.get() || !backupRuntime.isWriterGateOpen || realtimeWork?.isActive == true) return
         realtimeWork = scope.launch {
-            try {
-                realtimeSyncCoordinator.start()
-                while (isActive) {
-                    delay(10_000)
-                    realtimeSyncCoordinator.refreshNetworkPaths(false)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                AppDiagnostics.record("realtime_sync.event", mapOf(
-                    "action" to "运行失败", "outcome" to "失败", "errorCode" to "SYNC_RUNTIME_FAILED",
-                ))
-            }
+            runDesktopRealtimeWork(
+                start = { realtimeSyncCoordinator.start() },
+                refreshPaths = { realtimeSyncCoordinator.refreshNetworkPaths(false) },
+                reportFailure = { action, code ->
+                    AppDiagnostics.record("realtime_sync.event", mapOf(
+                        "action" to action, "outcome" to "失败", "errorCode" to code,
+                    ))
+                },
+            )
         }
     }
 
@@ -312,6 +341,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
         restoring.set(true)
         var failure: Throwable? = null
         try {
+            pauseSkillStoreWork()
             scheduleBackend.pauseAndDrain()
             scheduledTaskController.awaitMutationDrain()
             pauseRealtimeWork()
@@ -328,6 +358,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                 restoring.set(false)
                 if (!closed.get() && backupRuntime.isWriterGateOpen) {
                     try {
+                        startSkillStoreWork()
                         startRealtimeWork()
                         onRestoreSettled()
                         scheduleBackend.resumeTimers()
@@ -400,6 +431,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
             includePetAuthoring: Boolean = true,
             startRealtime: Boolean = true,
             onRemoteSessionDeleted: (suspend (String) -> Unit)? = null,
+            enableSkillStoreAutoCheck: Boolean = secrets is MacKeychainSecretStore,
         ): DesktopWave4SysSyncRuntime {
             var opened: DesktopWave4SysSyncRuntime? = null
             return try {
@@ -410,10 +442,12 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                     val runtime = DesktopWave4SysSyncRuntime(
                         paths, database, preferences, secrets, assets, dispatcher, beforeRestore, afterRestore, onRestoreSettled,
                         lan, avatarRoot, portraitRoot, includePetAuthoring, deviceName, clock, embeddingSpaceKey, onRemoteSessionDeleted,
+                        enableSkillStoreAutoCheck,
                     ).also { opened = it }
                     if (runtime.backupRuntime.recoverBeforeWriters() == BackupStartupState.Ready) {
                         if (startSchedules) runtime.startSchedules()
                         if (startRealtime) runtime.startRealtimeWork()
+                        runtime.startSkillStoreWork()
                     }
                     runtime
                 }
@@ -422,5 +456,66 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                 throw failure
             }
         }
+    }
+}
+
+internal suspend fun runDesktopRealtimeWork(
+    start: suspend () -> Unit,
+    refreshPaths: suspend () -> Unit,
+    reportFailure: (action: String, code: String) -> Unit,
+) {
+    var retryDelayMillis = 1_000L
+    while (currentCoroutineContext().isActive) {
+        try {
+            start()
+            break
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            reportFailure("启动失败", "SYNC_START_FAILED")
+            delay(retryDelayMillis)
+            retryDelayMillis = (retryDelayMillis * 2).coerceAtMost(60_000L)
+        }
+    }
+    while (currentCoroutineContext().isActive) {
+        delay(10_000)
+        try {
+            refreshPaths()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            reportFailure("运行失败", "SYNC_RUNTIME_FAILED")
+        }
+    }
+}
+
+internal suspend fun monitorDesktopSkillStore(
+    revisions: Flow<Long>,
+    online: Flow<Boolean>,
+    maybeAutoCheck: suspend () -> Unit,
+    rescan: suspend () -> Unit,
+): Unit = coroutineScope {
+    launch {
+        val ticks = flow {
+            while (currentCoroutineContext().isActive) {
+                emit(Unit)
+                delay(15 * 60_000L)
+            }
+        }
+        // 轮询与网络恢复只唤醒共享检查，开关和实际请求节流由商店仓库维护。
+        combine(ticks, online.distinctUntilChanged()) { _, connected -> connected }.collect { connected ->
+            if (connected) ignoreSkillStoreFailure(maybeAutoCheck)
+        }
+    }
+    revisions.collect { ignoreSkillStoreFailure(rescan) }
+}
+
+private suspend fun ignoreSkillStoreFailure(action: suspend () -> Unit) {
+    try {
+        action()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // 保留现有目录快照，等待下一次检查或本地目录修订。
     }
 }

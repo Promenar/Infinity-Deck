@@ -56,10 +56,7 @@ import com.promenar.infinity.ui.browser.AgentBrowserHost
 import java.io.File
 import java.io.InputStream
 import java.net.URI
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -239,7 +236,6 @@ internal fun createDesktopChatViewModel(
     val fallbackLlmProvider = LlmProvider.resolving(ProtocolType.OpenAI_ChatCompletions) {
         error("请求缺少已配置的会话模型")
     }
-    val auxScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val gitCredentials = SecretGitCredentialStore(graph.secretStore)
     val vault = overrides.sessionSecretVault ?: wave2.vault
     val destinations = DefaultSecretDestinationWriter(
@@ -321,8 +317,8 @@ internal fun createDesktopChatViewModel(
             if (file != null && file.isFile) runCatching { file.inputStream() }.getOrNull() else null
         },
         ragSettingsStore = { graph.preferences.open(RagConfigPersistence.PREFERENCES_NAME) },
-        panelMessageListener = { null },
-        panelMessageScope = { auxScope },
+        panelMessageListener = { graph.productionReviewDispatcher },
+        panelMessageScope = { graph.productionReviewScope },
         documentReader = ChatDocumentReader { uri ->
             val file = resolveDesktopChatFile(uri.value)
                 ?: return@ChatDocumentReader DocumentReadResult.Rejected(DocumentReadRejectReason.ReadFailed)
@@ -343,7 +339,6 @@ internal fun createDesktopChatViewModel(
         onAnnounceKeptFiles = announceKeptFiles,
         stringResolver = DesktopChatStringResolver,
         providerManager = { graph.providerManager },
-        onCleared = { auxScope.cancel() },
         localWorkspaceBindings = graph.localWorkspaceBindings,
     )
 

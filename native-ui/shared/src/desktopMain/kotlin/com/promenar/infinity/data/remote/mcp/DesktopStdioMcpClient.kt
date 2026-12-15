@@ -2,15 +2,16 @@ package com.promenar.infinity.data.remote.mcp
 
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.ports.McpClientPort
-import java.io.BufferedReader
-import java.io.BufferedWriter
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
+import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,10 +65,16 @@ internal class DesktopStdioMcpPool : AutoCloseable {
                     }
                 }
         }
-        return sessions.compute(key) { _, existing ->
+        val session = sessions.compute(key) { _, existing ->
             if (existing != null && !existing.isClosed) existing
             else DesktopStdioMcpSession(commandLine)
         }!!
+        if (closed.get()) {
+            sessions.remove(key, session)
+            session.close()
+            error("MCP_STDIO_POOL_CLOSED")
+        }
+        return session
     }
 
     internal fun invalidateServer(serverId: String) {
@@ -94,62 +101,43 @@ internal class DesktopStdioMcpSession(
     private val lock = Mutex()
     private val requestIds = AtomicLong(1L)
     private val closedFlag = AtomicBoolean(false)
-
-    @Volatile private var process: Process? = null
-    @Volatile private var writer: BufferedWriter? = null
-    @Volatile private var reader: BufferedReader? = null
-    @Volatile private var initialized: Boolean = false
+    private val connection = AtomicReference<StdioProcess?>(null)
 
     val isClosed: Boolean get() = closedFlag.get()
 
-    suspend fun request(method: String, params: JsonObject): JsonElement = lock.withLock {
-        if (closedFlag.get()) throw McpProtocolException("MCP_STDIO_CLOSED")
-        try {
-            ensureInitializedLocked()
-            sendAndReadLocked(method, params)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (protocol: McpProtocolException) {
-            if (protocol.message == "MCP_STDIO_PROCESS_EXITED") {
-                resetProcessLocked()
+    suspend fun request(method: String, params: JsonObject): JsonElement = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (isClosed) throw McpProtocolException("MCP_STDIO_CLOSED")
+            try {
+                sendRequest(ensureInitializedLocked(), method, params)
+            } catch (cancelled: CancellationException) {
+                resetProcess()
+                throw cancelled
+            } catch (protocol: McpProtocolException) {
+                if (connection.get()?.isUsable == false) resetProcess()
+                throw protocol
+            } catch (failure: Exception) {
+                resetProcess()
+                throw McpProtocolException("MCP_STDIO_TRANSPORT_FAILED", failure)
             }
-            throw protocol
-        } catch (failure: Exception) {
-            resetProcessLocked()
-            throw McpProtocolException("MCP_STDIO_TRANSPORT_FAILED", failure)
         }
     }
 
-    private suspend fun ensureInitializedLocked() {
-        val current = process
-        if (current != null && current.isAlive && initialized) return
-        resetProcessLocked()
+    private suspend fun ensureInitializedLocked(): StdioProcess {
+        connection.get()?.takeIf { it.initialized && it.isUsable }?.let { return it }
+        resetProcess()
         val rawTokens = McpEndpointPolicy.parseStdioCommandLine(commandLine)
         if (rawTokens.isEmpty()) throw McpProtocolException("MCP_ENDPOINT_INVALID")
         val resolved = DesktopChromeMcpPreset.resolveCommand(rawTokens)
-        val started = withContext(Dispatchers.IO) {
-            val builder = ProcessBuilder(resolved)
-            val env = builder.environment()
-            env["PATH"] = DesktopChromeMcpPreset.augmentedMacPath(env["PATH"])
-            env.putIfAbsent("CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS", "1")
-            builder.redirectErrorStream(false)
-            builder.start()
-        }
-        process = started
-        writer = BufferedWriter(OutputStreamWriter(started.outputStream, Charsets.UTF_8))
-        reader = BufferedReader(InputStreamReader(started.inputStream, Charsets.UTF_8))
-        // 异步排空 stderr，防止子进程日志写满管道缓冲区导致阻塞。
-        Thread({
-            runCatching {
-                started.errorStream.bufferedReader(Charsets.UTF_8).use { err ->
-                    while (err.readLine() != null) {
-                        // 忽略诊断日志，避免阻塞管道。
-                    }
-                }
-            }
-        }, "infinity-mcp-stdio-stderr").apply {
-            isDaemon = true
-            start()
+        val builder = ProcessBuilder(resolved)
+        val env = builder.environment()
+        env["PATH"] = DesktopChromeMcpPreset.augmentedMacPath(env["PATH"])
+        env.putIfAbsent("CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS", "1")
+        val started = StdioProcess(builder.start())
+        connection.set(started)
+        if (isClosed) {
+            resetProcess()
+            throw McpProtocolException("MCP_STDIO_CLOSED")
         }
 
         val initParams = buildJsonObject {
@@ -163,94 +151,144 @@ internal class DesktopStdioMcpSession(
                 },
             )
         }
-        sendAndReadLocked("initialize", initParams)
-        sendNotificationLocked("notifications/initialized", JsonObject(emptyMap()))
-        initialized = true
-    }
-
-    private suspend fun sendNotificationLocked(method: String, params: JsonObject) {
-        val out = writer ?: throw McpProtocolException("MCP_STDIO_PROCESS_EXITED")
-        val payload = buildJsonObject {
-            put("jsonrpc", "2.0")
-            put("method", method)
-            put("params", params)
-        }.toString()
-        withContext(Dispatchers.IO) {
-            out.write(payload)
-            out.newLine()
-            out.flush()
+        try {
+            sendRequest(started, "initialize", initParams)
+            started.send(buildJsonObject {
+                put("jsonrpc", "2.0")
+                put("method", "notifications/initialized")
+                put("params", JsonObject(emptyMap()))
+            })
+            started.initialized = true
+            return started
+        } catch (failure: Exception) {
+            resetProcess()
+            throw failure
         }
     }
 
-    private suspend fun sendAndReadLocked(method: String, params: JsonObject): JsonElement {
-        val out = writer ?: throw McpProtocolException("MCP_STDIO_PROCESS_EXITED")
-        val input = reader ?: throw McpProtocolException("MCP_STDIO_PROCESS_EXITED")
+    private suspend fun sendRequest(transport: StdioProcess, method: String, params: JsonObject): JsonElement {
         val id = requestIds.getAndIncrement()
         val payload = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
             put("method", method)
             put("params", params)
-        }.toString()
-        return withTimeout(requestTimeoutMs) {
-            withContext(Dispatchers.IO) {
-                out.write(payload)
-                out.newLine()
-                out.flush()
-                var skippedLines = 0
-                while (true) {
-                    val line = input.readLine() ?: throw McpProtocolException("MCP_STDIO_PROCESS_EXITED")
-                    val trimmed = line.trim()
-                    if (trimmed.isEmpty()) continue
-                    val parsed = runCatching { Json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
-                    if (parsed == null) {
-                        skippedLines += 1
-                        if (skippedLines > MAX_NON_JSON_LINES) {
-                            throw McpProtocolException("MCP_STDIO_INVALID_RESPONSE")
-                        }
-                        continue
-                    }
-                    val respId = parsed["id"]?.jsonPrimitive?.longOrNull
-                    if (respId == null) {
-                        // 忽略服务器主动推送的 notification / log 帧。
-                        continue
-                    }
-                    if (respId != id) continue
-                    val errorObj = parsed["error"] as? JsonObject
-                    if (errorObj != null) {
-                        val msg = errorObj["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        throw McpProtocolException(
-                            if (msg.isNotBlank()) "MCP_STDIO_RPC_ERROR: $msg" else "MCP_STDIO_RPC_ERROR",
-                        )
-                    }
-                    return@withContext parsed["result"] ?: JsonObject(emptyMap())
-                }
-                @Suppress("UNREACHABLE_CODE")
-                JsonObject(emptyMap())
-            }
         }
+        val response = withTimeout(requestTimeoutMs) { transport.exchange(id, payload) }
+        val error = response["error"] as? JsonObject
+        if (error != null) {
+            val message = (error["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            throw McpProtocolException(
+                if (message.isNotBlank()) "MCP_STDIO_RPC_ERROR: $message" else "MCP_STDIO_RPC_ERROR",
+            )
+        }
+        return response["result"] ?: JsonObject(emptyMap())
     }
 
-    private fun resetProcessLocked() {
-        initialized = false
-        runCatching { writer?.close() }
-        runCatching { reader?.close() }
-        process?.let { proc ->
-            runCatching {
-                proc.destroy()
-                if (!proc.waitFor(500, TimeUnit.MILLISECONDS)) {
-                    proc.destroyForcibly()
-                }
-            }
-        }
-        writer = null
-        reader = null
-        process = null
+    private fun resetProcess() {
+        connection.getAndSet(null)?.close()
     }
 
     override fun close() {
         closedFlag.set(true)
-        resetProcessLocked()
+        resetProcess()
+    }
+
+    private class StdioProcess(private val process: Process) {
+        private val failure = AtomicReference<McpProtocolException?>(null)
+        private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonObject>>()
+        private val writer = process.outputStream.bufferedWriter(Charsets.UTF_8)
+        private val writes = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "infinity-mcp-stdio-writer").apply { isDaemon = true }
+        }
+        private val stdout = Thread(::readResponses, "infinity-mcp-stdio-reader").apply { isDaemon = true }
+        private val stderr = Thread({
+            // 持续排空日志流，避免子进程因管道缓冲区满而阻塞。
+            runCatching { process.errorStream.use { it.transferTo(OutputStream.nullOutputStream()) } }
+        }, "infinity-mcp-stdio-stderr").apply { isDaemon = true }
+
+        var initialized = false
+        val isUsable: Boolean get() = failure.get() == null && process.isAlive
+
+        init {
+            stderr.start()
+            stdout.start()
+        }
+
+        suspend fun exchange(id: Long, payload: JsonObject): JsonObject {
+            val response = CompletableDeferred<JsonObject>()
+            pending[id] = response
+            try {
+                send(payload)
+                return response.await()
+            } finally {
+                pending.remove(id, response)
+            }
+        }
+
+        fun send(payload: JsonObject) {
+            failure.get()?.let { throw it }
+            val line = payload.toString()
+            try {
+                writes.execute {
+                    try {
+                        writer.write(line)
+                        writer.newLine()
+                        writer.flush()
+                    } catch (error: Exception) {
+                        close(McpProtocolException("MCP_STDIO_TRANSPORT_FAILED", error))
+                    }
+                }
+            } catch (rejected: RejectedExecutionException) {
+                throw failure.get() ?: McpProtocolException("MCP_STDIO_TRANSPORT_FAILED", rejected)
+            }
+        }
+
+        private fun readResponses() {
+            val reader = process.inputStream.bufferedReader(Charsets.UTF_8)
+            try {
+                var skippedLines = 0
+                while (failure.get() == null) {
+                    val line = reader.readLine()?.trim() ?: break
+                    if (line.isEmpty()) continue
+                    val frame = runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull()
+                    if (frame == null) {
+                        if (pending.isNotEmpty() && ++skippedLines > MAX_NON_JSON_LINES) {
+                            close(McpProtocolException("MCP_STDIO_INVALID_RESPONSE"))
+                            return
+                        }
+                        continue
+                    }
+                    // 通知及其他请求的回包不会唤醒当前等待者。
+                    if ("method" in frame) continue
+                    val id = (frame["id"] as? JsonPrimitive)?.longOrNull ?: continue
+                    if (pending[id]?.complete(frame) == true) skippedLines = 0
+                }
+                close(McpProtocolException("MCP_STDIO_PROCESS_EXITED"))
+            } catch (error: Exception) {
+                close(McpProtocolException("MCP_STDIO_TRANSPORT_FAILED", error))
+            } finally {
+                runCatching { reader.close() }
+            }
+        }
+
+        fun close(reason: McpProtocolException = McpProtocolException("MCP_STDIO_CLOSED")) {
+            if (!failure.compareAndSet(null, reason)) return
+            // 先通过进程句柄终止子进程，避免 Process 的流关闭行为等待管道锁。
+            runCatching { process.toHandle().destroyForcibly() }
+            pending.values.forEach { it.completeExceptionally(reason) }
+            writes.shutdownNow()
+            Thread({
+                // 流关闭和线程回收在后台完成，请求超时与会话关闭均可立即返回。
+                runCatching { process.outputStream.close() }
+                runCatching { stdout.join(CLEANUP_WAIT_MS) }
+                runCatching { stderr.join(CLEANUP_WAIT_MS) }
+                runCatching { writes.awaitTermination(CLEANUP_WAIT_MS, TimeUnit.MILLISECONDS) }
+            }, "infinity-mcp-stdio-cleanup").apply {
+                isDaemon = true
+                start()
+            }
+        }
     }
 
     companion object {
@@ -258,6 +296,7 @@ internal class DesktopStdioMcpSession(
         private const val CLIENT_NAME = "Infinity Deck"
         private const val DEFAULT_TIMEOUT_MS = 60_000L
         private const val MAX_NON_JSON_LINES = 64
+        private const val CLEANUP_WAIT_MS = 500L
     }
 }
 

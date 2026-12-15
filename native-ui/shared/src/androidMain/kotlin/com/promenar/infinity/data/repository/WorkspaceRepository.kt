@@ -7,6 +7,7 @@ import com.promenar.infinity.data.local.db.entity.WorkspaceMutationType
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
 import com.promenar.infinity.domain.repository.RenameResult
 import com.promenar.infinity.domain.repository.RenameIndexTarget
+import com.promenar.infinity.domain.workspace.WorkspaceInternalPaths
 import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.Dispatchers
@@ -649,13 +650,16 @@ class WorkspaceRepository(
             physicalStageInProgress = false
             ids.forEach { fileUuid ->
                 val versionPath = workspaceVersionSnapshotDirectory(workspaceRootUuid, fileUuid)
+                val versionToken = workspaceVersionDeletionToken(fileUuid)
                 if (fileOps.exists(root, versionPath)) {
                     physicalStageInProgress = true
-                    stagedRollbacks += fileOps.stageDelete(
-                        root,
-                        versionPath,
-                        workspaceVersionDeletionToken(fileUuid),
-                    )
+                    stagedRollbacks += fileOps.stageDelete(root, versionPath, versionToken)
+                    physicalStageInProgress = false
+                }
+                val legacyPath = legacyWorkspaceVersionSnapshotDirectory(workspaceRootUuid, fileUuid)
+                if (fileOps.exists(root, legacyPath)) {
+                    physicalStageInProgress = true
+                    stagedRollbacks += stageLegacyVersionDelete(root, legacyPath, versionToken)
                     physicalStageInProgress = false
                 }
             }
@@ -701,6 +705,26 @@ class WorkspaceRepository(
         Unit
     }
 
+    private fun stageLegacyVersionDelete(
+        root: java.nio.file.Path,
+        source: List<String>,
+        token: String,
+    ): WorkspaceFileRollback {
+        ensureWorkspaceInternalDirectory(fileOps, root)
+        fileOps.ensureDirectory(root, legacyVersionTombstoneDirectory)
+        val staged = legacyVersionTombstoneDirectory + token
+        check(!fileOps.exists(root, staged)) { "旧版快照暂存节点已存在" }
+        val move = fileOps.move(root, source, staged)
+        return object : WorkspaceFileRollback {
+            override fun commit() {
+                fileOps.delete(root, staged)
+                move.commit()
+            }
+
+            override fun rollback() = move.rollback()
+        }
+    }
+
     suspend fun cleanupPendingTombstones(workspaceRootUuid: String) = withContext(Dispatchers.IO) {
         withRootMutation(workspaceRootUuid, preserveBaseline = true) { root ->
             recoverPendingTombstonesLocked(root)
@@ -708,16 +732,43 @@ class WorkspaceRepository(
     }
 
     private suspend fun recoverPendingTombstonesLocked(root: FileEntry): TombstoneRecoveryReport {
+        val entries = dao.getAllStatesByWorkspaceRootForCleanup(root.uuid)
         val restorePaths = buildMap {
-            dao.getAllStatesByWorkspaceRootForCleanup(root.uuid).forEach { entry ->
+            entries.forEach { entry ->
                 put(workspaceDeletionToken(entry.uuid), relative(entry.materializedPath))
                 put(workspaceVersionDeletionToken(entry.uuid), workspaceVersionSnapshotDirectory(root.uuid, entry.uuid))
             }
         }
-        return fileOps.recoverTombstones(File(root.physicalRootPath).toPath(), restorePaths::get).also { report ->
+        val rootPath = File(root.physicalRootPath).toPath()
+        val report = fileOps.recoverTombstones(rootPath, restorePaths::get)
+        val legacyAttention = recoverLegacyVersionTombstones(rootPath, root.uuid, entries)
+        return TombstoneRecoveryReport(report.attentionTokens + legacyAttention).also { report ->
             if (report.attentionTokens.isNotEmpty()) {
                 InfinityLogger.log("[WorkspaceDeleteRecovery] root=${root.uuid} attention=${report.attentionTokens.size}")
             }
+        }
+    }
+
+    private fun recoverLegacyVersionTombstones(
+        root: java.nio.file.Path,
+        rootUuid: String,
+        entries: List<FileEntry>,
+    ): List<String> {
+        if (!fileOps.exists(root, legacyVersionTombstoneDirectory)) return emptyList()
+        val liveEntries = entries.associateBy { workspaceVersionDeletionToken(it.uuid) }
+        return fileOps.listChildren(root, legacyVersionTombstoneDirectory).filter { token ->
+            runCatching {
+                require(token.matches(Regex("[0-9a-f]{24}"))) { "旧版快照暂存令牌无效" }
+                val staged = legacyVersionTombstoneDirectory + token
+                val entry = liveEntries[token]
+                if (entry == null) {
+                    fileOps.delete(root, staged)
+                } else {
+                    val source = legacyWorkspaceVersionSnapshotDirectory(rootUuid, entry.uuid)
+                    check(!fileOps.exists(root, source)) { "旧版快照恢复目标已存在" }
+                    fileOps.move(root, staged, source).commit()
+                }
+            }.isFailure
         }
     }
 
@@ -1062,8 +1113,14 @@ class WorkspaceRepository(
                     .exceptionOrNull()?.let { InfinityLogger.logError("WorkspaceCommand.afterDelete", it) }
             }
             deletedIds.forEach { fileUuid ->
-                val versions = workspaceVersionSnapshotDirectory(root.uuid, fileUuid)
-                runCatching { if (fileOps.exists(rootPath, versions)) fileOps.delete(rootPath, versions) }
+                val versionDirectories = listOf(
+                    workspaceVersionSnapshotDirectory(root.uuid, fileUuid),
+                    legacyWorkspaceVersionSnapshotDirectory(root.uuid, fileUuid),
+                )
+                versionDirectories.forEach { versions ->
+                    runCatching { if (fileOps.exists(rootPath, versions)) fileOps.delete(rootPath, versions) }
+                        .onFailure { InfinityLogger.logError("WorkspaceCommand.cleanupVersions", it) }
+                }
             }
         }
 
@@ -1535,7 +1592,13 @@ internal fun workspaceVersionDeletionToken(fileUuid: String): String =
     Sha256Utils.hash("workspace-version:$fileUuid").take(24)
 
 internal fun workspaceVersionSnapshotDirectory(workspaceRootUuid: String, fileUuid: String): List<String> =
-    listOf(".infinity_versions", workspaceRootUuid, fileUuid)
+    listOf(WORKSPACE_VERSION_DIRECTORY, workspaceRootUuid, fileUuid)
+
+private fun legacyWorkspaceVersionSnapshotDirectory(workspaceRootUuid: String, fileUuid: String): List<String> =
+    listOf(LEGACY_WORKSPACE_VERSION_DIRECTORY, workspaceRootUuid, fileUuid)
+
+/** 旧版暂存需要独立恢复路径，避免同一文件的新旧快照争用原 journal 的暂存令牌。 */
+private val legacyVersionTombstoneDirectory = listOf(WorkspaceInternalPaths.DIRECTORY, "legacy-version-tombstones")
 
 internal fun workspaceDeletionToken(fileUuid: String): String = Sha256Utils.hash(fileUuid).take(24)
 

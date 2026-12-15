@@ -52,6 +52,11 @@ class RealtimeSyncDomainRegistry(
     val settingsProjector = SettingsProjector(database, preferences)
     val credentialProjector = CredentialProjector(database, secrets, aead, preferences)
 
+    internal fun attachSettingsRemoteSyncBridge(bridge: SettingsRemoteSyncBridge) {
+        settingsProjector.liveReload = bridge
+        credentialProjector.liveReload = bridge
+    }
+
     fun createOpLogStore(
         peerTrust: RoomPeerTrustStore,
         isCurrentConnection: (PeerFence) -> Boolean,

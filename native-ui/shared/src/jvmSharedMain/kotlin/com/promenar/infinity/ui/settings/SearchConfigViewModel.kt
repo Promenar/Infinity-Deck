@@ -12,12 +12,14 @@ import com.promenar.infinity.platform.KeyValueStore
 import com.promenar.infinity.platform.LegacyApplication
 import com.promenar.infinity.platform.legacyPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +91,22 @@ class SearchConfigViewModel(
     init {
         loadSecretState(SearchSecretProvider.TAVILY)
         loadSecretState(SearchSecretProvider.KEENABLE)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            prefs.observeKeys().collect { loadSettings() }
+        }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            secretStore.changes.drop(1).collect {
+                for (provider in SearchSecretProvider.entries) {
+                    val present = withContext(ioDispatcher) { runCatching { secretStore.contains(provider.secretId) }.getOrNull() }
+                    if (present != null) _uiState.update { state ->
+                        when (provider) {
+                            SearchSecretProvider.TAVILY -> state.copy(hasTavilyApiKey = present)
+                            SearchSecretProvider.KEENABLE -> state.copy(hasKeenableApiKey = present)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun updateSecretState(

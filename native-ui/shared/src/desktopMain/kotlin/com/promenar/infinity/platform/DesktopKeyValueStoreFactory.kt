@@ -36,6 +36,11 @@ class DesktopKeyValueStoreFactory internal constructor(
         DesktopKeyValueStore.awaitPendingWrites(timeoutMillis)
     }
 
+    /** 同步结清同一偏好目录中的待写快照，包含其它工厂提交的版本。 */
+    internal fun flushPendingWrites() {
+        DesktopKeyValueStore.flushPendingWrites(prefsDir.canonicalFile)
+    }
+
     companion object {
         // 编码每个 UTF-8 字节，既避免路径穿越，也避免不同名称清洗后发生碰撞。
         internal fun sanitizeName(name: String): String = name.toByteArray(Charsets.UTF_8).joinToString("") {
@@ -250,13 +255,13 @@ private class DesktopKeyValueStore(
         while (pathLock.writeInProgress) lock.wait()
     }
 
-    private fun flushPendingOnShutdown() {
-        synchronized(lock) {
-            waitForActiveWrite()
-            val snapshot = states[canonicalPath] ?: return
-            if (!snapshot.dirty) return
-            persistPending(snapshot)?.let { states[canonicalPath] = it }
-        }
+    private fun flushPending(): Boolean = synchronized(lock) {
+        waitForActiveWrite()
+        val snapshot = states[canonicalPath] ?: return@synchronized true
+        if (!snapshot.dirty) return@synchronized true
+        val saved = persistPending(snapshot) ?: persistPending(snapshot) ?: return@synchronized false
+        states[canonicalPath] = saved
+        true
     }
 
     private inner class Editor : KeyValueEditor {
@@ -334,7 +339,7 @@ private class DesktopKeyValueStore(
         init {
             try {
                 Runtime.getRuntime().addShutdownHook(Thread({
-                    states.values.mapNotNull { it.pendingStore }.forEach { it.flushPendingOnShutdown() }
+                    states.values.mapNotNull { it.pendingStore }.forEach { it.flushPending() }
                 }, "infinity-desktop-prefs-shutdown"))
             } catch (_: IllegalStateException) {
                 // JVM 已经开始退出。
@@ -343,6 +348,14 @@ private class DesktopKeyValueStore(
 
         fun awaitPendingWrites(timeoutMillis: Long) {
             writer.submit {}.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        }
+
+        fun flushPendingWrites(directory: File) {
+            var failed = false
+            states.values.mapNotNull { it.pendingStore }.forEach { store ->
+                if (store.file.parentFile.canonicalFile == directory && !store.flushPending()) failed = true
+            }
+            if (failed) throw IOException("关闭时仍有桌面偏好未能落盘")
         }
     }
 }

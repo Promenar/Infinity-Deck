@@ -42,10 +42,20 @@ class MediaChannelOrderStore(
         prefs.observeKeys().collect { changed ->
             if (changed == null || changed == "media_channel_order_audio" ||
                 MediaGroup.entries.any { key(it) == changed }
-            ) synchronized(lock) {
-                _orders.value = MediaGroup.entries.associateWith(::read)
-            }
+            ) reload()
         }
+    }
+
+    internal fun project(write: () -> Unit) = synchronized(lock) {
+        try {
+            write()
+        } finally {
+            reload()
+        }
+    }
+
+    internal fun reload() = synchronized(lock) {
+        _orders.value = MediaGroup.entries.associateWith(::read)
     }
 
     override fun close() {
@@ -53,6 +63,7 @@ class MediaChannelOrderStore(
     }
 
     fun reconcile(channels: List<MediaChannel>): Map<MediaGroup, List<String>> = synchronized(lock) {
+        reload()
         val next = MediaGroup.entries.associateWith { group ->
             val available = channels.filter { it.group == group }.map { it.id }.distinct()
             val saved = _orders.value[group].orEmpty()
@@ -67,6 +78,7 @@ class MediaChannelOrderStore(
 
     /** 允许传入需要优先的子集，其余有效通道保持原顺序并排在其后。 */
     fun reorder(group: MediaGroup, channelIds: List<String>) = synchronized(lock) {
+        reload()
         require(channelIds.distinct().size == channelIds.size && channelIds.all { it in _orders.value[group].orEmpty() }) { "顺序含重复或失效通道" }
         write(_orders.value + (group to (channelIds.toList() + _orders.value[group].orEmpty().filter { it !in channelIds })))
     }

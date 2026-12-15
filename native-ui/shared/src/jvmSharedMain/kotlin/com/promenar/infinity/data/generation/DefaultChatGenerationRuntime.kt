@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.generation
 
 import com.promenar.infinity.data.branch.BranchPlanProtocol
+import com.promenar.infinity.data.knowledge.withRetrievalExclusions
 import com.promenar.infinity.data.repository.interactiveToolNames
 import com.promenar.infinity.domain.ask.AskUserLimits
 import com.promenar.infinity.domain.branch.BranchLimits
@@ -388,6 +389,12 @@ internal class DefaultChatGenerationRuntime(
 
     private fun hasStagedUserEdit(request: GenerationRequest): Boolean =
         request.userMessageId?.let { messageManager.hasStagedUserEdit(request.sessionId, it) } == true
+
+    private fun retrievalExclusions(request: GenerationRequest): Set<String> {
+        if (replacementCommitted || (request.messageIdsToReplace.isEmpty() && !hasStagedUserEdit(request))) return emptySet()
+        // 旧记录可能只关联复用的用户消息。该 ID 仅用于检索隔离，不进入待删除集合。
+        return request.messageIdsToReplace + listOfNotNull(request.userMessageId)
+    }
 
     private fun hasInvalidatedSummary(request: GenerationRequest, session: com.promenar.infinity.data.model.Session): Boolean =
         isSummaryInvalidatedByReplacement(session, request.userMessageId, request.messageIdsToReplace) ||
@@ -824,6 +831,7 @@ internal class DefaultChatGenerationRuntime(
         val params = ContextBuilderParams(
             sessionId = request.sessionId,
             stateExcludedMessageIds = request.messageIdsToReplace,
+            excludedMessageIds = retrievalExclusions(request),
             content = userContent(request, session),
             assistantMsgId = assistantMessageId(request),
             session = session,
@@ -1409,8 +1417,10 @@ internal class DefaultChatGenerationRuntime(
         toolCalls: List<GenerationToolCall>,
     ): GenerationToolDecision {
         val queue = composerQueueStore?.observe(request.sessionId)
-        val decision = if (queue == null) handleToolRound(request, toolCalls) else
-            withContext(com.promenar.infinity.data.exec.SteeringContext(queue)) { handleToolRound(request, toolCalls) }
+        val decision = withRetrievalExclusions(request.sessionId, retrievalExclusions(request)) {
+            if (queue == null) handleToolRound(request, toolCalls) else
+                withContext(com.promenar.infinity.data.exec.SteeringContext(queue)) { handleToolRound(request, toolCalls) }
+        }
         if (toolCalls.isNotEmpty() && decision == GenerationToolDecision.CONTINUE) toolProgressReminder.onToolsCompleted()
         return decision
     }

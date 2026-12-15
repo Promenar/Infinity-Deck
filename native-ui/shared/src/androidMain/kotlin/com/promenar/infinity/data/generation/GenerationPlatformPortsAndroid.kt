@@ -28,11 +28,13 @@ import kotlinx.serialization.json.JsonObject
 
 internal actual fun platformActiveGenerationModel() = LocalSessionModelBridge.currentActiveModelInfo()
 
-internal fun MemoryManager.generationPort(): GenerationMemoryPort = object : GenerationMemoryPort {
-    override val canEmbed get() = this@generationPort.canEmbed
+internal fun MemoryManager.generationPort(): GenerationMemoryPort = generationMemoryPort { this }
+
+internal fun generationMemoryPort(currentMemory: () -> MemoryManager): GenerationMemoryPort = object : GenerationMemoryPort {
+    override val canEmbed get() = currentMemory().canEmbed
 
     override suspend fun addTurnToMemory(sessionId: String, user: String, assistant: String, userId: String, assistantId: String): Int =
-        this@generationPort.addTurnToMemory(sessionId, user, assistant, userId, assistantId)
+        currentMemory().addTurnToMemory(sessionId, user, assistant, userId, assistantId)
 }
 
 internal fun SkillCatalog.generationPort(): GenerationSkillCatalog = object : GenerationSkillCatalog {

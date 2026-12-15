@@ -46,6 +46,7 @@ class AgentSkillsViewModel(
     private val openInput: (LegacyImageUri) -> InputStream? = { null },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val catalog: SkillCatalog? = null,
+    remoteChanges: kotlinx.coroutines.flow.Flow<Long>? = null,
 ) : ViewModel() {
     val skills: StateFlow<List<InstalledAgentSkill>> = store.skills
 
@@ -59,6 +60,12 @@ class AgentSkillsViewModel(
     val batchResult: StateFlow<SkillBatchResult?> = _batchResult.asStateFlow()
 
     init {
+        if (remoteChanges != null) viewModelScope.launch {
+            remoteChanges.collect {
+                withContext(ioDispatcher) { store.refreshEnabled() }
+                refreshGroupsInternal()
+            }
+        }
         if (catalog != null) {
             viewModelScope.launch {
                 catalog.revision.collect {
@@ -209,6 +216,7 @@ class AgentSkillsViewModel(
             store: AgentSkillStore,
             catalog: SkillCatalog? = null,
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+            remoteChanges: kotlinx.coroutines.flow.Flow<Long>? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AgentSkillsViewModel(
@@ -216,6 +224,7 @@ class AgentSkillsViewModel(
                     openInput = { null },
                     ioDispatcher = ioDispatcher,
                     catalog = catalog,
+                    remoteChanges = remoteChanges,
                 )
             }
         }

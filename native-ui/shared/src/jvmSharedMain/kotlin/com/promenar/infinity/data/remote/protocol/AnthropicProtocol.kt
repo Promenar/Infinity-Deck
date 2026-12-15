@@ -138,59 +138,23 @@ class AnthropicProtocol(
                     val channel = response.body<ByteReadChannel>()
                     activeChannel = channel
                     channel.observeFirstByte(request.latencyTrace)
-                    val sb = StringBuilder()
-                    var currentEvent = ""
-                    var currentData = ""
+                    val frames = ProtocolStreamReader(channel)
                     var sawTerminal = false
-
-                    while (!channel.isClosedForRead) {
-                        sb.clear()
-                        val readSuccess = channel.readUTF8LineTo(sb, 1_048_576)
-                        if (!readSuccess) break
-
-                        val line = sb.toString()
-                        if (line.isEmpty()) {
-                            if (currentData.isNotEmpty()) {
-                                sawTerminal = processSseEvent(currentEvent, currentData)
-                                currentEvent = ""
-                                currentData = ""
-                                if (sawTerminal) break
+                    while (!sawTerminal) {
+                        when (val frame = frames.next()) {
+                            null -> break
+                            ProtocolStreamFrame.Html -> {
+                                send(StreamChunk.Error(
+                                    code = com.promenar.infinity.domain.generation.GenerationFailureCode.SERVER,
+                                    retryable = true,
+                                    technical = "Received HTML response instead of JSON stream.",
+                                ))
+                                sawTerminal = true
                             }
-                            continue
-                        }
-
-                        if (line.trimStart().startsWith('<')) {
-                            send(StreamChunk.Error(
-                                code = com.promenar.infinity.domain.generation.GenerationFailureCode.SERVER,
-                                retryable = true,
-                                technical = "Received HTML response instead of JSON stream.",
-                            ))
-                            sawTerminal = true
-                            break
-                        }
-
-                        when {
-                            line.startsWith("event: ") -> {
-                                currentEvent = line.substring(7).trim()
-                            }
-                            line.startsWith("data: ") -> {
-                                currentData = line.substring(6).trim()
-                                if (currentEvent.isEmpty()) {
-                                    currentEvent = "message"
-                                }
-                            }
-                            line.startsWith("data:") -> {
-                                currentData = line.substring(5).trim()
-                                if (currentEvent.isEmpty()) {
-                                    currentEvent = "message"
-                                }
-                            }
+                            is ProtocolStreamFrame.Data -> sawTerminal = processSseEvent(frame.eventName, frame.value)
                         }
                     }
 
-                    if (currentData.isNotEmpty()) {
-                        sawTerminal = processSseEvent(currentEvent, currentData)
-                    }
                     if (!sawTerminal) {
                         send(truncatedStreamError("Anthropic stream ended before message_stop"))
                     }

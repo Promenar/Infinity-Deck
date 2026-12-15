@@ -249,7 +249,12 @@ class RagViewModel(
     val indexedChunkSettings: StateFlow<ChunkSettings?> = _indexedChunkSettings.asStateFlow()
 
     init {
-        loadConfig()
+        loadConfig(initializeBaseline = true)
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            prefs.observeKeys().collect {
+                synchronized(configUpdateLock) { loadConfig(initializeBaseline = false) }
+            }
+        }
         loadStats()
         startDataObservation()
         observeQueue()
@@ -664,53 +669,54 @@ class RagViewModel(
         }
     }
 
-    private fun loadConfig() {
+    private fun loadConfig(initializeBaseline: Boolean) {
         val rag = ragConfigPersistence.loadRagConfig()
         val retrieval = ragConfigPersistence.loadRetrievalConfig()
-        _config.value = KgAdvancedSettings.load(
-            RagConfiguration(
-                enableMemory = retrieval.enableMemory,
-                enableDocs = retrieval.enableDocs,
-                enableKnowledgeGraph = retrieval.enableKnowledgeGraph,
-                enableQueryRewrite = retrieval.enableQueryRewrite,
-                enableHybridSearch = retrieval.enableHybridSearch,
-                enableRerank = retrieval.enableRerank,
-                enableIncrementalHash = prefs.getBoolean(RagConfigPersistence.KEY_ENABLE_INCREMENTAL_HASH, true),
-                enableLocalPreprocess = prefs.getBoolean(RagConfigPersistence.KEY_ENABLE_LOCAL_PREPROCESS, false),
-                queryRewriteStrategy = retrieval.queryRewriteStrategy,
-                queryRewriteModel = retrieval.queryRewriteModel,
-                queryRewriteCount = retrieval.queryRewriteCount,
-                memoryLimit = retrieval.memoryLimit,
-                memoryThreshold = retrieval.memoryThreshold,
-                docLimit = retrieval.docLimit,
-                docThreshold = retrieval.docThreshold,
-                docChunkSize = rag.docChunkSize,
-                chunkOverlap = rag.chunkOverlap,
-                memoryChunkSize = rag.memoryChunkSize,
-                rerankTopK = retrieval.rerankTopK,
-                rerankFinalK = retrieval.rerankFinalK,
-                hybridAlpha = retrieval.hybridAlpha,
-                hybridBM25Boost = retrieval.hybridBM25Boost,
-                kgExtractionModel = retrieval.kgExtractionModel,
-                kgExtractionPrompt = retrieval.kgExtractionPrompt,
-                kgFreeMode = retrieval.kgFreeMode,
-                kgDomainAuto = retrieval.kgDomainAuto,
-                kgExtractionTimeoutSeconds = retrieval.kgExtractionTimeoutSeconds,
-                costStrategy = prefs.getString(RagConfigPersistence.KEY_COST_STRATEGY, "on-demand") ?: "on-demand",
-                jitMaxChunks = retrieval.jitMaxChunks,
-                showRetrievalProgress = prefs.getBoolean(RagConfigPersistence.KEY_SHOW_RETRIEVAL_PROGRESS, true),
-                showRetrievalDetails = prefs.getBoolean(RagConfigPersistence.KEY_SHOW_RETRIEVAL_DETAILS, true),
-                trackRetrievalMetrics = prefs.getBoolean(RagConfigPersistence.KEY_TRACK_RETRIEVAL_METRICS, false),
-                summaryTemplate = rag.summaryTemplate.ifEmpty {
-                    RagConfiguration().summaryTemplate
-                },
-                currentPreset = rag.currentPreset,
-                rerankMaxPerCall = prefs.getInt("rerank_max_per_call", 100),
-            ),
-            prefs,
+        val config = RagConfiguration(
+            enableMemory = retrieval.enableMemory,
+            enableDocs = retrieval.enableDocs,
+            enableKnowledgeGraph = retrieval.enableKnowledgeGraph,
+            enableQueryRewrite = retrieval.enableQueryRewrite,
+            enableHybridSearch = retrieval.enableHybridSearch,
+            enableRerank = retrieval.enableRerank,
+            enableIncrementalHash = prefs.getBoolean(RagConfigPersistence.KEY_ENABLE_INCREMENTAL_HASH, true),
+            enableLocalPreprocess = prefs.getBoolean(RagConfigPersistence.KEY_ENABLE_LOCAL_PREPROCESS, false),
+            queryRewriteStrategy = retrieval.queryRewriteStrategy,
+            queryRewriteModel = retrieval.queryRewriteModel,
+            queryRewriteCount = retrieval.queryRewriteCount,
+            memoryLimit = retrieval.memoryLimit,
+            memoryThreshold = retrieval.memoryThreshold,
+            docLimit = retrieval.docLimit,
+            docThreshold = retrieval.docThreshold,
+            docChunkSize = rag.docChunkSize,
+            chunkOverlap = rag.chunkOverlap,
+            memoryChunkSize = rag.memoryChunkSize,
+            rerankTopK = retrieval.rerankTopK,
+            rerankFinalK = retrieval.rerankFinalK,
+            hybridAlpha = retrieval.hybridAlpha,
+            hybridBM25Boost = retrieval.hybridBM25Boost,
+            kgExtractionModel = retrieval.kgExtractionModel,
+            kgExtractionPrompt = retrieval.kgExtractionPrompt,
+            kgFreeMode = retrieval.kgFreeMode,
+            kgDomainAuto = retrieval.kgDomainAuto,
+            kgExtractionTimeoutSeconds = retrieval.kgExtractionTimeoutSeconds,
+            costStrategy = prefs.getString(RagConfigPersistence.KEY_COST_STRATEGY, "on-demand") ?: "on-demand",
+            jitMaxChunks = retrieval.jitMaxChunks,
+            showRetrievalProgress = prefs.getBoolean(RagConfigPersistence.KEY_SHOW_RETRIEVAL_PROGRESS, true),
+            showRetrievalDetails = prefs.getBoolean(RagConfigPersistence.KEY_SHOW_RETRIEVAL_DETAILS, true),
+            trackRetrievalMetrics = prefs.getBoolean(RagConfigPersistence.KEY_TRACK_RETRIEVAL_METRICS, false),
+            summaryTemplate = rag.summaryTemplate.ifEmpty {
+                RagConfiguration().summaryTemplate
+            },
+            currentPreset = rag.currentPreset,
+            rerankMaxPerCall = prefs.getInt("rerank_max_per_call", 100),
         )
-        _indexedChunkSettings.value = indexBaseline.load()
-            ?: _config.value.chunkSettings().also(indexBaseline::save)
+        _config.value = if (initializeBaseline) KgAdvancedSettings.load(config, prefs)
+            else KgAdvancedSettings.loadMigrated(config, prefs)
+        if (initializeBaseline) {
+            _indexedChunkSettings.value = indexBaseline.load()
+                ?: _config.value.chunkSettings().also(indexBaseline::save)
+        }
     }
 
     /** 把当前分块参数记为索引基线：全部重新向量化已提交或向量已清空时调用。 */

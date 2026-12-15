@@ -62,7 +62,8 @@ internal class RecordingVoiceStore(private val file: File) {
         const val FILE_NAME = "recording-voiceprints.json"
         const val MAX_BYTES = 4 * 1024 * 1024
         private val lock = Any()
-        private val json = Json { ignoreUnknownKeys = false }
+        // 声纹样本包含动态时间戳默认值，必须显式编码默认字段以免同毫秒落盘丢失 createdAt。
+        private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
         fun decode(value: String): List<RecordingVoicePerson> {
             require(value.length <= MAX_BYTES)
             return validate(json.decodeFromString<List<RecordingVoicePerson>>(value))

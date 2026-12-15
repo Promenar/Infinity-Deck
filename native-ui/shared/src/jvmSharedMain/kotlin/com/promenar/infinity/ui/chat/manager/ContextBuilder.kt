@@ -4,6 +4,7 @@ import com.promenar.infinity.data.agent.AgentMemoryPolicy
 import com.promenar.infinity.data.agent.AgentRetrievalMode
 import com.promenar.infinity.domain.ports.LongTermMemoryPort
 import com.promenar.infinity.data.memory.LongTermMemoryRepository
+import com.promenar.infinity.data.knowledge.withRetrievalExclusions
 import com.promenar.infinity.data.model.RagReference
 import com.promenar.infinity.data.model.RagRetrievalTrace
 import com.promenar.infinity.data.model.RagUsage
@@ -107,6 +108,7 @@ data class ContextBuilderParams(
     val builtinUserSkillsPath: String? = null,
     val currentRuntime: TurnRuntimeSnapshot? = null,
     val previousRuntime: TurnRuntimeSnapshot? = null,
+    val excludedMessageIds: Set<String> = emptySet(),
 )
 
 interface WebSearchProvider {
@@ -129,6 +131,16 @@ interface RagProvider {
         options: com.promenar.infinity.data.model.RagOptions,
         onProgress: ((stage: String, percentage: Int, subStage: String?) -> Unit)? = null
     ): RagRetrievalResult
+
+    suspend fun retrieveContext(
+        query: String,
+        sessionId: String,
+        options: com.promenar.infinity.data.model.RagOptions,
+        onProgress: ((stage: String, percentage: Int, subStage: String?) -> Unit)? = null,
+        excludedMessageIds: Set<String> = emptySet(),
+    ): RagRetrievalResult = withRetrievalExclusions(sessionId, excludedMessageIds) {
+        retrieveContext(query, sessionId, options, onProgress)
+    }
 
     suspend fun retrieveForTool(
         query: String,
@@ -155,6 +167,13 @@ interface KgProvider {
         options: com.promenar.infinity.data.model.RagOptions, scope: com.promenar.infinity.data.rag.ResolvedRetrievalScope?,
         forTool: Boolean): KgContextResult? = if (forTool) retrieveForTool(query, sessionId, topKResults, options)
             else retrieveContext(query, sessionId, topKResults, options)
+    suspend fun retrieveWithScope(
+        query: String, sessionId: String, topKResults: List<RagReference>,
+        options: com.promenar.infinity.data.model.RagOptions, scope: com.promenar.infinity.data.rag.ResolvedRetrievalScope?,
+        forTool: Boolean, excludedMessageIds: Set<String> = emptySet(),
+    ): KgContextResult? = withRetrievalExclusions(sessionId, excludedMessageIds) {
+        retrieveWithScope(query, sessionId, topKResults, options, scope, forTool)
+    }
     /** 按合集篇目时间点读取持久图；不支持时间线的提供者忽略时间点。 */
     suspend fun retrieveForToolAt(query: String, sessionId: String, topKResults: List<RagReference>,
         options: com.promenar.infinity.data.model.RagOptions, scope: com.promenar.infinity.data.rag.ResolvedRetrievalScope?,
@@ -295,7 +314,12 @@ class ContextBuilder(
         val (kgContext, kgPaths) = if (kgProvider != null && kgEnabled) {
             try {
                 params.onRagProgress?.invoke("KG retrieval", 95, null)
-                val kgResult = if (ragResult.resolvedScope == null)
+                val kgResult = if (params.excludedMessageIds.isNotEmpty()) {
+                    kgProvider.retrieveWithScope(
+                        params.content, params.sessionId, ragResult.references, effectiveRagOptions, ragResult.resolvedScope,
+                        forTool = false, excludedMessageIds = params.excludedMessageIds,
+                    )
+                } else if (ragResult.resolvedScope == null)
                     kgProvider.retrieveContext(params.content, params.sessionId, ragResult.references, effectiveRagOptions)
                 else kgProvider.retrieveWithScope(params.content, params.sessionId, ragResult.references, effectiveRagOptions, ragResult.resolvedScope, false)
                 if (kgResult == null || kgResult.status != com.promenar.infinity.data.rag.KgExtractionStatus.SUCCESS || kgResult.error != null) {
@@ -448,9 +472,13 @@ class ContextBuilder(
         InfinityLogger.log("[ContextBuilder] effective ragOptions: docs=${effectiveRagOptions.enableDocs}/memory=${effectiveRagOptions.enableMemory}, scope=${effectiveRagOptions.memoryScope}/${effectiveRagOptions.graphScope}/${effectiveRagOptions.documentScope}, rerank=${effectiveRagOptions.enableRerank}, kg=${effectiveRagOptions.enableKnowledgeGraph}")
 
         return try {
-            val result = ragProvider.retrieveContext(
-                params.content, params.sessionId, effectiveRagOptions, params.onRagProgress
-            )
+            val result = if (params.excludedMessageIds.isEmpty()) {
+                ragProvider.retrieveContext(params.content, params.sessionId, effectiveRagOptions, params.onRagProgress)
+            } else {
+                ragProvider.retrieveContext(
+                    params.content, params.sessionId, effectiveRagOptions, params.onRagProgress, params.excludedMessageIds,
+                )
+            }
             if (result.trace?.outcome == RagRetrievalTrace.OUTCOME_UNAVAILABLE) onEmbeddingNotConfigured()
             if (result.trace != null) result else result.copy(
                 trace = RagRetrievalTrace(

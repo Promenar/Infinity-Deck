@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.desktop.nativebridge.MacChromeBridge
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
@@ -8,6 +9,7 @@ import com.promenar.infinity.domain.jobs.BackgroundJobState
 import com.promenar.infinity.domain.schedule.ScheduledTask
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
@@ -36,7 +39,7 @@ data class DesktopKeepAliveSnapshot(
     val isRecording: Boolean = false,
     val keepAliveAsserted: Boolean = false,
 ) {
-    /** 存在正在执行中的对话、终端后台任务或录音。 */
+    /** 存在正在执行中的对话、剧场、终端后台任务或录音。 */
     val hasActiveWork: Boolean
         get() = activeGenerations > 0 || runningJobs > 0 || isRecording
 
@@ -139,6 +142,7 @@ internal fun computeKeepAliveSnapshot(
     jobs: List<BackgroundJob>,
     enabledSchedules: Int,
     isRecording: Boolean,
+    activeTheaterRuns: Int = 0,
 ): DesktopKeepAliveSnapshot {
     val activeGenerations = sessions.values.count { snapshot ->
         snapshot.phase != GenerationPhase.COMPLETED &&
@@ -147,7 +151,7 @@ internal fun computeKeepAliveSnapshot(
             snapshot.phase != GenerationPhase.PERSISTENCE_FAILED &&
             snapshot.phase != GenerationPhase.WAITING_APPROVAL &&
             snapshot.phase != GenerationPhase.WAITING_INPUT
-    }
+    } + activeTheaterRuns
     val pendingApprovals = sessions.values.count { snapshot ->
         snapshot.phase == GenerationPhase.WAITING_APPROVAL || snapshot.phase == GenerationPhase.WAITING_INPUT
     }
@@ -199,7 +203,7 @@ internal fun formatDesktopTrayMenuText(
 /**
  * macOS 桌面端 ADE 后台保活与通知区域总控：
  * - 独立于主窗口生命周期运行，关闭主窗口不中断任务；
- * - 实时聚合生成/后台任务/待审批/定时任务/录音状态，自动维护防 App Nap 断言与菜单栏图标角标；
+ * - 实时聚合对话与剧场生成、后台任务、待审批、定时任务和录音状态，维护防 App Nap 断言与菜单栏图标角标；
  * - 主窗口隐藏时在任务完成或等待审批时推送 macOS 原生通知，点击通知直接定位对应会话。
  */
 class DesktopKeepAliveController internal constructor(
@@ -211,6 +215,7 @@ class DesktopKeepAliveController internal constructor(
     private val notificationsEnabled: () -> Boolean,
     private val port: DesktopNativeKeepAlivePort = MacDesktopNativeKeepAlivePort,
     private val enableNativeTray: Boolean = true,
+    private val database: InfinityDatabase? = null,
 ) : Closeable {
     @OptIn(ExperimentalCoroutinesApi::class)
     constructor(
@@ -238,12 +243,28 @@ class DesktopKeepAliveController internal constructor(
         notificationsEnabled = { graph.settingsStore.state.value.desktopNotificationsEnabled },
         port = port,
         enableNativeTray = enableNativeTray,
+        database = graph.database,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val closed = AtomicBoolean(false)
     private val mutableSnapshot = MutableStateFlow(DesktopKeepAliveSnapshot())
     val snapshot: StateFlow<DesktopKeepAliveSnapshot> = mutableSnapshot.asStateFlow()
+
+    private suspend fun activeTheaterRunCount(): Int = database?.storyRoomDao()?.getActiveRuns()?.size ?: 0
+
+    /** 退出时回读剧场占用，覆盖写入数据库后托盘快照尚未更新的间隙。 */
+    suspend fun shouldConfirmQuit(): Boolean {
+        if (snapshot.value.shouldConfirmQuit) return true
+        return try {
+            activeTheaterRunCount() > 0 || snapshot.value.shouldConfirmQuit
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 无法确认剧场空闲时，仍交由用户确认退出。
+            true
+        }
+    }
 
     // 使用缓冲 Channel 承接托盘与原生通知点击，防止窗口启动与订阅间隙丢弃宿主指令。
     private val commandChannel = Channel<DesktopHostCommand>(Channel.BUFFERED)
@@ -265,18 +286,21 @@ class DesktopKeepAliveController internal constructor(
         var lastJobs: Map<String, BackgroundJob> = emptyMap()
 
         monitorJob = scope.launch {
+            val activeTheaterRuns = database?.invalidationTracker?.createFlow("story_runs")
+                ?.map { activeTheaterRunCount() }?.distinctUntilChanged() ?: flowOf(0)
             combine(
-                sessionsFlow,
+                combine(sessionsFlow, activeTheaterRuns) { sessions, theaterRuns -> sessions to theaterRuns },
                 jobsFlow,
                 schedulesFlow,
                 recordingActiveFlow,
                 languageTagFlow,
-            ) { sessions, jobs, schedules, recordingActive, langTag ->
+            ) { (sessions, theaterRuns), jobs, schedules, recordingActive, langTag ->
                 val snap = computeKeepAliveSnapshot(
                     sessions = sessions,
                     jobs = jobs,
                     enabledSchedules = schedules.count { it.enabled },
                     isRecording = recordingActive,
+                    activeTheaterRuns = theaterRuns,
                 )
                 Triple(snap, langTag.startsWith("en", ignoreCase = true), Pair(sessions, jobs))
             }.collect { (snap, english, raw) ->

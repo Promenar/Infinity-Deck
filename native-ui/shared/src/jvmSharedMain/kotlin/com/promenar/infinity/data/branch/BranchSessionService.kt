@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.branch
 
+import com.promenar.infinity.data.knowledge.retrievalExcludedMessageIds
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.*
@@ -323,8 +324,10 @@ class BranchSessionService(
             }
             "session_read" -> {
                 val dao = database.messageDao()
+                val excludedIds = retrievalExcludedMessageIds(id)
                 val messageId = args["message_id"]?.jsonPrimitive?.content
                 if (messageId != null) {
+                    require(messageId !in excludedIds) { "消息不存在" }
                     val row = requireNotNull(dao.getById(messageId)?.takeIf {
                         it.sessionId == id && !SessionMessageStore.isInternal(it.name)
                     }) { "消息不存在" }
@@ -344,17 +347,50 @@ class BranchSessionService(
                 val after = args["after"]?.jsonPrimitive?.content
                 require(before == null || after == null) { "before 与 after 不能同时使用" }
                 val cursor = before ?: after
-                if (cursor != null) require(dao.getById(cursor)?.sessionId == id) { "游标不存在或不属于该会话" }
+                val cursorRow = cursor?.let {
+                    requireNotNull(dao.getById(it)?.takeIf { row -> row.sessionId == id }) { "游标不存在或不属于该会话" }
+                }
                 val limit = args["limit"]?.jsonPrimitive?.intOrNull ?: 40
                 require(limit in 1..100) { "limit 无效" }
-                val rows = if (after != null) dao.historyAfter(id, after, limit, internal)
-                    else dao.historyBefore(id, before, limit, internal).asReversed()
-                val first = rows.firstOrNull()?.id
-                val last = rows.lastOrNull()?.id
-                val moreBefore = if (first != null) dao.historyCountBefore(id, first, internal) > 0
-                    else after != null && (dao.historyCountBefore(id, after, internal) > 0 || dao.getById(after)?.let { !SessionMessageStore.isInternal(it.name) } == true)
-                val moreAfter = if (last != null) dao.historyCountAfter(id, last, internal) > 0
-                    else before != null && (dao.historyCountAfter(id, before, internal) > 0 || dao.getById(before)?.let { !SessionMessageStore.isInternal(it.name) } == true)
+                val rows: List<com.promenar.infinity.data.local.db.entity.MessageEntity>
+                val moreBefore: Boolean
+                val moreAfter: Boolean
+                if (excludedIds.isEmpty()) {
+                    rows = if (after != null) dao.historyAfter(id, after, limit, internal)
+                        else dao.historyBefore(id, before, limit, internal).asReversed()
+                    val first = rows.firstOrNull()?.id
+                    val last = rows.lastOrNull()?.id
+                    val visibleCursor = cursorRow != null && !SessionMessageStore.isInternal(cursorRow.name)
+                    moreBefore = if (first != null) dao.historyCountBefore(id, first, internal) > 0
+                        else after != null && (visibleCursor || dao.historyCountBefore(id, after, internal) > 0)
+                    moreAfter = if (last != null) dao.historyCountAfter(id, last, internal) > 0
+                        else before != null && (visibleCursor || dao.historyCountAfter(id, before, internal) > 0)
+                } else {
+                    // 延迟替换期间在内存中按 (created_at, rowid) 顺序排除待替换消息，避免依赖并非所有 SQLite runtime 都启用的 JSON1 扩展。
+                    val ordered = dao.getBySession(id)
+                    val cursorIndex = cursor?.let { c -> ordered.indexOfFirst { it.id == c } } ?: -1
+                    val visibleWithIndex = ordered.withIndex().filter { (_, row) ->
+                        row.id !in excludedIds && !SessionMessageStore.isInternal(row.name)
+                    }
+                    val sliced = when {
+                        after != null -> visibleWithIndex.filter { it.index > cursorIndex }.take(limit)
+                        before != null -> visibleWithIndex.filter { it.index < cursorIndex }.takeLast(limit)
+                        else -> visibleWithIndex.takeLast(limit)
+                    }
+                    rows = sliced.map { it.value }
+                    val firstIndex = sliced.firstOrNull()?.index
+                    val lastIndex = sliced.lastOrNull()?.index
+                    moreBefore = when {
+                        firstIndex != null -> visibleWithIndex.any { it.index < firstIndex }
+                        after != null -> visibleWithIndex.any { it.index <= cursorIndex }
+                        else -> false
+                    }
+                    moreAfter = when {
+                        lastIndex != null -> visibleWithIndex.any { it.index > lastIndex }
+                        before != null -> visibleWithIndex.any { it.index >= cursorIndex }
+                        else -> false
+                    }
+                }
                 buildJsonObject {
                     put("id", id); put("title", target.title); put("phase", coordinator?.observe(id)?.value?.phase?.name ?: target.loopStatus)
                     put("has_more_before", moreBefore); put("has_more_after", moreAfter)
@@ -367,14 +403,32 @@ class BranchSessionService(
             "session_search" -> {
                 val dao = database.messageDao()
                 val internal = SessionMessageStore.internalMessageNames
+                val excludedIds = retrievalExcludedMessageIds(id)
                 val query = args["query"]!!.jsonPrimitive.content
                 val role = args["role"]?.jsonPrimitive?.content
                 val limit = args["limit"]?.jsonPrimitive?.intOrNull ?: 20
                 require(query.codePointCount(0, query.length) in 1..200 && limit in 1..50 && (role == null || role in setOf("user", "assistant", "tool"))) { "检索参数无效" }
-                val pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-                val rows = dao.searchHistory(id, pattern, role, limit, internal)
+                val rows: List<com.promenar.infinity.data.local.db.entity.MessageEntity>
+                val totalMatches: Int
+                if (excludedIds.isEmpty()) {
+                    val pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                    rows = dao.searchHistory(id, pattern, role, limit, internal)
+                    totalMatches = dao.countHistoryMatches(id, pattern, role, internal)
+                } else if (target.sessionMode != null && target.sessionMode != "single") {
+                    rows = emptyList()
+                    totalMatches = 0
+                } else {
+                    val matched = dao.getBySession(id).asReversed().filter { row ->
+                        row.id !in excludedIds &&
+                            !SessionMessageStore.isInternal(row.name) &&
+                            (role == null || row.role == role) &&
+                            row.content.contains(query, ignoreCase = true)
+                    }
+                    totalMatches = matched.size
+                    rows = matched.take(limit)
+                }
                 buildJsonObject {
-                    put("id", id); put("total_matches", dao.countHistoryMatches(id, pattern, role, internal))
+                    put("id", id); put("total_matches", totalMatches)
                     put("messages", buildJsonArray { rows.forEach { row ->
                         add(buildJsonObject { put("message_id", row.id); put("role", row.role); put("created_at", row.createdAt)
                             put("archived", row.isArchived != 0); put("snippet", historySnippet(row.content, query)) })

@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.rag
 
 import com.promenar.infinity.data.knowledge.KnowledgeCitationScope
+import com.promenar.infinity.data.knowledge.retrievalExcludedMessageIds
 import kotlinx.coroutines.currentCoroutineContext
 import com.promenar.infinity.data.model.ConversationScope
 import com.promenar.infinity.data.model.DocumentScope
@@ -45,6 +46,7 @@ class MemoryManager(
         /** 工具已提供检索语句时关闭改写，避免隐含模型请求。 */
         val allowQueryRewrite: Boolean = true,
         val ragOptions: RagOptions? = null,
+        val excludedMessageIds: Set<String> = emptySet(),
     )
 
     data class RetrieveResult(
@@ -82,6 +84,7 @@ class MemoryManager(
 
         val startTime = System.currentTimeMillis()
         val effectiveConfig = options.configOverride ?: ragConfig
+        val excludedMessageIds = options.excludedMessageIds + retrievalExcludedMessageIds(sessionId)
 
         val canSearchMemory = options.enableMemory
         // Rerank 决策: 用户开关 (RagOptions.enableRerank) AND 配置门 (ragConfig.enableRerank) 两者都开才执行
@@ -171,6 +174,7 @@ class MemoryManager(
                         type = "memory",
                         limit = effectiveConfig.rerankTopK,
                         threshold = effectiveConfig.memoryThreshold,
+                        excludedMessageIds = excludedMessageIds,
                         onWarning = { warn -> InfinityLogger.log("[$TAG] memory search warning: $warn") }
                     )
                 }
@@ -189,6 +193,7 @@ class MemoryManager(
                         type = "summary",
                         limit = if (effectiveConfig.enableRerank) 10 else 5,
                         threshold = effectiveConfig.memoryThreshold - 0.05f,
+                        excludedMessageIds = excludedMessageIds,
                         onWarning = { warn -> InfinityLogger.log("[$TAG] summary search warning: $warn") }
                     )
                 }
@@ -205,7 +210,7 @@ class MemoryManager(
         val recallRange = if (canSearchMemory) parseRecallTimeRange(query, Instant.ofEpochMilli(now).atZone(zoneId)) else null
         val inRangeResults = recallRange?.let { range ->
             try {
-                searchConversationInRange(range, scope.memory, queryEmbeddings, effectiveConfig.memoryLimit + EVENT_LIMIT)
+                searchConversationInRange(range, scope.memory, queryEmbeddings, effectiveConfig.memoryLimit + EVENT_LIMIT, excludedMessageIds)
                     .also { InfinityLogger.log("[$TAG] recall range search: ${it.size} results in [${range.from}, ${range.to})") }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -215,7 +220,7 @@ class MemoryManager(
             }
         }.orEmpty()
         val states = if (!canSearchMemory) emptyList() else try {
-            currentStates(scope.memory, queryEmbeddings.first().second)
+            currentStates(scope.memory, queryEmbeddings.first().second, excludedMessageIds)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -257,6 +262,7 @@ class MemoryManager(
                         memory = scope.memory.takeIf { canSearchMemory },
                         documents = documentReach.takeIf { canSearchDocs },
                         expectedDimension = queryEmbeddings.first().second.size,
+                        excludedMessageIds = excludedMessageIds,
                     )
                 }
                 val fused = rrfFusion(results, keywordResults, effectiveConfig)
@@ -517,6 +523,7 @@ class MemoryManager(
         reach: ConversationReach,
         queryEmbeddings: List<Pair<String, FloatArray>>,
         limit: Int,
+        excludedMessageIds: Set<String>,
     ): List<SearchResult> {
         val messageIds = graphStore.database.messageDao().getIdsCreatedBetween(range.from, range.to).toHashSet()
         val inRange = { row: VectorEntity ->
@@ -525,7 +532,9 @@ class MemoryManager(
         }
         return CONVERSATION_RECORD_TYPES.flatMap { type ->
             queryEmbeddings.flatMap { (_, embedding) ->
-                vectorStore.searchConversation(embedding, reach, type, limit, threshold = -1f, rowFilter = inRange)
+                vectorStore.searchConversation(
+                    embedding, reach, type, limit, threshold = -1f, rowFilter = inRange, excludedMessageIds = excludedMessageIds,
+                )
             }
         }.sortedByDescending { it.similarity }.distinctBy { it.id }.take(limit)
     }
@@ -536,8 +545,12 @@ class MemoryManager(
      * 范围内每个“对象 · 属性”的最新值，较新的覆盖较早的。不超过 [STATE_LIMIT] 条时全部注入；
      * 超过时一半取与问题最相关的，其余取最近更新的。按更新时间先后返回。
      */
-    private suspend fun currentStates(reach: ConversationReach, queryEmbedding: FloatArray): List<ScoredState> {
-        val scored = vectorStore.conversationRowsScored(queryEmbedding, reach, "state")
+    private suspend fun currentStates(
+        reach: ConversationReach,
+        queryEmbedding: FloatArray,
+        excludedMessageIds: Set<String>,
+    ): List<ScoredState> {
+        val scored = vectorStore.conversationRowsScored(queryEmbedding, reach, "state", excludedMessageIds)
             .mapNotNull { (row, similarity) -> parseStateRow(row)?.let { ScoredState(it, similarity) } }
         val similarityById = scored.associate { it.fact.rowId to it.similarity }
         val latest = latestStates(scored.map { it.fact }).map { ScoredState(it, similarityById[it.rowId] ?: 0f) }

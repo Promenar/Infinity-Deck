@@ -43,6 +43,7 @@ class ProviderSettingsViewModel(
     ownerScope: CoroutineScope? = null,
     requestRouter: () -> ProviderRequestRouter = { DefaultProviderRequestRouter(pm) },
     private val listLocalModels: suspend (ProviderConfig) -> List<RemoteModelDescriptor> = { emptyList() },
+    remoteHeaderChanges: kotlinx.coroutines.flow.Flow<Long>? = null,
 ) : ViewModel() {
     private val scope = ownerScope ?: viewModelScope
 
@@ -74,6 +75,12 @@ class ProviderSettingsViewModel(
         models.map { it.copy(sessionHeaderMode = sessionHeaderPreferences.model(it.id)) }
     }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly,
         pm.providerModels.value.map { it.copy(sessionHeaderMode = sessionHeaderPreferences.model(it.id)) })
+
+    init {
+        if (remoteHeaderChanges != null) scope.launch {
+            remoteHeaderChanges.collect { sessionHeaderRevision.update { it + 1L } }
+        }
+    }
 
     fun getProviderSessionHeaders(providerId: String) = sessionHeaderPreferences.provider(providerId)
 

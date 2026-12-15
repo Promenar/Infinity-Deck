@@ -3,6 +3,8 @@ package com.promenar.infinity.data.rag
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.MonthDay
+import java.time.Year
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -89,8 +91,11 @@ internal fun parseTimeRange(query: String, now: ZonedDateTime): MemoryTimeRange?
         val dayOfMonth = m.groupValues[3].toInt()
         val year = m.groupValues[1].takeIf(String::isNotEmpty)?.toInt()
         val date = if (year != null) dateOrNull(year, month, dayOfMonth) else {
-            // 未写年份时取最近一次已经过去的该日期。
-            dateOrNull(today.year, month, dayOfMonth)?.let { if (it.isAfter(today)) dateOrNull(today.year - 1, month, dayOfMonth) else it }
+            val monthDay = runCatching { MonthDay.of(month, dayOfMonth) }.getOrNull() ?: return null
+            generateSequence(today.year) { year -> if (year > Year.MIN_VALUE) year - 1 else null }
+                .filter(monthDay::isValidYear)
+                .map(monthDay::atYear)
+                .firstOrNull { !it.isAfter(today) }
         }
         return date?.let(::day)
     }

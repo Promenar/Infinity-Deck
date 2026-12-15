@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -63,6 +64,7 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skiko.SkiaLayer
 
@@ -252,6 +254,8 @@ fun main(args: Array<String>) {
                     }
                     var windowVisible by remember { mutableStateOf(true) }
                     var showQuitDialog by remember { mutableStateOf(false) }
+                    var quitCheckInProgress by remember { mutableStateOf(false) }
+                    val quitScope = rememberCoroutineScope()
                     var trayNewChatTrigger by remember { mutableIntStateOf(0) }
                     var externalOpenSessionRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
                     var externalOpenSettingsRouteRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
@@ -278,11 +282,23 @@ fun main(args: Array<String>) {
                     }
 
                     fun requestExplicitQuit() {
-                        if (!useEphemeral && keepAlive.snapshot.value.shouldConfirmQuit) {
-                            showMainWindow()
-                            showQuitDialog = true
-                        } else {
+                        if (useEphemeral) {
                             performQuit()
+                            return
+                        }
+                        if (showQuitDialog || quitCheckInProgress) return
+                        quitCheckInProgress = true
+                        quitScope.launch {
+                            try {
+                                if (keepAlive.shouldConfirmQuit()) {
+                                    showMainWindow()
+                                    showQuitDialog = true
+                                } else {
+                                    performQuit()
+                                }
+                            } finally {
+                                quitCheckInProgress = false
+                            }
                         }
                     }
 

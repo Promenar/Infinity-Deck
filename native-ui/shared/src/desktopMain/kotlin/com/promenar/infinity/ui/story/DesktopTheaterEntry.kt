@@ -21,16 +21,23 @@ import com.promenar.infinity.data.mediagen.cloud.KtorCloudMediaHttp
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
 import com.promenar.infinity.data.mediagen.cloud.WorkspaceCloudMediaInputSource
 import com.promenar.infinity.data.mediagen.cloud.WorkspaceCloudMediaOutputStore
+import com.promenar.infinity.data.rag.EmbeddingClient
+import com.promenar.infinity.data.remote.ModelHttp
 import com.promenar.infinity.data.remote.ProviderResolution
+import com.promenar.infinity.data.remote.requireModelRoute
 import com.promenar.infinity.data.story.catalog.StoryAvatarFiles
+import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.graph.StoryGraphService
+import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingRoute
+import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingService
 import com.promenar.infinity.data.story.orchestration.RoutedStoryLlmGateway
 import com.promenar.infinity.data.story.orchestration.StoryPostTurnProcessor
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
+import com.promenar.infinity.data.story.orchestration.StoryTurnEmbedding
 import com.promenar.infinity.data.story.orchestration.resolveStoryDefaultChatModelId
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.tailnet.TailnetConnectGate
@@ -48,9 +55,12 @@ import com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore
 import com.promenar.infinity.ui.chat.LocalDesktopReadAloudCacheDir
 import com.promenar.infinity.ui.chat.LocalInspectorStripLiftStore
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,18 +79,21 @@ private object DesktopDirectTailnetConnector : TailnetConnector {
 
 /**
  * 绑定单个 [DesktopAppGraph] 实例的真实剧场运行时宿主：
- * 复用应用图持有的 Room 数据库、`StoryCatalogRepository`、`StoryDefaultModelStore`、`ProviderManager`、
+ * 复用应用图持有的 Room 数据库、剧场立绘存储、`StoryDefaultModelStore`、`ProviderManager`、
  * `ProviderRequestRouter`、偏好存储与工作区媒体管线；退出组合时自动取消内部协程作用域，零泄漏。
  */
 internal class DesktopTheaterRuntimeHost(
     private val graph: DesktopAppGraph,
     private val copyToClipboard: (String) -> Unit,
+    private val embeddingHttp: HttpClient? = null,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ownedEmbeddingHttp = lazy { ModelHttp.client { install(HttpTimeout) } }
     private val settingsPreferences = graph.preferences.open("infinity_settings")
     private val themePreferenceStore = ThemePreferenceStore(
         preferences = graph.preferences.open(ThemePreferenceStore.PREFERENCES_NAME),
         observeScope = scope,
+        remoteChanges = graph.settingsRemoteSyncBridge.changes("settings"),
     )
     private val inspectorKeyValueStore = graph.preferences.open(ChatInspectorPreferenceStore.PREFS_NAME)
     private val externalKnowledgeService = StoryExternalKnowledgeService(graph.database)
@@ -93,6 +106,46 @@ internal class DesktopTheaterRuntimeHost(
         externalKnowledgeService = externalKnowledgeService,
     )
     private val defaultModelStore get() = graph.theaterRuntime.defaultModels
+
+    private fun freezeEmbeddingRoute(): TheaterEmbeddingRoute? {
+        val modelId = graph.providerManager.embeddingModelId.value.takeIf(String::isNotBlank) ?: return null
+        val modelKey = graph.wave3.embeddingSpaceKey() ?: return null
+        val client = EmbeddingClient(
+            "", "", httpClient = embeddingHttp ?: ownedEmbeddingHttp.value,
+            modelRouteResolver = { graph.providerRouter.requireModelRoute(modelId) },
+            allowLocalFallback = false,
+        ).frozenForIndex()
+        if (client.vectorSpaceKey() != modelKey) return null
+        val generation = client.localModelGeneration()
+        return TheaterEmbeddingRoute(modelKey, client) {
+            graph.wave3.embeddingSpaceKey() == modelKey && client.localModelGeneration() == generation
+        }
+    }
+
+    private class TheaterEmbeddingRoute(
+        val modelKey: String,
+        val client: EmbeddingClient,
+        val isCurrent: () -> Boolean,
+    )
+
+    private suspend fun storyEmbedding(text: String, query: Boolean): StoryTurnEmbedding? {
+        val route = freezeEmbeddingRoute() ?: return null
+        val vector = if (query) route.client.embedQuery(text).first
+        else route.client.embedDocuments(listOf(text)).embeddings.single()
+        check(route.isCurrent()) { "剧场向量模型在请求期间发生变化" }
+        return StoryTurnEmbedding(route.modelKey, vector)
+    }
+
+    private val loreIndex = StoryLoreEmbeddingService(graph.database, scope, route = {
+        freezeEmbeddingRoute()?.let { route ->
+            StoryLoreEmbeddingRoute(route.modelKey, { texts -> route.client.embedDocuments(texts).embeddings }, route.isCurrent)
+        }
+    })
+    private val avatarDirectory = graph.paths.portraitsDir.resolve("avatars")
+    private val avatarFiles = StoryAvatarFiles(avatarDirectory)
+    private val catalog = StoryCatalogRepository(
+        graph.database, avatarDirectory, graph.storyPortraitStore, loreIndex = loreIndex,
+    )
 
     private val storyLlmGateway = RoutedStoryLlmGateway(
         routeGate = ChatProviderRouteGate(graph.providerRouter),
@@ -119,21 +172,21 @@ internal class DesktopTheaterRuntimeHost(
         access = graph.storyAccessPolicy,
         retrieval = retrievalService,
         graph = graphService,
-        embed = { null },
+        embed = { storyEmbedding(it, query = false) },
         gateway = storyLlmGateway,
         summaryModelId = {
             graph.providerManager.summaryModelId.value.takeIf {
                 it.isNotBlank() && graph.providerRouter.resolve(it) is ProviderResolution.Success
             }
         },
-        lore = null,
+        lore = loreIndex,
     )
 
     private lateinit var roomOrchestrator: StoryRoomOrchestrator
 
     private val roomManager = StoryRoomManager(
         db = graph.database,
-        catalog = graph.storyCatalogRepository,
+        catalog = catalog,
         onRoomDeleted = { id ->
             if (::roomOrchestrator.isInitialized) roomOrchestrator.beginRoomDeletion(id)
             graphService.evictSession(id)
@@ -152,7 +205,7 @@ internal class DesktopTheaterRuntimeHost(
         access = graph.storyAccessPolicy,
         contextBuilder = turnContextBuilder,
         postTurnProcessor = postTurnProcessor,
-        queryEmbed = { null },
+        queryEmbed = { storyEmbedding(it, query = true) },
         externalKnowledgeService = externalKnowledgeService,
         applicationScope = scope,
         defaultHostModelId = { defaultModelStore.current().hostModelId },
@@ -167,11 +220,11 @@ internal class DesktopTheaterRuntimeHost(
         graph = graphService,
         liveState = orchestrator.liveState,
         defaultModels = defaultModelStore.state,
-        loreIndex = null,
+        loreIndex = loreIndex,
         gateway = storyLlmGateway,
         modelChanges = providerConfigVersion,
         externalKnowledgeService = externalKnowledgeService,
-        catalog = graph.storyCatalogRepository,
+        catalog = catalog,
     )
 
     private val readAloudBackend = lazy {
@@ -194,14 +247,15 @@ internal class DesktopTheaterRuntimeHost(
 
     private val draftStore = TheaterComposerDraftStore()
 
-    // 与 DesktopAppGraph.storyCatalogRepository 使用完全一致的头像受管目录。
-    private val avatarFiles = StoryAvatarFiles(graph.paths.portraitsDir.resolve("avatars"))
-
     init {
+        scope.coroutineContext[Job]?.invokeOnCompletion {
+            if (ownedEmbeddingHttp.isInitialized()) ownedEmbeddingHttp.value.close()
+        }
         scope.launch {
             merge(
                 graph.providerManager.providers,
                 graph.providerManager.providerModels,
+                graph.providerManager.embeddingModelId,
             ).collect {
                 providerConfigVersion.value += 1L
             }
@@ -211,7 +265,7 @@ internal class DesktopTheaterRuntimeHost(
     val inspectorLiftStore get() = inspectorKeyValueStore
 
     val dependencies: TheaterHostDependencies = TheaterHostDependencies(
-        catalog = graph.storyCatalogRepository,
+        catalog = catalog,
         roomManager = roomManager,
         snapshotService = snapshotService,
         orchestrator = orchestrator,
@@ -226,7 +280,7 @@ internal class DesktopTheaterRuntimeHost(
         artifactDao = graph.database.storyArtifactDao(),
         backgroundStatusFlow = postTurnProcessor.status,
         onRetryBackgroundTasks = { sessionId -> postTurnProcessor.retryBackgroundTasks(sessionId) },
-        onEnsureLoreIndexed = { _, _ -> },
+        onEnsureLoreIndexed = loreIndex::ensureIndexed,
         draftStore = draftStore,
         draftPersistScope = scope,
         stagingCacheDir = graph.paths.cachesDir,

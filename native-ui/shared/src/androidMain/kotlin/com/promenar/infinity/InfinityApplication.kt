@@ -343,6 +343,11 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     private lateinit var backupRuntime: BackupRuntime
     private val realtimeRestoreRequested = AtomicBoolean()
     @Volatile private var realtimeSyncStartJob: Job? = null
+    internal val settingsRemoteSyncBridge by lazy {
+        com.promenar.infinity.data.sync.realtime.SettingsRemoteSyncBridge(ProviderManager.getInstance()) { namespace, value ->
+            recordings.applySyncedLibrary(namespace, value)
+        }
+    }
     private val realtimeSyncOwner = lazy {
         check(startupState.value == BackupStartupState.Ready) { "安全恢复未完成，实时同步尚不能启动" }
         val syncDatabase = database
@@ -362,7 +367,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 onDiagnosticEvent = AppDiagnostics::record,
                 canStart = { startupState.value == BackupStartupState.Ready && !realtimeRestoreRequested.get() },
                 onRemoteSessionDeleted = ::finishRemoteSessionDeletion,
-            )
+            ).also { it.registry.attachSettingsRemoteSyncBridge(settingsRemoteSyncBridge) }
         } catch (failure: Throwable) {
             runCatching { discovery.close() }
             runCatching { transport.close() }
@@ -370,6 +375,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         }
     }
     val realtimeSyncCoordinator: DefaultRealtimeSyncCoordinator by realtimeSyncOwner
+    private var settingsRemoteSyncJob: Job? = null
     private var chatStoreRemoteSyncBridgeJob: kotlinx.coroutines.Job? = null
     private val chatStoreRemoteSyncBridge by lazy {
         com.promenar.infinity.data.sync.realtime.ChatStoreRemoteSyncBridge(
@@ -389,6 +395,43 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 realtimeSyncCoordinator.start()
                 if (chatStoreRemoteSyncBridgeJob?.isActive != true) {
                     chatStoreRemoteSyncBridgeJob = chatStoreRemoteSyncBridge.start(startupScope)
+                }
+                if (settingsRemoteSyncJob?.isActive != true) {
+                    settingsRemoteSyncJob = startupScope.launch {
+                        launch {
+                            settingsRemoteSyncBridge.changes("settings/haptics").collect { revision ->
+                                if (revision > 0L) hapticEnabled = getSharedPreferences("infinity_settings", MODE_PRIVATE)
+                                    .getBoolean("haptic_enabled", true)
+                            }
+                        }
+                        launch {
+                            settingsRemoteSyncBridge.changes("settings/pet").collect { revision ->
+                                if (revision > 0L) petPreferenceStore.reloadSyncedPreferences()
+                            }
+                        }
+                        launch {
+                            settingsRemoteSyncBridge.changes("settings/skills").collect { revision ->
+                                if (revision > 0L) {
+                                    agentSkillStore.refreshEnabled()
+                                    try {
+                                        skillStore.reloadSyncedPreferences()
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        InfinityLogger.logError("RealtimeSync.reloadSkillStore", failure)
+                                    }
+                                }
+                            }
+                        }
+                        settingsRemoteSyncBridge.changes("settings/language").collect { revision ->
+                            if (revision > 0L) {
+                                val context = this@InfinityApplication
+                                com.promenar.infinity.util.LocaleController.applyLanguage(
+                                    context, com.promenar.infinity.util.LocaleController.getSavedLanguage(context),
+                                )
+                            }
+                        }
+                    }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1645,7 +1688,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             toolLedger = toolExecutionLedger,
             toolExecutor = generationToolExecutor,
             postProcessor = generationPostProcessor,
-            memoryManager = memoryManager,
+            memoryManager = null,
+            currentMemoryManager = { memoryManager },
             summaryManager = com.promenar.infinity.data.generation.RoutedToolResultSummarizer(
                 com.promenar.infinity.data.generation.ChatProviderRouteGate(providerRequestRouter),
             ) { modelId -> generationLocalProviders.create(modelId) }.historySummaryManager(provider),
@@ -3632,9 +3676,13 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
 
+    private val ragClientLock = Any()
+    private var memoryManagerGeneration = 0L
     private var _embeddingClient: EmbeddingClient? = null
     val embeddingClient: EmbeddingClient
-        get() = _embeddingClient ?: buildEmbeddingClient().also { _embeddingClient = it }
+        get() = synchronized(ragClientLock) {
+            _embeddingClient ?: buildEmbeddingClient().also { _embeddingClient = it }
+        }
 
     private fun modelRouteError(reason: com.promenar.infinity.data.remote.ProviderResolutionError): String =
         getString(R.string.model_request_route_failed, reason.name)
@@ -3677,8 +3725,10 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     }
 
     fun rebuildEmbeddingClient() {
-        _embeddingClient = buildEmbeddingClient()
-        rebuildMemoryManager()
+        synchronized(ragClientLock) {
+            _embeddingClient = null
+            invalidateMemoryManager()
+        }
         rebuildGraphExtractor()
         _vectorRepository = null
         _imageService = null
@@ -3686,21 +3736,27 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         _kgProvider = null
     }
 
-    private var _rerankClient: RerankClient? = null
+    private var _rerankClient: Pair<Int, RerankClient>? = null
     val rerankClient: RerankClient
-        get() = _rerankClient ?: buildRerankClient().also { _rerankClient = it }
+        get() = synchronized(ragClientLock) {
+            val maxPerCall = ragConfigPersistence.loadFullConfig(migrateLegacy = false).rerankMaxPerCall
+            _rerankClient?.takeIf { it.first == maxPerCall }?.second
+                ?: buildRerankClient(maxPerCall).also { _rerankClient = maxPerCall to it }
+        }
 
-    private fun buildRerankClient(): RerankClient = RerankClient(
+    private fun buildRerankClient(maxPerCall: Int): RerankClient = RerankClient(
         baseUrl = "",
         apiKey = "",
         modelId = "",
-        maxPerCall = ragConfigPersistence.loadFullConfig().rerankMaxPerCall,
+        maxPerCall = maxPerCall,
         modelRouteResolver = { resolveAuxiliaryModel(ProviderManager.getInstance().rerankModelId.value) },
     )
 
     fun rebuildRerankClient() {
-        _rerankClient = buildRerankClient()
-        rebuildMemoryManager()
+        synchronized(ragClientLock) {
+            _rerankClient = null
+            invalidateMemoryManager()
+        }
     }
 
     // 写入方（ProviderManager）可能持锁 apply()，回调推迟到下一条主线程消息，避免重建组件时与后台反向加锁死锁。
@@ -3768,29 +3824,46 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
 
     private var _memoryManager: MemoryManager? = null
     val memoryManager: MemoryManager
-        get() = _memoryManager ?: MemoryManager(
-            vectorStore = vectorStore,
-            keywordSearcher = keywordSearcher,
-            graphStore = graphStore,
-            embeddingClient = embeddingClient,
-            rerankClient = rerankClient,
-            queryRewriter = QueryRewriter(
-                llmProvider.protocol,
-                modelRouteResolver = { selected ->
-                    providerRequestRouter.requireModelRoute(
-                        com.promenar.infinity.data.rag.resolveQueryRewriteModel(selected,
-                            getSharedPreferences("infinity_settings", MODE_PRIVATE).getString("preset_summary_model", null),
-                            ProviderManager.getInstance().getMainConfiguredModelId()).orEmpty(),
-                        ::modelRouteError,
-                    )
-                },
-                protocolFactory = { createRoutedModelProtocol(it, defaultSessionId = "rag-query-rewrite") },
-            ),
-            ragConfig = ragConfigPersistence.loadFullConfig()  // P0: 从用户保存的配置读取，不再硬编码默认值
-        ).also { _memoryManager = it }
+        get() {
+            val config = ragConfigPersistence.loadFullConfig(migrateLegacy = false)
+            val generation = synchronized(ragClientLock) {
+                _memoryManager?.takeIf { it.ragConfig == config }?.let { return it }
+                memoryManagerGeneration
+            }
+            val fresh = MemoryManager(
+                vectorStore = vectorStore,
+                keywordSearcher = keywordSearcher,
+                graphStore = graphStore,
+                embeddingClient = embeddingClient,
+                rerankClient = rerankClient,
+                queryRewriter = QueryRewriter(
+                    llmProvider.protocol,
+                    modelRouteResolver = { selected ->
+                        providerRequestRouter.requireModelRoute(
+                            com.promenar.infinity.data.rag.resolveQueryRewriteModel(selected,
+                                getSharedPreferences("infinity_settings", MODE_PRIVATE).getString("preset_summary_model", null),
+                                ProviderManager.getInstance().getMainConfiguredModelId()).orEmpty(),
+                            ::modelRouteError,
+                        )
+                    },
+                    protocolFactory = { createRoutedModelProtocol(it, defaultSessionId = "rag-query-rewrite") },
+                ),
+                ragConfig = config,
+            )
+            return synchronized(ragClientLock) {
+                _memoryManager?.takeIf { it.ragConfig == config } ?: fresh.also {
+                    if (generation == memoryManagerGeneration) _memoryManager = it
+                }
+            }
+        }
+
+    private fun invalidateMemoryManager() {
+        _memoryManager = null
+        memoryManagerGeneration++
+    }
 
     fun rebuildMemoryManager() {
-        _memoryManager = null
+        synchronized(ragClientLock) { invalidateMemoryManager() }
     }
 
     val textSplitter: RecursiveCharacterTextSplitter by lazy {

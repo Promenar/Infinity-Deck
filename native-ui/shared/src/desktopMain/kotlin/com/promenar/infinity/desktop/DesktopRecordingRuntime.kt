@@ -34,6 +34,7 @@ internal class DesktopRecordingRuntime(
     localModel: () -> SlotState? = { null },
     localProtocol: (String, String) -> LlmProtocol = { _, _ -> error("未配置本地录音整理协议") },
 ) : AutoCloseable {
+    private val libraryFiles = DesktopRecordingLibraryFiles(paths)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val models = paths.filesDir.resolve("models")
     val modelInstaller = RecordingModelInstaller(paths, preferences.open("local_model_revision"), ModelDownloader(models), scope)
@@ -56,8 +57,8 @@ internal class DesktopRecordingRuntime(
         asr = asrInstaller,
         refine = refineInstaller,
         speakerModels = speakerInstaller,
-        hotwordStore = RecordingHotwordStore(paths.recordingsDir.resolve(RecordingHotwordStore.FILE_NAME)),
-        voiceStore = RecordingVoiceStore(paths.recordingsDir.resolve(RecordingVoiceStore.FILE_NAME)),
+        hotwordStore = RecordingHotwordStore(libraryFiles.hotwords),
+        voiceStore = RecordingVoiceStore(libraryFiles.voiceprints),
         io = scope,
         decoderFactory = RecordingDecoderFactory { request ->
             val directory = request.directory
@@ -88,6 +89,42 @@ internal class DesktopRecordingRuntime(
     override fun close() {
         scope.cancel()
         player.close()
+    }
+}
+
+/** 桌面录音控制器、同步投影和备份事务共用的资料文件。 */
+internal class DesktopRecordingLibraryFiles(private val paths: PlatformPaths) {
+    val hotwords = paths.recordingsDir.resolve(RecordingHotwordStore.FILE_NAME)
+    val voiceprints = paths.recordingsDir.resolve(RecordingVoiceStore.FILE_NAME)
+
+    /** 在恢复事务读写这些文件前导入旧位置。保留原文件和完成标记，避免恢复删除后重新导入。 */
+    fun importLegacyBackupFiles() = synchronized(importLock) {
+        val marker = paths.noBackupFilesDir.resolve("recording-library-import-v1")
+        if (marker.exists()) return@synchronized
+        val oldHotwords = paths.filesDir.resolve(RecordingHotwordStore.FILE_NAME)
+        val oldVoiceprints = paths.noBackupFilesDir.resolve(RecordingVoiceStore.FILE_NAME)
+        val oldVoiceBackup = oldVoiceprints.resolveSibling("${oldVoiceprints.name}.bak")
+        if (listOf(oldHotwords, oldVoiceprints, oldVoiceBackup).none { Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }) {
+            return@synchronized
+        }
+        importIfAbsent(oldHotwords, hotwords)
+        if (!Files.exists(voiceprints.resolveSibling("${voiceprints.name}.bak").toPath(), NOFOLLOW_LINKS)) {
+            val source = oldVoiceBackup.takeIf { Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) } ?: oldVoiceprints
+            importIfAbsent(source, voiceprints)
+        }
+        AtomicFileOps.writeBytesAtomically(marker, byteArrayOf())
+    }
+
+    private fun importIfAbsent(source: File, target: File) {
+        if (Files.isRegularFile(source.toPath(), NOFOLLOW_LINKS) && !Files.exists(target.toPath(), NOFOLLOW_LINKS)) {
+            AtomicFileOps.writeAtomically(target) { output ->
+                Files.newInputStream(source.toPath(), NOFOLLOW_LINKS).use { it.copyTo(output) }
+            }
+        }
+    }
+
+    private companion object {
+        val importLock = Any()
     }
 }
 

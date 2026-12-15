@@ -21,14 +21,10 @@ import com.promenar.infinity.data.mediagen.ProductionMediaRuntime
 import com.promenar.infinity.data.mediagen.comfy.ComfyRepository
 import com.promenar.infinity.data.mediagen.comfy.ComfyWorkflowExecutionEngine
 import com.promenar.infinity.data.mediagen.comfy.StatefulChainStore
-import com.promenar.infinity.data.mediagen.queue.RoomMediaTaskStore
 import com.promenar.infinity.data.production.DefaultProductionWorkspaceFiles
 import com.promenar.infinity.data.production.ProductionFileAudit
 import com.promenar.infinity.data.production.ProductionPrevisStore
 import com.promenar.infinity.data.production.ProductionReviewDispatcher
-import com.promenar.infinity.data.production.RepositoryProductionWorkStore
-import com.promenar.infinity.data.production.ReviewMessageStrings
-import com.promenar.infinity.data.production.RoomProductionReviewDeliveryStore
 import com.promenar.infinity.data.production.loadReviewMessageStrings
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.ssh.RemoteSha256Receipt
@@ -44,7 +40,6 @@ import com.promenar.infinity.desktop.MacExecutionPolicy
 import com.promenar.infinity.desktop.nativebridge.WkBridgeNative
 import com.promenar.infinity.domain.files.FileRef
 import com.promenar.infinity.domain.mediagen.MediaChannelRegistry
-import com.promenar.infinity.domain.mediagen.MediaGenerationQueue
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.storage.RemoteTransferRequest
 import com.promenar.infinity.domain.storage.RemoteTransferTask
@@ -228,6 +223,7 @@ fun rememberDesktopThemePreferenceStore(graph: DesktopAppGraph): ThemePreference
         ThemePreferenceStore(
             preferences = graph.preferences.open(ThemePreferenceStore.PREFERENCES_NAME),
             observeScope = observeScope,
+            remoteChanges = graph.settingsRemoteSyncBridge.changes("settings"),
         )
     }
     DisposableEffect(observeScope) {
@@ -332,13 +328,7 @@ fun ProvideDesktopAppEnvironment(
     val fileManagerRemoteActions = remember(graph, libraryRuntime) {
         DesktopFileManagerRemoteActions(graph = graph, libraryRuntime = libraryRuntime)
     }
-    val productionPanelHost = remember(graph, libraryRuntime, runtimeScope) {
-        DesktopProductionPanelRuntimeHost(
-            graph = graph,
-            libraryRuntime = libraryRuntime,
-            scope = runtimeScope,
-        )
-    }
+    val productionPanelHost = remember(graph) { DesktopProductionPanelRuntimeHost(graph) }
 
     LaunchedEffect(productionPanelHost, localeTag) {
         productionPanelHost.ensureInstalled(forceReloadStrings = true)
@@ -639,8 +629,6 @@ fun resolveSafeDesktopDownloadFile(
 
 private class DesktopProductionPanelRuntimeHost(
     private val graph: DesktopAppGraph,
-    private val libraryRuntime: DesktopLibraryRuntime,
-    private val scope: CoroutineScope,
 ) : ProductionPanelRuntimeHost {
     private val _installed = MutableStateFlow<ProductionMediaRuntime?>(null)
     override val installedRuntime: StateFlow<ProductionMediaRuntime?> = _installed.asStateFlow()
@@ -650,40 +638,8 @@ private class DesktopProductionPanelRuntimeHost(
     override val comfyChainStore: StatefulChainStore get() = graph.comfyModule.chainStore
     override val comfyExecutionEngine: ComfyWorkflowExecutionEngine get() = graph.comfyModule.executionEngine
 
-    private val workStore by lazy { RepositoryProductionWorkStore(graph.productionRepository) }
-
-    override val fileAudit: ProductionFileAudit by lazy {
-        ProductionFileAudit(workStore, graph.s2WorkspaceFiles::listProductionMedia)
-    }
-
-    @Volatile
-    private var loadedReviewStrings: ReviewMessageStrings? = null
-    private val fallbackStrings: ReviewMessageStrings = object : ReviewMessageStrings {
-        override fun text(key: String, vararg args: Any): String =
-            if (args.isEmpty()) key else "$key: ${args.joinToString(", ")}"
-    }
-    private val reviewStrings: ReviewMessageStrings = object : ReviewMessageStrings {
-        override fun text(key: String, vararg args: Any): String =
-            (loadedReviewStrings ?: fallbackStrings).text(key, *args)
-    }
-
-    override val reviewDispatcher: ProductionReviewDispatcher by lazy {
-        ProductionReviewDispatcher(
-            repository = RoomProductionReviewDeliveryStore(graph.database, graph.productionRepository),
-            tasks = {
-                withContext(Dispatchers.IO) {
-                    RoomMediaTaskStore(graph.database).all().map { it.task }
-                }
-            },
-            strings = reviewStrings,
-            queue = graph.composerQueueStore,
-            sessionExists = { sessionId ->
-                withContext(Dispatchers.IO) { graph.database.sessionDao().getById(sessionId) != null }
-            },
-            applicationScope = scope,
-            auditFiles = { fileAudit.scan(it) },
-        )
-    }
+    override val fileAudit: ProductionFileAudit get() = graph.productionFileAudit
+    override val reviewDispatcher: ProductionReviewDispatcher get() = graph.productionReviewDispatcher
 
     override val shotGenerationPlanner get() = _installed.value?.planner
     override val mediaGenerationQueue get() = _installed.value?.queue
@@ -702,9 +658,9 @@ private class DesktopProductionPanelRuntimeHost(
     }
 
     suspend fun ensureInstalled(forceReloadStrings: Boolean = false) {
-        if (forceReloadStrings || loadedReviewStrings == null) {
+        if (forceReloadStrings || graph.productionReviewStrings == null) {
             try {
-                loadedReviewStrings = loadReviewMessageStrings()
+                graph.productionReviewStrings = loadReviewMessageStrings()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

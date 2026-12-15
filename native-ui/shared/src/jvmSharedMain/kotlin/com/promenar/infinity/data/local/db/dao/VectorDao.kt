@@ -218,6 +218,10 @@ interface VectorDao {
     @Query("DELETE FROM vectors WHERE session_id = :sessionId AND start_message_id = :messageId AND " + STATE_MEMORY_ROW)
     suspend fun deleteStateMemoryByUserMessage(sessionId: String, messageId: String): Int
 
+    @Query("""DELETE FROM vectors WHERE session_id = :sessionId AND doc_id IS NULL
+        AND (start_message_id = :messageId OR end_message_id = :messageId) AND $TURN_MEMORY_ROW""")
+    suspend fun deleteConversationVectorsForMessage(sessionId: String, messageId: String): Int
+
     @Query("DELETE FROM vectors WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<String>): Int
 

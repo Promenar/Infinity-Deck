@@ -82,6 +82,7 @@ internal fun DefaultChatGenerationRunnerFactory(
     cleanupDispatcher: kotlinx.coroutines.CoroutineDispatcher = generationCleanupDispatcher,
     comfyRepository: com.promenar.infinity.data.mediagen.comfy.ComfyRepository? = null,
     runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
+    currentMemoryManager: (() -> MemoryManager)? = null,
 ): DefaultChatGenerationRunnerFactory = DefaultChatGenerationRunnerFactory(
     preferences = settings.asKeyValueStore("infinity_settings"),
     applicationScope = applicationScope,
@@ -96,7 +97,7 @@ internal fun DefaultChatGenerationRunnerFactory(
     toolLedger = toolLedger,
     toolExecutor = toolExecutor,
     postProcessor = postProcessor,
-    memoryManager = memoryManager?.generationPort(),
+    memoryManager = currentMemoryManager?.let(::generationMemoryPort) ?: memoryManager?.generationPort(),
     summaryManager = summaryManager,
     sessionManager = sessionManager,
     skillRegistry = skillRegistry,

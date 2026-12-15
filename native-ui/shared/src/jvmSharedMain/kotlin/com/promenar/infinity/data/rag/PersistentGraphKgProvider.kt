@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.rag
 
+import com.promenar.infinity.data.knowledge.retrievalExcludedMessageIds
 import com.promenar.infinity.data.model.RagOptions
 import com.promenar.infinity.data.model.RagReference
 import com.promenar.infinity.ui.chat.manager.KgContextResult
@@ -53,6 +54,7 @@ class PersistentGraphKgProvider(
             documents = if (allowJit || options.enableDocs) resolvedScope.documents else DocumentReach.Scoped(emptySet(), emptySet()),
             allowConversation = allowJit || options.enableMemory,
             asOf = asOf,
+            excludedMessageIds = retrievalExcludedMessageIds(sessionId),
         )
         val documents = retrieval.visibleDocumentIds(scope)
         val visibleReferences = withContext(Dispatchers.IO) {
@@ -60,7 +62,8 @@ class PersistentGraphKgProvider(
             topKResults.filter { reference ->
                 if (reference.documentId != null) reference.documentId in documents
                 else database.vectorDao().getById(reference.id)?.let { vector ->
-                    vector.docId == null && vector.sessionId == sessionId && !vector.stale && vector.content == reference.content
+                    vector.docId == null && vector.sessionId == sessionId && !vector.stale &&
+                        vector.content == reference.content && !vector.hasExcludedMessage(scope.excludedMessageIds)
                 } == true
             }
         }

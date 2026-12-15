@@ -40,6 +40,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -139,6 +145,7 @@ data class BackupUiState(
 }
 
 interface BackupSettingsStore {
+    fun observeChanges(): Flow<Unit> = emptyFlow()
     var webDavEnabled: Boolean
     var webDavUrl: String
     var webDavUser: String
@@ -299,7 +306,60 @@ class BackupViewModel internal constructor(
                         }
                     }
                 }
+                observeSyncedWebDavSettings()
             }
+        }
+    }
+
+    private suspend fun observeSyncedWebDavSettings() {
+        val credentialChanges = callbackFlow {
+            val subscription = secrets.observeChanges { id ->
+                if (id == SecretCatalog.webDavAuthRecord) trySend(true)
+            }
+            awaitClose(subscription::close)
+        }
+        merge(credentialChanges, settings.observeChanges().map { false }).collect { credentialChanged ->
+            val observedRevision = configRevision.get()
+            val current = withContext(ioDispatcher) {
+                runCatching {
+                    val encoded = secrets.get(SecretCatalog.webDavAuthRecord)
+                    val auth = try { encoded?.let(WebDavAuthRecordCodec::decode) } finally { encoded?.fill(0) }
+                    auth.use {
+                        BackupUiState(
+                            webdavEnabled = settings.webDavEnabled,
+                            webdavUrl = it?.endpoint ?: settings.webDavUrl,
+                            webdavUser = it?.username ?: settings.webDavUser,
+                            hasWebDavPassword = it?.passwordBytes?.isNotEmpty() == true,
+                            lastBackupTime = settings.lastBackupTime,
+                        )
+                    }
+                }.getOrNull()
+            } ?: return@collect
+            val cancellation = synchronized(operationLock) {
+                if (cleared || configMutationRevision != null || configRevision.get() != observedRevision) return@synchronized null
+                val state = _uiState.value
+                val invalidate = credentialChanged || current.webdavEnabled != state.webdavEnabled ||
+                    current.webdavUrl != state.webdavUrl || current.webdavUser != state.webdavUser ||
+                    current.hasWebDavPassword != state.hasWebDavPassword
+                val cancellation = if (invalidate && activeWebDavRevision != null && restoreControl == null) {
+                    generation.incrementAndGet()
+                    takeCurrentOperationLocked()
+                } else null
+                if (invalidate && restoreControl == null) configRevision.incrementAndGet()
+                _uiState.value = state.copy(
+                    webdavEnabled = current.webdavEnabled,
+                    webdavUrl = current.webdavUrl,
+                    webdavUser = current.webdavUser,
+                    hasWebDavPassword = current.hasWebDavPassword,
+                    lastBackupTime = current.lastBackupTime,
+                    remoteBackups = if (invalidate) emptyList() else state.remoteBackups,
+                    selectedRemote = if (invalidate) null else state.selectedRemote,
+                    remoteConfigRevision = if (invalidate) null else state.remoteConfigRevision,
+                    operation = if (cancellation != null) BackupOperation.Idle else state.operation,
+                )
+                cancellation
+            }
+            cancellation?.run()
         }
     }
 
@@ -1739,6 +1799,8 @@ internal class RepositoryBackupOperations(private val repository: BackupReposito
 }
 
 internal class KeyValueStoreBackupSettingsStore(private val prefs: KeyValueStore) : BackupSettingsStore {
+    override fun observeChanges(): Flow<Unit> = prefs.observeKeys().map { Unit }
+
     override var webDavEnabled: Boolean
         get() = prefs.getBoolean("webdav_enabled", false)
         set(value) { prefs.edit { putBoolean("webdav_enabled", value) } }

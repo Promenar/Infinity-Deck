@@ -38,9 +38,7 @@ class PetPreferenceStore(context: Context) {
     private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
     private val _enabled = MutableStateFlow(preferences.getBoolean(ENABLED_KEY, false))
     private val _defaultPetId = MutableStateFlow(preferences.getString(DEFAULT_PET_ID_KEY, null))
-    private val _modelPets = MutableStateFlow(runCatching {
-        Json.decodeFromString(mapSerializer, preferences.getString(MODEL_MAP_KEY, null) ?: "{}")
-    }.getOrDefault(emptyMap()))
+    private val _modelPets = MutableStateFlow(readModelPets())
     private val _linesEnabled = MutableStateFlow(preferences.getBoolean(LINES_ENABLED_KEY, true))
     private val _linesModelId = MutableStateFlow(preferences.getString(LINES_MODEL_KEY, "").orEmpty())
     private val _videoEnabled = MutableStateFlow(preferences.getBoolean(VIDEO_ENABLED_KEY, true))
@@ -72,6 +70,24 @@ class PetPreferenceStore(context: Context) {
     val linesEnabled: StateFlow<Boolean> = _linesEnabled.asStateFlow()
     val linesModelId: StateFlow<String> = _linesModelId.asStateFlow()
     val videoEnabled: StateFlow<Boolean> = _videoEnabled.asStateFlow()
+
+    internal fun reloadSyncedPreferences() {
+        _enabled.value = preferences.getBoolean(ENABLED_KEY, false)
+        _defaultPetId.value = preferences.getString(DEFAULT_PET_ID_KEY, null)
+        _modelPets.value = readModelPets()
+        _linesEnabled.value = preferences.getBoolean(LINES_ENABLED_KEY, true)
+        _linesModelId.value = preferences.getString(LINES_MODEL_KEY, "").orEmpty()
+        _videoEnabled.value = preferences.getBoolean(VIDEO_ENABLED_KEY, true)
+        _flingGestureEnabled.value = preferences.getBoolean(FLING_GESTURE_ENABLED_KEY, true)
+        _motionSensorEnabled.value = preferences.getBoolean(MOTION_SENSOR_ENABLED_KEY, true)
+        _hapticsEnabled.value = preferences.getBoolean(HAPTICS_ENABLED_KEY, true)
+        _perchKind.value = normalizePerchKind(preferences.getString(PERCH_KIND_KEY, "cloud"))
+        _blowEnabled.value = preferences.getBoolean(BLOW_ENABLED_KEY, false)
+    }
+
+    private fun readModelPets() = runCatching {
+        Json.decodeFromString(mapSerializer, preferences.getString(MODEL_MAP_KEY, null) ?: "{}")
+    }.getOrDefault(emptyMap())
 
     private fun normalizePerchKind(kind: String?): String = if (kind in setOf("cloud", "bubble")) kind!! else "cloud"
     fun setDismissed(dismissed: Boolean) { _dismissed.value = dismissed; preferences.edit().putBoolean(DISMISSED_KEY, dismissed).apply() }

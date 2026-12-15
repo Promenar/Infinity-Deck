@@ -39,6 +39,7 @@ import com.promenar.infinity.data.rag.PendingDocumentIndexCoordinator
 import com.promenar.infinity.data.rag.PersistentGraphKgProvider
 import com.promenar.infinity.data.rag.PreferencesKgUsageStore
 import com.promenar.infinity.data.rag.QueryRewriter
+import com.promenar.infinity.data.rag.RagConfiguration
 import com.promenar.infinity.data.rag.RecursiveCharacterTextSplitter
 import com.promenar.infinity.data.rag.RerankClient
 import com.promenar.infinity.data.rag.RoomConversationMemoryLifecycle
@@ -106,7 +107,7 @@ class DesktopWave3RagLibraryRuntime private constructor(
     val longTermMemoryRepository: RoomLongTermMemoryRepository,
     val longTermMemoryAccess: RoomLongTermMemoryAccess,
     val knowledgeCatalog: RoomKnowledgeCatalog,
-    val memoryManager: MemoryManager,
+    private val currentMemoryManager: () -> MemoryManager,
     val documentIndexService: DocumentIndexService,
     private val openIndexCoordinator: () -> PendingDocumentIndexCoordinator,
     val vectorizationQueue: VectorizationQueue,
@@ -127,7 +128,8 @@ class DesktopWave3RagLibraryRuntime private constructor(
     private val microGraph: MicroGraphExtractor,
     private val ownedHttp: HttpClient?,
 ) : AutoCloseable {
-    val memorySearchPort: MemorySearchPort get() = memoryManager
+    val memoryManager: MemoryManager get() = currentMemoryManager()
+    val memorySearchPort = MemorySearchPort { session, query -> currentMemoryManager().searchMemory(session, query) }
     val longTermMemoryPort: LongTermMemoryPort get() = longTermMemoryAccess
     internal val graphStatePort: GraphStatePort get() = platformGraphState
 
@@ -192,9 +194,9 @@ class DesktopWave3RagLibraryRuntime private constructor(
                     val entityLocation = getString(Res.string.library_ask_location_entity)
                     val settings = preferences.open(LongTermMemoryPreferences.PREFERENCES_NAME)
                     val ragSettings = RagConfigPersistence(preferences.open(RagConfigPersistence.PREFERENCES_NAME))
-                    fun loadConfig() = ragSettings.loadFullConfig()
-                    val config = loadConfig()
-                    fun kgSettings() = KgExtractionSettings.resolve(
+                    val config = ragSettings.loadFullConfig()
+                    fun loadConfig() = ragSettings.loadFullConfig(migrateLegacy = false)
+                    fun kgSettings(config: RagConfiguration) = KgExtractionSettings.resolve(
                         config, providerManager.summaryModelId.value, providerManager.getMainConfiguredModelId(),
                     )
                     fun routedProtocol(route: ResolvedProviderModel, sessionId: String): LlmProtocol =
@@ -238,12 +240,28 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             },
                             protocolFactory = { routedProtocol(it, "rag-query-rewrite") },
                         )
-                        val rerank = providerManager.rerankModelId.value.takeIf(String::isNotBlank)?.let { id ->
-                            RerankClient("", "", id, modelRouteResolver = { router.requireModelRoute(id) }, httpClient = transport)
+                        val keywordSearcher = KeywordSearcher(vectorDao)
+                        val memoryLock = Any()
+                        var cachedMemory: MemoryManager? = null
+                        fun currentMemory(): MemoryManager = synchronized(memoryLock) {
+                            val configuration = loadConfig()
+                            val current = cachedMemory
+                            if (current != null && current.ragConfig == configuration) {
+                                return@synchronized current
+                            }
+                            // 调用方可跨检索复用同一个管理器，重排请求发出前再解析当前模型。
+                            val rerank = RerankClient(
+                                "", "", "", maxPerCall = configuration.rerankMaxPerCall, httpClient = transport,
+                                modelRouteResolver = {
+                                    val modelId = providerManager.rerankModelId.value
+                                    check(modelId.isNotBlank()) { "尚未配置重排模型" }
+                                    router.requireModelRoute(modelId)
+                                },
+                            )
+                            val updated = MemoryManager(store, keywordSearcher, graphStore, embedding, rerank, rewrite, configuration)
+                            cachedMemory = updated
+                            updated
                         }
-                        val memory = MemoryManager(
-                            store, KeywordSearcher(vectorDao), graphStore, embedding, rerank, rewrite, config,
-                        )
                         val kgRequests = KgRequestClient(
                             router = router,
                             protocolFactory = { route ->
@@ -258,24 +276,27 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             },
                             usageStore = PreferencesKgUsageStore(preferences.open("kg_usage")),
                         )
-                        val extraction = kgSettings()
-                        val graph = GraphExtractor(
-                            requestClient = kgRequests,
-                            graphStore = graphStore,
-                            modelId = extraction.modelId,
-                            systemPrompt = extraction.systemPrompt,
-                            chunkSize = config.kgWindowChars.coerceIn(2000, 128000),
-                            timeoutMs = config.kgExtractionTimeoutSeconds.coerceIn(5, 300) * 1000L,
-                            checkpointRoot = paths.cacheDir.resolve("kg_extraction_checkpoint"),
-                            budgetRoot = paths.filesDir.resolve("kg_extraction_budgets"),
-                            budget = KgExtractionBudget.from(config),
-                            concurrency = config.kgConcurrency.coerceIn(1, 8),
-                            gleaningPasses = config.kgGleaningPasses.coerceIn(0, 2),
-                            modelLimits = {
-                                providerManager.providerModels.value.firstOrNull { it.id == extraction.modelId }
-                                    ?.let { KgModelLimits(it.maxOutputTokens, it.contextLength) }
-                            },
-                        )
+                        fun graphExtractor(configuration: RagConfiguration): GraphExtractor {
+                            val extraction = kgSettings(configuration)
+                            return GraphExtractor(
+                                requestClient = kgRequests,
+                                graphStore = graphStore,
+                                modelId = extraction.modelId,
+                                systemPrompt = extraction.systemPrompt,
+                                chunkSize = configuration.kgWindowChars.coerceIn(2000, 128000),
+                                timeoutMs = configuration.kgExtractionTimeoutSeconds.coerceIn(5, 300) * 1000L,
+                                checkpointRoot = paths.cacheDir.resolve("kg_extraction_checkpoint"),
+                                budgetRoot = paths.filesDir.resolve("kg_extraction_budgets"),
+                                budget = KgExtractionBudget.from(configuration),
+                                concurrency = configuration.kgConcurrency.coerceIn(1, 8),
+                                gleaningPasses = configuration.kgGleaningPasses.coerceIn(0, 2),
+                                modelLimits = {
+                                    providerManager.providerModels.value.firstOrNull { it.id == extraction.modelId }
+                                        ?.let { KgModelLimits(it.maxOutputTokens, it.contextLength) }
+                                },
+                            )
+                        }
+                        val graph = graphExtractor(config)
                         val documents = RoomDocumentIndexService(
                             database = database,
                             executionGate = sessionGate,
@@ -284,8 +305,9 @@ class DesktopWave3RagLibraryRuntime private constructor(
                                 fileEntryDao = fileDao,
                                 embeddingClient = embedding,
                                 ragConfig = config,
-                                graphCandidateBuilder = GraphExtractorKnowledgeGraphCandidateBuilder(graph),
                                 checkpointRoot = paths.cacheDir.resolve("embedding_checkpoint"),
+                                liveRagConfig = ::loadConfig,
+                                liveGraphCandidate = { GraphExtractorKnowledgeGraphCandidateBuilder(graphExtractor(it)) },
                             ),
                         )
                         val stats = SessionGraphStats(preferences.open(SessionGraphStats.PREFERENCES_NAME))
@@ -296,10 +318,11 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             vectorDao = vectorDao,
                             vectorizationTaskDao = taskDao,
                             ragConfig = config,
+                            liveRagConfig = ::loadConfig,
                             fileEntryDao = fileDao,
                             documentIndexService = documents,
                             executionGate = sessionGate,
-                            sessionGraph = RoomSessionGraphProcessor({ database }, { graph }, stats),
+                            sessionGraph = RoomSessionGraphProcessor({ database }, { graphExtractor(loadConfig()) }, stats),
                             sessionState = RoomSessionStateProcessor(
                                 databaseProvider = { database },
                                 requestClient = { kgRequests },
@@ -322,11 +345,11 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             },
                         )
                         val indexer = LibraryDocumentIndexer({ queue }, taskDao, fileDao, sessionGate) {
-                            config.enableKnowledgeGraph
+                            loadConfig().enableKnowledgeGraph
                         }
                         val library = LibraryKnowledgeModule.create(
                             database, ensureLibraryRoot, queue.state, paths.cacheDir, indexer, settings, ragSettings,
-                            sessionGate, { graph }, providerManager::getMainConfiguredModelId,
+                            sessionGate, { graphExtractor(loadConfig()) }, providerManager::getMainConfiguredModelId,
                             { id -> providerManager.providerModels.value.firstOrNull { it.id == id }?.name }, labels,
                         )
                         val ask = DefaultLibraryAskService(RoomLibraryAskBackend(
@@ -335,7 +358,7 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             preferences = settings,
                             embedding = { embedding },
                             embeddingSlotChanges = localEngine?.embeddingSlot?.map { Unit } ?: flowOf(Unit),
-                            memoryManager = { memory },
+                            memoryManager = ::currentMemory,
                             memories = memories,
                             citations = RoomKnowledgeCitationRepository(database),
                             answerStream = { modelId, prompt ->
@@ -349,9 +372,18 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             memoryLocation = { memoryLocation },
                             entityLocation = { String.format(Locale.getDefault(), entityLocation, it) },
                         ))
+                        val extraction = kgSettings(config)
                         val microGraph = MicroGraphExtractor(
                             kgRequests, graphStore, database.kgJitCacheDao(), extraction.modelId, extraction.systemPrompt,
                             executionGate = sessionGate, maxOutputTokens = config.kgRequestMaxOutputTokens,
+                            liveConfiguration = {
+                                val current = loadConfig()
+                                val settings = kgSettings(current)
+                                MicroGraphExtractor.Configuration(
+                                    settings.modelId, settings.systemPrompt,
+                                    current.kgExtractionTimeoutSeconds.coerceIn(5, 300) * 1000L, current.kgRequestMaxOutputTokens,
+                                )
+                            },
                         ).also { startedMicroGraph = it }
                         val artifacts = RoomDocumentArtifacts(database)
                         val graphEnabled = { loadConfig().kgSessionExtractionEnabled }
@@ -365,7 +397,7 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             longTermMemoryRepository = memories,
                             longTermMemoryAccess = memoryAccess,
                             knowledgeCatalog = RoomKnowledgeCatalog(database, visibleMounts),
-                            memoryManager = memory,
+                            currentMemoryManager = ::currentMemory,
                             documentIndexService = documents,
                             openIndexCoordinator = ::openIndexCoordinator,
                             vectorizationQueue = queue,
@@ -375,7 +407,7 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             workspaceIndexCleaner = WorkspaceIndexCleaner { root, id, tags ->
                                 database.runInDatabaseTransaction { artifacts.clear(root, id, tags) }
                             },
-                            ragProvider = MemoryManagerRagAdapter(memory),
+                            ragProvider = MemoryManagerRagAdapter(::currentMemory),
                             kgProvider = PersistentGraphKgProvider(graphStore, MicroGraphKgAdapter(microGraph), ::loadConfig),
                             imageService = ImageService(embedding, store, RecursiveCharacterTextSplitter(800, 100)),
                             embeddingSetupHint = EmbeddingSetupHint(preferences.open(EmbeddingSetupHint.PREFERENCES_NAME)),
@@ -383,13 +415,18 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             sessionStateScheduler = sessionState,
                             sessionGraphScheduler = sessionGraph,
                             conversationMemoryLifecycle = RoomConversationMemoryLifecycle(
-                                { database }, memory::addTurnToMemory, sessionGraph = sessionGraph, sessionState = sessionState,
+                                { database },
+                                { session, user, assistant, userId, assistantId ->
+                                    currentMemory().addTurnToMemory(session, user, assistant, userId, assistantId)
+                                },
+                                sessionGraph = sessionGraph, sessionState = sessionState,
                             ),
                             embeddingSpaceKey = embedding::vectorSpaceKey,
                             workspaceDeletion = WorkspaceDeletionTransaction(database),
                             microGraph = microGraph,
                             ownedHttp = ownedHttp,
                         )
+                        runtime.conversationMemoryLifecycle.purgeExpired()
                         queue.resumeInterruptedTasks().getOrThrow()
                         assembled = runtime
                         runtime

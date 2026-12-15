@@ -4,6 +4,7 @@ import com.promenar.infinity.platform.KeyValueStore
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
 import com.promenar.infinity.ui.wallpaper.WallpaperSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.launch
 class ThemePreferenceStore(
     private val preferences: KeyValueStore,
     observeScope: CoroutineScope? = null,
+    remoteChanges: Flow<Long>? = null,
 ) {
     companion object {
         const val MODE_KEY = "theme_mode"
@@ -102,9 +104,10 @@ class ThemePreferenceStore(
 
     init {
         observeScope?.launch {
-            preferences.observeKeys().collect { key ->
-                onPreferenceKeyChanged(key)
-            }
+            preferences.observeKeys().collect(::onPreferenceKeyChanged)
+        }
+        if (remoteChanges != null) observeScope?.launch {
+            remoteChanges.collect { onPreferenceKeyChanged(null) }
         }
     }
 

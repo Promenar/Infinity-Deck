@@ -28,7 +28,6 @@ import com.promenar.infinity.data.files.userSkillsBackend
 import com.promenar.infinity.data.library.ask.RoomKnowledgeCitationRepository
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.ExternalMountEntity
-import com.promenar.infinity.data.local.db.entity.ExternalSnapshotEntity
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.rag.GraphExtractor
 import com.promenar.infinity.data.rag.GraphStore
@@ -61,6 +60,7 @@ import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.WorkspaceLibrary
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.desktop.DesktopMountSnapshots
 import com.promenar.infinity.domain.files.FileOpCode
 import com.promenar.infinity.domain.files.FileOpException
 import com.promenar.infinity.domain.storage.ExternalFolderBackend
@@ -83,7 +83,6 @@ import com.promenar.infinity.domain.storage.SftpRemoteMountSpec
 import com.promenar.infinity.domain.storage.SftpRemoteProbeResult
 import com.promenar.infinity.domain.usecase.RagConfigPersistence
 import com.promenar.infinity.infra.util.Sha256Utils
-import com.promenar.infinity.platform.MimeTypes
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 import java.io.IOException
@@ -525,6 +524,7 @@ private class DesktopLibraryExternalFolderManager(
     private val sshRuntime: SshRuntime,
 ) : IExternalFolderManager {
     private val dao = graph.database.externalMountDao()
+    private val snapshots = DesktopMountSnapshots(graph.database, graph.indexedWorkspace)
     private val mutex = Mutex()
 
     private data class ResolvedTarget(
@@ -695,45 +695,13 @@ private class DesktopLibraryExternalFolderManager(
     override suspend fun importSnapshot(sessionId: String, workspaceRootUuid: String, virtualPath: String): String =
         withContext(Dispatchers.IO) {
             val target = resolveTarget(sessionId, virtualPath, writing = false)
-            val stat = target.backend.stat(target.relativePath)
-                ?: throw ExternalFolderException("NOT_FOUND", "源文件不存在")
-            if (stat.isDirectory) throw ExternalFolderException("INVALID_PATH", "仅支持导入单个文件快照")
-            val bytes = target.backend.read(target.relativePath, 16L * 1024 * 1024)
-            val name = stat.name.ifBlank { target.relativePath.substringAfterLast('/') }
-            val fileUuid = UUID.randomUUID().toString()
-            val entry = graph.indexedWorkspace.createFileInWorkspaceStreaming(
-                workspaceRootUuid = workspaceRootUuid,
-                uuid = fileUuid,
-                name = name,
-                mimeType = MimeTypes.fromFileName(name) ?: "application/octet-stream",
-                parentUuid = workspaceRootUuid,
-                materializedPath = "/$name",
-                maxBytes = bytes.size.toLong().coerceAtLeast(1L),
-            ) { output ->
-                output.write(bytes)
-            }
-            graph.indexedWorkspace.confirmCreatedEntry(workspaceRootUuid, entry.uuid)
-            dao.putSnapshot(
-                ExternalSnapshotEntity(
-                    mountId = target.mount.id,
-                    sourcePath = target.relativePath,
-                    workspaceRootUuid = workspaceRootUuid,
-                    fileUuid = entry.uuid,
-                    sourceModified = stat.lastModified,
-                    contentHash = Sha256Utils.hash(bytes),
-                    importedAt = System.currentTimeMillis(),
-                ),
-            )
-            entry.uuid
+            snapshots.create(target.mount, target.relativePath, target.backend, workspaceRootUuid, 16L * 1024 * 1024)
         }
 
     override suspend fun snapshotChanged(sessionId: String, virtualPath: String): Boolean =
         withContext(Dispatchers.IO) {
             val target = resolveTarget(sessionId, virtualPath, writing = false)
-            val snapshots = dao.snapshots(target.mount.id, target.relativePath)
-            val latest = snapshots.maxByOrNull { it.importedAt } ?: return@withContext false
-            val stat = target.backend.stat(target.relativePath) ?: return@withContext true
-            stat.lastModified != latest.sourceModified
+            snapshots.changed(target.mount, target.relativePath, target.backend)
         }
 
     fun backend(sessionId: String, mountIds: Map<String, String> = emptyMap()): ExternalFolderBackend =

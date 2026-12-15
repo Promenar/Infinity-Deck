@@ -180,17 +180,33 @@ class RetrievalScopeResolver(private val database: InfinityDatabase) {
 }
 
 /** 按范围读取对话记忆或摘要向量（doc_id 为空的行）。 */
-internal suspend fun VectorDao.conversationRows(reach: ConversationReach, type: String): List<VectorEntity> = when (reach) {
+internal suspend fun VectorDao.conversationRows(
+    reach: ConversationReach,
+    type: String,
+    excludedMessageIds: Set<String> = emptySet(),
+): List<VectorEntity> = when (reach) {
     is ConversationReach.Session -> getConversationBySession(type, reach.sessionId)
     is ConversationReach.Agent -> getConversationByAgent(type, reach.agentId)
     is ConversationReach.SharedAgents -> getConversationBySharedAgents(type, reach.agentId, reach.privateAgentIds.toList())
-}
+}.withoutExcludedConversationRows(excludedMessageIds)
 
-internal suspend fun VectorDao.conversationFts(reach: ConversationReach, query: String): List<VectorEntity> = when (reach) {
+internal suspend fun VectorDao.conversationFts(
+    reach: ConversationReach,
+    query: String,
+    excludedMessageIds: Set<String> = emptySet(),
+): List<VectorEntity> = when (reach) {
     is ConversationReach.Session -> searchFtsConversationBySession(query, reach.sessionId)
     is ConversationReach.Agent -> searchFtsConversationByAgent(query, reach.agentId)
     is ConversationReach.SharedAgents -> searchFtsConversationBySharedAgents(query, reach.agentId, reach.privateAgentIds.toList())
-}
+}.withoutExcludedConversationRows(excludedMessageIds)
+
+/** 候选已按 DAO 的存活规则读取，替换排除在评分和限额前生效。 */
+private fun List<VectorEntity>.withoutExcludedConversationRows(excludedMessageIds: Set<String>): List<VectorEntity> =
+    if (excludedMessageIds.isEmpty()) this else filterNot { it.hasExcludedMessage(excludedMessageIds) }
+
+internal fun VectorEntity.hasExcludedMessage(excludedMessageIds: Set<String>): Boolean =
+    startMessageId?.let(excludedMessageIds::contains) == true ||
+        endMessageId?.let(excludedMessageIds::contains) == true
 
 internal suspend fun VectorDao.documentRows(reach: DocumentReach): List<VectorEntity> = when (reach) {
     DocumentReach.All -> getAllDocuments()

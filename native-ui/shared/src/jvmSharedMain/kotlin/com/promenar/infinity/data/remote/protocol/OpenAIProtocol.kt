@@ -104,30 +104,25 @@ class OpenAIProtocol(
                 val channel = response.body<ByteReadChannel>()
                 activeChannel = channel
                 channel.observeFirstByte(request.latencyTrace)
-                val sb = StringBuilder()
+                val frames = ProtocolStreamReader(channel)
                 var completionReason: CompletionReason? = null
                 var sawDone = false
                 var failed = false
 
-                while (!channel.isClosedForRead) {
-                    sb.clear()
-                    val readSuccess = channel.readUTF8LineTo(sb, 1_048_576)
-                    if (!readSuccess) break
-
-                    val line = sb.toString().trim()
-                    if (line.isEmpty()) continue
-
-                    if (line.trimStart().startsWith('<')) {
-                        send(StreamChunk.Error(
-                            code = com.promenar.infinity.domain.generation.GenerationFailureCode.SERVER,
-                            retryable = false,
-                            technical = "Received HTML response instead of JSON stream.",
-                        ))
-                        failed = true
-                        break
+                while (true) {
+                    val data = when (val frame = frames.next()) {
+                        null -> break
+                        ProtocolStreamFrame.Html -> {
+                            send(StreamChunk.Error(
+                                code = com.promenar.infinity.domain.generation.GenerationFailureCode.SERVER,
+                                retryable = false,
+                                technical = "Received HTML response instead of JSON stream.",
+                            ))
+                            failed = true
+                            break
+                        }
+                        is ProtocolStreamFrame.Data -> frame.value
                     }
-
-                    val data = extractSseData(line) ?: continue
                     if (data.trim() == "[DONE]") {
                         sawDone = true
                         break
@@ -527,12 +522,6 @@ class OpenAIProtocol(
             toolCalls = toolCalls.ifEmpty { null },
             usage = usage
         )
-    }
-
-    private fun extractSseData(line: String): String? {
-        if (line.startsWith("data: ")) return line.substring(6)
-        if (line.startsWith("data:")) return line.substring(5)
-        return null
     }
 
     private fun cleanSpecialTokens(text: String): String {

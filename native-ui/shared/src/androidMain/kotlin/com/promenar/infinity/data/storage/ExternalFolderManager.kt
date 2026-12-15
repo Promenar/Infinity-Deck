@@ -39,6 +39,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 
+private const val MAX_EXTERNAL_SNAPSHOT_BYTES = 8L * 1024 * 1024
+
 /** 挂载独立于私有工作区的日志与文件身份；所有外部 I/O 均在 IO 调度器执行。 */
 class ExternalFolderManager(
     private val context: Context,
@@ -633,14 +635,14 @@ class ExternalFolderManager(
             if (original.isDirectory) fail("IS_DIRECTORY", "请选择单个文件加入资料")
             val mime = externalSnapshotMime(original.name)
             if (mime !in com.promenar.infinity.share.core.SharedFileImporter.SUPPORTED_MIME_TYPES) fail("UNSUPPORTED", "资料支持 TXT、Markdown、CSV、JSON、HTML、PDF、DOC 和 DOCX")
-            val bytes = read(sessionId, virtualPath, 8L * 1024 * 1024)
+            val bytes = read(sessionId, virtualPath, MAX_EXTERNAL_SNAPSHOT_BYTES)
             val after = entry(sessionId, virtualPath) ?: fail("UNAVAILABLE", "读取后来源不可用")
             if (after.uuid != original.uuid || after.updatedAt != original.updatedAt || after.sizeBytes != original.sizeBytes || after.hash.isNotEmpty() && after.hash != externalSha256(bytes)) fail("CONFLICT", "读取期间源文件发生变化，请重试")
             val uuid = UUID.randomUUID().toString()
             val safeName = "${mount.alias.ifEmpty { "workspace" }}-${uuid.take(8)}-${original.name}"
             val created = workspace.createFileInWorkspaceStreaming(
                 workspaceRootUuid, uuid, safeName, mime,
-                workspaceRootUuid, "/$safeName", 8L * 1024 * 1024,
+                workspaceRootUuid, "/$safeName", MAX_EXTERNAL_SNAPSHOT_BYTES,
             ) { it.write(bytes) }
             try {
                 indexEvents.publish(FileIndexEvent.Changed(workspaceRootUuid, uuid, created.hash, created.updatedAt.coerceAtLeast(1)))
@@ -657,8 +659,22 @@ class ExternalFolderManager(
     }
     override suspend fun snapshotChanged(sessionId: String, virtualPath: String): Boolean = withContext(Dispatchers.IO) {
         val (mount, relative) = resolve(sessionId, virtualPath)
-        val snapshots = dao.snapshots(mount.id, relative)
-        if (snapshots.isEmpty()) false else snapshots.any { it.sourceModified != entry(sessionId, virtualPath)?.updatedAt }
+        val latest = dao.snapshots(mount.id, relative).maxByOrNull { it.importedAt } ?: return@withContext false
+        access(sessionId, virtualPath, resolved = mount to relative) { _, backend, path ->
+            val stat = backend.stat(path) ?: return@access true
+            if (stat.isDirectory || stat.lastModified != latest.sourceModified || stat.size > MAX_EXTERNAL_SNAPSHOT_BYTES) {
+                return@access true
+            }
+            if (latest.contentHash.isBlank()) return@access false
+            // 快照保存的是导入时的内容哈希，重新读取可识别同大小、同修改时间的覆盖。
+            val bytes = try {
+                backend.read(path, MAX_EXTERNAL_SNAPSHOT_BYTES)
+            } catch (failure: ExternalFolderException) {
+                if (failure.code == "TOO_LARGE" || failure.code == "NOT_FOUND") return@access true
+                throw failure
+            }
+            externalSha256(bytes) != latest.contentHash
+        }
     }
 
     internal suspend fun moveKnowledgeDocument(sessionId: String, source: String, target: String, expectedHash: String?) =

@@ -226,7 +226,9 @@ class DesktopWave3RagLibraryTest {
                         assertEquals(file.uuid, runtime.vectorRepository.search("guide", 3, SearchFilters()).first().documentId)
                         assertTrue(runtime.libraryAskService.keywordSearch("guide", AskScope.AllIndexed, 5).any { it.documentId == file.uuid })
                         assertEquals("Library indexing keeps the guide searchable.", runtime.libraryKnowledgeSource.body(file.uuid)?.text)
-                        assertTrue(runtime.memorySearchPort === runtime.memoryManager)
+                        // memorySearchPort 动态委托到当前 MemoryManager，配置热切换时始终读最新实例。
+                        assertNotNull(runtime.memorySearchPort)
+                        assertNotNull(runtime.memoryManager)
                         assertTrue(runtime.longTermMemoryPort === runtime.longTermMemoryAccess)
                         assertTrue(runtime.graphStatePort.isGraphIssue(VectorizationQueue.KG_CONFIRMATION_REQUIRED))
                         runtime.workspaceIndexCleaner.clear(root.uuid, file.uuid, true)

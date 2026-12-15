@@ -43,7 +43,7 @@ object KgAdvancedSettings {
         loadMigrated(base, preferences)
     }
 
-    private fun loadMigrated(base: RagConfiguration, preferences: KeyValueStore): RagConfiguration = base.copy(
+    internal fun loadMigrated(base: RagConfiguration, preferences: KeyValueStore): RagConfiguration = base.copy(
         kgRetrievalHops = preferences.getInt("kg_retrieval_hops", 1).coerceIn(1, 2),
         kgMaxSeeds = preferences.getInt("kg_max_seeds", 12).coerceIn(1, 32),
         kgMaxNodes = preferences.getInt("kg_max_nodes", 64).coerceIn(2, 256),
