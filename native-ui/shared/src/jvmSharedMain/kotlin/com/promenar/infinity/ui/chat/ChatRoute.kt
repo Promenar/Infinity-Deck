@@ -722,6 +722,7 @@ private fun SharedChatRouteBody(
         }
     }
     var activeOverlayToken by rememberSaveable { mutableStateOf<String?>(null) }
+    var externalTurnAnchorRequest by remember(sessionId) { mutableStateOf<ChatTurnAnchorRequest?>(null) }
     val popoverAnchors = remember { ChatPopoverAnchors() }
     val wideWindow = rememberInfinityWideWindow()
     // 媒体不可用占位请求定位的工作区目录；资源管理器打开后消费。
@@ -1508,6 +1509,7 @@ private fun SharedChatRouteBody(
                         collapseFinishedTurns = themePreferences.collapseFinishedTurns,
                         turnTopAnchorEnabled = themePreferences.turnTopAnchorEnabled,
                         streamScrollMode = themePreferences.resolveStreamScrollMode(toolsEnabled),
+                        turnAnchorExternalRequest = externalTurnAnchorRequest,
                         turnGraphStates = turnGraphStates,
                         composerQueue = composerQueue,
                         touchLocked = touchLocked,
@@ -1822,6 +1824,16 @@ private fun SharedChatRouteBody(
             message = stringResource(Res.string.chat_confirm_truncate_message),
             confirmText = stringResource(Res.string.common_btn_confirm),
             onConfirm = {
+                val targetIdx = uiState.messages.indexOfFirst { it.id == truncateOverlay.messageId }
+                val targetUserKey = if (targetIdx >= 0) {
+                    uiState.messages.take(targetIdx + 1).lastOrNull { it.role == MessageRole.USER }?.id
+                } else {
+                    null
+                }
+                externalTurnAnchorRequest = ChatTurnAnchorRequest(
+                    nonce = (externalTurnAnchorRequest?.nonce ?: 0) + 1,
+                    userGroupKey = targetUserKey,
+                )
                 chatViewModel.regenerateMessage(truncateOverlay.messageId)
                 activeOverlayToken = null
             },

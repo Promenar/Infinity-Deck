@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.123.3-beta] - 2026-12-16
+
+- **对话新消息顶锚展开失效与沉入输入框浮岛下方彻底修复（Android + macOS 双端共享，Room 保持 v42 零迁移）**：
+  - **解耦顶锚状态同步与滚动执行**：在 [ChatTurnAnchorPolicy.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/ChatTurnAnchorPolicy.kt) 新增 `TurnAnchorScrollCommand`、`ChatTurnAnchorRequest` 与独立可组合宿主 `ChatTurnAnchorScrollEffect`，将 [ChatScreen.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/ChatScreen.kt) 中原本耦合在 `presentGroupKeySet` / `isGenerating` 键下的顶锚滚动彻底拆分；修复发送消息、编辑重发、重新生成与重试时，因几毫秒后助手占位消息落库更新 `presentGroupKeySet` 导致正在等待布局的顶锚滚动被取消、纯对话模式置为 `READING_HOLD` 后新消息与回复直接沉在悬浮输入框浮岛下方、以及智能体模式尾随监听抢跑拉回底部的问题；并在顶锚指令待执行期间暂停尾随抢滚与回底按钮瞬闪，滚入后再做一次实测贴位校正。
+  - **修复贴底发送垫高误清零、回底判定口径与截断重生成确认时序**：修正 `resolveTurnTopAnchorCushionPx` 在新提问已落在浮岛背后但助手占位被挤出视口底边时误判本轮已超一屏而清零尾垫导致无滚动余量的缺陷；新增 `isChatContentScrolledAway` 统一扣除 `afterContentPadding`，修复消息沉入浮岛下方近 180dp 仍不出现回底按钮的问题；在 [ChatRoute.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/chat/ChatRoute.kt) 将含后续回合的历史消息重生成顶锚延后至截断弹窗确认后经 `turnAnchorExternalRequest` 触发，避免取消弹窗误滚。
+  - **双端自动化回归覆盖**：在 [ChatTurnAnchorScrollTest.kt](native-ui/shared/src/desktopTest/kotlin/com/promenar/infinity/ui/chat/ChatTurnAnchorScrollTest.kt) 新增 6 项基于真实 `ImageComposeScene` 像素坐标的滚动回归测试（覆盖分步插入用户/助手消息、纯对话与智能体双模式、贴底多行长提问、关闭顶锚不沉底、历史会话重进与空闲态跨端同步、以及截断重生成确认），扩充 [ChatTurnAnchorPolicyTest.kt](native-ui/shared/src/androidHostTest/kotlin/com/promenar/infinity/ui/chat/ChatTurnAnchorPolicyTest.kt) 与 [ChatRenderStateContractTest.kt](native-ui/shared/src/androidHostTest/kotlin/com/promenar/infinity/ui/chat/ChatRenderStateContractTest.kt)。
+
 ## [0.123.2-beta] - 2026-12-16
 
 - **剧场宽屏右侧检视器状态按房间持久化（折叠屏内屏 + 平板 + macOS 桌面共享，Room 保持 v42 零迁移）**：
