@@ -39,4 +39,5 @@ internal fun buildAndroidTheaterHost(app: InfinityApplication): TheaterHostDepen
         draftPersistScope = app.theaterDraftPersistScope,
         stagingCacheDir = app.cacheDir,
         copyToClipboard = { text -> copyToClipboard(app, text) },
+        inspectorPreferenceStore = app.theaterInspectorPreferenceStore,
     )

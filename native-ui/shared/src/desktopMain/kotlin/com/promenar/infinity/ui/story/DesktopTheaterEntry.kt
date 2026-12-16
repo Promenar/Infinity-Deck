@@ -194,6 +194,7 @@ internal class DesktopTheaterRuntimeHost(
         onRoomDeletionFinished = { id ->
             graphService.evictSession(id)
             if (::roomOrchestrator.isInitialized) roomOrchestrator.endRoomDeletion(id)
+            graph.theaterInspectorPreferenceStore.deleteRoom(id)
         },
         externalKnowledgeService = externalKnowledgeService,
         graph = graphService,
@@ -285,6 +286,7 @@ internal class DesktopTheaterRuntimeHost(
         draftPersistScope = scope,
         stagingCacheDir = graph.paths.cachesDir,
         copyToClipboard = copyToClipboard,
+        inspectorPreferenceStore = graph.theaterInspectorPreferenceStore,
     )
 
     override fun close() {

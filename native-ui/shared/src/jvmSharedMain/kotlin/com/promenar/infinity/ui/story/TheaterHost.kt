@@ -49,6 +49,7 @@ internal class TheaterHostDependencies(
     val draftPersistScope: CoroutineScope,
     val stagingCacheDir: File,
     val copyToClipboard: (String) -> Unit,
+    val inspectorPreferenceStore: TheaterInspectorPreferenceStore? = null,
 )
 
 internal val LocalTheaterHostDependencies = staticCompositionLocalOf<TheaterHostDependencies?> { null }

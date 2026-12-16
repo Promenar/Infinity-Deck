@@ -167,7 +167,14 @@ class DesktopAppGraph private constructor(
     internal val storyCatalogRepository = StoryCatalogRepository(
         database, paths.portraitsDir.resolve("avatars"), storyPortraitStore,
     )
-    internal val storyRoomManager = StoryRoomManager(database, storyCatalogRepository)
+    internal val theaterInspectorPreferenceStore = com.promenar.infinity.ui.story.TheaterInspectorPreferenceStore(
+        preferences.open(com.promenar.infinity.ui.story.TheaterInspectorPreferenceStore.PREFS_NAME),
+    )
+    internal val storyRoomManager = StoryRoomManager(
+        database,
+        storyCatalogRepository,
+        onRoomDeletionFinished = { id -> theaterInspectorPreferenceStore.deleteRoom(id) },
+    )
     internal val storyAccessPolicy = StoryAccessPolicy(database)
     internal val storyRunStore = StoryRunStore(database, storyAccessPolicy, System::currentTimeMillis)
     internal val storySnapshotService = StoryRoomSnapshotService(database, access = storyAccessPolicy)

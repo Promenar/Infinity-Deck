@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.123.2-beta] - 2026-12-16
+
+- **剧场宽屏右侧检视器状态按房间持久化（折叠屏内屏 + 平板 + macOS 桌面共享，Room 保持 v42 零迁移）**：
+  - 新增 [TheaterInspectorPreferenceStore.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/story/TheaterInspectorPreferenceStore.kt) 并在 [BackupPreferencePolicy.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/data/backup/BackupPreferencePolicy.kt) 的 `infinity_ui_state` 本机状态命名空间登记 `theater_inspector_room_states`（不随跨设备备份迁移），按剧场房间独立持久化宽屏检视器展开态与上次停留页签（状态 / 演员 / 图谱 / 设置），支持 200 房间 LRU 淘汰与损坏 JSON 安全降级；
+  - 经 [TheaterHost.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/story/TheaterHost.kt)、[InfinityApplication.kt](native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/InfinityApplication.kt)、[TheaterHostAndroid.kt](native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterHostAndroid.kt)、[DesktopAppGraph.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/desktop/DesktopAppGraph.kt) 与 [DesktopTheaterEntry.kt](native-ui/shared/src/desktopMain/kotlin/com/promenar/infinity/ui/story/DesktopTheaterEntry.kt) 接入 Android 与 macOS 双端并在删除房间时同步清理对应持久化记录；
+  - 在 [TheaterStageScreen.kt](native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/story/TheaterStageScreen.kt) 实现首帧同步无闪烁恢复与宽窄屏折合无缝衔接：退出剧场房间、切房间、切主标签页或重启应用后再进入宽屏时自动恢复该房间的开合态与页签；折叠回外屏或窗口缩窄时自动收起抽屉但不覆盖宽屏偏好，重新展开后再次恢复；新增 [TheaterInspectorPreferenceStoreTest.kt](native-ui/shared/src/androidHostTest/kotlin/com/promenar/infinity/ui/story/TheaterInspectorPreferenceStoreTest.kt)、[DesktopTheaterInspectorPreferenceTest.kt](native-ui/shared/src/desktopTest/kotlin/com/promenar/infinity/desktop/DesktopTheaterInspectorPreferenceTest.kt) 并更新 [BackupPreferenceInventoryTest.kt](native-ui/shared/src/androidHostTest/kotlin/com/promenar/infinity/data/backup/BackupPreferenceInventoryTest.kt)。
+
 ## [0.123.1-beta] - 2026-12-16
 
 - **初始化向导期局域网实时同步自动结算与自愈（Android + macOS 共享，Room 保持 v42 零迁移）**：

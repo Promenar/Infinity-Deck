@@ -54,6 +54,7 @@ import com.promenar.infinity.data.sync.realtime.resolvePrivateRealtimeOwnerRoot
 import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
 import com.promenar.infinity.data.workspace.LegacyForeignWorkspaceCleanup
 import com.promenar.infinity.platform.AndroidKeyValueStoreFactory
+import com.promenar.infinity.platform.asKeyValueStore
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.cancelAndJoin
@@ -1054,6 +1055,15 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val chatInspectorPreferenceStore: com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore by lazy {
         com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore(
             getSharedPreferences(com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore.PREFS_NAME, MODE_PRIVATE),
+        )
+    }
+
+    internal val theaterInspectorPreferenceStore: com.promenar.infinity.ui.story.TheaterInspectorPreferenceStore by lazy {
+        com.promenar.infinity.ui.story.TheaterInspectorPreferenceStore(
+            getSharedPreferences(
+                com.promenar.infinity.ui.story.TheaterInspectorPreferenceStore.PREFS_NAME,
+                MODE_PRIVATE,
+            ).asKeyValueStore(com.promenar.infinity.ui.story.TheaterInspectorPreferenceStore.PREFS_NAME),
         )
     }
 
@@ -2927,6 +2937,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             onRoomDeletionFinished = { id ->
                 storyGraphService.evictSession(id)
                 storyRoomOrchestrator.endRoomDeletion(id)
+                theaterInspectorPreferenceStore.deleteRoom(id)
             },
             externalKnowledgeService = storyExternalKnowledgeService,
         )

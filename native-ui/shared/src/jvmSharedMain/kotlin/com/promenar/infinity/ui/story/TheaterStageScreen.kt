@@ -58,6 +58,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -418,6 +419,7 @@ internal fun TheaterRoomRoute(
         Box(modifier = Modifier.fillMaxSize()) {
         TheaterStageScreen(
             roomSessionId = sessionId,
+            inspectorPreferenceStore = host.inspectorPreferenceStore,
             state = state,
             readAloudState = readAloud.uiState,
             touchLockUnlock = themePrefs.touchLockUnlock,
@@ -852,6 +854,7 @@ internal fun TheaterRoomRoute(
 @Composable
 private fun TheaterStageScreen(
     roomSessionId: String? = null,
+    inspectorPreferenceStore: TheaterInspectorPreferenceStore? = null,
     state: TheaterRoomUiState,
     readAloudState: ChatReadAloudUiState,
     touchLockUnlock: TouchLockUnlock,
@@ -999,6 +1002,7 @@ private fun TheaterStageScreen(
     // 统一三形态检视器状态（宽屏固定/覆盖卡 + 竖屏 93% 熏黑毛玻璃上滑抽屉共用）
     var inspectorOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
     var activeInspectorTab by rememberSaveable(sessionId) { mutableStateOf(TheaterInspectorTab.STATE) }
+    var wideInspectorRestored by rememberSaveable(sessionId) { mutableStateOf(false) }
     var settingsSectionTarget by remember(sessionId) { mutableStateOf(TheaterSettingsSectionTarget.NONE) }
     var settingsSectionNonce by remember(sessionId) { mutableIntStateOf(0) }
     var inspectorWidened by rememberSaveable { mutableStateOf(false) }
@@ -1428,6 +1432,69 @@ private fun TheaterStageScreen(
             // 宽屏（内屏/平板）：右缘独立 20dp 圆角悬浮/固定分栏卡片 + 收起态 24dp 可拖拽边缘条；
             // 竖屏外屏：同窗口 93% 熏黑毛玻璃上滑抽屉 + HorizontalPager 跟手横滑。
             val wideInspectorMode = LocalInfinityInspectorLayout.current || maxWidth >= 680.dp
+            var previousWideInspectorMode by remember(sessionId) { mutableStateOf(wideInspectorMode) }
+            val collapsingToNarrow = previousWideInspectorMode && !wideInspectorMode
+            val persistedWideInspectorState = remember(
+                sessionId,
+                inspectorPreferenceStore,
+                wideInspectorMode,
+                wideInspectorRestored,
+            ) {
+                if (wideInspectorMode && !wideInspectorRestored && !sessionId.isNullOrBlank()) {
+                    inspectorPreferenceStore?.read(sessionId)
+                } else {
+                    null
+                }
+            }
+            val shouldApplyPersistedWide = wideInspectorMode &&
+                !wideInspectorRestored &&
+                !inspectorOpen &&
+                persistedWideInspectorState != null
+            val effectiveInspectorOpen = when {
+                collapsingToNarrow -> false
+                shouldApplyPersistedWide -> persistedWideInspectorState.open
+                else -> inspectorOpen
+            }
+            val effectiveInspectorTab = if (shouldApplyPersistedWide) persistedWideInspectorState.tab else activeInspectorTab
+            SideEffect {
+                if (collapsingToNarrow) {
+                    // 宽屏切回窄屏（折叠外屏 / 窗口缩窄 / 展开左列表）：收起抽屉但不覆盖已保存的宽屏偏好，
+                    // 回到宽屏形态时再按该房间偏好恢复展开状态与页签。
+                    inspectorOpen = false
+                    wideInspectorRestored = false
+                } else if (wideInspectorMode && !wideInspectorRestored) {
+                    wideInspectorRestored = true
+                    if (!inspectorOpen && persistedWideInspectorState != null) {
+                        inspectorOpen = persistedWideInspectorState.open
+                        activeInspectorTab = persistedWideInspectorState.tab
+                    }
+                }
+                if (previousWideInspectorMode != wideInspectorMode) {
+                    previousWideInspectorMode = wideInspectorMode
+                }
+            }
+            val updateInspectorState: (Boolean, TheaterInspectorTab?) -> Unit = { nextOpen, nextTab ->
+                val resolvedTab = nextTab ?: effectiveInspectorTab
+                inspectorOpen = nextOpen
+                activeInspectorTab = resolvedTab
+                if (wideInspectorMode) {
+                    wideInspectorRestored = true
+                    if (!sessionId.isNullOrBlank()) {
+                        inspectorPreferenceStore?.record(sessionId, open = nextOpen, tab = resolvedTab)
+                    }
+                }
+            }
+            val selectInspectorTab: (TheaterInspectorTab) -> Unit = { tab ->
+                if (tab != effectiveInspectorTab) {
+                    activeInspectorTab = tab
+                    if (wideInspectorMode) {
+                        wideInspectorRestored = true
+                        if (!sessionId.isNullOrBlank()) {
+                            inspectorPreferenceStore?.record(sessionId, open = effectiveInspectorOpen, tab = tab)
+                        }
+                    }
+                }
+            }
             val hostMaxWidth = maxWidth
             val inspectorResize = com.promenar.infinity.ui.common.LocalInfinityInspectorResize.current
             var draggingInspectorWidth by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
@@ -1439,12 +1506,12 @@ private fun TheaterStageScreen(
                 widened = inspectorWidened,
             )
             val inspectorFloats = infinityInspectorPlacement(maxWidth, inspectorWidth) == InfinityInspectorPlacement.Float
-            val wideInspectorDockedOpen = wideInspectorMode && inspectorOpen && !inspectorFloats && inspectorHostReady
-            val wideInspectorOverlayOpen = wideInspectorMode && inspectorOpen && inspectorFloats && inspectorHostReady
-            val portraitDrawerOpen = !wideInspectorMode && inspectorOpen && inspectorHostReady
+            val wideInspectorDockedOpen = wideInspectorMode && effectiveInspectorOpen && !inspectorFloats && inspectorHostReady
+            val wideInspectorOverlayOpen = wideInspectorMode && effectiveInspectorOpen && inspectorFloats && inspectorHostReady
+            val portraitDrawerOpen = !wideInspectorMode && effectiveInspectorOpen && inspectorHostReady
             val canRestoreToDocked = inspectorWidened && infinityInspectorCanDock(maxWidth, InfinityInspectorWidth)
             val dismissWideOverlay: () -> Unit = {
-                if (canRestoreToDocked) inspectorWidened = false else inspectorOpen = false
+                if (canRestoreToDocked) inspectorWidened = false else updateInspectorState(false, null)
             }
 
             val animatedStageEndReserved by animateDpAsState(
@@ -1487,8 +1554,7 @@ private fun TheaterStageScreen(
                 }
             }
             val openInspectorAt: (TheaterInspectorTab) -> Unit = { tab ->
-                activeInspectorTab = tab
-                inspectorOpen = true
+                updateInspectorState(true, tab)
                 if (!wideInspectorMode && onToggleListPane != null && listPaneExpanded == true) {
                     onToggleListPane()
                 }
@@ -1513,10 +1579,8 @@ private fun TheaterStageScreen(
                 val tabs = TheaterInspectorTab.entries
                 val pagerState = rememberPanelTabPagerState(
                     tabs = tabs,
-                    selected = activeInspectorTab,
-                    onSelect = { tab ->
-                        if (tab != activeInspectorTab) activeInspectorTab = tab
-                    },
+                    selected = effectiveInspectorTab,
+                    onSelect = selectInspectorTab,
                     key = sessionId,
                     animateSelection = animateSwitch,
                 )
@@ -1544,7 +1608,7 @@ private fun TheaterStageScreen(
                             docked = wideInspectorMode,
                             settingsSectionTarget = settingsSectionTarget,
                             settingsSectionNonce = settingsSectionNonce,
-                            onSelectTab = { activeInspectorTab = it },
+                            onSelectTab = selectInspectorTab,
                             onSubpageOpenChanged = { inspectorSubpageOpen = it },
                             onTogglePerspective = handleTogglePerspective,
                             onRequestUnlock = { unlockConfirmOpen = true },
@@ -1642,7 +1706,7 @@ private fun TheaterStageScreen(
                             onOpenExternalKnowledgeSettings = { openSettingsSection(TheaterSettingsSectionTarget.EXTERNAL_KNOWLEDGE) },
                             onTogglePerspective = handleTogglePerspective,
                             onLockTouch = { touchLocked = true },
-                            onOpenPortraitInspector = { openInspectorAt(activeInspectorTab) },
+                            onOpenPortraitInspector = { openInspectorAt(effectiveInspectorTab) },
                             onOpenRoomSettings = { openSettingsSection(TheaterSettingsSectionTarget.NONE) },
                             onRequestUnlock = { unlockConfirmOpen = true },
                             onRequestDeleteRoom = { deleteRoomConfirmOpen = true },
@@ -2188,7 +2252,7 @@ private fun TheaterStageScreen(
                         }
                         ReportInfinityNoticeHorizontalClearance(
                             endOffset = effectiveInspectorWidth + InfinityInspectorGutter + 12.dp,
-                            enabled = inspectorOpen,
+                            enabled = effectiveInspectorOpen,
                         )
 
                         val scrimDark = MaterialTheme.infinityDomainColors.isDark
@@ -2225,7 +2289,7 @@ private fun TheaterStageScreen(
                                 .imePadding(),
                         ) {
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = inspectorOpen,
+                                visible = effectiveInspectorOpen,
                                 enter = slideInHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) { it / 3 } +
                                     fadeIn(tween(InfinityMotion.DurationShort)),
                                 exit = slideOutHorizontally(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) { it / 3 } +
@@ -2236,19 +2300,19 @@ private fun TheaterStageScreen(
                                     .width(effectiveInspectorWidth)
                                     .fillMaxHeight(),
                             ) {
-                                BackHandler(enabled = inspectorOpen && !inspectorSubpageOpen) {
-                                    inspectorOpen = false
+                                BackHandler(enabled = effectiveInspectorOpen && !inspectorSubpageOpen) {
+                                    updateInspectorState(false, null)
                                 }
                                 TheaterStageInspectorCard(
-                                    activeTab = activeInspectorTab,
-                                    onSelectTab = { activeInspectorTab = it },
+                                    activeTab = effectiveInspectorTab,
+                                    onSelectTab = selectInspectorTab,
                                     widened = inspectorWidened,
                                     onToggleWiden = {
                                         draggingInspectorWidth = null
                                         inspectorResize?.onPersistWidthDp(null)
                                         inspectorWidened = !inspectorWidened
                                     },
-                                    onCollapse = { inspectorOpen = false },
+                                    onCollapse = { updateInspectorState(false, null) },
                                     backgroundSignal = backgroundSignal,
                                     floating = inspectorFloats,
                                     frosted = inspectorFloats || showWallpaper || ambientActive,
@@ -2262,7 +2326,7 @@ private fun TheaterStageScreen(
                                     renderInspectorPager(settled)
                                 }
                             }
-                            if (inspectorResize != null && inspectorOpen && !inspectorFloats) {
+                            if (inspectorResize != null && effectiveInspectorOpen && !inspectorFloats) {
                                 com.promenar.infinity.ui.common.InfinityInspectorResizeHandle(
                                     currentWidth = effectiveInspectorWidth,
                                     windowWidth = hostMaxWidth,
@@ -2297,7 +2361,7 @@ private fun TheaterStageScreen(
                             ) {
                                 var stripHeight by remember { mutableIntStateOf(0) }
                                 androidx.compose.animation.AnimatedVisibility(
-                                    visible = !inspectorOpen,
+                                    visible = !effectiveInspectorOpen,
                                     enter = fadeIn(tween(InfinityMotion.DurationShort, delayMillis = 90)) +
                                         slideInHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) { it },
                                     exit = fadeOut(tween(InfinityMotion.DurationShort)) +
@@ -2308,11 +2372,8 @@ private fun TheaterStageScreen(
                                         .onSizeChanged { stripHeight = it.height },
                                 ) {
                                     TheaterStageInspectorStrip(
-                                        onOpenTab = { tab ->
-                                            activeInspectorTab = tab
-                                            inspectorOpen = true
-                                        },
-                                        onExpand = { inspectorOpen = true },
+                                        onOpenTab = { tab -> updateInspectorState(true, tab) },
+                                        onExpand = { updateInspectorState(true, null) },
                                         backgroundSignal = backgroundSignal,
                                         isDirectorView = state.isDirectorView,
                                         backdrop = stageBackdrop,
@@ -2371,7 +2432,7 @@ private fun TheaterStageScreen(
                                 indication = null,
                                 role = Role.Button,
                                 onClickLabel = collapseLabel,
-                                onClick = { inspectorOpen = false },
+                                onClick = { updateInspectorState(false, null) },
                             ),
                     )
                 }
@@ -2395,9 +2456,9 @@ private fun TheaterStageScreen(
                             .fillMaxHeight(0.93f),
                     ) {
                         TheaterStagePortraitDrawer(
-                            activeTab = activeInspectorTab,
-                            onSelectTab = { activeInspectorTab = it },
-                            onClose = { inspectorOpen = false },
+                            activeTab = effectiveInspectorTab,
+                            onSelectTab = selectInspectorTab,
+                            onClose = { updateInspectorState(false, null) },
                             backgroundSignal = backgroundSignal,
                             showBottomBar = !inspectorSubpageOpen,
                             backdrop = stageBackdrop,
