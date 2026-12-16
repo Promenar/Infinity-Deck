@@ -117,6 +117,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import com.promenar.infinity.ui.hub.HubDirectoryHeader
+import com.promenar.infinity.ui.hub.LocalHubDirectoryHeader
+import com.promenar.infinity.ui.hub.DesktopDirectoryHeader
+import com.promenar.infinity.ui.chat.DesktopPanelShortcuts
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.skia.Bitmap as SkiaBitmap
@@ -188,7 +193,6 @@ fun rememberDesktopCommandPaletteSnapshot(graph: DesktopAppGraph): DesktopComman
                     compareByDescending<com.promenar.infinity.data.local.db.entity.SessionEntity> { it.isPinned }
                         .thenByDescending { it.updatedAt },
                 )
-                .take(8)
                 .map { entity ->
                     DesktopPaletteSessionItem(
                         id = entity.id,
@@ -198,7 +202,6 @@ fun rememberDesktopCommandPaletteSnapshot(graph: DesktopAppGraph): DesktopComman
                 }
                 .toList()
             val roomItems = rooms
-                .take(8)
                 .map { entity ->
                     DesktopPaletteTheaterItem(
                         id = entity.id,
@@ -206,7 +209,7 @@ fun rememberDesktopCommandPaletteSnapshot(graph: DesktopAppGraph): DesktopComman
                     )
                 }
             DesktopCommandPaletteSnapshot(sessions = chatItems, theaterRooms = roomItems)
-        }
+        }.flowOn(Dispatchers.Default)
     }
     val snapshot by flow.collectAsState(initial = DesktopCommandPaletteSnapshot())
     return snapshot
@@ -266,6 +269,8 @@ fun ProvideDesktopAppEnvironment(
     graph: DesktopAppGraph,
     themePreferenceStore: ThemePreferenceStore,
     windowTitle: String? = null,
+    panelShortcuts: DesktopPanelShortcuts? = null,
+    onOpenCommands: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val capabilities = remember { defaultPlatformCapabilities() }
@@ -341,12 +346,16 @@ fun ProvideDesktopAppEnvironment(
         }
     }
 
+    val directoryHeader: HubDirectoryHeader? = if (onOpenCommands == null) null else {
+        { state, actions, create -> DesktopDirectoryHeader(state, actions, onOpenCommands, create) }
+    }
     ProvideDesktopLocaleEnvironment(graph.platformServices.localeController) {
         CompositionLocalProvider(
             LocalPlatformServices provides platformServices,
             LocalPlatformCapabilities provides capabilities,
-            com.promenar.infinity.ui.chat.LocalInspectorLayout provides remember(graph) {
-                com.promenar.infinity.ui.chat.DesktopInspectorLayout()
+            LocalHubDirectoryHeader provides directoryHeader,
+            com.promenar.infinity.ui.chat.LocalInspectorLayout provides remember(graph, panelShortcuts) {
+                com.promenar.infinity.ui.chat.DesktopInspectorLayout(panelShortcuts)
             },
             LocalPlatformUiActions provides uiActions,
             LocalPlatformLocaleController provides graph.platformServices.localeController,

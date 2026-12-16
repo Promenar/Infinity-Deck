@@ -9,6 +9,9 @@ import com.promenar.infinity.ui.chat.components.RunDetailTab
 /** 桌面端仅替换布局，任务详情、审批入口、导航和工具宿主继续由共享会话持有。 */
 internal interface InspectorLayout {
     @Composable
+    fun BindPanelShortcuts(sessionId: String, entries: List<PanelHubEntry>, terminal: (() -> Unit)?)
+
+    @Composable
     fun taskSections(
         sessionId: String?,
         messages: List<Message>,

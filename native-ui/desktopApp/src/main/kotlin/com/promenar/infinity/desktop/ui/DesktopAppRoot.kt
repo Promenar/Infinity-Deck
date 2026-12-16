@@ -1,6 +1,17 @@
 package com.promenar.infinity.desktop.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.animateFloatAsState
+import com.promenar.infinity.ui.common.FrostedChromeRole
+import com.promenar.infinity.ui.common.backdropSource
+import com.promenar.infinity.ui.common.rememberBackdropSource
+import com.promenar.infinity.ui.common.rememberFrostedChromeMaterial
+import com.promenar.infinity.ui.chat.DesktopPanelShortcuts
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,14 +30,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -36,7 +43,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicNone
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material3.Icon
@@ -50,7 +56,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +100,6 @@ import com.promenar.infinity.desktop.shell.DesktopTheaterHost
 import com.promenar.infinity.desktop.shell.ProvideDesktopAppEnvironment
 import com.promenar.infinity.desktop.shell.openDesktopLibraryMemoryRoot
 import com.promenar.infinity.desktop.shell.parseDesktopFullPaneRoute
-import com.promenar.infinity.desktop.shell.rememberDesktopCommandPaletteSnapshot
 import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
 import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
 import com.promenar.infinity.desktop.shell.toggleDesktopDarkTheme
@@ -103,21 +107,11 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_chat
-import com.promenar.infinity.resources.desktop_cmd_empty
-import com.promenar.infinity.resources.desktop_cmd_open_sync
-import com.promenar.infinity.resources.desktop_cmd_placeholder
-import com.promenar.infinity.resources.desktop_cmd_session_prefix
-import com.promenar.infinity.resources.desktop_cmd_switch_to
-import com.promenar.infinity.resources.desktop_cmd_theater_prefix
-import com.promenar.infinity.resources.desktop_cmd_toggle_theme
 import com.promenar.infinity.resources.desktop_library
-import com.promenar.infinity.resources.desktop_menu_new_chat
 import com.promenar.infinity.resources.desktop_rail_recording
 import com.promenar.infinity.resources.desktop_rail_switch_dark
 import com.promenar.infinity.resources.desktop_rail_switch_light
-import com.promenar.infinity.resources.desktop_recording
 import com.promenar.infinity.resources.desktop_settings
-import com.promenar.infinity.resources.desktop_sync
 import com.promenar.infinity.resources.desktop_theater
 import com.promenar.infinity.ui.rememberMainTabsState
 import com.promenar.infinity.ui.settings.DesktopActiveQuitDialog
@@ -282,6 +276,7 @@ internal fun DesktopAppRoot(
     )
 
     val mainTabsState = rememberMainTabsState()
+    val panelShortcuts = remember(graph) { DesktopPanelShortcuts() }
     var fullPaneDestination by remember { mutableStateOf<DesktopFullPaneDestination?>(null) }
     var openSessionRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var openSessionSeq by remember { mutableIntStateOf(0) }
@@ -424,6 +419,11 @@ internal fun DesktopAppRoot(
             graph = graph,
             themePreferenceStore = themeStore,
             windowTitle = windowTitle,
+            panelShortcuts = panelShortcuts,
+            onOpenCommands = {
+                syncPopoverVisible = false
+                onUiStateChange(uiState.copy(commandPaletteOpen = true))
+            },
         ) {
             val scheme = MaterialTheme.colorScheme
             val reduce = LocalDesktopReduceMotion.current
@@ -471,10 +471,8 @@ internal fun DesktopAppRoot(
                                     syncPopoverVisible = false
                                     true
                                 }
-                                uiState.commandPaletteOpen -> {
-                                    onUiStateChange(uiState.copy(commandPaletteOpen = false))
-                                    true
-                                }
+                                // 由快速查找处理，输入法组字期间保留按键给输入框。
+                                uiState.commandPaletteOpen -> false
                                 fullPaneDestination != null -> {
                                     fullPaneDestination = null
                                     true
@@ -506,7 +504,13 @@ internal fun DesktopAppRoot(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Row(Modifier.fillMaxSize()) {
+                    val paletteState = remember { MutableTransitionState(false) }
+                    paletteState.targetState = uiState.commandPaletteOpen
+                    val paletteGlass = rememberFrostedChromeMaterial(FrostedChromeRole.FLOATING_DRAWER)
+                    val paletteSource = rememberBackdropSource(
+                        paletteGlass.isFrosted && (paletteState.currentState || paletteState.targetState || !paletteState.isIdle),
+                    )
+                    Row(Modifier.fillMaxSize().backdropSource(paletteSource)) {
                         DesktopNavigationRail(
                             selectedWorkspace = uiState.workspace,
                             darkMode = isDark,
@@ -698,9 +702,32 @@ internal fun DesktopAppRoot(
                     )
 
                     // 全局 ⌘K 命令面板（直读真实 Room 会话与剧场房间）
-                    if (uiState.commandPaletteOpen) {
+                    AnimatedVisibility(
+                        visibleState = paletteState,
+                        enter = fadeIn(tween(if (reduce) 0 else 120)),
+                        exit = fadeOut(tween(if (reduce) 0 else 100)),
+                    ) {
+                        val session = mainTabsState.hubSessionId.takeIf {
+                            uiState.workspace == DesktopWorkspace.CHAT && fullPaneDestination == null &&
+                                mainTabsState.hubStack.size == 1
+                        }
                         DesktopCommandPaletteOverlay(
                             graph = graph,
+                            active = uiState.commandPaletteOpen,
+                            session = session,
+                            panels = panelShortcuts.panelsFor(session),
+                            onOpenPanel = { id ->
+                                if (panelShortcuts.open(session, id)) {
+                                    mainTabsState.hubDrawerOpen = false
+                                    onUiStateChange(uiState.copy(commandPaletteOpen = false))
+                                }
+                            },
+                            glass = paletteGlass,
+                            backdrop = paletteSource,
+                            modifier = Modifier.animateEnterExit(
+                                enter = scaleIn(tween(if (reduce) 0 else 150), initialScale = .978f),
+                                exit = scaleOut(tween(if (reduce) 0 else 95), targetScale = .99f),
+                            ),
                             onDismiss = { onUiStateChange(uiState.copy(commandPaletteOpen = false)) },
                             onSelectWorkspace = { ws ->
                                 fullPaneDestination = null
@@ -898,142 +925,5 @@ private fun RailItem(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
-    }
-}
-
-@Composable
-private fun DesktopCommandPaletteOverlay(
-    graph: DesktopAppGraph,
-    onDismiss: () -> Unit,
-    onSelectWorkspace: (DesktopWorkspace) -> Unit,
-    onCreateNewChat: () -> Unit,
-    onSelectChatSession: (String) -> Unit,
-    onSelectTheaterRoom: (String) -> Unit,
-    onToggleDark: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val snapshot = rememberDesktopCommandPaletteSnapshot(graph)
-    var query by remember { mutableStateOf("") }
-    val currentSelectWorkspace by rememberUpdatedState(onSelectWorkspace)
-    val currentCreateNewChat by rememberUpdatedState(onCreateNewChat)
-    val currentSelectChatSession by rememberUpdatedState(onSelectChatSession)
-    val currentSelectTheaterRoom by rememberUpdatedState(onSelectTheaterRoom)
-    val currentToggleDark by rememberUpdatedState(onToggleDark)
-
-    val newChatText = stringResource(Res.string.desktop_menu_new_chat)
-    val switchChatText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_chat))
-    val switchTheaterText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_theater))
-    val switchLibraryText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_library))
-    val switchSettingsText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_settings))
-    val switchRecordingText = stringResource(Res.string.desktop_cmd_switch_to, stringResource(Res.string.desktop_recording))
-    val openSyncText = stringResource(Res.string.desktop_cmd_open_sync)
-    val syncBadgeText = stringResource(Res.string.desktop_sync)
-    val toggleThemeText = stringResource(Res.string.desktop_cmd_toggle_theme)
-    val theaterBadgeText = stringResource(Res.string.desktop_theater)
-    val sessionLabels = snapshot.sessions.take(5).map { s ->
-        Triple(stringResource(Res.string.desktop_cmd_session_prefix, s.title), s.agentName) {
-            currentSelectChatSession(s.id)
-        }
-    }
-    val roomLabels = snapshot.theaterRooms.take(5).map { r ->
-        Triple(stringResource(Res.string.desktop_cmd_theater_prefix, r.title), theaterBadgeText) {
-            currentSelectTheaterRoom(r.id)
-        }
-    }
-
-    val commands = remember(
-        query,
-        newChatText,
-        switchChatText,
-        switchTheaterText,
-        switchLibraryText,
-        switchSettingsText,
-        switchRecordingText,
-        openSyncText,
-        syncBadgeText,
-        toggleThemeText,
-        sessionLabels,
-        roomLabels,
-    ) {
-        val base = listOf(
-            Triple(newChatText, "⌘N") { currentCreateNewChat() },
-            Triple(switchChatText, "⌘1") { currentSelectWorkspace(DesktopWorkspace.CHAT) },
-            Triple(switchTheaterText, "⌘2") { currentSelectWorkspace(DesktopWorkspace.THEATER) },
-            Triple(switchLibraryText, "⌘3") { currentSelectWorkspace(DesktopWorkspace.LIBRARY) },
-            Triple(switchSettingsText, "⌘4") { currentSelectWorkspace(DesktopWorkspace.SETTINGS) },
-            Triple(switchRecordingText, "⌘5") { currentSelectWorkspace(DesktopWorkspace.RECORDING) },
-            Triple(openSyncText, syncBadgeText) { currentSelectWorkspace(DesktopWorkspace.SYNC) },
-            Triple(toggleThemeText, "⌘⇧D") { currentToggleDark() },
-        )
-        val all = base + sessionLabels + roomLabels
-        if (query.isBlank()) all else all.filter { it.first.contains(query, ignoreCase = true) }
-    }
-
-    val cardClickInteraction = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(scheme.scrim.copy(alpha = 0.55f))
-            .clickable(interactionSource = null, indication = null, onClick = onDismiss),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        DesktopCard(
-            modifier = Modifier
-                .padding(top = 84.dp)
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = cardClickInteraction,
-                    indication = null,
-                    onClick = {},
-                ),
-            tint = scheme.surfaceContainerLow,
-            cornerRadius = 20.dp,
-        ) {
-            DesktopTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = stringResource(Res.string.desktop_cmd_placeholder),
-                leadingIcon = Icons.Rounded.Search,
-            )
-            DesktopHairline()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (commands.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                        DesktopOneLine(
-                            text = stringResource(Res.string.desktop_cmd_empty),
-                            color = scheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                } else {
-                    commands.take(12).forEach { (title, shortcut, action) ->
-                        val interaction = remember { MutableInteractionSource() }
-                        val hovered by interaction.collectIsHoveredAsState()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (hovered) scheme.surfaceContainerHigh else Color.Transparent)
-                                .pointerHoverIcon(PointerIcon.Hand)
-                                .hoverable(interaction)
-                                .clickable(role = Role.Button, onClick = action)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            DesktopOneLine(title, Modifier.weight(1f))
-                            DesktopBadge(shortcut, mono = true)
-                        }
-                    }
-                }
-            }
-        }
     }
 }

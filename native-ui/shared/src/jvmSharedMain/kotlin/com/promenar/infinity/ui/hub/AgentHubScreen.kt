@@ -757,6 +757,10 @@ internal data class HubSections(
     val isEmpty: Boolean get() = pinnedSessions.isEmpty() && sessions.isEmpty() && agents.isEmpty()
 }
 
+/** 宽屏桌面提供等高查找入口，移动端继续使用原有标签页头。 */
+internal typealias HubDirectoryHeader = @Composable (AgentHubScreenState, AgentHubScreenActions, @Composable () -> Unit) -> Unit
+internal val LocalHubDirectoryHeader = androidx.compose.runtime.staticCompositionLocalOf<HubDirectoryHeader?> { null }
+
 internal const val HUB_RECENT_LIMIT = 5
 internal const val HUB_PINNED_LIMIT = 20
 internal const val HUB_SEARCH_SESSION_LIMIT = 50
@@ -853,19 +857,25 @@ internal fun AgentHubScreenContent(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
-                    InfinityTabHeader(
-                        title = stringResource(Res.string.nav_tab_chat),
-                        searchActive = state.searchActive,
-                        query = state.searchQuery,
-                        onQueryChange = actions.onSearch,
-                        onSearchActiveChange = actions.onSearchActiveChange.takeIf { state.displayAgents.isNotEmpty() },
-                        searchFieldTag = UiTags.HUB_SEARCH,
-                    ) {
+                    val desktopHeader = LocalHubDirectoryHeader.current
+                    val create: @Composable () -> Unit = {
                         HubNewChatAction(
                             agents = state.displayAgents,
                             onCreateSession = actions.onCreateSession,
                             onRequestAdd = actions.onRequestAdd,
                         )
+                    }
+                    if (desktopHeader != null) {
+                        desktopHeader(state, actions, create)
+                    } else {
+                        InfinityTabHeader(
+                            title = stringResource(Res.string.nav_tab_chat),
+                            searchActive = state.searchActive,
+                            query = state.searchQuery,
+                            onQueryChange = actions.onSearch,
+                            onSearchActiveChange = actions.onSearchActiveChange.takeIf { state.displayAgents.isNotEmpty() },
+                            searchFieldTag = UiTags.HUB_SEARCH,
+                        ) { create() }
                     }
                     startupBanner()
                 }

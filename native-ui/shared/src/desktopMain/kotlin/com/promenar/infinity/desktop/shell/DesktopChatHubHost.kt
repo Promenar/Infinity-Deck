@@ -59,6 +59,7 @@ import com.promenar.infinity.ui.hub.AgentEditViewModel
 import com.promenar.infinity.ui.hub.AgentHubScreen
 import com.promenar.infinity.ui.hub.AgentHubViewModel
 import com.promenar.infinity.ui.hub.HubThreePaneHost
+import com.promenar.infinity.ui.hub.LocalPendingHubSession
 import com.promenar.infinity.ui.hub.SessionListViewModel
 import com.promenar.infinity.ui.library.LibraryLocateHandoff
 import com.promenar.infinity.ui.library.LocalOpenLibraryDocument
@@ -196,31 +197,18 @@ fun DesktopChatHubHost(
     }
 
     var editingAgentId by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
-    var narrowChatSessionId by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
-    var narrowSubagent by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
-    val activePaneNavigator = remember { arrayOfNulls<HubPaneNavigator>(1) }
-
-    // 初始化首屏默认打开的会话（如验收夹具或上次恢复会话）。
-    LaunchedEffect(initialSessionId) {
-        val target = initialSessionId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        if (mainTabsState.hubStack.isEmpty()) {
-            mainTabsState.restoreHubStack(listOf(NavDestinations.chatHero(target)))
-        }
-        activePaneNavigator[0]?.openSession(target)
+    // 窄窗直接显示目标页，宽窗由已挂载且完成恢复的会话列消费目标。
+    val sessionTarget = rememberSaveable(graphKey) {
+        mutableStateOf(initialSessionId?.takeIf { it.isNotBlank() && mainTabsState.hubStack.isEmpty() })
     }
-
-    val openSessionInHub: (String) -> Unit = remember(mainTabsState) {
+    var narrowChatSessionId by sessionTarget
+    var narrowSubagent by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+    val openSessionInHub: (String) -> Unit = remember(mainTabsState, sessionTarget) {
         { sessionId ->
             editingAgentId = null
             narrowSubagent = null
-            val nav = activePaneNavigator[0]
-            if (nav != null) {
-                narrowChatSessionId = null
-                nav.openSession(sessionId)
-            } else {
-                mainTabsState.restoreHubStack(listOf(NavDestinations.chatHero(sessionId)))
-                narrowChatSessionId = sessionId
-            }
+            mainTabsState.hubDrawerOpen = false
+            narrowChatSessionId = sessionId
         }
     }
 
@@ -297,7 +285,6 @@ fun DesktopChatHubHost(
         subagentRunStore,
     ) {
         { navigator ->
-            activePaneNavigator[0] = navigator
             composablePage(
                 route = NavDestinations.CHAT_HERO,
                 arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
@@ -354,24 +341,12 @@ fun DesktopChatHubHost(
                     paneGraph = paneGraph,
                 )
             } else {
-                activePaneNavigator[0] = null
                 null
             }
         }
 
-        // 窄窗口切回宽屏三栏时，自动把当前会话收进三栏右侧列。
-        LaunchedEffect(useThreePane, narrowChatSessionId) {
-            val pending = narrowChatSessionId
-            if (useThreePane && pending != null) {
-                narrowChatSessionId = null
-                narrowSubagent = null
-                val nav = activePaneNavigator[0]
-                if (nav != null) {
-                    nav.openSession(pending)
-                } else {
-                    mainTabsState.restoreHubStack(listOf(NavDestinations.chatHero(pending)))
-                }
-            }
+        LaunchedEffect(useThreePane) {
+            if (useThreePane) narrowSubagent = null
         }
 
         val pages = buildList {
@@ -399,20 +374,24 @@ fun DesktopChatHubHost(
             modifier = Modifier.fillMaxSize(),
         ) { stack ->
             when (val top = stack.last()) {
-                DesktopChatOverlayPage.Hub -> AgentHubScreen(
-                    viewModel = agentHubViewModel,
-                    sessionListViewModel = sessionListViewModel,
-                    allModels = allModels,
-                    activeGeneration = activeGeneration,
-                    onNavigateToChat = { sessionId -> narrowChatSessionId = sessionId },
-                    onNavigateToAgentEdit = { agentId -> editingAgentId = agentId },
-                    onOpenLinuxEnvironment = {},
-                    threePane = threePaneHost,
-                    defaultModelId = defaultModelId,
-                    coordinatedDeletion = true,
-                    loadWorkspaceSummary = loadWorkspaceSummary,
-                    loadWorktreeBranch = loadWorktreeBranch,
-                )
+                DesktopChatOverlayPage.Hub -> CompositionLocalProvider(
+                    LocalPendingHubSession provides sessionTarget.takeIf { useThreePane && editingAgentId == null },
+                ) {
+                    AgentHubScreen(
+                        viewModel = agentHubViewModel,
+                        sessionListViewModel = sessionListViewModel,
+                        allModels = allModels,
+                        activeGeneration = activeGeneration,
+                        onNavigateToChat = { sessionId -> narrowChatSessionId = sessionId },
+                        onNavigateToAgentEdit = { agentId -> editingAgentId = agentId },
+                        onOpenLinuxEnvironment = {},
+                        threePane = threePaneHost,
+                        defaultModelId = defaultModelId,
+                        coordinatedDeletion = true,
+                        loadWorkspaceSummary = loadWorkspaceSummary,
+                        loadWorktreeBranch = loadWorktreeBranch,
+                    )
+                }
 
                 is DesktopChatOverlayPage.NarrowChat -> {
                     CompositionLocalProvider(

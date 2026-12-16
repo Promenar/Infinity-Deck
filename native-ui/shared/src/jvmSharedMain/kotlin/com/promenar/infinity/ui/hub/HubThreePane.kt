@@ -39,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -186,6 +188,9 @@ internal fun hubPaneGeometry(windowWidth: Dp, railWidth: Dp, expanded: Boolean, 
     )
 }
 
+/** 桌面外部跳转在会话列就绪后交给同一导航入口。其他宿主不提供此状态。 */
+internal val LocalPendingHubSession = staticCompositionLocalOf<MutableState<String?>?> { null }
+
 /** 首页三列的宿主参数：主标签状态、展开进度（导航栏与首页共用）与会话列的页面注册。 */
 @Stable
 class HubThreePaneHost internal constructor(
@@ -316,6 +321,17 @@ internal fun HubThreePane(
         }
         initializing = false
         state.updateHubStack(paneEntries.map { it.route })
+    }
+    val request = LocalPendingHubSession.current
+    val target = request?.value
+    if (request != null && target != null && !initializing) {
+        LaunchedEffect(navigator, request, target) {
+            paneNav.currentBackStackEntryFlow.first()
+            if (request.value == target) {
+                openSession(target)
+                request.value = null
+            }
+        }
     }
     val isPaneRoot: (NavBackStackEntry) -> Boolean = { entry -> isPaneRootEntry(paneEntries, entry.id) }
     val currentEmpty by rememberUpdatedState(empty)

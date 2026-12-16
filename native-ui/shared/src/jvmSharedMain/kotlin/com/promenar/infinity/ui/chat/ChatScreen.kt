@@ -1580,6 +1580,22 @@ private fun ChatScreenContentBody(
             onOpen = openHubPage,
             includeBrowser = hubCapabilities.supportsBuiltInBrowser,
         )
+        val stripEntries = remember(hubEntries) {
+            hubEntries.map { entry ->
+                entry.copy(onOpen = { inspectorTerminalSelected = false; entry.onOpen() })
+            }
+        }
+        val openTerminalOnDesktop: (() -> Unit)? = if (supportsInspectorTerminalTab()) {
+            {
+                inspectorTerminalSelected = true
+                actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
+            }
+        } else {
+            null
+        }
+        if (desktopLayout != null && activeSessionId != null) {
+            desktopLayout.BindPanelShortcuts(activeSessionId, stripEntries, openTerminalOnDesktop)
+        }
         // 会话列表把自己录进背景来源：仅在毛玻璃材质下启用录制；环境光省电档跳过背景录制，顶栏/悬浮检视器/胶囊条/浮岛同步切至实底。
         val composerSurface = LocalInfinityMotionStyles.current.surface
         val chatBackdrop = com.promenar.infinity.ui.common.rememberBackdropSource(
@@ -2887,19 +2903,6 @@ private fun ChatScreenContentBody(
                                 with(density) { (composerReserve + padding.calculateBottomPadding() - inspectorTop).toPx() },
                             ),
                     ) {
-                        val stripEntries = remember(hubEntries) {
-                            hubEntries.map { entry ->
-                                entry.copy(onOpen = { inspectorTerminalSelected = false; entry.onOpen() })
-                            }
-                        }
-                        val openTerminalOnDesktop: (() -> Unit)? = if (supportsInspectorTerminalTab()) {
-                            {
-                                inspectorTerminalSelected = true
-                                actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
-                            }
-                        } else {
-                            null
-                        }
                         ChatInspectorStrip(
                             entries = stripEntries,
                             onExpand = {

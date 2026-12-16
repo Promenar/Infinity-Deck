@@ -105,7 +105,12 @@ private val zh: Boolean @Composable get() = Locale.current.language == "zh"
 private val tones @Composable get() = MaterialTheme.colorScheme
 
 /** 通过共享面板条目建导航，终端继续交给原有 PTY 宿主。 */
-internal class DesktopInspectorLayout : InspectorLayout {
+internal class DesktopInspectorLayout(private val shortcuts: DesktopPanelShortcuts? = null) : InspectorLayout {
+    @Composable
+    override fun BindPanelShortcuts(sessionId: String, entries: List<PanelHubEntry>, terminal: (() -> Unit)?) {
+        shortcuts?.Bind(sessionId, entries, terminal)
+    }
+
     private val sessions = DesktopPanelSessions()
 
     @Composable
