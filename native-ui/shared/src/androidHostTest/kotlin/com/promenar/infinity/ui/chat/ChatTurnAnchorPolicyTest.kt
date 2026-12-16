@@ -47,6 +47,71 @@ class ChatTurnAnchorPolicyTest {
     }
 
     @Test
+    fun `贴底新发消息落在浮岛背后而助手占位落出底边时滚动前必须保留置顶垫高`() {
+        // 视口底 740、底部内边距 140（净高 600）；新提问位于 offset=580，助手占位在 740 之外。
+        assertThat(
+            cushion(
+                anchoredItemOffsetPx = 580,
+                lastContentItemBottomPx = null,
+                contentAreaHeightPx = 600,
+                previousCushionPx = 0,
+                viewportEndOffsetPx = 740,
+                anchorScrollPending = true,
+            ),
+        ).isEqualTo(400)
+
+        // 锚点已经处于顶部（offset=12）且尾项仍落出底边：说明本轮真实超出一屏，必须清零垫高。
+        assertThat(
+            cushion(
+                anchoredItemOffsetPx = 12,
+                lastContentItemBottomPx = null,
+                contentAreaHeightPx = 600,
+                previousCushionPx = 300,
+                viewportEndOffsetPx = 740,
+                anchorScrollPending = true,
+            ),
+        ).isEqualTo(0)
+
+        // 已超出一屏且非待滚状态（previousCushionPx=0），用户回翻历史让锚点回到下半区时不复活虚假垫高。
+        assertThat(
+            cushion(
+                anchoredItemOffsetPx = 580,
+                lastContentItemBottomPx = null,
+                contentAreaHeightPx = 600,
+                previousCushionPx = 0,
+                viewportEndOffsetPx = 740,
+                anchorScrollPending = false,
+            ),
+        ).isEqualTo(0)
+
+        // 短回合已有垫高时，用户轻度上翻历史导致尾项落出底边：保留不大于下界余量的原垫高，零跳动。
+        assertThat(
+            cushion(
+                anchoredItemOffsetPx = 580,
+                lastContentItemBottomPx = null,
+                contentAreaHeightPx = 600,
+                previousCushionPx = 220,
+                viewportEndOffsetPx = 740,
+                anchorScrollPending = false,
+            ),
+        ).isEqualTo(220)
+    }
+
+    @Test
+    fun `离开底部判定扣除浮岛底部内边距，消息沉入浮岛后立即视为离开底部`() {
+        // 视口底 740，底部内边距 140，可见内容底边为 600，阈值 60。
+        assertThat(isChatContentScrolledAway(visibleItemBottomPx = 592, viewportEndOffsetPx = 740, afterContentPaddingPx = 140, thresholdPx = 60f))
+            .isFalse()
+        assertThat(isChatContentScrolledAway(visibleItemBottomPx = 660, viewportEndOffsetPx = 740, afterContentPaddingPx = 140, thresholdPx = 60f))
+            .isFalse()
+        // 仅超出浮岛顶边 61px（仍在 740 视口内）即触发离开底部。
+        assertThat(isChatContentScrolledAway(visibleItemBottomPx = 661, viewportEndOffsetPx = 740, afterContentPaddingPx = 140, thresholdPx = 60f))
+            .isTrue()
+        assertThat(isChatContentScrolledAway(visibleItemBottomPx = null, viewportEndOffsetPx = 740, afterContentPaddingPx = 140, thresholdPx = 60f))
+            .isTrue()
+    }
+
+    @Test
     fun `上翻历史保留上次尾垫而新回合首帧使用预估高度`() {
         assertThat(cushion(lastVisibleItemIndex = 4)).isEqualTo(123)
         assertThat(cushion(lastVisibleItemIndex = 4, previousCushionPx = 0)).isEqualTo(480)
@@ -277,6 +342,8 @@ class ChatTurnAnchorPolicyTest {
         contentAreaHeightPx: Int = 600,
         previousCushionPx: Int = 123,
         provisionalTurnHeightPx: Int = 80,
+        viewportEndOffsetPx: Int = contentAreaHeightPx,
+        anchorScrollPending: Boolean = false,
     ): Int = resolveTurnTopAnchorCushionPx(
         enabled = enabled,
         anchoredListIndex = anchoredListIndex,
@@ -290,5 +357,7 @@ class ChatTurnAnchorPolicyTest {
         baseBottomSpacerPx = 28,
         previousCushionPx = previousCushionPx,
         provisionalTurnHeightPx = provisionalTurnHeightPx,
+        viewportEndOffsetPx = viewportEndOffsetPx,
+        anchorScrollPending = anchorScrollPending,
     )
 }

@@ -99,14 +99,15 @@ class ChatRenderStateContractTest {
             .substringBefore("TimelinePrependAnchorEffect(")
 
         assertThat(streamingFollowEffect).contains("composerHeightPx,")
+        assertThat(streamingFollowEffect).contains("pendingAnchorCommand,")
         assertThat(streamingFollowEffect).contains(
-            "if (uiState.isGenerating && autoFollowState.enabled && !listState.isScrollInProgress && focusedInlineTarget == null)",
+            "if (uiState.isGenerating && autoFollowState.enabled && pendingAnchorCommand == null && !listState.isScrollInProgress && focusedInlineTarget == null)",
         )
         assertThat(streamingFollowEffect).contains("}.conflate().collect { geometry ->")
         assertThat(streamingFollowEffect).doesNotContain("delay(16)")
         // 几何跟随等到下一帧的帧回调再滚动：只让出调度时收集方仍可能在测量中途恢复并触发重新测量。
         assertThat(streamingFollowEffect).contains(
-            "withFrameNanos { }\n            if (autoFollowState.enabled && !listState.isScrollInProgress) {\n                scrollItemAboveComposer(followTargetIndex)",
+            "withFrameNanos { }\n            if (autoFollowState.enabled && pendingAnchorCommand == null && !listState.isScrollInProgress) {\n                scrollItemAboveComposer(followTargetIndex)",
         )
         assertThat(streamingFollowEffect).doesNotContain("kotlinx.coroutines.yield()")
         assertThat(streamingFollowEffect).contains("scrollToStreamingTail()")
