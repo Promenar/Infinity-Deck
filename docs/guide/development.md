@@ -2,9 +2,15 @@
 
 > 所属：[使用指南](README.md)
 
-当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.123.3-beta` / `versionCode 365`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
+当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.124.0-beta` / `versionCode 366`，macOS `1.124.0`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
 
 ---
+
+## macOS 桌面构建
+
+在 Apple Silicon Mac 上运行下方第 5 组命令，可以生成 Infinity Deck 的 DMG。正式应用使用 `com.promenar.infinity.desktop`，沿用 `~/Library/Application Support/Infinity Deck` 的数据库、偏好及默认工作区，凭据保存在原有钥匙串服务中。更新应用无需重建工作区。
+
+对照[桌面工作台](workspace-craft.md#桌面工作台)时，可在 `native-ui/` 执行 `./gradlew :desktopApp:run --args="--verification-fixture"`。临时示例会话提供任务计划、工具执行记录和可预览文档。日常使用请直接打开应用。
 
 ## 环境前提
 

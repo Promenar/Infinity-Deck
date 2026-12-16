@@ -1,0 +1,38 @@
+package com.promenar.infinity.ui.chat
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.promenar.infinity.data.model.Message
+import com.promenar.infinity.ui.chat.components.AgentActivityState
+import com.promenar.infinity.ui.chat.components.RunDetailTab
+
+/** 桌面端仅替换布局，任务详情、审批入口、导航和工具宿主继续由共享会话持有。 */
+internal interface InspectorLayout {
+    @Composable
+    fun taskSections(
+        sessionId: String?,
+        messages: List<Message>,
+        plan: TaskPanelUiState?,
+        activity: AgentActivityState?,
+        generating: Boolean,
+        startedAt: Long?,
+        openOutputs: () -> Unit,
+        requestedTab: RunDetailTab?,
+        showingTasks: Boolean,
+        showDetails: (RunDetailTab?) -> Unit,
+    ): InspectorTaskSections
+
+    @Composable
+    fun Header(page: ChatPage?, onCollapse: () -> Unit)
+
+    @Composable
+    fun Navigation(entries: List<PanelHubEntry>, page: ChatPage?, select: (PanelHubEntry) -> Unit, terminal: () -> Unit)
+}
+
+internal class InspectorTaskSections(
+    val hasContent: Boolean,
+    val pinned: @Composable () -> Unit,
+    val tasks: @Composable (details: @Composable (RunDetailTab?) -> Unit) -> Unit,
+)
+
+internal val LocalInspectorLayout = staticCompositionLocalOf<InspectorLayout?> { null }

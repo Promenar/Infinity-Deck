@@ -1,6 +1,8 @@
 package com.promenar.infinity.desktop.shell
 
+import com.promenar.infinity.data.artifact.ArtifactOrigin
 import com.promenar.infinity.data.model.CredentialUpdate
+import com.promenar.infinity.data.model.ExecutionStep
 import com.promenar.infinity.data.model.LoopStatus
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
@@ -161,6 +163,12 @@ object DesktopVerificationSeedSupport {
             content = "帮我核对桌面端四主栏装配方案，确认对话、剧场、资料与设置都已经直接复用 `:shared` 生产组件。",
             createdAt = now - 120_000L,
         )
+        val savedAt = System.currentTimeMillis()
+        val summary = graph.sessionArtifacts.publishFile(
+            primarySessionId, "README.md", title = "桌面工作区说明",
+            origin = ArtifactOrigin.DECLARED, messageId = "msg-verify-assistant-1",
+        )
+        val finishedAt = System.currentTimeMillis()
         val assistantMessage = Message(
             id = "msg-verify-assistant-1",
             role = MessageRole.ASSISTANT,
@@ -174,6 +182,18 @@ object DesktopVerificationSeedSupport {
                 appendLine("- **资料工作区**：直连 `LibraryScreen`，内置四分组导航、问资料 RAG、知识图谱、长期记忆与离线录音入口。")
                 appendLine("- **设置工作区**：直连 `SettingsTwoPane` 与全量共享二级设置路由，自动隐藏移动端专属条目。")
             },
+            executionSteps = listOf(
+                ExecutionStep("publish-note", "tool_call", toolName = "artifact_publish",
+                    toolCallId = "verification-publish", timestamp = savedAt),
+                ExecutionStep("publish-receipt", "tool_result", toolName = "artifact_publish",
+                    toolCallId = "verification-publish", timestamp = finishedAt,
+                    content = buildJsonObject {
+                        put("artifactId", summary.id)
+                        put("kind", "document")
+                        put("version", summary.currentVersion)
+                        put("title", summary.title)
+                    }.toString()),
+            ),
             tokens = TokenUsage(input = 340, output = 218, total = 558, cacheReadInput = 256),
             createdAt = now - 60_000L,
         )
@@ -182,6 +202,21 @@ object DesktopVerificationSeedSupport {
         for (session in sessions) {
             graph.sessionRepository.getById(session.id)?.let(graph.wave2S2.store::upsertSession)
         }
+
+        // 只在临时验收库中准备一份未完成计划；普通启动不创建任何演示内容。
+        val plans = com.promenar.infinity.data.repository.TaskRepository(graph.database.taskNodeDao(), graph.database)
+        plans.initializePlan(
+            primarySessionId,
+            "桌面工作区验收",
+            listOf("核对共享会话入口", "检查独立数据目录", "验证任务面板固定与切换", "检查窄窗下的操作区域", "导出验收记录")
+                .mapIndexed { index, title -> com.promenar.infinity.data.model.TaskStep(id = "review-$index", title = title) },
+        )
+        plans.updatePlan(primarySessionId, listOf("done", "done", "doing").mapIndexed { index, status ->
+            com.promenar.infinity.domain.repository.PlanPatchOp(
+                action = "set_status", stepId = "review-$index", payload = mapOf("status" to status),
+            )
+        })
+        graph.wave2S2.inspectorPreferences.record(primarySessionId, true, com.promenar.infinity.ui.chat.ChatPage.Run)
 
         // 3. 写入真实剧场房间、角色、世界书与状态板（直接落盘 Room 剧场表）
         val suwanId = graph.theaterService.upsertCharacter(

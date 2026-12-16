@@ -138,6 +138,7 @@ internal fun InfinityInspectorResizeHandle(
     onDragEnd: (Dp) -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
+    startPane: Boolean = false,
 ) {
     val density = LocalDensity.current
     val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
@@ -167,8 +168,8 @@ internal fun InfinityInspectorResizeHandle(
         modifier = modifier
             .width(10.dp)
             .fillMaxHeight()
-            .semantics { contentDescription = "拖动调整右侧检视器宽度，双击重置默认宽度" }
-            .testTag(InfinityPaneTags.INSPECTOR_RESIZE_HANDLE)
+            .semantics { contentDescription = if (startPane) "拖动调整会话目录宽度，双击重置默认宽度" else "拖动调整右侧检视器宽度，双击重置默认宽度" }
+            .testTag(if (startPane) "lab_directory_resize" else InfinityPaneTags.INSPECTOR_RESIZE_HANDLE)
             .infinityPointerHorizontalResize(enabled = true)
             .hoverable(interaction)
             .onGloballyPositioned { coords = it }
@@ -196,7 +197,7 @@ internal fun InfinityInspectorResizeHandle(
                         }
                         val currentRootX = coords?.takeIf { it.isAttached }?.localToRoot(change.position)?.x
                             ?: continue
-                        val deltaPx = startRootX - currentRootX
+                        val deltaPx = if (startPane) currentRootX - startRootX else startRootX - currentRootX
                         if (!active && abs(deltaPx) >= dragThresholdPx && (deltaPx != 0f || !isDesktop)) {
                             active = true
                             dragging = true
@@ -206,7 +207,7 @@ internal fun InfinityInspectorResizeHandle(
                             change.consume()
                             val raw = startWidth + (deltaPx / density.density).dp
                             val maxAllowed = infinityInspectorMaxDraggableWidth(latestWindowWidth)
-                            val clamped = raw.coerceIn(InfinityInspectorDragMinWidth, maxAllowed)
+                            val clamped = if (startPane) raw.coerceIn(224.dp, 344.dp) else raw.coerceIn(InfinityInspectorDragMinWidth, maxAllowed)
                             val rounded = clamped.value.roundToInt().dp
                             if (rounded != lastApplied) {
                                 lastApplied = rounded

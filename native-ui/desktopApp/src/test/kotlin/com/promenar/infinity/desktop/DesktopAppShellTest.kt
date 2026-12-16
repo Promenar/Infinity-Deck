@@ -65,6 +65,10 @@ class DesktopAppShellTest {
         // 对话/资料/剧场列表顶栏（含搜索按钮、展开态搜索框与新建按钮，y=26pt）完全不被拖动热区覆盖。
         assertThat(pointBlocked(chatSpec, 290f, 26f)).isFalse()
         assertThat(pointBlocked(chatSpec, 340f, 26f)).isFalse()
+        assertThat(pointBlocked(chatSpec, 740f, 7f)).isTrue()
+        assertThat(pointBlocked(chatSpec, 740f, 26f)).isFalse()
+        assertThat(pointBlocked(chatSpec, 414f, 7f)).isFalse()
+        assertThat(pointBlocked(chatSpec, 1420f, 7f)).isFalse()
 
         val librarySpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.LIBRARY, commandPaletteOpen = false)
         assertThat(pointBlocked(librarySpec, 290f, 26f)).isFalse()

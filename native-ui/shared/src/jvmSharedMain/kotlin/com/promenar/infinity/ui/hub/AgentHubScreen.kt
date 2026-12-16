@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.agent.PresetAgentDisplay
 import com.promenar.infinity.data.model.LoopStatus
 import com.promenar.infinity.data.model.ModelInfo
@@ -1150,6 +1151,40 @@ internal fun HubNewChatMenu(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun SessionDirectoryLine(
+    title: String,
+    subtitle: String?,
+    horizontalPadding: Dp,
+    modifier: Modifier,
+    leadingContent: (@Composable () -> Unit)?,
+    trailingContent: @Composable () -> Unit,
+) {
+    if (com.promenar.infinity.ui.chat.LocalInspectorLayout.current == null) {
+        InfinitySettingsRowLayout(
+            title = title, subtitle = subtitle, singleLineTitle = true, horizontalPadding = horizontalPadding,
+            modifier = modifier, leadingContent = leadingContent, trailingContent = trailingContent,
+        )
+        return
+    }
+    // 只收紧桌面会话目录。保留助手、分支、同步状态、右键菜单和长标题横滑。
+    Row(
+        modifier.fillMaxWidth().heightIn(min = if (subtitle == null) 38.dp else 49.dp)
+            .padding(horizontal = minOf(horizontalPadding, 12.dp), vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        leadingContent?.invoke()
+        Column(Modifier.weight(1f)) {
+            HubRowText(title, MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                MaterialTheme.colorScheme.onSurface, Modifier.fillMaxWidth())
+            if (subtitle != null) HubRowText(subtitle, MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 16.sp),
+                MaterialTheme.colorScheme.onSurfaceVariant, Modifier.fillMaxWidth())
+        }
+        trailingContent()
+    }
+}
+
+@Composable
 private fun HubSessionRow(
     session: Session,
     subtitle: String?,
@@ -1190,11 +1225,10 @@ private fun HubSessionRow(
         label = "hub_session_remote_sync_tint",
     )
     Box {
-        InfinitySettingsRowLayout(
+        SessionDirectoryLine(
             title = session.title.ifBlank { stringResource(Res.string.hub_session_untitled) },
             subtitle = subtitle,
             // 会话行固定单行：长标题横滑查看，不折成两行撑高列表。
-            singleLineTitle = true,
             horizontalPadding = horizontalPadding,
             modifier = Modifier
                 .testTag(tag)

@@ -4,7 +4,7 @@
 
 # Infinity Deck
 
-**跑在 Android 手机与折叠屏上的开源 AI 工作台**
+**面向 Android 手机、折叠屏和 macOS 的开源 AI 工作台**
 
 免 Root 内置 Linux · 多步智能体执行 · 多角色跑团剧场 · 影视短片制作面板 · 统一资源与知识库 · 跨设备扫码同步 · 开源免费 · 自带密钥
 
@@ -13,6 +13,8 @@
 </div>
 
 ---
+
+> 当前源码版本为 `v0.124.0-beta`（366）。[macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 1.124.0 与 Android 共享会话和任务能力。桌面端可在对话旁查看执行进度、命令回执与最近产物，支持拖动调整栏宽。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
 
 ## 它能为你做什么
 

@@ -186,6 +186,7 @@ import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.pressFeedback
+import com.promenar.infinity.ui.common.dimOnPress
 import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
 import com.promenar.infinity.ui.files.state.FileManagerUiState
 import com.promenar.infinity.ui.files.state.FileSearchState
@@ -673,6 +674,9 @@ private fun FileHeaderTitle(
     val usePaneMetaTitle = inner || (badgeInMeta && !hasGitHeader)
     val badge = host.folderBadge?.takeIf { badgeInMeta && !hasGitHeader }
     val badgeClick = badge?.onClick
+    // 标题保持整行热区，悬停和按压只改变内容明度，避免绘制贯穿整个页头的遮罩。
+    val titlePress = remember { MutableInteractionSource() }
+    val gitPress = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     Box(modifier) {
         if (switchable && hasGitHeader) {
@@ -690,7 +694,7 @@ private fun FileHeaderTitle(
                         .fillMaxWidth()
                         .heightIn(min = 32.dp)
                         .clip(InfinityShapeTokens.Small)
-                        .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_switch_location)) { open = true }
+                        .dimOnPress(titlePress).clickable(interactionSource = titlePress, indication = null, role = Role.Button, onClickLabel = stringResource(Res.string.fm_switch_location)) { open = true }
                         .testTag(UiTags.FM_TITLE),
                 ) {
                     Text(
@@ -717,7 +721,7 @@ private fun FileHeaderTitle(
                         .clip(RoundedCornerShape(6.dp))
                         .then(
                             if (onOpenGit != null) {
-                                Modifier.clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
+                                Modifier.dimOnPress(gitPress).clickable(interactionSource = gitPress, indication = null, role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
                             } else {
                                 Modifier
                             },
@@ -736,14 +740,14 @@ private fun FileHeaderTitle(
                     .then(
                         when {
                             hasGitHeader && onOpenGit != null -> Modifier
-                                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
+                                .dimOnPress(gitPress).clickable(interactionSource = gitPress, indication = null, role = Role.Button, onClickLabel = stringResource(Res.string.fm_git_view), onClick = onOpenGit)
                                 .testTag(UiTags.FM_GIT_STRIP)
                             hasGitHeader -> Modifier
                                 .testTag(UiTags.FM_GIT_STRIP)
                             switchable -> Modifier
-                                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fm_switch_location)) { open = true }
+                                .dimOnPress(titlePress).clickable(interactionSource = titlePress, indication = null, role = Role.Button, onClickLabel = stringResource(Res.string.fm_switch_location)) { open = true }
                             badgeClick != null -> Modifier
-                                .clickable(role = Role.Button, onClickLabel = badge.onClickLabel, onClick = badgeClick)
+                                .dimOnPress(titlePress).clickable(interactionSource = titlePress, indication = null, role = Role.Button, onClickLabel = badge.onClickLabel, onClick = badgeClick)
                             else -> Modifier
                         },
                     )
