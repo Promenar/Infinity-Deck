@@ -80,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
@@ -806,22 +807,27 @@ internal fun inspectorStripLift(fraction: Float, dragY: Float, maxLiftPx: Float)
 internal fun stripDefaultLift(travelPx: Float, bottomMinusTopPx: Float): Float =
     if (travelPx <= 0f) 0f else ((travelPx - bottomMinusTopPx) * .5f / travelPx).coerceIn(0f, 1f)
 
+/** 同一帧内从布局阶段传给指针处理，不依赖下一次重组回填高度。 */
+private class StripPlacement {
+    var travel = 0f
+    var center = 0f
+}
+
 /** 对话与剧场共用位置。未指定偏好时跟随窗口，拖动过的相对位置随可用空间缩放。 */
 @Composable
-internal fun Modifier.inspectorStripDrag(maxLiftPx: Float, bottomMinusTopPx: Float = 0f): Modifier {
+internal fun Modifier.inspectorStripDrag(bottomMinusTopPx: Float = 0f): Modifier {
     val store = rememberInspectorStripLiftStore(sandboxed = LocalLabSandbox.current)
     val scope = rememberCoroutineScope()
     var preferred by remember(store) {
         mutableStateOf(store?.getFloat(KEY_INSPECTOR_STRIP_LIFT, Float.NaN)?.takeIf { it in 0f..1f })
     }
-    val maxLift by rememberUpdatedState(maxLiftPx.coerceAtLeast(0f))
-    val centered by rememberUpdatedState(stripDefaultLift(maxLiftPx, bottomMinusTopPx))
-    val current = { preferred ?: centered }
+    val placement = remember { StripPlacement() }
+    val current = { preferred ?: placement.center }
     val haptics by rememberUpdatedState(LocalInfinityHaptics.current)
     val snapDistance = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
     fun save() {
-        if (maxLift <= 0f) return
-        if (kotlin.math.abs(current() - centered) * maxLift <= snapDistance) preferred = null
+        if (placement.travel <= 0f) return
+        if (kotlin.math.abs(current() - placement.center) * placement.travel <= snapDistance) preferred = null
         val position = preferred
         if (store != null) scope.launch(Dispatchers.IO) {
             runCatching {
@@ -833,13 +839,21 @@ internal fun Modifier.inspectorStripDrag(maxLiftPx: Float, bottomMinusTopPx: Flo
         }
     }
     val finish by rememberUpdatedState({ save() })
-    return offset { IntOffset(0, -(current() * maxLift).roundToInt()) }
+    return layout { measurable, constraints ->
+        val strip = measurable.measure(constraints)
+        val travel = if (constraints.hasBoundedHeight) (constraints.maxHeight - strip.height).coerceAtLeast(0) else 0
+        layout(strip.width, strip.height) {
+            placement.travel = travel.toFloat()
+            placement.center = stripDefaultLift(placement.travel, bottomMinusTopPx)
+            strip.placeRelative(0, -(current() * placement.travel).roundToInt())
+        }
+    }
         .pointerInput(store) {
             // 先于滚动区识别鼠标拖动，触控仍等待长按。点击和滚轮交给子控件。
             awaitEachGesture {
                 // 先让图标处理按下事件，再开始长按计时，避免把本次按下误判为子控件抢走了拖动。
                 val down = awaitFirstDown(requireUnconsumed = false)
-                if (maxLift <= 0f) return@awaitEachGesture
+                if (placement.travel <= 0f) return@awaitEachGesture
                 val mouse = down.type == PointerType.Mouse
                 if (mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
                 val pointer = if (mouse) down else {
@@ -861,7 +875,7 @@ internal fun Modifier.inspectorStripDrag(maxLiftPx: Float, bottomMinusTopPx: Flo
                     if (!dragging && kotlin.math.abs(distance) < 4.dp.toPx()) continue
                     dragging = true
                     change.consume()
-                    preferred = inspectorStripLift(origin, distance, maxLift)
+                    preferred = inspectorStripLift(origin, distance, placement.travel)
                 }
                 if (dragging) finish()
             }

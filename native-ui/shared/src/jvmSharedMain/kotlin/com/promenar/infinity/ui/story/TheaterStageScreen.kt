@@ -2354,12 +2354,11 @@ private fun TheaterStageScreen(
                                 )
                             }
 
-                            BoxWithConstraints(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(top = 8.dp, end = InfinityInspectorGutter, bottom = composerReserve + 8.dp),
                             ) {
-                                var stripHeight by remember { mutableIntStateOf(0) }
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = !effectiveInspectorOpen,
                                     enter = fadeIn(tween(InfinityMotion.DurationShort, delayMillis = 90)) +
@@ -2369,10 +2368,8 @@ private fun TheaterStageScreen(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .inspectorStripDrag(
-                                            (constraints.maxHeight - stripHeight).coerceAtLeast(0).toFloat(),
                                             with(density) { (composerReserve + scaffoldPadding.calculateBottomPadding() - topBarInset).toPx() },
-                                        )
-                                        .onSizeChanged { stripHeight = it.height },
+                                        ),
                                 ) {
                                     TheaterStageInspectorStrip(
                                         onOpenTab = { tab -> updateInspectorState(true, tab) },

@@ -30,7 +30,7 @@ class DesktopLabStripTest {
         ImageComposeScene(width = 200, height = 900, density = Density(1f)) {
             CompositionLocalProvider(LocalLabSandbox provides true) {
                 Box(Modifier.height((room.floatValue + 200).dp).fillMaxWidth()) {
-                    Box(Modifier.align(Alignment.BottomEnd).inspectorStripDrag(room.floatValue)
+                    Box(Modifier.align(Alignment.BottomEnd).inspectorStripDrag()
                         .size(48.dp, 200.dp).onGloballyPositioned { top = it.positionInRoot().y }
                         .clickable { clicks++ })
                 }

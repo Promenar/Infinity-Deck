@@ -2868,8 +2868,7 @@ private fun ChatScreenContentBody(
                         )
                     }
                     // 收起后右缘常驻边缘条，是检视器唯一的开合入口；正文列表末端已让出它的宽度。鼠标直接拖动，触摸长按拖动。
-                    BoxWithConstraints(Modifier.fillMaxSize().padding(top = 8.dp, end = stripEnd, bottom = composerReserve + 8.dp)) {
-                    var stripHeight by remember { mutableIntStateOf(0) }
+                    Box(Modifier.fillMaxSize().padding(top = 8.dp, end = stripEnd, bottom = composerReserve + 8.dp)) {
                     AnimatedVisibility(
                         visible = inspectorRoot == null,
                         enter = fadeIn(tween(InfinityMotion.DurationShort, delayMillis = 90)) +
@@ -2880,10 +2879,8 @@ private fun ChatScreenContentBody(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .inspectorStripDrag(
-                                (constraints.maxHeight - stripHeight).coerceAtLeast(0).toFloat(),
                                 with(density) { (composerReserve + padding.calculateBottomPadding() - inspectorTop).toPx() },
-                            )
-                            .onSizeChanged { stripHeight = it.height },
+                            ),
                     ) {
                         val stripEntries = remember(hubEntries) {
                             hubEntries.map { entry ->
