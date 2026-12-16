@@ -15,13 +15,15 @@ internal interface InspectorLayout {
         plan: TaskPanelUiState?,
         activity: AgentActivityState?,
         generating: Boolean,
+        startedAt: Long?,
+        openOutputs: () -> Unit,
         requestedTab: RunDetailTab?,
         showingTasks: Boolean,
         showDetails: (RunDetailTab?) -> Unit,
     ): InspectorTaskSections
 
     @Composable
-    fun Header(page: ChatPage?, widened: Boolean, onToggleWiden: () -> Unit, onCollapse: () -> Unit)
+    fun Header(page: ChatPage?, onCollapse: () -> Unit)
 
     @Composable
     fun Navigation(entries: List<PanelHubEntry>, page: ChatPage?, select: (PanelHubEntry) -> Unit, terminal: () -> Unit)

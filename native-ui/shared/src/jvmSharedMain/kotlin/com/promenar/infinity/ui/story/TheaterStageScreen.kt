@@ -2368,7 +2368,10 @@ private fun TheaterStageScreen(
                                         slideOutHorizontally(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) { it },
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .inspectorStripDrag((constraints.maxHeight - stripHeight).coerceAtLeast(0).toFloat())
+                                        .inspectorStripDrag(
+                                            (constraints.maxHeight - stripHeight).coerceAtLeast(0).toFloat(),
+                                            with(density) { (composerReserve + scaffoldPadding.calculateBottomPadding() - topBarInset).toPx() },
+                                        )
                                         .onSizeChanged { stripHeight = it.height },
                                 ) {
                                     TheaterStageInspectorStrip(

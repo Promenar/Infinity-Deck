@@ -16,7 +16,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,7 +66,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -255,7 +260,7 @@ internal fun ChatInspectorCard(
                 Column(Modifier.fillMaxSize()) {
                     if (desktopLayout != null) {
                         desktopPinned?.invoke()
-                        desktopLayout.Header(root.takeUnless { effectiveTerminalSelected }, widened, onToggleWiden, onCollapse)
+                        desktopLayout.Header(root.takeUnless { effectiveTerminalSelected }, onCollapse)
                     }
                     CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -797,41 +802,68 @@ internal fun ChatInspectorStrip(
 internal fun inspectorStripLift(fraction: Float, dragY: Float, maxLiftPx: Float): Float =
     if (maxLiftPx <= 0f) fraction else (fraction - dragY / maxLiftPx).coerceIn(0f, 1f)
 
-/**
- * 边缘条长按后上下拖动，挪开被它挡住的内容；[maxLiftPx] 为可上移的最大距离。
- * 位置按比例记住且全局共用，换会话、折叠屏开合或输入区变高后仍落在可用范围内。
- */
+/** 从可用区的底边往上量。上下避让不等时，以整个窗口的中线为准，并避开输入浮岛。 */
+internal fun stripDefaultLift(travelPx: Float, bottomMinusTopPx: Float): Float =
+    if (travelPx <= 0f) 0f else ((travelPx - bottomMinusTopPx) * .5f / travelPx).coerceIn(0f, 1f)
+
+/** 对话与剧场共用位置。未指定偏好时跟随窗口，拖动过的相对位置随可用空间缩放。 */
 @Composable
-internal fun Modifier.inspectorStripDrag(maxLiftPx: Float): Modifier {
-    // 实验室沙箱里只在内存中拖动，不读写真实的界面偏好。
-    val sandboxed = LocalLabSandbox.current
-    val store = rememberInspectorStripLiftStore(sandboxed = sandboxed)
+internal fun Modifier.inspectorStripDrag(maxLiftPx: Float, bottomMinusTopPx: Float = 0f): Modifier {
+    val store = rememberInspectorStripLiftStore(sandboxed = LocalLabSandbox.current)
     val scope = rememberCoroutineScope()
-    var fraction by remember(store) {
-        mutableFloatStateOf(store?.getFloat(KEY_INSPECTOR_STRIP_LIFT, 0f)?.coerceIn(0f, 1f) ?: 0f)
+    var preferred by remember(store) {
+        mutableStateOf(store?.getFloat(KEY_INSPECTOR_STRIP_LIFT, Float.NaN)?.takeIf { it in 0f..1f })
     }
-    val maxLift by rememberUpdatedState(maxLiftPx)
+    val maxLift by rememberUpdatedState(maxLiftPx.coerceAtLeast(0f))
+    val centered by rememberUpdatedState(stripDefaultLift(maxLiftPx, bottomMinusTopPx))
+    val current = { preferred ?: centered }
     val haptics by rememberUpdatedState(LocalInfinityHaptics.current)
-    val save = {
-        val currentStore = store
-        if (currentStore != null) {
-            val savedFraction = fraction
-            scope.launch(Dispatchers.IO) {
-                runCatching { currentStore.edit().putFloat(KEY_INSPECTOR_STRIP_LIFT, savedFraction).apply() }
+    val snapDistance = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
+    fun save() {
+        if (maxLift <= 0f) return
+        if (kotlin.math.abs(current() - centered) * maxLift <= snapDistance) preferred = null
+        val position = preferred
+        if (store != null) scope.launch(Dispatchers.IO) {
+            runCatching {
+                val edit = store.edit()
+                if (position == null) edit.remove(KEY_INSPECTOR_STRIP_LIFT)
+                else edit.putFloat(KEY_INSPECTOR_STRIP_LIFT, position)
+                edit.apply()
             }
         }
-        Unit
     }
-    return this
-        .offset { IntOffset(0, -(fraction * maxLift.coerceAtLeast(0f)).roundToInt()) }
+    val finish by rememberUpdatedState({ save() })
+    return offset { IntOffset(0, -(current() * maxLift).roundToInt()) }
         .pointerInput(store) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = { haptics.perform(InfinityHapticEvent.SELECTION) },
-                onDragEnd = save,
-                onDragCancel = save,
-            ) { change, drag ->
-                change.consume()
-                fraction = inspectorStripLift(fraction, drag.y, maxLift)
+            // 先于滚动区识别鼠标拖动，触控仍等待长按。点击和滚轮交给子控件。
+            awaitEachGesture {
+                // 先让图标处理按下事件，再开始长按计时，避免把本次按下误判为子控件抢走了拖动。
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (maxLift <= 0f) return@awaitEachGesture
+                val mouse = down.type == PointerType.Mouse
+                if (mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                val pointer = if (mouse) down else {
+                    val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    held.consume()
+                    haptics.perform(InfinityHapticEvent.SELECTION)
+                    held
+                }
+                var distance = 0f
+                var dragging = !mouse
+                val origin = current()
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == pointer.id } ?: break
+                    if (!change.pressed) {
+                        if (dragging) change.consume()
+                        break
+                    }
+                    distance += change.positionChangeIgnoreConsumed().y
+                    if (!dragging && kotlin.math.abs(distance) < 4.dp.toPx()) continue
+                    dragging = true
+                    change.consume()
+                    preferred = inspectorStripLift(origin, distance, maxLift)
+                }
+                if (dragging) finish()
             }
         }
 }

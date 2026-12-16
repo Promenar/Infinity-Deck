@@ -40,4 +40,33 @@ class DesktopLabPanelsTest {
         assertThat(records.first().complete).isTrue()
         assertThat(desktopInvocations(listOf(assistant, question))).isEmpty()
     }
+
+    @Test fun `浮条按整窗中线计算且不穿过输入区`() {
+        // 窗口高 900，上边留 72，下边留 172，条高 396，剩 260 可拖动。
+        val lift = stripDefaultLift(260f, 100f)
+        assertThat(72f + 260f * (1f - lift) + 198f).isWithin(.01f).of(450f)
+        assertThat(stripDefaultLift(60f, 110f)).isEqualTo(0f)
+        assertThat(stripDefaultLift(60f, -110f)).isEqualTo(1f)
+        assertThat(stripDefaultLift(0f, 50f)).isEqualTo(0f)
+    }
+
+    @Test fun `命令回执显示退出码并只向结果页传入已返回的正文`() {
+        val call = ExecutionStep("m", "tool_call", toolName = "shell_exec", toolArgs = "不在概览展示", toolCallId = "a")
+        val result = ExecutionStep("r", "tool_result", toolName = "shell_exec", toolCallId = "a",
+            content = """{"stdout":"done","exit_code":2}""")
+        val row = ToolInvocationPresentation(listOf(call, result))
+        assertThat(desktopCommandExit(row)).isEqualTo(2)
+        val error = result.copy(type = "error",
+            content = com.promenar.infinity.ui.chat.manager.ToolFailureSummary.format(result.content!!))
+        val failed = ToolInvocationPresentation(listOf(call, error))
+        assertThat(desktopCommandExit(failed)).isEqualTo(2)
+        assertThat(desktopCommandOutput(failed)?.results).containsExactly("done")
+        val tail = result.copy(content = """{"log_tail":"last","log_truncated":true}""")
+        val log = ToolInvocationPresentation(listOf(call.copy(toolName = "job_wait"), tail))
+        assertThat(desktopCommandOutput(log)?.results?.single()).contains("log_truncated")
+        assertThat(desktopCommandOutput(row)?.arguments).isNull()
+        assertThat(desktopCommandOutput(row)?.results).containsExactly("done")
+        assertThat(desktopCommandOutput(ToolInvocationPresentation(listOf(call)))).isNull()
+        assertThat(desktopCommandOutput(ToolInvocationPresentation(listOf(call.copy(toolName = "other"), result)))).isNull()
+    }
 }

@@ -217,11 +217,11 @@ internal fun ToolArgumentsPreview(rows: List<ToolFieldRow>) {
 
 /** 完整结果面板：给模型的参数与结果原文，分段显示，可选中复制。 */
 @Composable
-internal fun ToolFullResultSheet(text: ToolRawText?, onDismiss: () -> Unit) {
+internal fun ToolFullResultSheet(text: ToolRawText?, title: String? = null, onDismiss: () -> Unit) {
     InfinityBottomSheet(
         show = text != null,
         onDismiss = onDismiss,
-        title = stringResource(Res.string.tool_step_full_result),
+        title = title ?: stringResource(Res.string.tool_step_full_result),
         scrollContent = true,
     ) {
         val sections = buildList {

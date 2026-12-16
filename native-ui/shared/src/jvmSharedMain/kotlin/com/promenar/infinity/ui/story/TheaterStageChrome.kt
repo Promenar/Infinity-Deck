@@ -2110,7 +2110,7 @@ internal fun TheaterStageInspectorCard(
                                 )
                             }
                         }
-                        InfinityIconButton(
+                        if (!LocalPlatformCapabilities.current.isDesktop) InfinityIconButton(
                             onClick = {
                                 haptics.toggle(!widened)
                                 onToggleWiden()

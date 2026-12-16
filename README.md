@@ -14,7 +14,7 @@
 
 ---
 
-> 本分支提供 macOS 桌面试用版 **Infinity Deck Lab**。安装位置、配置目录和钥匙串服务与常规版分开。详见[实验版使用说明](docs/guide/development.md#macos-桌面实验分支)。
+> 本分支提供 macOS 桌面试用版 **Infinity Deck Lab R2**。安装位置、配置目录和钥匙串服务与常规版分开。详见[实验版使用说明](docs/guide/development.md#macos-桌面实验分支)。
 
 ## 它能为你做什么
 

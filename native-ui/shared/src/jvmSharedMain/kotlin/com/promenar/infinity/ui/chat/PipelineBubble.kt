@@ -2068,7 +2068,10 @@ internal fun AssistantActionRow(
                                         .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                                         .then(
                                             if (stats != null) {
-                                                Modifier.clickable(onClickLabel = statsLabel, role = androidx.compose.ui.semantics.Role.Button) { showStats = true }
+                                                val statsPress = remember { MutableInteractionSource() }
+                                                Modifier.dimOnPress(statsPress)
+                                                    .clickable(interactionSource = statsPress, indication = null, onClickLabel = statsLabel,
+                                                        role = androidx.compose.ui.semantics.Role.Button) { showStats = true }
                                                     .testTag(UiTags.CHAT_ASSISTANT_STATS_TRIGGER)
                                             } else Modifier,
                                         ),

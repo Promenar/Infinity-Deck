@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- macOS 桌面实验分支 R2 以拖动调整检视器宽度，清理文件标题与消息统计入口的整块底纹。对话与剧场的收起浮条可随窗口居中，支持鼠标直接拖动及触摸长按拖动。任务概览新增用时、命令回执、计划进度和最近产物入口。
+
 - macOS 桌面实验分支 R1 使用独立的 Infinity Deck Lab 包和默认数据目录。收紧会话目录，支持拖动栏宽，新增可折叠、可固定的任务概览与常驻底部面板导航。保留原有共享任务详情、产物、状态、制作、文件、Git 和终端入口。
 
 ## [0.123.2-beta] - 2026-12-16

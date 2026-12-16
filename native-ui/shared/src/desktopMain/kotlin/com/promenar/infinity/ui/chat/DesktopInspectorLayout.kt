@@ -2,6 +2,16 @@ package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import com.promenar.infinity.ui.canvas.LocalCanvasSession
+import com.promenar.infinity.ui.canvas.CanvasSessionAccess
+import com.promenar.infinity.ui.canvas.ArtifactKindIcon
+import com.promenar.infinity.ui.canvas.artifactMeta
+import com.promenar.infinity.ui.chat.components.rememberRunElapsedSeconds
+import com.promenar.infinity.ui.chat.components.runDockElapsedText
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.ui.semantics.contentDescription
@@ -39,6 +49,7 @@ import com.promenar.infinity.data.subagent.SubagentLimits
 import com.promenar.infinity.domain.jobs.BackgroundJobState
 import com.promenar.infinity.ui.chat.components.AgentActivityState
 import com.promenar.infinity.ui.chat.components.RunDetailTab
+import com.promenar.infinity.ui.chat.manager.ToolFailureSummary
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
@@ -48,7 +59,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 
-internal enum class DeckBlock { Plan, Agents, Activity, History }
+internal enum class DeckBlock { Plan, Agents, Activity, History, Artifacts }
 
 internal fun validDetail(requested: RunDetailTab?, blocks: List<DeckBlock>): RunDetailTab? =
     when (requested) {
@@ -60,7 +71,7 @@ internal fun validDetail(requested: RunDetailTab?, blocks: List<DeckBlock>): Run
 internal class DesktopPanelState {
     var pinned by mutableStateOf<DeckBlock?>(null)
         private set
-    var folded by mutableStateOf(setOf(DeckBlock.History))
+    var folded by mutableStateOf(emptySet<DeckBlock>())
         private set
 
     fun pin(block: DeckBlock) {
@@ -98,7 +109,7 @@ internal class DesktopInspectorLayout : InspectorLayout {
     private val sessions = DesktopPanelSessions()
 
     @Composable
-    override fun Header(page: ChatPage?, widened: Boolean, onToggleWiden: () -> Unit, onCollapse: () -> Unit) {
+    override fun Header(page: ChatPage?, onCollapse: () -> Unit) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -107,11 +118,6 @@ internal class DesktopInspectorLayout : InspectorLayout {
             Icon(page?.hubIcon ?: InspectorTerminalIcon, null, Modifier.size(18.dp), tint = tones.primary)
             Text(page?.inspectorTabLabel() ?: inspectorTerminalTabLabel(), Modifier.weight(1f),
                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            HeaderButton(
-                if (widened) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
-                if (widened) words("恢复宽度", "Restore width") else words("加宽检视器", "Widen inspector"),
-                onToggleWiden, ChatInspectorTags.WIDEN,
-            )
             HeaderButton(Icons.Rounded.Close, words("收起检视器", "Close inspector"), onCollapse, ChatInspectorTags.COLLAPSE)
         }
         Hairline()
@@ -145,6 +151,8 @@ internal class DesktopInspectorLayout : InspectorLayout {
         plan: TaskPanelUiState?,
         activity: AgentActivityState?,
         generating: Boolean,
+        startedAt: Long?,
+        openOutputs: () -> Unit,
         requestedTab: RunDetailTab?,
         showingTasks: Boolean,
         showDetails: (RunDetailTab?) -> Unit,
@@ -154,11 +162,13 @@ internal class DesktopInspectorLayout : InspectorLayout {
         val agentIds = remember(history) {
             history.filter { it.name == SubagentLimits.TOOL_NAME }.mapNotNull { it.call?.id }.distinct()
         }
+        val canvas = LocalCanvasSession.current?.takeIf { it.sessionId == sessionId }
         val blocks = buildList {
             if (plan != null) add(DeckBlock.Plan)
             if (agentIds.isNotEmpty()) add(DeckBlock.Agents)
             if (activity?.isEmpty == false) add(DeckBlock.Activity)
             if (history.isNotEmpty()) add(DeckBlock.History)
+            if (!canvas?.artifacts.isNullOrEmpty() || !canvas?.candidates.isNullOrEmpty()) add(DeckBlock.Artifacts)
         }
         val target = validDetail(requestedTab, blocks)
         LaunchedEffect(sessionId, requestedTab, target) {
@@ -166,7 +176,9 @@ internal class DesktopInspectorLayout : InspectorLayout {
         }
         val animate = rememberAnimationsEnabled()
         val pin = prefs.pinned?.takeIf { it in blocks }
-        val content = TaskSnapshot(plan, activity, history, agentIds, generating)
+        var output by remember(sessionId) { mutableStateOf<ToolRawText?>(null) }
+        key(sessionId) { ToolFullResultSheet(output, words("命令回执", "Command response")) { output = null } }
+        val content = TaskSnapshot(plan, activity, history, agentIds, generating, canvas, openOutputs) { output = it }
         val openDetail: (RunDetailTab) -> Unit = { showDetails(it) }
         return InspectorTaskSections(
             hasContent = generating || blocks.isNotEmpty(),
@@ -211,9 +223,9 @@ internal class DesktopInspectorLayout : InspectorLayout {
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 13.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (generating) GeneratingStatus()
+                            if (generating) key(sessionId) { GeneratingStatus(startedAt) }
                             blocks.filterNot { it == pin }.forEach { block ->
-                                key(block) { TaskSection(block, content, prefs, openDetail) }
+                                key(sessionId, block) { TaskSection(block, content, prefs, openDetail) }
                             }
                             if (blocks.size == 1 && pin != null) {
                                 Text(words("已固定在上方，可切换其他面板。", "Pinned above. Open another panel below."),
@@ -262,11 +274,13 @@ private fun HeaderButton(icon: ImageVector, label: String, action: () -> Unit, t
     ) { Icon(icon, null, Modifier.size(17.dp), tint = if (active) tones.primary else tones.onSurfaceVariant) }
 }
 
-@Composable private fun GeneratingStatus() {
+@Composable private fun GeneratingStatus(startedAt: Long?) {
+    val elapsed by rememberRunElapsedSeconds(startedAt)
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         InfinityCircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp, color = tones.primary)
-        Text(words("智能体执行中", "Agent running"), fontSize = 13.sp, color = tones.primary)
+        Text(words("智能体执行中", "Agent running"), Modifier.weight(1f), fontSize = 13.sp, color = tones.primary)
+        elapsed?.let { Text(runDockElapsedText(it), fontSize = 13.sp, color = tones.primary) }
     }
 }
 
@@ -276,6 +290,9 @@ private data class TaskSnapshot(
     val history: List<ToolInvocationPresentation>,
     val agentIds: List<String>,
     val generating: Boolean,
+    val canvas: CanvasSessionAccess?,
+    val openOutputs: () -> Unit,
+    val showOutput: (ToolRawText) -> Unit,
 )
 
 
@@ -292,6 +309,7 @@ private fun TaskSection(
         DeckBlock.Agents -> words("子代理", "Subagents")
         DeckBlock.Activity -> words("后台任务", "Background")
         DeckBlock.History -> words("本轮执行", "Activity")
+        DeckBlock.Artifacts -> words("最近产物", "Recent outputs")
     }
     val plan = snapshot.plan
     val activity = snapshot.activity
@@ -299,7 +317,8 @@ private fun TaskSection(
         DeckBlock.Plan -> plan?.let { "${it.doneCount} / ${it.totalCount}" }.orEmpty()
         DeckBlock.Agents -> snapshot.agentIds.size.toString() + words(" 组", " batches")
         DeckBlock.Activity -> activity?.let { (it.jobs.size + it.schedules.size).toString() }.orEmpty()
-        DeckBlock.History -> snapshot.history.size.toString()
+        DeckBlock.History -> if (snapshot.history.size == 48) words("最近 48 条", "Latest 48") else snapshot.history.size.toString()
+        DeckBlock.Artifacts -> snapshot.canvas?.let { (it.artifacts.size + it.candidates.size).toString() }.orEmpty()
     }
     val folded = block in prefs.folded
     Column(Modifier.fillMaxWidth().testTag("lab_section_$block")) {
@@ -315,8 +334,12 @@ private fun TaskSection(
                 Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (fixed) tones.primary else tones.onSurface)
                 Text(count, color = tones.onSurfaceVariant, fontSize = 12.sp)
             }
+            if (block == DeckBlock.Artifacts && snapshot.canvas != null) {
+                HeaderButton(Icons.Rounded.FolderOpen, words("打开产物列表", "Open outputs"),
+                    snapshot.openOutputs, "lab_open_artifacts")
+            }
             if (block == DeckBlock.Plan || block == DeckBlock.Activity) {
-                HeaderButton(Icons.Rounded.OpenInFull, words("查看完整详情", "Show details"),
+                HeaderButton(Icons.Rounded.ListAlt, words("查看完整详情", "Show details"),
                     { onDetails(if (block == DeckBlock.Plan) RunDetailTab.PLAN else RunDetailTab.BACKGROUND) },
                     "lab_details_$block")
             }
@@ -333,6 +356,13 @@ private fun TaskSection(
                 .background(tones.onSurface.copy(alpha = .058f))) {
                 when (block) {
                     DeckBlock.Plan -> plan?.let {
+                        val progress = it.doneCount.toFloat() / it.totalCount.coerceAtLeast(1)
+                        val fill by androidx.compose.animation.core.animateFloatAsState(progress.coerceIn(0f, 1f),
+                            animationSpec = if (animate) tween(200) else snap(), label = "lab_plan_progress")
+                        Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp)
+                            .height(3.dp).clip(RoundedCornerShape(2.dp)).background(tones.primary.copy(alpha = .14f))) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(tones.primary))
+                        }
                         val visible = if (fixed) {
                             val current = it.steps.indexOfFirst { step -> step.id == it.currentStepId }.coerceAtLeast(0)
                             it.steps.drop((current - 1).coerceIn(0, (it.steps.size - 4).coerceAtLeast(0))).take(4)
@@ -368,16 +398,8 @@ private fun TaskSection(
                                 onClick = { onDetails(RunDetailTab.BACKGROUND) })
                         }
                     }
-                    DeckBlock.History -> snapshot.history.asReversed().take(if (fixed) 4 else 48).forEach { invocation ->
-                        val status = when {
-                            invocation.failed -> words("失败", "Failed")
-                            invocation.complete -> words("已返回", "Returned")
-                            snapshot.generating -> words("执行中", "Running")
-                            else -> words("未收到结果", "No result")
-                        }
-                        CompactLine(if (invocation.isCommand) InspectorTerminalIcon else Icons.Rounded.Build,
-                            toolFriendlyName(invocation.name), status, completed = invocation.complete && !invocation.failed)
-                    }
+                    DeckBlock.History -> ExecutionRows(snapshot, fixed)
+                    DeckBlock.Artifacts -> snapshot.canvas?.let { RecentOutputs(it, fixed, snapshot.openOutputs) }
                 }
             }
         }
@@ -391,10 +413,12 @@ private fun CompactLine(
     status: String? = null,
     current: Boolean = false,
     completed: Boolean = false,
+    failed: Boolean = false,
     depth: Int = 0,
+    duration: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    val tint = if (current) tones.primary else tones.onSurface
+    val tint = if (failed) tones.error else if (current) tones.primary else tones.onSurface
     Row(
         Modifier.fillMaxWidth()
             .background(if (current) tones.primary.copy(alpha = .12f) else Color.Transparent)
@@ -403,9 +427,107 @@ private fun CompactLine(
             .padding(start = (10 + depth.coerceIn(0, 3) * 10).dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(16.dp), tint = if (completed || current) tones.primary else tones.onSurfaceVariant)
+        Icon(icon, null, Modifier.size(16.dp), tint = if (failed) tones.error else if (completed || current) tones.primary else tones.onSurfaceVariant)
         Text(title, Modifier.weight(1f), color = tint, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        status?.let { Text(it, color = tones.onSurfaceVariant, fontSize = 12.sp) }
+        status?.let {
+            InfinityMetaLine(
+                segments = listOfNotNull(it, duration),
+                modifier = Modifier.widthIn(max = 144.dp),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                color = if (failed) tones.error else tones.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
         if (onClick != null) Icon(Icons.Rounded.KeyboardArrowRight, null, Modifier.size(14.dp), tint = tones.onSurfaceVariant)
+    }
+}
+
+/** 只使用已经返回的命令正文。参数与其他种类的工具内容留在原有会话详情。 */
+internal fun desktopCommandExit(invocation: ToolInvocationPresentation): Int? =
+    if (!invocation.isCommand) null else invocation.results.asReversed().firstNotNullOfOrNull {
+        subagentCommandResult(invocation.name, it.content.orEmpty().removePrefix(ToolFailureSummary.PREFIX))?.exitCode
+    }
+
+internal fun desktopCommandOutput(invocation: ToolInvocationPresentation): ToolRawText? {
+    if (!invocation.isCommand) return null
+    val lines = invocation.results.mapNotNull { step ->
+        val text = step.content?.removePrefix(ToolFailureSummary.PREFIX)?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        // 后台任务只返回日志尾部，保留截断标志、状态和日志引用。
+        if (invocation.name?.startsWith("job_") == true || text.contains("\"log_tail\"")) text
+        else subagentCommandResult(invocation.name, text)?.output ?: text
+    }
+    return toolRawText(null, lines)
+}
+
+@Composable
+private fun ExecutionRows(snapshot: TaskSnapshot, fixed: Boolean) {
+    var all by remember { mutableStateOf(false) }
+    val animate = rememberAnimationsEnabled()
+    val records = snapshot.history.asReversed()
+    Column(if (animate) Modifier.animateContentSize() else Modifier) {
+        records.take(if (all && !fixed) records.size else 4).forEach { invocation ->
+            val exit = remember(invocation) { desktopCommandExit(invocation) }
+            val failed = invocation.failed || (exit != null && exit != 0)
+            val duration = invocation.durationMs?.let { millis ->
+                val value = toolDurationText(millis)
+                stringResource(value.resource, *value.args.toTypedArray())
+            }
+            val state = when {
+                exit != null -> words("退出码", "Exit") + " " + exit
+                failed -> words("失败", "Failed")
+                invocation.complete -> words("已返回", "Returned")
+                snapshot.generating -> words("执行中", "Running")
+                else -> words("未收到结果", "No result")
+            }
+            val readable = invocation.isCommand && invocation.results.any { !it.content.isNullOrBlank() }
+            CompactLine(
+                icon = if (invocation.name == "artifact_publish") Icons.Rounded.Inventory2 else toolStepIcon(invocation.name),
+                title = if (invocation.name == "artifact_publish") words("保存产物", "Save output") else toolFriendlyName(invocation.name),
+                status = state,
+                duration = duration,
+                current = !invocation.complete && snapshot.generating,
+                completed = invocation.complete && !failed,
+                failed = failed,
+                onClick = if (!readable) null else {
+                    { desktopCommandOutput(invocation)?.let(snapshot.showOutput) }
+                },
+            )
+        }
+        if (!fixed && records.size > 4) {
+            InfinityButton(
+                text = if (all) words("收起记录", "Show less") else words("展开最近 ${records.size} 条", "Show latest ${records.size}"),
+                icon = if (all) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                onClick = { all = !all }, size = InfinityButtonSize.Compact, variant = InfinityButtonVariant.Subtle,
+                modifier = Modifier.fillMaxWidth().padding(6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentOutputs(canvas: CanvasSessionAccess, fixed: Boolean, openOutputs: () -> Unit) {
+    // 宿主按更新时间排序，打开文件、原型和历史版本仍由同一会话控制。
+    canvas.artifacts.take(if (fixed) 2 else 3).forEach { item ->
+        key(item.id) {
+            Row(
+                Modifier.fillMaxWidth().infinityPointerHand().clickable(role = Role.Button) { canvas.openArtifact(item) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ArtifactKindIcon(item.kind, 32.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(artifactMeta(item), color = tones.onSurfaceVariant, fontSize = 12.sp,
+                        lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Rounded.KeyboardArrowRight, null, Modifier.size(15.dp), tint = tones.onSurfaceVariant)
+            }
+        }
+    }
+    if (canvas.candidates.isNotEmpty()) {
+        CompactLine(Icons.Rounded.FolderOpen, words("工作区待收录", "Workspace files"),
+            status = canvas.candidates.size.toString(), onClick = openOutputs)
     }
 }
