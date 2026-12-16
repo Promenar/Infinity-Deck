@@ -41,6 +41,9 @@
 - **ADB 脱敏诊断桥优先排障与覆盖度维护门禁**：
   - 诊断真机业务逻辑故障（工具调用反复失败、入参/回执偏差、状态板或剧场编排异常、审批目标异常、消息或持久化状态错乱等）时，**优先通过宿主机脚本 `scripts/dev/adb_session_trace.py`**（底层走 `DiagnosticDumpProvider`，需设备端在「设置 → 开发者选项」启用开发者模式与 ADB 实时调试桥）非侵入导出完整脱敏文本或 `rich-jsonl` 轨迹，禁止优先通过串流截屏/人工翻屏读取业务日志，也不得无故打断用户当前会话。常用入口：`sessions`（含普通会话与剧场房间）、`timeline latest --failed-only`、`call latest <callId> [--attempt N]`、`message latest <messageId>`、`recent --since <seq>`（Sideload 正式版与 Debug 版开放本地脱敏业务正文，含剧场活跃分支私聊、思考过程、同步回合、状态板工具载荷及防剧透锁定房间业务内容；Play 正式版自动走 `distribution_policy` 省略；凭据/密钥清洗与 `secret_tool` 保密工具及回执始终硬防泄露）。
   - **业务逻辑变更同步核查覆盖度**：凡新增或修改会话消息结构、工具调用账本、审批流、剧场编排、状态板、子代理、后台任务、保密工具或相关 Room/持久化字段与错误码时，必须同步检查并补全 `DiagnosticDumpProvider`、`SessionTraceExporter`、`RichSessionTrace`、`AdbTraceRedactor` 与 `scripts/dev/adb_session_trace.py` 的可观测性覆盖及脱敏策略，防止排障接口滞后于业务演进。
+- **真机端到端验收真实模型调用与临时会话隔离规范**：
+  - Android 与 macOS 真机端到端验收均允许发起真实模型调用（包括流式对话、工具调用与少量生图测试），但必须在**单独新建的临时测试会话**中执行，严禁向用户既有日常会话发送测试消息，验收完成后及时删除该临时测试会话以避免污染跨设备同步历史。
+  - 真实调用优先选择已有订阅的模型（如 DeepSeek、GLM、MiniMax 等）；Gemini 系列按 API 用量计费，除明确验证 Gemini 专属能力外尽量避免调用。
 - **Markdown 渲染排障分层**：遇到“Markdown 标记存在但排版堆成一坨”时，必须先区分两类根因：
   - 文本中已有换行，但渲染库按 CommonMark 软换行规则吞掉换行；
   - 上游模型原始输出已经缺少真实换行，只剩标题、列表、表格等 Markdown 标记压在同一行。
@@ -85,4 +88,4 @@
   4. **治理闭环**：同步 `.agent/registry.md` 的最新公开发行版、Actions 运行号与官网部署链接，按 HLG 追加交接记录并在 `.agent/` 提交推送。完整构建与发布细节见 [docs/distribution-builds.md](docs/distribution-builds.md)。
 
 ---
-*规范更新于 2026-12-13。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*
+*规范更新于 2026-12-16。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*
