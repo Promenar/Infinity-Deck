@@ -160,7 +160,7 @@ internal fun buildDesktopDragRegionsSpec(
 
     val dragRects = mutableListOf<String>()
     fun addDrag(x: Float, y: Float, width: Float, height: Float) {
-        if (width >= 24f && height >= 16f) {
+        if (width >= 24f && height >= (if (workspace == DesktopWorkspace.CHAT) 12f else 16f)) {
             dragRects += String.format(Locale.US, "%.1f,%.1f,%.1f,%.1f", x, y, width, height)
         }
     }
@@ -178,16 +178,12 @@ internal fun buildDesktopDragRegionsSpec(
 
     val twoPaneWidth = windowWidthDp - railEnd >= 700f
     // 窗口最顶缘 12pt 纯边框空白带位于所有页面 40dp 顶栏控件上方，可随时兜底拖动。
-    addDrag(railEnd + 8f, 0f, windowWidthDp - railEnd - 16f, 12f)
+    if (workspace != DesktopWorkspace.CHAT) addDrag(railEnd + 8f, 0f, windowWidthDp - railEnd - 16f, 12f)
     when (workspace) {
         DesktopWorkspace.CHAT -> {
-            if (twoPaneWidth) {
-                val listRight = railEnd + SHARED_HUB_LIST_WIDTH_DP
-                val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
-                // 左侧列表顶栏承载搜索按钮、展开态搜索输入框与新建按钮，不做窗口拖动拦截；
-                // 拖动热区落在右侧详情栏顶栏中央空白带（避开左侧折叠/标题与右侧更多按钮）。
-                addDrag(detailLeft + 240f, 0f, (windowWidthDp - 140f) - (detailLeft + 240f), 44f)
-            }
+            // 目录最宽 344dp。取标题顶边，给右侧面板的加宽、关闭按钮留出操作区。
+            val start = railEnd + if (twoPaneWidth) 356f else 72f
+            addDrag(start, 0f, windowWidthDp - 140f - start, 12f)
         }
         DesktopWorkspace.THEATER -> {
             if (twoPaneWidth) {

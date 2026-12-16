@@ -95,11 +95,11 @@ class DesktopKeepAliveControllerTest {
         val zh = formatDesktopTrayMenuText(approval, english = false)
         assertTrue("等待审批" in zh.summary)
         assertTrue("生成中 1" in zh.metrics && "后台任务 2" in zh.metrics && "待审批 1" in zh.metrics)
-        assertEquals("退出 Infinity Deck", zh.quitLabel)
+        assertEquals("退出 Infinity Deck Lab", zh.quitLabel)
 
         val en = formatDesktopTrayMenuText(DesktopKeepAliveSnapshot(), english = true)
         assertTrue("Ready" in en.summary)
-        assertEquals("Quit Infinity Deck", en.quitLabel)
+        assertEquals("Quit Infinity Deck Lab", en.quitLabel)
     }
 
     @Test

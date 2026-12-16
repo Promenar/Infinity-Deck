@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- macOS 桌面实验分支 R1 使用独立的 Infinity Deck Lab 包和默认数据目录。收紧会话目录，支持拖动栏宽，新增可折叠、可固定的任务概览与常驻底部面板导航。保留原有共享任务详情、产物、状态、制作、文件、Git 和终端入口。
+
 ## [0.123.2-beta] - 2026-12-16
 
 - **剧场宽屏右侧检视器状态按房间持久化（折叠屏内屏 + 平板 + macOS 桌面共享，Room 保持 v42 零迁移）**：

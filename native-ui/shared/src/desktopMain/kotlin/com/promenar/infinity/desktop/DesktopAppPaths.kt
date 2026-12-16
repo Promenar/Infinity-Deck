@@ -21,7 +21,7 @@ data class DesktopAppPaths private constructor(
     }
 
     companion object {
-        private const val APP_DIRECTORY = "Infinity Deck"
+        const val APP_DIRECTORY = "Infinity Deck Lab"
 
         fun default(): DesktopAppPaths {
             val home = File(System.getProperty("user.home"))

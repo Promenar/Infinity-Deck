@@ -191,8 +191,17 @@ class AgentHubScreenContractTest {
 
     @Test
     fun `会话行标题固定单行，过长时横滑渐隐而不折行或省略`() {
-        val row = hubSource.readText().substringAfter("private fun HubSessionRow(").substringBefore("trailingContent = {")
-        assertThat(row).contains("singleLineTitle = true")
+        val source = hubSource.readText()
+        val row = source.substringAfter("private fun HubSessionRow(").substringBefore("trailingContent = {")
+        assertThat(row).contains("SessionDirectoryLine(")
+        val directory = source.substringAfter("private fun SessionDirectoryLine(").substringBefore("private fun HubSessionRow(")
+        val mobile = directory.substringAfter("LocalInspectorLayout.current == null) {").substringBefore("return")
+        assertThat(mobile).contains("InfinitySettingsRowLayout(")
+        assertThat(mobile).contains("singleLineTitle = true")
+        assertThat(directory).contains("HubRowText(title,")
+        val desktopTitle = source.substringAfter("private fun HubRowText(").substringBefore("@Composable")
+        assertThat(desktopTitle).contains("InfinityScrollingLine(")
+        assertThat(desktopTitle).contains("maxLines = 1, softWrap = false")
         val layout = resolveSharedSource(nativeUiRoot, "ui/common/InfinitySettingsItem.kt").readText()
             .substringAfter("internal fun InfinitySettingsRowLayout(")
         // 默认严格单行且不再允许窄列/大字号退化为无限行。

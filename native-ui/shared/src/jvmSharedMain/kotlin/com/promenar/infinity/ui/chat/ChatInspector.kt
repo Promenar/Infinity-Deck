@@ -207,12 +207,14 @@ internal fun ChatInspectorCard(
     terminalWorkspaceDir: File? = null,
     terminalWorkspaceLabel: String? = null,
     terminalTabSlot: (@Composable () -> Unit)? = null,
+    desktopPinned: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val paneLabel = stringResource(Res.string.chat_inspector_label)
     val haptics = LocalInfinityHaptics.current
     val useFrosted = floating || frosted
     val showTerminalTab = supportsInspectorTerminalTab() || terminalTabSlot != null || onSelectTerminal != null || terminalSelected
+    val desktopLayout = LocalInspectorLayout.current.takeIf { desktopPinned != null }
     val controlledTerminal = onSelectTerminal != null
     var localTerminalSelected by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(root) {
@@ -251,6 +253,10 @@ internal fun ChatInspectorCard(
             }
             CompositionLocalProvider(LocalFrostedChromeMaterial provides chrome) {
                 Column(Modifier.fillMaxSize()) {
+                    if (desktopLayout != null) {
+                        desktopPinned?.invoke()
+                        desktopLayout.Header(root.takeUnless { effectiveTerminalSelected }, widened, onToggleWiden, onCollapse)
+                    }
                     CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (effectiveTerminalSelected) {
@@ -274,7 +280,14 @@ internal fun ChatInspectorCard(
                             ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     )
                     // 页签与操作都在底栏：展开的内屏双手持握时拇指在下方，不必伸到屏幕顶部；收起留在最右，与边缘条底部的展开按钮同处。
-                    Row(
+                    if (desktopLayout != null && onSelectTerminal != null) {
+                        desktopLayout.Navigation(
+                            entries = entries,
+                            page = root.takeUnless { effectiveTerminalSelected },
+                            select = { entry -> entry.onOpen() },
+                            terminal = onSelectTerminal,
+                        )
+                    } else Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

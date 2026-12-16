@@ -92,12 +92,12 @@ compose.desktop.application {
     )
     nativeDistributions {
         targetFormats(TargetFormat.Dmg)
-        packageName = "Infinity Deck"
+        packageName = "Infinity Deck Lab"
         // Apple jpackage 要求 CFBundleShortVersionString 首段整数 >= 1，采用 1.<次>.<补丁> 对应 v0.<次>.<补丁> 内核线。
         packageVersion = "1.123.2"
         modules("java.logging", "java.naming", "java.net.http", "java.management", "java.security.jgss", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.unsupported")
         macOS {
-            bundleID = "com.promenar.infinity.desktop"
+            bundleID = "com.promenar.infinity.desktop.lab"
             iconFile.set(rootProject.layout.projectDirectory.file("../assets/branding/infinity-deck-macos.icns"))
             entitlementsFile.set(project.file("entitlements.plist"))
             runtimeEntitlementsFile.set(project.file("entitlements.plist"))
@@ -106,9 +106,9 @@ compose.desktop.application {
             infoPlist {
                 extraKeysRawXml = """
                     <key>NSMicrophoneUsageDescription</key>
-                    <string>Infinity Deck 需要访问麦克风以进行本地离线录音与语音转写。</string>
+                    <string>Infinity Deck Lab 需要访问麦克风以进行本地离线录音与语音转写。</string>
                     <key>NSCameraUsageDescription</key>
-                    <string>Infinity Deck 需要访问前置摄像头以扫描跨设备同步二维码。</string>
+                    <string>Infinity Deck Lab 需要访问前置摄像头以扫描跨设备同步二维码。</string>
                 """.trimIndent()
             }
         }

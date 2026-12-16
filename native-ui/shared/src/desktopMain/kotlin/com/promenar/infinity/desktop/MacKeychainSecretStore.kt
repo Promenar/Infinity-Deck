@@ -257,7 +257,7 @@ class MacKeychainSecretStore internal constructor(
     private data class CachedSecret(val value: ByteArray?, val readAt: Long)
 
     companion object {
-        private const val DEFAULT_SERVICE = "work.infinityware.infinity-deck.secrets"
+        private const val DEFAULT_SERVICE = "work.infinityware.infinity-deck.lab.secrets"
         private const val ITEM_NOT_FOUND = 44
         private const val HEX = "0123456789abcdef"
         private val FORMAT = "InfinityDeck:1:".encodeToByteArray()

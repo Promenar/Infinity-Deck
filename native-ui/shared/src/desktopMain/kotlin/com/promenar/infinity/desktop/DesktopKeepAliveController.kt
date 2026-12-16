@@ -181,9 +181,9 @@ internal fun formatDesktopTrayMenuText(
     english: Boolean,
 ): DesktopTrayMenuText {
     val summary = when (snapshot.trayStatusLevel) {
-        MacChromeBridge.STATUS_APPROVAL -> if (english) "Infinity Deck - Approval Needed" else "Infinity Deck（等待审批）"
-        MacChromeBridge.STATUS_RUNNING -> if (english) "Infinity Deck - Running in Background" else "Infinity Deck（后台运行中）"
-        else -> if (english) "Infinity Deck - Ready" else "Infinity Deck（后台待命）"
+        MacChromeBridge.STATUS_APPROVAL -> if (english) "Infinity Deck Lab - Approval Needed" else "Infinity Deck Lab（等待审批）"
+        MacChromeBridge.STATUS_RUNNING -> if (english) "Infinity Deck Lab - Running in Background" else "Infinity Deck Lab（后台运行中）"
+        else -> if (english) "Infinity Deck Lab - Ready" else "Infinity Deck Lab（后台待命）"
     }
     val metrics = if (english) {
         "Active ${snapshot.activeGenerations} / Jobs ${snapshot.runningJobs} / Pending ${snapshot.pendingApprovals}"
@@ -196,7 +196,7 @@ internal fun formatDesktopTrayMenuText(
         showLabel = if (english) "Show Main Window" else "显示主窗口",
         newChatLabel = if (english) "New Chat" else "新建对话",
         backgroundLabel = if (english) "Background & Schedules" else "后台与定时任务",
-        quitLabel = if (english) "Quit Infinity Deck" else "退出 Infinity Deck",
+        quitLabel = if (english) "Quit Infinity Deck Lab" else "退出 Infinity Deck Lab",
     )
 }
 

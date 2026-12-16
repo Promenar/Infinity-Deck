@@ -174,8 +174,8 @@ internal data class HubPaneGeometry(
     fun detailTranslation(progress: Float): Dp = threePaneDetailStart - shift * progress - detailStart
 }
 
-internal fun hubPaneGeometry(windowWidth: Dp, railWidth: Dp, expanded: Boolean): HubPaneGeometry {
-    val threePaneDetailStart = railWidth + HubListPaneWidth
+internal fun hubPaneGeometry(windowWidth: Dp, railWidth: Dp, expanded: Boolean, listWidth: Dp = HubListPaneWidth): HubPaneGeometry {
+    val threePaneDetailStart = railWidth + listWidth
     val detailStart = if (expanded) HubSessionStripWidth else threePaneDetailStart
     return HubPaneGeometry(
         listStart = railWidth,
@@ -404,7 +404,11 @@ internal fun HubThreePaneLayout(
     detail: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().testTag(HubThreePaneTags.ROOT)) {
-        val geometry = hubPaneGeometry(maxWidth, railWidth, expanded = expanded)
+        val desktop = com.promenar.infinity.ui.chat.LocalInspectorLayout.current != null
+        var preferredDp by rememberSaveable { mutableStateOf(252f) }
+        // 按窗口余量约束展示宽度，缩窗不覆盖用户拖拽偏好。
+        val listWidth = if (desktop) minOf(preferredDp.dp, (maxWidth - 600.dp).coerceAtLeast(224.dp)) else HubListPaneWidth
+        val geometry = hubPaneGeometry(maxWidth, railWidth, expanded = expanded, listWidth = listWidth)
         val density = LocalDensity.current
         val shiftPx = with(density) { geometry.shift.toPx() }
         val drawerWidthPx = with(density) { HubDrawerWidth.toPx() }
@@ -419,7 +423,7 @@ internal fun HubThreePaneLayout(
         Box(
             Modifier
                 .offset(x = if (drawerShown) 0.dp else geometry.listStart)
-                .width(if (drawerShown) HubDrawerWidth else HubListPaneWidth)
+                .width(if (drawerShown) HubDrawerWidth else listWidth)
                 .fillMaxHeight()
                 .zIndex(if (drawerShown) 4f else 0f)
                 .graphicsLayer {
@@ -478,6 +482,19 @@ internal fun HubThreePaneLayout(
                     }
                     .testTag(HubThreePaneTags.DETAIL),
             ) { detail() }
+        }
+
+        if (desktop && !expanded && !drawerShown) {
+            com.promenar.infinity.ui.common.InfinityInspectorResizeHandle(
+                currentWidth = listWidth,
+                windowWidth = maxWidth,
+                onDragStart = {},
+                onWidthChange = { preferredDp = it.value },
+                onDragEnd = { preferredDp = it.value },
+                onReset = { preferredDp = 252f },
+                startPane = true,
+                modifier = Modifier.offset(x = geometry.detailStart - 5.dp).zIndex(3f),
+            )
         }
 
         if (drawerShown) {

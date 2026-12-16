@@ -202,7 +202,7 @@ fun main(args: Array<String>) {
     }
 
     System.setProperty("apple.laf.useScreenMenuBar", "true")
-    System.setProperty("apple.awt.application.name", "Infinity Deck")
+    System.setProperty("apple.awt.application.name", DesktopAppPaths.APP_DIRECTORY)
     val appIconImage = loadDesktopAppIconImage()
     // 打包后的 .app 由 macOS 原生读取 CFBundleIconFile（多分辨率 .icns）；仅在开发直跑（无 jpackage.app-path）时补设 Dock 图标。
     if (appIconImage != null && System.getProperty("jpackage.app-path").isNullOrBlank()) {
@@ -369,7 +369,7 @@ fun main(args: Array<String>) {
                     Window(
                         visible = windowVisible,
                         onCloseRequest = ::handleWindowClose,
-                        title = "Infinity Deck",
+                        title = DesktopAppPaths.APP_DIRECTORY,
                         icon = windowIcon,
                         state = rememberWindowState(size = DpSize(1440.dp, 900.dp)),
                     ) {

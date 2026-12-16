@@ -345,6 +345,9 @@ fun ProvideDesktopAppEnvironment(
         CompositionLocalProvider(
             LocalPlatformServices provides platformServices,
             LocalPlatformCapabilities provides capabilities,
+            com.promenar.infinity.ui.chat.LocalInspectorLayout provides remember(graph) {
+                com.promenar.infinity.ui.chat.DesktopInspectorLayout()
+            },
             LocalPlatformUiActions provides uiActions,
             LocalPlatformLocaleController provides graph.platformServices.localeController,
             LocalPlatformHaptics provides haptics,

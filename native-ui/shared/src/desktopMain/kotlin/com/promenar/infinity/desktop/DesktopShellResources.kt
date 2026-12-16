@@ -47,7 +47,7 @@ data class DesktopShellStrings(
 
 @Composable
 fun desktopShellStrings(): DesktopShellStrings = DesktopShellStrings(
-    title = stringResource(Res.string.desktop_title),
+    title = DesktopAppPaths.APP_DIRECTORY,
     file = stringResource(Res.string.desktop_menu_file),
     edit = stringResource(Res.string.desktop_menu_edit),
     view = stringResource(Res.string.desktop_menu_view),

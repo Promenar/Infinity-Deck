@@ -887,12 +887,14 @@ private fun ChatScreenContentBody(
         hiddenPlanSignature = taskPanel?.visibilitySignature()
     }
     // 运行坞：计划、生成、审批、后台任务与状态面板合成一行，清单收进统一任务页签，统计挂在回复下方。
+    var inspectorTerminalSelected by rememberSaveable(activeSessionId) { mutableStateOf(false) }
     var requestedRunTab by remember(activeSessionId) { mutableStateOf<com.promenar.infinity.ui.chat.components.RunDetailTab?>(null) }
     // 后台任务只有运行详情“后台”页一份列表：宽窗口与竖屏统一打开“任务”页签的后台子页。
     var handledJobsRequest by remember { mutableIntStateOf(state.backgroundJobsRequest) }
     LaunchedEffect(state.backgroundJobsRequest) {
         if (state.backgroundJobsRequest == handledJobsRequest) return@LaunchedEffect
         handledJobsRequest = state.backgroundJobsRequest
+        inspectorTerminalSelected = false
         requestedRunTab = com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND
         actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
     }
@@ -1432,7 +1434,9 @@ private fun ChatScreenContentBody(
         val inspectorRoot = activeInspectorRoot?.takeIf { inspectorMode }
         val portraitDrawerOpen = !inspectorMode && activeInspectorRoot != null && !state.portraitDrawerSuspended
         val toggleInspectorPage: (ChatPage) -> Unit = { page ->
-            actions.onSetInspectorPages(toggleChatInspector(state.inspectorPages, page))
+            val oldPages = if (inspectorTerminalSelected) emptyList() else state.inspectorPages
+            inspectorTerminalSelected = false
+            actions.onSetInspectorPages(toggleChatInspector(oldPages, page))
         }
         var lastInspectorRoot by rememberSaveable(activeSessionId) {
             mutableStateOf(state.initialLastInspectorRoot)
@@ -1442,18 +1446,27 @@ private fun ChatScreenContentBody(
         val hostMaxWidth = maxWidth
         val inspectorResize = com.promenar.infinity.ui.common.LocalInfinityInspectorResize.current
         var draggingInspectorWidth by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
+        val desktopWidthEnabled = LocalInspectorLayout.current != null
+        val bodyMaxWidth = if (desktopWidthEnabled) 812.dp else InfinitySpacing.ChatMaxWidth
         val customInspectorWidth = draggingInspectorWidth ?: inspectorResize?.persistedWidthDp?.dp
         val isResizingInspector = draggingInspectorWidth != null
         // 浏览器页签加宽时铺满会话区，只留左侧一条边距，再按一次恢复；桌面端支持拖拽自定义宽度并持久化记忆。
         val inspectorWidth = if (inspectorWidened && inspectorRoot == ChatPage.Browser) hostMaxWidth - BrowserMaximizedInset
-        else com.promenar.infinity.ui.common.resolveDesktopInspectorWidth(hostMaxWidth, customInspectorWidth, inspectorWidened)
+        else com.promenar.infinity.ui.common.resolveDesktopInspectorWidth(
+            hostMaxWidth,
+            customInspectorWidth ?: 376.dp.takeIf { desktopWidthEnabled && !inspectorWidened },
+            inspectorWidened,
+        )
         // 让位后会话仍够宽（折叠屏内屏、平板默认 360dp）时固定分栏；加宽或窄宽窗放不下时以贴右缘全高抽屉覆盖。
         val inspectorFloats = com.promenar.infinity.ui.common.infinityInspectorPlacement(maxWidth, inspectorWidth) ==
             com.promenar.infinity.ui.common.InfinityInspectorPlacement.Float
         val inspectorDockedOpen = inspectorRoot != null && !inspectorFloats
         val inspectorOverlayOpen = inspectorRoot != null && inspectorFloats
+        val restoredWidth = com.promenar.infinity.ui.common.resolveDesktopInspectorWidth(
+            hostMaxWidth, 376.dp.takeIf { desktopWidthEnabled }, widened = false,
+        )
         val canRestoreToDocked = inspectorWidened &&
-            com.promenar.infinity.ui.common.infinityInspectorCanDock(maxWidth, com.promenar.infinity.ui.common.InfinityInspectorWidth)
+            com.promenar.infinity.ui.common.infinityInspectorCanDock(maxWidth, restoredWidth)
         val dismissOverlayInspector: () -> Unit = {
             if (canRestoreToDocked) inspectorWidened = false else actions.onSetInspectorPages(emptyList())
         }
@@ -1471,7 +1484,7 @@ private fun ChatScreenContentBody(
         }
         val chatStripInset by animateDpAsState(
             targetValue = if (inspectorMode && !inspectorDockedOpen) {
-                com.promenar.infinity.ui.common.infinityInspectorStripInset(maxWidth, InfinitySpacing.ChatMaxWidth, InfinitySpacing.ChatHorizontal)
+                com.promenar.infinity.ui.common.infinityInspectorStripInset(maxWidth, bodyMaxWidth, InfinitySpacing.ChatHorizontal)
             } else 0.dp,
             animationSpec = tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
             label = "chat_strip_inset",
@@ -1479,11 +1492,29 @@ private fun ChatScreenContentBody(
         val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current
         // 侧栏计划区与运行坞同一可见规则：隐藏或自动收起的计划不占侧栏。
         val sidePlan = taskPanel?.takeIf { planBarVisible && it.totalCount > 0 }
+        val desktopLayout = LocalInspectorLayout.current.takeIf { inspectorMode }
+        val desktopSections = desktopLayout?.taskSections(
+            sessionId = activeSessionId,
+            messages = if (uiState.session?.id == activeSessionId) uiState.messages else emptyList(),
+            plan = sidePlan,
+            activity = agentActivity,
+            generating = uiState.isGenerating,
+            requestedTab = requestedRunTab,
+            showingTasks = inspectorRoot == ChatPage.Run && !inspectorTerminalSelected,
+            showDetails = { tab ->
+                requestedRunTab = tab
+                if (tab != null) {
+                    inspectorTerminalSelected = false
+                    actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
+                }
+            },
+        )
         val sideArtifacts = canvasSession?.artifacts.orEmpty()
         val sideCandidates = canvasSession?.candidates.orEmpty()
         val sideBoard = state.stateBoard?.takeIf { it.board != null }
         // 任务面板完整展示本会话持久保留的任务与定时记录，不受 RunDock 10 分钟静默窗口隐藏。
-        val hasRunContent = sidePlan != null || sideBoard != null || agentActivity?.isEmpty == false || uiState.isGenerating
+        val hasRunContent = desktopSections?.hasContent
+            ?: (sidePlan != null || sideBoard != null || agentActivity?.isEmpty == false || uiState.isGenerating)
         // 功能面板统一入口：窄窗口顶栏按钮与宽窗口检视器页签、边缘条共用这一份条目，排序与可用性一致。
         // 画布与状态面板在本会话被 Agent 调用过后保持可用，内容清空也不再回到“未使用”。
         var hubUsedToken by rememberSaveable(activeSessionId) { mutableStateOf("") }
@@ -1608,9 +1639,9 @@ private fun ChatScreenContentBody(
                                 },
                                 hasRunContent = hasRunContent,
                             ) {
-                                key(state.backgroundJobsRequest, requestedRunTab) {
+                                val details: @Composable (com.promenar.infinity.ui.chat.components.RunDetailTab?) -> Unit = { tab ->
                                     com.promenar.infinity.ui.chat.components.RunDetailContent(
-                                        initialTab = requestedRunTab ?: com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND.takeIf { state.backgroundJobsRequest > 0 },
+                                        initialTab = tab,
                                         plan = sidePlan,
                                         isGenerating = uiState.isGenerating,
                                         turnStartedAt = turnStartedAt,
@@ -1628,6 +1659,10 @@ private fun ChatScreenContentBody(
                                         onRemoveState = actions.onRemoveState,
                                         modifier = Modifier.fillMaxSize(),
                                     )
+                                }
+                                key(state.backgroundJobsRequest, requestedRunTab.takeIf { desktopSections == null }) {
+                                    if (desktopSections != null) desktopSections.tasks(details)
+                                    else details(requestedRunTab ?: com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND.takeIf { state.backgroundJobsRequest > 0 })
                                 }
                             }
                             ChatPage.Canvas -> if (sideArtifacts.isEmpty() && sideCandidates.isEmpty()) {
@@ -1870,7 +1905,7 @@ private fun ChatScreenContentBody(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxHeight()
-                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                    .widthIn(max = bodyMaxWidth)
                     .fillMaxWidth()
                     .padding(top = topBarInset, bottom = with(density) { composerHeightPx.toDp() }),
             ) {
@@ -1896,7 +1931,7 @@ private fun ChatScreenContentBody(
                     .then(if (!wallpaperConfig.isActive) Modifier.composerBackdropSource(chatBackdrop) else Modifier)
                     .align(Alignment.Center)
                     .fillMaxHeight()
-                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                    .widthIn(max = bodyMaxWidth)
                     .fillMaxWidth()
                     .nestedScroll(userScrollConnection)
                     .testTag(renderStateTag)
@@ -2348,7 +2383,7 @@ private fun ChatScreenContentBody(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxHeight()
-                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                    .widthIn(max = bodyMaxWidth)
                     .fillMaxWidth()
                     .padding(top = topBarInset, bottom = 160.dp)
                     .testTag(UiTags.CHAT_LOADING_SKELETON)
@@ -2370,7 +2405,7 @@ private fun ChatScreenContentBody(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                    .widthIn(max = bodyMaxWidth)
                     .fillMaxWidth()
                     .onSizeChanged {
                         measuredComposerHeightPx = it.height
@@ -2495,6 +2530,7 @@ private fun ChatScreenContentBody(
                                     com.promenar.infinity.ui.chat.components.RunDockRow(
                                         state = shownDock,
                                         onOpen = { tab ->
+                                            inspectorTerminalSelected = false
                                             hiddenPlanSignature = null
                                             if (tab == com.promenar.infinity.ui.chat.components.RunDetailTab.STATE) {
                                                 actions.onSetInspectorPages(openChatPageRoot(ChatPage.State))
@@ -2750,7 +2786,6 @@ private fun ChatScreenContentBody(
                             .testTag(ChatInspectorTags.SCRIM),
                     )
                 }
-                var inspectorTerminalSelected by rememberSaveable(state.sessionId) { mutableStateOf(false) }
                 Box(Modifier.fillMaxSize().padding(top = inspectorTop, bottom = padding.calculateBottomPadding()).imePadding()) {
                     AnimatedVisibility(
                         visible = inspectorRoot != null,
@@ -2774,6 +2809,7 @@ private fun ChatScreenContentBody(
                         }
                         ChatInspectorCard(
                             root = shownRoot,
+                            desktopPinned = desktopSections?.pinned,
                             entries = inspectorEntries,
                             widened = inspectorWidened,
                             onToggleWiden = {
@@ -2786,7 +2822,7 @@ private fun ChatScreenContentBody(
                                 actions.onSetInspectorPages(emptyList())
                             },
                             floating = inspectorFloats,
-                            frosted = inspectorFloats || wallpaperConfig.isActive,
+                            frosted = desktopLayout != null || inspectorFloats || wallpaperConfig.isActive,
                             backdrop = chatBackdrop,
                             onLockTouch = actions.onLockTouch.takeIf { uiState.isGenerating && !platformCapabilities.isDesktop },
                             terminalSelected = inspectorTerminalSelected,

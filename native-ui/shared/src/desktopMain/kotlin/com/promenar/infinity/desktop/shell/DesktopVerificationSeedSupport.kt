@@ -183,6 +183,21 @@ object DesktopVerificationSeedSupport {
             graph.sessionRepository.getById(session.id)?.let(graph.wave2S2.store::upsertSession)
         }
 
+        // 只在临时验收库中准备一份未完成计划；普通启动不创建任何演示内容。
+        val plans = com.promenar.infinity.data.repository.TaskRepository(graph.database.taskNodeDao(), graph.database)
+        plans.initializePlan(
+            primarySessionId,
+            "桌面工作区验收",
+            listOf("核对共享会话入口", "检查独立数据目录", "验证任务面板固定与切换", "检查窄窗下的操作区域", "导出验收记录")
+                .mapIndexed { index, title -> com.promenar.infinity.data.model.TaskStep(id = "review-$index", title = title) },
+        )
+        plans.updatePlan(primarySessionId, listOf("done", "done", "doing").mapIndexed { index, status ->
+            com.promenar.infinity.domain.repository.PlanPatchOp(
+                action = "set_status", stepId = "review-$index", payload = mapOf("status" to status),
+            )
+        })
+        graph.wave2S2.inspectorPreferences.record(primarySessionId, true, com.promenar.infinity.ui.chat.ChatPage.Run)
+
         // 3. 写入真实剧场房间、角色、世界书与状态板（直接落盘 Room 剧场表）
         val suwanId = graph.theaterService.upsertCharacter(
             DesktopTheaterCharacterCard(

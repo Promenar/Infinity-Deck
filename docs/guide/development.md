@@ -6,6 +6,15 @@
 
 ---
 
+## macOS 桌面实验分支
+
+在 `codex/desktop-redesign` 分支，`:desktopApp:packageDmg` 构建 Apple Silicon 试用包 **Infinity Deck Lab**（`com.promenar.infinity.desktop.lab`）。它与 Infinity Deck 分开安装，沿用对应内核的版本号。分支中的应用名称、路径和钥匙串服务标识只用于实验包，主线集成前需单独审查这些差异。
+
+- 首次打开进入初始化向导。默认数据库、偏好与工作区位于 `~/Library/Application Support/Infinity Deck Lab`，缓存与日志分别使用 Library 下同名子目录，钥匙串使用独立服务。不会自动复制正式版的数据或配置。手动选择外部项目目录仍会作用于真实文件。
+- 运行 `open -n -b com.promenar.infinity.desktop.lab --args --verification-fixture` 可在临时目录体验验收会话。这里只提供示例记录和未完成计划，适合查看界面。正常使用请直接打开应用并独立配置模型。
+- 桌面会话目录与检视器边缘可以拖动，双击手柄还原宽度。在右侧任务页，点击图钉可将某一组固定到其他面板上方。每个会话最多固定一组，固定和折叠选择仅在当前应用进程内保留。点击分组旁的展开按钮可进入计划或后台任务的完整详情。
+- 任务概览汇总当前可用的计划、子代理批次、后台活动和最近一轮的工具执行情况。命令输出、审批和任务控制沿用原有会话与详情入口。桌面端保留独立终端，输入浮岛的用量环仍用于模型上下文管理。
+
 ## 环境前提
 
 - **JDK 21+** 与 Android SDK（目标 SDK API 36，最低 SDK API 31）。
