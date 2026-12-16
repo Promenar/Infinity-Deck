@@ -125,7 +125,7 @@ fun Modifier.infinitySecondaryClick(
 /**
  * 统一「短按 + 长按 + 鼠标右键 + 悬停手型光标」的跨平台交互修饰符。
  *
- * 挂接顺序固定为：外层悬停手型光标 → 中层 `combinedClickable`（触屏点按/长按、键盘无障碍与 `InfinityIndication` 悬停/按压反馈）
+ * 挂接顺序固定为：外层悬停手型光标 → 中层 `combinedClickable`（触屏点按/长按、键盘无障碍与所在容器的悬停/按压反馈）
  * → 内层 `infinitySecondaryClick`（`Main` 阶段优先于 `combinedClickable` 消费鼠标右键，确保右键打开上下文菜单而不误触短按）。
  */
 @OptIn(ExperimentalFoundationApi::class)

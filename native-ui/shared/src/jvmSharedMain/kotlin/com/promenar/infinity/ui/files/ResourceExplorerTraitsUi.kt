@@ -71,6 +71,7 @@ import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -223,7 +224,7 @@ internal fun LinuxRootToggleControl(
                         .heightIn(min = 30.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (active) scheme.primaryContainer else scheme.surfaceContainerHigh)
-                        .clickable { if (!active) onSelectLocation(id) }
+                        .clickable(interactionSource = null, indication = InfinityIndication) { if (!active) onSelectLocation(id) }
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {

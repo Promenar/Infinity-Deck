@@ -2394,7 +2394,7 @@ private fun TheaterStageScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clickable(role = Role.Button) { clearViewMode = false },
+                                .clickable(interactionSource = null, indication = null, role = Role.Button) { clearViewMode = false },
                         ) {
                             InfinityButton(
                                 text = stringResource(Res.string.theater_portrait_exit_clear_view),

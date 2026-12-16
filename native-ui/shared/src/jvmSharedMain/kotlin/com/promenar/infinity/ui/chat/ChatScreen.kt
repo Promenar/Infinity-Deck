@@ -4255,13 +4255,16 @@ internal fun ChatComposerAttachments(
                     )
                 }
                 // 移除键的 48dp 触控区以缩略图右上角为中心、向外伸出，留出大半张图给“点图标注”；图标仍画在图内。
+                val removePress = remember { MutableInteractionSource() }
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(x = 20.dp, y = (-20).dp).size(48.dp)
-                        .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.chat_cd_remove_image)) { onRemoveImage(index) },
+                        .clickable(interactionSource = removePress, indication = null, role = Role.Button,
+                            onClickLabel = stringResource(Res.string.chat_cd_remove_image)) { onRemoveImage(index) },
                     contentAlignment = Alignment.BottomStart,
                 ) {
                     Icon(Icons.Rounded.Close, stringResource(Res.string.chat_cd_remove_image),
-                        modifier = Modifier.size(20.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).padding(2.dp))
+                        modifier = Modifier.size(20.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                            .pressFeedback(removePress, CircleShape).padding(2.dp))
                 }
             }
         }

@@ -59,6 +59,14 @@ enum class FileLocationStorageKind {
     USER_SKILLS,
 }
 
+// 与 PrivateWorkspaceFileRetention 生成的时间戳目录和重名后缀保持一致，普通的 session-demo 仍是项目。
+private val retainedFolderName = Regex("session-[0-9]{8}-[0-9]{4}(?:-[0-9]+)?")
+
+/** 资料库和工作区选择器按同一项目目录名识别删除会话时保留的文件。 */
+internal fun projectStorageKind(directoryName: String): FileLocationStorageKind =
+    if (retainedFolderName.matches(directoryName)) FileLocationStorageKind.RETAINED_SESSION
+    else FileLocationStorageKind.APP_PROJECT
+
 internal fun defaultStorageKind(kind: FileLocationKind): FileLocationStorageKind = when (kind) {
     FileLocationKind.KNOWLEDGE_BASE, FileLocationKind.SESSION_WORKSPACE -> FileLocationStorageKind.BUILTIN
     FileLocationKind.PROJECT -> FileLocationStorageKind.APP_PROJECT

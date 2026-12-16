@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.common
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
 
 /**
@@ -44,7 +46,11 @@ fun BettboxListGroup(
  */
 @Composable
 fun ProvideGroupedPress(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalInfinityPressCorner provides 0.dp, content = content)
+    CompositionLocalProvider(
+        LocalInfinityPressCorner provides 0.dp,
+        LocalIndication provides InfinityIndication,
+        content = content,
+    )
 }
 
 /** 用于必须保持 LazyColumn 惰性或滑动手势的连续列表容器。 */

@@ -974,7 +974,7 @@ private fun DesktopCommandPaletteOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(scheme.scrim.copy(alpha = 0.55f))
-            .clickable(onClick = onDismiss),
+            .clickable(interactionSource = null, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.TopCenter,
     ) {
         DesktopCard(

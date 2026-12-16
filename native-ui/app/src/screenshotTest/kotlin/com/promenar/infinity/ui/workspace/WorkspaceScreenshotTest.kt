@@ -54,6 +54,36 @@ private fun SheetFrame(
     }
 }
 
+private val archiveOptions = listOf(
+    WorkspaceEntity("archive-a", WorkspaceEntity.KIND_PROJECT, "整理项目资料", "session-20261126-0951", 1),
+    WorkspaceEntity("archive-b", WorkspaceEntity.KIND_PROJECT, "核对本周进展", "session-20261202-1100", 2),
+)
+
+@PreviewTest
+@Preview(name = "选择器 归档入口 深中411", widthDp = 411, heightDp = 720, locale = "zh-rCN")
+@Preview(name = "选择器 归档入口 深中360 大字", widthDp = 360, heightDp = 720, locale = "zh-rCN", fontScale = 1.3f)
+@Composable
+fun workspaceArchivesHomePreview() = SheetFrame(stringResource(R.string.workspace_picker_title)) {
+    WorkspacePickerContent(
+        WorkspacePickerUiState(
+            registered = listOf(Project) + archiveOptions,
+            currentWorkspaceId = archiveOptions.first().id,
+            showPrivate = true,
+        ),
+    )
+}
+
+@PreviewTest
+@Preview(name = "选择器 归档目录 浅英360", widthDp = 360, heightDp = 640, locale = "en")
+@Composable
+fun workspaceArchivesListPreview() = SheetFrame(stringResource(R.string.workspace_picker_title), InfinityThemeMode.LIGHT) {
+    WorkspacePickerContent(
+        WorkspacePickerUiState(
+            page = WorkspacePickerPage.Archived, registered = archiveOptions, currentWorkspaceId = archiveOptions.last().id,
+        ),
+    )
+}
+
 @PreviewTest
 @Preview(name = "选择器 项目根 深中411", widthDp = 411, heightDp = 720, locale = "zh-rCN")
 @Preview(name = "选择器 项目根 深中360 大字", widthDp = 360, heightDp = 720, locale = "zh-rCN", fontScale = 1.3f)

@@ -3,6 +3,7 @@ package com.promenar.infinity.ui.workspace
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.SdStorage
@@ -68,6 +70,12 @@ import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.storage.ExternalFolderException
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.domain.files.FileLocationStorageKind
+import com.promenar.infinity.domain.files.projectStorageKind
+import com.promenar.infinity.resources.library_archived_workspaces_count
+import com.promenar.infinity.resources.library_archived_workspaces_empty
+import com.promenar.infinity.resources.library_page_archived_workspaces
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.resources.desktop_storage_local_disk
 import com.promenar.infinity.resources.common_retry
 import com.promenar.infinity.resources.mount_operation_error
@@ -125,6 +133,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** 选择器中可进入或选定的一个目录（跨端模型，解耦尚未上浮的 S3 `WorkspaceFolder`）。 */
@@ -174,6 +183,7 @@ internal expect fun WorkspacePickerPermissionResumeEffect(onResume: () -> Unit)
 sealed interface WorkspacePickerPage {
     data object Home : WorkspacePickerPage
     data object Projects : WorkspacePickerPage
+    data object Archived : WorkspacePickerPage
     data class Shared(val volume: File, val path: File) : WorkspacePickerPage
     /** [path] 为容器内目录；null 为可选起点（`/root`、`/home` 等）列表。 */
     data class Linux(val path: String?) : WorkspacePickerPage
@@ -183,7 +193,7 @@ sealed interface WorkspacePickerPage {
 internal val WorkspacePickerPage.depth: Int
     get() = when (this) {
         WorkspacePickerPage.Home -> 0
-        WorkspacePickerPage.Projects -> 1
+        WorkspacePickerPage.Projects, WorkspacePickerPage.Archived -> 1
         is WorkspacePickerPage.Shared -> 1 + path.path.removePrefix(volume.path).split('/').count(String::isNotEmpty)
         is WorkspacePickerPage.Linux -> 1 + linuxSegments(path).size
     }
@@ -218,6 +228,20 @@ data class WorkspacePickerUiState(
     /** 会话生成进行中或有待审批时为 true：除当前工作区外的行与“使用此文件夹”停用。 */
     val switchLocked: Boolean = false,
 ) {
+    // 仅按已有登记记录分组，工作区标识、目录及显示名均沿用原值。
+    private val groupedProjects = registered.asSequence()
+        .filter { !sharedOnly && it.kind == WorkspaceEntity.KIND_PROJECT }
+        .partition { projectStorageKind(it.location) == FileLocationStorageKind.RETAINED_SESSION }
+    internal val archives get() = groupedProjects.first
+    internal val projects get() = groupedProjects.second
+    internal val currentArchive get() = archives.firstOrNull { it.id == currentWorkspaceId }
+
+    // 仅去掉已登记并以原名列入归档页的目录，未登记的真实文件夹仍可选。
+    internal val visibleFolders: List<WorkspacePickerFolder> = if (page == WorkspacePickerPage.Projects && archives.isNotEmpty()) {
+        val names = archives.mapTo(hashSetOf()) { it.location }
+        folders.filterNot { it.name in names }
+    } else folders
+
     /** 行是否可点：登记进行中全部停用；切换受阻时只保留当前工作区一行。 */
     fun pickable(selected: Boolean = false): Boolean = !busy && (!switchLocked || selected)
 }
@@ -229,7 +253,12 @@ private const val LINUX_HOME_DIRECTORY = "/root"
 private const val LINUX_SESSION_DIRECTORY = "/home/session"
 
 /** 选定后由 [WorkspacePickerHost] 登记；共享卷之下的路径段转成面包屑，根级“位置”回到起始页。 */
-internal fun WorkspacePickerPage.crumbs(volumeLabel: (File) -> String, projectsLabel: String, linuxLabel: String = "Linux"): List<FolderCrumb> = when (this) {
+internal fun WorkspacePickerPage.crumbs(
+    volumeLabel: (File) -> String,
+    projectsLabel: String,
+    linuxLabel: String = "Linux",
+    archiveLabel: String = "归档工作区",
+): List<FolderCrumb> = when (this) {
     WorkspacePickerPage.Home -> emptyList()
     is WorkspacePickerPage.Linux -> {
         val segments = linuxSegments(path)
@@ -238,6 +267,7 @@ internal fun WorkspacePickerPage.crumbs(volumeLabel: (File) -> String, projectsL
         }
     }
     WorkspacePickerPage.Projects -> listOf(FolderCrumb("projects", projectsLabel))
+    WorkspacePickerPage.Archived -> listOf(FolderCrumb("archives", archiveLabel))
     is WorkspacePickerPage.Shared -> {
         val relative = volume.toPath().relativize(path.toPath()).toString()
         val segments = relative.split('/').filter(String::isNotEmpty)
@@ -267,7 +297,7 @@ internal fun WorkspacePickerPage.navigateToCrumb(crumbId: String?): WorkspacePic
 }
 
 internal fun WorkspacePickerPage.parent(): WorkspacePickerPage = when (this) {
-    WorkspacePickerPage.Home, WorkspacePickerPage.Projects -> WorkspacePickerPage.Home
+    WorkspacePickerPage.Home, WorkspacePickerPage.Projects, WorkspacePickerPage.Archived -> WorkspacePickerPage.Home
     is WorkspacePickerPage.Shared -> if (path == volume) WorkspacePickerPage.Home else copy(path = path.parentFile ?: volume)
     // 起点目录（如 /home）的上一级回到起点列表，而不是不可选的 `/`。
     is WorkspacePickerPage.Linux -> when {
@@ -345,14 +375,14 @@ fun WorkspacePickerSheet(
         folders = emptyList()
         loadError = null
         val current = page
-        if (current == WorkspacePickerPage.Home) return@LaunchedEffect
+        if (current == WorkspacePickerPage.Home || current == WorkspacePickerPage.Archived) return@LaunchedEffect
         loading = true
         try {
             folders = when (current) {
                 WorkspacePickerPage.Projects -> resolvedHost.listProjects()
                 is WorkspacePickerPage.Shared -> resolvedHost.listShared(current.path)
                 is WorkspacePickerPage.Linux -> current.path?.let { resolvedHost.listLinux(it) } ?: resolvedHost.linuxRoots()
-                WorkspacePickerPage.Home -> emptyList()
+                WorkspacePickerPage.Home, WorkspacePickerPage.Archived -> emptyList()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -424,7 +454,7 @@ fun WorkspacePickerSheet(
                     is WorkspacePickerPage.Linux -> current.path?.let { path ->
                         register { resolvedHost.registerLinux(path, linuxHomeName.takeIf { path == LINUX_HOME_DIRECTORY }) }
                     }
-                    WorkspacePickerPage.Home -> Unit
+                    WorkspacePickerPage.Home, WorkspacePickerPage.Archived -> Unit
                 }
             },
             onGrantPermission = {
@@ -453,7 +483,7 @@ fun WorkspacePickerSheet(
                             WorkspacePickerPage.Projects -> resolvedHost.createProject(name)
                             is WorkspacePickerPage.Shared -> resolvedHost.createSharedFolder(current.path, name)
                             is WorkspacePickerPage.Linux -> current.path?.let { resolvedHost.createLinuxFolder(it, name) }
-                            WorkspacePickerPage.Home -> null
+                            WorkspacePickerPage.Home, WorkspacePickerPage.Archived -> null
                         }
                         when (result) {
                             is WorkspaceCreateFolderResult.Created -> {
@@ -505,7 +535,10 @@ fun WorkspacePickerContent(
     val projectsLabel = stringResource(Res.string.workspace_picker_shared_folder)
     val volumeLabels = state.sharedRoots.associateWith { sharedVolumeLabel(state.sharedRoots, it) }
     if (page != WorkspacePickerPage.Home || onExitRoot != null) {
-        val crumbs = page.crumbs({ volumeLabels[it] ?: it.name }, projectsLabel, stringResource(Res.string.workspace_picker_linux_root)).collapsedForDisplay()
+        val crumbs = page.crumbs(
+            { volumeLabels[it] ?: it.name }, projectsLabel, stringResource(Res.string.workspace_picker_linux_root),
+            stringResource(Res.string.library_page_archived_workspaces),
+        ).collapsedForDisplay()
         FolderBreadcrumbsBar(
             folderStack = crumbs,
             rootTitle = rootTitle ?: stringResource(Res.string.workspace_picker_root),
@@ -516,7 +549,9 @@ fun WorkspacePickerContent(
             onExitRoot = onExitRoot,
             actions = {
                 // 与返回按钮对称地放在页头右侧，不再单独占一行；Linux 起点列表的父目录是不可选的 `/`，首页没有当前目录，都不提供新建。
-                if (page != WorkspacePickerPage.Linux(null) && page != WorkspacePickerPage.Home) {
+                if (page != WorkspacePickerPage.Home && page != WorkspacePickerPage.Archived &&
+                        (page !is WorkspacePickerPage.Linux || page.path != null)
+                    ) {
                     Spacer(Modifier.width(InfinitySpacing.Small))
                     InfinityIconButton(
                         icon = Icons.Rounded.CreateNewFolder,
@@ -556,6 +591,21 @@ fun WorkspacePickerContent(
             ) {
                 when (page) {
                     WorkspacePickerPage.Home -> homeItems(state, volumeLabels, onNavigate, onPickRegistered, onPickPrivate, onPickLinuxHome, onGrantPermission)
+                    WorkspacePickerPage.Archived -> {
+                        if (state.archives.isEmpty()) {
+                            item(key = "archives_empty") {
+                                Text(
+                                    stringResource(Res.string.library_archived_workspaces_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(InfinitySpacing.Medium),
+                                )
+                            }
+                        }
+                        items(state.archives, key = { "registered:" + it.id }) { workspace ->
+                            RegisteredRow(state, workspace, onPickRegistered)
+                        }
+                    }
                     WorkspacePickerPage.Projects -> folderItems(state, onRetry, emptyText = Res.string.workspace_picker_projects_empty) { folder ->
                         InfinitySettingsItem(
                             title = folder.name,
@@ -563,7 +613,7 @@ fun WorkspacePickerContent(
                             onClick = { onSelectProject(folder.name) },
                             role = Role.RadioButton,
                             selected = state.selectedProject == folder.name,
-                            horizontalPadding = 0.dp,
+                            horizontalPadding = InfinitySpacing.Medium,
                             leadingContent = { Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary) },
                             trailingContent = if (state.selectedProject == folder.name) ({
                                 Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
@@ -577,7 +627,7 @@ fun WorkspacePickerContent(
                             singleLineTitle = true,
                             onClick = { onNavigate(page.copy(path = folder.path)) },
                             showChevron = true,
-                            horizontalPadding = 0.dp,
+                            horizontalPadding = InfinitySpacing.Medium,
                             leadingContent = { Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary) },
                         )
                     }
@@ -589,7 +639,7 @@ fun WorkspacePickerContent(
                             singleLineTitle = true,
                             onClick = { onNavigate(WorkspacePickerPage.Linux(path)) },
                             showChevron = true,
-                            horizontalPadding = 0.dp,
+                            horizontalPadding = InfinitySpacing.Medium,
                             leadingContent = {
                                 Icon(if (path == LINUX_HOME_DIRECTORY) Icons.Rounded.Home else Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary)
                             },
@@ -600,7 +650,7 @@ fun WorkspacePickerContent(
             }
         }
     }
-    if (page != WorkspacePickerPage.Home) {
+    if (page != WorkspacePickerPage.Home && page != WorkspacePickerPage.Archived) {
         val ready = when (page) {
             WorkspacePickerPage.Projects -> state.selectedProject != null
             is WorkspacePickerPage.Linux -> page.path != null
@@ -640,10 +690,9 @@ private fun LazyListScope.homeItems(
         sharedVolumeItems(state, volumeLabels, onNavigate)
         return
     }
-    val projects = state.registered.filter { it.kind == WorkspaceEntity.KIND_PROJECT }
     val shared = state.registered.filter { it.kind == WorkspaceEntity.KIND_SHARED && !isUnboundWorkspacePath(it.location) }
     // 应用内存储：本会话文件夹与共享文件夹。
-    item(key = "app_header") { WorkspaceStorageHeader(null) }
+    item(key = "app_header") { WorkspaceStorageHeader(null, Modifier.padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.XSmall)) }
     if (state.showPrivate) {
         item(key = "private") {
             WorkspaceOptionRow(
@@ -660,7 +709,24 @@ private fun LazyListScope.homeItems(
             )
         }
     }
-    items(projects, key = { "registered:" + it.id }) { workspace -> RegisteredRow(state, workspace, onPickRegistered) }
+    items(state.projects, key = { "registered:" + it.id }) { workspace -> RegisteredRow(state, workspace, onPickRegistered) }
+    if (state.archives.isNotEmpty()) {
+        item(key = "archives") {
+            val count = pluralStringResource(Res.plurals.library_archived_workspaces_count, state.archives.size, state.archives.size)
+            val current = state.currentArchive
+            WorkspaceOptionRow(
+                title = stringResource(Res.string.library_page_archived_workspaces),
+                subtitle = AnnotatedString(count),
+                tagsKind = null,
+                showTags = false,
+                currentChild = current?.displayName,
+                enabled = state.pickable(selected = current != null),
+                onClick = { onNavigate(WorkspacePickerPage.Archived) },
+                leading = { Icon(Icons.Rounded.Inventory2, null, tint = MaterialTheme.colorScheme.primary) },
+                modifier = Modifier.testTag("workspace_picker_archives"),
+            )
+        }
+    }
     item(key = "projects") {
         WorkspaceOptionRow(
             title = stringResource(Res.string.workspace_picker_shared_folder),
@@ -674,7 +740,7 @@ private fun LazyListScope.homeItems(
     }
     linuxItems(state, onNavigate, onPickLinuxHome)
     if (!state.sharedSupported && shared.isEmpty()) return
-    item(key = "shared_header") { WorkspaceStorageHeader(WorkspaceEntity.KIND_SHARED) }
+    item(key = "shared_header") { WorkspaceStorageHeader(WorkspaceEntity.KIND_SHARED, Modifier.padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.XSmall)) }
     items(shared, key = { "registered:" + it.id }) { workspace -> RegisteredRow(state, workspace, onPickRegistered) }
     if (!state.sharedSupported) return
     if (!state.sharedPermission) {
@@ -682,7 +748,7 @@ private fun LazyListScope.homeItems(
             InfinitySettingsItem(
                 title = stringResource(Res.string.workspace_picker_shared_permission_title),
                 onClick = onGrantPermission,
-                horizontalPadding = 0.dp,
+                horizontalPadding = InfinitySpacing.Medium,
                 leadingContent = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = {
                     Text(
@@ -739,7 +805,7 @@ private fun LazyListScope.linuxItems(
     if (state.linuxHome == WorkspaceLinuxHomeAvailability.UNSUPPORTED) return
     val ready = state.linuxHome == WorkspaceLinuxHomeAvailability.READY
     val builtinSession = state.runMode == SessionRunMode.BUILTIN
-    item(key = "linux_header") { WorkspaceStorageHeader(WorkspaceEntity.KIND_LINUX_HOME) }
+    item(key = "linux_header") { WorkspaceStorageHeader(WorkspaceEntity.KIND_LINUX_HOME, Modifier.padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.XSmall)) }
     state.registered.firstOrNull { it.kind == WorkspaceEntity.KIND_LINUX_HOME && it.id == state.currentWorkspaceId }?.let { current ->
         item(key = "linux_current") {
             WorkspaceOptionRow(
@@ -847,6 +913,7 @@ private fun WorkspaceOptionRow(
     showTags: Boolean = true,
     showChevron: Boolean = true,
     selected: Boolean? = null,
+    currentChild: String? = null,
     enabled: Boolean = true,
 ) {
     val haptics = LocalInfinityHaptics.current
@@ -861,14 +928,19 @@ private fun WorkspaceOptionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { if (selected != null) this.selected = selected }
-            .clickable(enabled = enabled, role = if (selected != null) Role.RadioButton else Role.Button) {
+            .semantics { if (selected != null || currentChild != null) this.selected = selected == true || currentChild != null }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = InfinityIndication,
+                enabled = enabled,
+                role = if (selected != null) Role.RadioButton else Role.Button,
+            ) {
                 selected?.let(haptics::select)
                 onClick()
             }
             .alpha(if (enabled) 1f else 0.38f)
             .heightIn(min = minHeight)
-            .padding(vertical = InfinitySpacing.RowTwoLineVertical),
+            .padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.RowTwoLineVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(InfinitySpacing.RowIconSize + InfinitySpacing.RowIconGap), contentAlignment = Alignment.CenterStart) {
@@ -897,6 +969,11 @@ private fun WorkspaceOptionRow(
                     )
                 }
             }
+            if (currentChild != null) {
+                InfinityScrollingLine(Modifier.fillMaxWidth().padding(top = InfinitySpacing.XSmall)) {
+                    Text(currentChild, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
+                }
+            }
             if (showTags) {
                 InfinityTagScrollRow(
                     modifier = Modifier.padding(top = InfinitySpacing.Small - 2.dp),
@@ -908,9 +985,11 @@ private fun WorkspaceOptionRow(
                 }
             }
         }
-        when {
-            selected == true -> Icon(Icons.Rounded.Check, null, Modifier.padding(start = InfinitySpacing.Medium).size(20.dp), MaterialTheme.colorScheme.primary)
-            selected == null && showChevron -> Icon(
+        if (selected == true || currentChild != null) {
+            Icon(Icons.Rounded.Check, null, Modifier.padding(start = InfinitySpacing.Medium).size(20.dp), MaterialTheme.colorScheme.primary)
+        }
+        if (selected == null && showChevron) {
+            Icon(
                 Icons.Rounded.ChevronRight, null,
                 Modifier.padding(start = InfinitySpacing.Medium).size(18.dp),
                 MaterialTheme.colorScheme.onSurfaceVariant,
@@ -941,7 +1020,7 @@ private fun LazyListScope.folderItems(
                 )
             }
         }
-        !state.loading && state.folders.isEmpty() -> item(key = "empty") {
+        !state.loading && state.visibleFolders.isEmpty() -> item(key = "empty") {
             Text(
                 stringResource(emptyText),
                 style = MaterialTheme.typography.bodyMedium.forReading(),
@@ -949,7 +1028,7 @@ private fun LazyListScope.folderItems(
                 modifier = Modifier.padding(vertical = InfinitySpacing.Medium),
             )
         }
-        else -> items(state.folders, key = { it.path.path }) { row(it) }
+        else -> items(state.visibleFolders, key = { it.path.path }) { row(it) }
     }
 }
 

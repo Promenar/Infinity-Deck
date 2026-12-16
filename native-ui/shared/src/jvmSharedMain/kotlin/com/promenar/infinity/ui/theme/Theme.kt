@@ -22,6 +22,7 @@ import com.promenar.infinity.platform.LocalPlatformHaptics
 import com.promenar.infinity.platform.PlatformSystemBarEffect
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.rememberPlatformHaptics
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberPlatformInfinityHaptics
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
 import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
@@ -165,9 +166,9 @@ fun InfinityTheme(
             typography = InfinityTypography,
             shapes = InfinityShapes,
         ) {
-            // 默认点按反馈裁在圆角内，覆盖 MaterialTheme 提供的矩形涟漪。
+            // 无底色的点击区沿用内容明度反馈，带形状的按钮和列表组单独声明状态层。
             CompositionLocalProvider(
-                LocalIndication provides InfinityIndication,
+                LocalIndication provides InfinityContentIndication(capabilities.isDesktop, rememberAnimationsEnabled()),
                 LocalRippleConfiguration provides InfinityRippleConfiguration,
                 content = content,
             )
@@ -231,7 +232,7 @@ fun InfinityPureDarkTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalInfinityDomainColors provides domainColors) {
         MaterialTheme(colorScheme = colorScheme, typography = InfinityTypography, shapes = InfinityShapes) {
             CompositionLocalProvider(
-                LocalIndication provides InfinityIndication,
+                LocalIndication provides InfinityContentIndication(capabilities.isDesktop, rememberAnimationsEnabled()),
                 LocalRippleConfiguration provides InfinityRippleConfiguration,
                 content = content,
             )

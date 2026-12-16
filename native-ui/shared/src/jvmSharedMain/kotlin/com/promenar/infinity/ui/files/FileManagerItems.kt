@@ -91,6 +91,7 @@ import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.files.state.FileCrumb
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -694,7 +695,7 @@ internal fun FileUpTile(onClick: () -> Unit, modifier: Modifier = Modifier, enab
             .graphicsLayer { this.alpha = alpha }
             .clip(TileShape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(Res.string.fm_up_level), onClick = onClick)
+            .clickable(interactionSource = null, indication = InfinityIndication, enabled = enabled, role = Role.Button, onClickLabel = stringResource(Res.string.fm_up_level), onClick = onClick)
             .padding(horizontal = InfinitySpacing.Small, vertical = InfinitySpacing.Medium)
             .testTag(UiTags.FM_UP_ROW),
         horizontalAlignment = Alignment.CenterHorizontally,

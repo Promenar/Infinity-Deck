@@ -89,6 +89,7 @@ import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.common.infinityMenuTouch
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -955,7 +956,7 @@ internal fun TheaterSyncTurnManageSheet(
                                             .size(32.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(scheme.error.copy(alpha = if (dark) 0.14f else 0.10f))
-                                            .clickable(role = Role.Button, onClickLabel = deleteCd) {
+                                            .clickable(interactionSource = null, indication = InfinityIndication, role = Role.Button, onClickLabel = deleteCd) {
                                                 haptics.perform(InfinityHapticEvent.SELECTION)
                                                 items.removeAt(idx)
                                                 if (!editMode && items.isEmpty()) {

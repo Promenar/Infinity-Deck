@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.workspace
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ui.common.FolderCrumb
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import java.io.File
 import org.junit.Test
 
@@ -57,5 +58,36 @@ class WorkspacePickerNavigationTest {
         assertThat(code.parent()).isEqualTo(WorkspacePickerPage.Linux("/home/alice"))
         assertThat(home.parent()).isEqualTo(root)
         assertThat(root.parent()).isEqualTo(WorkspacePickerPage.Home)
+    }
+
+    @Test fun `归档入口仅纳入保留项目并保留原名和顺序`() {
+        fun entry(id: String, location: String, kind: String = WorkspaceEntity.KIND_PROJECT) =
+            WorkspaceEntity(id, kind, "标题-$id", location, 1L)
+        val ordinary = entry("p", "session-demo")
+        val first = entry("a", "session-20261126-0951")
+        val last = entry("b", "session-20261126-0951-2")
+        val local = entry("disk", "/Documents/session-20261126", WorkspaceEntity.KIND_SHARED)
+        val state = WorkspacePickerUiState(registered = listOf(first, ordinary, local, last), currentWorkspaceId = "b")
+        assertThat(state.archives).containsExactly(first, last).inOrder()
+        assertThat(state.projects).containsExactly(ordinary)
+        assertThat(state.currentArchive?.displayName).isEqualTo("标题-b")
+        assertThat(state.copy(registered = listOf(ordinary)).archives).isEmpty()
+        assertThat(state.copy(sharedOnly = true).archives).isEmpty()
+        val folders = listOf(first.location, ordinary.location, "session-20261024-0809").map { WorkspacePickerFolder(it, File(it)) }
+        val projects = state.copy(page = WorkspacePickerPage.Projects, folders = folders)
+        assertThat(projects.visibleFolders).containsExactly(folders[1], folders[2]).inOrder()
+        assertThat(projects.copy(page = deep).visibleFolders).containsExactlyElementsIn(folders).inOrder()
+    }
+
+    @Test fun `归档页返回选择器首页且只允许选择未锁定的目录`() {
+        val page = WorkspacePickerPage.Archived
+        assertThat(page.depth).isEqualTo(1)
+        assertThat(page.parent()).isEqualTo(WorkspacePickerPage.Home)
+        assertThat(page.navigateToCrumb(null)).isEqualTo(WorkspacePickerPage.Home)
+        assertThat(page.crumbs({ "" }, "共享", "Linux", "归档工作区").single().name).isEqualTo("归档工作区")
+        val state = WorkspacePickerUiState(page = page, switchLocked = true)
+        assertThat(state.pickable()).isFalse()
+        assertThat(state.pickable(selected = true)).isTrue()
+        assertThat(state.copy(busy = true).pickable(selected = true)).isFalse()
     }
 }

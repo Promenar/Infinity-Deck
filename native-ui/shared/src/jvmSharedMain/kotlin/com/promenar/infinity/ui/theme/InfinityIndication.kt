@@ -77,11 +77,7 @@ internal fun indicationWaveRadius(size: Size, origin: Offset): Float = max(
     max(hypot(origin.x, size.height - origin.y), hypot(size.width - origin.x, size.height - origin.y)),
 )
 
-/**
- * 全应用的默认点按反馈：从按点扩散的水波加整块状态层，统一裁在圆角矩形内。
- * 没有自身形状的点击区域（文字标签、步骤行、列表行）按下时不再露出直角矩形边框；
- * 自带形状裁剪的 Material 组件仍在各自形状内显示。颜色跟随当前内容色。
- */
+/** 供有明确可见边界的按钮、列表组及带内边距的选项行使用，反馈限制在控件轮廓内。 */
 internal object InfinityIndication : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = InfinityIndicationNode(interactionSource)
     override fun equals(other: Any?): Boolean = other === this

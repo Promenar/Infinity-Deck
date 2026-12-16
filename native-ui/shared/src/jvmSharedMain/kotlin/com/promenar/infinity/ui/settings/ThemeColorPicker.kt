@@ -59,6 +59,7 @@ import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
@@ -158,7 +159,7 @@ internal fun ThemeColorPickerSheet(
                         Box(
                             Modifier.size(32.dp).clip(CircleShape).background(Color(color))
                                 .semantics { contentDescription = label }
-                                .selectable(selected = color == argb, role = Role.RadioButton) { hsv = HsvColor.fromArgb(color) }
+                                .selectable(selected = color == argb, interactionSource = null, indication = InfinityIndication, role = Role.RadioButton) { hsv = HsvColor.fromArgb(color) }
                                 .then(if (color == argb) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
                         )
                     }

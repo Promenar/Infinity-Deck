@@ -24,6 +24,7 @@ import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileLocationsSource
 import com.promenar.infinity.domain.files.PosixMapping
+import com.promenar.infinity.domain.files.projectStorageKind
 import com.promenar.infinity.domain.files.ResourceBackupDomain
 import com.promenar.infinity.domain.files.ResourceLifetime
 import com.promenar.infinity.domain.files.ResourceScheme
@@ -336,8 +337,7 @@ internal class DefaultFileLocationsSource(
         val storageKind = when {
             isBranch -> FileLocationStorageKind.BRANCH_WORKTREE
             workspace.kind == WorkspaceEntity.KIND_SHARED -> FileLocationStorageKind.SHARED_STORAGE
-            workspace.location.startsWith("session-") -> FileLocationStorageKind.RETAINED_SESSION
-            else -> FileLocationStorageKind.APP_PROJECT
+            else -> projectStorageKind(workspace.location)
         }
         val storageName = when {
             isBranch -> null

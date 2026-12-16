@@ -169,6 +169,7 @@ import com.promenar.infinity.resources.turn_collapse_copy_all_process
 import com.promenar.infinity.resources.ux2_quote_remove_cd
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.promenar.infinity.ui.common.dimOnPress
+import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import androidx.compose.material.icons.rounded.TextFields
 import com.promenar.infinity.ui.common.InfinityBottomSheet
@@ -3262,11 +3263,12 @@ private fun UserMessageInlineEditorCard(
                                 onOpen = if (retainedImages.size > 1) ({ editViewerStart = idx }) else null,
                             )
                             val removeImageCd = stringResource(Res.string.chat_cd_remove_image)
+                            val removePress = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .size(32.dp)
-                                    .clickable(role = Role.Button, onClickLabel = removeImageCd) {
+                                    .clickable(interactionSource = removePress, indication = null, role = Role.Button, onClickLabel = removeImageCd) {
                                         retainedImages = retainedImages.filterIndexed { i, _ -> i != idx }
                                     },
                                 contentAlignment = Alignment.Center,
@@ -3274,8 +3276,8 @@ private fun UserMessageInlineEditorCard(
                                 Box(
                                     modifier = Modifier
                                         .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.9f)),
+                                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.9f), CircleShape)
+                                        .pressFeedback(removePress, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
