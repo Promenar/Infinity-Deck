@@ -2483,7 +2483,8 @@ private fun ChatScreenContentBody(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onGloballyPositioned { petIslandBounds = it.boundsInRoot() },
+                            .onGloballyPositioned { petIslandBounds = it.boundsInRoot() }
+                            .then(LocalConversationExtras.current?.composerTarget() ?: Modifier),
                     ) {
                         ChatInputBar(
                             text = inputText,

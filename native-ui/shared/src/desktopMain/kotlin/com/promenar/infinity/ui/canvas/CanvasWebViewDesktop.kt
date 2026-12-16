@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.promenar.infinity.data.canvas.CanvasScreenLinks
 import com.promenar.infinity.desktop.nativebridge.WkBridgeNative
 import com.promenar.infinity.desktop.nativebridge.WkOffscreenClient
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.renderer.DesktopWkEmbeddedClient
 import com.promenar.infinity.ui.renderer.LocalDesktopWindowTitle
 import com.promenar.infinity.ui.renderer.RichContentPalette
@@ -240,7 +241,7 @@ internal actual fun PlatformCanvasWebView(
 
     val veilAlphaState = animateFloatAsState(
         targetValue = if (visualReady) 0f else 1f,
-        animationSpec = tween(durationMillis = CANVAS_VEIL_FADE_DURATION_MS),
+        animationSpec = tween(durationMillis = if (rememberAnimationsEnabled()) CANVAS_VEIL_FADE_DURATION_MS else 0),
         label = "desktop_canvas_webview_veil",
     )
     val showVeil by remember(palette.isDark) {
@@ -306,13 +307,18 @@ private fun DesktopStaticCanvasWebView(
         val cached = remember(prepared?.contentSha256, palette.isDark, widthPt, heightPt) {
             prepared?.let { DesktopCanvasStaticCache.get(it.contentSha256, palette.isDark, widthPt, heightPt) }
         }
-        var bitmap by remember(prepared?.contentSha256, palette.isDark, widthPt, heightPt) {
+        var bitmap by remember(prepared?.contentSha256, palette.isDark) {
             mutableStateOf(cached)
         }
 
         LaunchedEffect(prepared, palette.isDark, widthPt, heightPt) {
             val doc = prepared ?: return@LaunchedEffect
-            if (cached != null) return@LaunchedEffect
+            if (cached != null) {
+                bitmap = cached
+                return@LaunchedEffect
+            }
+            // 调宽窗口期间保留同一版本的快照，停止拖动后再按新宽度渲染一次。
+            if (bitmap != null) delay(120L)
             val html = doc.materializeHtml("")
             val rendered = renderCanvasOffscreenBitmap(html, widthPt, heightPt)
             if (rendered != null) {

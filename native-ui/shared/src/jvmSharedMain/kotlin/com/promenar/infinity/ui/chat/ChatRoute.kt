@@ -1374,59 +1374,62 @@ private fun SharedChatRouteBody(
                 }
                 val toolsEnabled = uiState.session?.options?.toolsEnabled != false
                 var desktopDropPreview by remember(sessionId) { mutableStateOf<DesktopDropPreview?>(null) }
-                val latestInputText by rememberUpdatedState(inputText)
                 val latestSelectedImages by rememberUpdatedState(selectedImageUriStrings)
                 val latestWorkspaceDir by rememberUpdatedState(terminalWorkspaceDir)
                 val latestToolsEnabled by rememberUpdatedState(toolsEnabled)
 
+                val dropEnabled = activeOverlay == null && annotationTarget == null && !pickingWorkspace && !showSecretGitHubLogin
+                val dropScope = key(sessionId, boundWorkspaceId, workspaceRefresh) { rememberCoroutineScope() }
+                val receiveFiles: (List<File>, File?) -> Boolean = { droppedFiles, workspace ->
+                    dropScope.launch {
+                        val plan = withContext(Dispatchers.IO) {
+                            classifyDesktopChatDrop(
+                                files = droppedFiles,
+                                activeWorkspaceRoot = workspace,
+                                toolsEnabled = latestToolsEnabled,
+                            )
+                        }
+                        if (plan.imageFiles.isNotEmpty()) {
+                            val addedUris = plan.imageFiles.map { fileToPlatformChatUri(it).toString() }
+                            selectedImageUriStrings = (latestSelectedImages + addedUris).distinct()
+                        }
+                        if (plan.externalFiles.isNotEmpty()) {
+                            chatViewModel.importFullContextDocuments(plan.externalFiles.map(::fileToPlatformChatUri))
+                        }
+                        val pathsToPaste = buildList {
+                            addAll(plan.folderPathsToPaste)
+                            addAll(plan.workspaceFilePathsToPaste)
+                            addAll(plan.oversizedExternalPathsToPaste)
+                        }
+                        if (pathsToPaste.isNotEmpty()) {
+                            chatViewModel.updateInputText(appendDroppedPathsToDraft(chatViewModel.inputText.value, pathsToPaste))
+                        }
+                        when {
+                            plan.oversizedExternalPathsToPaste.isNotEmpty() -> showNotice(
+                                InfinityNoticeSeverity.INFO,
+                                getString(Res.string.desktop_drop_notice_oversized_paths, plan.oversizedExternalPathsToPaste.size),
+                                null, null, null,
+                            )
+                            pathsToPaste.isNotEmpty() && plan.imageFiles.isEmpty() && plan.externalFiles.isEmpty() -> showNotice(
+                                InfinityNoticeSeverity.SUCCESS,
+                                getString(Res.string.desktop_drop_notice_paths_pasted, pathsToPaste.size),
+                                null, null, null,
+                            )
+                            plan.imageFiles.isEmpty() && plan.externalFiles.isEmpty() && pathsToPaste.isEmpty() -> showNotice(
+                                InfinityNoticeSeverity.WARNING,
+                                getString(Res.string.desktop_drop_notice_unsupported),
+                                null, null, null,
+                            )
+                        }
+                    }
+                    true
+                }
+                LocalConversationExtras.current?.BindDrop(dropEnabled, terminalWorkspaceDir, receiveFiles)
                 RegisterDesktopDropTarget(
-                    enabled = activeOverlay == null && annotationTarget == null && !pickingWorkspace && !showSecretGitHubLogin,
+                    enabled = dropEnabled,
                     priority = 10,
                     onDragChanged = { desktopDropPreview = it },
-                    onDrop = { droppedFiles ->
-                        scope.launch {
-                            val plan = withContext(Dispatchers.IO) {
-                                classifyDesktopChatDrop(
-                                    files = droppedFiles,
-                                    activeWorkspaceRoot = latestWorkspaceDir,
-                                    toolsEnabled = latestToolsEnabled,
-                                )
-                            }
-                            if (plan.imageFiles.isNotEmpty()) {
-                                val addedUris = plan.imageFiles.map { fileToPlatformChatUri(it).toString() }
-                                selectedImageUriStrings = (latestSelectedImages + addedUris).distinct()
-                            }
-                            if (plan.externalFiles.isNotEmpty()) {
-                                chatViewModel.importFullContextDocuments(plan.externalFiles.map(::fileToPlatformChatUri))
-                            }
-                            val pathsToPaste = buildList {
-                                addAll(plan.folderPathsToPaste)
-                                addAll(plan.workspaceFilePathsToPaste)
-                                addAll(plan.oversizedExternalPathsToPaste)
-                            }
-                            if (pathsToPaste.isNotEmpty()) {
-                                chatViewModel.updateInputText(appendDroppedPathsToDraft(latestInputText, pathsToPaste))
-                            }
-                            when {
-                                plan.oversizedExternalPathsToPaste.isNotEmpty() -> showNotice(
-                                    InfinityNoticeSeverity.INFO,
-                                    getString(Res.string.desktop_drop_notice_oversized_paths, plan.oversizedExternalPathsToPaste.size),
-                                    null, null, null,
-                                )
-                                pathsToPaste.isNotEmpty() && plan.imageFiles.isEmpty() && plan.externalFiles.isEmpty() -> showNotice(
-                                    InfinityNoticeSeverity.SUCCESS,
-                                    getString(Res.string.desktop_drop_notice_paths_pasted, pathsToPaste.size),
-                                    null, null, null,
-                                )
-                                plan.imageFiles.isEmpty() && plan.externalFiles.isEmpty() && pathsToPaste.isEmpty() -> showNotice(
-                                    InfinityNoticeSeverity.WARNING,
-                                    getString(Res.string.desktop_drop_notice_unsupported),
-                                    null, null, null,
-                                )
-                            }
-                        }
-                        true
-                    },
+                    onDrop = { receiveFiles(it, latestWorkspaceDir) },
                 )
 
                 val previewPlan by produceState<com.promenar.infinity.desktop.dragdrop.DesktopChatDropPlan?>(

@@ -261,16 +261,18 @@ fun DesktopChatRoute(
         LocalAgentReachViewModelFactory provides agentReachFactoryProvider,
         LocalWorkspacePickerHost provides workspacePickerHost,
     ) {
-        SharedChatRoute(
-            sessionId = sessionId,
-            host = host,
-            onNavigateBack = onNavigateBack,
-            onNavigateToSession = onNavigateToSession,
-            onOpenDefaultModels = onOpenDefaultModels,
-            onOpenKnowledgeGraph = onOpenKnowledgeGraph,
-            onOpenSubagent = onOpenSubagent,
-            onOpenTailscaleSettings = null,
-        )
+        DesktopConversationHost(graph, sessionId) {
+            SharedChatRoute(
+                sessionId = sessionId,
+                host = host,
+                onNavigateBack = onNavigateBack,
+                onNavigateToSession = onNavigateToSession,
+                onOpenDefaultModels = onOpenDefaultModels,
+                onOpenKnowledgeGraph = onOpenKnowledgeGraph,
+                onOpenSubagent = onOpenSubagent,
+                onOpenTailscaleSettings = null,
+            )
+        }
     }
 }
 

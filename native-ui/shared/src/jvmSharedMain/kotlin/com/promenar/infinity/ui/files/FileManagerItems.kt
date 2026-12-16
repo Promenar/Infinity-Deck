@@ -88,6 +88,7 @@ import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.chat.LocalConversationExtras
 import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.files.state.FileCrumb
 import com.promenar.infinity.ui.testing.UiTags
@@ -456,6 +457,7 @@ internal fun FileRow(
             .padding(horizontal = InfinitySpacing.Small)
             .clip(RowShape)
             .background(background)
+            .then(if (selecting) Modifier else LocalConversationExtras.current?.fileSource(item) ?: Modifier)
             .infinityContextClickable(
                 onClick = { if (selecting) onToggleSelection() else onClick() },
                 onLongClick = if (location == null) onToggleSelection else null,
@@ -627,6 +629,7 @@ internal fun FileTile(
             .clip(TileShape)
             .background(tileBackground)
             .then(if (checked) Modifier.border(2.dp, scheme.primary, TileShape) else Modifier)
+            .then(if (selecting) Modifier else LocalConversationExtras.current?.fileSource(item) ?: Modifier)
             .infinityContextClickable(
                 onClick = { if (selecting) onToggleSelection() else onClick() },
                 onLongClick = onToggleSelection,

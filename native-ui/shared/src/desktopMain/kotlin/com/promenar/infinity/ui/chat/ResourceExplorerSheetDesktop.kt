@@ -433,6 +433,15 @@ internal class DesktopSessionFileManagerServices(
         }
     }
 
+    /** 松手后重新从会话解析目录，拒绝过期的工作区和越界路径。 */
+    internal suspend fun resolveDraftFile(ref: FileRef): Pair<File, File?>? = withContext(Dispatchers.IO) {
+        val active = graph ?: return@withContext null
+        val locations = resolveLocations(active, ownerSessionId)
+        val root = locations.firstOrNull { it.location.id == ref.locationId }?.root ?: return@withContext null
+        val workspace = locations.firstOrNull { !it.location.isSecondarySessionPrivate }?.root
+        draftFileInRoot(root, ref.path)?.let { it to workspace }
+    }
+
     private data class ResolvedLocation(val location: FileLocation, val root: File)
 
     private suspend fun resolveLocations(active: DesktopAppGraph, sessionId: String): List<ResolvedLocation> =

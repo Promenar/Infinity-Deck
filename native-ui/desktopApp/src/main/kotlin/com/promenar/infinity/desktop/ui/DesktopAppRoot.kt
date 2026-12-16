@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -88,6 +89,7 @@ import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.desktop.DesktopKeepAliveSnapshot
 import com.promenar.infinity.desktop.shell.DesktopChatHubHost
+import com.promenar.infinity.ui.chat.LocalConversationForeground
 import com.promenar.infinity.desktop.shell.DesktopFirstChatOnboardingEffect
 import com.promenar.infinity.desktop.shell.DesktopFullPaneDestination
 import com.promenar.infinity.desktop.shell.DesktopFullPaneOverlayHost
@@ -587,25 +589,29 @@ internal fun DesktopAppRoot(
                                                 },
                                         ) {
                                             when (workspace) {
-                                                DesktopWorkspace.CHAT -> DesktopChatHubHost(
-                                                    graph = graph,
-                                                    mainTabsState = mainTabsState,
-                                                    initialSessionId = initialSessionId,
-                                                    openSessionRequest = openSessionRequest,
-                                                    createNewChatTrigger = createNewChatTrigger + localNewChatSeq,
-                                                    onOpenSettingsRoute = dispatchSecondaryRoute,
-                                                    onOpenLibraryDocument = { docId, _ ->
-                                                        fullPaneDestination = DesktopFullPaneDestination.LibraryDocument(docId)
-                                                    },
-                                                    onOpenKnowledgeGraph = { query ->
-                                                        fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(
-                                                            query.takeIf { it.isNotBlank() },
-                                                        )
-                                                    },
-                                                    onOpenRemotePage = { sessionId ->
-                                                        fullPaneDestination = DesktopFullPaneDestination.RemotePage(sessionId)
-                                                    },
-                                                )
+                                                DesktopWorkspace.CHAT -> CompositionLocalProvider(
+                                                    LocalConversationForeground provides (isActive && !uiState.commandPaletteOpen),
+                                                ) {
+                                                    DesktopChatHubHost(
+                                                        graph = graph,
+                                                        mainTabsState = mainTabsState,
+                                                        initialSessionId = initialSessionId,
+                                                        openSessionRequest = openSessionRequest,
+                                                        createNewChatTrigger = createNewChatTrigger + localNewChatSeq,
+                                                        onOpenSettingsRoute = dispatchSecondaryRoute,
+                                                        onOpenLibraryDocument = { docId, _ ->
+                                                            fullPaneDestination = DesktopFullPaneDestination.LibraryDocument(docId)
+                                                        },
+                                                        onOpenKnowledgeGraph = { query ->
+                                                            fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(
+                                                                query.takeIf { it.isNotBlank() },
+                                                            )
+                                                        },
+                                                        onOpenRemotePage = { sessionId ->
+                                                            fullPaneDestination = DesktopFullPaneDestination.RemotePage(sessionId)
+                                                        },
+                                                    )
+                                                }
 
                                                 DesktopWorkspace.THEATER -> DesktopTheaterHost(
                                                     graph = graph,

@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.data.canvas.CanvasKind
 import com.promenar.infinity.data.canvas.CanvasMetadata
 import com.promenar.infinity.data.canvas.CanvasWorkspaceSync
 import com.promenar.infinity.data.model.ExecutionStep
@@ -234,13 +235,16 @@ internal fun CanvasInvocationCards(
             key(index, reference.id) { CanvasReferenceCard(access, reference, inline = false) }
         }
         for (file in files) {
-            key(file.id) { FileArtifactCard(file, onOpen = { access.openFile(file.id, file.version) }) }
+            key(file.id) {
+                LocalConversationExtras.current?.FilePreview(access, file)
+                    ?: FileArtifactCard(file, onOpen = { access.openFile(file.id, file.version) })
+            }
         }
     }
 }
 
 @Composable
-private fun FileArtifactCard(file: ArtifactInvocation, onOpen: () -> Unit) {
+internal fun FileArtifactCard(file: ArtifactInvocation, onOpen: () -> Unit) {
     Surface(
         onClick = onOpen,
         shape = InfinityShapeTokens.Medium,
@@ -286,6 +290,11 @@ private object CanvasPresentedPathCache {
 @Composable
 private fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasInvocation, inline: Boolean) {
     val metadata = access.canvases.find { it.id == reference.id }
+    val extras = LocalConversationExtras.current
+    if (!inline && extras != null && metadata?.kind == CanvasKind.PAGE) {
+        extras.Page(access, reference)
+        return
+    }
     val targetVersion = metadata?.currentVersion ?: reference.version
     val thumbnailController = LocalCanvasThumbnailController.current
     val palette = rememberRichContentPalette()
