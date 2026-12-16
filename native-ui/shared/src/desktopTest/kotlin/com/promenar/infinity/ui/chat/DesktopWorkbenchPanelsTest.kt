@@ -4,41 +4,112 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.model.ExecutionStep
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
+import com.promenar.infinity.domain.jobs.BackgroundJob
+import com.promenar.infinity.domain.jobs.BackgroundJobExitAction
+import com.promenar.infinity.domain.jobs.BackgroundJobRunner
+import com.promenar.infinity.domain.jobs.BackgroundJobState
+import com.promenar.infinity.ui.chat.components.RunDetailTab
+import com.promenar.infinity.ui.chat.components.backgroundJobGroups
 import org.junit.jupiter.api.Test
 
 class DesktopWorkbenchPanelsTest {
-    @Test fun `计划详情失效时恢复固定的后台区`() {
-        val prefs = DesktopPanelState()
-        prefs.pin(DeckBlock.Activity)
-        val blocks = listOf(DeckBlock.Activity)
-        val detail = validDetail(com.promenar.infinity.ui.chat.components.RunDetailTab.PLAN, blocks)
-        assertThat(detail).isNull()
-        assertThat(prefs.pinned).isIn(blocks)
-        assertThat(validDetail(com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND, emptyList())).isNull()
+    private fun job(id: String, exit: Int? = 0) = BackgroundJob(
+        id, "s", BackgroundJobRunner.SHELL, "检查", if (exit == null) BackgroundJobState.RUNNING else BackgroundJobState.EXITED,
+        exit, 0, if (exit == null) null else 738, 120, BackgroundJobExitAction.NONE, null, "job:$id",
+    )
+
+    @Test fun `同一命令完成后只在结束组显示一次且运行坞定位跟随`() {
+        val active = backgroundJobGroups(listOf(job("a", null), job("b")))
+        val before = desktopTaskBlocks(false, false, active, false, false)
+        assertThat(before).containsExactly(DeckBlock.Running, DeckBlock.Finished).inOrder()
+        assertThat(taskTarget(RunDetailTab.BACKGROUND, before)).isEqualTo(DeckBlock.Running)
+        val done = desktopTaskBlocks(false, false, backgroundJobGroups(listOf(job("a"), job("b"))), false, false)
+        assertThat(done).containsExactly(DeckBlock.Finished)
+        assertThat(taskTarget(RunDetailTab.BACKGROUND, done)).isEqualTo(DeckBlock.Finished)
+        assertThat(taskTarget(RunDetailTab.PLAN, done)).isNull()
+        assertThat(taskTarget(RunDetailTab.BACKGROUND, listOf(DeckBlock.Schedules))).isEqualTo(DeckBlock.Schedules)
     }
+
+    @Test fun `手动展开跟随作业标识而非排序位置`() {
+        val expansion = JobExpansion()
+        val active = backgroundJobGroups(listOf(job("a", null), job("b", null)))
+        assertThat(expansion.current(active)).isEqualTo("a")
+        expansion.toggle("b", active)
+        val completed = backgroundJobGroups(listOf(job("b"), job("a", null)))
+        assertThat(expansion.current(completed)).isEqualTo("b")
+        expansion.toggle("b", completed)
+        assertThat(expansion.current(completed)).isNull()
+    }
+
+    @Test fun `定时提醒不被旧作业截获且运行项优先`() {
+        val histories = listOf(DeckBlock.Finished, DeckBlock.Schedules)
+        assertThat(taskTarget(RunDetailTab.BACKGROUND, histories, enabledSchedules = true)).isEqualTo(DeckBlock.Schedules)
+        assertThat(taskTarget(RunDetailTab.BACKGROUND, histories, enabledSchedules = false)).isEqualTo(DeckBlock.Finished)
+        assertThat(taskTarget(RunDetailTab.BACKGROUND, listOf(DeckBlock.Running) + histories, enabledSchedules = true))
+            .isEqualTo(DeckBlock.Running)
+    }
+
+    @Test fun `更多记录在固定后仍可见且完成时保留选中项`() {
+        val prefs = DesktopPanelState()
+        val expansion = JobExpansion()
+        val active = backgroundJobGroups(listOf(job("a", null)))
+        expansion.toggle("a", active)
+        expansion.toggle("a", active)
+        val finished = backgroundJobGroups((1..8).map { job(it.toString()) } + job("a"))
+        assertThat(expansion.revealedCount(DeckBlock.Finished, finished)).isEqualTo(9)
+        prefs.show(DeckBlock.Finished, 17)
+        prefs.pin(DeckBlock.Finished)
+        assertThat(prefs.shown(DeckBlock.Finished)).isEqualTo(17)
+        assertThat(prefs.shown(DeckBlock.Running)).isEqualTo(0)
+        prefs.show(DeckBlock.Finished, 0)
+        expansion.collapseOutside(DeckBlock.Finished, finished, 5)
+        assertThat(expansion.revealedCount(DeckBlock.Finished, finished)).isEqualTo(0)
+    }
+
+    @Test fun `空分组隐藏且可用项按单页顺序排列`() {
+        val empty = backgroundJobGroups(emptyList())
+        assertThat(desktopTaskBlocks(false, false, empty, false, false)).isEmpty()
+        val all = desktopTaskBlocks(true, true, backgroundJobGroups(listOf(job("a", null), job("b"))), true, true)
+        assertThat(all).containsExactlyElementsIn(DeckBlock.entries).inOrder()
+    }
+
+    @Test fun `八项结束记录仅有一组时完整显示且汇总包含折叠中的失败项`() {
+        val jobs = (1..8).map { job(it.toString(), if (it == 7) 1 else 0) }
+        assertThat(DeckBlock.Finished.previewCount(fixed = false, alone = true)).isAtLeast(8)
+        assertThat(DeckBlock.Finished.previewCount(fixed = false, alone = false)).isLessThan(7)
+        assertThat(jobs.count { it.requiresAttention() }).isEqualTo(1)
+        assertThat(job("a").copy(state = BackgroundJobState.STOPPED).requiresAttention()).isFalse()
+        assertThat(job("a").copy(state = BackgroundJobState.TIMED_OUT).requiresAttention()).isTrue()
+    }
+
+    @Test fun `子代理与命令分开且不受最新四十八条工具记录限制`() {
+        val step = ExecutionStep("agent", "tool_call", toolName = "agent_task")
+        val assistant = Message("m", MessageRole.ASSISTANT, "", executionSteps =
+            listOf(step, step.copy(type = "tool_result")) + (1..50).map { step.copy(id = it.toString(), toolName = "shell_exec") })
+        val question = Message("u", MessageRole.USER, "新一轮")
+        assertThat(desktopAgentIds(listOf(assistant))).containsExactly("agent")
+        assertThat(desktopAgentIds(listOf(assistant, question))).isEmpty()
+    }
+
+    @Test fun `长计划预览围绕当前步骤且两端不会越界`() {
+        assertThat(planPreviewRange(0, -1, 5).isEmpty()).isTrue()
+        assertThat(planPreviewRange(12, 8, 5)).isEqualTo(6..10)
+        assertThat(planPreviewRange(12, 11, 5)).isEqualTo(7..11)
+        assertThat(planPreviewRange(12, -1, 5)).isEqualTo(0..4)
+        assertThat(planPreviewRange(3, 2, 5)).isEqualTo(0..2)
+    }
+
 
     @Test fun `切换面板只允许一个固定区且会话隔离`() {
         val panels = DesktopPanelSessions()
         val a = panels.forSession("a")
         a.pin(DeckBlock.Plan)
-        a.pin(DeckBlock.Activity)
-        assertThat(a.pinned).isEqualTo(DeckBlock.Activity)
+        a.pin(DeckBlock.Running)
+        assertThat(a.pinned).isEqualTo(DeckBlock.Running)
         assertThat(panels.forSession("b").pinned).isNull()
         assertThat(panels.forSession("a")).isSameInstanceAs(a)
-        a.pin(DeckBlock.Activity)
+        a.pin(DeckBlock.Running)
         assertThat(a.pinned).isNull()
-    }
-
-    @Test fun `仅提取最近一轮且结果回执不重复计数`() {
-        val call = ExecutionStep("a", "tool_call", toolName = "shell_exec", toolCallId = "call")
-        val receipt = ExecutionStep("b", "tool_result", toolName = "shell_exec", toolCallId = "call")
-        val agent = ExecutionStep("c", "tool_call", toolName = "agent_task")
-        val assistant = Message("m", MessageRole.ASSISTANT, "", executionSteps = listOf(call, receipt, agent))
-        val question = Message("u", MessageRole.USER, "新一轮")
-        val records = desktopInvocations(listOf(assistant, question, assistant))
-        assertThat(records).hasSize(2)
-        assertThat(records.first().complete).isTrue()
-        assertThat(desktopInvocations(listOf(assistant, question))).isEmpty()
     }
 
     @Test fun `浮条按整窗中线计算且不穿过输入区`() {
@@ -48,25 +119,5 @@ class DesktopWorkbenchPanelsTest {
         assertThat(stripDefaultLift(60f, 110f)).isEqualTo(0f)
         assertThat(stripDefaultLift(60f, -110f)).isEqualTo(1f)
         assertThat(stripDefaultLift(0f, 50f)).isEqualTo(0f)
-    }
-
-    @Test fun `命令回执显示退出码并只向结果页传入已返回的正文`() {
-        val call = ExecutionStep("m", "tool_call", toolName = "shell_exec", toolArgs = "不在概览展示", toolCallId = "a")
-        val result = ExecutionStep("r", "tool_result", toolName = "shell_exec", toolCallId = "a",
-            content = """{"stdout":"done","exit_code":2}""")
-        val row = ToolInvocationPresentation(listOf(call, result))
-        assertThat(desktopCommandExit(row)).isEqualTo(2)
-        val error = result.copy(type = "error",
-            content = com.promenar.infinity.ui.chat.manager.ToolFailureSummary.format(result.content!!))
-        val failed = ToolInvocationPresentation(listOf(call, error))
-        assertThat(desktopCommandExit(failed)).isEqualTo(2)
-        assertThat(desktopCommandOutput(failed)?.results).containsExactly("done")
-        val tail = result.copy(content = """{"log_tail":"last","log_truncated":true}""")
-        val log = ToolInvocationPresentation(listOf(call.copy(toolName = "job_wait"), tail))
-        assertThat(desktopCommandOutput(log)?.results?.single()).contains("log_truncated")
-        assertThat(desktopCommandOutput(row)?.arguments).isNull()
-        assertThat(desktopCommandOutput(row)?.results).containsExactly("done")
-        assertThat(desktopCommandOutput(ToolInvocationPresentation(listOf(call)))).isNull()
-        assertThat(desktopCommandOutput(ToolInvocationPresentation(listOf(call.copy(toolName = "other"), result)))).isNull()
     }
 }

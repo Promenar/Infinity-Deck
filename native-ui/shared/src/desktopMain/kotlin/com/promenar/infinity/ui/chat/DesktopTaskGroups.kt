@@ -1,0 +1,69 @@
+package com.promenar.infinity.ui.chat
+
+import com.promenar.infinity.data.model.Message
+import com.promenar.infinity.data.model.MessageRole
+import com.promenar.infinity.data.subagent.SubagentLimits
+import com.promenar.infinity.domain.jobs.BackgroundJob
+import com.promenar.infinity.domain.jobs.BackgroundJobState
+import com.promenar.infinity.ui.chat.components.BackgroundJobGroups
+import com.promenar.infinity.ui.chat.components.RunDetailTab
+
+internal enum class DeckBlock { Plan, Agents, Running, Finished, Schedules, Artifacts }
+
+/** 会话命令只来自作业记录。消息仅为尚在本轮的子代理提供批次标识。 */
+internal fun desktopAgentIds(messages: List<Message>): List<String> =
+    messages.asReversed().asSequence()
+        .takeWhile { it.role != MessageRole.USER }
+        .filter { it.role == MessageRole.ASSISTANT }
+        .flatMap { it.executionSteps.orEmpty().asReversed() }
+        .filter { it.type == "tool_call" && inferredToolName(it) == SubagentLimits.TOOL_NAME }
+        .map { it.id }.distinct().toList().asReversed()
+
+internal fun desktopTaskBlocks(
+    plan: Boolean,
+    agents: Boolean,
+    jobs: BackgroundJobGroups,
+    schedules: Boolean,
+    artifacts: Boolean,
+): List<DeckBlock> = buildList {
+    if (plan) add(DeckBlock.Plan)
+    if (agents) add(DeckBlock.Agents)
+    if (jobs.running.isNotEmpty()) add(DeckBlock.Running)
+    if (jobs.finished.isNotEmpty()) add(DeckBlock.Finished)
+    if (schedules) add(DeckBlock.Schedules)
+    if (artifacts) add(DeckBlock.Artifacts)
+}
+
+internal fun taskTarget(
+    tab: RunDetailTab?,
+    blocks: List<DeckBlock>,
+    enabledSchedules: Boolean = false,
+): DeckBlock? = when (tab) {
+    RunDetailTab.PLAN -> DeckBlock.Plan.takeIf { it in blocks }
+    RunDetailTab.BACKGROUND -> when {
+        DeckBlock.Running in blocks -> DeckBlock.Running
+        enabledSchedules && DeckBlock.Schedules in blocks -> DeckBlock.Schedules
+        DeckBlock.Finished in blocks -> DeckBlock.Finished
+        else -> DeckBlock.Schedules.takeIf { it in blocks }
+    }
+    else -> null
+}
+
+internal fun DeckBlock.previewCount(fixed: Boolean, alone: Boolean): Int = when {
+    fixed -> if (this == DeckBlock.Plan) 3 else 2
+    this == DeckBlock.Finished -> if (alone) 8 else 5
+    this == DeckBlock.Plan -> 5
+    else -> 3
+}
+
+internal fun BackgroundJob.requiresAttention(): Boolean = when (state) {
+    BackgroundJobState.EXITED -> exitCode != null && exitCode != 0
+    BackgroundJobState.FAILED, BackgroundJobState.TIMED_OUT, BackgroundJobState.INTERRUPTED -> true
+    else -> false
+}
+
+internal fun planPreviewRange(size: Int, current: Int, limit: Int): IntRange {
+    val count = limit.coerceIn(0, size)
+    val start = (current - count / 2).coerceIn(0, size - count)
+    return start until start + count
+}

@@ -891,7 +891,7 @@ private fun ChatScreenContentBody(
     // 运行坞：计划、生成、审批、后台任务与状态面板合成一行，清单收进统一任务页签，统计挂在回复下方。
     var inspectorTerminalSelected by rememberSaveable(activeSessionId) { mutableStateOf(false) }
     var requestedRunTab by remember(activeSessionId) { mutableStateOf<com.promenar.infinity.ui.chat.components.RunDetailTab?>(null) }
-    // 后台任务只有运行详情“后台”页一份列表：宽窗口与竖屏统一打开“任务”页签的后台子页。
+    // 后台任务请求在桌面单页定位到作业分组，其他端仍打开后台子页。
     var handledJobsRequest by remember { mutableIntStateOf(state.backgroundJobsRequest) }
     LaunchedEffect(state.backgroundJobsRequest) {
         if (state.backgroundJobsRequest == handledJobsRequest) return@LaunchedEffect
@@ -1503,14 +1503,11 @@ private fun ChatScreenContentBody(
                 actions.onSetInspectorPages(openChatPageRoot(ChatPage.Canvas))
             },
             requestedTab = requestedRunTab,
-            showingTasks = inspectorRoot == ChatPage.Run && !inspectorTerminalSelected,
-            showDetails = { tab ->
-                requestedRunTab = tab
-                if (tab != null) {
-                    inspectorTerminalSelected = false
-                    actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
-                }
-            },
+            consumeRequest = { requestedRunTab = null },
+            onContinue = actions.onContinueTask,
+            onComplete = actions.onCompleteTask,
+            onHidePlan = { hiddenPlanSignature = sidePlan?.visibilitySignature() },
+            onClearPlan = actions.onClearCompletedTask,
         )
         val sideArtifacts = canvasSession?.artifacts.orEmpty()
         val sideCandidates = canvasSession?.candidates.orEmpty()
@@ -1658,7 +1655,11 @@ private fun ChatScreenContentBody(
                                 },
                                 hasRunContent = hasRunContent,
                             ) {
-                                val details: @Composable (com.promenar.infinity.ui.chat.components.RunDetailTab?) -> Unit = { tab ->
+                                if (desktopSections != null) {
+                                    desktopSections.tasks()
+                                } else key(state.backgroundJobsRequest, requestedRunTab) {
+                                    val tab = requestedRunTab ?: com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND
+                                        .takeIf { state.backgroundJobsRequest > 0 }
                                     com.promenar.infinity.ui.chat.components.RunDetailContent(
                                         initialTab = tab,
                                         plan = sidePlan,
@@ -1678,10 +1679,6 @@ private fun ChatScreenContentBody(
                                         onRemoveState = actions.onRemoveState,
                                         modifier = Modifier.fillMaxSize(),
                                     )
-                                }
-                                key(state.backgroundJobsRequest, requestedRunTab.takeIf { desktopSections == null }) {
-                                    if (desktopSections != null) desktopSections.tasks(details)
-                                    else details(requestedRunTab ?: com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND.takeIf { state.backgroundJobsRequest > 0 })
                                 }
                             }
                             ChatPage.Canvas -> if (sideArtifacts.isEmpty() && sideCandidates.isEmpty()) {

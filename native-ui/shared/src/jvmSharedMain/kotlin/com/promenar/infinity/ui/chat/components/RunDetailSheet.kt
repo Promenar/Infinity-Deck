@@ -26,6 +26,7 @@ import com.promenar.infinity.resources.run_detail_tab_background
 import com.promenar.infinity.resources.run_detail_tab_plan
 import com.promenar.infinity.resources.run_detail_tab_state
 import com.promenar.infinity.resources.run_detail_title_default
+import com.promenar.infinity.resources.run_detail_current
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
@@ -401,7 +402,7 @@ private fun RunDetailHeader(
 }
 
 @Composable
-private fun RunDetailMenu(onHidePlan: (() -> Unit)?, onClearPlan: (() -> Unit)?) {
+internal fun RunDetailMenu(onHidePlan: (() -> Unit)?, onClearPlan: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     Box {
         InfinityIconButton(
@@ -578,38 +579,45 @@ private fun RunDetailTabs(
 private val RunPlanFooterButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 
 @Composable
-private fun ColumnScope.RunPlanFooter(
+internal fun ColumnScope.RunPlanFooter(
     plan: TaskPanelUiState,
     isGenerating: Boolean,
     onContinue: () -> Unit,
     onComplete: () -> Unit,
+    compact: Boolean = false,
 ) {
+    val buttonSize = if (compact) InfinityButtonSize.Compact else InfinityButtonSize.Standard
+    val minimum = if (compact) 34.dp else 48.dp
+    val padding = if (compact) PaddingValues(horizontal = 10.dp, vertical = 5.dp) else RunPlanFooterButtonPadding
     AnimatedVisibility(
         visible = !plan.isCompleted && !isGenerating,
         enter = InfinityMotion.expandIn,
         exit = InfinityMotion.shrinkOut,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            if (!compact) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = InfinitySpacing.ScreenHorizontal, end = InfinitySpacing.ScreenHorizontal, top = 12.dp, bottom = 16.dp),
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(
+                    if (compact) PaddingValues(top = 8.dp, bottom = 4.dp)
+                    else PaddingValues(start = InfinitySpacing.ScreenHorizontal, end = InfinitySpacing.ScreenHorizontal, top = 12.dp, bottom = 16.dp),
+                ),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 InfinityButton(
                     onClick = onComplete,
                     variant = InfinityButtonVariant.Outline,
-                    size = InfinityButtonSize.Standard,
+                    size = buttonSize,
                     enabled = !isGenerating,
-                    contentPadding = RunPlanFooterButtonPadding,
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag(UiTags.CHAT_TASK_COMPLETE),
+                    contentPadding = padding,
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = minimum).testTag(UiTags.CHAT_TASK_COMPLETE),
                 ) { Text(stringResource(Res.string.chat_task_mark_completed), textAlign = TextAlign.Center) }
                 InfinityButton(
                     onClick = onContinue,
                     variant = InfinityButtonVariant.Primary,
-                    size = InfinityButtonSize.Standard,
+                    size = buttonSize,
                     enabled = !isGenerating,
-                    contentPadding = RunPlanFooterButtonPadding,
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag(UiTags.CHAT_TASK_CONTINUE),
+                    contentPadding = padding,
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = minimum).testTag(UiTags.CHAT_TASK_CONTINUE),
                 ) { Text(stringResource(Res.string.chat_task_continue), textAlign = TextAlign.Center) }
             }
         }
@@ -638,50 +646,61 @@ private fun RunPlanTab(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             groups.forEachIndexed { index, group ->
-                val visibleSteps = group.steps.filter { !(it.isGroup && it.depth == 0) }
-                if (group.collapsed && group.title != null) {
-                    item(key = "group-collapsed:$index") {
-                        RunPlanCollapsedGroupCard(group.title, group)
-                    }
-                } else {
-                    item(key = "group-card:$index") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            group.title?.let { title ->
-                                RunPlanGroupHeader(title, group)
-                            }
-                            if (visibleSteps.isNotEmpty()) {
-                                Surface(
-                                    shape = InfinityShapeTokens.Field,
-                                    color = chatCardContainerColor(),
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    border = BorderStroke(0.5.dp, chatCardBorderColor()),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(Modifier.fillMaxWidth()) {
-                                        visibleSteps.forEachIndexed { stepIndex, step ->
-                                            if (stepIndex > 0) {
-                                                HorizontalDivider(
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                                    modifier = Modifier.padding(start = 42.dp, end = 14.dp),
-                                                )
-                                            }
-                                            key(step.id) {
-                                                RunPlanStepRow(
-                                                    step = step,
-                                                    current = step.id == currentStepId,
-                                                    pulsing = plan.shouldPulse,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                val prefix = if (group.collapsed) "group-collapsed" else "group-card"
+                item(key = "$prefix:$index") {
+                    RunPlanGroupContent(group, currentStepId, plan.shouldPulse)
+                }
+            }
+        }
+        RunPlanFooter(plan, isGenerating, onContinue, onComplete)
+    }
+}
+
+/** 计划的行与分组在页签和桌面单页之间共用，容器决定可见范围。 */
+@Composable
+internal fun RunPlanGroupContent(
+    group: RunPlanGroup,
+    currentStepId: String?,
+    pulsing: Boolean,
+    visibleSteps: List<TaskPanelStep> = group.steps,
+    compact: Boolean = false,
+) {
+    if (group.collapsed && group.title != null) {
+        RunPlanCollapsedGroupCard(group.title, group)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        group.title?.let { title ->
+            RunPlanGroupHeader(title, group)
+        }
+        if (visibleSteps.isNotEmpty()) {
+            Surface(
+                shape = InfinityShapeTokens.Field,
+                color = chatCardContainerColor(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(0.5.dp, chatCardBorderColor()),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    visibleSteps.forEachIndexed { stepIndex, step ->
+                        if (stepIndex > 0) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                modifier = Modifier.padding(start = 42.dp, end = 14.dp),
+                            )
+                        }
+                        key(step.id) {
+                            RunPlanStepRow(
+                                step = step,
+                                current = step.id == currentStepId,
+                                pulsing = pulsing,
+                                compact = compact,
+                            )
                         }
                     }
                 }
             }
         }
-        RunPlanFooter(plan, isGenerating, onContinue, onComplete)
     }
 }
 
@@ -747,7 +766,8 @@ private fun RunPlanGroupHeader(title: String, group: RunPlanGroup) {
 }
 
 @Composable
-private fun RunPlanStepRow(step: TaskPanelStep, current: Boolean, pulsing: Boolean) {
+private fun RunPlanStepRow(step: TaskPanelStep, current: Boolean, pulsing: Boolean, compact: Boolean) {
+    val vertical = if (compact) 7.dp else 11.dp
     val scheme = MaterialTheme.colorScheme
     val statusLabel = stringResource(
         when (step.status) {
@@ -787,7 +807,7 @@ private fun RunPlanStepRow(step: TaskPanelStep, current: Boolean, pulsing: Boole
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = indentStart, end = 14.dp, top = 11.dp, bottom = 11.dp),
+                .padding(start = indentStart, end = 14.dp, top = vertical, bottom = vertical),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -843,7 +863,7 @@ private fun RunPlanStepRow(step: TaskPanelStep, current: Boolean, pulsing: Boole
                         if (!expanded) hasOverflow = layout.hasVisualOverflow
                     },
                 )
-                if (current) {
+                if (current && !compact) {
                     Text(
                         text = stringResource(Res.string.run_detail_status_running),
                         style = MaterialTheme.typography.labelSmall,
@@ -869,6 +889,16 @@ private fun RunPlanStepRow(step: TaskPanelStep, current: Boolean, pulsing: Boole
                         )
                     }
                 }
+            }
+            if (current && compact) {
+                Text(
+                    text = stringResource(Res.string.run_detail_current),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

@@ -21,8 +21,11 @@ internal interface InspectorLayout {
         startedAt: Long?,
         openOutputs: () -> Unit,
         requestedTab: RunDetailTab?,
-        showingTasks: Boolean,
-        showDetails: (RunDetailTab?) -> Unit,
+        consumeRequest: () -> Unit,
+        onContinue: () -> Unit,
+        onComplete: () -> Unit,
+        onHidePlan: () -> Unit,
+        onClearPlan: () -> Unit,
     ): InspectorTaskSections
 
     @Composable
@@ -35,7 +38,7 @@ internal interface InspectorLayout {
 internal class InspectorTaskSections(
     val hasContent: Boolean,
     val pinned: @Composable () -> Unit,
-    val tasks: @Composable (details: @Composable (RunDetailTab?) -> Unit) -> Unit,
+    val tasks: @Composable () -> Unit,
 )
 
 internal val LocalInspectorLayout = staticCompositionLocalOf<InspectorLayout?> { null }

@@ -295,50 +295,75 @@ internal fun BackgroundJobsContent(
                 )
             }
             item(key = "finished") {
-                Surface(
-                    shape = JobGroupShape,
-                    color = chatCardContainerColor(),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(0.5.dp, chatCardBorderColor()),
-                ) {
-                    Column {
-                        groups.finished.forEachIndexed { index, job ->
-                            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            FinishedJobRow(
-                                job = job,
-                                nowMillis = nowMillis,
-                                expanded = expandedId == job.id,
-                                onToggle = { toggle(job.id) },
-                                onOpenLog = job.logWorkspacePath?.let { path -> { onOpenLog(path) } },
-                                jobController = jobController,
-                                sessionId = sessionId,
-                            )
-                        }
-                    }
-                }
+                FinishedJobGroup(groups.finished, nowMillis, expandedId, toggle, onOpenLog, jobController, sessionId)
             }
         }
     }
     InfinityVerticalScrollbar(listState = listState)
     }
     if (showClearConfirm && groups.finished.isNotEmpty() && onClearFinished != null) {
-        val message = if (groups.running.isNotEmpty()) {
-            stringResource(Res.string.agent_jobs_clear_confirm_message_with_running, groups.finished.size, groups.running.size)
-        } else {
-            stringResource(Res.string.agent_jobs_clear_confirm_message, groups.finished.size)
-        }
-        InfinityConfirmDialog(
-            title = stringResource(Res.string.agent_jobs_clear_confirm_title),
-            message = message,
-            confirmText = stringResource(Res.string.agent_jobs_clear_finished),
-            onConfirm = {
-                showClearConfirm = false
-                onClearFinished()
-            },
-            onCancel = { showClearConfirm = false },
-            isDestructive = true,
-        )
+        ClearFinishedJobsDialog(groups.finished.size, groups.running.size, onClearFinished) { showClearConfirm = false }
     }
+}
+
+@Composable
+internal fun FinishedJobGroup(
+    jobs: List<BackgroundJob>,
+    nowMillis: Long,
+    expandedId: String?,
+    onToggle: (String) -> Unit,
+    onOpenLog: (String) -> Unit,
+    jobController: BackgroundJobController?,
+    sessionId: String?,
+) {
+    Surface(
+        shape = JobGroupShape,
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(0.5.dp, chatCardBorderColor()),
+    ) {
+        Column {
+            jobs.forEachIndexed { index, job ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                androidx.compose.runtime.key(job.id) {
+                    FinishedJobRow(
+                        job = job,
+                        nowMillis = nowMillis,
+                        expanded = expandedId == job.id,
+                        onToggle = { onToggle(job.id) },
+                        onOpenLog = job.logWorkspacePath?.let { path -> { onOpenLog(path) } },
+                        jobController = jobController,
+                        sessionId = sessionId,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ClearFinishedJobsDialog(
+    finished: Int,
+    running: Int,
+    onClearFinished: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val message = if (running > 0) {
+        stringResource(Res.string.agent_jobs_clear_confirm_message_with_running, finished, running)
+    } else {
+        stringResource(Res.string.agent_jobs_clear_confirm_message, finished)
+    }
+    InfinityConfirmDialog(
+        title = stringResource(Res.string.agent_jobs_clear_confirm_title),
+        message = message,
+        confirmText = stringResource(Res.string.agent_jobs_clear_finished),
+        onConfirm = {
+            onDismiss()
+            onClearFinished()
+        },
+        onCancel = onDismiss,
+        isDestructive = true,
+    )
 }
 
 @Composable
@@ -375,17 +400,22 @@ private fun FinishedJobsGroupHeader(
             exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
         ) {
             heldClear?.let { clear ->
-                InfinityPillButton(
-                    text = stringResource(Res.string.agent_jobs_clear_finished),
-                    onClick = clear,
-                    tone = InfinityPillTone.NEUTRAL,
-                    icon = Icons.Rounded.DeleteOutline,
-                    compact = true,
-                    modifier = Modifier.testTag(UiTags.BACKGROUND_JOBS_CLEAR_FINISHED),
-                )
+                ClearFinishedJobsButton(clear)
             }
         }
     }
+}
+
+@Composable
+internal fun ClearFinishedJobsButton(clear: () -> Unit) {
+    InfinityPillButton(
+        text = stringResource(Res.string.agent_jobs_clear_finished),
+        onClick = clear,
+        tone = InfinityPillTone.NEUTRAL,
+        icon = Icons.Rounded.DeleteOutline,
+        compact = true,
+        modifier = Modifier.testTag(UiTags.BACKGROUND_JOBS_CLEAR_FINISHED),
+    )
 }
 
 @Composable
@@ -409,7 +439,7 @@ private fun JobGroupLabel(text: String, trailing: (@Composable () -> Unit)? = nu
 
 /** 运行中的任务：命令、执行环境与已运行时长，右侧停止与折叠箭头；展开即见命令与实时输出。 */
 @Composable
-private fun RunningJobCard(
+internal fun RunningJobCard(
     job: BackgroundJob,
     nowMillis: Long,
     expanded: Boolean,
@@ -539,7 +569,11 @@ private fun FinishedJobRow(
     val endedLabel = job.endedAtMillis?.let { ended ->
         stringResource(Res.string.job_log_ended_at, formatJobEndedTimeLabel(ended, nowMillis))
     }
-    val duration = durationText(compactDuration((job.endedAtMillis ?: nowMillis) - job.startedAtMillis))
+    val elapsed = ((job.endedAtMillis ?: nowMillis) - job.startedAtMillis).coerceAtLeast(0)
+    val duration = if (isDesktop && elapsed < 10_000L) {
+        val label = com.promenar.infinity.ui.chat.toolDurationText(elapsed)
+        stringResource(label.resource, *label.args.toTypedArray())
+    } else durationText(compactDuration(elapsed))
     val transferFailure = job.transfer?.failure
 
     Column(
@@ -1181,17 +1215,22 @@ internal fun ScheduledTasksContent(
     InfinityVerticalScrollbar(listState = scheduleListState)
     }
     deleting?.let { task ->
-        InfinityConfirmDialog(
-            onDismissRequest = { deleting = null },
-            title = stringResource(Res.string.agent_schedules_delete_title),
-            message = stringResource(Res.string.agent_schedules_delete_body, task.name),
-            confirmText = stringResource(Res.string.agent_schedules_delete_confirm),
-            cancelText = stringResource(Res.string.common_cancel),
-            onConfirm = { deleting = null; onDelete(task.id) },
-            onCancel = { deleting = null },
-            isDestructive = true,
-        )
+        DeleteScheduleDialog(task, onDelete) { deleting = null }
     }
+}
+
+@Composable
+internal fun DeleteScheduleDialog(task: ScheduledTask, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
+    InfinityConfirmDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.agent_schedules_delete_title),
+        message = stringResource(Res.string.agent_schedules_delete_body, task.name),
+        confirmText = stringResource(Res.string.agent_schedules_delete_confirm),
+        cancelText = stringResource(Res.string.common_cancel),
+        onConfirm = { onDismiss(); onDelete(task.id) },
+        onCancel = onDismiss,
+        isDestructive = true,
+    )
 }
 
 /** 定时任务行：三行文字固定行高，列表各项等高；精确闹钟授权属于整个应用，由列表标题或设置项提供。 */

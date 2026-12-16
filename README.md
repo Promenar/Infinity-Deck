@@ -14,7 +14,7 @@
 
 ---
 
-> 当前源码版本为 `v0.125.0-beta`（368）。[macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 1.125.0 与 Android 共享会话和任务能力。按 ⌘K 可以按名称查找历史会话、剧场房间和命令，也能直接打开当前会话的任务、文件或终端。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本为 `v0.126.0-beta`（369）。[macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 1.126.0 与 Android 共享会话和任务能力。按 ⌘K 快速切换会话和面板，打开「任务」即可查看计划、运行中与已结束的作业，点开一条记录就能查看输出。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
 
 ## 它能为你做什么
 
