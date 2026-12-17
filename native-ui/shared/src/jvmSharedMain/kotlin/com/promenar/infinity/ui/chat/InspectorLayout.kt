@@ -29,7 +29,7 @@ internal interface InspectorLayout {
     ): InspectorTaskSections
 
     @Composable
-    fun Header(page: ChatPage?, onCollapse: () -> Unit)
+    fun Header(page: ChatPage?, onCollapse: () -> Unit, status: (@Composable () -> Unit)?)
 
     @Composable
     fun Navigation(entries: List<PanelHubEntry>, page: ChatPage?, select: (PanelHubEntry) -> Unit, terminal: () -> Unit)
@@ -37,6 +37,7 @@ internal interface InspectorLayout {
 
 internal class InspectorTaskSections(
     val hasContent: Boolean,
+    val status: @Composable () -> Unit,
     val pinned: @Composable () -> Unit,
     val tasks: @Composable () -> Unit,
 )

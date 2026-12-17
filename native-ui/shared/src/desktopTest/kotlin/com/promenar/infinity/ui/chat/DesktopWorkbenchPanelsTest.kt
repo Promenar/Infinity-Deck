@@ -91,11 +91,41 @@ class DesktopWorkbenchPanelsTest {
         assertThat(desktopAgentIds(listOf(assistant, question))).isEmpty()
     }
 
+    @Test fun `桌面计划含六个步骤时不需要额外展开`() {
+        for (fixed in listOf(false, true)) {
+            assertThat(DeckBlock.Plan.previewCount(fixed, alone = false)).isEqualTo(6)
+        }
+        assertThat(planPreviewRange(12, -1, 6)).isEqualTo(6..11)
+    }
+
+    @Test fun `标题优先取目标短句且不截断网址和盘符`() {
+        assertThat(desktopPlanTitle("验证各台设备的 SSH 访问：逐项核对主机名和连接结果")).isEqualTo("验证各台设备的 SSH 访问")
+        assertThat(desktopPlanTitle("Verify local access: Check each host")).isEqualTo("Verify local access")
+        assertThat(desktopPlanTitle("检查 https://example.test:8443")).isEqualTo("检查 https://example.test:8443")
+        assertThat(desktopPlanTitle("C:\\work\\draft")).isEqualTo("C:\\work\\draft")
+        assertThat(desktopPlanTitle("  处理草稿\n第二行说明")).isEqualTo("处理草稿")
+        assertThat(desktopPlanTitle("  ")).isEmpty()
+    }
+
+    @Test fun `预览以叶子为单位保留其祖先并排除不可见分组`() {
+        fun step(id: String, depth: Int = 0, group: Boolean = false) =
+            TaskPanelStep(id, id, TaskPanelStepStatus.TODO, depth, group)
+        val grouped = listOf(step("A", group = true), step("1", 1), step("B", group = true)) +
+            listOf(step("nested", 1, true), step("2", 2), step("3", 2), step("4", 1),
+                step("5", 1), step("6", 1), step("7", 1), step("8"))
+        assertThat(desktopPlanWindow(grouped, "6", 6).map { it.id })
+            .containsExactly("B", "nested", "3", "4", "5", "6", "7", "8").inOrder()
+        assertThat(desktopPlanWindow(grouped, "1", 6).filterNot { it.isGroup }.map { it.id })
+            .containsExactly("1", "2", "3", "4", "5", "6").inOrder()
+        assertThat(desktopPlanWindow(grouped, null, Int.MAX_VALUE)).isEqualTo(grouped)
+        assertThat(desktopPlanWindow(emptyList(), null, 6)).isEmpty()
+    }
+
     @Test fun `长计划预览围绕当前步骤且两端不会越界`() {
         assertThat(planPreviewRange(0, -1, 5).isEmpty()).isTrue()
         assertThat(planPreviewRange(12, 8, 5)).isEqualTo(6..10)
         assertThat(planPreviewRange(12, 11, 5)).isEqualTo(7..11)
-        assertThat(planPreviewRange(12, -1, 5)).isEqualTo(0..4)
+        assertThat(planPreviewRange(12, -1, 5)).isEqualTo(7..11)
         assertThat(planPreviewRange(3, 2, 5)).isEqualTo(0..2)
     }
 

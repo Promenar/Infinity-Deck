@@ -50,9 +50,9 @@ internal fun taskTarget(
 }
 
 internal fun DeckBlock.previewCount(fixed: Boolean, alone: Boolean): Int = when {
-    fixed -> if (this == DeckBlock.Plan) 3 else 2
+    this == DeckBlock.Plan -> 6
+    fixed -> 2
     this == DeckBlock.Finished -> if (alone) 8 else 5
-    this == DeckBlock.Plan -> 5
     else -> 3
 }
 
@@ -64,6 +64,33 @@ internal fun BackgroundJob.requiresAttention(): Boolean = when (state) {
 
 internal fun planPreviewRange(size: Int, current: Int, limit: Int): IntRange {
     val count = limit.coerceIn(0, size)
-    val start = (current - count / 2).coerceIn(0, size - count)
+    val start = if (current < 0) size - count else (current - count / 2).coerceIn(0, size - count)
     return start until start + count
+}
+
+/** 只识别明确的标题分隔符。未分段的目标由单行排版省略，详情保留原文。 */
+internal fun desktopPlanTitle(goal: String): String {
+    val line = goal.trim().lineSequence().first()
+    val prefix = line.substringBefore('：').substringBefore(": ").trimEnd()
+    return prefix.takeIf { it.length >= 3 } ?: line
+}
+
+/** 完成计数与预览都只计叶子，保留入选步骤的分组路径。 */
+internal fun desktopPlanWindow(steps: List<TaskPanelStep>, current: String?, limit: Int): List<TaskPanelStep> {
+    val leaves = steps.filterNot { it.isGroup }
+    if (leaves.size <= limit) return steps
+    val range = planPreviewRange(leaves.size, leaves.indexOfFirst { it.id == current }, limit)
+    val visible = mutableListOf<TaskPanelStep>()
+    var depth = Int.MAX_VALUE
+    var index = leaves.size
+    for (step in steps.asReversed()) {
+        if (step.isGroup) {
+            if (step.depth >= depth) continue
+        } else if (--index !in range) {
+            continue
+        }
+        visible.add(step)
+        depth = step.depth
+    }
+    return visible.asReversed()
 }

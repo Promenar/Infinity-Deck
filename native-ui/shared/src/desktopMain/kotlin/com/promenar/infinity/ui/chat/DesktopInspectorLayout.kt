@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -47,17 +48,13 @@ import com.promenar.infinity.ui.chat.components.ClearFinishedJobsButton
 import com.promenar.infinity.ui.chat.components.ClearFinishedJobsDialog
 import com.promenar.infinity.ui.chat.components.DeleteScheduleDialog
 import com.promenar.infinity.ui.chat.components.FinishedJobGroup
-import com.promenar.infinity.ui.chat.components.RunDetailMenu
 import com.promenar.infinity.ui.chat.components.RunDetailTab
 import com.promenar.infinity.ui.chat.components.RunPlanFooter
-import com.promenar.infinity.ui.chat.components.RunPlanGroupContent
 import com.promenar.infinity.ui.chat.components.RunningJobCard
 import com.promenar.infinity.ui.chat.components.ScheduledTaskRow
 import com.promenar.infinity.ui.chat.components.backgroundJobGroups
 import com.promenar.infinity.ui.chat.components.rememberRunElapsedSeconds
 import com.promenar.infinity.ui.chat.components.runDockElapsedText
-import com.promenar.infinity.ui.chat.components.runPlanCurrentStepId
-import com.promenar.infinity.ui.chat.components.runPlanGroups
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -66,6 +63,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
+import com.promenar.infinity.ui.common.dimOnPress
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -103,7 +101,7 @@ internal class DesktopPanelSessions {
 }
 
 private val zh: Boolean @Composable get() = Locale.current.language == "zh"
-@Composable private fun words(cn: String, en: String) = if (zh) cn else en
+@Composable internal fun inspectorWords(cn: String, en: String) = if (zh) cn else en
 private val tones @Composable get() = MaterialTheme.colorScheme
 
 /** 通过共享面板条目建导航，终端继续交给原有 PTY 宿主。 */
@@ -116,16 +114,19 @@ internal class DesktopInspectorLayout(private val shortcuts: DesktopPanelShortcu
     private val sessions = DesktopPanelSessions()
 
     @Composable
-    override fun Header(page: ChatPage?, onCollapse: () -> Unit) {
+    override fun Header(page: ChatPage?, onCollapse: () -> Unit, status: (@Composable () -> Unit)?) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(page?.hubIcon ?: InspectorTerminalIcon, null, Modifier.size(18.dp), tint = tones.primary)
-            Text(page?.inspectorTabLabel() ?: inspectorTerminalTabLabel(), Modifier.weight(1f),
+            Text(page?.inspectorTabLabel() ?: inspectorTerminalTabLabel(),
                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            HeaderButton(Icons.Rounded.Close, words("收起检视器", "Close inspector"), onCollapse, ChatInspectorTags.COLLAPSE)
+            Box(Modifier.weight(1f).padding(start = 3.dp)) {
+                if (page == ChatPage.Run) status?.invoke()
+            }
+            DesktopInspectorButton(Icons.Rounded.Close, inspectorWords("收起检视器", "Close inspector"), onCollapse, ChatInspectorTags.COLLAPSE)
         }
         Hairline()
     }
@@ -183,13 +184,25 @@ internal class DesktopInspectorLayout(private val shortcuts: DesktopPanelShortcu
         val list = remember(sessionId) { LazyListState() }
         val pinnedScroll = remember(sessionId, pin) { ScrollState(0) }
         val expansion = remember(sessionId) { JobExpansion() }
+        // 只在计划换新或真正结束时重置手动展开状态，作业刷新不会反复收起清单。
+        val settled = plan?.isCompleted == true && !generating
+        val planView = remember(prefs, plan?.planId, settled) {
+            DesktopPlanView(folded = settled && pin != DeckBlock.Plan)
+        }
         val content = TaskSnapshot(
-            plan, active, jobs, agentIds, generating, canvas, openOutputs,
+            plan, planView, active, jobs, agentIds, generating, canvas, openOutputs,
             onContinue, onComplete, onHidePlan, onClearPlan, expansion,
         )
         val unpinned = blocks.filterNot { it == pin }
         return InspectorTaskSections(
             hasContent = generating || blocks.isNotEmpty(),
+            status = {
+                AnimatedVisibility(
+                    visible = generating,
+                    enter = if (animate) InfinityMotion.expandIn else EnterTransition.None,
+                    exit = if (animate) InfinityMotion.shrinkOut else ExitTransition.None,
+                ) { GeneratingStatus(startedAt) }
+            },
             pinned = {
                 AnimatedVisibility(
                     visible = pin != null,
@@ -220,9 +233,10 @@ internal class DesktopInspectorLayout(private val shortcuts: DesktopPanelShortcu
                 LaunchedEffect(sessionId, requestedTab, target, pin) {
                     if (requestedTab == null) return@LaunchedEffect
                     if (target != null) {
-                        if (target in prefs.folded) prefs.fold(target)
+                        if (target == DeckBlock.Plan) planView.folded = false
+                        else if (target in prefs.folded) prefs.fold(target)
                         if (pin == target) pinnedScroll.scrollTo(0)
-                        else list.scrollToItem(unpinned.indexOf(target) + if (generating) 1 else 0)
+                        else list.scrollToItem(unpinned.indexOf(target))
                     }
                     consumeRequest()
                 }
@@ -233,9 +247,8 @@ internal class DesktopInspectorLayout(private val shortcuts: DesktopPanelShortcu
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         // 各组会异步到达。首项保留位置，避免计划加载后把首屏锚在旧的作业或产物组。
-                        if (generating) item("top") { GeneratingStatus(startedAt) }
                         itemsIndexed(unpinned, key = { index, block ->
-                            if (!generating && index == 0) "top" else block.name
+                            if (index == 0) "top" else block.name
                         }) { _, block ->
                             key(sessionId, block) {
                                 Box(if (animate) Modifier.animateItem() else Modifier) {
@@ -280,20 +293,28 @@ private fun RowScope.NavItem(
 @Composable private fun Hairline() = HorizontalDivider(thickness = .5.dp, color = tones.onSurface.copy(alpha = .1f))
 
 @Composable
-private fun HeaderButton(icon: ImageVector, label: String, action: () -> Unit, tag: String, active: Boolean = false) {
+internal fun DesktopInspectorButton(
+    icon: ImageVector, label: String, action: () -> Unit, tag: String,
+    active: Boolean = false, modifier: Modifier = Modifier,
+) {
     InfinityIconButton(
         onClick = action, variant = InfinityIconButtonVariant.Ghost, size = InfinityIconButtonSize.Compact,
-        contentDescription = label, modifier = Modifier.testTag(tag),
+        contentDescription = label, modifier = modifier.testTag(tag),
     ) { Icon(icon, null, Modifier.size(17.dp), tint = if (active) tones.primary else tones.onSurfaceVariant) }
 }
 
 @Composable private fun GeneratingStatus(startedAt: Long?) {
     val elapsed by rememberRunElapsedSeconds(startedAt)
-    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        InfinityCircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp, color = tones.primary)
-        Text(words("智能体执行中", "Agent running"), Modifier.weight(1f), fontSize = 13.sp, color = tones.primary)
-        elapsed?.let { Text(runDockElapsedText(it), fontSize = 13.sp, color = tones.primary) }
+    Row(Modifier.testTag("desktop_agent_status"), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (rememberAnimationsEnabled()) {
+            InfinityCircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = tones.primary)
+        } else {
+            Icon(Icons.Rounded.RadioButtonChecked, null, Modifier.size(12.dp), tint = tones.primary)
+        }
+        Text(inspectorWords("智能体执行中", "Agent running"), Modifier.weight(1f, fill = false),
+            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = tones.primary)
+        elapsed?.let { Text(runDockElapsedText(it), fontSize = 12.sp, color = tones.onSurfaceVariant, maxLines = 1, softWrap = false) }
     }
 }
 
@@ -325,6 +346,7 @@ internal class JobExpansion {
 
 private data class TaskSnapshot(
     val plan: TaskPanelUiState?,
+    val planView: DesktopPlanView,
     val activity: AgentActivityState?,
     val jobs: BackgroundJobGroups,
     val agentIds: List<String>,
@@ -346,19 +368,21 @@ private fun TaskSection(
     fixed: Boolean,
     alone: Boolean,
 ) {
-    val plan = snapshot.plan
+    val plan = snapshot.plan.takeIf { block == DeckBlock.Plan }
+    val press = remember { MutableInteractionSource() }
+    val view = snapshot.planView
     val activity = snapshot.activity
     val jobs = snapshot.jobs
     val label = when (block) {
-        DeckBlock.Plan -> words("任务计划", "Plan")
-        DeckBlock.Agents -> words("子代理", "Subagents")
-        DeckBlock.Running -> words("运行中", "Running")
-        DeckBlock.Finished -> words("已结束", "Finished")
-        DeckBlock.Schedules -> words("定时任务", "Schedules")
-        DeckBlock.Artifacts -> words("最近产物", "Recent outputs")
+        DeckBlock.Plan -> remember(plan?.title) { desktopPlanTitle(plan?.title.orEmpty()) }.ifBlank { inspectorWords("任务计划", "Plan") }
+        DeckBlock.Agents -> inspectorWords("子代理", "Subagents")
+        DeckBlock.Running -> inspectorWords("运行中", "Running")
+        DeckBlock.Finished -> inspectorWords("已结束", "Finished")
+        DeckBlock.Schedules -> inspectorWords("定时任务", "Schedules")
+        DeckBlock.Artifacts -> inspectorWords("最近产物", "Recent outputs")
     }
     val size = when (block) {
-        DeckBlock.Plan -> plan?.steps?.size ?: 0
+        DeckBlock.Plan -> plan?.totalCount ?: 0
         DeckBlock.Agents -> snapshot.agentIds.size
         DeckBlock.Running -> jobs.running.size
         DeckBlock.Finished -> jobs.finished.size
@@ -367,47 +391,65 @@ private fun TaskSection(
     }
     val count = when (block) {
         DeckBlock.Plan -> plan?.let { "${it.doneCount} / ${it.totalCount}" }.orEmpty()
-        DeckBlock.Agents -> size.toString() + words(" 组", " batches")
+        DeckBlock.Agents -> size.toString() + inspectorWords(" 组", " batches")
         DeckBlock.Artifacts -> (size + snapshot.canvas?.candidates.orEmpty().size).toString()
         else -> size.toString()
     }
-    val folded = block in prefs.folded
+    val folded = if (plan != null) view.folded else block in prefs.folded
     val animate = rememberAnimationsEnabled()
     var clearing by remember { mutableStateOf(false) }
     val attention = if (block == DeckBlock.Finished) jobs.finished.count { it.requiresAttention() } else 0
     val base = block.previewCount(fixed, alone)
-    val limit = maxOf(base, prefs.shown(block), snapshot.expansion.revealedCount(block, jobs))
+    val limit = if (plan != null) {
+        if (view.showAll) size else base
+    } else maxOf(base, prefs.shown(block), snapshot.expansion.revealedCount(block, jobs))
     Column(Modifier.fillMaxWidth().testTag("lab_section_$block")) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (plan != null) 42.dp else 38.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                    .infinityPointerHand().clickable(role = Role.Button, onClick = { prefs.fold(block) })
+                    .then(
+                        if (plan != null) Modifier.dimOnPress(press).clickable(
+                            interactionSource = press, indication = null, role = Role.Button,
+                            onClickLabel = if (folded) inspectorWords("展开计划", "Expand plan") else inspectorWords("收起计划", "Collapse plan"),
+                        ) { view.folded = !folded }
+                        else Modifier.infinityPointerHand().clickable(role = Role.Button) { prefs.fold(block) },
+                    )
                     .testTag("task_fold_$block").padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Icon(if (folded) Icons.Rounded.KeyboardArrowRight else Icons.Rounded.KeyboardArrowDown,
                     null, Modifier.size(16.dp), tint = tones.onSurfaceVariant)
-                Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tones.onSurface,
+                Text(label, modifier = if (plan != null) Modifier.weight(1f) else Modifier,
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tones.onSurface,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (plan != null && plan.doneCount == plan.totalCount) {
+                    Icon(Icons.Rounded.Check, inspectorWords("全部完成", "Completed"), Modifier.size(15.dp), tint = tones.primary)
+                }
                 Text(count, color = tones.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 if (attention > 0) {
-                    Text(words("$attention 项异常", if (attention == 1) "1 issue" else "$attention issues"), fontSize = 12.sp, color = tones.error,
+                    Text(inspectorWords("$attention 项异常", if (attention == 1) "1 issue" else "$attention issues"), fontSize = 12.sp, color = tones.error,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             when (block) {
-                DeckBlock.Plan -> if (plan != null && (!plan.isCompleted || !snapshot.generating)) {
-                    RunDetailMenu(snapshot.onHidePlan.takeUnless { plan.isCompleted }, snapshot.onClearPlan.takeIf { plan.isCompleted })
+                DeckBlock.Plan -> if (plan != null) {
+                    DesktopPlanInfo(plan, snapshot.generating, onCollapse = {
+                        view.folded = true
+                        snapshot.onHidePlan()
+                    }, onClear = snapshot.onClearPlan)
                 }
                 DeckBlock.Finished -> if (activity?.access?.jobs != null) {
                     ClearFinishedJobsButton { clearing = true }
                 }
-                DeckBlock.Artifacts -> HeaderButton(Icons.Rounded.FolderOpen, words("打开产物列表", "Open outputs"),
+                DeckBlock.Artifacts -> DesktopInspectorButton(Icons.Rounded.FolderOpen, inspectorWords("打开产物列表", "Open outputs"),
                     snapshot.openOutputs, "lab_open_artifacts")
                 else -> Unit
             }
-            HeaderButton(Icons.Rounded.PushPin, if (fixed) words("取消固定", "Unpin") else words("固定在上方", "Pin above"),
-                { prefs.pin(block) }, "lab_pin_$block", fixed)
+            DesktopInspectorButton(Icons.Rounded.PushPin, if (fixed) inspectorWords("取消固定", "Unpin") else inspectorWords("固定在上方", "Pin above"),
+                {
+                    if (plan != null) view.folded = false
+                    prefs.pin(block)
+                }, "lab_pin_$block", fixed, modifier = if (plan != null) Modifier.size(32.dp) else Modifier)
         }
         AnimatedVisibility(
             visible = !folded,
@@ -416,7 +458,7 @@ private fun TaskSection(
         ) {
             Column(if (animate) Modifier.animateContentSize(InfinityMotion.contentSizeSpec()) else Modifier) {
                 when (block) {
-                    DeckBlock.Plan -> plan?.let { PlanSection(it, limit) }
+                    DeckBlock.Plan -> plan?.let { DesktopPlanTimeline(it, limit, snapshot.generating) }
                     DeckBlock.Agents -> snapshot.agentIds.takeLast(limit).forEach { id -> key(id) { SubagentGroupCard(id) } }
                     DeckBlock.Running -> activity?.let { RunningSection(it, jobs, snapshot.expansion, limit) }
                     DeckBlock.Finished -> activity?.let {
@@ -437,23 +479,36 @@ private fun TaskSection(
                     val step = if (block == DeckBlock.Plan || size - limit <= 14) size - limit else 12
                     InfinityButton(
                         text = when {
-                            !more -> words("收起", "Show less")
-                            block == DeckBlock.Plan -> words("展开完整计划", "Show full plan")
-                            else -> words("再显示 $step 项", "Show $step more")
+                            !more -> inspectorWords("收起", "Show less")
+                            block == DeckBlock.Plan -> inspectorWords("查看全部 ${size} 步", "Show all $size steps")
+                            else -> inspectorWords("再显示 $step 项", "Show $step more")
                         },
                         icon = if (more) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
                         variant = InfinityButtonVariant.Subtle, size = InfinityButtonSize.Compact,
                         onClick = {
-                            if (!more) snapshot.expansion.collapseOutside(block, jobs, base)
-                            prefs.show(block, if (more) limit + step else 0)
+                            if (plan != null) view.showAll = more
+                            else {
+                                if (!more) snapshot.expansion.collapseOutside(block, jobs, base)
+                                prefs.show(block, if (more) limit + step else 0)
+                            }
                         },
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("task_more_$block"),
+                        modifier = (if (plan != null) Modifier.padding(start = 32.dp).height(32.dp)
+                            else Modifier.fillMaxWidth().padding(top = 6.dp)).testTag("task_more_$block"),
                     )
                 }
-                if (block == DeckBlock.Plan && plan != null) {
-                    RunPlanFooter(plan, snapshot.generating, snapshot.onContinue, snapshot.onComplete, compact = true)
+                if (plan != null) {
+                    CompositionLocalProvider(
+                        LocalMinimumInteractiveComponentSize provides 32.dp,
+                        LocalTextStyle provides MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    ) {
+                        RunPlanFooter(plan, snapshot.generating, snapshot.onContinue, snapshot.onComplete, compact = true)
+                    }
                 }
             }
+        }
+        if (plan != null && !fixed && !alone) {
+            Spacer(Modifier.height(8.dp))
+            Hairline()
         }
     }
     if (clearing && activity != null && jobs.finished.isNotEmpty()) {
@@ -461,30 +516,6 @@ private fun TaskSection(
     }
 }
 
-
-@Composable
-private fun PlanSection(plan: TaskPanelUiState, limit: Int) {
-    val current = runPlanCurrentStepId(plan)
-    val range = planPreviewRange(plan.steps.size, plan.steps.indexOfFirst { it.id == current }, limit)
-    val groups = remember(plan.steps) { runPlanGroups(plan.steps) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (plan.title.isNotBlank()) {
-            Text(plan.title, color = tones.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp,
-                modifier = Modifier.padding(horizontal = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        val progress = (plan.doneCount.toFloat() / plan.totalCount.coerceAtLeast(1)).coerceIn(0f, 1f)
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(3.dp)).background(tones.primary.copy(alpha = .14f))) {
-            Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(tones.primary))
-        }
-        val ids = plan.steps.slice(range).mapTo(mutableSetOf()) { it.id }
-        groups.forEachIndexed { index, group ->
-            val steps = group.steps.filter { it.id in ids }
-            if (steps.isNotEmpty() || group.steps.isEmpty()) {
-                key(plan.planId, index) { RunPlanGroupContent(group, current, plan.shouldPulse, steps, compact = true) }
-            }
-        }
-    }
-}
 
 @Composable
 private fun RunningSection(activity: AgentActivityState, jobs: BackgroundJobGroups, expansion: JobExpansion, limit: Int) {
@@ -551,7 +582,7 @@ private fun RecentOutputs(canvas: CanvasSessionAccess, limit: Int, openOutputs: 
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Icon(Icons.Rounded.FolderOpen, null, Modifier.size(16.dp), tint = tones.onSurfaceVariant)
-            Text(words("工作区待收录", "Workspace files"), Modifier.weight(1f), color = tones.onSurface,
+            Text(inspectorWords("工作区待收录", "Workspace files"), Modifier.weight(1f), color = tones.onSurface,
                 fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(canvas.candidates.size.toString(), color = tones.onSurfaceVariant, fontSize = 12.sp)
             Icon(Icons.Rounded.KeyboardArrowRight, null, Modifier.size(14.dp), tint = tones.onSurfaceVariant)

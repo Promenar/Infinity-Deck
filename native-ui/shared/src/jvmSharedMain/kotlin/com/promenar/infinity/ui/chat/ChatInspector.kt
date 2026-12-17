@@ -213,14 +213,14 @@ internal fun ChatInspectorCard(
     terminalWorkspaceDir: File? = null,
     terminalWorkspaceLabel: String? = null,
     terminalTabSlot: (@Composable () -> Unit)? = null,
-    desktopPinned: (@Composable () -> Unit)? = null,
+    desktopSections: InspectorTaskSections? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val paneLabel = stringResource(Res.string.chat_inspector_label)
     val haptics = LocalInfinityHaptics.current
     val useFrosted = floating || frosted
     val showTerminalTab = supportsInspectorTerminalTab() || terminalTabSlot != null || onSelectTerminal != null || terminalSelected
-    val desktopLayout = LocalInspectorLayout.current.takeIf { desktopPinned != null }
+    val desktopLayout = LocalInspectorLayout.current.takeIf { desktopSections != null }
     val controlledTerminal = onSelectTerminal != null
     var localTerminalSelected by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(root) {
@@ -260,8 +260,10 @@ internal fun ChatInspectorCard(
             CompositionLocalProvider(LocalFrostedChromeMaterial provides chrome) {
                 Column(Modifier.fillMaxSize()) {
                     if (desktopLayout != null) {
-                        desktopPinned?.invoke()
-                        desktopLayout.Header(root.takeUnless { effectiveTerminalSelected }, onCollapse)
+                        val page = root.takeUnless { effectiveTerminalSelected }
+                        if (page != ChatPage.Run) desktopSections?.pinned?.invoke()
+                        desktopLayout.Header(page, onCollapse, desktopSections?.status)
+                        if (page == ChatPage.Run) desktopSections?.pinned?.invoke()
                     }
                     CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {

@@ -1488,13 +1488,13 @@ private fun ChatScreenContentBody(
             label = "chat_strip_inset",
         )
         val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current
-        // 侧栏计划区与运行坞同一可见规则：隐藏或自动收起的计划不占侧栏。
+        // 移动端沿用运行坞的临时显示规则。桌面计划独立折叠，保留完整清单供回看。
         val sidePlan = taskPanel?.takeIf { planBarVisible && it.totalCount > 0 }
         val desktopLayout = LocalInspectorLayout.current.takeIf { inspectorMode }
         val desktopSections = desktopLayout?.taskSections(
             sessionId = activeSessionId,
             messages = if (uiState.session?.id == activeSessionId) uiState.messages else emptyList(),
-            plan = sidePlan,
+            plan = taskPanel?.takeIf { it.totalCount > 0 },
             activity = agentActivity,
             generating = uiState.isGenerating,
             startedAt = turnStartedAt,
@@ -2833,7 +2833,7 @@ private fun ChatScreenContentBody(
                         }
                         ChatInspectorCard(
                             root = shownRoot,
-                            desktopPinned = desktopSections?.pinned,
+                            desktopSections = desktopSections,
                             entries = inspectorEntries,
                             widened = inspectorWidened,
                             onToggleWiden = {
