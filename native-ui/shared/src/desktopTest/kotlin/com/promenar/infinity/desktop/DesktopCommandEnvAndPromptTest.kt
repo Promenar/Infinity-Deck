@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.subagent.subagentRuntimePrompt
 import com.promenar.infinity.data.exec.BuiltinCommandControl
 import com.promenar.infinity.data.exec.BuiltinCommandRequest
 import com.promenar.infinity.data.exec.BuiltinExecService
@@ -240,8 +241,12 @@ class DesktopCommandEnvAndPromptTest {
         assertTrue("macOS 桌面内置" in desktopFromSyncedMode)
         assertFalse("/mnt/skills" in desktopFromSyncedMode)
         val desktopFullAccess = SystemPromptSections.permissions(ExecutionMode.FULL_ACCESS, isDesktop = true)
-        assertTrue("免批准档" in desktopFullAccess && "仍受 Seatbelt 路径限制" in desktopFullAccess)
+        assertTrue("免批准档" in desktopFullAccess && "默认在 macOS 宿主直接执行" in desktopFullAccess)
+        assertTrue("sandbox_mode=\"workspace_write\"" in desktopFullAccess)
         assertTrue("agents_write" in desktopFullAccess && "EXEC_BLOCKED_CATASTROPHIC_COMMAND" in desktopFullAccess)
+        val desktopFullAccessEnvironment = SystemPromptSections.runtimeEnvironment("测试模型", mode = ExecutionMode.FULL_ACCESS, isDesktop = true)
+        assertTrue("权限档：免批准" in desktopFullAccessEnvironment)
+        assertFalse("默认使用 Seatbelt" in desktopFullAccessEnvironment)
 
         DesktopAppGraph.createEphemeral(DesktopAppPaths.fromBaseDir(directory("prompt-graph"))).use { graph ->
             val service = graph.builtinExecService
@@ -256,6 +261,9 @@ class DesktopCommandEnvAndPromptTest {
                 for (anchor in androidOnly + "toybox") assertFalse(anchor in description, anchor)
             }
             assertTrue("/bin/zsh" in shell)
+            assertTrue("/usr/bin/ssh" in shell)
+            val ssh = graph.skillRegistry.getAllSkills().single { it.name == "ssh_exec" }.description
+            assertTrue("应用内 SSH 主机" in ssh && "macOS 本机 SSH 别名" in ssh)
             assertTrue("宿主机 python3" in python && "sys.path" in python)
             val androidShell = ShellExecSkill(service, isDesktop = false).description
             val androidPython = PythonExecSkill(service, isDesktop = false).description
@@ -263,6 +271,21 @@ class DesktopCommandEnvAndPromptTest {
             assertTrue("dulwich" in androidPython && "termux_exec" in androidPython)
             assertFalse("Seatbelt" in androidShell + androidPython)
         }
+    }
+
+    @Test
+    fun `桌面主代理与子代理都知道如何使用本机 SSH 和申请宿主权限`() {
+        val riskPrompt = SystemPromptSections.permissions(ExecutionMode.WORKSPACE, isDesktop = true)
+        val subagentRiskPrompt = subagentRuntimePrompt(null, ExecutionMode.WORKSPACE, SessionRunMode.BUILTIN)
+        for (prompt in listOf(riskPrompt, subagentRiskPrompt)) {
+            for (anchor in listOf("/usr/bin/ssh", "BatchMode=yes", "ssh_exec", "sandbox_mode=\"unrestricted\"", "escalation_reason", "直接提交", "核对", "审批被拒")) {
+                assertTrue(anchor in prompt, anchor)
+            }
+        }
+        val subagentFullAccess = subagentRuntimePrompt(null, ExecutionMode.FULL_ACCESS, SessionRunMode.BUILTIN)
+        assertTrue("默认在 macOS 宿主直接执行" in subagentFullAccess)
+        val android = SystemPromptSections.permissions(ExecutionMode.WORKSPACE, isDesktop = false)
+        assertFalse("/usr/bin/ssh" in android || "escalation_reason" in android)
     }
 
     private fun directory(name: String): File = Files.createDirectory(temporary.resolve(name)).toRealPath().toFile()

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat.manager
 
+import com.promenar.infinity.data.exec.withDesktopCommandModeWrite
 import com.promenar.infinity.data.model.InferenceParams
 import com.promenar.infinity.data.model.ContextCompactionSource
 import com.promenar.infinity.data.model.LoopStatus
@@ -170,7 +171,7 @@ class SessionManager(
 
     suspend fun updateSessionExecutionMode(id: String, mode: String) {
         val normalized = ExecutionModeCodec.serialize(ExecutionModeCodec.parseOrWorkspace(mode))
-        updateSession(id, mapOf("executionMode" to normalized))
+        withDesktopCommandModeWrite(id) { updateSession(id, mapOf("executionMode" to normalized)) }
     }
 
     suspend fun updateSessionModel(id: String, modelId: String?) {

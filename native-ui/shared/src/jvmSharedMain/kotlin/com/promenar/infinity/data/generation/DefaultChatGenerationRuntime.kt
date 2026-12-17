@@ -1557,7 +1557,7 @@ internal class DefaultChatGenerationRuntime(
             .filterNot { it.first.id in pendingIds }
             .mapTo(linkedSetOf()) { it.first.id }
         if (pendingIds.isEmpty()) toolRounds++
-        try {
+        suspend fun executeBatch() {
             toolExecutor.executeTools(
                 request.sessionId,
                 assistantMessageId(request),
@@ -1567,6 +1567,12 @@ internal class DefaultChatGenerationRuntime(
                 expectedGrantTargets = grantTargets,
                 timedGrantTargets = timedGrantTargets,
             )
+        }
+        try {
+            // 只给桌面命令附加权限快照，其他平台保留原有取消异常和调用上下文。
+            if (defaultPlatformCapabilities().isDesktop) {
+                withContext(com.promenar.infinity.data.exec.DesktopCommandAdmission(mode)) { executeBatch() }
+            } else executeBatch()
         } finally {
             // 停止本轮时子代理已消耗的用量同样计入本轮，不留给下一轮。
             recordSubagentUsage(request)

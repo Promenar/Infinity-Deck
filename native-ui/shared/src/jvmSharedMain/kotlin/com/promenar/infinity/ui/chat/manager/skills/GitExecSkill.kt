@@ -25,7 +25,7 @@ class GitExecSkill(
     override val mcpServerId: String? = null
     override val parametersSchema = GitExecArguments.SCHEMA
     override val description = if (defaultPlatformCapabilities().isDesktop) {
-        "在 macOS Seatbelt 沙箱内使用宿主机 git。通过 args 逐项传参数，cwd 可用工作区内相对路径或真实路径。按会话审批策略执行，background=true 返回任务号。"
+        "使用宿主机 git。通过 args 逐项传参数，cwd 可用工作区内相对路径或真实路径。按风险审批档在 macOS Seatbelt 内执行，免批准档在宿主执行。background=true 返回任务号。"
     } else "执行 APK 内的原生 Git。通过 args 逐项传参数，cwd 可用工作区相对路径或已授权的真实路径。" +
         "支持 HTTPS 凭据代理和 SSH 桥。只读操作按会话审批策略执行，写入和远程修改按命令审批。background=true 返回任务号。"
 

@@ -1,8 +1,12 @@
 package com.promenar.infinity.data.exec
 
+import com.promenar.infinity.domain.model.ExecutionMode
 import com.promenar.infinity.domain.tool.ToolOutputStream
 import com.promenar.infinity.domain.tool.CommandTruncation
 import java.io.File
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 typealias CommandMemoryWatch = PlatformCommandMemoryWatch
 expect class PlatformCommandMemoryWatch
@@ -10,6 +14,26 @@ expect class PlatformCommandMemoryWatch
 internal fun interface CommandTerminalOutput {
     fun snapshot(): BuiltinCommandOutput
 }
+
+internal class DesktopCommandAdmission(val mode: ExecutionMode) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<DesktopCommandAdmission>
+}
+
+/** 桌面工具准入时的会话档位和本次调用的逐次审批凭据。 */
+internal class DesktopCommandAccess(
+    val sessionId: String,
+    val toolName: String,
+    val mode: ExecutionMode,
+    val approved: Boolean,
+    val approvedWorkspaceTarget: String? = null,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<DesktopCommandAccess> {
+        val toolNames = setOf("shell_exec", "python_exec", "git_exec")
+    }
+}
+
+internal fun CoroutineContext.desktopCommandAccessContext(): CoroutineContext =
+    this[DesktopCommandAccess] ?: EmptyCoroutineContext
 
 data class BuiltinCommandRequest(
     /** 在新进程组内执行的程序与参数。 */
@@ -24,6 +48,7 @@ data class BuiltinCommandRequest(
     val outputTransform: CommandOutputTransform? = null,
     val memoryWatch: (() -> CommandMemoryWatch)? = null,
     val desktopSandboxMode: String? = null,
+    val desktopCommandSessionId: String? = null,
 ) {
     override fun toString(): String = "BuiltinCommandRequest(arguments=${argv.size}, timeoutSeconds=$timeoutSeconds, terminal=$terminal)"
 }
@@ -49,6 +74,7 @@ data class BuiltinCommandOutput(
     val peakMemoryBytes: Long? = null,
     val forkEnosysDetected: Boolean = false,
     val truncation: CommandTruncation = CommandTruncation.HEAD_REMOVED,
+    val guidance: String? = null,
 )
 
 /** 运行中命令的外部控制；可在任意线程调用。 */

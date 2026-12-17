@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -183,7 +185,7 @@ class DesktopWave2S2Test {
                         assertTrue(request.messages.any { it.role == "user" && it.content.contains("6 * 7") && it.content.contains(text) })
                         assertTrue(request.tools.orEmpty().any { it.function.name == "calculator" })
                         val system = request.messages.filter { it.role == "system" }.joinToString("\n") { it.content }
-                        assertTrue("macOS 桌面内置（默认使用 Seatbelt 沙箱）" in system)
+                        assertTrue("macOS 桌面内置；权限档：按风险审批" in system)
                         assertTrue(expectedWorkspace in system)
                         assertTrue(expectedSkills in system)
                         assertFalse("/mnt/skills" in system)
@@ -293,6 +295,112 @@ class DesktopWave2S2Test {
             assertTrue(Files.walk(Path.of(finished.record.runDirectory)).use { paths ->
                 paths.anyMatch { Files.isRegularFile(it) && it.fileName.toString().endsWith(".log") }
             })
+        }
+    }
+
+    @Test
+    fun `混合调用先完成工作区只读命令并且只恢复逐次批准的宿主命令`() =
+        exerciseCommandBatch(fullAccess = false, approve = true)
+
+    @Test
+    fun `拒绝宿主命令后保留已完成的只读结果且不创建文件`() =
+        exerciseCommandBatch(fullAccess = false, approve = false)
+
+    @Test
+    fun `免批准档经完整工具链执行默认命令和后台命令`() =
+        exerciseCommandBatch(fullAccess = true)
+
+    private fun exerciseCommandBatch(fullAccess: Boolean, approve: Boolean = false) = runBlocking<Unit> {
+        requireSeatbelt()
+        val outside = temporary.resolve("host-output")
+        val hostCommand = buildJsonObject {
+            put("command", "printf approved > '$outside'")
+            if (!fullAccess) {
+                put("sandbox_mode", "unrestricted")
+                put("escalation_reason", "写入工作区外的受控测试文件")
+            }
+            put("yield_after_seconds", 0)
+        }.toString()
+        val requests = AtomicInteger()
+        val protocol = object : LlmProtocol {
+            override val protocolType = ProtocolType.OpenAI_ChatCompletions
+            override suspend fun sendPrompt(request: PromptRequest) = flow {
+                if (requests.getAndIncrement() == 0) {
+                    emit(StreamChunk.ToolCallDelta("read", "shell_exec", """{"command":"pwd"}""", 0))
+                    emit(StreamChunk.ToolCallDelta("host", "shell_exec", hostCommand, 1))
+                    val ids = mutableListOf("read", "host")
+                    if (fullAccess) {
+                        val background = buildJsonObject {
+                            put("command", "printf background > '${temporary.resolve("job-output")}'")
+                            put("background", true)
+                            put("on_exit", "none")
+                        }
+                        emit(StreamChunk.ToolCallDelta("job", "shell_exec", background.toString(), ids.size))
+                        ids.add("job")
+                        val python = buildJsonObject {
+                            put("code", "from pathlib import Path; Path('${temporary.resolve("python-output")}').write_text('host')")
+                        }
+                        emit(StreamChunk.ToolCallDelta("python", "python_exec", python.toString(), ids.size))
+                        ids.add("python")
+                        emit(StreamChunk.ToolCallDelta("git", "git_exec", """{"args":["init"]}""", ids.size))
+                        ids.add("git")
+                    }
+                    emit(StreamChunk.Completed(CompletionReason.TOOL_CALLS, ids))
+                } else {
+                    emit(StreamChunk.TextDelta("完成"))
+                    emit(StreamChunk.Completed(CompletionReason.END_TURN))
+                }
+            }
+            override suspend fun sendPromptSync(request: PromptRequest) = PromptResponse("宿主权限")
+            override fun cancel() = Unit
+        }
+        val router = object : ProviderRequestRouter {
+            private val config = UnifiedProviderConfig(protocol.protocolType, "https://example.test/v1", "", "arithmetic")
+            override fun resolve(modelId: String): ProviderResolution =
+                ProviderResolution.Success(ResolvedProviderModel(modelId, "arithmetic", "fake", "受控协议", config))
+            override fun createClient(resolved: ResolvedProviderModel) =
+                UnifiedLlmClient({ config }, protocolFactory = { protocol })
+        }
+
+        DesktopAppGraph.create(paths(), InMemoryEphemeralSecretStore(), s2Router = router).use { graph ->
+            graph.platformServices.preferences.open("infinity_settings").edit(commit = true) {
+                putInt("model_info_arithmetic_context", 128_000)
+                putInt("loop_limit", 5)
+            }
+            val sessionId = "s2-session"
+            graph.agentRepository.create(Agent("s2-agent", "S2"))
+            graph.sessionRepository.create(Session(sessionId, "s2-agent", modelId = "arithmetic",
+                executionMode = if (fullAccess) "full_access" else "workspace"))
+            graph.wave2S2.prepareSession(sessionId)
+            graph.messageManager.addMessage(sessionId, Message("mixed-user", MessageRole.USER, "验证命令审批"))
+            graph.messageManager.addMessage(sessionId, Message("mixed-assistant", MessageRole.ASSISTANT, ""))
+            val request = GenerationRequest(sessionId, "mixed-assistant", "mixed-user", "验证命令审批", emptyList(), GenerationRuntimePolicy.BACKGROUND_ALLOWED)
+            val started = graph.wave2S2.start(request) as StartGenerationResult.Started
+            val terminal = withTimeout(10_000) { graph.generationCoordinator.awaitTaskCompletion(sessionId, started.taskId) }
+            if (fullAccess) {
+                assertEquals(GenerationPhase.COMPLETED, terminal?.phase)
+                assertEquals("approved", Files.readString(outside))
+                val output = temporary.resolve("job-output")
+                withTimeout(5_000) {
+                    while (!Files.exists(output) || Files.size(output) == 0L) kotlinx.coroutines.delay(25)
+                }
+                assertEquals("background", Files.readString(output))
+                assertEquals("host", Files.readString(temporary.resolve("python-output")))
+                assertTrue(graph.wave2S2.workingDirectory(sessionId).resolve(".git/HEAD").isFile)
+                return@use
+            }
+            assertEquals(GenerationPhase.WAITING_APPROVAL, terminal?.phase)
+            val pending = checkNotNull(graph.sessionRepository.getById(sessionId))
+            val approval = checkNotNull(pending.approvalRequest)
+            assertEquals(listOf("host"), approval.calls.map { it.toolCallId })
+            assertEquals(listOf("read"), pending.messages.filter { it.role == MessageRole.TOOL }.map { it.toolCallId })
+            assertFalse(Files.exists(outside))
+
+            graph.approvalManager.resumeGeneration(sessionId, expectedRequest = approval, approved = approve)
+            if (approve) assertEquals("approved", Files.readString(outside)) else assertFalse(Files.exists(outside))
+            val results = checkNotNull(graph.sessionRepository.getById(sessionId)).messages.filter { it.role == MessageRole.TOOL }
+            assertEquals(1, results.count { it.toolCallId == "read" })
+            assertEquals(1, results.count { it.toolCallId == "host" })
         }
     }
 

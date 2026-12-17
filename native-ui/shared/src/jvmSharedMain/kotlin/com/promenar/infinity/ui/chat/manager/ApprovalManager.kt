@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat.manager
 
+import com.promenar.infinity.data.exec.withDesktopCommandModeWrite
 import com.promenar.infinity.data.model.ApprovalRequest
 import com.promenar.infinity.data.model.ApprovalCallIdentity
 import com.promenar.infinity.data.model.Session
@@ -381,9 +382,9 @@ class ApprovalManager(
 
     suspend fun setExecutionMode(sessionId: String, mode: String) {
         val normalized = ExecutionModeCodec.serialize(ExecutionModeCodec.parseOrWorkspace(mode))
-        sessionRepository.updatePartial(sessionId, mapOf("executionMode" to normalized))
-        store.updateSession(sessionId) { s ->
-            s.copy(executionMode = normalized)
+        withDesktopCommandModeWrite(sessionId) {
+            sessionRepository.updatePartial(sessionId, mapOf("executionMode" to normalized))
+            store.updateSession(sessionId) { s -> s.copy(executionMode = normalized) }
         }
     }
 

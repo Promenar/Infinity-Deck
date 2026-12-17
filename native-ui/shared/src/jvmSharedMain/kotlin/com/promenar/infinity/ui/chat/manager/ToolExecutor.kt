@@ -8,8 +8,15 @@ import com.promenar.infinity.data.model.ToolCall
 import com.promenar.infinity.data.model.ToolResult
 import com.promenar.infinity.data.model.UpdateMessageOptions
 import com.promenar.infinity.data.model.withinHunkBudget
+import com.promenar.infinity.data.exec.DesktopCommandAccess
+import com.promenar.infinity.data.exec.DesktopCommandAdmission
 import com.promenar.infinity.data.generation.SessionToolResolver
+import com.promenar.infinity.data.generation.desktopHostShellWorkspaceBindingFailure
+import com.promenar.infinity.data.generation.isDesktopHostShellApprovalTarget
+import com.promenar.infinity.data.generation.requiresDesktopHostShellWorkspaceBinding
 import com.promenar.infinity.domain.repository.ITaskRepository
+import com.promenar.infinity.domain.model.ExecutionMode
+import com.promenar.infinity.domain.model.ExecutionModeCodec
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.data.repository.ToolExecutionKey
@@ -26,6 +33,7 @@ import com.promenar.infinity.data.repository.ToolTerminalRequest
 import com.promenar.infinity.ui.chat.ChatStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import com.promenar.infinity.data.session.SessionExecutionGate
 
@@ -421,7 +429,26 @@ class ToolExecutor internal constructor(
             ).toJson().toString()
             ToolResult("${call.name}_blocked_${java.util.UUID.randomUUID()}", blockedContent, "error")
         } else {
-            executeSkill(currentSkill, arguments, call, currentSession, approvedTarget, approvalBound, stepId, targetMsgId, diagnostic)
+            // 恢复逐次批准的桌面命令时，保持风险审批档下的原始权限边界。
+            val exactApproval = expectedIdentity.requiresApproval
+            val commandMode = currentCoroutineContext()[DesktopCommandAdmission]?.mode
+                ?: ExecutionMode.WORKSPACE.takeIf { exactApproval }
+            val requiresWorkspaceTarget = requiresDesktopHostShellWorkspaceBinding(
+                commandMode ?: ExecutionModeCodec.parseOrWorkspace(currentSession.executionMode), currentResolvedTool, arguments,
+            )
+            val workspaceTarget = approvedCall?.executionTarget?.takeIf {
+                requiresWorkspaceTarget && exactApproval && isDesktopHostShellApprovalTarget(it)
+            }
+            if (requiresWorkspaceTarget && workspaceTarget == null) {
+                val rejected = desktopHostShellWorkspaceBindingFailure()
+                ToolResult("${call.name}_blocked_${java.util.UUID.randomUUID()}", rejected.toJson().toString(), "error")
+            } else {
+                val commandAccess = commandMode?.takeIf {
+                    com.promenar.infinity.platform.defaultPlatformCapabilities().isDesktop && currentSkill.sourceId == "builtin" &&
+                        currentSkill.name in DesktopCommandAccess.toolNames
+                }?.let { DesktopCommandAccess(sessionId, call.name, it, exactApproval, workspaceTarget) }
+                executeSkill(currentSkill, arguments, call, currentSession, approvedTarget, approvalBound, stepId, targetMsgId, diagnostic, commandAccess)
+            }
         }
         hooks.afterSkillExecution()
         val failed = result.status != "success"
@@ -519,10 +546,12 @@ class ToolExecutor internal constructor(
         stepId: String,
         ownerMessageId: String,
         diagnostic: ToolCallDiagnostic,
+        commandAccess: DesktopCommandAccess? = null,
     ): ToolResult {
         val sink = liveOutput?.open(stepId) ?: com.promenar.infinity.domain.tool.ToolLiveOutputSink.None
         return try {
-            withContext(com.promenar.infinity.data.exec.ToolCallControlContext(session.id, tc.id, stepId)) {
+            val control = com.promenar.infinity.data.exec.ToolCallControlContext(session.id, tc.id, stepId)
+            withContext(if (commandAccess == null) control else control + commandAccess) {
                 val execute: suspend () -> ToolResult = {
                     skill.execute(arguments, object : SkillExecutionContext {
                         override val sessionId = session.id

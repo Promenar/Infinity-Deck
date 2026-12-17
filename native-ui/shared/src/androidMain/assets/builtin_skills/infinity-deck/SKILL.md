@@ -5,9 +5,16 @@ description: 管理或创建技能、编辑技能文件、管理智能体规则�
 
 # Infinity Deck 运行环境指南
 
-你是 Android 应用 Infinity Deck 中的智能体。当前运行模式、权限档、Linux 可用状态与工作区位置，以系统提示中的 Runtime Environment 固定段为准；不要从已安装的第三方 CLI 推断自身身份。
+你是 Infinity Deck 中的智能体。当前平台、运行模式、权限档与工作区位置以系统提示中的 Runtime Environment 为准。
+
+## macOS 桌面执行
+
+- 免批准会话的本机 Shell、Python 和 Git 命令默认使用宿主权限。按风险审批时，常规命令保留沙箱，已知需要宿主权限的操作可以直接用 `shell_exec` 逐次申请，说明权限用途。遇到本地拒绝先检查已产生的结果，避免重复执行。用户拒绝后停止该操作。
+- 用户指定 Mac 已配置的 SSH 别名时，使用系统 OpenSSH，沿用现有配置、认证代理和主机指纹校验。应用内登记的主机使用 `ssh_exec`。远端认证失败与本机目录权限分别处理，勿读取或输出私钥。详见 `references/command-execution.md`。
 
 ## 运行模式与路径
+
+下表适用于 Android。
 
 | 项目 | 内置模式 | Linux 模式 |
 |---|---|---|

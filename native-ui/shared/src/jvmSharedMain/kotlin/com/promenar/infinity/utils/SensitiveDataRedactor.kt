@@ -158,7 +158,15 @@ object SensitiveDataRedactor {
     }
 
     /** 清洗诊断正文里的凭据，保留业务字段和可公开的 URL 部分。调用方负责限制输入规模。 */
-    internal fun redactSecretsOnly(text: String): String {
+    internal fun redactSecretsOnly(text: String): String = redactSecrets(text, commandOutput = false)
+
+    /** 宿主命令需要原样保留 Git 提交号、长标识符和文件名。 */
+    internal fun normalizeCommandLine(text: String): String =
+        invisibleControl.replace(terminalColor.replace(text, ""), "")
+
+    internal fun redactCommandLine(text: String): String = redactSecrets(text, commandOutput = true)
+
+    private fun redactSecrets(text: String, commandOutput: Boolean): String {
         if (text.isEmpty()) return text
         var flags = scanSecretFeatures(text)
         val withoutColor = if ((flags and FLAG_ESC_OR_CSI) != 0) terminalColor.replace(text, "") else text
@@ -202,7 +210,7 @@ object SensitiveDataRedactor {
         } else {
             withoutAuthorization
         }
-        val hasUnsafePathCandidate = (flags and FLAG_PERCENT) != 0 || mayContainUnsafePath(withoutUserInfo)
+        val hasUnsafePathCandidate = !commandOutput && ((flags and FLAG_PERCENT) != 0 || mayContainUnsafePath(withoutUserInfo))
         val withoutQuotedPaths = if ((flags and FLAG_QUOTE) != 0 && hasUnsafePathCandidate) {
             quotedPath.replace(withoutUserInfo) { match ->
                 if (isSensitivePath(match.groupValues[2])) OMITTED_SECRET else match.value
@@ -210,7 +218,7 @@ object SensitiveDataRedactor {
         } else {
             withoutUserInfo
         }
-        val withoutSensitivePaths = if ((flags and FLAG_PERCENT) != 0 || (hasUnsafePathCandidate && mayContainUnsafePath(withoutQuotedPaths))) {
+        val withoutSensitivePaths = if (hasUnsafePathCandidate && ((flags and FLAG_PERCENT) != 0 || mayContainUnsafePath(withoutQuotedPaths))) {
             pathToken.replace(withoutQuotedPaths) { match ->
                 val value = match.value
                 val hasPercent = value.indexOf('%') >= 0
@@ -238,7 +246,7 @@ object SensitiveDataRedactor {
         } else {
             withoutJwt
         }
-        return if ((flags and FLAG_OPAQUE_RUN) != 0) {
+        return if (!commandOutput && (flags and FLAG_OPAQUE_RUN) != 0) {
             opaqueSecret.replace(withoutPrefixedSecrets) { match ->
                 val token = match.value
                 if (token in knownLongNames) token else OMITTED_SECRET

@@ -1,7 +1,11 @@
 package com.promenar.infinity.data.subagent
 
+import com.promenar.infinity.data.exec.DesktopCommandAccess
 import com.promenar.infinity.data.exec.ToolLiveOutputStore
 import com.promenar.infinity.data.generation.ApproximateTokenEstimator
+import com.promenar.infinity.data.generation.desktopHostShellWorkspaceBindingFailure
+import com.promenar.infinity.data.generation.isDesktopHostShellApprovalTarget
+import com.promenar.infinity.data.generation.requiresDesktopHostShellWorkspaceBinding
 import com.promenar.infinity.data.generation.retainToolOutputHeadTail
 import com.promenar.infinity.data.generation.isRetryableStreamFailure
 import com.promenar.infinity.data.generation.streamRetryDelayMs
@@ -359,6 +363,10 @@ class SubagentRunner(
         }
         val target = host.target(session, tool, call.arguments)
         val mode = ExecutionModeCodec.parseOrWorkspace(session.executionMode.ifEmpty { "workspace" })
+        val requiresWorkspaceTarget = requiresDesktopHostShellWorkspaceBinding(mode, tool, arguments)
+        if (requiresWorkspaceTarget && !isDesktopHostShellApprovalTarget(target)) {
+            return result(desktopHostShellWorkspaceBindingFailure().toJson().toString(), failed = true)
+        }
         val needsApproval = ToolExecutionPolicy.requiresApproval(mode, call.name, tool.risk, call.arguments, target, usesLinux = usesLinux)
         if (needsApproval) {
             val activeStatus = if (current().status == SubagentStatus.WRAPPING_UP) SubagentStatus.WRAPPING_UP else SubagentStatus.RUNNING
@@ -396,7 +404,13 @@ class SubagentRunner(
             override val toolStepId = key
         }
         val outcome = try {
-            host.execute(tool, arguments, context)
+            if (com.promenar.infinity.platform.defaultPlatformCapabilities().isDesktop && tool.sourceId == "builtin" &&
+                call.name in DesktopCommandAccess.toolNames) {
+                val workspaceTarget = target.takeIf { requiresWorkspaceTarget && needsApproval }
+                withContext(DesktopCommandAccess(session.id, call.name, mode, needsApproval, workspaceTarget)) {
+                    host.execute(tool, arguments, context)
+                }
+            } else host.execute(tool, arguments, context)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

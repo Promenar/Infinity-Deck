@@ -415,7 +415,7 @@ class BackgroundJobManager(
         sessionId: String, workspaceRootUuid: String, kind: BackgroundJobRunner, source: String, stdin: String?,
         minutes: Int, action: BackgroundJobExitAction, expectedMode: com.promenar.infinity.domain.model.SessionRunMode? = null,
         title: String? = null, desktopSandboxMode: String? = null,
-    ): BackgroundJobRecord = scope.async(Dispatchers.IO) { admitted(sessionId) {
+    ): BackgroundJobRecord = scope.async(Dispatchers.IO + currentCoroutineContext().desktopCommandAccessContext()) { admitted(sessionId) {
         initialize()
         require(kind in setOf(BackgroundJobRunner.SHELL, BackgroundJobRunner.PYTHON, BackgroundJobRunner.LINUX))
         val mode = sessionMode(sessionId) ?: throw JobAccessException("EXEC_RUN_MODE_REQUIRED", messages(RunModeMessage.MODE_REQUIRED))
@@ -428,7 +428,7 @@ class BackgroundJobManager(
         val record=reserve(sessionId,workspaceRootUuid,actualKind,source,minutes,action,title=title)
         val handle=active.getValue(record.id)
         val started=CompletableDeferred<BackgroundJobRecord>()
-        handle.worker=scope.launch(Dispatchers.IO) {
+        handle.worker=scope.launch(Dispatchers.IO + currentCoroutineContext().desktopCommandAccessContext()) {
             val sink=liveOutput.open("job:${record.id}", inferOutputEvents = false)
             handle.control.outputEvents = { _, text ->
                 if (text.isNotEmpty()) handle.lastOutputAtMillis = now()
@@ -502,7 +502,7 @@ class BackgroundJobManager(
                             linuxRemoved -> messages(RunModeMessage.LINUX_UNAVAILABLE)
                             processFailure != null -> "${processFailure.first}：${processFailure.second}"
                             actualKind == BackgroundJobRunner.LINUX -> LinuxMissingCommandGuidance.hint(output.exitCode, readJobLogTail(log).text, messages)
-                            else -> null
+                            else -> output.guidance
                         }
                         val endedRecord = current.copy(state = terminal, exitCode = output.exitCode, endedAtMillis = now(), guidance = guidance)
                         emitJobEndDiagnostic(
@@ -584,7 +584,7 @@ class BackgroundJobManager(
                     override fun emit(stream: ToolOutputStream, text: String) { live.emit(stream, text); sink.emit(stream, text) }
                     override fun replace(stream: ToolOutputStream, text: String) { live.replace(stream, text); sink.replace(stream, text) }
                 }
-                handle.worker = scope.launch(Dispatchers.IO, start = CoroutineStart.ATOMIC) {
+                handle.worker = scope.launch(Dispatchers.IO + currentCoroutineContext().desktopCommandAccessContext(), start = CoroutineStart.ATOMIC) {
                     var runtimeRemoved = false
                     try {
                         val run = runInfo(record).copy(background = startInBackground)

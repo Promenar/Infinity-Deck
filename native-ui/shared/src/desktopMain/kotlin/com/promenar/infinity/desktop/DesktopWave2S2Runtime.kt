@@ -21,6 +21,10 @@ import com.promenar.infinity.data.exec.ToolLiveOutputStore
 import com.promenar.infinity.data.generation.ChatProviderRouteGate
 import com.promenar.infinity.data.generation.ContextCompactionService
 import com.promenar.infinity.data.generation.DefaultChatGenerationRunnerFactory
+import com.promenar.infinity.data.generation.desktopHostShellApprovalTarget
+import com.promenar.infinity.data.generation.isDesktopHostShellRequest
+import com.promenar.infinity.domain.model.ExecutionMode
+import com.promenar.infinity.domain.model.ExecutionModeCodec
 import com.promenar.infinity.data.generation.localRuntimeHostIdentity
 import com.promenar.infinity.data.generation.DefaultGenerationCoordinator
 import com.promenar.infinity.data.generation.DefaultSessionToolResolver
@@ -189,6 +193,12 @@ class DesktopWave2S2Runtime internal constructor(
         graph.seatbeltExecutor, paths, userSkillsDir = userSkillsDir,
         writableCachePathsProvider = { home -> graph.settingsStore.state.value.resolveWritableCachePaths(home) },
         customAuthorizedPathsProvider = { graph.settingsStore.state.value.resolveCustomAuthorizedPaths() },
+        commandAccessMode = ::commandAccessMode,
+        verifyApprovedWorkspace = { id, cwd, target ->
+            val current = graph.sessionRepository.getConfigurationById(id)
+            current != null && target == desktopHostShellApprovalTarget(current, cwd) &&
+                target == currentHostApprovalTarget(current)
+        },
     )
     private val searchClient = HttpClient(OkHttp) { engine { preconfigured = http } }
     private val search = WebSearchContextProvider(graph.platformServices.preferences.open("infinity_search"), searchClient, graph.secretStore)
@@ -495,10 +505,7 @@ class DesktopWave2S2Runtime internal constructor(
         override suspend fun remember(sessionId: String, toolName: String, target: String) = Unit
 
         override fun preview(toolName: String, arguments: JsonObject): String =
-            ApprovalPreview.format(toolName, arguments)?.let { preview ->
-                listOfNotNull(preview.target.takeIf(String::isNotBlank), preview.detail?.takeIf(String::isNotBlank))
-                    .joinToString("\n")
-            }.orEmpty()
+            desktopSubagentApprovalPreview(toolName, arguments)
 
         override suspend fun execute(
             tool: ProtocolTool,
@@ -576,12 +583,27 @@ class DesktopWave2S2Runtime internal constructor(
         return SftpToolLocalFile(DesktopS2SftpFile(DesktopExternalFolderBackend(root), relative), local.identity)
     }
 
-    private suspend fun approvalTarget(session: Session, tool: ProtocolTool, arguments: String): String? =
-        graph.branchSessionService.approvalTarget(session, tool.function.name, arguments)
+    private suspend fun currentHostApprovalTarget(session: Session): String? = try {
+        desktopHostShellApprovalTarget(session, workingDirectory(session.id))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: IllegalStateException) {
+        null
+    } catch (_: java.io.IOException) {
+        null
+    }
+
+    private suspend fun approvalTarget(session: Session, tool: ProtocolTool, arguments: String): String? {
+        if (ExecutionModeCodec.parseOrWorkspace(session.executionMode) == ExecutionMode.WORKSPACE &&
+            isDesktopHostShellRequest(tool, arguments)) {
+            return currentHostApprovalTarget(session)
+        }
+        return graph.branchSessionService.approvalTarget(session, tool.function.name, arguments)
             ?: com.promenar.infinity.data.generation.resolveSharedSessionToolTarget(
                 session, tool, arguments, repository = workspace, mounts = mounts, sshHostStore = graph.sshHostStore, sshSessionHost = ssh::sessionHost, sftpRuntime = ssh,
                 workspaceTransferLocal = { id, root, path, writing -> sftpFile(id, root, path, writing)?.let { TransferLocalBinding(it.file, it.identity) } },
             )
+    }
 
     val toolExecutor = ToolExecutor(
         store, messageManager, skillRegistry, resolver, tasks, ledger, gate,
@@ -797,6 +819,12 @@ class DesktopWave2S2Runtime internal constructor(
     private suspend fun runMode(id: String): SessionRunMode? =
         graph.sessionRepository.getById(id)?.let { it.runMode.effectiveForPlatform() ?: SessionRunMode.BUILTIN }
 
+    private suspend fun commandAccessMode(id: String): ExecutionMode? {
+        val session = graph.sessionRepository.getConfigurationById(id) ?: return null
+        if (gate.isDeleting(id) || (session.runMode.effectiveForPlatform() ?: SessionRunMode.BUILTIN) != SessionRunMode.BUILTIN) return null
+        return ExecutionModeCodec.parseOrWorkspace(session.executionMode)
+    }
+
     internal suspend fun stopSessionForDeletion(id: String) {
         systems.scheduledTaskController.cancelForSession(id)
         generationCoordinator.cancelAndJoinSession(id)
@@ -852,4 +880,20 @@ class DesktopWave2S2Runtime internal constructor(
         searchClient.close()
         searchClient.coroutineContext[kotlinx.coroutines.Job]?.join()
     }
+}
+
+internal fun desktopSubagentApprovalPreview(toolName: String, arguments: JsonObject): String {
+    val preview = ApprovalPreview.format(toolName, arguments) ?: return ""
+    return buildList {
+        if (preview.hostEscalation) {
+            add("宿主无沙箱提权请求")
+            add("UNRESTRICTED_HOST（仅本次）")
+            preview.escalationReason?.takeIf(String::isNotBlank)?.let { reason ->
+                add("智能体说明的提权原因")
+                add(reason)
+            }
+        }
+        preview.target.takeIf(String::isNotBlank)?.let(::add)
+        preview.detail?.takeIf(String::isNotBlank)?.let(::add)
+    }.joinToString("\n")
 }

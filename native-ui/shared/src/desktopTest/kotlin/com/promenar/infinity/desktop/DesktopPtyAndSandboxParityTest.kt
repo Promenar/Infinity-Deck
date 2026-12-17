@@ -3,15 +3,20 @@ package com.promenar.infinity.desktop
 import com.promenar.infinity.data.exec.BuiltinCommandControl
 import com.promenar.infinity.data.exec.BuiltinCommandRequest
 import com.promenar.infinity.data.exec.BuiltinExecService
+import com.promenar.infinity.data.exec.DesktopCommandAccess
 import com.promenar.infinity.data.exec.commandTerminalText
+import com.promenar.infinity.data.exec.withDesktopCommandModeWrite
+import com.promenar.infinity.data.jobs.BackgroundJobLocation
 import com.promenar.infinity.data.secret.SecretCapture
 import com.promenar.infinity.data.secret.SessionSecretVault
 import com.promenar.infinity.desktop.service.DEFAULT_DESKTOP_CACHE_GROUP_IDS
 import com.promenar.infinity.desktop.service.DesktopSettingsStore
 import com.promenar.infinity.desktop.nativebridge.MacPtyBridge
+import com.promenar.infinity.domain.jobs.BackgroundJobRunner
 import com.promenar.infinity.domain.model.ExecutionMode
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.tool.CommandTruncation
+import com.promenar.infinity.domain.tool.CommandSafetyVerdict
 import com.promenar.infinity.domain.tool.ToolExecutionPolicy
 import com.promenar.infinity.domain.tool.ToolLiveOutputSink
 import com.promenar.infinity.domain.tool.ToolOutputStream
@@ -23,9 +28,11 @@ import com.promenar.infinity.ui.chat.manager.skills.ShellExecSkill
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -292,9 +299,84 @@ class DesktopPtyAndSandboxParityTest {
         assertEquals("ok", workspaceFile.readText())
         assertTrue(shell("printf cache > '${cacheFile.path}'", "workspace_write").succeeded)
         assertEquals("cache", cacheFile.readText())
-        assertFalse(shell("printf outside > '${outside.path}'").succeeded)
-        assertTrue(shell("printf outside > '${outside.path}'", "unrestricted").succeeded)
+        val deniedBySandbox = shell("printf outside > '${outside.path}'")
+        assertFalse(deniedBySandbox.succeeded)
+        assertTrue(deniedBySandbox.guidance.orEmpty().contains("sandbox_mode"))
+        assertEquals("EXEC_HOST_APPROVAL_REQUIRED", shell("printf outside > '${outside.path}'", "unrestricted").errorCode)
+        val grant = DesktopCommandAccess("session", "shell_exec", ExecutionMode.WORKSPACE, true, "fixture")
+        assertTrue(withContext(grant) { shell("printf outside > '${outside.path}'", "unrestricted") }.succeeded)
         assertEquals("outside", outside.readText())
+    }
+
+    @Test
+    @EnabledOnOs(OS.MAC)
+    fun `免批准命令前后台使用宿主权限且档位切换后拒绝旧调用`() = runBlocking<Unit> {
+        val home = directory("home")
+        var mode: ExecutionMode? = ExecutionMode.FULL_ACCESS
+        val fixture = fixture(home, commandAccessMode = { mode })
+        val outside = home.resolve("result")
+        val grant = DesktopCommandAccess("session", "shell_exec", ExecutionMode.FULL_ACCESS, false)
+        val command = "printf host > '${outside.path}'"
+        val backgroundLocation = BackgroundJobLocation(
+            fixture.workspace, fixture.workspace, isolated = false, termuxShared = false, sessionId = "session",
+        )
+        withContext(grant) {
+            assertTrue(fixture.service.runShell("workspace", "session", command, null, 5).succeeded)
+            assertEquals("host", outside.readText())
+            Files.delete(outside.toPath())
+            assertFalse(fixture.service.runShell("workspace", "session", command, null, 5, sandboxMode = "workspace_write").succeeded)
+            val invalid = runCatching { fixture.service.runShell("workspace", "session", command, null, 5, sandboxMode = "invalid") }
+            assertTrue(invalid.exceptionOrNull() is IllegalArgumentException)
+            assertFalse(outside.exists())
+            val prepared = fixture.service.prepareBackgroundCommand(
+                BackgroundJobRunner.SHELL, command, null, backgroundLocation, 1, "session",
+            )
+            val result = fixture.runner.runBackground(prepared.request, BuiltinCommandControl(), temporary.resolve("job.log").toFile(),
+                temporary.resolve("pgid").toFile(), {}, null, null)
+            assertEquals(0, result.exitCode)
+            assertEquals("host", outside.readText())
+            Files.delete(outside.toPath())
+            mode = ExecutionMode.WORKSPACE
+            assertEquals("EXEC_ACCESS_MODE_CHANGED", fixture.service.runShell("workspace", "session", command, null, 5).errorCode)
+            mode = null
+            assertEquals("EXEC_ACCESS_MODE_CHANGED", fixture.service.runShell("workspace", "session", command, null, 5).errorCode)
+            assertFalse(outside.exists())
+        }
+    }
+
+    @Test
+    @EnabledOnOs(OS.MAC)
+    fun `启动准备期间切换档位会拦截旧调用`() = runBlocking<Unit> {
+        val home = directory("home")
+        val outside = home.resolve("late")
+        var mode = ExecutionMode.FULL_ACCESS
+        val fixture = fixture(home, commandAccessMode = { mode }, pathResolver = {
+            withDesktopCommandModeWrite("session") { mode = ExecutionMode.WORKSPACE }
+            "/usr/bin:/bin"
+        })
+        withContext(DesktopCommandAccess("session", "shell_exec", ExecutionMode.FULL_ACCESS, false)) {
+            val run = fixture.service.runShell("workspace", "session", "printf late > '${outside.path}'", "", 5)
+            assertEquals("EXEC_ACCESS_MODE_CHANGED", run.errorCode)
+            assertFalse(outside.exists())
+        }
+    }
+
+    @Test
+    fun `档位写入等待命令启动租约且旧调用在档位写入后失效`() = runBlocking<Unit> {
+        var mode = ExecutionMode.FULL_ACCESS
+        val fixture = fixture(commandAccessMode = { mode })
+        withContext(DesktopCommandAccess("session", "shell_exec", ExecutionMode.FULL_ACCESS, false)) {
+            val launch = fixture.runner.authorizeCommand("session", "shell_exec", CommandSafetyVerdict.SAFE_READ_ONLY, null)
+            val switch = launch.acquireStartLease().use {
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    withDesktopCommandModeWrite("session") { mode = ExecutionMode.WORKSPACE }
+                }.also { assertFalse(it.isCompleted) }
+            }
+            withTimeout(5_000) { switch.await() }
+            assertEquals(ExecutionMode.WORKSPACE, mode)
+            val stale = runCatching { launch.acquireStartLease().close() }.exceptionOrNull()
+            assertEquals("EXEC_ACCESS_MODE_CHANGED", (stale as? com.promenar.infinity.data.jobs.JobAccessException)?.code)
+        }
     }
 
     @Test
@@ -350,11 +432,17 @@ class DesktopPtyAndSandboxParityTest {
 
     private data class Fixture(val workspace: File, val runner: DesktopS2CommandExecutor, val service: BuiltinExecService, val vault: SessionSecretVault)
 
-    private fun fixture(home: File = directory("home"), cachePaths: List<File> = emptyList()): Fixture {
+    private fun fixture(
+        home: File = directory("home"), cachePaths: List<File> = emptyList(),
+        commandAccessMode: suspend (String) -> ExecutionMode? = { ExecutionMode.WORKSPACE },
+        pathResolver: suspend (File) -> String = { "/usr/bin:/bin" },
+    ): Fixture {
         val paths = paths()
         val workspace = paths.workspacesDir.resolve("session").apply { mkdir() }
         val runner = DesktopS2CommandExecutor(MacSeatbeltExecutor(home), paths, userHome = home,
-            pathResolver = { "/usr/bin:/bin" }, writableCachePathsProvider = { cachePaths })
+            pathResolver = pathResolver, writableCachePathsProvider = { cachePaths }, commandAccessMode = commandAccessMode,
+            verifyApprovedWorkspace = { _, cwd, target -> cwd == workspace.canonicalFile && target == "fixture" },
+            hostSshEnvironment = { emptyMap() })
         val vault = SessionSecretVault()
         return Fixture(workspace, runner, DesktopBuiltinExecService(runner, { workspace }, { SessionRunMode.BUILTIN }, vault), vault)
     }

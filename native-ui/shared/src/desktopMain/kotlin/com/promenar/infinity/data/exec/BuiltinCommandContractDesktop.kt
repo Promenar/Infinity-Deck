@@ -148,7 +148,7 @@ private class DesktopCommandTerminalText(
 
     @Synchronized override fun snapshot(): BuiltinCommandOutput {
         val current = line.toString()
-        val result = history.snapshot((preview?.invoke(current) ?: current).toByteArray(Charsets.UTF_8))
+        val result = history.snapshot((normalized?.snapshot?.invoke(current) ?: preview?.invoke(current) ?: current).toByteArray(Charsets.UTF_8))
         return BuiltinCommandOutput(
             null, false, result.text, "", committedLength + line.length, 0,
             result.truncation != null, false, truncation = result.truncation ?: CommandTruncation.TAIL_REMOVED,

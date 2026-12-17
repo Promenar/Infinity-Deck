@@ -63,6 +63,7 @@ class MacSeatbeltExecutor(private val userHome: File = File(System.getProperty("
         onProcessCleaned: () -> Unit = {},
         timeoutForElapsed: (Long) -> Long = { timeoutMs },
         prepareOutput: ((Boolean, String, Boolean) -> String)? = null,
+        acquireStartLease: (suspend () -> AutoCloseable)? = null,
     ): MacCommandResult = withContext(Dispatchers.IO) {
         require(command.isNotEmpty() && command.first().isNotBlank()) { "执行命令不能为空" }
         require(timeoutMs > 0 && maxOutputBytes >= 0) { "超时必须大于零，输出上限不能为负数" }
@@ -91,7 +92,8 @@ class MacSeatbeltExecutor(private val userHome: File = File(System.getProperty("
             val argv = if (profile == null) command else listOf("/usr/bin/sandbox-exec", "-f", profile.toString(), "--") + command
             currentCoroutineContext().ensureActive()
             val environment = if (inheritEnvironment) System.getenv() + extraEnv else extraEnv
-            MacCommandPipes.spawn(argv, workingDirectory, environment).use { process ->
+            val process = acquireStartLease?.invoke().use { MacCommandPipes.spawn(argv, workingDirectory, environment) }
+            process.use {
                 val stdout = HeadTailBoundedBuffer(maxOutputBytes)
                 val stderr = HeadTailBoundedBuffer(maxOutputBytes)
                 val closing = AtomicBoolean()
