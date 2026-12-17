@@ -721,6 +721,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 
     androidTestImplementation(composeBom)
+    // LinuxTerminalDeviceTest 直接访问 TerminalSession，版本与 shared 的 Android 运行时一致。
+    androidTestImplementation("com.termux.termux-app:terminal-emulator:0.118.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.room:room-testing:2.8.5")
     androidTestImplementation("androidx.room:room-ktx:2.8.5")

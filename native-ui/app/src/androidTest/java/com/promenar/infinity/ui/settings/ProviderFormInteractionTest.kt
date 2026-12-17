@@ -25,12 +25,14 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.R
-import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.data.remote.protocol.ProtocolType
+import com.promenar.infinity.data.remote.protocol.labelResource
+import com.promenar.infinity.ui.common.label
+import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTheme
+import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.CopyOnWriteArrayList
@@ -42,7 +44,7 @@ class ProviderFormInteractionTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val resources
-        get() = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        get() = rule.activity.application.resources
 
     @Test
     fun cloudFormRoutesEditsTestAndSaveThroughExplicitActions() {
@@ -75,10 +77,12 @@ class ProviderFormInteractionTest {
             .assertHeightIsAtLeast(48.dp)
             .performClick()
 
-        assertThat(changedNames).contains("Renamed")
-        assertThat(changedUrls).contains("https://gateway.example/v1")
-        assertThat(tests.get()).isEqualTo(1)
-        assertThat(saves.get()).isEqualTo(1)
+        rule.runOnIdle {
+            assertThat(changedNames).contains("Renamed")
+            assertThat(changedUrls).contains("https://gateway.example/v1")
+            assertThat(tests.get()).isEqualTo(1)
+            assertThat(saves.get()).isEqualTo(1)
+        }
     }
 
     @Test
@@ -147,7 +151,7 @@ class ProviderFormInteractionTest {
                     state = validCloudState(
                         selectedPreset = ProviderPreset(
                             name = ProtocolType.Cohere_Chat.persistedId,
-                            labelRes = ProtocolType.Cohere_Chat.labelRes,
+                            labelRes = ProtocolType.Cohere_Chat.labelResource,
                             protocolType = ProtocolType.Cohere_Chat,
                             defaultBaseUrl = ProtocolType.Cohere_Chat.defaultBaseUrl,
                         ),
@@ -167,9 +171,9 @@ class ProviderFormInteractionTest {
         rule.onNodeWithText(resources.getString(R.string.provider_form_protocol_unsupported))
             .performScrollTo()
             .assertIsDisplayed()
-        rule.onNodeWithText(resources.getString(R.string.provider_form_legacy_migration_required))
-            .performScrollTo()
-            .assertIsDisplayed()
+        val migration = resources.getString(R.string.provider_form_legacy_migration_required).keepCjkTailTogether()
+        rule.onNodeWithTag(PROVIDER_FORM_LIST_TAG).performScrollToNode(hasText(migration))
+        rule.onNodeWithText(migration).assertIsDisplayed()
         rule.onNodeWithText(resources.getString(R.string.provider_form_btn_test))
             .assertIsNotEnabled()
         rule.onNodeWithText(resources.getString(R.string.provider_form_btn_save))
@@ -195,7 +199,7 @@ class ProviderFormInteractionTest {
         val failed = resources.getString(R.string.common_cd_failed)
         rule.onNodeWithTag(UiTags.PROVIDER_FORM_STATUS_STRIP)
             .assertIsDisplayed()
-        rule.onNodeWithText(failed).assertIsDisplayed()
+        rule.onNodeWithText(failed.keepCjkTailTogether()).assertIsDisplayed()
         rule.onNodeWithText(resources.getString(R.string.provider_form_btn_test))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, failed))
             .assertIsEnabled()
@@ -219,7 +223,7 @@ class ProviderFormInteractionTest {
         val unavailable = resources.getString(R.string.provider_form_connection_unavailable)
         rule.onNodeWithTag(UiTags.PROVIDER_FORM_STATUS_STRIP)
             .assertIsDisplayed()
-        rule.onNodeWithText(unavailable).assertIsDisplayed()
+        rule.onNodeWithText(unavailable.keepCjkTailTogether()).assertIsDisplayed()
         rule.onNodeWithText(resources.getString(R.string.provider_form_btn_test))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, unavailable))
             .assertIsEnabled()
@@ -267,7 +271,7 @@ class ProviderFormInteractionTest {
             )
         }
         rule.onNodeWithTag("provider_protocol_picker").performScrollTo().performClick()
-        rule.onNodeWithText(rule.activity.getString(ProtocolType.OpenAI_Responses.labelRes)).performClick()
+        rule.onNodeWithText(ProtocolType.OpenAI_Responses.label(resources)).performClick()
         assertThat(selectedProtocol.get()).isEqualTo(ProtocolType.OpenAI_Responses)
     }
 
