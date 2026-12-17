@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.renderer
 
+import com.promenar.infinity.ui.common.fullscreenBodyInsets
+import com.promenar.infinity.resources.html_artifact_preview_title
+import com.promenar.infinity.ui.common.FullscreenHeader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -112,16 +114,14 @@ fun HtmlArtifactsPopup(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                FullscreenHeader(
+                    onClose = onDismiss,
+                    closeLabel = stringResource(Res.string.canvas_close),
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer),
                 ) {
                     Text(
-                        text = "HTML Preview",
-                        style = MaterialTheme.typography.titleSmall,
+                        text = stringResource(Res.string.html_artifact_preview_title),
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
@@ -142,17 +142,13 @@ fun HtmlArtifactsPopup(
                         },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    InfinityIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = stringResource(Res.string.canvas_close),
-                        onClick = onDismiss,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+
                 }
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .fullscreenBodyInsets()
                         .verticalScroll(rememberScrollState()),
                 ) {
                     WorkspaceHtmlWebView(

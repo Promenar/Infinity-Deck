@@ -149,8 +149,8 @@
       "linux_sha256": "a323bbcf82e170a533f1c7a7066d81102cc8ef109e91620cc6a29a00b7a09e51"
     },
     "com/promenar/infinity/ui/avatar/AvatarEditorScreenshotTestKt/avatarEditorLightEnglishPreview_Avatar editor light EN 411_a68d18fb_0.png": {
-      "base_sha256": "cbcaee513a1285413b44bc120634a0fe2fb1602fa7709c3846547a5952d3b0f3",
-      "linux_sha256": "cbcaee513a1285413b44bc120634a0fe2fb1602fa7709c3846547a5952d3b0f3"
+      "base_sha256": "68428a11de795cf4cb6f0ca5b7d2196b740e353f9e0bccc955ec9105cb07beea",
+      "linux_sha256": "68428a11de795cf4cb6f0ca5b7d2196b740e353f9e0bccc955ec9105cb07beea"
     },
     "com/promenar/infinity/ui/chat/ChatComposerBatch2ScreenshotTestKt/chatComposerTaskBatch2Preview_输入任务状态 深中411_4d9cbec6_0.png": {
       "base_sha256": "d4607b3819472b0663b42fbc3dcce7778b2c58bfd16f42c30e6800489359944f",
@@ -433,8 +433,8 @@
       "linux_sha256": "e70ddc1212e944058816f899b0e1d0a9c5f5f029cc23f9efabdd75849feecefb"
     },
     "com/promenar/infinity/ui/common/UnifiedPromptEditorScreenshotTestKt/unifiedPromptEditorCompactLargeFontPreview_Prompt editor compact large font_30da937f_0.png": {
-      "base_sha256": "8b7cefa8069a7dfd5181c67592970465c67b638b5d0bda5de3a17f1dfa07a2cc",
-      "linux_sha256": "8b7cefa8069a7dfd5181c67592970465c67b638b5d0bda5de3a17f1dfa07a2cc"
+      "base_sha256": "1dd663f1cc0310ffa32f8369e81ef98b3c65dd49e9860067049091eaa5a72b3f",
+      "linux_sha256": "1dd663f1cc0310ffa32f8369e81ef98b3c65dd49e9860067049091eaa5a72b3f"
     },
     "com/promenar/infinity/ui/files/FileManagerScreenshotTestKt/fileManagerSearchLightPreview_资源管理器 搜索 浅中411_d1232404_0.png": {
       "base_sha256": "73ea4679e1e00fc014c73fa7be15c8d91a70e87feeaf1028b41af1e724301dc9",

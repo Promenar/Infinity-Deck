@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.FullscreenExitButton
+import com.promenar.infinity.ui.common.desktopFullscreenPadding
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -222,7 +224,8 @@ private fun OutputSurface(s: OutputState, a: OutputActions, live: Boolean, expan
     Surface(modifier, shape = InfinityShapeTokens.Large, color = colors.surfaceContainerLow,
         border = BorderStroke(.5.dp, colors.outlineVariant.copy(alpha = .68f))) {
         Column {
-            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp),
+            val header = Modifier.fillMaxWidth().height(48.dp)
+            Row(if (expanded && live) header.desktopFullscreenPadding() else header.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.weight(1f).fillMaxHeight().infinityPointerHand()
                     .clickable(role = Role.Button, onClickLabel = open, onClick = a.open).padding(start = 6.dp),
@@ -236,7 +239,13 @@ private fun OutputSurface(s: OutputState, a: OutputActions, live: Boolean, expan
                         if (expanded) deckLabel("还原大小", "Restore size") else deckLabel("放大", "Enlarge"),
                         "expand", a.expand)
                 } else OutputButton(Icons.Rounded.OpenInFull, open, "open", a.open)
-                if (live) OutputButton(Icons.Rounded.Close, deckLabel("返回对话", "Back to conversation"), "close", a.close)
+                if (live) {
+                    FullscreenExitButton(
+                        onClick = a.close,
+                        modifier = Modifier.testTag("desktop_output_close"),
+                        contentDescription = deckLabel("返回对话", "Back to conversation"),
+                    )
+                }
             }
             BoxWithConstraints(
                 Modifier.fillMaxWidth().weight(1f).background(colors.surface)

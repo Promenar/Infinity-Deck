@@ -2,6 +2,9 @@
 
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.fullscreenBodyInsets
+import com.promenar.infinity.ui.common.FullscreenHeader
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -64,7 +65,6 @@ import com.promenar.infinity.resources.fm_error_io
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
-import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -126,27 +126,20 @@ internal fun FileTextEditorDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(scheme.background)
-                .navigationBarsPadding()
+                .fullscreenBodyInsets()
                 .imePadding()
                 .testTag("fm_text_editor_dialog"),
         ) {
             Surface(color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 60.dp)
-                            .padding(horizontal = InfinitySpacing.XSmall, vertical = InfinitySpacing.XSmall),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
+                    val desktop = LocalPlatformCapabilities.current.isDesktop
+                    FullscreenHeader(
+                        onClose = ::requestClose,
+                        closeEnabled = !saving,
+                        closeModifier = Modifier.testTag("fm_text_editor_close"),
+                        desktopHeight = 60.dp,
+                        desktopGap = 12.dp,
                     ) {
-                        InfinityIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = stringResource(Res.string.fm_cancel),
-                            enabled = !saving,
-                            onClick = ::requestClose,
-                            modifier = Modifier.testTag("fm_text_editor_close"),
-                        )
                         Column(Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -184,7 +177,7 @@ internal fun FileTextEditorDialog(
                         }
                         InfinityPillButton(
                             text = stringResource(if (saving) Res.string.explorer_editor_saving else Res.string.explorer_editor_save),
-                            icon = Icons.Rounded.Save,
+                            icon = if (desktop) Icons.Rounded.Save else null,
                             tone = InfinityPillTone.PRIMARY,
                             compact = true,
                             enabled = !saving && !reloading && (dirty || conflictError),
@@ -219,9 +212,7 @@ internal fun FileTextEditorDialog(
                                     }
                                 }
                             },
-                            modifier = Modifier
-                                .padding(end = InfinitySpacing.XSmall)
-                                .testTag("fm_text_editor_save"),
+                            modifier = Modifier.testTag("fm_text_editor_save"),
                         )
                     }
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))

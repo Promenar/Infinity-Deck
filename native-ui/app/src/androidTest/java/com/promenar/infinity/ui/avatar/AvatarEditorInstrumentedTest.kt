@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.avatar
 
+import androidx.lifecycle.Lifecycle
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
@@ -127,6 +128,8 @@ class AvatarEditorInstrumentedTest {
             composeRule.onNodeWithContentDescription(mirror).performClick()
             composeRule.onNodeWithText(done).performClick()
 
+            // 先让 Compose 测试时钟处理异步导出完成后的重组和退出，再阻塞读取回执。
+            composeRule.waitUntil(10_000) { scenario.state == Lifecycle.State.DESTROYED }
             val result = scenario.result
             assertEquals(Activity.RESULT_OK, result.resultCode)
             assertEquals(

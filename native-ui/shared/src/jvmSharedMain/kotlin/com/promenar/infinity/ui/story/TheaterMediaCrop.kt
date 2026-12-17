@@ -1,5 +1,10 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.resources.avatar_editor_saving
+import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.FullscreenHeader
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -19,7 +24,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -27,7 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
@@ -84,7 +87,6 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
-import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySlider
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -443,20 +445,18 @@ internal fun TheaterImageMediaCropContent(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(bottom = 12.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 60.dp)
-                    .padding(start = 6.dp, end = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            val desktop = LocalPlatformCapabilities.current.isDesktop
+            FullscreenHeader(
+                onClose = onCancel,
+                closeLabel = stringResource(Res.string.avatar_editor_close),
+                closeEnabled = !exporting,
+                desktopHeight = 60.dp,
+                desktopGap = 12.dp,
             ) {
-                InfinityIconButton(onClick = onCancel, enabled = !exporting) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.avatar_editor_close))
-                }
                 InfinityHeaderTitle(
                     text = stringResource(titleRes),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp),
+                    style = if (desktop) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
                 )
                 val showAlphaBadge = hasAlpha && (!isAnimated || animatedMode == AnimatedImportMode.KEEP_ANIMATED)
                 if (showAlphaBadge) {
@@ -466,11 +466,20 @@ internal fun TheaterImageMediaCropContent(
                     )
                     Spacer(Modifier.width(8.dp))
                 }
-                InfinityButton(
+                val canConfirm = previewBitmap != null && activeGeometry != null && !loading && !exporting
+                if (!desktop) {
+                    InfinityPillButton(
+                        text = stringResource(if (exporting) Res.string.avatar_editor_saving else doneLabelRes),
+                        onClick = onConfirm,
+                        enabled = canConfirm,
+                        compact = true,
+                        tone = InfinityPillTone.PRIMARY,
+                    )
+                } else InfinityButton(
                     onClick = onConfirm,
                     variant = InfinityButtonVariant.Primary,
                     size = InfinityButtonSize.Compact,
-                    enabled = previewBitmap != null && activeGeometry != null && !loading && !exporting,
+                    enabled = canConfirm,
                 ) {
                     if (exporting) {
                         InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -504,9 +513,9 @@ internal fun TheaterImageMediaCropContent(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (loading || previewBitmap == null || activeGeometry == null) {
+                if (loading) {
                     InfinityCircularProgressIndicator()
-                } else {
+                } else if (previewBitmap != null && activeGeometry != null) {
                     PortraitImageCropViewport(
                         bitmap = previewBitmap,
                         geometry = activeGeometry,

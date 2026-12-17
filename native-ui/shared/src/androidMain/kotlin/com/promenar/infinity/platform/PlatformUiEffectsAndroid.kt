@@ -33,7 +33,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 actual fun PlatformSystemBarEffect(darkTheme: Boolean) {
     val view = LocalView.current
-    val window = view.context.findActivity()?.window ?: return
+    // 全屏对话框有独立窗口，只修改当前窗口的系统栏外观。
+    val window = (view.parent as? DialogWindowProvider)?.window ?: view.context.findActivity()?.window ?: return
     DisposableEffect(window, view) {
         val controller = WindowCompat.getInsetsController(window, view)
         val previousStatus = controller.isAppearanceLightStatusBars
@@ -69,6 +70,9 @@ actual fun PlatformDialogWindowEffect(dimAmount: Float, fullscreen: Boolean) {
         onDispose { window.attributes = previous }
     }
 }
+
+actual fun platformFullscreenDialogProperties(): DialogProperties =
+    DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
 
 actual fun platformConfirmDialogProperties(usePlatformDefaultWidth: Boolean): DialogProperties =
     DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)

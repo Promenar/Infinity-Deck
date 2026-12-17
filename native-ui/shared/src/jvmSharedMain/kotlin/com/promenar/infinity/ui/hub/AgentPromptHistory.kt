@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.hub
 
+import com.promenar.infinity.ui.common.fullscreenBodyInsets
+import com.promenar.infinity.ui.common.FullscreenHeader
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,7 +49,6 @@ import com.promenar.infinity.resources.agent_prompt_history_source_rollback
 import com.promenar.infinity.resources.agent_prompt_history_source_user
 import com.promenar.infinity.resources.agent_prompt_history_title
 import com.promenar.infinity.resources.common_btn_cancel
-import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.common.InfinityMetaLine
@@ -92,7 +93,7 @@ internal fun AgentPromptHistoryDialog(
                 currentPrompt = currentPrompt,
                 onBack = onDismiss,
                 onSelect = { selectedId = it.id },
-                modifier = Modifier.statusBarsPadding().navigationBarsPadding(),
+                modifier = Modifier.statusBarsPadding().fullscreenBodyInsets(),
             )
         }
     }
@@ -117,15 +118,13 @@ internal fun AgentPromptHistoryContent(
     modifier: Modifier = Modifier,
 ) {
     val currentId = remember(revisions, currentPrompt) { currentRevisionId(revisions, currentPrompt) }
+    val desktop = LocalPlatformCapabilities.current.isDesktop
     Column(modifier.fillMaxSize().testTag("agent_prompt_history")) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InfinityBackButton(onClick = onBack)
+        FullscreenHeader(onClose = onBack) {
             Text(
                 text = stringResource(Res.string.agent_prompt_history_title),
-                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+                style = if (desktop) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

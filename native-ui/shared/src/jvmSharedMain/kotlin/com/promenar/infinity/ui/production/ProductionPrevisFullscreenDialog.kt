@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.production
 
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.FullscreenHeader
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,14 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -246,24 +248,15 @@ internal fun ProductionPrevisFullscreenDialog(
                 color = scheme.background,
                 modifier = Modifier
                     .fillMaxSize()
-                    .systemBarsPadding(),
+                    .background(scheme.background)
+                    .safeDrawingPadding(),
             ) {
                 Column(Modifier.fillMaxSize()) {
                     // 顶栏
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    FullscreenHeader(
+                        onClose = onDismiss,
+                        closeLabel = stringResource(Res.string.p3_previs_exit_fullscreen),
                     ) {
-                        InfinityIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(Res.string.p3_previs_exit_fullscreen),
-                            onClick = onDismiss,
-                            tint = scheme.onSurface,
-                        )
                         Column(Modifier.weight(1f)) {
                             val prefix = stringResource(
                                 Res.string.p3_previs_shot_label_prefix,
@@ -303,40 +296,20 @@ internal fun ProductionPrevisFullscreenDialog(
                                 }
                             }
                         }
-                        val controlsScroll = rememberScrollState()
-                        Row(
-                            modifier = Modifier
-                                .horizontalFadingEdges(controlsScroll)
-                                .horizontalScroll(controlsScroll),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PrevisOverlayPill(
-                                text = stringResource(
-                                    if (viewMode == PrevisViewMode.ORBIT) Res.string.p3_previs_orbit_view else Res.string.p3_previs_camera_view,
-                                ),
-                                highlighted = viewMode == PrevisViewMode.ORBIT,
-                                onClick = onToggleViewMode,
-                            )
-                            PrevisOverlayPill(
-                                text = stringResource(
-                                    if (shaderMode == PrevisShaderMode.DEPTH) Res.string.p3_previs_depth_short else Res.string.p3_previs_clay_short,
-                                ),
-                                highlighted = shaderMode == PrevisShaderMode.DEPTH,
-                                onClick = onToggleShaderMode,
-                            )
-                            PrevisOverlayPill(
-                                text = stringResource(Res.string.p3_previs_axis),
-                                highlighted = viewMode == PrevisViewMode.ORBIT && showAxisGuide,
-                                onClick = onToggleAxis,
-                            )
-                            PrevisOverlayIconButton(
-                                icon = Icons.Rounded.GridView,
-                                active = showThirdsGrid,
-                                contentDescription = stringResource(Res.string.p3_previs_grid),
-                                onClick = onToggleGrid,
-                            )
-                        }
+                        PrevisDisplayMenu(
+                            viewMode = viewMode,
+                            shaderMode = shaderMode,
+                            showAxisGuide = showAxisGuide,
+                            onToggleViewMode = onToggleViewMode,
+                            onToggleShaderMode = onToggleShaderMode,
+                            onToggleAxis = onToggleAxis,
+                        )
+                        PrevisOverlayIconButton(
+                            icon = Icons.Rounded.GridView,
+                            active = showThirdsGrid,
+                            contentDescription = stringResource(Res.string.p3_previs_grid),
+                            onClick = onToggleGrid,
+                        )
                     }
 
                     // 中央 3D 视口
@@ -603,6 +576,60 @@ internal fun ProductionPrevisFullscreenDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+/** 将显示选项收在机位按钮里，窄屏仍能读到镜头编号并直接开关构图网格。 */
+@Composable
+private fun PrevisDisplayMenu(
+    viewMode: PrevisViewMode,
+    shaderMode: PrevisShaderMode,
+    showAxisGuide: Boolean,
+    onToggleViewMode: () -> Unit,
+    onToggleShaderMode: () -> Unit,
+    onToggleAxis: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val orbit = viewMode == PrevisViewMode.ORBIT
+    val depth = shaderMode == PrevisShaderMode.DEPTH
+    Box {
+        PrevisOverlayPill(
+            text = stringResource(if (orbit) Res.string.p3_previs_orbit_view else Res.string.p3_previs_camera_view),
+            highlighted = orbit,
+            onClick = { expanded = true },
+        )
+        InfinityDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            alignToAnchorEnd = true,
+        ) {
+            InfinityMenuItem(
+                text = { Text(stringResource(Res.string.p3_previs_camera_view)) },
+                selected = !orbit,
+                onClick = { expanded = false; if (orbit) onToggleViewMode() },
+            )
+            InfinityMenuItem(
+                text = { Text(stringResource(Res.string.p3_previs_orbit_view)) },
+                selected = orbit,
+                onClick = { expanded = false; if (!orbit) onToggleViewMode() },
+            )
+            InfinityMenuItem(
+                text = { Text(stringResource(Res.string.p3_previs_clay_short)) },
+                selected = !depth,
+                onClick = { expanded = false; if (depth) onToggleShaderMode() },
+            )
+            InfinityMenuItem(
+                text = { Text(stringResource(Res.string.p3_previs_depth_short)) },
+                selected = depth,
+                onClick = { expanded = false; if (!depth) onToggleShaderMode() },
+            )
+            InfinityMenuItem(
+                text = { Text(stringResource(Res.string.p3_previs_axis)) },
+                selected = showAxisGuide,
+                enabled = orbit,
+                onClick = { expanded = false; onToggleAxis() },
+            )
         }
     }
 }

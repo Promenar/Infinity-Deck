@@ -1,5 +1,10 @@
 package com.promenar.infinity.ui.annotation
 
+import com.promenar.infinity.ui.common.fullscreenSideInsets
+import com.promenar.infinity.ui.common.mobileFullscreenExitPadding
+import com.promenar.infinity.ui.common.FullscreenExitButton
+import com.promenar.infinity.ui.common.FullscreenHeader
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +36,6 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.FormatColorReset
@@ -247,7 +251,8 @@ fun ImageAnnotationEditor(
 ) {
     val imageLoader = rememberAnnotationPlatformImageLoader()
     var savedBoard by rememberSaveable(target) { mutableStateOf<String?>(null) }
-    val source by produceState<SourceState>(SourceState.Loading, target, imageLoader) {
+    // 弹窗有独立的组合时机。先取一次加载快照，让画板状态和弹窗分支始终对应同一张图。
+    val source = produceState<SourceState>(SourceState.Loading, target, imageLoader) {
         val restored = AnnotationBoard.parse(savedBoard)
         value = try {
             withContext(Dispatchers.IO) {
@@ -293,7 +298,7 @@ fun ImageAnnotationEditor(
         } catch (_: Exception) {
             SourceState.Failed(Res.string.annotation_load_failed)
         }
-    }
+    }.value
 
     InfinityPureDarkTheme {
         val barColor = MaterialTheme.colorScheme.surfaceContainer
@@ -306,7 +311,12 @@ fun ImageAnnotationEditor(
                 savedBoard = board.snapshot().takeIf { it.length <= SavedBoardMaxChars }
             }
         }
-        val requestClose = { if (state?.board?.hasAnyContent == true) confirmDiscard = true else onDismiss() }
+        val requestClose: () -> Unit = {
+            // 同时保护窗口关闭和 Esc，避免导出写回草稿时又弹出放弃确认。
+            if (state?.busy != true) {
+                if (state?.board?.hasAnyContent == true) confirmDiscard = true else onDismiss()
+            }
+        }
         InfinityFullscreenDialog(onDismissRequest = requestClose, systemBarColor = barColor) {
             when (val current = source) {
                 SourceState.Loading -> EditorMessage(stringResource(Res.string.annotation_loading), loading = true, onClose = onDismiss)
@@ -548,12 +558,12 @@ internal class AnnotationEditorState(initial: AnnotationBoard) {
 @Composable
 private fun EditorMessage(text: String, loading: Boolean, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        InfinityIconButton(
-            icon = Icons.Rounded.Close,
-            contentDescription = stringResource(Res.string.annotation_cd_close),
+        val desktop = LocalPlatformCapabilities.current.isDesktop
+        FullscreenExitButton(
             onClick = onClose,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(4.dp),
+            modifier = if (desktop) Modifier.align(Alignment.TopEnd).padding(8.dp)
+                else Modifier.align(Alignment.TopStart).mobileFullscreenExitPadding(),
+            contentDescription = stringResource(Res.string.annotation_cd_close),
         )
         Column(
             Modifier.align(Alignment.Center).padding(InfinitySpacing.XLarge),
@@ -578,7 +588,8 @@ internal fun AnnotationEditorContent(
     val density = LocalDensity.current
     CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
         Column(
-            Modifier.fillMaxSize().background(colors.surfaceContainerLowest).imePadding().testTag(UiTags.ANNOTATION_EDITOR),
+            Modifier.fillMaxSize().background(colors.surfaceContainerLowest)
+                .fullscreenSideInsets().imePadding().testTag(UiTags.ANNOTATION_EDITOR),
         ) {
             EditorTopBar(state, onClose, onDone)
             NoticeBar(state)
@@ -682,44 +693,68 @@ internal fun AnnotationEditorContent(
 
 @Composable
 private fun EditorTopBar(state: AnnotationEditorState, onClose: () -> Unit, onDone: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding()
-            .height(56.dp).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InfinityIconButton(
-            icon = Icons.Rounded.Close,
-            contentDescription = stringResource(Res.string.annotation_cd_close),
-            onClick = onClose,
-        )
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (state.kind == ImageAnnotationKind.SKETCH) {
-                val selected = SketchCanvasSizes.firstOrNull { it.width == state.board.width && it.height == state.board.height }
-                InfinitySegmentedControl(
-                    segments = SketchCanvasSizes.map { InfinitySegment(it, it.label) },
-                    selected = selected,
-                    onSelect = state::requestSketchSize,
-                )
-            } else {
-                InfinitySegmentedControl(
-                    segments = listOf(
-                        InfinitySegment(ImageAnnotationKind.MARKUP, stringResource(Res.string.annotation_kind_markup)),
-                        InfinitySegment(ImageAnnotationKind.MASK, stringResource(Res.string.annotation_kind_mask)),
-                    ),
-                    selected = state.kind,
-                    onSelect = state::switchKind,
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    val bar = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+        .statusBarsPadding()
+    if (desktop) {
+        Box(bar.height(56.dp)) {
+            Box(Modifier.align(Alignment.Center)) { EditorModes(state) }
+            Row(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                EditorDone(state, onDone)
+                FullscreenExitButton(
+                    onClick = onClose,
+                    modifier = Modifier.padding(start = 12.dp),
+                    enabled = !state.busy,
+                    contentDescription = stringResource(Res.string.annotation_cd_close),
                 )
             }
         }
-        InfinityPillButton(
-            text = stringResource(Res.string.annotation_done),
-            onClick = onDone,
-            tone = InfinityPillTone.PRIMARY,
-            enabled = !state.busy,
-            compact = true,
-            modifier = Modifier.padding(end = 4.dp).testTag(UiTags.ANNOTATION_DONE),
+        return
+    }
+    FullscreenHeader(
+        onClose = onClose,
+        modifier = bar,
+        closeLabel = stringResource(Res.string.annotation_cd_close),
+        closeEnabled = !state.busy,
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { EditorModes(state, compact = true) }
+        EditorDone(state, onDone)
+    }
+}
+
+@Composable
+private fun EditorModes(state: AnnotationEditorState, compact: Boolean = false) {
+    if (state.kind == ImageAnnotationKind.SKETCH) {
+        val selected = SketchCanvasSizes.firstOrNull { it.width == state.board.width && it.height == state.board.height }
+        InfinitySegmentedControl(
+            segments = SketchCanvasSizes.map { InfinitySegment(it, it.label) },
+            selected = selected,
+            onSelect = state::requestSketchSize,
+            compact = compact,
+        )
+    } else {
+        InfinitySegmentedControl(
+            segments = listOf(
+                InfinitySegment(ImageAnnotationKind.MARKUP, stringResource(Res.string.annotation_kind_markup)),
+                InfinitySegment(ImageAnnotationKind.MASK, stringResource(Res.string.annotation_kind_mask)),
+            ),
+            selected = state.kind,
+            onSelect = state::switchKind,
+            compact = compact,
         )
     }
+}
+
+@Composable
+private fun EditorDone(state: AnnotationEditorState, onDone: () -> Unit) {
+    InfinityPillButton(
+        text = stringResource(Res.string.annotation_done),
+        onClick = onDone,
+        tone = InfinityPillTone.PRIMARY,
+        enabled = !state.busy,
+        compact = true,
+        modifier = Modifier.testTag(UiTags.ANNOTATION_DONE),
+    )
 }
 
 @Composable

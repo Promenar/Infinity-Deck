@@ -135,6 +135,7 @@
     <string name="common_cd_edit">Edit</string>
     <string name="code_block_language_fallback">CODE</string>
     <string name="code_block_plain_text">plain text</string>
+    <string name="html_artifact_preview_title">HTML Preview</string>
     <string name="code_block_full_screen">View full screen</string>
     <string name="code_block_export_png">Export as PNG</string>
     <string name="code_block_edit">Edit code</string>

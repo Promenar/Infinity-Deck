@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.canvas
 
+import com.promenar.infinity.ui.common.FullscreenHeader
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -38,7 +40,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -157,12 +158,18 @@ internal fun PrototypeBoardContent(
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     // 顶栏底色延伸到状态栏下方，和系统栏连成一体。
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                    .padding(horizontal = InfinitySpacing.XSmall, vertical = InfinitySpacing.XSmall),
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val desktop = LocalPlatformCapabilities.current.isDesktop
+                val returnToBoard = !desktop && focusIndex != null
+                FullscreenHeader(
+                    onClose = onClose,
+                    closeLabel = stringResource(if (returnToBoard) Res.string.prototype_back_to_board else Res.string.canvas_close),
+                    closeModifier = Modifier.testTag(if (returnToBoard) UiTags.PROTOTYPE_BACK_TO_BOARD else UiTags.CANVAS_CLOSE),
+                    mobileBack = if (returnToBoard) ({ focused = null }) else null,
+                ) {
                     AnimatedVisibility(
-                        visible = focusIndex != null,
+                        visible = desktop && focusIndex != null,
                         enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) + fadeIn(),
                         exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
                     ) {
@@ -174,7 +181,7 @@ internal fun PrototypeBoardContent(
                             modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.PROTOTYPE_BACK_TO_BOARD),
                         ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null) }
                     }
-                    Column(Modifier.weight(1f).padding(horizontal = InfinitySpacing.Small)) {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             text = currentMetadata?.title ?: stringResource(Res.string.canvas_title),
                             style = InfinityTypography.titleMedium,
@@ -200,13 +207,6 @@ internal fun PrototypeBoardContent(
                         contentDescription = stringResource(Res.string.canvas_copy_source),
                         modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.CANVAS_COPY),
                     ) { Icon(Icons.Rounded.ContentCopy, contentDescription = null) }
-                    InfinityIconButton(
-                        onClick = onClose,
-                        variant = InfinityIconButtonVariant.Ghost,
-                        size = InfinityIconButtonSize.Standard,
-                        contentDescription = stringResource(Res.string.canvas_close),
-                        modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.CANVAS_CLOSE),
-                    ) { Icon(Icons.Rounded.Close, contentDescription = null) }
                 }
                 AnimatedVisibility(
                     visible = focusIndex == null,
@@ -217,7 +217,7 @@ internal fun PrototypeBoardContent(
                         metadata = currentMetadata,
                         selectedVersion = selectedVersion,
                         onSelectVersion = onSelectVersion,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small + InfinitySpacing.XSmall),
                     )
                 }
             }

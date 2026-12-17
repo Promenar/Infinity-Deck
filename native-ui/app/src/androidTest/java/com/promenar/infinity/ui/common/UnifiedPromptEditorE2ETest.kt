@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.common
 
+import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,12 +111,12 @@ class UnifiedPromptEditorE2ETest {
         }
 
         rule.onNodeWithText("before").performTextReplacement("after")
-        rule.onNodeWithContentDescription(resources.getString(R.string.prompt_editor_cd_close))
+        rule.onNodeWithContentDescription(resources.getString(R.string.shared_btn_close))
             .performClick()
 
         rule.onNodeWithText(resources.getString(R.string.prompt_editor_discard_title))
             .assertIsDisplayed()
-        rule.onNodeWithText(resources.getString(R.string.prompt_editor_discard_message))
+        rule.onNodeWithText(resources.getString(R.string.prompt_editor_discard_message).keepCjkTailTogether())
             .assertIsDisplayed()
         rule.onNodeWithText(resources.getString(R.string.prompt_editor_discard_confirm)).performClick()
         rule.onNodeWithTag(UiTags.PROMPT_EDITOR_SAVE)
@@ -231,7 +232,7 @@ class UnifiedPromptEditorE2ETest {
 
         rule.onNodeWithTag(UiTags.PROMPT_EDITOR_SAVE)
             .performClick()
-        rule.onNodeWithContentDescription(resources.getString(R.string.prompt_editor_cd_close))
+        rule.onNodeWithContentDescription(resources.getString(R.string.shared_btn_close))
             .performClick()
         rule.waitForIdle()
 

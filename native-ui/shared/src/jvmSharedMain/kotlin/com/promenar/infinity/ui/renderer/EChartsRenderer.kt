@@ -1,5 +1,9 @@
 package com.promenar.infinity.ui.renderer
 
+import androidx.compose.foundation.layout.safeDrawingPadding
+import com.promenar.infinity.ui.common.mobileFullscreenExitPadding
+import com.promenar.infinity.ui.common.FullscreenExitButton
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,9 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.TableChart
@@ -133,21 +135,17 @@ fun EChartsBlock(
             ) {
                 RichContentWebView(
                     html = fullScreenHtml,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
                     fontSize = fontSize,
                     minHeight = 40,
                     maxHeight = Int.MAX_VALUE,
                 )
-                InfinityIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(Res.string.canvas_close),
+                val desktop = LocalPlatformCapabilities.current.isDesktop
+                FullscreenExitButton(
                     onClick = { showFullScreen = false },
-                    tint = MaterialTheme.infinityDomainColors.overlayContent,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(16.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.infinityDomainColors.overlayContent.copy(alpha = 0.2f)),
+                    contentDescription = stringResource(Res.string.canvas_close),
+                    modifier = if (desktop) Modifier.align(Alignment.TopEnd).padding(8.dp)
+                        else Modifier.align(Alignment.TopStart).mobileFullscreenExitPadding(),
                 )
             }
         }

@@ -70,6 +70,8 @@
     <string name="desktop_recording_settings_summary">Cleanup and transcription</string>
     <string name="desktop_wallpaper_framing_hint">Drag and zoom to frame</string>
     <string name="desktop_wallpaper_source_pick">Choose image</string>
+    <string name="desktop_attach_files">Add attachments</string>
+    <string name="desktop_attach_files_hint">Images, PDF, Word, text, and more</string>
     <string name="desktop_attach_image_hint">Choose image files</string>
     <string name="desktop_media_saved">Image saved</string>
     <string name="desktop_sync_layer_secrets_title">Credentials &amp; Keychain</string>

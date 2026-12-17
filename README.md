@@ -14,7 +14,7 @@
 
 ---
 
-> 当前源码版本为 `v0.127.0-beta`（370）。[macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 1.127.0 可用 ⌘K 切换会话和面板，在任务页展开作业输出，从文件面板拖入草稿，直接在对话里比较网页产物并试用窄屏布局。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本为 `v0.128.0-beta`（371）。Android 全屏窗口从左上角关闭，右侧保留完成、保存和常用工具。[macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 1.128.0 可用 ⌘K 切换会话和面板，在任务页展开作业输出，一次选择图片和文档加入草稿，也可从文件面板拖入草稿，在对话里比较网页产物。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
 
 ## 它能为你做什么
 

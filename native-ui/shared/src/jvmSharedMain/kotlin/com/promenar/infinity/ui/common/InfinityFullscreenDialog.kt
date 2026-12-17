@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.platform.platformFullscreenDialogProperties
 import com.promenar.infinity.platform.PlatformDialogWindowEffect
 import com.promenar.infinity.platform.PlatformSystemBarEffect
 
@@ -25,7 +25,7 @@ fun InfinityFullscreenDialog(
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = platformFullscreenDialogProperties(),
     ) {
         PlatformDialogWindowEffect(dimAmount = 0f, fullscreen = true)
         PlatformSystemBarEffect(darkTheme = systemBarColor.luminance() <= 0.5f)

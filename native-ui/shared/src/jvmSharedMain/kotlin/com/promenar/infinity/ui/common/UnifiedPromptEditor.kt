@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.common
 
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -67,7 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.prompt_editor_cd_bold
-import com.promenar.infinity.resources.prompt_editor_cd_close
+import com.promenar.infinity.resources.shared_btn_close
 import com.promenar.infinity.resources.prompt_editor_cd_code
 import com.promenar.infinity.resources.prompt_editor_cd_heading
 import com.promenar.infinity.resources.prompt_editor_cd_list
@@ -318,7 +317,7 @@ fun UnifiedPromptEditor(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .navigationBarsPadding()
+                        .fullscreenBodyInsets()
                         .imePadding(),
                 ) {
                     PromptEditorTopBar(
@@ -435,24 +434,16 @@ private fun PromptEditorTopBar(
     isSaving: Boolean,
     onSave: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .padding(start = 4.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    FullscreenHeader(
+        onClose = onBack,
+        closeLabel = stringResource(Res.string.shared_btn_close),
+        desktopHeight = 64.dp,
+        desktopGap = 12.dp,
     ) {
-        InfinityIconButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(Res.string.prompt_editor_cd_close),
-            onClick = onBack,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(48.dp),
-        )
         InfinityHeaderTitle(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = if (desktop) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )

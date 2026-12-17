@@ -129,6 +129,7 @@
     <string name="common_cd_edit">编辑</string>
     <string name="code_block_language_fallback">代码</string>
     <string name="code_block_plain_text">纯文本</string>
+    <string name="html_artifact_preview_title">HTML 预览</string>
     <string name="code_block_full_screen">全屏查看</string>
     <string name="code_block_export_png">导出为 PNG</string>
     <string name="code_block_edit">编辑代码</string>

@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.renderer
 
+import com.promenar.infinity.ui.common.fullscreenSideInsets
+import com.promenar.infinity.ui.common.fullscreenBodyInsets
+import com.promenar.infinity.ui.common.FullscreenHeader
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -359,7 +360,7 @@ fun ImageLightboxGallery(
                     visible = showChrome && currentIndex > 0,
                     enter = fadeIn(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                     exit = fadeOut(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp),
+                    modifier = Modifier.align(Alignment.CenterStart).fullscreenSideInsets().padding(start = 16.dp),
                 ) {
                     InfinityIconButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
@@ -373,7 +374,7 @@ fun ImageLightboxGallery(
                     visible = showChrome && currentIndex < pages.lastIndex,
                     enter = fadeIn(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                     exit = fadeOut(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
+                    modifier = Modifier.align(Alignment.CenterEnd).fullscreenSideInsets().padding(end = 16.dp),
                 ) {
                     InfinityIconButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -628,76 +629,65 @@ private fun LightboxTopBar(
     val scheme = MaterialTheme.colorScheme
     val overlayTint = MaterialTheme.infinityDomainColors.overlayContent
     val pillSurface = scheme.scrim.copy(alpha = 0.6f)
-    Box(
+    FullscreenHeader(
+        onClose = onDismiss,
+        closeLabel = stringResource(Res.string.media_action_close),
+        immersive = true,
+        desktopGap = 10.dp,
         modifier = Modifier
-            .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(scheme.scrim.copy(alpha = 0.85f), Color.Transparent)))
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .statusBarsPadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (pageCount > 1) {
-                Surface(shape = CircleShape, color = pillSurface) {
-                    Text(
-                        text = stringResource(Res.string.media_carousel_page, currentIndex + 1, pageCount),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
-                        color = overlayTint,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
+        if (pageCount > 1) {
+            Surface(shape = CircleShape, color = pillSurface) {
+                Text(
+                    text = stringResource(Res.string.media_carousel_page, currentIndex + 1, pageCount),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = overlayTint,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                title?.takeIf(String::isNotBlank)?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = overlayTint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                subtitle?.takeIf(String::isNotBlank)?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = overlayTint.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            title?.takeIf(String::isNotBlank)?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = overlayTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            transformSummary?.let { summary ->
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.primaryContainer.copy(alpha = 0.92f),
-                ) {
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onPrimaryContainer,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
+            subtitle?.takeIf(String::isNotBlank)?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = overlayTint.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            InfinityIconButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = stringResource(Res.string.media_action_close),
-                onClick = onDismiss,
-                tint = overlayTint,
-                modifier = Modifier.clip(CircleShape).background(pillSurface),
-            )
+        }
+        transformSummary?.let { summary ->
+            Surface(
+                shape = CircleShape,
+                color = scheme.primaryContainer.copy(alpha = 0.92f),
+            ) {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onPrimaryContainer,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
         }
     }
 }
@@ -716,7 +706,7 @@ private fun LightboxBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, scheme.scrim.copy(alpha = 0.86f))))
-            .navigationBarsPadding()
+            .fullscreenBodyInsets()
             .padding(horizontal = 14.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -1,5 +1,9 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.fullscreenBodyInsets
+import com.promenar.infinity.platform.platformFullscreenDialogProperties
+import com.promenar.infinity.platform.PlatformSystemBarEffect
+import com.promenar.infinity.ui.common.FullscreenHeader
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -31,7 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.MotionPhotosOn
@@ -67,7 +70,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -762,26 +764,24 @@ internal fun TheaterPortraitLightbox(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-        ),
+        properties = platformFullscreenDialogProperties(),
     ) {
         PlatformDialogWindowEffect(dimAmount = 0f, fullscreen = true)
+        PlatformSystemBarEffect(darkTheme = true)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(InfinityPureBlack.copy(alpha = 0.96f))
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .navigationBarsPadding(),
+                .fullscreenBodyInsets(),
         ) {
             // Top bar
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            FullscreenHeader(
+                onClose = onDismiss,
+                closeLabel = stringResource(Res.string.theater_action_close),
+                modifier = Modifier.align(Alignment.TopCenter),
+                desktopGap = 10.dp,
+                immersive = true,
             ) {
                 TheaterActorAvatar(
                     name = actorName,
@@ -843,13 +843,7 @@ internal fun TheaterPortraitLightbox(
                         )
                     }
                 }
-                InfinityIconButton(
-                    onClick = onDismiss,
-                    variant = InfinityIconButtonVariant.Surface,
-                    contentDescription = stringResource(Res.string.theater_action_close),
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = null)
-                }
+
             }
 
             // Center high-res portrait showcase

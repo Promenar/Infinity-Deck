@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.canvas
 
+import com.promenar.infinity.ui.common.FullscreenHeader
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -25,7 +26,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -444,13 +444,16 @@ fun CanvasFullscreenContent(
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     // 顶栏底色延伸到状态栏下方，和系统栏连成一体。
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                    .padding(horizontal = InfinitySpacing.Small, vertical = InfinitySpacing.XSmall),
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FullscreenHeader(
+                    onClose = onClose,
+                    closeLabel = stringResource(Res.string.canvas_close),
+                    closeModifier = Modifier.testTag(UiTags.CANVAS_CLOSE),
+                ) {
                     InfinityHeaderTitle(
                         text = currentMetadata?.title ?: stringResource(Res.string.canvas_title),
-                        modifier = Modifier.weight(1f).padding(horizontal = InfinitySpacing.Small),
+                        modifier = Modifier.weight(1f),
                         style = InfinityTypography.titleMedium,
                     )
                     InfinityIconButton(
@@ -468,26 +471,12 @@ fun CanvasFullscreenContent(
                             contentDescription = null,
                         )
                     }
-                    InfinityIconButton(
-                        onClick = onClose,
-                        variant = InfinityIconButtonVariant.Ghost,
-                        size = InfinityIconButtonSize.Standard,
-                        contentDescription = stringResource(Res.string.canvas_close),
-                        modifier = Modifier
-                            .size(InfinitySpacing.MinimumTouchTarget)
-                            .testTag(UiTags.CANVAS_CLOSE),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = null,
-                        )
-                    }
                 }
                 CanvasVersionSelector(
                     metadata = currentMetadata,
                     selectedVersion = selectedVersion,
                     onSelectVersion = onSelectVersion,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small + InfinitySpacing.Small),
                 )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

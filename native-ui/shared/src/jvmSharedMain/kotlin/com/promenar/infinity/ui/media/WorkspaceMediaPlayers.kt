@@ -1,5 +1,9 @@
 package com.promenar.infinity.ui.media
 
+import com.promenar.infinity.ui.common.fullscreenBodyInsets
+import com.promenar.infinity.ui.common.mobileFullscreenExitPadding
+import com.promenar.infinity.ui.common.FullscreenExitButton
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,12 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderColors
@@ -36,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,7 +46,6 @@ import com.promenar.infinity.resources.media_action_retry
 import com.promenar.infinity.resources.media_playback_error
 import com.promenar.infinity.ui.common.ImmersiveSystemBars
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
-import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -186,17 +184,15 @@ fun FullscreenVideoDialog(
                         slideInVertically(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) { -it / 2 },
                     exit = fadeOut(tween(InfinityMotion.DurationShort)) +
                         slideOutVertically(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) { -it / 2 },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(8.dp),
+                    modifier = if (LocalPlatformCapabilities.current.isDesktop) {
+                        Modifier.align(Alignment.TopEnd).padding(8.dp)
+                    } else {
+                        Modifier.align(Alignment.TopStart).mobileFullscreenExitPadding()
+                    },
                 ) {
-                    InfinityIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = stringResource(Res.string.media_action_close),
+                    FullscreenExitButton(
                         onClick = onDismiss,
-                        tint = overlay,
-                        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)),
+                        contentDescription = stringResource(Res.string.media_action_close),
                     )
                 }
                 AnimatedVisibility(
@@ -212,7 +208,7 @@ fun FullscreenVideoDialog(
                             session = session,
                             modifier = Modifier
                                 .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f))
-                                .navigationBarsPadding()
+                                .fullscreenBodyInsets()
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             onFullscreen = onDismiss,
                             fullscreen = true,

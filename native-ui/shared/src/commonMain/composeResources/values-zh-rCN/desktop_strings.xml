@@ -70,6 +70,8 @@
     <string name="desktop_recording_settings_summary">整理方式与转写配置</string>
     <string name="desktop_wallpaper_framing_hint">拖动与缩放构图</string>
     <string name="desktop_wallpaper_source_pick">选择图片</string>
+    <string name="desktop_attach_files">添加附件</string>
+    <string name="desktop_attach_files_hint">图片、PDF、Word、文本等</string>
     <string name="desktop_attach_image_hint">选择图片文件</string>
     <string name="desktop_media_saved">已保存图片</string>
     <string name="desktop_sync_layer_secrets_title">凭据与钥匙串</string>

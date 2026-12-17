@@ -1,5 +1,9 @@
 package com.promenar.infinity.ui.renderer
 
+import com.promenar.infinity.ui.common.fullscreenBodyInsets
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.Spacer
+import com.promenar.infinity.ui.common.FullscreenHeader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.MaterialTheme
@@ -133,39 +136,17 @@ private fun MermaidFullScreenDialog(
         onDismissRequest = onDismiss,
         systemBarColor = MaterialTheme.colorScheme.scrim,
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.95f)),
         ) {
-            RichContentWebView(
-                html = html,
-                fontSize = fontSize,
-                minHeight = 200,
-                maxHeight = Int.MAX_VALUE,
-                onHandleCreated = { fullScreenHandle = it },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 56.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(0.5f, 5f)
-                            offset = Offset(offset.x + pan.x, offset.y + pan.y)
-                        }
-                    }
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    },
-            )
-
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp),
+            FullscreenHeader(
+                onClose = onDismiss,
+                closeLabel = stringResource(Res.string.canvas_close),
+                immersive = true,
             ) {
+                Spacer(Modifier.weight(1f))
                 InfinityIconButton(
                     icon = Icons.Rounded.Download,
                     contentDescription = stringResource(Res.string.code_block_export_png),
@@ -185,13 +166,30 @@ private fun MermaidFullScreenDialog(
                     },
                     tint = MaterialTheme.infinityDomainColors.overlayContent,
                 )
-                InfinityIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(Res.string.canvas_close),
-                    onClick = onDismiss,
-                    tint = MaterialTheme.infinityDomainColors.overlayContent,
-                )
             }
+            RichContentWebView(
+                html = html,
+                fontSize = fontSize,
+                minHeight = 200,
+                maxHeight = Int.MAX_VALUE,
+                onHandleCreated = { fullScreenHandle = it },
+                modifier = Modifier
+                    .weight(1f).fillMaxWidth().fullscreenBodyInsets()
+                    .padding(8.dp)
+                    .clipToBounds()
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(0.5f, 5f)
+                            offset = Offset(offset.x + pan.x, offset.y + pan.y)
+                        }
+                    }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+            )
         }
     }
 }

@@ -1,5 +1,9 @@
 package com.promenar.infinity.ui.avatar
 
+import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.FullscreenHeader
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -33,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
@@ -196,20 +199,29 @@ internal fun AvatarEditorContent(
 
 @Composable
 private fun EditorTopBar(saving: Boolean, doneEnabled: Boolean, onClose: () -> Unit, onDone: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 4.dp, end = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    FullscreenHeader(
+        onClose = onClose,
+        closeEnabled = !saving,
+        closeLabel = stringResource(Res.string.avatar_editor_close),
+        desktopHeight = 64.dp,
+        desktopGap = 12.dp,
     ) {
-        InfinityIconButton(onClick = onClose) {
-            Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.avatar_editor_close))
-        }
         InfinityHeaderTitle(
             text = stringResource(Res.string.avatar_editor_title),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.weight(1f).padding(start = 4.dp, end = 12.dp),
+            style = if (desktop) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
         )
         val savingDescription = stringResource(Res.string.avatar_editor_saving)
-        InfinityButton(
+        if (!desktop) {
+            InfinityPillButton(
+                text = if (saving) savingDescription else stringResource(Res.string.avatar_editor_done),
+                onClick = onDone,
+                enabled = doneEnabled,
+                compact = true,
+                tone = InfinityPillTone.PRIMARY,
+            )
+        } else InfinityButton(
             onClick = onDone,
             variant = InfinityButtonVariant.Primary,
             enabled = doneEnabled,

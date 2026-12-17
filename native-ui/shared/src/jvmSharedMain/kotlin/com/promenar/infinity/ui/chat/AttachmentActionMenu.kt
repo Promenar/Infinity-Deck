@@ -4,7 +4,12 @@ package com.promenar.infinity.ui.chat
 
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.desktop_attach_image_hint
+import com.promenar.infinity.resources.desktop_attach_files
+import com.promenar.infinity.resources.desktop_attach_files_hint
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.resources.annotation_menu_sketch
 import com.promenar.infinity.resources.annotation_menu_sketch_hint
 import com.promenar.infinity.resources.chat_menu_attach_document
@@ -109,6 +114,8 @@ internal fun AttachmentActionMenu(
     onSketch: (() -> Unit)? = null,
     visibilityState: MutableTransitionState<Boolean> = remember { MutableTransitionState(expanded) },
 ) {
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    val animate = !desktop || rememberAnimationsEnabled()
     visibilityState.targetState = expanded
     val interceptTouches = visibilityState.currentState || visibilityState.targetState
     val layoutDirection = LocalLayoutDirection.current
@@ -145,14 +152,14 @@ internal fun AttachmentActionMenu(
             content = {
                 AnimatedVisibility(
                     visibleState = visibilityState,
-                    enter = fadeIn(tween(MenuFadeEnterMillis, easing = LinearOutSlowInEasing)) + scaleIn(
+                    enter = if (!animate) EnterTransition.None else fadeIn(tween(MenuFadeEnterMillis, easing = LinearOutSlowInEasing)) + scaleIn(
                         animationSpec = AttachmentMenuEnterSpring,
                         initialScale = InfinityMotion.MenuEnterScale,
                         transformOrigin = transformOrigin,
                     ) + slideInVertically(
                         animationSpec = tween(MenuSlideEnterMillis, easing = InfinityMotion.EmphasizedDecelerate),
                     ) { enterRisePx },
-                    exit = fadeOut(tween(MenuExitDurationMillis, easing = FastOutLinearInEasing)) + scaleOut(
+                    exit = if (!animate) ExitTransition.None else fadeOut(tween(MenuExitDurationMillis, easing = FastOutLinearInEasing)) + scaleOut(
                         animationSpec = tween(MenuExitDurationMillis, easing = FastOutLinearInEasing),
                         targetScale = InfinityMotion.MenuExitScale,
                         transformOrigin = transformOrigin,
@@ -185,19 +192,16 @@ internal fun AttachmentActionMenu(
                                 .verticalScroll(rememberScrollState()),
                         ) {
                             AttachmentAction(
-                                label = stringResource(Res.string.chat_menu_attach_image),
-                                hint = stringResource(
-                                    if (LocalPlatformCapabilities.current.isDesktop) Res.string.desktop_attach_image_hint
-                                    else Res.string.chat_menu_attach_image_hint,
-                                ),
-                                icon = Icons.Rounded.Image,
+                                label = stringResource(if (desktop) Res.string.desktop_attach_files else Res.string.chat_menu_attach_image),
+                                hint = stringResource(if (desktop) Res.string.desktop_attach_files_hint else Res.string.chat_menu_attach_image_hint),
+                                icon = if (desktop) Icons.Rounded.AttachFile else Icons.Rounded.Image,
                                 tileColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 enabled = enabled,
-                                modifier = Modifier.testTag(UiTags.CHAT_ATTACH_MENU_IMAGE),
+                                modifier = Modifier.testTag(if (desktop) UiTags.CHAT_ATTACH_MENU_FILES else UiTags.CHAT_ATTACH_MENU_IMAGE),
                                 onClick = {
                                     onDismiss()
-                                    onPickImage()
+                                    if (desktop) onPickDocument() else onPickImage()
                                 },
                             )
                             if (onSketch != null) {
@@ -215,19 +219,21 @@ internal fun AttachmentActionMenu(
                                     },
                                 )
                             }
-                            AttachmentAction(
-                                label = stringResource(Res.string.chat_menu_attach_document),
-                                hint = stringResource(Res.string.chat_menu_attach_document_hint),
-                                icon = Icons.Rounded.Description,
-                                tileColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                iconColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                enabled = enabled,
-                                modifier = Modifier.testTag(UiTags.CHAT_ATTACH_MENU_DOCUMENT),
-                                onClick = {
-                                    onDismiss()
-                                    onPickDocument()
-                                },
-                            )
+                            if (!desktop) {
+                                AttachmentAction(
+                                    label = stringResource(Res.string.chat_menu_attach_document),
+                                    hint = stringResource(Res.string.chat_menu_attach_document_hint),
+                                    icon = Icons.Rounded.Description,
+                                    tileColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    iconColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    enabled = enabled,
+                                    modifier = Modifier.testTag(UiTags.CHAT_ATTACH_MENU_DOCUMENT),
+                                    onClick = {
+                                        onDismiss()
+                                        onPickDocument()
+                                    },
+                                )
+                            }
                         }
                     }
                     }

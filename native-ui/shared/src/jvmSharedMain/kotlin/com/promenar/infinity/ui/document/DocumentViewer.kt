@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.document
 
+import com.promenar.infinity.ui.common.FullscreenHeader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -164,19 +164,14 @@ private fun DocumentViewerTopBar(
     onClose: () -> Unit,
     iconActions: List<DocumentViewerAction>,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            // 顶栏底色延伸到状态栏下方，和系统栏连成一体。
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-            .padding(horizontal = InfinitySpacing.XSmall, vertical = InfinitySpacing.XSmall),
-        verticalAlignment = Alignment.CenterVertically,
+    FullscreenHeader(
+        onClose = onClose,
+        closeModifier = Modifier.testTag(DocumentViewerTags.CLOSE),
+        closeLabel = stringResource(Res.string.doc_viewer_close),
+        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
     ) {
-        InfinityIconButton(onClick = onClose, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(DocumentViewerTags.CLOSE)) {
-            Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.doc_viewer_close))
-        }
-        Column(Modifier.weight(1f).padding(horizontal = InfinitySpacing.Small)) {
+        Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrEmpty()) {
                 Text(

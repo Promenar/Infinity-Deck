@@ -9,6 +9,7 @@ import com.promenar.infinity.ui.common.motion.PlatformRuntimeShader
 
 @Composable expect fun PlatformSystemBarEffect(darkTheme: Boolean)
 @Composable expect fun PlatformDialogWindowEffect(dimAmount: Float = 0.5f, fullscreen: Boolean = false)
+expect fun platformFullscreenDialogProperties(): DialogProperties
 expect fun platformConfirmDialogProperties(usePlatformDefaultWidth: Boolean = false): DialogProperties
 @Composable expect fun PlatformKeepScreenOnEffect(enabled: Boolean)
 

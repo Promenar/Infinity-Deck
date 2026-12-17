@@ -203,26 +203,6 @@ fun DesktopChatRoute(
             rememberExactAlarmState = { ChatExactAlarmState(granted = true, onGrant = null) },
             rememberRunModeState = { null },
             rememberNotificationPermission = { null },
-            rememberImagePicker = { onPicked ->
-                val latestPicked by rememberUpdatedState(onPicked)
-                remember(scope) {
-                    {
-                        scope.launch {
-                            val picked = withContext(Dispatchers.IO) {
-                                latestUiActions.pickFiles(mimeTypes = listOf("image/*"), allowMultiple = true)
-                            }
-                            if (picked.isNotEmpty()) {
-                                val uris = picked.map { file ->
-                                    resolveDesktopChatFile(file.pathOrUri)?.let(::fileToPlatformChatUri)?.toString()
-                                        ?: file.pathOrUri
-                                }
-                                latestPicked(uris)
-                            }
-                        }
-                        Unit
-                    }
-                }
-            },
             rememberDocumentPicker = { onPicked ->
                 val latestPicked by rememberUpdatedState(onPicked)
                 remember(scope) {

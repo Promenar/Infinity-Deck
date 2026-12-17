@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.platform.MimeTypes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -401,6 +403,20 @@ class ChatRouteHost(
     val rememberDocumentPicker: @Composable (onPicked: (List<PlatformChatUri>) -> Unit) -> () -> Unit = { {} },
 )
 
+internal data class DesktopAttachmentSelection(val images: List<String>, val documents: List<PlatformChatUri>)
+
+/** 主动选择的文件始终作为附件处理。与拖放不同，工作区内的文档也要读取正文。 */
+internal fun desktopAttachmentSelection(
+    draftImages: List<String>,
+    picked: List<PlatformChatUri>,
+): DesktopAttachmentSelection {
+    val (images, documents) = picked.distinct().partition { uri ->
+        val path = uri.pathOrNull() ?: return@partition false
+        MimeTypes.fromExtension(File(path).extension)?.startsWith("image/") == true
+    }
+    return DesktopAttachmentSelection((draftImages + images.map { it.toString() }).distinct(), documents)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SharedChatRoute(
@@ -787,11 +803,18 @@ private fun SharedChatRouteBody(
         }
     }
 
+    val platformCapabilities = LocalPlatformCapabilities.current
     val launchImagePicker = host.rememberImagePicker { pickedUris ->
         selectedImageUriStrings = pickedUris
     }
     val launchDocumentPicker = host.rememberDocumentPicker { pickedUris ->
-        chatViewModel.importFullContextDocuments(pickedUris)
+        if (platformCapabilities.isDesktop) {
+            val selection = desktopAttachmentSelection(selectedImageUriStrings, pickedUris)
+            selectedImageUriStrings = selection.images
+            if (selection.documents.isNotEmpty()) chatViewModel.importFullContextDocuments(selection.documents)
+        } else {
+            chatViewModel.importFullContextDocuments(pickedUris)
+        }
     }
 
     LaunchedEffect(draftConsumptionEpoch) {
@@ -1227,7 +1250,6 @@ private fun SharedChatRouteBody(
         val browserState by produceState<BrowserUiState?>(null, browserFlow) {
             if (browserFlow == null) value = null else browserFlow.collect { value = it }
         }
-        val platformCapabilities = com.promenar.infinity.platform.LocalPlatformCapabilities.current
         // 供三形态统一检视器（内屏固定/扩大抽屉与竖屏 93% 熏黑上滑抽屉）按页签按需渲染的页面槽位。
         val inspectorPageSlot: @Composable (ChatPage, (() -> Unit)?) -> Unit = { page, back ->
             when (page) {

@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -44,6 +44,14 @@ class ArtifactsInteractionTest {
     )
     private val candidate = ArtifactCandidate("/home/session/a.png", "a.png", ArtifactKind.IMAGE, 10, "m", 0)
 
+    // 紧凑胶囊的可见高度小于命中区，按实际触控范围验证。
+    private fun SemanticsNodeInteraction.assertMinimumTouchHeight(): SemanticsNodeInteraction {
+        val node = fetchSemanticsNode()
+        val minimum = with(node.layoutInfo.density) { 48.dp.toPx() }
+        assertThat(node.touchBoundsInRoot.height).isAtLeast(minimum - 0.5f)
+        return this
+    }
+
     @Test fun filtersNarrowToOneCategory_andItemsOpen_andCandidatesClaimOrIgnore() {
         val opened = mutableListOf<String>()
         val claimed = mutableListOf<String>()
@@ -62,8 +70,8 @@ class ArtifactsInteractionTest {
         }
         rule.onNodeWithTag(UiTags.artifactItem("p1")).assertIsDisplayed().performClick()
         rule.onNodeWithTag(UiTags.CANVAS_LIST).performScrollToNode(hasTestTag(UiTags.artifactClaim(candidate.path)))
-        rule.onNodeWithTag(UiTags.artifactClaim(candidate.path)).assertHeightIsAtLeast(48.dp).performClick()
-        rule.onNodeWithTag(UiTags.artifactIgnore(candidate.path)).assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithTag(UiTags.artifactClaim(candidate.path)).assertMinimumTouchHeight().performClick()
+        rule.onNodeWithTag(UiTags.artifactIgnore(candidate.path)).assertMinimumTouchHeight().performClick()
         rule.runOnIdle {
             assertThat(opened).containsExactly("p1")
             assertThat(claimed).containsExactly(candidate.path)
