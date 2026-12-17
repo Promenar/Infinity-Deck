@@ -288,14 +288,15 @@ private object CanvasPresentedPathCache {
 }
 
 @Composable
-private fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasInvocation, inline: Boolean) {
+internal fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasInvocation, inline: Boolean, versioned: Boolean = true) {
     val metadata = access.canvases.find { it.id == reference.id }
     val extras = LocalConversationExtras.current
-    if (!inline && extras != null && metadata?.kind == CanvasKind.PAGE) {
+    if (versioned && !inline && extras != null && metadata?.kind == CanvasKind.PAGE) {
         extras.Page(access, reference)
         return
     }
-    val targetVersion = metadata?.currentVersion ?: reference.version
+    // 消息中的缩略图、版本标签和打开动作必须指向同一份快照。
+    val targetVersion = reference.version
     val thumbnailController = LocalCanvasThumbnailController.current
     val palette = rememberRichContentPalette()
     val isDark = palette.isDark

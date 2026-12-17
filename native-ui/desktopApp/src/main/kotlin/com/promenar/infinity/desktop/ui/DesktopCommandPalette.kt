@@ -58,8 +58,13 @@ import com.promenar.infinity.ui.chat.DesktopPanelShortcut
 import com.promenar.infinity.ui.common.BackdropSource
 import com.promenar.infinity.ui.common.FrostedChromeBackdropLayer
 import com.promenar.infinity.ui.common.FrostedChromeMaterial
+import com.promenar.infinity.ui.common.QuickItem
+import com.promenar.infinity.ui.common.QuickKind
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
+import com.promenar.infinity.ui.common.nextCommandIndex
+import com.promenar.infinity.ui.common.searchCommands
+import com.promenar.infinity.ui.common.selectedCommandIndex
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import org.jetbrains.compose.resources.stringResource
 

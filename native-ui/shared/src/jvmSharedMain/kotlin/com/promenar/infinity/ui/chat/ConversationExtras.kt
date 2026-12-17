@@ -7,11 +7,11 @@ import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.ui.canvas.CanvasSessionAccess
 import java.io.File
 
-/** 只由桌面会话注入。普通文件管理、移动端和生成中的步骤继续使用原组件。 */
+/** 由会话宿主注入。文件管理器只在当前会话作用域内提供草稿操作。 */
 internal interface ConversationExtras {
-    @Composable fun fileSource(item: FileItem): Modifier
+    @Composable fun fileSource(item: FileItem): Modifier = Modifier
     @Composable fun composerTarget(): Modifier
-    @Composable fun BindDrop(enabled: Boolean, workspace: File?, onDrop: (List<File>, File?) -> Boolean)
+    @Composable fun BindDrop(enabled: Boolean, workspace: File?, onDrop: (List<File>, File?) -> Boolean) = Unit
     @Composable fun Page(access: CanvasSessionAccess, page: CanvasInvocation)
     @Composable fun FilePreview(access: CanvasSessionAccess, item: ArtifactInvocation)
 }

@@ -244,12 +244,7 @@ internal fun BackgroundJobsContent(
     ) {
         val limitChip: (@Composable () -> Unit)? = if (!keepAliveAvailable) {
             {
-                ChannelLimitChip(
-                    label = stringResource(Res.string.agent_jobs_limit_label),
-                    title = stringResource(Res.string.agent_jobs_limit_title),
-                    body = null,
-                    icon = Icons.Rounded.Visibility,
-                )
+                JobLimitChip()
             }
         } else null
         if (jobs.isEmpty()) {
@@ -1191,12 +1186,7 @@ internal fun ScheduledTasksContent(
             SheetHeader(title = stringResource(Res.string.agent_schedules_title)) {
                 if (grantExact != null) GrantExactChip(grantExact)
                 if (!exactAlarmAvailable) {
-                    ChannelLimitChip(
-                        label = stringResource(Res.string.agent_schedules_limit_label),
-                        title = stringResource(Res.string.agent_schedules_limit_title),
-                        body = stringResource(Res.string.agent_schedules_limit_body),
-                        icon = Icons.Rounded.Schedule,
-                    )
+                    ScheduleLimitChip()
                 }
             }
         }
@@ -1471,6 +1461,39 @@ private fun JobLabel(job: BackgroundJob, modifier: Modifier = Modifier, showComm
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun JobLimitChip() {
+    ChannelLimitChip(
+        label = stringResource(Res.string.agent_jobs_limit_label),
+        title = stringResource(Res.string.agent_jobs_limit_title),
+        body = null,
+        icon = Icons.Rounded.Visibility,
+    )
+}
+
+@Composable
+private fun ScheduleLimitChip() {
+    ChannelLimitChip(
+        label = stringResource(Res.string.agent_schedules_limit_label),
+        title = stringResource(Res.string.agent_schedules_limit_title),
+        body = stringResource(Res.string.agent_schedules_limit_body),
+        icon = Icons.Rounded.Schedule,
+    )
+}
+
+/** 单页任务同样保留渠道和闹钟权限入口。 */
+@Composable
+internal fun TaskCapabilityActions(state: AgentActivityState, schedules: Boolean, jobs: Boolean) {
+    val access = state.access
+    if (jobs && !access.keepAliveAvailable) JobLimitChip()
+    if (schedules) {
+        if (!access.exactAlarmAvailable) ScheduleLimitChip()
+        else if (state.schedules.any { it.exactRequested && !it.exactEffective }) {
+            access.onGrantExact?.let { GrantExactChip(it) }
         }
     }
 }

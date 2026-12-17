@@ -8,9 +8,12 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.run_dock_pending_approvals
+import com.promenar.infinity.resources.chat_execution_mode_pending_cd
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import com.promenar.infinity.data.model.TaskStep
 import com.promenar.infinity.ui.chat.components.RunDetailContent
 import com.promenar.infinity.ui.chat.components.RunDetailTab
@@ -25,7 +28,6 @@ import org.junit.Test
 class RunDockRowTest {
     @get:Rule val rule = createComposeRule()
 
-    private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val plan = requireNotNull(
         taskPanelUiState(
             listOf(
@@ -59,15 +61,16 @@ class RunDockRowTest {
 
     @Test
     fun pendingApprovalsLeaveDockChipsInPlace() {
+        lateinit var expectedLabel: String
         rule.setContent {
             InfinityTheme {
+                expectedLabel = pluralStringResource(Res.plurals.run_dock_pending_approvals, 2, 2)
                 RunDockRow(
                     state = requireNotNull(runDockState(plan, true, 2, 1, 0, "进度", null)),
                     onOpen = {},
                 )
             }
         }
-        val expectedLabel = context.resources.getQuantityString(R.plurals.run_dock_pending_approvals, 2, 2)
         val dockDescription = rule.onNodeWithTag(UiTags.CHAT_RUN_DOCK_MAIN)
             .assertContentDescriptionContains(expectedLabel, substring = true)
             .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
@@ -79,8 +82,10 @@ class RunDockRowTest {
     @Test
     fun pendingShieldJumpsOnTapAndOpensMenuOnLongPress() {
         var jumps = 0
+        lateinit var pending: String
         rule.setContent {
             InfinityTheme {
+                pending = stringResource(Res.string.chat_execution_mode_pending_cd, 2)
                 ExecutionModeButton(
                     com.promenar.infinity.ui.common.ExecutionMode.WORKSPACE,
                     onSelect = {},
@@ -90,7 +95,7 @@ class RunDockRowTest {
             }
         }
         rule.onNodeWithTag(UiTags.CHAT_EXECUTION_MODE)
-            .assertContentDescriptionContains(context.getString(R.string.chat_execution_mode_pending_cd, 2))
+            .assertContentDescriptionContains(pending)
             .performClick()
         rule.runOnIdle { assertThat(jumps).isEqualTo(1) }
         rule.onNodeWithTag("${UiTags.CHAT_EXECUTION_MODE}_workspace").assertDoesNotExist()
@@ -101,13 +106,14 @@ class RunDockRowTest {
 
     @Test
     fun planFooterKeepsActionsWithoutRunStats() {
+        val generating = androidx.compose.runtime.mutableStateOf(true)
         rule.setContent {
             InfinityTheme {
                 Column {
                     RunDetailContent(
                         initialTab = RunDetailTab.PLAN,
                         plan = plan,
-                        isGenerating = true,
+                        isGenerating = generating.value,
                         turnStartedAt = null,
                         activity = null,
                         stateBoard = null,
@@ -124,6 +130,8 @@ class RunDockRowTest {
                 }
             }
         }
+        rule.onNodeWithTag(UiTags.CHAT_TASK_CONTINUE).assertDoesNotExist()
+        rule.runOnIdle { generating.value = false }
         rule.onNodeWithTag(UiTags.CHAT_TASK_CONTINUE).assertExists()
     }
 }

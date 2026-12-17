@@ -112,7 +112,9 @@ class NavigationMotionContractTest {
     @Test
     fun `页面路由统一使用视差推入`() {
         val nav = resolveSharedSource(nativeUiRoot, "navigation/NavGraph.kt").readText()
-        val navAndroid = resolveSharedSource(nativeUiRoot, "navigation/NavGraphAndroid.kt").readText()
+        val androidGraph = resolveSharedSource(nativeUiRoot, "navigation/NavGraphAndroid.kt").readText()
+        assertThat(androidGraph).contains("AndroidQuickFinder(app, navController, mainTabs, startDestination)")
+        val navAndroid = androidGraph + resolveSharedSource(nativeUiRoot, "navigation/AndroidQuickFinder.kt").readText()
         val settingsPane = source("settings/SettingsTwoPane.kt")
         val hubPane = source("hub/HubThreePane.kt")
 
@@ -195,13 +197,19 @@ class NavigationMotionContractTest {
         // 生成中输入框仍可编辑（共享浮岛外壳与智能体会话共用）。
         assertThat(chat).contains("ChatComposerIslandShell(")
         assertThat(source("chat/ComposerIslandShell.kt")).contains("enabled = true")
-        // 宽屏检视器与竖屏 93% 熏黑上滑抽屉共用同一份 RunDetailContent 与外层 HorizontalPager 大页签左右滑动。
+        // 宽屏检视器与竖屏抽屉共用单页任务，外层仍可左右滑动切换面板。
         assertThat(chat).contains("com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current")
         assertThat(chat).contains("runDockVisible = dock != null,")
         assertThat(chat).contains("actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))")
         assertThat(chat).contains("ChatInspectorCard(")
         assertThat(chat).contains("ChatPortraitObsidianDrawer(")
-        assertThat(chat).contains("RunDetailContent(")
+        assertThat(chat).contains("val taskSections = panels.taskSections(")
+        assertThat(chat).contains("taskSections.tasks()")
+        assertThat(chat).doesNotContain("RunDetailContent(")
+        val tasks = source("chat/WorkbenchTaskPanels.kt")
+        assertThat(tasks).contains("PlanTimeline(")
+        assertThat(tasks).contains("RunningSection(")
+        assertThat(tasks).doesNotContain("HorizontalPager(")
         assertThat(chat).contains("HorizontalPager(")
     }
 

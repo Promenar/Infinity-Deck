@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.AttachFile
+import com.promenar.infinity.ui.files.FileHostAction
+import com.promenar.infinity.ui.files.FileHostActionScope
+import com.promenar.infinity.ui.files.selectedItems
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +46,18 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.domain.storage.IExternalFolderManager
 import com.promenar.infinity.domain.files.FileManagerServices
+import com.promenar.infinity.domain.files.FileLocation
+import com.promenar.infinity.domain.files.FileLocationKind
+import com.promenar.infinity.data.workspace.SessionPrivateWorkspacePaths
+import com.promenar.infinity.domain.storage.ExternalFolderException
+import com.promenar.infinity.domain.storage.ExternalFolderPaths
+import com.promenar.infinity.domain.files.FileRef
+import com.promenar.infinity.domain.files.FileSearchHit
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.promenar.infinity.ui.chat.components.ExternalFoldersPanel
 import com.promenar.infinity.ui.chat.components.ResourceExplorerViewModel
 import com.promenar.infinity.ui.chat.components.ResourceExplorerWorkspaceMode
@@ -70,6 +86,36 @@ internal expect fun rememberPlatformResourceExplorerViewModel(sessionId: String)
 @Composable
 internal expect fun rememberPlatformResourceExplorerServices(sessionId: String): ResourceExplorerPlatformServices
 
+/** 画布提供工作区相对路径，文件产物也可能记录执行路径。只在本会话已有的位置中匹配。 */
+internal fun artifactLocation(path: String, locations: List<FileLocation>): FileRef? {
+    if (path.isBlank() || "://" in path) return null
+    val normalized = try {
+        ExternalFolderPaths.normalize(path)
+    } catch (_: ExternalFolderException) { return null }
+    SessionPrivateWorkspacePaths.relative(normalized)?.let { relative ->
+        val private = locations.singleOrNull { it.kind == FileLocationKind.SESSION_WORKSPACE } ?: return null
+        return if (private.accessLost || relative == "/") null else FileRef(private.id, relative)
+    }
+    if (normalized.startsWith("/mnt/")) {
+        val alias = normalized.removePrefix("/mnt/").substringBefore('/')
+        val location = locations.singleOrNull {
+            (it.kind == FileLocationKind.EXTERNAL_FOLDER || it.kind == FileLocationKind.SFTP_REMOTE) && it.title == alias
+        } ?: return null
+        val relative = normalized.removePrefix("/mnt/$alias")
+        return if (location.accessLost || relative.isEmpty()) null else FileRef(location.id, relative)
+    }
+    val match = locations.flatMap { location ->
+        listOfNotNull(location.builtinExecutionPath, location.linuxExecutionPath, location.displayPath)
+            .map { it.trimEnd('/') }
+            .filter { it.isNotEmpty() && normalized.startsWith("$it/") }
+            .map { it to location }
+    }.maxByOrNull { it.first.length }
+    val location = match?.second ?: locations.firstOrNull() ?: return null
+    if (location.accessLost) return null
+    val relative = normalized.removePrefix(match?.first.orEmpty()).trim('/')
+    return if (relative.isEmpty()) null else FileRef(location.id, "/$relative")
+}
+
 /** 会话资源管理器由统一文件组件承载。 */
 @Composable
 fun ResourceExplorerPage(
@@ -79,6 +125,7 @@ fun ResourceExplorerPage(
     sessionId: String,
     chatViewModel: ChatViewModel,
     initialFolderPath: String? = null,
+    revealArtifact: Boolean = false,
     viewModel: ResourceExplorerViewModel = rememberPlatformResourceExplorerViewModel(sessionId),
 ) {
     val platformServices = rememberPlatformResourceExplorerServices(sessionId)
@@ -93,7 +140,7 @@ fun ResourceExplorerPage(
     val loadError by viewModel.loadError.collectAsStateWithLifecycle()
     val chatState by chatViewModel.uiState.collectAsStateWithLifecycle()
     var managerOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
-    var initialPathHandled by rememberSaveable(sessionId, initialFolderPath) { mutableStateOf(false) }
+    var initialPathHandled by rememberSaveable(sessionId, initialFolderPath, revealArtifact) { mutableStateOf(false) }
 
     DisposableEffect(sessionId, viewModel) {
         viewModel.loadSession(sessionId)
@@ -110,14 +157,28 @@ fun ResourceExplorerPage(
         if (previous != null && previous != boundWorkspace) viewModel.onWorkspaceBindingChanged()
     }
     LaunchedEffect(gitRefreshKey) { controller.refresh() }
-    LaunchedEffect(sessionId, initialFolderPath, fileState.location?.id, workspaceMode) {
+    val notice = LocalInfinityNoticeController.current
+    val unavailable = inspectorWords("原文件已移动或当前工作区不可用", "Source moved or workspace unavailable")
+    LaunchedEffect(sessionId, initialFolderPath, revealArtifact, fileState.location?.id, fileState.locations, workspaceMode) {
         val path = initialFolderPath?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val location = fileState.location ?: return@LaunchedEffect
         if (!initialPathHandled && workspaceMode != ResourceExplorerWorkspaceMode.Resolving &&
             workspaceMode !is ResourceExplorerWorkspaceMode.Unavailable
         ) {
+            if (revealArtifact) {
+                val ref = artifactLocation(path, fileState.locations)
+                val item = ref?.let {
+                    try {
+                        withContext(Dispatchers.IO) { platformServices.fileManagerServices.operations.stat(it) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) { null }
+                }
+                if (item != null && item.ref == ref && !item.isDirectory) {
+                    controller.reveal(FileSearchHit(item, item.ref.path.substringBeforeLast('/').ifEmpty { "/" }))
+                } else notice?.show(InfinityNoticeSeverity.WARNING, unavailable)
+            } else controller.openLocation(location.id, path)
             initialPathHandled = true
-            controller.openLocation(location.id, path)
         }
     }
     // 导入统一走文件组件“新建 → 从设备导入…”：写入会话空间的文档由工作区索引事件自动解析，这里不再另设导入入口。
@@ -132,6 +193,20 @@ fun ResourceExplorerPage(
     } else {
         emptyList()
     }
+    val drafts = (LocalConversationExtras.current as? TouchConversationTools)?.takeIf { it.sessionId == sessionId }
+    drafts?.BindSelection { fileState.selectedItems() }
+    val draftActions = if (drafts == null) emptyList() else listOf(
+        FileHostAction(
+            id = "chat_draft", icon = Icons.Rounded.AttachFile,
+            label = inspectorWords("加入草稿", "Add to draft"),
+            appliesTo = setOf(FileHostActionScope.FILE, FileHostActionScope.FOLDER, FileHostActionScope.MULTI),
+            headerAction = true,
+            onInvoke = { items ->
+                drafts.add(items)
+                controller.clearSelection()
+            },
+        ),
+    )
     ResourceExplorerBody(
         workspaceMode = workspaceMode,
         isLoading = isLoading,
@@ -143,7 +218,7 @@ fun ResourceExplorerPage(
     ) {
         FileManagerPane(
             controller = controller,
-            host = resourceExplorerHost(onBack, onOpenGit, actions),
+            host = resourceExplorerHost(onBack, onOpenGit, actions).copy(hostActions = draftActions),
             modifier = Modifier.fillMaxSize(),
         )
     }

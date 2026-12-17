@@ -1,6 +1,11 @@
 package com.promenar.infinity.desktop.ui
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.ui.common.QuickItem
+import com.promenar.infinity.ui.common.QuickKind
+import com.promenar.infinity.ui.common.nextCommandIndex
+import com.promenar.infinity.ui.common.searchCommands
+import com.promenar.infinity.ui.common.selectedCommandIndex
 import org.junit.jupiter.api.Test
 
 class CommandSearchTest {

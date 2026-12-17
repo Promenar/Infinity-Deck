@@ -20,10 +20,10 @@ class DesktopWorkbenchPanelsTest {
 
     @Test fun `同一命令完成后只在结束组显示一次且运行坞定位跟随`() {
         val active = backgroundJobGroups(listOf(job("a", null), job("b")))
-        val before = desktopTaskBlocks(false, false, active, false, false)
+        val before = taskPanelBlocks(false, false, active, false, false)
         assertThat(before).containsExactly(DeckBlock.Running, DeckBlock.Finished).inOrder()
         assertThat(taskTarget(RunDetailTab.BACKGROUND, before)).isEqualTo(DeckBlock.Running)
-        val done = desktopTaskBlocks(false, false, backgroundJobGroups(listOf(job("a"), job("b"))), false, false)
+        val done = taskPanelBlocks(false, false, backgroundJobGroups(listOf(job("a"), job("b"))), false, false)
         assertThat(done).containsExactly(DeckBlock.Finished)
         assertThat(taskTarget(RunDetailTab.BACKGROUND, done)).isEqualTo(DeckBlock.Finished)
         assertThat(taskTarget(RunDetailTab.PLAN, done)).isNull()
@@ -50,7 +50,7 @@ class DesktopWorkbenchPanelsTest {
     }
 
     @Test fun `更多记录在固定后仍可见且完成时保留选中项`() {
-        val prefs = DesktopPanelState()
+        val prefs = TaskPanelPreferences()
         val expansion = JobExpansion()
         val active = backgroundJobGroups(listOf(job("a", null)))
         expansion.toggle("a", active)
@@ -68,8 +68,8 @@ class DesktopWorkbenchPanelsTest {
 
     @Test fun `空分组隐藏且可用项按单页顺序排列`() {
         val empty = backgroundJobGroups(emptyList())
-        assertThat(desktopTaskBlocks(false, false, empty, false, false)).isEmpty()
-        val all = desktopTaskBlocks(true, true, backgroundJobGroups(listOf(job("a", null), job("b"))), true, true)
+        assertThat(taskPanelBlocks(false, false, empty, false, false)).isEmpty()
+        val all = taskPanelBlocks(true, true, backgroundJobGroups(listOf(job("a", null), job("b"))), true, true)
         assertThat(all).containsExactlyElementsIn(DeckBlock.entries).inOrder()
     }
 
@@ -87,8 +87,8 @@ class DesktopWorkbenchPanelsTest {
         val assistant = Message("m", MessageRole.ASSISTANT, "", executionSteps =
             listOf(step, step.copy(type = "tool_result")) + (1..50).map { step.copy(id = it.toString(), toolName = "shell_exec") })
         val question = Message("u", MessageRole.USER, "新一轮")
-        assertThat(desktopAgentIds(listOf(assistant))).containsExactly("agent")
-        assertThat(desktopAgentIds(listOf(assistant, question))).isEmpty()
+        assertThat(currentTurnAgentIds(listOf(assistant))).containsExactly("agent")
+        assertThat(currentTurnAgentIds(listOf(assistant, question))).isEmpty()
     }
 
     @Test fun `桌面计划含六个步骤时不需要额外展开`() {
@@ -99,12 +99,12 @@ class DesktopWorkbenchPanelsTest {
     }
 
     @Test fun `标题优先取目标短句且不截断网址和盘符`() {
-        assertThat(desktopPlanTitle("验证各台设备的 SSH 访问：逐项核对主机名和连接结果")).isEqualTo("验证各台设备的 SSH 访问")
-        assertThat(desktopPlanTitle("Verify local access: Check each host")).isEqualTo("Verify local access")
-        assertThat(desktopPlanTitle("检查 https://example.test:8443")).isEqualTo("检查 https://example.test:8443")
-        assertThat(desktopPlanTitle("C:\\work\\draft")).isEqualTo("C:\\work\\draft")
-        assertThat(desktopPlanTitle("  处理草稿\n第二行说明")).isEqualTo("处理草稿")
-        assertThat(desktopPlanTitle("  ")).isEmpty()
+        assertThat(shortPlanTitle("验证各台设备的 SSH 访问：逐项核对主机名和连接结果")).isEqualTo("验证各台设备的 SSH 访问")
+        assertThat(shortPlanTitle("Verify local access: Check each host")).isEqualTo("Verify local access")
+        assertThat(shortPlanTitle("检查 https://example.test:8443")).isEqualTo("检查 https://example.test:8443")
+        assertThat(shortPlanTitle("C:\\work\\draft")).isEqualTo("C:\\work\\draft")
+        assertThat(shortPlanTitle("  处理草稿\n第二行说明")).isEqualTo("处理草稿")
+        assertThat(shortPlanTitle("  ")).isEmpty()
     }
 
     @Test fun `预览以叶子为单位保留其祖先并排除不可见分组`() {
@@ -113,12 +113,12 @@ class DesktopWorkbenchPanelsTest {
         val grouped = listOf(step("A", group = true), step("1", 1), step("B", group = true)) +
             listOf(step("nested", 1, true), step("2", 2), step("3", 2), step("4", 1),
                 step("5", 1), step("6", 1), step("7", 1), step("8"))
-        assertThat(desktopPlanWindow(grouped, "6", 6).map { it.id })
+        assertThat(planPreviewSteps(grouped, "6", 6).map { it.id })
             .containsExactly("B", "nested", "3", "4", "5", "6", "7", "8").inOrder()
-        assertThat(desktopPlanWindow(grouped, "1", 6).filterNot { it.isGroup }.map { it.id })
+        assertThat(planPreviewSteps(grouped, "1", 6).filterNot { it.isGroup }.map { it.id })
             .containsExactly("1", "2", "3", "4", "5", "6").inOrder()
-        assertThat(desktopPlanWindow(grouped, null, Int.MAX_VALUE)).isEqualTo(grouped)
-        assertThat(desktopPlanWindow(emptyList(), null, 6)).isEmpty()
+        assertThat(planPreviewSteps(grouped, null, Int.MAX_VALUE)).isEqualTo(grouped)
+        assertThat(planPreviewSteps(emptyList(), null, 6)).isEmpty()
     }
 
     @Test fun `长计划预览围绕当前步骤且两端不会越界`() {
@@ -131,7 +131,7 @@ class DesktopWorkbenchPanelsTest {
 
 
     @Test fun `切换面板只允许一个固定区且会话隔离`() {
-        val panels = DesktopPanelSessions()
+        val panels = TaskPanelSessions()
         val a = panels.forSession("a")
         a.pin(DeckBlock.Plan)
         a.pin(DeckBlock.Running)

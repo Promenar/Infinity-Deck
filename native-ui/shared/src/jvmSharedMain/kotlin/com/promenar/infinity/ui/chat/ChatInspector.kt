@@ -264,6 +264,8 @@ internal fun ChatInspectorCard(
                         if (page != ChatPage.Run) desktopSections?.pinned?.invoke()
                         desktopLayout.Header(page, onCollapse, desktopSections?.status)
                         if (page == ChatPage.Run) desktopSections?.pinned?.invoke()
+                    } else if (root != ChatPage.Run || effectiveTerminalSelected) {
+                        desktopSections?.pinned?.invoke()
                     }
                     CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1134,4 +1136,25 @@ internal object ChatInspectorTags {
     const val TERMINAL_EXITED_RESTART = "chat_inspector_terminal_exited_restart"
     fun tab(page: ChatPage) = "chat_inspector_tab_${page.token}"
     fun stripItem(page: ChatPage) = "chat_inspector_strip_${page.token}"
+}
+
+/** 内屏调宽与一键临时放大独立，返回时恢复最近拖动的宽度。 */
+@Composable
+internal fun rememberTouchInspectorWidth(): com.promenar.infinity.ui.common.InfinityInspectorResizeController {
+    val store = rememberInspectorStripLiftStore(sandboxed = LocalLabSandbox.current)
+    val key = "chat_inspector_touch_width"
+    var width by rememberSaveable { mutableStateOf<Int?>(null) }
+    var restored by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(store) {
+        if (!restored) {
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store?.getInt(key) }
+            if (!restored) width = saved?.takeIf { it in 320..720 }
+            restored = true
+        }
+    }
+    return com.promenar.infinity.ui.common.InfinityInspectorResizeController(width) {
+        restored = true
+        width = it
+        store?.edit { if (it == null) remove(key) else putInt(key, it) }
+    }
 }

@@ -2,37 +2,17 @@ package com.promenar.infinity.ui.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.promenar.infinity.data.model.Message
-import com.promenar.infinity.ui.chat.components.AgentActivityState
-import com.promenar.infinity.ui.chat.components.RunDetailTab
 
 /** 桌面端仅替换布局，任务详情、审批入口、导航和工具宿主继续由共享会话持有。 */
-internal interface InspectorLayout {
+internal abstract class InspectorLayout : WorkbenchTaskPanels() {
     @Composable
-    fun BindPanelShortcuts(sessionId: String, entries: List<PanelHubEntry>, terminal: (() -> Unit)?)
+    abstract fun BindPanelShortcuts(sessionId: String, entries: List<PanelHubEntry>, terminal: (() -> Unit)?)
 
     @Composable
-    fun taskSections(
-        sessionId: String?,
-        messages: List<Message>,
-        plan: TaskPanelUiState?,
-        activity: AgentActivityState?,
-        generating: Boolean,
-        startedAt: Long?,
-        openOutputs: () -> Unit,
-        requestedTab: RunDetailTab?,
-        consumeRequest: () -> Unit,
-        onContinue: () -> Unit,
-        onComplete: () -> Unit,
-        onHidePlan: () -> Unit,
-        onClearPlan: () -> Unit,
-    ): InspectorTaskSections
+    abstract fun Header(page: ChatPage?, onCollapse: () -> Unit, status: (@Composable () -> Unit)?)
 
     @Composable
-    fun Header(page: ChatPage?, onCollapse: () -> Unit, status: (@Composable () -> Unit)?)
-
-    @Composable
-    fun Navigation(entries: List<PanelHubEntry>, page: ChatPage?, select: (PanelHubEntry) -> Unit, terminal: () -> Unit)
+    abstract fun Navigation(entries: List<PanelHubEntry>, page: ChatPage?, select: (PanelHubEntry) -> Unit, terminal: () -> Unit)
 }
 
 internal class InspectorTaskSections(

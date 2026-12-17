@@ -1,10 +1,10 @@
-package com.promenar.infinity.desktop.ui
+package com.promenar.infinity.ui.common
 
 import androidx.compose.ui.graphics.vector.ImageVector
 
-internal enum class QuickKind { Chat, Room, Panel, Action }
+enum class QuickKind { Chat, Room, Panel, Action }
 
-internal data class QuickItem(
+data class QuickItem(
     val id: String,
     val title: String,
     val hint: String,
@@ -14,7 +14,7 @@ internal data class QuickItem(
 )
 
 /** 空输入只取少量历史。输入后先匹配完整目录，同分保持置顶和更新时间顺序。 */
-internal fun searchCommands(items: List<QuickItem>, query: String): List<QuickItem> {
+fun searchCommands(items: List<QuickItem>, query: String): List<QuickItem> {
     val phrase = query.trim()
     if (phrase.isEmpty()) {
         var chats = 0
@@ -43,8 +43,8 @@ internal fun searchCommands(items: List<QuickItem>, query: String): List<QuickIt
     return buckets.flatMap { it }
 }
 
-internal fun nextCommandIndex(index: Int, delta: Int, size: Int): Int =
+fun nextCommandIndex(index: Int, delta: Int, size: Int): Int =
     if (size == 0) -1 else Math.floorMod(index + delta, size)
 
-internal fun selectedCommandIndex(items: List<QuickItem>, id: String?): Int =
+fun selectedCommandIndex(items: List<QuickItem>, id: String?): Int =
     if (items.isEmpty()) -1 else items.indexOfFirst { it.id == id }.coerceAtLeast(0)

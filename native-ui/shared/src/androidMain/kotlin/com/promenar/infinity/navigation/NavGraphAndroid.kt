@@ -169,10 +169,7 @@ fun InfinityNavGraph(
     }
 
     // 页面层级导航统一用视差推入：新页整页从右缘推入，旧页左移并压暗；返回反向。内屏同样按全宽推入。
-    InfinityPageNavHost(
-        navController = navController,
-        startDestination = startDestination,
-    ) {
+    AndroidQuickFinder(app, navController, mainTabs, startDestination) {
         composablePage(NavDestinations.RECORDING_SETUP) {
             com.promenar.infinity.recording.RecordingSetupPage(onFinish = {
                 if (onboardingStore.completeRecordingSetup() || onboardingStore.state.value.step == OnboardingStep.COMPLETED) {

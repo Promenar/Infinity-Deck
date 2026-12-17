@@ -79,3 +79,13 @@ internal fun inspectorRootSwitch(before: List<ChatPage>, after: List<ChatPage>):
     if (from == to) return null
     return InspectorRootSwitch(before.toSet() - after.toSet(), inspectorTabForward(from, to))
 }
+
+internal fun ChatPage.searchAliases(): String = when (this) {
+    ChatPage.Run -> "任务 tasks plan"
+    ChatPage.Explorer -> "文件 files explorer"
+    ChatPage.Canvas -> "产物 画布 artifacts canvas"
+    ChatPage.Production -> "制作 视频 production video"
+    ChatPage.State -> "状态 state"
+    ChatPage.Git -> "Git 版本控制"
+    ChatPage.Browser -> "浏览器 browser"
+}

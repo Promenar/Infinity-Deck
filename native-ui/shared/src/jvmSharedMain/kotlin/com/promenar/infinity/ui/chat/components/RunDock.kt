@@ -249,8 +249,8 @@ internal fun RunDockScope(mode: RunDockScopeMode, modifier: Modifier = Modifier)
         modifier
             .height(RunDockScopeHeight)
             .onGloballyPositioned { if (glow != null) glow.scopeCenterInRoot = it.boundsInRoot().center }
-            .clearAndSetSemantics {}
-            .testTag(UiTags.CHAT_RUN_DOCK_SCOPE),
+            .testTag(UiTags.CHAT_RUN_DOCK_SCOPE)
+            .clearAndSetSemantics {},
     ) {
         val k = density
         val pitch = ScopeScreenSpec.PitchDp * k

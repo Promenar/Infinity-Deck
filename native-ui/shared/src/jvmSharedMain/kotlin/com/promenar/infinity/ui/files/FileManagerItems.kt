@@ -450,6 +450,8 @@ internal fun FileRow(
         animationSpec = tween(InfinityMotion.DurationShort),
         label = "fm_row_bg",
     )
+    val dragTools = (LocalConversationExtras.current as? com.promenar.infinity.ui.chat.TouchConversationTools)
+        ?.takeIf { com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current }
     val toggleLabel = stringResource(if (checked) Res.string.fm_deselect_item else Res.string.fm_select_item, item.name)
     Row(
         modifier = modifier
@@ -457,11 +459,12 @@ internal fun FileRow(
             .padding(horizontal = InfinitySpacing.Small)
             .clip(RowShape)
             .background(background)
-            .then(if (selecting) Modifier else LocalConversationExtras.current?.fileSource(item) ?: Modifier)
+            .then(dragTools?.dragHandle(item, onToggleSelection)
+                ?: if (selecting) Modifier else LocalConversationExtras.current?.fileSource(item) ?: Modifier)
             .infinityContextClickable(
                 onClick = { if (selecting) onToggleSelection() else onClick() },
-                onLongClick = if (location == null) onToggleSelection else null,
-                onLongClickLabel = if (location == null) toggleLabel else null,
+                onLongClick = if (location == null && dragTools == null) onToggleSelection else null,
+                onLongClickLabel = if (location == null && dragTools == null) toggleLabel else null,
             )
             .semantics { if (selecting) selected = checked }
             .heightIn(min = InfinitySpacing.RowTwoLineHeight)
@@ -623,17 +626,20 @@ internal fun FileTile(
         animationSpec = tween(InfinityMotion.DurationShort),
         label = "fm_tile_bg",
     )
+    val dragTools = (LocalConversationExtras.current as? com.promenar.infinity.ui.chat.TouchConversationTools)
+        ?.takeIf { com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current }
     val toggleLabel = stringResource(if (checked) Res.string.fm_deselect_item else Res.string.fm_select_item, item.name)
     Column(
         modifier = modifier
             .clip(TileShape)
             .background(tileBackground)
             .then(if (checked) Modifier.border(2.dp, scheme.primary, TileShape) else Modifier)
-            .then(if (selecting) Modifier else LocalConversationExtras.current?.fileSource(item) ?: Modifier)
+            .then(dragTools?.dragHandle(item, onToggleSelection)
+                ?: if (selecting) Modifier else LocalConversationExtras.current?.fileSource(item) ?: Modifier)
             .infinityContextClickable(
                 onClick = { if (selecting) onToggleSelection() else onClick() },
-                onLongClick = onToggleSelection,
-                onLongClickLabel = toggleLabel,
+                onLongClick = if (dragTools == null) onToggleSelection else null,
+                onLongClickLabel = if (dragTools == null) toggleLabel else null,
             )
             .semantics { if (selecting) selected = checked }
             .padding(horizontal = InfinitySpacing.Small, vertical = InfinitySpacing.Medium)

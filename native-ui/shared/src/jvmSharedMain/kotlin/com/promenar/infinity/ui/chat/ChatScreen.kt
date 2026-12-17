@@ -132,6 +132,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -891,7 +892,7 @@ private fun ChatScreenContentBody(
     // 运行坞：计划、生成、审批、后台任务与状态面板合成一行，清单收进统一任务页签，统计挂在回复下方。
     var inspectorTerminalSelected by rememberSaveable(activeSessionId) { mutableStateOf(false) }
     var requestedRunTab by remember(activeSessionId) { mutableStateOf<com.promenar.infinity.ui.chat.components.RunDetailTab?>(null) }
-    // 后台任务请求在桌面单页定位到作业分组，其他端仍打开后台子页。
+    // 从运行坞进入，定位到当前会话对应的分组。
     var handledJobsRequest by remember { mutableIntStateOf(state.backgroundJobsRequest) }
     LaunchedEffect(state.backgroundJobsRequest) {
         if (state.backgroundJobsRequest == handledJobsRequest) return@LaunchedEffect
@@ -1443,10 +1444,11 @@ private fun ChatScreenContentBody(
         var inspectorWidened by rememberSaveable { mutableStateOf(false) }
         val hostMaxWidth = maxWidth
         val inspectorResize = com.promenar.infinity.ui.common.LocalInfinityInspectorResize.current
+            ?: if (inspectorMode && !com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop) rememberTouchInspectorWidth() else null
         var draggingInspectorWidth by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
         val desktopWidthEnabled = LocalInspectorLayout.current != null
         val bodyMaxWidth = if (desktopWidthEnabled) 812.dp else InfinitySpacing.ChatMaxWidth
-        val customInspectorWidth = draggingInspectorWidth ?: inspectorResize?.persistedWidthDp?.dp
+        val customInspectorWidth = draggingInspectorWidth ?: inspectorResize?.persistedWidthDp?.dp?.takeUnless { inspectorWidened }
         val isResizingInspector = draggingInspectorWidth != null
         // 浏览器页签加宽时铺满会话区，只留左侧一条边距，再按一次恢复；桌面端支持拖拽自定义宽度并持久化记忆。
         val inspectorWidth = if (inspectorWidened && inspectorRoot == ChatPage.Browser) hostMaxWidth - BrowserMaximizedInset
@@ -1461,7 +1463,7 @@ private fun ChatScreenContentBody(
         val inspectorDockedOpen = inspectorRoot != null && !inspectorFloats
         val inspectorOverlayOpen = inspectorRoot != null && inspectorFloats
         val restoredWidth = com.promenar.infinity.ui.common.resolveDesktopInspectorWidth(
-            hostMaxWidth, 376.dp.takeIf { desktopWidthEnabled }, widened = false,
+            hostMaxWidth, inspectorResize?.persistedWidthDp?.dp ?: 376.dp.takeIf { desktopWidthEnabled }, widened = false,
         )
         val canRestoreToDocked = inspectorWidened &&
             com.promenar.infinity.ui.common.infinityInspectorCanDock(maxWidth, restoredWidth)
@@ -1488,10 +1490,13 @@ private fun ChatScreenContentBody(
             label = "chat_strip_inset",
         )
         val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current
-        // 移动端沿用运行坞的临时显示规则。桌面计划独立折叠，保留完整清单供回看。
+        // 工作台可回看已完成的清单。运行坞按原有节奏自动收起。
         val sidePlan = taskPanel?.takeIf { planBarVisible && it.totalCount > 0 }
         val desktopLayout = LocalInspectorLayout.current.takeIf { inspectorMode }
-        val desktopSections = desktopLayout?.taskSections(
+        val panels = desktopLayout ?: remember { WorkbenchTaskPanels() }
+        val taskSections = panels.taskSections(
+            canPin = inspectorMode,
+            compactHeight = !inspectorMode && (maxHeight < 785.dp || density.fontScale > 1.1f),
             sessionId = activeSessionId,
             messages = if (uiState.session?.id == activeSessionId) uiState.messages else emptyList(),
             plan = taskPanel?.takeIf { it.totalCount > 0 },
@@ -1513,8 +1518,7 @@ private fun ChatScreenContentBody(
         val sideCandidates = canvasSession?.candidates.orEmpty()
         val sideBoard = state.stateBoard?.takeIf { it.board != null }
         // 任务面板完整展示本会话持久保留的任务与定时记录，不受 RunDock 10 分钟静默窗口隐藏。
-        val hasRunContent = desktopSections?.hasContent
-            ?: (sidePlan != null || sideBoard != null || agentActivity?.isEmpty == false || uiState.isGenerating)
+        val hasRunContent = taskSections.hasContent
         // 功能面板统一入口：窄窗口顶栏按钮与宽窗口检视器页签、边缘条共用这一份条目，排序与可用性一致。
         // 画布与状态面板在本会话被 Agent 调用过后保持可用，内容清空也不再回到“未使用”。
         var hubUsedToken by rememberSaveable(activeSessionId) { mutableStateOf("") }
@@ -1592,6 +1596,19 @@ private fun ChatScreenContentBody(
         }
         if (desktopLayout != null && activeSessionId != null) {
             desktopLayout.BindPanelShortcuts(activeSessionId, stripEntries, openTerminalOnDesktop)
+        } else if (activeSessionId != null) {
+            val finder = com.promenar.infinity.ui.common.LocalTouchQuickFind.current
+            if (finder != null) {
+                val shortcuts = stripEntries.filter { it.available }.sortedBy { it.page.ordinal }.map {
+                    com.promenar.infinity.ui.common.QuickItem(
+                        it.page.token, it.page.inspectorTabLabel(), inspectorWords("当前会话", "This chat"),
+                        com.promenar.infinity.ui.common.QuickKind.Panel, it.page.searchAliases(), it.page.hubIcon,
+                    )
+                }
+                finder.BindPanels(activeSessionId, shortcuts) { id ->
+                    stripEntries.firstOrNull { it.available && it.page.token == id }?.onOpen?.invoke()
+                }
+            }
         }
         // 会话列表把自己录进背景来源：仅在毛玻璃材质下启用录制；环境光省电档跳过背景录制，顶栏/悬浮检视器/胶囊条/浮岛同步切至实底。
         val composerSurface = LocalInfinityMotionStyles.current.surface
@@ -1655,30 +1672,12 @@ private fun ChatScreenContentBody(
                                 },
                                 hasRunContent = hasRunContent,
                             ) {
-                                if (desktopSections != null) {
-                                    desktopSections.tasks()
-                                } else key(state.backgroundJobsRequest, requestedRunTab) {
-                                    val tab = requestedRunTab ?: com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND
-                                        .takeIf { state.backgroundJobsRequest > 0 }
-                                    com.promenar.infinity.ui.chat.components.RunDetailContent(
-                                        initialTab = tab,
-                                        plan = sidePlan,
-                                        isGenerating = uiState.isGenerating,
-                                        turnStartedAt = turnStartedAt,
-                                        activity = agentActivity,
-                                        // 独立“状态”大页签已常驻底栏，任务页签内不再重复嵌套 STATE 子页签。
-                                        stateBoard = null,
-                                        onDismiss = {
-                                            if (collapseOnAction) actions.onSetInspectorPages(emptyList())
-                                        },
-                                        onContinue = actions.onContinueTask,
-                                        onComplete = actions.onCompleteTask,
-                                        onHidePlan = { hiddenPlanSignature = sidePlan?.visibilitySignature() },
-                                        onClearPlan = actions.onClearCompletedTask,
-                                        onEditState = actions.onEditState,
-                                        onRemoveState = actions.onRemoveState,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                Column(Modifier.fillMaxSize()) {
+                                    if (desktopLayout == null) {
+                                        TaskPanelHeader(taskSections.status) { actions.onSetInspectorPages(emptyList()) }
+                                        if (inspectorMode) taskSections.pinned()
+                                    }
+                                    Box(Modifier.weight(1f).fillMaxWidth()) { taskSections.tasks() }
                                 }
                             }
                             ChatPage.Canvas -> if (sideArtifacts.isEmpty() && sideCandidates.isEmpty()) {
@@ -2833,12 +2832,11 @@ private fun ChatScreenContentBody(
                         }
                         ChatInspectorCard(
                             root = shownRoot,
-                            desktopSections = desktopSections,
+                            desktopSections = taskSections,
                             entries = inspectorEntries,
                             widened = inspectorWidened,
                             onToggleWiden = {
                                 draggingInspectorWidth = null
-                                inspectorResize?.onPersistWidthDp(null)
                                 inspectorWidened = !inspectorWidened
                             },
                             onCollapse = {
@@ -3777,6 +3775,7 @@ internal fun ChatTopBar(
     val runModeAnchor = LocalChatPopoverAnchors.current?.runMode
     val runModeChipAnchor = rememberInfinityPopoverAnchor()
     val menuAnchor = rememberInfinityPopoverAnchor()
+    val finder = com.promenar.infinity.ui.common.LocalTouchQuickFind.current
     
     val dividerAlpha by animateFloatAsState(
         targetValue = if (showDivider) 1f else 0f,
@@ -3969,6 +3968,13 @@ internal fun ChatTopBar(
                     if (touchLock.enabled) TouchLockButton(onLock = touchLock.onLock, iconSize = 22.dp, tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
+            if (finder != null && com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current) {
+                InfinityIconButton(
+                    icon = Icons.Rounded.Search, contentDescription = inspectorWords("快速查找", "Quick find"),
+                    modifier = Modifier.size(48.dp).testTag("chat_quick_find"),
+                    onClick = { finder.visible = true },
+                )
+            }
             if (panelHub != null) PanelHubButton(panelHub)
             Box(Modifier.infinityPopoverAnchor(menuAnchor)) {
                 InfinityIconButton(
@@ -3989,6 +3995,14 @@ internal fun ChatTopBar(
                     onDismissRequest = { showMenu = false },
                     minWidth = 190.dp,
                 ) {
+                    if (finder != null && !com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current) {
+                        InfinityMenuItem(
+                            text = { Text(inspectorWords("快速查找", "Quick find")) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            modifier = Modifier.testTag("chat_quick_find"),
+                            onClick = { showMenu = false; finder.visible = true },
+                        )
+                    }
                     InfinityMenuItem(
                         leadingIcon = {
                             Icon(

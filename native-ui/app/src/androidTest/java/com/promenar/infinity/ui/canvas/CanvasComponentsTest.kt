@@ -22,8 +22,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.canvas_version
+import com.promenar.infinity.resources.canvas_card_newer
+import com.promenar.infinity.resources.canvas_history_version
+import com.promenar.infinity.resources.canvas_follow_latest
+import org.jetbrains.compose.resources.stringResource
 import com.promenar.infinity.data.canvas.CanvasMetadata
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTheme
@@ -36,7 +40,6 @@ class CanvasComponentsTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
     private val canvas = CanvasMetadata(
         id = "canvas-test-dashboard",
         title = "经营看板",
@@ -49,9 +52,13 @@ class CanvasComponentsTest {
 
     @Test
     fun cardShowsInvocationVersionAndLatestPreviewWithoutAWebView() {
+        lateinit var version: String
+        lateinit var newer: String
         var opened = false
         rule.setContent {
             InfinityTheme {
+                version = stringResource(Res.string.canvas_version, 1)
+                newer = stringResource(Res.string.canvas_card_newer, 3)
                 CanvasCard(
                     metadata = canvas,
                     version = 1,
@@ -63,8 +70,8 @@ class CanvasComponentsTest {
         }
 
         rule.onNodeWithText(canvas.title).assertIsDisplayed()
-        rule.onNodeWithText(resources.getString(R.string.canvas_version, 1)).assertIsDisplayed()
-        rule.onNodeWithText(resources.getString(R.string.canvas_card_newer, 3)).assertIsDisplayed()
+        rule.onNodeWithText(version).assertIsDisplayed()
+        rule.onNodeWithText(newer).assertIsDisplayed()
         // 卡片可点击会合并子节点语义，预览节点只在未合并树中可寻址。
         rule.onNodeWithTag(UiTags.CANVAS_PREVIEW, useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.CANVAS_CARD)
@@ -111,11 +118,15 @@ class CanvasComponentsTest {
 
     @Test
     fun historySelectorRemainsReachableAtLargeFontAndNarrowWidth() {
+        lateinit var history: String
+        lateinit var follow: String
         var selected: Int? = null
         rule.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.3f)) {
                 InfinityTheme {
+                    history = stringResource(Res.string.canvas_history_version, 1)
+                    follow = stringResource(Res.string.canvas_follow_latest, 3)
                     var selectedVersion by remember { mutableStateOf<Int?>(null) }
                     Box(Modifier.width(360.dp)) {
                         CanvasFullscreenContent(
@@ -139,16 +150,16 @@ class CanvasComponentsTest {
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
             .performClick()
-        rule.onNodeWithText(resources.getString(R.string.canvas_history_version, 1))
+        rule.onNodeWithText(history)
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
             .performClick()
-        rule.onNodeWithText(resources.getString(R.string.canvas_history_version, 1)).assertIsDisplayed()
+        rule.onNodeWithText(history).assertIsDisplayed()
         rule.runOnIdle { assertEquals(1, selected) }
 
         rule.onNodeWithTag(UiTags.CANVAS_VERSION_SELECTOR).performClick()
-        rule.onNodeWithText(resources.getString(R.string.canvas_follow_latest, 3)).performClick()
-        rule.onNodeWithText(resources.getString(R.string.canvas_follow_latest, 3)).assertIsDisplayed()
+        rule.onNodeWithText(follow).performClick()
+        rule.onNodeWithText(follow).assertIsDisplayed()
         rule.runOnIdle { assertEquals(null, selected) }
     }
 }

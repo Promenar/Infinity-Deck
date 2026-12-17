@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import com.promenar.infinity.data.artifact.ArtifactOrigin
+import com.promenar.infinity.ui.chat.ArtifactInvocation
+import com.promenar.infinity.ui.chat.CanvasInvocation
+import com.promenar.infinity.ui.chat.LocalConversationExtras
+import com.promenar.infinity.ui.chat.TouchConversationTools
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.rememberScrollState
@@ -177,6 +182,8 @@ internal fun ArtifactsContent(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { pageIndex ->
             val pageFilter = filterValues[pageIndex]
+            val tools = LocalConversationExtras.current as? TouchConversationTools
+            val session = LocalCanvasSession.current?.takeIf { it.sessionId == tools?.sessionId }
             val view = artifactSections(artifacts, pageFilter, candidates.size)
             LazyColumn(
                 modifier = Modifier
@@ -205,6 +212,21 @@ internal fun ArtifactsContent(
                 view.sections.forEach { section ->
                     item(key = "section-${section.kind}") {
                         SectionHeader(stringResource(section.kind.sectionResource), section.items.size.toString())
+                    }
+                    if (tools != null && session != null) {
+                        items(count = section.items.size, key = { "output-" + section.items[it].id }) { index ->
+                            val artifact = section.items[index]
+                            Box(Modifier.padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small)) {
+                                if (artifact.origin == ArtifactOrigin.CANVAS) {
+                                    tools.Page(session, CanvasInvocation(artifact.id, artifact.title, artifact.currentVersion))
+                                } else {
+                                    tools.FilePreview(session, ArtifactInvocation(
+                                        artifact.id, artifact.title, artifact.kind, artifact.currentVersion,
+                                    ))
+                                }
+                            }
+                        }
+                    } else item(key = "rows-${section.kind}") {
                         Surface(
                             shape = InfinityShapeTokens.Large,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,

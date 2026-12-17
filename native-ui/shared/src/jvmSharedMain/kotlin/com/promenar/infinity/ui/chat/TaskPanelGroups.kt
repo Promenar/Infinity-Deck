@@ -11,7 +11,7 @@ import com.promenar.infinity.ui.chat.components.RunDetailTab
 internal enum class DeckBlock { Plan, Agents, Running, Finished, Schedules, Artifacts }
 
 /** 会话命令只来自作业记录。消息仅为尚在本轮的子代理提供批次标识。 */
-internal fun desktopAgentIds(messages: List<Message>): List<String> =
+internal fun currentTurnAgentIds(messages: List<Message>): List<String> =
     messages.asReversed().asSequence()
         .takeWhile { it.role != MessageRole.USER }
         .filter { it.role == MessageRole.ASSISTANT }
@@ -19,7 +19,7 @@ internal fun desktopAgentIds(messages: List<Message>): List<String> =
         .filter { it.type == "tool_call" && inferredToolName(it) == SubagentLimits.TOOL_NAME }
         .map { it.id }.distinct().toList().asReversed()
 
-internal fun desktopTaskBlocks(
+internal fun taskPanelBlocks(
     plan: Boolean,
     agents: Boolean,
     jobs: BackgroundJobGroups,
@@ -49,13 +49,6 @@ internal fun taskTarget(
     else -> null
 }
 
-internal fun DeckBlock.previewCount(fixed: Boolean, alone: Boolean): Int = when {
-    this == DeckBlock.Plan -> 6
-    fixed -> 2
-    this == DeckBlock.Finished -> if (alone) 8 else 5
-    else -> 3
-}
-
 internal fun BackgroundJob.requiresAttention(): Boolean = when (state) {
     BackgroundJobState.EXITED -> exitCode != null && exitCode != 0
     BackgroundJobState.FAILED, BackgroundJobState.TIMED_OUT, BackgroundJobState.INTERRUPTED -> true
@@ -69,19 +62,20 @@ internal fun planPreviewRange(size: Int, current: Int, limit: Int): IntRange {
 }
 
 /** 只识别明确的标题分隔符。未分段的目标由单行排版省略，详情保留原文。 */
-internal fun desktopPlanTitle(goal: String): String {
+internal fun shortPlanTitle(goal: String): String {
     val line = goal.trim().lineSequence().first()
     val prefix = line.substringBefore('：').substringBefore(": ").trimEnd()
     return prefix.takeIf { it.length >= 3 } ?: line
 }
 
 /** 完成计数与预览都只计叶子，保留入选步骤的分组路径。 */
-internal fun desktopPlanWindow(steps: List<TaskPanelStep>, current: String?, limit: Int): List<TaskPanelStep> {
+internal fun planPreviewSteps(steps: List<TaskPanelStep>, current: String?, limit: Int): List<TaskPanelStep> {
     val leaves = steps.filterNot { it.isGroup }
     if (leaves.size <= limit) return steps
     val range = planPreviewRange(leaves.size, leaves.indexOfFirst { it.id == current }, limit)
     val visible = mutableListOf<TaskPanelStep>()
-    var depth = Int.MAX_VALUE
+    // 逆向扫描要先遇到入选的叶子，才能把更浅的分组认作祖先。
+    var depth = 0
     var index = leaves.size
     for (step in steps.asReversed()) {
         if (step.isGroup) {
@@ -93,4 +87,17 @@ internal fun desktopPlanWindow(steps: List<TaskPanelStep>, current: String?, lim
         depth = step.depth
     }
     return visible.asReversed()
+}
+
+internal fun DeckBlock.previewCount(fixed: Boolean, alone: Boolean): Int = when {
+    this == DeckBlock.Plan -> 6
+    fixed -> 2
+    this == DeckBlock.Finished -> if (alone) 8 else 5
+    else -> 3
+}
+
+internal fun DeckBlock.mobilePreviewCount(compactHeight: Boolean): Int = when (this) {
+    DeckBlock.Plan -> if (compactHeight) 4 else 6
+    DeckBlock.Artifacts -> 2
+    else -> 3
 }

@@ -742,7 +742,8 @@ private fun SharedChatRouteBody(
     val popoverAnchors = remember { ChatPopoverAnchors() }
     val wideWindow = rememberInfinityWideWindow()
     // 媒体不可用占位请求定位的工作区目录；资源管理器打开后消费。
-    var workspaceLocatePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var revealArtifact by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var workspaceLocatePath by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var queuedOverlayToken by rememberSaveable { mutableStateOf<String?>(null) }
     var chatPagesToken by rememberSaveable(sessionId) { mutableStateOf("") }
     var wideInspectorRestored by rememberSaveable(sessionId) { mutableStateOf(false) }
@@ -821,11 +822,14 @@ private fun SharedChatRouteBody(
         if (draftConsumptionEpoch > 0L) selectedImageUriStrings = emptyList()
     }
     // 已选图片只在界面持有；同步给 ViewModel，编辑排队消息前据此确认输入区为空。
-    LaunchedEffect(selectedImageUriStrings) {
+    LaunchedEffect(sessionId, loadedSessionId, selectedImageUriStrings) {
+        // 快查切换时，旧会话可能尚未完成草稿保存。
+        if (loadedSessionId != sessionId) return@LaunchedEffect
         chatViewModel.updateComposerImages(selectedImageUriStrings.map(::parsePlatformChatUri))
     }
     val restoredDraftImages by chatViewModel.restoredDraftImages.collectAsStateWithLifecycle()
-    LaunchedEffect(restoredDraftImages) {
+    LaunchedEffect(sessionId, loadedSessionId, restoredDraftImages) {
+        if (loadedSessionId != sessionId) return@LaunchedEffect
         // 发送被回滚时把图片放回输入框；用户已重新选择图片则保留新的选择。
         restoredDraftImages?.let { uris ->
             if (selectedImageUriStrings.isEmpty()) selectedImageUriStrings = uris
@@ -1200,6 +1204,7 @@ private fun SharedChatRouteBody(
         onInsertText = { text -> chatViewModel.appendCanvasText(sessionId, text) },
         onOpenList = { openChatPage(ChatPage.Canvas) },
         onRevealInWorkspace = { path ->
+            revealArtifact = true
             workspaceLocatePath = path
             openChatPage(ChatPage.Explorer)
         },
@@ -1261,6 +1266,7 @@ private fun SharedChatRouteBody(
                     sessionId = sessionId,
                     chatViewModel = chatViewModel,
                     initialFolderPath = workspaceLocatePath,
+                    revealArtifact = revealArtifact,
                 )
                 ChatPage.Git -> GitChangesPage(
                     sessionId = sessionId,
@@ -1446,7 +1452,27 @@ private fun SharedChatRouteBody(
                     }
                     true
                 }
-                LocalConversationExtras.current?.BindDrop(dropEnabled, terminalWorkspaceDir, receiveFiles)
+                val extras = LocalConversationExtras.current
+                if (extras is TouchConversationTools && extras.sessionId == sessionId) {
+                    extras.BindDraft(
+                        draftImages = latestSelectedImages,
+                        active = dropEnabled && uiState.session?.id == sessionId,
+                        workspace = boundWorkspaceId, refresh = workspaceRefresh,
+                        linux = runModeState?.currentMode == SessionRunMode.LINUX, tools = toolsEnabled,
+                    ) { picked ->
+                        if (picked.images.isNotEmpty()) {
+                            selectedImageUriStrings = (latestSelectedImages + picked.images).distinct()
+                        }
+                        if (picked.documents.isNotEmpty()) chatViewModel.addDraftDocuments(picked.documents)
+                        if (picked.imports.isNotEmpty()) {
+                            chatViewModel.importFullContextDocuments(picked.imports.map(::parsePlatformChatUri))
+                        }
+                        if (picked.paths.isNotEmpty()) {
+                            chatViewModel.updateInputText(appendDroppedPathsToDraft(chatViewModel.inputText.value, picked.paths))
+                        }
+                        if (!hostInspector) setChatPages(emptyList())
+                    }
+                } else extras?.BindDrop(dropEnabled, terminalWorkspaceDir, receiveFiles)
                 RegisterDesktopDropTarget(
                     enabled = dropEnabled,
                     priority = 10,
@@ -1581,6 +1607,7 @@ private fun SharedChatRouteBody(
                         onSetInspectorPages = setChatPages,
                         onInspectorBack = closeTopChatPage,
                         onLocateWorkspacePath = { path ->
+                            revealArtifact = false
                             workspaceLocatePath = path
                             openChatPage(ChatPage.Explorer)
                         },

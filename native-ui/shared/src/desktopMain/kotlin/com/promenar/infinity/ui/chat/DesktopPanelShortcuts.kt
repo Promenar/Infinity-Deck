@@ -38,15 +38,7 @@ internal fun DesktopPanelShortcuts.Bind(
     val active = rememberUpdatedState(entries)
     val terminal = rememberUpdatedState(openTerminal)
     val panels = entries.filter { it.available }.sortedBy { it.page.ordinal }.map {
-        val alias = when (it.page) {
-            ChatPage.Run -> "任务 tasks plan"
-            ChatPage.Explorer -> "文件 files explorer"
-            ChatPage.Canvas -> "产物 画布 artifacts canvas"
-            ChatPage.Production -> "制作 视频 production video"
-            ChatPage.State -> "状态 state"
-            ChatPage.Git -> "Git 版本控制"
-            ChatPage.Browser -> "浏览器 browser"
-        }
+        val alias = it.page.searchAliases()
         DesktopPanelShortcut(it.page.token, it.page.inspectorTabLabel(), it.page.hubIcon, alias)
     } + if (openTerminal != null) {
         listOf(DesktopPanelShortcut("terminal", inspectorTerminalTabLabel(), InspectorTerminalIcon, "终端 terminal shell"))

@@ -271,6 +271,8 @@ fun AgentHubScreen(
         }
         var agentToDelete by remember { mutableStateOf<String?>(null) }
         var pendingDeleteSessionId by remember { mutableStateOf<String?>(null) }
+        val finder = com.promenar.infinity.ui.common.LocalTouchQuickFind.current
+        finder?.BindDirectory(openChat, onNavigateToAgentEdit)
         var searchActive by rememberSaveable { mutableStateOf(false) }
         var showStartupIssues by remember { mutableStateOf(false) }
 
@@ -289,7 +291,9 @@ fun AgentHubScreen(
         )
         val actions = AgentHubScreenActions(
             onSearch = viewModel::updateSearchQuery,
-            onSearchActiveChange = { searchActive = it },
+            onSearchActiveChange = {
+                if (it && finder != null) finder.visible = true else searchActive = it
+            },
             onRequestAdd = { showAddDialog = true },
             onCancelAdd = { showAddDialog = false },
             onCreateAgent = { name, type, model, systemPrompt ->
@@ -873,7 +877,9 @@ internal fun AgentHubScreenContent(
                             searchActive = state.searchActive,
                             query = state.searchQuery,
                             onQueryChange = actions.onSearch,
-                            onSearchActiveChange = actions.onSearchActiveChange.takeIf { state.displayAgents.isNotEmpty() },
+                            onSearchActiveChange = actions.onSearchActiveChange.takeIf {
+                                com.promenar.infinity.ui.common.LocalTouchQuickFind.current != null || state.displayAgents.isNotEmpty()
+                            },
                             searchFieldTag = UiTags.HUB_SEARCH,
                         ) { create() }
                     }

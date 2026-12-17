@@ -96,7 +96,7 @@ internal val InfinityInspectorDragMinWidth = 320.dp
 internal val InfinityInspectorDragMaxWidth = 720.dp
 internal val InfinityInspectorDragMinMainWidth = 360.dp
 
-/** 桌面端可拖拽调宽检视器的持久化控制器；移动端保持 null（继续使用二档固定分栏与悬浮抽屉）。 */
+/** 可拖拽调宽检视器的持久化控制器。桌面由宿主提供，触控端在宽窗会话中按需创建。 */
 @Stable
 data class InfinityInspectorResizeController(
     val persistedWidthDp: Int?,
@@ -124,8 +124,8 @@ fun resolveDesktopInspectorWidth(
 }
 
 /**
- * 桌面端右侧检视器左缘拖拽调宽手柄：
- * - 10dp 宽透明交互热区，悬停显示左右调整光标与细微抓手高光；
+ * 宽屏检视器边缘拖拽调宽手柄：
+ * - 桌面 10dp、触控 14dp 宽透明交互热区，悬停显示左右调整光标与细微抓手高光；
  * - 使用窗口根坐标（`localToRoot`）计算位移，避免手柄随分栏移动产生反馈抖动；
  * - 双击分隔条一键还原默认宽度。
  */
@@ -166,7 +166,7 @@ internal fun InfinityInspectorResizeHandle(
 
     Box(
         modifier = modifier
-            .width(10.dp)
+            .width(if (isDesktop) 10.dp else 14.dp)
             .fillMaxHeight()
             .semantics { contentDescription = if (startPane) "拖动调整会话目录宽度，双击重置默认宽度" else "拖动调整右侧检视器宽度，双击重置默认宽度" }
             .testTag(if (startPane) "lab_directory_resize" else InfinityPaneTags.INSPECTOR_RESIZE_HANDLE)

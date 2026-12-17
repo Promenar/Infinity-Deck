@@ -3,6 +3,7 @@ package com.promenar.infinity.ui.chat
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -184,16 +186,30 @@ fun ChatRoute(
         )
     }
 
-    SharedChatRoute(
-        sessionId = sessionId,
-        host = host,
-        onNavigateBack = onNavigateBack,
-        onNavigateToSession = onNavigateToSession,
-        onOpenDefaultModels = onOpenDefaultModels,
-        onOpenKnowledgeGraph = onOpenKnowledgeGraph,
-        onOpenSubagent = onOpenSubagent,
-        onOpenTailscaleSettings = onOpenTailscaleSettings,
-    )
+    key(sessionId) {
+        com.promenar.infinity.ui.common.LocalTouchQuickFind.current?.BindChat(sessionId, onNavigateToSession)
+        val tools = remember(application, sessionId) {
+            val reader = com.promenar.infinity.data.document.FullContextDocumentReader(application.contentResolver)
+            TouchConversationTools(sessionId, application.fileManagerServices, host.sessionArtifacts) { uri ->
+                reader.read(Uri.parse(uri))
+            }
+        }
+        val exportSnapshot = rememberSnapshotExporter(sessionId, host)
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalConversationExtras provides tools, LocalExportSnapshot provides exportSnapshot,
+        ) {
+            SharedChatRoute(
+                sessionId = sessionId,
+                host = host,
+                onNavigateBack = onNavigateBack,
+                onNavigateToSession = onNavigateToSession,
+                onOpenDefaultModels = onOpenDefaultModels,
+                onOpenKnowledgeGraph = onOpenKnowledgeGraph,
+                onOpenSubagent = onOpenSubagent,
+                onOpenTailscaleSettings = onOpenTailscaleSettings,
+            )
+        }
+    }
 }
 
 @Composable
@@ -413,3 +429,68 @@ private fun rememberAndroidNotificationPermission(
 @Composable
 fun ChatScreen(sessionId: String, onNavigateBack: () -> Unit = {}) =
     ChatRoute(sessionId, onNavigateBack)
+
+/** 整个会话共用一个系统保存入口，避免懒列表回收卡片后丢失回调。 */
+@Composable
+private fun rememberSnapshotExporter(sessionId: String, host: ChatRouteHost): (ArtifactExport) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val notice = com.promenar.infinity.ui.common.LocalInfinityNoticeController.current
+    val failed = inspectorWords("无法保存此版本", "Could not save this version")
+    val saved = inspectorWords("已保存此版本", "Version saved")
+    var pending by rememberSaveable(sessionId) { mutableStateOf<android.os.Bundle?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val copy = pending
+        pending = null
+        val target = result.data?.data
+        if (copy != null && result.resultCode == android.app.Activity.RESULT_OK && target?.scheme == "content") {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val id = checkNotNull(copy.getString("id"))
+                        val version = copy.getInt("version")
+                        check(copy.getString("session") == sessionId && version > 0)
+                        // 先确认快照仍是选中的那一版，且已成功打开，再打开目标写入。
+                        val input = if (copy.getBoolean("page")) {
+                            val snapshot = checkNotNull(host.canvasStore.readPreviewHtml(sessionId, id, version))
+                            check(snapshot.version == version)
+                            snapshot.html.byteInputStream()
+                        } else {
+                            val snapshot = checkNotNull(host.sessionArtifacts.readFile(sessionId, id, version))
+                            check(snapshot.version == version)
+                            snapshot.file.inputStream()
+                        }
+                        input.use { source ->
+                            checkNotNull(context.contentResolver.openOutputStream(target, "wt")).use { source.copyTo(it) }
+                        }
+                    }
+                    notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.SUCCESS, saved)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.ERROR, failed)
+                }
+            }
+        }
+    }
+    return { data ->
+        if (pending == null) {
+            pending = android.os.Bundle().apply {
+                putString("session", sessionId)
+                putString("id", data.id)
+                putInt("version", data.version)
+                putBoolean("page", data.isPage)
+            }
+            try {
+                launcher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    type = data.mime
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    putExtra(Intent.EXTRA_TITLE, data.name.substringAfterLast('/').substringAfterLast('\\'))
+                })
+            } catch (_: android.content.ActivityNotFoundException) {
+                pending = null
+                notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.ERROR, failed)
+            }
+        }
+    }
+}
