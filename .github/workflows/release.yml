@@ -263,6 +263,10 @@ jobs:
           chmod +x gradlew
           ./gradlew --stacktrace -Pinfinity.deviceE2eAbi="x86_64" \
             :app:assembleSideloadMinifiedTest :blackbox-fixture:assembleDebug --console=plain
+          # 后续步骤设置 INFINITY_MINIFIED_SKIP_BUILD=true 不再调用 Gradle；
+          # 立即停止 Gradle 与 Kotlin 守护进程，在启动 API 36 模拟器前归还约 9 GiB 内存，防止 16 GiB Runner 被 OOM 终止。
+          ./gradlew --stop || true
+          pkill -f 'org\.jetbrains\.kotlin\.daemon\.KotlinCompileDaemon' || true
 
       - name: 运行 Release 等价 minifiedTest 黑盒 smoke
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0

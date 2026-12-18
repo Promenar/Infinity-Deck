@@ -446,6 +446,12 @@ require_file "${APP_APK}"
 require_file "${APP_TEST_APK}"
 require_file "${MAIN_ACTIVITY_TEST_APK}"
 
+if [[ "${CI:-}" == "true" ]]; then
+    # CI Runner 上 APK 已全部构建完毕，释放常驻 Gradle 与 Kotlin 守护进程内存以保障后续模拟器测试稳定。
+    ./gradlew --stop || true
+    pkill -f 'org\.jetbrains\.kotlin\.daemon\.KotlinCompileDaemon' || true
+fi
+
 adb wait-for-device
 capture_rotation_state
 adb shell pm uninstall "${TARGET_PACKAGE}" >/dev/null 2>&1 || true

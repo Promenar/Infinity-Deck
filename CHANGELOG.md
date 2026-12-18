@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.133.3-beta] - 2026-12-18
+
+- **修复云端发行流水线设备回归编译与模拟器内存释放**：
+  - 在 `native-ui/mainactivity-e2e/build.gradle.kts` 补充 `compileOnly(project(":shared"))`，修复业务模型迁入 `:shared` 模块后独立测试模块 `:mainactivity-e2e:compileDeviceTestKotlin` 缺失编译期符号的问题（保持测试 APK 不重复打入 `:shared` DEX）；
+  - 在 `native-ui/gradle.properties` 为 Gradle 与 Kotlin 守护进程开启 `-XX:+UseG1GC -XX:G1PeriodicGCInterval=15000`，并在 CI 侧 `minified-blackbox` 与 `android-device-core-e2e.sh` 完成 APK 构建后显式停止 Gradle 与 Kotlin 守护进程，在启动/运行模拟器测试前归还全部编译期内存，消除 16 GiB Runner 启动 API 36 模拟器时触发宿主内存终止。
+
 ## [0.133.2-beta] - 2026-12-18
 
 - **修复云端发行流水线全量冷编译 `:shared:compileAndroidMain` 堆溢出**：
