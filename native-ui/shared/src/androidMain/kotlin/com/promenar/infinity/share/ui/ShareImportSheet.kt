@@ -495,7 +495,7 @@ private fun ShareImportNote(state: ShareImportUiState) {
             R.string.share_import_ext_note_kb,
             state.knowledgeFolder?.let { knowledgeFolderLabel(it.path) } ?: stringResource(R.string.share_import_ext_kb_root),
         )
-        null -> return
+        ShareTargetKind.RecordingHotwords, null -> return
     }
     Surface(
         shape = RoundedCornerShape(12.dp),

@@ -61,13 +61,19 @@ data class ShareImportBatchResult(val items: List<ShareImportItem>) {
     val rejected: List<ShareImportItem> get() = items.filter { it.status == ShareImportStatus.Rejected }
 }
 
+data class ShareHotwordPayload(
+    val sourceLabel: String,
+    val rawText: String,
+    val truncated: Boolean = false,
+)
+
 data class ShareImportTarget(
     val workspaceRootUuid: String,
     val label: String,
     val kind: ShareTargetKind,
 )
 
-enum class ShareTargetKind { CurrentSession, OtherSession, Linux, KnowledgeBase }
+enum class ShareTargetKind { CurrentSession, OtherSession, Linux, KnowledgeBase, RecordingHotwords }
 
 /** 用户在导入面板上选定的落点；“其他会话”只能来自用户在会话列表里的手动选择。 */
 sealed interface ShareImportDestination {
@@ -94,6 +100,11 @@ sealed interface ShareImportDestination {
         val displayPath: String,
     ) : ShareImportDestination {
         override val kind get() = ShareTargetKind.KnowledgeBase
+    }
+
+    /** 只提取分享正文，交给录音热词候选确认流程。 */
+    data object RecordingHotwords : ShareImportDestination {
+        override val kind = ShareTargetKind.RecordingHotwords
     }
 }
 

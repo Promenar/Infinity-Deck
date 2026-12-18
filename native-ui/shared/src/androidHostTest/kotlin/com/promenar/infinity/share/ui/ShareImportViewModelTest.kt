@@ -5,6 +5,7 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ShareIntentQueue
 import com.promenar.infinity.ShareLease
 import com.promenar.infinity.ShareRequest
+import com.promenar.infinity.share.core.ShareHotwordPayload
 import com.promenar.infinity.share.core.ShareImportBatchResult
 import com.promenar.infinity.share.core.ShareImportItem
 import com.promenar.infinity.share.core.ShareImportStatus
@@ -405,11 +406,140 @@ class ShareImportViewModelTest {
         assertThat(fallback.viewModel.state.value.selectedKind).isEqualTo(ShareTargetKind.CurrentSession)
     }
 
-    private fun selectionFixture(targets: FakeTargets, saved: ShareImportDestination? = null): Fixture {
-        val uri = Uri.parse("content://fixture/shared.sqlite")
+    @Test
+    fun `录音热词提取成功后确认lease并交接待确认文本`() = runTest(dispatcher) {
+        val fixture = selectionFixture(FakeTargets(), text = true)
+        val payload = ShareHotwordPayload("shared.txt", "项目名称", truncated = true)
+        val extraction = CompletableDeferred<ShareHotwordPayload>()
+        coEvery { fixture.importer.extractTextForHotwords(any(), any()) } coAnswers { extraction.await() }
+        fixture.viewModel.presentNext()
+        fixture.viewModel.selectTarget(ShareTargetKind.RecordingHotwords)
+
+        assertThat(fixture.viewModel.state.value.hotwordImportSupported).isTrue()
+        assertThat(fixture.viewModel.state.value.canImportTo).isTrue()
+        fixture.viewModel.importSelected()
+        assertThat(fixture.viewModel.state.value.importing).isTrue()
+        assertThat(fixture.viewModel.postpone()).isFalse()
+        fixture.viewModel.cancelConfirmed()
+        coVerify(exactly = 0) { fixture.queue.ackDurably(any()) }
+        coVerify(exactly = 0) { fixture.queue.dropDurably(any()) }
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isNull()
+
+        extraction.complete(payload)
+
+        assertThat(fixture.viewModel.state.value.visible).isFalse()
+        assertThat(fixture.viewModel.state.value.importing).isFalse()
+        assertThat(fixture.viewModel.state.value.presentation).isEqualTo(SharePresentationState.Idle)
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isEqualTo(payload)
+        coVerifyOrder {
+            fixture.queue.recordTargetDurably("request", ShareImportDestination.RecordingHotwords)
+            fixture.importer.extractTextForHotwords(any(), any())
+            fixture.queue.ackDurably("lease")
+        }
+        coVerify(exactly = 0) { fixture.importer.import(any(), any<ShareImportDestination>(), any()) }
+        coVerify(exactly = 0) { fixture.queue.recordCreatedDurably(any(), any()) }
+        fixture.viewModel.presentNext()
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isEqualTo(payload)
+        assertThat(fixture.viewModel.postpone()).isFalse()
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isEqualTo(payload)
+        coVerify(exactly = 1) { fixture.queue.claimNextDurably() }
+
+        fixture.viewModel.consumePendingHotwordPayload()
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isNull()
+        fixture.viewModel.importAll()
+        coVerify(exactly = 1) { fixture.queue.ackDurably("lease") }
+    }
+
+    @Test
+    fun `录音热词提取失败或无正文保留lease且能够重试`() = runTest(dispatcher) {
+        val fixture = selectionFixture(FakeTargets(), text = true)
+        val payload = ShareHotwordPayload("shared.txt", "项目名称")
+        coEvery { fixture.importer.extractTextForHotwords(any(), any()) } throws IOException("extract")
+        fixture.viewModel.presentNext()
+        fixture.viewModel.selectTarget(ShareTargetKind.RecordingHotwords)
+        fixture.viewModel.importAll()
+
+        assertThat(fixture.viewModel.state.value.error).isEqualTo(ShareImportErrorCode.IMPORT_FAILED)
+        assertThat(fixture.viewModel.state.value.visible).isTrue()
+        assertThat(fixture.viewModel.state.value.importing).isFalse()
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isNull()
+        coVerify(exactly = 0) { fixture.queue.ackDurably(any()) }
+        coVerify(exactly = 0) { fixture.queue.nackDurably(any()) }
+
+        coEvery { fixture.importer.extractTextForHotwords(any(), any()) } returns payload.copy(rawText = " ")
+        fixture.viewModel.retryLastFailure()
+        assertThat(fixture.viewModel.state.value.error).isEqualTo(ShareImportErrorCode.IMPORT_FAILED)
+        coVerify(exactly = 0) { fixture.queue.ackDurably(any()) }
+
+        coEvery { fixture.importer.extractTextForHotwords(any(), any()) } returns payload
+        fixture.viewModel.retryLastFailure()
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isEqualTo(payload)
+        assertThat(fixture.viewModel.state.value.visible).isFalse()
+        coVerify(exactly = 1) { fixture.queue.ackDurably("lease") }
+        coVerify(exactly = 1) { fixture.queue.claimNextDurably() }
+    }
+
+    @Test
+    fun `录音热词ack失败保留lease并允许改选其他落点`() = runTest(dispatcher) {
+        val fixture = selectionFixture(FakeTargets(), text = true)
+        coEvery { fixture.importer.extractTextForHotwords(any(), any()) } returns ShareHotwordPayload("shared.txt", "项目名称")
+        coEvery { fixture.queue.ackDurably("lease") } returnsMany listOf(false, true)
+        fixture.viewModel.presentNext()
+        fixture.viewModel.selectTarget(ShareTargetKind.RecordingHotwords)
+        fixture.viewModel.importAll()
+        assertThat(fixture.viewModel.state.value.error).isEqualTo(ShareImportErrorCode.IMPORT_FAILED)
+        assertThat(fixture.viewModel.state.value.visible).isTrue()
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isNull()
+
+        fixture.viewModel.selectTarget(ShareTargetKind.KnowledgeBase)
+        fixture.viewModel.importAll()
+
+        coVerify { fixture.importer.import(any(), ROOT_DESTINATION, null) }
+        coVerify(exactly = 2) { fixture.queue.ackDurably("lease") }
+        assertThat(fixture.viewModel.state.value.error).isNull()
+    }
+
+    @Test
+    fun `录音热词提取失败后稍后处理释放lease且不消费请求`() = runTest(dispatcher) {
+        val fixture = selectionFixture(FakeTargets(), text = true)
+        coEvery { fixture.importer.extractTextForHotwords(any(), any()) } throws IOException("extract")
+        fixture.viewModel.presentNext()
+        fixture.viewModel.selectTarget(ShareTargetKind.RecordingHotwords)
+        fixture.viewModel.importAll()
+
+        fixture.viewModel.postpone()
+
+        assertThat(fixture.viewModel.state.value.visible).isFalse()
+        assertThat(fixture.viewModel.state.value.pendingHotwordPayload).isNull()
+        coVerify(exactly = 1) { fixture.queue.nackDurably("lease") }
+        coVerify(exactly = 0) { fixture.queue.ackDurably(any()) }
+        coVerify(exactly = 0) { fixture.queue.dropDurably(any()) }
+    }
+
+    @Test
+    fun `仅在有可提取文本时允许选择或恢复录音热词库`() = runTest(dispatcher) {
+        val unsupported = selectionFixture(FakeTargets(), saved = ShareImportDestination.RecordingHotwords)
+        unsupported.viewModel.presentNext()
+        unsupported.viewModel.selectTarget(ShareTargetKind.RecordingHotwords)
+        assertThat(unsupported.viewModel.state.value.hotwordImportSupported).isFalse()
+        assertThat(unsupported.viewModel.state.value.selectedKind).isEqualTo(ShareTargetKind.KnowledgeBase)
+        val supported = selectionFixture(FakeTargets(), saved = ShareImportDestination.RecordingHotwords, text = true)
+        supported.viewModel.presentNext()
+        assertThat(supported.viewModel.state.value.selectedKind).isEqualTo(ShareTargetKind.RecordingHotwords)
+        assertThat(supported.viewModel.state.value.canImportTo).isTrue()
+    }
+
+    private fun selectionFixture(
+        targets: FakeTargets,
+        saved: ShareImportDestination? = null,
+        text: Boolean = false,
+    ): Fixture {
+        val name = if (text) "shared.txt" else "shared.sqlite"
+        val mime = if (text) "text/plain" else "application/vnd.sqlite3"
+        val uri = Uri.parse("content://fixture/$name")
         val request = ShareRequest(
             uris = listOf(uri),
-            mimeType = "application/vnd.sqlite3",
+            mimeType = mime,
             fingerprint = "0".repeat(64),
             canonicalSizeBytes = 1,
             requestId = "request",
@@ -423,7 +553,7 @@ class ShareImportViewModelTest {
         coJustRun { queue.recordCreatedDurably(any(), any()) }
         coEvery { queue.ackDurably(any()) } returns true
         coEvery { queue.nackDurably(any()) } returns true
-        val pending = ShareImportItem(uri, "shared.sqlite", "application/vnd.sqlite3", 4, parseable = false)
+        val pending = ShareImportItem(uri, name, mime, 4, parseable = text)
         val importer = mockk<SharedFileImporter>()
         coEvery { importer.inspect(any()) } returns listOf(pending)
         coEvery { importer.import(any(), any<ShareImportDestination>(), any()) } returns
