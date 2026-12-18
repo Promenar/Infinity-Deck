@@ -4,92 +4,107 @@
 
 # Infinity Deck
 
-**面向 Android 手机、折叠屏和 macOS 的开源 AI 工作台**
+**面向 Android 手机、折叠屏与 macOS 的开源 AI 工作台**
 
-免 Root 内置 Linux · 多步智能体执行 · 多角色跑团剧场 · 影视短片制作面板 · 统一资源与知识库 · 跨设备扫码同步 · 开源免费 · 自带密钥
+Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多角色剧场 · 影视短片制作 · 离线录音与知识库 · BYOK · GPL-3.0
 
-[官网与文档](https://infinityware.work) · [下载最新 APK](https://github.com/Promenar/Infinity-Deck/releases/latest) · [十篇专题使用指南](docs/guide/README.md) · [更新日志](CHANGELOG.md)
+[官网与文档](https://infinityware.work) · [下载 Android / macOS 安装包](https://github.com/Promenar/Infinity-Deck/releases/latest) · [十篇专题使用指南](docs/guide/README.md) · [更新日志](CHANGELOG.md)
 
 </div>
 
 ---
 
-> 当前源码版本为 `v0.133.0-beta`（376，macOS `1.133.0`）。本版新增离线录音中文自动同音纠偏与多源三层渐进热词智能导入（支持粘贴、TXT/MD/CSV/HTML/PDF/Word、资料库文档、知识图谱实体一键导入、桌面原生拖放及 Android 外部应用系统分享直达，按需结合 AI 提炼专有名词），并修复硅基流动等兼容服务商空白字段导致初始化连接失败的问题；延续双端离线录音流式倍速回听与 48kbps M4A 归档、剧场通栏剧目卡，[Android 工作台](docs/guide/workspace-craft.md#android-工作台) 与 [macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 继续共享计划时间线、作业检视、产物版本回看、⌘K 快速查找与免批准宿主命令执行。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
+> 当前版本：`v0.133.1-beta`（Android `377` · macOS `1.133.1`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
 
-## 它能为你做什么
+## 核心能力
 
-Infinity Deck 不是又一个把聊天接口套壳进手机的客户端。它把模型调度、真实执行环境、多模态创作与个人知识沉淀收进同一台手机：合上外屏随时随手记、听写与交办；展开内屏自动切换为三栏工作台与右侧固定检视器，继续把复杂任务完整做完。
+Infinity Deck 把模型调度、真实执行环境、多模态创作与个人知识库放进同一套跨端工作台：手机单手随手记与听写，折叠屏展开或回到 Mac 桌面无缝进入三栏工作台继续把复杂任务做完。
 
-- **多步智能体与免 Root Linux**：内置 Alpine 3.24.3 Linux 与交互式 PTY 终端（常用命令行工具含 `file`/`jq`/`zip`/GNU 工具集、`git`、`ripgrep`、`Python 3`、`Node.js`、`FFmpeg` 一键就绪），支持多步计划、子代理并行、分支会话、Git 检视器、内置受控浏览器与原生交互画布。
-- **多角色跑团与互动叙事「剧场」**：独立于日常对话列表的多故事叙事工作台，「房间 / 角色 / 设定」三标签支持手势跟手横滑；区分无角色人设的戏外「主持人」、内置旁白与剧中角色，支持全局「默认主持人模型」与房间级覆盖、指令扩写与正文直发双模式、公开/多选私聊/旁白单回合同步动作、角色动态/静态立绘与 7 组表情差分、SillyTavern V2/V3 角色卡与世界书导入及外部资料只读挂载；提供导演模式状态面板拖拽排序与四档字段权限、离房后台持续生成与瞬时故障自动重试、分支平滑切换与状态回滚，并开放内置智能体剧场管理工具集在对话中筹建房间。
-- **影视短片制作面板**：从剧本拆解、角色/场景/道具/声音资产库、分镜预演、多版视频候选对比，到直连家中 ComfyUI 跑 2× 超分与剪辑时间线连播，一套面板管到底。
-- **离线录音听写与统一「资源」管理器**：内置 Sherpa-ONNX 离线流式听写、说话人分段与本地声纹库、热词加权；底栏「资源」以类 Finder 四组体系（含智能视图）统一管理知识库（FTS5 + 向量 + Rerank + 知识图谱）、项目空间、会话空间、本机存储、Linux（`~ | /` 原地切换）、技能库与 SFTP 远程主机，支持全空间并发搜索直达预览、页内文本编辑、一键归档进知识库与以此目录新建对话。
-- **为手机日常打磨的交互细节**：自动随回复版本化的**会话状态面板**（跑团/设定/进度追踪）、即时可操作的**交互画布**、长任务期间一键开启的**防误触口袋触摸锁**、支持多维视觉个性化的**外观中心**，以及可导入互动的 **`.idpet` 会话宠物**。
-- **直连你自己的设备与网络**：内置 Tailscale（含 Headscale）与 Alpine 无感内网打通、内置用户态多协议代理、SSH/SFTP 主机终端与远程目录挂载、统一传输管理器，以及端侧 GGUF 本地推理。
-- **本地优先、用量监控与开源合规**：自带 API Key 直连目标服务商，无官方中转账号，支持按提供商聚合的用量监控与自动/自定义模型定价；凭据由 Android Keystore 加密管理，支持 PBKDF2 + AES-256-GCM 加密备份（含内置代理配置）以及两台设备间同内网或离线热点零密码临时 TLS 1.3 扫码一键同步；代码以 GPL-3.0 完全开源。
+- **Android 与 macOS 同源共享，局域网实时同步**：手机、折叠屏与 Apple Silicon Mac 共享会话、剧场、资料与设置；同局域网自动发现设备并免重启增量同步，支持 6 位核对码配对、扫码迁移与绕开代理直连。
+- **多步智能体与真实本地执行**：支持多步计划、子代理并行、分支会话、Git 检视器、交互画布与统一任务面板；Android 侧载版内置免 Root Alpine Linux 与受控浏览器，macOS 原生接入桌面沙箱与宿主机终端。
+- **多角色跑团与互动叙事「剧场」**：独立管理房间、角色与世界书，支持戏外主持人、旁白与角色多方同步行动、立绘与情绪差分、物品栏、事件时钟、自动微规则、命名章节存档软回滚及双向关系矩阵。
+- **影视短片制作面板**：覆盖剧本、角色/场景/道具/声音资产库、分镜、多候选出片与剪辑连播，可串联云端视频模型或家中 ComfyUI 算力。
+- **离线录音听写与混合知识库**：全程离线流式听写、说话人分段与本地声纹库、倍速回听与 M4A 音频归档；内置中文自动同音纠偏，支持粘贴、文档、资料库、知识图谱实体、桌面拖放与 Android 外部分享一键导入热词；「资料」页融合全文检索、向量语义、知识图谱与透明主动记忆。
+- **本地优先、自带密钥（BYOK）与开源合规**：直连你选择的云端模型、OpenRouter OAuth、自托管端点或端侧本地模型，无官方中转账号；凭据由系统安全存储加密托管，支持加密备份、内置 Tailscale 与多协议代理，代码以 GPL-3.0 开源。
 
 ---
 
-## 实机画面（`v0.87.0-beta` · OPPO Find N5 实拍）
+## 实机画面
+
+### macOS 桌面端（Apple Silicon）
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/screenshots/v087/v087-inner-browser.webp" alt="展开内屏三栏工作台与内置浏览器预览" />
-      <br /><sub><b>展开内屏工作台与内置浏览器</b>：左侧由智能体完成工程与产物，右侧实时预览并切换视口</sub>
+      <img src="assets/screenshots/v133/macos-chat-dark.webp" alt="macOS 桌面端三栏工作台：毛玻璃导航轨、快速查找、任务计划与产物检视器" />
+      <br /><sub><b>桌面三栏工作台</b>：毛玻璃导航轨、⌘K 快速查找、多步任务计划与 7 页签检视器</sub>
     </td>
     <td width="50%" align="center">
-      <img src="assets/screenshots/v087/v087-inner-canvas.webp" alt="原生交互画布渲染亮星星图看板" />
-      <br /><sub><b>原生交互画布</b>：智能体生成的 HTML/JS 看板与原型可直接在应用内交互操作</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/v087/v087-prod-edit.webp" alt="影视短片制作面板剪辑时间线与连播预览" />
-      <br /><sub><b>影视短片制作面板</b>：剧本、角色设定资产、分镜、多候选出片、超分后处理与剪辑连播</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/v087/v087-inner-stateboard.webp" alt="跑团会话与右侧实时状态面板" />
-      <br /><sub><b>会话状态面板（StateBoard）</b>：文本、数值、双进度条与清单随对话自动更新并支持回滚</sub>
+      <img src="assets/screenshots/v133/macos-theater-light.webp" alt="macOS 桌面端多角色跑团剧场：三层剧目卡、叙事舞台、双向关系矩阵与世界实体图谱" />
+      <br /><sub><b>多角色跑团剧场</b>：三层剧目卡、多角色叙事舞台、双向关系矩阵与世界实体图谱</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/screenshots/v087/v087-inner-linux.webp" alt="免 Root 内置 Alpine Linux 环境与工具链" />
-      <br /><sub><b>免 Root Alpine Linux</b>：预置常用命令行工具 / git / ripgrep / Python 3 / Node.js / FFmpeg 与 PTY 终端</sub>
+      <img src="assets/screenshots/v133/macos-recording-dark.webp" alt="macOS 桌面端离线录音听写详情：波形回听、倍速切换、说话人分段与结构化纪要" />
+      <br /><sub><b>离线录音听写</b>：流式倍速回听、说话人分段、热词自动同音纠偏与结构化纪要</sub>
     </td>
     <td width="50%" align="center">
-      <img src="assets/screenshots/v087/v087-inner-recording.webp" alt="离线录音听写与声纹整理设置" />
-      <br /><sub><b>离线录音听写</b>：本地/云端/仅转写三模式、区分说话人、热词库与声纹库</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/v087/v087-inner-git.webp" alt="展开内屏工作区与 Git 检视器" />
-      <br /><sub><b>工作区与 Git 检视器</b>：在展开内屏随时核对分支状态、真实提交历史与工程产物</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/v087/v087-outer-touchlock.webp" alt="长任务防误触口袋触摸锁" />
-      <br /><sub><b>防误触口袋触摸锁</b>：后台长任务运行期间一键纯黑锁定防误触，滑动解锁恢复</sub>
+      <img src="assets/screenshots/v133/macos-sync-dark.webp" alt="macOS 桌面端局域网实时同步：物理网卡直连与附近设备自动发现" />
+      <br /><sub><b>局域网实时同步</b>：物理网卡直连、附近设备自动发现与 6 位核对码双向配对</sub>
     </td>
   </tr>
 </table>
 
-更多实机图集与版本演进历史（含各代宣传短片）见官网 [版本演进与画廊](https://infinityware.work/changelog/)。
+### Android 折叠屏与手机端
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/v087/v087-inner-browser.webp" alt="Android 展开内屏三栏工作台与内置浏览器预览" />
+      <br /><sub><b>展开内屏与内置浏览器</b>：左侧智能体执行工程，右侧内置浏览器双视口实测</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/v087/v087-inner-canvas.webp" alt="Android 原生交互画布渲染亮星星图看板" />
+      <br /><sub><b>原生交互画布</b>：HTML/JS 看板与交互原型直接在应用内安全渲染与操作</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/v087/v087-prod-edit.webp" alt="Android 影视短片制作面板剪辑时间线与连播预览" />
+      <br /><sub><b>影视短片制作面板</b>：剧本、设定资产库、分镜多候选出片与时间线连播</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/v087/v087-inner-linux.webp" alt="Android 免 Root 内置 Alpine Linux 环境与工具链" />
+      <br /><sub><b>免 Root 内置 Linux</b>：随包集成 Alpine Linux、Python、Node.js、Git 与 PTY 终端</sub>
+    </td>
+  </tr>
+</table>
+
+完整双端图集与版本成长史（含早期宣传短片）见官网 [版本演进与画廊](https://infinityware.work/changelog/)。
 
 ---
 
 ## 快速安装
 
-- **系统要求**：Android 12 及以上（推荐 `arm64-v8a` 设备）。
-- **下载地址**：前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载侧载版 `infinity-v<版本>.apk` 与 `.sha256` 文件。
-- **完整性校验**：
+- **Android**：要求 Android 12 及以上（推荐 `arm64-v8a`），前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载侧载版 `infinity-v0.133.1-beta.apk` 与 `.sha256` 文件并核对摘要：
 
 ```bash
-sha256sum infinity-v0.133.0-beta.apk
+sha256sum infinity-v0.133.1-beta.apk
 ```
 
-安装后进入首次引导，配置任一模型服务商（支持 OpenAI、Anthropic、Gemini、DeepSeek、智谱、MiniMax、OpenRouter 一键 OAuth 登录或自托管兼容端点）即可开始使用。详细渠道差异与迁移方法见 [安装、升级与数据迁移](docs/guide/install-and-upgrade.md)。
+- **macOS（Apple Silicon）**：要求 macOS 13+，前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载 `infinity-v0.133.1-beta-macos-arm64.dmg`（或按 [macOS 桌面构建指南](docs/guide/development.md#macos-桌面构建) 从源码打包），打开镜像并将 `Infinity Deck.app` 拖入「应用程序」：
+
+```bash
+# 核对镜像校验值
+shasum -a 256 infinity-v0.133.1-beta-macos-arm64.dmg
+
+# 因开源项目未购置付费 Apple 开发者公证，首次打开若提示「已损坏」或「无法验证开发者」，
+# 仅清除本应用的下载隔离标记即可（无需 sudo，不关闭系统级 Gatekeeper）：
+xattr -dr com.apple.quarantine "/Applications/Infinity Deck.app"
+```
+
+安装后完成首次引导，填入任一模型服务商 API Key、使用 OpenRouter OAuth 登录，或直接与已有设备局域网配对同步即可开始使用。详细渠道差异与数据迁移见 [安装、升级与数据迁移](docs/guide/install-and-upgrade.md)。
 
 ---
 
@@ -99,28 +114,28 @@ sha256sum infinity-v0.133.0-beta.apk
 
 | 专题 | 说明 |
 |---|---|
-| [安装、升级与数据迁移](docs/guide/install-and-upgrade.md) | 系统要求、APK 与 SHA-256 校验、侧载与 Play 渠道差异、跨设备一键扫码同步与加密备份 |
-| [模型提供商、多协议路由与本地推理](docs/guide/models-and-providers.md) | BYOK 多协议、OpenRouter OAuth、媒体模型路由、公网/Tailscale 分组、GGUF 端侧推理与用量监控 |
-| [智能体、多步计划与后台自动化](docs/guide/agents-and-workflows.md) | 对话型与智能体型、任务计划、子代理并行、分支会话、异步交互与保密输入、后台与定时任务、技能包与 MCP |
-| [影视短片制作面板与多模态创作](docs/guide/creative-studio.md) | 七大制片阶段、角色/场景/道具/声音资产库、多候选对比、ComfyUI 私有工作流与 FFmpeg 管线 |
-| [离线录音听写、声纹识别与混合知识库](docs/guide/recording-and-knowledge.md) | Sherpa-ONNX 离线流式听写、说话人分段与声纹库、热词库、问资料混合检索、知识图谱与主动记忆 |
-| [工作台细节与交互设计](docs/guide/workspace-craft.md) | 多角色跑团剧场、会话状态面板、交互画布、防误触口袋触摸锁、聊天壁纸工作室、`.idpet` 会话宠物与折叠屏三栏布局 |
-| [执行环境与网络连接](docs/guide/execution-environments.md) | 免 Root Alpine Linux 与终端、内置 Tailscale 与内网无感接入、内置多协议代理、SSH/SFTP、浏览器、隔离脚本与 Termux |
-| [工作区、Git 检视器与远程目录挂载](docs/guide/workspaces.md) | 统一「资源」管理器、三类本地工作区、Git 检视器与多 Worktree、SFTP 远程挂载与传输管理 |
-| [密钥存储、隐私边界与开源合规](docs/guide/security-privacy.md) | Android Keystore、防截屏保密输入卡、加密备份、跨设备同步 TLS 保护、分层脱敏诊断与 GPL-3.0 |
-| [开发构建、测试门禁与发行流程](docs/guide/development.md) | 环境前提、并行单测与截图校验、签名出包、GitHub Release 文案规范与 ADB 调试桥 |
+| [安装、升级与数据迁移](docs/guide/install-and-upgrade.md) | 系统要求、APK 与 SHA-256 校验、侧载与 Play 渠道差异、跨设备同步与加密备份 |
+| [模型提供商、多协议路由与本地推理](docs/guide/models-and-providers.md) | BYOK 多协议、OpenRouter OAuth、思考强度控制、媒体路由、GGUF 端侧推理与用量监控 |
+| [智能体、多步计划与后台自动化](docs/guide/agents-and-workflows.md) | 对话型与智能体型、任务计划、子代理并行、分支会话、保密输入、后台定时、技能包与 MCP |
+| [影视短片制作面板与多模态创作](docs/guide/creative-studio.md) | 七大制片阶段、角色/场景/道具/声音资产库、多候选对比、ComfyUI 私有工作流与剪辑连播 |
+| [离线录音听写、声纹识别与混合知识库](docs/guide/recording-and-knowledge.md) | 离线流式听写、说话人分段与声纹库、自动同音纠偏与多源热词导入、问资料混合检索与知识图谱 |
+| [工作台细节与交互设计](docs/guide/workspace-craft.md) | 多角色跑团剧场、状态面板、交互画布、防误触口袋锁、壁纸工作室、`.idpet` 宠物与双端三栏布局 |
+| [执行环境与网络连接](docs/guide/execution-environments.md) | 免 Root Alpine Linux、macOS 桌面沙箱与终端、内置 Tailscale、内置多协议代理、SSH/SFTP 与浏览器 |
+| [工作区、Git 检视器与远程目录挂载](docs/guide/workspaces.md) | 统一「资源」管理器、本地工作区与归档工作区、Git 检视器、SFTP 远程挂载与传输管理 |
+| [密钥存储、隐私边界与开源合规](docs/guide/security-privacy.md) | 系统钥匙串与 Keystore、防截屏保密输入、加密备份、局域网同步 TLS 保护与脱敏诊断 |
+| [开发构建、测试门禁与发行流程](docs/guide/development.md) | 环境前提、Android 与 macOS 桌面构建、并行单测与截图校验、签名出包与发布规范 |
 
 ---
 
 ## 从源码构建
 
-完整环境前提（JDK 21+、Android SDK / NDK、Python 3.14、Go 1.21+）与全量门禁命令见 [开发构建、测试门禁与发行流程](docs/guide/development.md)：
+完整环境前提与全量门禁命令见 [开发构建、测试门禁与发行流程](docs/guide/development.md)：
 
 ```bash
 bash scripts/ci/android-static-checks.sh
 cd native-ui
 ./gradlew :shared:testAndroidHostTest
-./gradlew :app:testSideloadDebugUnitTest
+./gradlew :shared:desktopTest
 ./gradlew :app:assembleSideloadDebug
 ```
 

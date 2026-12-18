@@ -1,9 +1,28 @@
-// 全站实机截图、工作流画框与演进画廊数据源（全部基于 OPPO Find N5 v0.87.0-beta 实拍脱敏图 + 已审计历史里程碑）
+// 全站实机截图、工作流画框与演进画廊数据源（macOS 桌面端 v0.133 实拍 + OPPO Find N5 折叠屏脱敏实拍 + 历史里程碑）
 
 export const WORKFLOWS = [
   {
-    id: 'workbench',
+    id: 'desktop-sync',
     num: '01',
+    tag: 'macOS 桌面版与局域网实时同步',
+    title: '手机与 Mac 桌面同源共享，回到工位无缝接续每一步进度',
+    desc: 'macOS（Apple Silicon）桌面版与 Android 共享同一套核心引擎与界面语言，支持深浅主题切换、⌘K 快速查找、文件拖放、桌面沙箱与宿主机终端；同局域网物理网卡直连自动发现设备，会话、剧场、设置与资料免重启实时合并。',
+    bullets: [
+      '与 Android 共享全部核心工作台：三栏对话、多角色剧场、统一资料库与离线录音',
+      '物理局域网直连自动绕开代理干扰，6 位安全核对码与扫码双通道配对加密同步',
+      '支持窗口后台常驻与菜单栏托盘，任务计划、产物版本与宿主机终端一屏掌控',
+    ],
+    docUrl: '/docs/workspace-craft/#桌面工作台',
+    docLabel: '了解桌面工作台与同步',
+    views: [
+      { label: 'macOS 桌面工作台（深色）', image: '/media/v133/macos-chat-dark.webp', alt: 'macOS 桌面端深色三栏工作台：毛玻璃导航轨、快速查找、多步任务计划与产物检视器', aspect: 'inner' },
+      { label: 'macOS 桌面工作台（浅色）', image: '/media/v133/macos-chat-light.webp', alt: 'macOS 桌面端浅色三栏工作台：清晰云白布局、任务计划与产物检视器', aspect: 'inner' },
+      { label: '局域网实时同步', image: '/media/v133/macos-sync-dark.webp', alt: 'macOS 跨设备同步页：物理网卡直连、附近局域网设备自动发现与发起配对', aspect: 'inner' },
+    ],
+  },
+  {
+    id: 'workbench',
+    num: '02',
     tag: '折叠屏三栏与内置浏览器',
     title: '展开变成三栏工作台，一边写代码一边在右侧实测',
     desc: '在手机上直接驱动免 Root Alpine Linux 与多步计划完成整个代码仓库编写、跑通 111 项单元测试；右侧固定检视器可随时切换任务、文件、Git 或内置受控浏览器，并排预览本地渲染结果。',
@@ -21,7 +40,7 @@ export const WORKFLOWS = [
   },
   {
     id: 'canvas',
-    num: '02',
+    num: '03',
     tag: '原生交互画布',
     title: '生成的不只是代码块，而是直接可点、可拖的交互界面',
     desc: '当智能体产出 HTML/CSS/JS 数据看板、交互原型或可视化图表时，无需切出应用或部署服务器——直接在内置受控画布中全屏渲染、实时拖动滑杆、切换投影视图并随时对照版本。',
@@ -38,7 +57,7 @@ export const WORKFLOWS = [
   },
   {
     id: 'production',
-    num: '03',
+    num: '04',
     tag: '影视短片制作面板',
     title: '从剧本、角色设定卡、分镜出片到 2× 超分剪辑，一盘管到底',
     desc: '把分散在聊天里的 AI 影视制作流程收拢进结构化工作台：按「项目 → 集 → 场 → 镜头 → 多版候选」管理进度，锁定角色三视图与音色参考，串联云端模型或家中 ComfyUI 算力直出成片时间线。',
@@ -56,25 +75,26 @@ export const WORKFLOWS = [
   },
   {
     id: 'stateboard',
-    num: '04',
-    tag: '会话状态面板（StateBoard）',
-    title: '跑团、互动小说与长线创作的数值、线索和进度，自动跟着剧情走',
-    desc: '告别每轮手动复制粘贴角色卡。智能体在推进剧情或长线任务时自动维护结构化状态面板——支持文本、数值、双进度条和清单四类字段，点击任意一项随时手动修改，撤回或分支对话时自动同步回滚。',
+    num: '05',
+    tag: '多角色跑团「剧场」与状态面板',
+    title: '多角色互动叙事、双向关系矩阵与状态面板，自动跟着剧情走',
+    desc: '独立于日常对话的「剧场」工作台支持戏外主持人、旁白与角色同台演绎，提供物品栏、事件时钟、自动微规则、命名章节存档软回滚与 6 人双向关系矩阵；普通会话同样内置可随分支回滚的结构化状态面板。',
     bullets: [
-      '展开内屏固定在右侧检视器随时对照，合上外屏在输入栏顶部一键呼出',
-      '与每轮回复精确绑定版本，重新生成或派生分支会话时互不串乱',
-      '适合跑团（TRPG）、长篇设定追踪、学习打卡与复杂游戏状态管理',
+      '通栏三层剧目卡与房间专属立绘覆盖，支持 SillyTavern 角色卡与世界书导入',
+      '右侧检视器实时联动状态板、角色关系矩阵与世界实体图谱，宽屏状态按房间自动记忆',
+      '展开折叠屏或 Mac 宽屏固定双栏对照，单手外屏在输入栏顶部一键呼出修改',
     ],
     docUrl: '/docs/workspace-craft/',
-    docLabel: '了解状态面板用法',
+    docLabel: '了解剧场与状态面板',
     views: [
+      { label: 'macOS 多角色剧场与关系图谱', image: '/media/v133/macos-theater-light.webp', alt: 'macOS 多角色跑团剧场：三层剧目卡、叙事舞台、6 人双向关系矩阵与世界实体脉络', aspect: 'inner' },
       { label: '展开内屏双栏对照', image: '/media/v087/v087-inner-stateboard.webp', alt: '展开内屏跑团会话与右侧实时状态面板：显示地点、时间、电量与理智进度条、线索与装备清单', aspect: 'inner' },
       { label: '单手外屏状态面板', image: '/media/v087/v087-outer-stateboard.webp', alt: '外屏打开雾港灯塔会话状态面板，支持点按任一项修改', aspect: 'outer' },
     ],
   },
   {
     id: 'linux',
-    num: '05',
+    num: '06',
     tag: '免 Root Alpine Linux 与 Git',
     title: '手机里自带完整 Linux 命令行与 Git 检视器，无需 Root 与外部终端',
     desc: '侧载版随包集成 Alpine 3.24.3 与 proot 运行时，勾选即可安装常用命令行工具（file/jq/zip/GNU 工具集等）、git、ripgrep、Python 3、Node.js 与 FFmpeg。内置交互式 PTY 终端与多分支 Git 检视器，自动通过本机代理注入 Git 与 gh 凭据。',
@@ -92,26 +112,27 @@ export const WORKFLOWS = [
   },
   {
     id: 'recording',
-    num: '06',
-    tag: '离线录音听写与混合知识库',
-    title: '断网也能实时听写、区分说话人，沉淀成可语义检索的个人资料库',
-    desc: '通过快捷设置磁贴一键开录，借助内置 Sherpa-ONNX 离线流式模型与本地声纹库完成逐字稿与发言人标注；按需选用纯本地整理或每条单独授权的云端提炼，自动归档入 FTS5 + 向量混合检索知识库。',
+    num: '07',
+    tag: '离线录音听写、热词纠偏与混合知识库',
+    title: '断网也能流式听写、倍速回听与自动同音纠偏，沉淀个人资料库',
+    desc: '双端共享离线录音与本地声纹库：支持 0.75×–2× 流式倍速回听、M4A 音频归档与 WAV/M4A 导出、Android 来电与蓝牙断连安全续录；内置离线中文自动同音纠偏，并可从粘贴、文档、资料库、图谱实体及外部应用分享一键提取热词。',
     bullets: [
-      '支持纯本地整理（GGUF）、优先云端（按条授权）与仅转写三种模式',
-      '内建热词加权与本地 CAM++ 声纹库，支持息屏长录与断点续传',
+      '支持本地整理（GGUF）、优先云端（按条授权）与仅转写三种模式',
+      '中文热词自动同音纠偏，支持资料库与知识图谱实体提取及按需 AI 提炼',
       '在「资料」页融合全文检索、语义向量、知识图谱与透明可编辑的主动记忆',
     ],
     docUrl: '/docs/recording-and-knowledge/',
     docLabel: '查看录音与知识库指南',
     views: [
+      { label: 'macOS 录音详情与倍速回听', image: '/media/v133/macos-recording-dark.webp', alt: 'macOS 离线录音详情页：波形与倍速回听、说话人分段逐字稿与结构化整理稿', aspect: 'inner' },
       { label: '整理模式与声纹设置', image: '/media/v087/v087-inner-recording.webp', alt: '离线录音整理设置面板：本地整理、优先云端、仅转写、区分说话人、热词库与声纹库', aspect: 'inner' },
       { label: '外屏快捷录音入口', image: '/media/v087/v087-outer-recording.webp', alt: '外屏录音听写工作台：开始录音与一键添加到系统快捷设置磁贴', aspect: 'outer' },
     ],
   },
   {
     id: 'files',
-    num: '07',
-    tag: '三层工作区与私有网络直连',
+    num: '08',
+    tag: '统一资源管理器与私有网络直连',
     title: '本机仓库、远程 SFTP 目录、Tailscale 内网与内置代理，一处管齐',
     desc: '不仅能读写会话空间与手机共享目录，还能把远程服务器的 SFTP 文件夹直接挂载进资料库与工作区；内置轻量 Tailscale 与用户态多协议代理互不抢占系统 VPN，让手机随时调动家中显卡、NAS 与远程开发机。',
     bullets: [
@@ -179,6 +200,11 @@ export const CRAFT_DETAILS = [
 ];
 
 export const V087_GALLERY = [
+  { group: 'desktop', title: 'macOS 桌面端 · 三栏工作台（深色）', caption: '毛玻璃导航轨、⌘K 快速查找、多步任务计划、产物卡片与 7 页签检视器同屏协作。', image: '/media/v133/macos-chat-dark.webp', aspect: 'inner' },
+  { group: 'desktop', title: 'macOS 桌面端 · 三栏工作台（浅色）', caption: '深浅主题双端共享，清晰云白布局下同样保持完整的计划时间线与产物回看体验。', image: '/media/v133/macos-chat-light.webp', aspect: 'inner' },
+  { group: 'desktop', title: 'macOS 桌面端 · 多角色跑团剧场', caption: '通栏三层剧目卡、多角色叙事舞台、6 人双向关系矩阵与世界实体图谱并排呈现。', image: '/media/v133/macos-theater-light.webp', aspect: 'inner' },
+  { group: 'desktop', title: 'macOS 桌面端 · 离线录音听写详情', caption: '波形回放与流式倍速切换、说话人分段逐字稿与双栏结构化会议纪要整理。', image: '/media/v133/macos-recording-dark.webp', aspect: 'inner' },
+  { group: 'desktop', title: 'macOS 桌面端 · 局域网实时同步', caption: '物理网卡直连自动发现附近设备，6 位安全核对码与扫码双通道加密实时合并。', image: '/media/v133/macos-sync-dark.webp', aspect: 'inner' },
   { group: 'inner', title: '展开内屏 · 内置浏览器并排预览', caption: '左侧由智能体编写完成工程与交互看板，右侧内置浏览器切换视口实测。', image: '/media/v087/v087-inner-browser.webp', aspect: 'inner' },
   { group: 'inner', title: '原生交互画布 · 亮星星图看板', caption: '92 颗恒星、16 组星座连线与星等上限滑杆，直接在手机画布中流畅操作。', image: '/media/v087/v087-inner-canvas.webp', aspect: 'inner' },
   { group: 'inner', title: '展开内屏 · 任务计划检视器', caption: '13 步分阶段任务计划、执行计数与底层运行坞状态同步联动。', image: '/media/v087/v087-inner-plan.webp', aspect: 'inner' },

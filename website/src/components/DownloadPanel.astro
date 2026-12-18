@@ -11,7 +11,8 @@ interface Props {
 const { release, heading: Heading, showPageLink = false } = Astro.props;
 const reqs = [
   'Android 12+ (ARM64)',
-  '免 Root 内置 Alpine Linux',
+  'macOS 13+ (Apple Silicon)',
+  '局域网实时同步',
   'BYOK 自带密钥本地直连',
   'GPL-3.0 开源',
 ];
@@ -23,7 +24,7 @@ const reqs = [
   <div>
     <Heading>下载 Infinity Deck</Heading>
     <p class="ver">
-      GitHub 最新侧载发行：<b data-version>{release.tag}</b>（<span data-date>{formatDate(release.publishedAt, 'zh')}</span> 发布）
+      GitHub 最新双端发行：<b data-version>{release.tag}</b>（<span data-date>{formatDate(release.publishedAt, 'zh')}</span> 发布）
       <a class="newer" href={LATEST_RELEASE_URL} data-newer hidden>发现更新版本</a>
     </p>
     <div class="cta">
@@ -36,23 +37,45 @@ const reqs = [
         <span>下载 Android 侧载版 APK</span>
         <small data-size>{formatSize(release.apk.size)}</small>
       </a>
-      <a class="btn btn-secondary" href={showPageLink ? '/download/' : RELEASES_URL} target={showPageLink ? undefined : '_blank'} rel={showPageLink ? undefined : 'noopener noreferrer'}>
-        {showPageLink ? '查看校验步骤、宠物与技能包' : '在 GitHub 查看全部版本'}
+      {release.macos ? (
+        <a class="btn btn-secondary" href={release.macos.url} data-macos>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12"></path>
+            <path d="m7 10 5 5 5-5"></path>
+            <path d="M5 21h14"></path>
+          </svg>
+          <span>下载 macOS（Apple Silicon）DMG</span>
+          <small data-macos-size>{formatSize(release.macos.size)}</small>
+        </a>
+      ) : (
+        <a class="btn btn-secondary" href="/download/#macos-install">
+          <span>macOS（Apple Silicon）安装说明</span>
+        </a>
+      )}
+      <a class="btn btn-ghost" href={showPageLink ? '/download/' : RELEASES_URL} target={showPageLink ? undefined : '_blank'} rel={showPageLink ? undefined : 'noopener noreferrer'}>
+        {showPageLink ? '校验、macOS 首次打开与宠物技能' : '在 GitHub 查看全部版本'}
       </a>
       <a class="btn btn-ghost" href="/docs/install-and-upgrade/">安装与迁移指南</a>
     </div>
-    <div class="sha" data-sha-row data-sha-file="下载新版 .sha256 文件">
-      <span class="sha-l">SHA-256</span>
+    <div class="sha" data-sha-row="apk" data-sha-file="下载新版 APK .sha256">
+      <span class="sha-l">{release.macos ? 'Android SHA-256' : 'SHA-256'}</span>
       <code data-sha>{release.sha256}</code>
       <button class="btn btn-ghost btn-xs" type="button" data-copy data-copied="已复制" data-selected="已全选">复制校验值</button>
     </div>
+    {release.macos?.sha256 && (
+      <div class="sha" data-sha-row="macos" data-sha-file="下载新版 DMG .sha256">
+        <span class="sha-l">macOS SHA-256</span>
+        <code data-sha>{release.macos.sha256}</code>
+        <button class="btn btn-ghost btn-xs" type="button" data-copy data-copied="已复制" data-selected="已全选">复制校验值</button>
+      </div>
+    )}
     <div class="reqs">
       {reqs.map(r => <span>{r}</span>)}
     </div>
     <div class="soon">
       <div class="platform live"><b>Android（侧载完整版）</b><span>已可用</span></div>
+      <div class="platform live"><b>macOS（Apple Silicon）</b><span><a href="/download/#macos-install" style="color: inherit; text-decoration: underline;">已可用 · DMG</a></span></div>
       <div class="platform"><b>Google Play（精简合规版）</b><span>审核筹备中</span></div>
-      <div class="platform"><b>macOS 桌面端</b><span>规划中</span></div>
     </div>
   </div>
 </div>

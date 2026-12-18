@@ -846,6 +846,10 @@ main {
   border: 1px solid var(--line);
 }
 
+.sha + .sha {
+  margin-block-start: 10px;
+}
+
 .sha-l {
   font-family: var(--f-mono);
   font-size: 12px;
@@ -885,14 +889,20 @@ main {
 
 .platform {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   padding: 8px 14px;
   border-radius: var(--radius-md);
   background: var(--surface-2);
   border: 1px solid var(--line);
   font-size: 13px;
   color: var(--ink-2);
+}
+
+.platform b,
+.platform span {
+  white-space: nowrap;
 }
 
 .platform.live {

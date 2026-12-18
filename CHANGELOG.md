@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.133.1-beta] - 2026-12-18
+
+- **修复对话检索状态行闪现跳变并补齐桌面端工具准入回调**：
+  - **检索状态按需惰性展示与原地常驻**：重构 `DefaultChatGenerationRuntime` 新回合初始化逻辑，移除无条件预置全等待 `ragPhases` 的假态，改为在 `onRagProgress` 真实触发检索时才展示检索行；同步补齐 `ContextBuilder` 仅图谱检索场景的 `RagRetrievalTrace` 与 `ChatScreen` 全等待期加载态判断（`isRagPhasesLoading`），彻底消除 `TOOL` 模式或跳过自动检索时的检索行闪现与高度塌缩，真实检索结束后无论命中数是否为 0 均原地常驻摘要不回弹。
+  - **桌面端工具解析对齐 Android**：在 `DesktopWave2S2Runtime` 与 `ChatViewModelDesktop` 补齐 `DefaultSessionToolResolver` 的长期记忆、知识库检索、知识访问、子代理策略与模型名等全部准入回调，修复桌面端静默剥离 `knowledge_search`/`memory_*` 并迫使 `TOOL` 智能体退回每轮自动空检的缺陷。
+- **双端发行文档与官网同步升级**：
+  - 精简重构 `README.md` 并补充 macOS Apple Silicon 实机画面；官网首页、画廊与下载台全面接入 Android 侧载 APK 与 macOS Apple Silicon DMG 双端分发与校验说明，提供未公证应用单行 `xattr -dr com.apple.quarantine "/Applications/Infinity Deck.app"` 首次打开指引。
+
 ## [0.133.0-beta] - 2026-12-18
 
 - **离线录音中文自动同音纠偏与多源三层渐进热词智能导入（Android + macOS 双端共享，Room 保持 v42 零迁移）**：

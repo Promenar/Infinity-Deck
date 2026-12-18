@@ -6,8 +6,8 @@
 
 | 项目 | 要求 |
 |---|---|
-| 系统版本 | Android 12 及以上（API 31+），目标 SDK 为 API 36 |
-| 处理器架构 | 推荐 `arm64-v8a`（内置 Alpine Linux、打包 Python 与内置 FFmpeg 需 64 位 ARM） |
+| 系统版本 | Android 12 及以上（API 31+，目标 SDK API 36）；macOS 13 及以上（Apple Silicon） |
+| 处理器架构 | Android 推荐 `arm64-v8a`（内置 Alpine Linux、打包 Python 与内置 FFmpeg 需 64 位 ARM）；macOS 需 Apple Silicon（M1 及以上） |
 | 可用空间 | 基础安装建议预留 200 MiB；启用内置 Linux 全部附加包另需约 504 MiB；离线录音模型约 200 MiB |
 | 网络连接 | 云端模型、向量检索、联网搜索、WebDAV 与远程主机需要网络；离线听写、本地 GGUF 推理与本地文件可断网使用 |
 | 可选权限 | 通知权限用于后台长任务与跨设备同步保活；麦克风用于录音听写；相机与附近 Wi-Fi 设备权限仅在跨设备扫码同步或离线热点直连时按需申请；侧载版挂载共享存储目录时需系统「所有文件访问」权限 |
@@ -22,11 +22,23 @@
 2. 安装前核对文件摘要与发布页一致：
 
 ```bash
-sha256sum infinity-v0.133.0-beta.apk
+sha256sum infinity-v0.133.1-beta.apk
 ```
 
 3. 在 Android 系统设置中允许当前浏览器或文件管理器「安装未知应用」，直接安装即可。
 4. 同包名（`com.promenar.infinity`）且同签名的后续版本支持直接覆盖升级，原有会话、资料与配置会自动保留。
+
+### macOS（Apple Silicon）安装与首次打开
+
+1. 从最新 Release 页面下载 `infinity-v0.133.1-beta-macos-arm64.dmg` 与同名 `.sha256` 文件，核对摘要后双击打开镜像，将 `Infinity Deck.app` 拖入「应用程序（Applications）」。
+2. 因开源项目暂未购置付费 Apple 开发者账号进行公证（应用为本地自签名），通过浏览器下载后首次打开若系统提示「已损坏，无法打开」或「无法验证开发者」，打开「终端」执行以下单行命令清除本应用的下载隔离标记即可正常启动（无需 `sudo`，不会关闭系统级 Gatekeeper 防护）：
+
+```bash
+shasum -a 256 infinity-v0.133.1-beta-macos-arm64.dmg
+xattr -dr com.apple.quarantine "/Applications/Infinity Deck.app"
+```
+
+3. 应用数据与凭据保存在 `~/Library/Application Support/Infinity Deck` 与系统钥匙串中，后续升级直接覆盖「应用程序」中的旧版 `.app` 不会丢失数据。
 
 > 请勿安装 CI 临时构建产物、Debug 包或来源不明的重打包版本。
 

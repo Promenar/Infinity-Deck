@@ -6,9 +6,10 @@ export const LATEST_RELEASE_URL = `${RELEASES_URL}/latest`;
 const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 
 /**
- * 从 GitHub Release 接口的 JSON 中挑出 APK 与对应的 .sha256 资产。
+ * 从 GitHub Release 接口的 JSON 中挑出 Android APK（必需）与 macOS Apple Silicon DMG（可选）及对应 .sha256 资产。
  * @returns {{ tag: string, version: string, publishedAt: string, pageUrl: string,
- *   apk: { name: string, size: number, url: string }, shaUrl: string | null }}
+ *   apk: { name: string, size: number, url: string }, shaUrl: string | null,
+ *   macos: { name: string, size: number, url: string, shaUrl: string | null } | null }}
  */
 export function pickRelease(json) {
   if (!json || typeof json.tag_name !== 'string') throw new Error('Release 数据缺少 tag_name');
@@ -16,6 +17,8 @@ export function pickRelease(json) {
   const apk = assets.find(a => typeof a.name === 'string' && a.name.endsWith('.apk'));
   if (!apk) throw new Error(`Release ${json.tag_name} 没有 APK 资产`);
   const sha = assets.find(a => a.name === `${apk.name}.sha256`);
+  const dmg = assets.find(a => typeof a.name === 'string' && a.name.endsWith('.dmg'));
+  const dmgSha = dmg ? assets.find(a => a.name === `${dmg.name}.sha256`) : null;
   return {
     tag: json.tag_name,
     version: json.tag_name.replace(/^v/, ''),
@@ -23,6 +26,14 @@ export function pickRelease(json) {
     pageUrl: json.html_url,
     apk: { name: apk.name, size: apk.size, url: apk.browser_download_url },
     shaUrl: sha ? sha.browser_download_url : null,
+    macos: dmg
+      ? {
+          name: dmg.name,
+          size: dmg.size,
+          url: dmg.browser_download_url,
+          shaUrl: dmgSha ? dmgSha.browser_download_url : null,
+        }
+      : null,
   };
 }
 
@@ -62,13 +73,32 @@ export async function fetchLatestRelease({ fetchImpl = fetch, token } = {}) {
   if (!release.shaUrl) throw new Error(`${release.tag} 缺少 .sha256 资产`);
   const shaRes = await fetchImpl(release.shaUrl, { headers: { 'User-Agent': headers['User-Agent'] } });
   if (!shaRes.ok) throw new Error(`校验文件下载返回 ${shaRes.status}`);
-  return { ...release, sha256: parseSha256File(await shaRes.text(), release.apk.name) };
+  const sha256 = parseSha256File(await shaRes.text(), release.apk.name);
+  let macos = release.macos;
+  if (macos && macos.shaUrl) {
+    const macShaRes = await fetchImpl(macos.shaUrl, { headers: { 'User-Agent': headers['User-Agent'] } });
+    if (!macShaRes.ok) throw new Error(`macOS 校验文件下载返回 ${macShaRes.status}`);
+    macos = { ...macos, sha256: parseSha256File(await macShaRes.text(), macos.name) };
+  } else if (macos) {
+    macos = { ...macos, sha256: null };
+  }
+  return { ...release, sha256, macos };
 }
 
 /** 转成 `src/data/release-snapshot.json` 的字段与顺序。 */
 export function toSnapshot(release) {
-  const { tag, version, publishedAt, pageUrl, apk, shaUrl, sha256 } = release;
-  return { tag, version, publishedAt, pageUrl, apk: { name: apk.name, size: apk.size, url: apk.url }, shaUrl, sha256 };
+  const { tag, version, publishedAt, pageUrl, apk, shaUrl, sha256, macos } = release;
+  const out = { tag, version, publishedAt, pageUrl, apk: { name: apk.name, size: apk.size, url: apk.url }, shaUrl, sha256 };
+  if (macos) {
+    out.macos = {
+      name: macos.name,
+      size: macos.size,
+      url: macos.url,
+      shaUrl: macos.shaUrl ?? null,
+      sha256: macos.sha256 ?? null,
+    };
+  }
+  return out;
 }
 
 /**
