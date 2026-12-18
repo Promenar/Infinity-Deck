@@ -20,6 +20,9 @@ import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.model.withRecordedUserEdits
+import com.promenar.infinity.ui.common.isChatSelectionCandidate
+import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.ui.settings.persistVerifiedProviderConnection
 import com.promenar.infinity.ui.settings.requiresLegacyCredentialMigration
 import kotlinx.coroutines.CoroutineStart
@@ -715,6 +718,90 @@ class ProviderManagerTest {
 
         assertThat(prefs.all.keys.any { it.startsWith("model_info_${modelId}_") }).isFalse()
         assertThat(prefs.getStringSet("all_models", emptySet())).doesNotContain(modelId)
+    }
+
+    @Test
+    fun `未分类模型保持停用且不写入启用模型集合`() {
+        manager.syncModelMetadata("default", "同名提供商", "future-toggle-model")
+        val model = manager.providerModels.value.single { it.remoteModelId == "future-toggle-model" }
+        assertThat(model.type).isEqualTo("unknown")
+        assertThat(model.enabled).isFalse()
+        val settings = app.getSharedPreferences("infinity_settings", 0)
+        val enabledBefore = settings.getStringSet("enabled_models", emptySet())
+
+        manager.toggleModel(model.id)
+
+        assertThat(manager.providerModels.value.single { it.id == model.id }).isEqualTo(model)
+        assertThat(settings.getStringSet("enabled_models", emptySet())).isEqualTo(enabledBefore)
+    }
+
+    @Test
+    fun `历史已启用的未分类模型可以关闭且不能再次启用`() {
+        val model = ModelInfo(
+            name = "历史模型",
+            id = "default::future-legacy-model",
+            description = "",
+            enabled = true,
+            type = "unknown",
+            providerId = "default",
+            remoteModelId = "future-legacy-model",
+        )
+        manager.addModel(model)
+
+        manager.toggleModel(model.id)
+
+        assertThat(manager.providerModels.value.single { it.id == model.id }.enabled).isFalse()
+        val settings = app.getSharedPreferences("infinity_settings", 0)
+        assertThat(settings.getStringSet("enabled_models", emptySet())).doesNotContain(model.id)
+
+        manager.toggleModel(model.id)
+        assertThat(manager.providerModels.value.single { it.id == model.id }.enabled).isFalse()
+    }
+
+    @Test
+    fun `未分类模型手动设为聊天或推理后保留分类并允许启用和选择`() {
+        for (type in listOf("chat", "reasoning")) {
+            val remoteId = "future-model-$type"
+            assertThat(manager.addCustomModel("default", remoteId, "")).isTrue()
+            val original = manager.providerModels.value.single { it.remoteModelId == remoteId }
+            assertThat(original.type).isEqualTo("unknown")
+            assertThat(original.enabled).isFalse()
+
+            val submitted = original.copy(type = type).withRecordedUserEdits(original)
+            assertThat(submitted.userEditedFields).contains("type")
+            manager.applyUserModelUpdate(submitted)
+            manager.syncModelMetadata("default", "同名提供商", remoteId)
+
+            val classified = manager.providerModels.value.single { it.id == original.id }
+            assertThat(classified.type).isEqualTo(type)
+            assertThat(classified.userEditedFields).contains("type")
+            assertThat(classified.enabled).isFalse()
+
+            manager.toggleModel(original.id)
+
+            val enabled = manager.providerModels.value.single { it.id == original.id }
+            assertThat(enabled.enabled).isTrue()
+            assertThat(enabled.toModelSelectionUiModel().isChatSelectionCandidate()).isTrue()
+            manager.toggleModel(original.id)
+            assertThat(manager.providerModels.value.single { it.id == original.id }.enabled).isFalse()
+        }
+    }
+
+    @Test
+    fun `自定义模型按目录识别结果决定初始启用状态`() = withBundledCatalog {
+        assertThat(manager.addCustomModel("default", "future-custom-model", "")).isTrue()
+        assertThat(manager.addCustomModel("default", "deepseek-v4-flash", "")).isTrue()
+
+        val unknown = manager.providerModels.value.single { it.remoteModelId == "future-custom-model" }
+        val known = manager.providerModels.value.single { it.remoteModelId == "deepseek-v4-flash" }
+        assertThat(unknown.type).isEqualTo("unknown")
+        assertThat(unknown.enabled).isFalse()
+        assertThat(known.type).isEqualTo("reasoning")
+        assertThat(known.enabled).isTrue()
+        val settings = app.getSharedPreferences("infinity_settings", 0)
+        val enabledIds = settings.getStringSet("enabled_models", emptySet())
+        assertThat(enabledIds).doesNotContain(unknown.id)
+        assertThat(enabledIds).contains(known.id)
     }
 
     @Test

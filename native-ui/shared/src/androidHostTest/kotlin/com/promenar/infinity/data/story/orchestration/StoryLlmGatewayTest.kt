@@ -48,7 +48,7 @@ class StoryLlmGatewayTest {
         assertEquals("main", resolveStoryDefaultChatModelId(null, "stale", { "main" }, models, routable::contains))
     }
 
-    @Test fun defaultModelListUsesFirstEnabledRoutableChatModel() {
+    @Test fun `模型列表回退跳过未分类模型并选择首个已启用的可路由聊天模型`() {
         val models = listOf(
             listedModel("disabled", enabled = false),
             listedModel("embedding-model", type = "embedding"),
@@ -69,8 +69,8 @@ class StoryLlmGatewayTest {
             checked += id
             id !in setOf("stale", "bad-main", "unroutable")
         }
-        assertEquals("first", selected)
-        assertEquals(listOf("stale", "bad-main", "unroutable", "first"), checked)
+        assertEquals("second", selected)
+        assertEquals(listOf("stale", "bad-main", "unroutable", "second"), checked)
     }
 
     @Test fun defaultModelIsNullWhenNoCandidateCanBeRouted() {

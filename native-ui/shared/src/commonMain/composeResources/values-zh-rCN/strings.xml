@@ -915,7 +915,7 @@
     <string name="provider_models_type_realtime">实时</string>
     <string name="provider_models_type_embedding">嵌入</string>
     <string name="provider_models_type_rerank">重排</string>
-    <string name="provider_models_type_unknown">通用</string>
+    <string name="provider_models_type_unknown">未知</string>
     <string name="provider_models_capability_vision">视觉</string>
     <string name="provider_models_capability_internet">联网</string>
     <string name="provider_models_capability_audio_input">音频输入</string>

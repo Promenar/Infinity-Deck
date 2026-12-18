@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.common
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -43,6 +45,8 @@ fun ModelCapabilityBadges(
     contextDescription: String? = null,
     typeContainerColor: Color? = null,
     typeContentColor: Color? = null,
+    typeLeadingIcon: ImageVector? = null,
+    typeBorderColor: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val badgeBg = typeContainerColor ?: scheme.secondaryContainer.copy(alpha = 0.72f)
@@ -55,19 +59,40 @@ fun ModelCapabilityBadges(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = typeLabel,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-            color = badgeFg,
-            maxLines = 1,
-            softWrap = false,
+        Row(
             modifier = Modifier
-                .background(badgeBg, BadgeShape)
+                .clip(BadgeShape)
+                .background(badgeBg)
+                .then(
+                    if (typeBorderColor != null) {
+                        Modifier.border(0.6.dp, typeBorderColor, BadgeShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (typeLeadingIcon != null) {
+                Icon(
+                    imageVector = typeLeadingIcon,
+                    contentDescription = null,
+                    tint = badgeFg,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+            Text(
+                text = typeLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = badgeFg,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
         if (!contextLabel.isNullOrBlank()) {
             Text(
                 text = contextLabel,

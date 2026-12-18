@@ -23,7 +23,8 @@ class WorkspaceStatusLineContractTest {
         val openStatus = route.substringAfter("onOpenWorkspaceStatus = {").substringBefore("},")
         assertThat(openStatus).contains("pickingWorkspace = true")
         assertThat(openStatus).doesNotContain("showAgentReach")
-        assertThat(route).contains("onOpenReach = { showAgentReach = true }")
+        assertThat(route).contains("onOpenAgentReach = { showAgentReach = true }")
+        assertThat(route).contains("onOpenReach = onOpenAgentReach")
     }
 
     @Test

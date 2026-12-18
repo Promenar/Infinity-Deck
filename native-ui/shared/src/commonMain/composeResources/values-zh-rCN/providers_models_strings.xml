@@ -75,6 +75,10 @@
     <string name="provider_models_capabilities_description">能力：%1$s</string>
     <string name="provider_models_context_description">上下文 %1$s token</string>
     <string name="provider_models_edit_provider">编辑提供商</string>
+    <string name="provider_models_unknown_unavailable">无法调用</string>
+    <string name="provider_models_unknown_adjust_action">手动调整</string>
+    <string name="provider_models_add_catalog_unmatched_title">未在规格库中识别</string>
+    <string name="provider_models_add_catalog_unmatched_hint">添加后进入手动调整，分类后启用</string>
 
     <!-- 模型编辑 -->
     <string name="model_editor_group_identity">基本信息</string>
@@ -139,4 +143,10 @@
     <string name="model_editor_capabilities_tap_hint">已选 %1$d 项</string>
     <string name="model_editor_copy_id">复制模型 ID</string>
     <string name="model_editor_id_copied">已复制 %1$s</string>
+    <string name="model_editor_type_pending">待指定</string>
+    <!-- wrap-check: allow sentence: 模型编辑页未识别警示条，合法多行安全引导说明 -->
+    <string name="model_editor_unknown_notice">该模型未识别（可能较新或非标准命名），当前无法调用且不会出现在模型选择器中。请手动设置分类与规格信息。</string>
+    <!-- wrap-check: allow sentence: 模型编辑页未识别警示条，合法多行安全引导说明 -->
+    <string name="model_editor_unknown_notice_auto_enable">该模型未识别（可能较新或非标准命名），当前无法调用且不会出现在模型选择器中。请先选择下方分类（选定后自动启用）并核对规格。</string>
+    <string name="model_editor_classified_enabled">已归类为“%1$s”并启用</string>
 </resources>

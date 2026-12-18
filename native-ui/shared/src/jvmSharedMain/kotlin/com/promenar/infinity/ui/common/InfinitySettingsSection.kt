@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.common
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -10,10 +12,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 
@@ -58,6 +63,8 @@ fun InfinitySettingsSection(
     modifier: Modifier = Modifier,
     headerStartPadding: Dp = 0.dp,
     trailingHeader: String? = null,
+    trailingHeaderColor: Color? = null,
+    groupBorder: BorderStroke? = null,
     footer: String? = null,
     footerModifier: Modifier = Modifier,
     /** 含可点链接的页脚；给出时代替 [footer]。 */
@@ -88,8 +95,10 @@ fun InfinitySettingsSection(
                 )
                 Text(
                     text = trailingHeader,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (trailingHeaderColor != null) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = trailingHeaderColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -111,6 +120,7 @@ fun InfinitySettingsSection(
             linkedFooter = linkedFooter,
             typographicFooter = typographicFooter,
             bottomSpacing = bottomSpacing,
+            groupBorder = groupBorder,
             modifier = Modifier.padding(horizontal = groupHorizontalPadding),
             content = content,
         )
@@ -129,10 +139,22 @@ fun InfinitySettingsGroup(
     typographicFooter: Boolean = true,
     /** 分组底部留白。 */
     bottomSpacing: Dp = InfinitySpacing.SectionGap,
+    groupBorder: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier.fillMaxWidth().padding(bottom = bottomSpacing)) {
-        BettboxListGroup(modifier = Modifier.fillMaxWidth(), content = content)
+        BettboxListGroup(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (groupBorder != null) {
+                        Modifier.border(groupBorder, InfinityShapeTokens.ListGroup)
+                    } else {
+                        Modifier
+                    },
+                ),
+            content = content,
+        )
         if (linkedFooter != null) {
             if (typographicFooter) {
                 InfinityTypographicFootnote(

@@ -916,7 +916,7 @@
     <string name="provider_models_type_realtime">Realtime</string>
     <string name="provider_models_type_embedding">Embed</string>
     <string name="provider_models_type_rerank">Rerank</string>
-    <string name="provider_models_type_unknown">General</string>
+    <string name="provider_models_type_unknown">Unknown</string>
     <string name="provider_models_capability_vision">Vision</string>
     <string name="provider_models_capability_internet">Internet</string>
     <string name="provider_models_capability_audio_input">Audio In</string>

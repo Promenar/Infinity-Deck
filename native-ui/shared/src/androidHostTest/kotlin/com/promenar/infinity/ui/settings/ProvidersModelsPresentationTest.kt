@@ -210,4 +210,32 @@ class ProvidersModelsPresentationTest {
         assertThat(applyProviderModelFilter(models, ProviderModelFilter.Type("speech")).map { it.id })
             .containsExactly("s1")
     }
+
+    @Test
+    fun `未知或空类型模型进入动态筛选且排在已启用之后`() {
+        assertThat(normalizedModelFilterType("")).isEqualTo("unknown")
+        assertThat(normalizedModelFilterType("UNKNOWN")).isEqualTo("unknown")
+
+        val mixed = listOf(
+            model("r1", enabled = true).copy(type = "reasoning"),
+            model("u1", enabled = false).copy(type = "unknown"),
+            model("u2", enabled = false).copy(type = ""),
+            model("c1", enabled = false).copy(type = "chat"),
+        )
+        assertThat(buildModelFilterOptions(mixed)).containsExactly(
+            ProviderModelFilterOption(ProviderModelFilter.All, 4),
+            ProviderModelFilterOption(ProviderModelFilter.Enabled, 1),
+            ProviderModelFilterOption(ProviderModelFilter.Type("unknown"), 2),
+            ProviderModelFilterOption(ProviderModelFilter.Type("reasoning"), 1),
+            ProviderModelFilterOption(ProviderModelFilter.Type("chat"), 1),
+        ).inOrder()
+        assertThat(applyProviderModelFilter(mixed, ProviderModelFilter.Type("unknown")).map { it.id })
+            .containsExactly("u1", "u2")
+
+        val onlyUnknown = listOf(model("u1", enabled = false).copy(type = "unknown"))
+        assertThat(buildModelFilterOptions(onlyUnknown)).containsExactly(
+            ProviderModelFilterOption(ProviderModelFilter.All, 1),
+            ProviderModelFilterOption(ProviderModelFilter.Type("unknown"), 1),
+        ).inOrder()
+    }
 }

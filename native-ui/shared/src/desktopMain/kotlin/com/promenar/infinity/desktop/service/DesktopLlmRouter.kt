@@ -34,7 +34,7 @@ class DesktopLlmRouter internal constructor(
         val snapshot = providers.state.value
         val id = modelId ?: snapshot.defaultModelId
         return snapshot.providers.asSequence().filter { it.enabled }.flatMap { provider ->
-            provider.models.asSequence().filter { it.enabled && it.type.lowercase() in setOf("chat", "reasoning", "unknown") }
+            provider.models.asSequence().filter { it.enabled && it.type.lowercase() in setOf("chat", "reasoning") }
                 .map { provider to it }
         }.firstOrNull { id == null || it.second.id == id } ?: error("未配置可用聊天模型，请先添加并启用模型")
     }

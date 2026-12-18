@@ -107,7 +107,7 @@ private val SelectionCapabilityIconSpecs = listOf(
     SelectionCapabilityIconSpec(ModelCapability.COMPUTER_USE, Res.string.provider_models_capability_computer_use, Icons.Rounded.Laptop),
 )
 
-private fun ModelSelectionUiModel.normalizedTypeKey(): String = when (workload) {
+internal fun ModelSelectionUiModel.normalizedTypeKey(): String = when (workload) {
     ModelWorkload.EMBEDDING -> "embedding"
     ModelWorkload.RERANK -> "rerank"
     ModelWorkload.IMAGE_GENERATION -> "image"
@@ -117,8 +117,7 @@ private fun ModelSelectionUiModel.normalizedTypeKey(): String = when (workload) 
     ModelWorkload.REALTIME -> "realtime"
     ModelWorkload.GENERATIVE_TEXT ->
         if (capabilityStates[ModelCapability.REASONING] == SupportState.SUPPORTED) "reasoning" else "chat"
-    ModelWorkload.UNKNOWN ->
-        if (capabilityStates[ModelCapability.REASONING] == SupportState.SUPPORTED) "reasoning" else "unknown"
+    ModelWorkload.UNKNOWN -> "unknown"
 }
 
 private fun modelSelectionTypeLabelRes(typeKey: String): StringResource = when (typeKey) {

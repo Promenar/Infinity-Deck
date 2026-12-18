@@ -434,6 +434,7 @@ class ProviderModelMetadataMigrationTest {
 
         val model = manager.providerModels.value.single { it.remoteModelId == "future-model" }
         assertThat(model.type).isEqualTo("unknown")
+        assertThat(model.enabled).isFalse()
         assertThat(model.contextLength).isEqualTo(0)
         assertThat(model.maxOutputTokens).isEqualTo(0)
         assertThat(model.capabilities).isEmpty()

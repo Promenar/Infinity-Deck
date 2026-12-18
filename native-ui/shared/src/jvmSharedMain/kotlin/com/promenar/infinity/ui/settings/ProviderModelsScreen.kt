@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -72,6 +73,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.PredictiveBackHandler
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -94,6 +96,7 @@ import com.promenar.infinity.data.model.MediaModelSettings
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ModelPricing
 import com.promenar.infinity.data.remote.protocol.ProtocolType
+import com.promenar.infinity.data.remote.stableModelId
 import com.promenar.infinity.data.model.catalog.CatalogUpdateStatus
 import com.promenar.infinity.data.model.catalog.ResolvedModelMetadata
 import com.promenar.infinity.data.model.toLegacyType
@@ -111,6 +114,8 @@ import com.promenar.infinity.resources.provider_models_add_catalog_cutoff
 import com.promenar.infinity.resources.provider_models_add_catalog_matched
 import com.promenar.infinity.resources.provider_models_add_catalog_out
 import com.promenar.infinity.resources.provider_models_add_catalog_release
+import com.promenar.infinity.resources.provider_models_add_catalog_unmatched_hint
+import com.promenar.infinity.resources.provider_models_add_catalog_unmatched_title
 import com.promenar.infinity.resources.provider_models_add_custom
 import com.promenar.infinity.resources.provider_models_add_manually
 import com.promenar.infinity.resources.provider_models_add_submit_label
@@ -141,6 +146,8 @@ import com.promenar.infinity.resources.provider_models_sync_action
 import com.promenar.infinity.resources.provider_models_sync_failed
 import com.promenar.infinity.resources.provider_models_sync_no_models
 import com.promenar.infinity.resources.provider_models_syncing
+import com.promenar.infinity.resources.provider_models_unknown_adjust_action
+import com.promenar.infinity.resources.provider_models_unknown_unavailable
 import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
@@ -190,6 +197,7 @@ import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -359,6 +367,7 @@ internal fun ProviderModelsScreenContent(
     var searchQuery by rememberSaveable(state.providerId) { mutableStateOf("") }
     var selectedFilterKey by rememberSaveable(state.providerId) { mutableStateOf(ProviderModelFilter.All.key) }
     var selectedModelId by rememberSaveable(state.providerId) { mutableStateOf<String?>(null) }
+    var autoEnableEditingModelId by rememberSaveable(state.providerId) { mutableStateOf<String?>(null) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -389,7 +398,10 @@ internal fun ProviderModelsScreenContent(
         if (selectedModelId != null && selectedModel == null) {
             selectedModelId = reconcileEditingModelId(selectedModelId, state.models)
         }
-        if (selectedModelId == null) backProgress = 0f
+        if (selectedModelId == null) {
+            backProgress = 0f
+            autoEnableEditingModelId = null
+        }
     }
     PredictiveBackHandler(enabled = selectedModel != null) { progress ->
         try {
@@ -434,6 +446,8 @@ internal fun ProviderModelsScreenContent(
                     testState = state.modelTestStates[editing.id] ?: ModelTestState.Idle,
                     onClose = { selectedModelId = null },
                     onToggle = { actions.onToggle(editing.id) },
+                    autoEnableOnClassify = autoEnableEditingModelId == editing.id,
+                    onAutoEnableConsumed = { autoEnableEditingModelId = null },
                     onOpenMediaSettings = actions.onOpenMediaModel?.let { open -> { open(editing.id) } },
                     onSetMediaSettings = actions.onSetMediaSettings?.let { set -> { settings -> set(editing.id, settings) } },
                     onSetCustomPricing = actions.onSetCustomPricing?.let { set -> { pricing -> set(editing.id, pricing) } },
@@ -471,6 +485,13 @@ internal fun ProviderModelsScreenContent(
                     onRowClick = { model ->
                         focusManager.clearFocus()
                         keyboardController?.hide()
+                        autoEnableEditingModelId = null
+                        selectedModelId = model.id
+                    },
+                    onAdjustUnknown = { model ->
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        autoEnableEditingModelId = model.id
                         selectedModelId = model.id
                     },
                     specLibrary = specLibrary,
@@ -509,9 +530,16 @@ internal fun ProviderModelsScreenContent(
         ProviderModelsAddSheet(
             onDismiss = { showAddDialog = false },
             onSubmit = { id, name ->
+                val trimmedId = id.trim()
                 val added = actions.onAdd(id, name)
                 if (added) {
                     showAddDialog = false
+                    val matchedType = actions.onPreviewCatalogMatch(trimmedId)?.toLegacyType()
+                    if (matchedType == null || normalizedModelFilterType(matchedType) == "unknown") {
+                        val createdId = stableModelId(state.providerId, trimmedId)
+                        autoEnableEditingModelId = createdId
+                        selectedModelId = createdId
+                    }
                 }
                 added
             },
@@ -536,6 +564,7 @@ private fun ProviderModelsListPage(
     onAdd: () -> Unit,
     onDeleteAll: () -> Unit,
     onRowClick: (ModelInfo) -> Unit,
+    onAdjustUnknown: (ModelInfo) -> Unit,
     specLibrary: SpecLibraryUi?,
 ) {
     InfinitySettingsPageLayout(
@@ -712,6 +741,7 @@ private fun ProviderModelsListPage(
                                     groupSize = filteredModels.size,
                                     onRowClick = { onRowClick(model) },
                                     onToggle = { actions.onToggle(model.id) },
+                                    onAdjustUnknown = { onAdjustUnknown(model) },
                                 )
                             }
                         }
@@ -729,6 +759,7 @@ private fun ProviderModelsFilterRow(
     onSelect: (ProviderModelFilter) -> Unit,
 ) {
     val scrollState = rememberScrollState()
+    val domain = MaterialTheme.infinityDomainColors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -741,6 +772,7 @@ private fun ProviderModelsFilterRow(
     ) {
         options.forEach { option ->
             val isSelected = option.filter == active
+            val isUnknownFilter = (option.filter as? ProviderModelFilter.Type)?.typeKey == "unknown"
             val label = when (val f = option.filter) {
                 ProviderModelFilter.All -> stringResource(Res.string.provider_models_filter_all, option.count)
                 ProviderModelFilter.Enabled -> stringResource(Res.string.provider_models_filter_enabled, option.count)
@@ -753,6 +785,19 @@ private fun ProviderModelsFilterRow(
             InfinityFilterChip(
                 selected = isSelected,
                 onClick = { onSelect(option.filter) },
+                accentOverride = if (isUnknownFilter) domain.warning else null,
+                leadingIcon = if (isUnknownFilter) {
+                    {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(domain.warning),
+                        )
+                    }
+                } else {
+                    null
+                },
                 label = {
                     Text(
                         text = label,
@@ -760,7 +805,7 @@ private fun ProviderModelsFilterRow(
                             fontSize = 12.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         ),
-                        color = LocalContentColor.current,
+                        color = if (isUnknownFilter && !isSelected) domain.warning else LocalContentColor.current,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -856,12 +901,16 @@ internal fun AddCustomModelForm(
             }
         }
         item("catalog-preview") {
+            val domain = MaterialTheme.infinityDomainColors
+            val trimmedInput = modelId.trim()
+            val showPreviewCard = trimmedInput.isNotEmpty()
             AnimatedVisibility(
-                visible = matchedCatalog != null,
+                visible = showPreviewCard,
                 enter = InfinityMotion.expandIn,
                 exit = InfinityMotion.shrinkOut,
             ) {
-                matchedCatalog?.let { match ->
+                if (matchedCatalog != null) {
+                    val match = matchedCatalog
                     val typeText = stringResource(modelTypeLabelRes(match.toLegacyType()))
                     val summaryParts = listOfNotNull(
                         typeText,
@@ -910,6 +959,52 @@ internal fun AddCustomModelForm(
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = InfinityShapeTokens.Field,
+                        color = domain.warning.copy(alpha = 0.12f),
+                        border = BorderStroke(0.6.dp, domain.warning.copy(alpha = 0.32f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("provider_models_add_catalog_unmatched"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(domain.warning.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                    contentDescription = null,
+                                    tint = domain.warning,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(Res.string.provider_models_add_catalog_unmatched_title),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = domain.warning,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(Res.string.provider_models_add_catalog_unmatched_hint),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -1146,8 +1241,12 @@ internal fun ProviderModelsModelRow(
     modifier: Modifier = Modifier,
     groupIndex: Int = 0,
     groupSize: Int = 1,
+    onAdjustUnknown: () -> Unit = onRowClick,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val normalizedType = remember(model.type) { normalizedModelFilterType(model.type) }
+    val isUnknown = normalizedType == "unknown"
     val remoteModelId = remember(model.id, model.remoteModelId) {
         model.remoteModelId.ifBlank { model.id.substringAfter("::", model.id) }
     }
@@ -1155,7 +1254,7 @@ internal fun ProviderModelsModelRow(
         shouldShowModelRemoteId(model.name, remoteModelId)
     }
     val badges = modelCapabilityBadges(model)
-    val capabilitiesDescription = if (badges.isEmpty()) {
+    val capabilitiesDescription = if (badges.isEmpty() || isUnknown) {
         ""
     } else {
         stringResource(
@@ -1164,11 +1263,13 @@ internal fun ProviderModelsModelRow(
         )
     }
     val contextShort = formatTokenShort(model.contextLength)
-    val (typeBg, typeFg) = when (normalizedModelFilterType(model.type)) {
+    val (typeBg, typeFg) = when (normalizedType) {
         "reasoning" -> scheme.primaryContainer.copy(alpha = 0.65f) to scheme.onPrimaryContainer
         "speech", "realtime" -> scheme.tertiaryContainer.copy(alpha = 0.72f) to scheme.onTertiaryContainer
+        "unknown" -> domain.warning.copy(alpha = 0.14f) to domain.warning
         else -> scheme.secondaryContainer.copy(alpha = 0.80f) to scheme.onSecondaryContainer
     }
+    val rowTint = if (isUnknown) domain.warning.copy(alpha = 0.045f) else Color.Transparent
 
     val density = LocalDensity.current
     // 按当前字体缩放实算 3 行模型管理行高度，确保无别名 2 行项垂直居中并保持零差值等高、无重复文本。
@@ -1180,6 +1281,7 @@ internal fun ProviderModelsModelRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(rowTint)
                     .heightIn(min = threeLineMinHeight)
                     .clickable(onClick = onRowClick)
                     .testTag(UiTags.providerModelsModelCard(model.id))
@@ -1195,13 +1297,38 @@ internal fun ProviderModelsModelRow(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        model.name,
-                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            model.name,
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isUnknown) {
+                            Text(
+                                text = stringResource(Res.string.provider_models_unknown_unavailable),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = domain.warning,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .testTag(UiTags.providerModelsUnavailableBadge(model.id))
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(domain.warning.copy(alpha = 0.14f))
+                                    .border(0.6.dp, domain.warning.copy(alpha = 0.34f), RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                            )
+                        }
+                    }
                     if (showRemoteId) {
                         Text(
                             remoteModelId,
@@ -1216,7 +1343,7 @@ internal fun ProviderModelsModelRow(
                     }
                     ModelCapabilityBadges(
                         typeLabel = stringResource(modelTypeLabelRes(model.type)),
-                        capabilities = badges,
+                        capabilities = if (isUnknown) emptyList() else badges,
                         contextLabel = contextShort.ifEmpty { null },
                         capabilitiesDescription = capabilitiesDescription,
                         contextDescription = contextShort.takeIf { it.isNotEmpty() }?.let {
@@ -1224,14 +1351,37 @@ internal fun ProviderModelsModelRow(
                         },
                         typeContainerColor = typeBg,
                         typeContentColor = typeFg,
+                        typeLeadingIcon = if (isUnknown) Icons.AutoMirrored.Rounded.HelpOutline else null,
                     )
                 }
-                Spacer(Modifier.width(6.dp))
-                InfinitySwitch(
-                    checked = model.enabled,
-                    onCheckedChange = { onToggle() },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag(UiTags.providerModelsToggleAction(model.id)),
-                )
+                Spacer(Modifier.width(if (isUnknown) 8.dp else 6.dp))
+                if (isUnknown) {
+                    InfinityButton(
+                        onClick = onAdjustUnknown,
+                        variant = InfinityButtonVariant.AccentSurface,
+                        size = InfinityButtonSize.Compact,
+                        accentOverride = domain.warning,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag(UiTags.providerModelsAdjustAction(model.id)),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.provider_models_unknown_adjust_action),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = LocalContentColor.current,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                } else {
+                    InfinitySwitch(
+                        checked = model.enabled,
+                        onCheckedChange = { onToggle() },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag(UiTags.providerModelsToggleAction(model.id)),
+                    )
+                }
             }
             if (groupIndex < groupSize - 1) {
                 InfinityGroupDivider(startInset = 14.dp + ModelTileSize + 12.dp)

@@ -461,11 +461,11 @@ internal fun TheaterHiddenDiceStrip(
     }
 }
 
-private val theaterChatModelTypes = setOf("chat", "reasoning", "unknown")
+private val theaterChatModelTypes = setOf("chat", "reasoning")
 
 /**
  * 过滤可用于剧场角色与房间的聊天模型：与后端路由回退口径一致，
- * 排除未启用、非聊天类型（embedding/rerank/image/video/speech/music/realtime）、
+ * 仅接受已启用的聊天和推理类型，排除未分类模型、其他专用类型、
  * `chatEndpointCompatible == UNSUPPORTED` 以及媒体通道模型。
  */
 internal fun List<ModelInfo>.theaterChatModels(): List<ModelInfo> = filter {

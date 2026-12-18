@@ -2,9 +2,9 @@ package com.promenar.infinity.ui.settings
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -124,6 +124,6 @@ internal fun modelCapabilityChoices(modelId: String): List<InfinityChoice<String
     )
 }
 
-/** 类型标签上的小图标（未知类型用通用星标）。 */
+/** 类型标签上的小图标（未知类型用问号图标）。 */
 internal fun modelTypeIcon(type: String): ImageVector =
-    ModelTypeSpecs.firstOrNull { it.key.equals(type, ignoreCase = true) }?.icon ?: Icons.Rounded.AutoAwesome
+    ModelTypeSpecs.firstOrNull { it.key.equals(type, ignoreCase = true) }?.icon ?: Icons.AutoMirrored.Rounded.HelpOutline

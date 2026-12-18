@@ -12,10 +12,12 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ModelPricing
 import com.promenar.infinity.data.model.CUSTOM_MODEL_PRICING_OVERRIDES_KEY
 import com.promenar.infinity.data.model.effectiveMediaSettings
+import com.promenar.infinity.data.model.isUnknownModelType
 import com.promenar.infinity.data.model.USER_EDITABLE_MODEL_FIELDS
 import com.promenar.infinity.data.model.mergeResolvedMetadata
 import com.promenar.infinity.data.model.migrateLegacyMetadata
 import com.promenar.infinity.data.model.toModelInfo
+import com.promenar.infinity.data.model.toLegacyType
 import com.promenar.infinity.data.model.withRecordedUserEdits
 import com.promenar.infinity.data.model.withReasoningEdit
 import com.promenar.infinity.data.model.params.decodeModelReasoningConfig
@@ -984,7 +986,8 @@ class ProviderManager private constructor(
 
     fun toggleModel(id: String) = mutateModels {
         val models = _providerModels.value
-        if (models.none { it.id == id }) return@mutateModels
+        val target = models.firstOrNull { it.id == id } ?: return@mutateModels
+        if (target.isUnknownModelType() && !target.enabled) return@mutateModels
         val updated = models.map { if (it.id == id) it.copy(enabled = !it.enabled) else it }
         settingsPrefs.edit().putStringSet("enabled_models", updated.filter { it.enabled }.map { it.id }.toSet()).apply()
         _providerModels.value = updated
@@ -1082,7 +1085,7 @@ class ProviderManager private constructor(
             addModel(resolved.toModelInfo(
                 providerId = providerId,
                 providerName = provider.name,
-                enabled = true,
+                enabled = !resolved.toLegacyType().equals("unknown", ignoreCase = true),
                 description = "Custom model",
             ).copy(
                 name = customName.ifEmpty { resolved.displayName },

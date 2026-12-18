@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -112,6 +113,7 @@ import com.promenar.infinity.resources.media_preset_seedance_2_5
 import com.promenar.infinity.resources.media_settings_title
 import com.promenar.infinity.resources.model_editor_capabilities_none
 import com.promenar.infinity.resources.model_editor_capabilities_tap_hint
+import com.promenar.infinity.resources.model_editor_classified_enabled
 import com.promenar.infinity.resources.model_editor_copy_id
 import com.promenar.infinity.resources.model_editor_delete
 import com.promenar.infinity.resources.model_editor_group_cloud_media
@@ -140,6 +142,9 @@ import com.promenar.infinity.resources.model_editor_pricing_source_row
 import com.promenar.infinity.resources.model_editor_specs_footer_merged
 import com.promenar.infinity.resources.model_editor_test_action
 import com.promenar.infinity.resources.model_editor_test_running
+import com.promenar.infinity.resources.model_editor_type_pending
+import com.promenar.infinity.resources.model_editor_unknown_notice
+import com.promenar.infinity.resources.model_editor_unknown_notice_auto_enable
 import com.promenar.infinity.resources.model_spec_context_label
 import com.promenar.infinity.resources.model_spec_input_label
 import com.promenar.infinity.resources.model_spec_unknown
@@ -185,6 +190,7 @@ import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -205,6 +211,8 @@ internal fun ModelEditorScreen(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     onToggle: (() -> Unit)? = null,
+    autoEnableOnClassify: Boolean = false,
+    onAutoEnableConsumed: () -> Unit = {},
     onOpenMediaSettings: (() -> Unit)? = null,
     onSetMediaSettings: ((MediaModelSettings?) -> Unit)? = null,
     onSetCustomPricing: ((ModelPricing?) -> Unit)? = null,
@@ -270,6 +278,8 @@ internal fun ModelEditorScreen(
     }
 
     val identityFooter = modelIdentityFooter(model)
+    val isUnknownType = normalizedModelFilterType(selectedType) == "unknown"
+    val domain = MaterialTheme.infinityDomainColors
     val contextTokens = editContext.toIntOrNull() ?: model.contextLength
     val effectiveMedia = model.effectiveMediaSettings()
     val mediaPresetGroup = when (selectedType.lowercase()) {
@@ -324,6 +334,7 @@ internal fun ModelEditorScreen(
                         onClick = if (isTesting) onCancel else onTest,
                         variant = InfinityButtonVariant.AccentSurface,
                         size = InfinityButtonSize.Compact,
+                        enabled = !isUnknownType || isTesting,
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .testTag(UiTags.providerModelsEditorTestAction(model.id)),
@@ -402,6 +413,7 @@ internal fun ModelEditorScreen(
                     footer = identityFooter,
                     footerModifier = Modifier.testTag(UiTags.providerModelsEditorSource(model.id)),
                     typographicFooter = true,
+                    bottomSpacing = if (isUnknownType) 12.dp else InfinitySpacing.SectionGap,
                 ) {
                     Row(
                         modifier = Modifier
@@ -461,7 +473,8 @@ internal fun ModelEditorScreen(
                             Spacer(Modifier.width(8.dp))
                             InfinitySwitch(
                                 checked = model.enabled,
-                                onCheckedChange = { onToggle() },
+                                onCheckedChange = if (isUnknownType && !model.enabled) null else { { onToggle() } },
+                                enabled = !isUnknownType || model.enabled,
                             )
                         }
                     }
@@ -480,6 +493,179 @@ internal fun ModelEditorScreen(
                         placeholder = stringResource(Res.string.provider_models_placeholder_model_id),
                         monospace = true,
                     )
+                }
+            }
+            item("unknown-notice") {
+                AnimatedVisibility(
+                    visible = isUnknownType,
+                    enter = InfinityMotion.expandIn,
+                    exit = InfinityMotion.shrinkOut,
+                ) {
+                    InfinityStatusStrip(
+                        kind = InfinityStatusKind.Warning,
+                        message = stringResource(
+                            if (autoEnableOnClassify && !model.enabled) {
+                                Res.string.model_editor_unknown_notice_auto_enable
+                            } else {
+                                Res.string.model_editor_unknown_notice
+                            },
+                        ),
+                        modifier = Modifier
+                            .padding(bottom = 16.dp)
+                            .testTag(UiTags.providerModelsEditorUnknownNotice(model.id)),
+                    )
+                }
+            }
+            item("type") {
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.provider_models_editor_type),
+                    trailingHeader = if (isUnknownType) stringResource(Res.string.model_editor_type_pending) else null,
+                    trailingHeaderColor = if (isUnknownType) domain.warning else null,
+                    groupBorder = if (isUnknownType) BorderStroke(1.dp, domain.warning.copy(alpha = 0.42f)) else null,
+                    typographicFooter = true,
+                ) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .testTag("model_editor_type_picker"),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        ModelTypeSpecs.forEach { spec ->
+                            val isSelected = normalizedModelFilterType(selectedType) == spec.key
+                            val label = stringResource(spec.labelRes)
+                            val classifiedEnabledText = stringResource(Res.string.model_editor_classified_enabled, label)
+                            InfinityFilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    if (spec.key != selectedType) {
+                                        val wasUnknown = normalizedModelFilterType(selectedType) == "unknown"
+                                        val nextCaps = capabilitiesForTypeChange(activeCaps, spec.key)
+                                        activeCaps = nextCaps
+                                        selectedType = spec.key
+                                        val existingMediaGroup = model.mediaSettings?.group
+                                        val nextMediaGroup = when (spec.key.lowercase()) {
+                                            "video" -> MediaGroup.VIDEO
+                                            "speech", "audio" -> MediaGroup.SPEECH
+                                            "music" -> MediaGroup.MUSIC
+                                            "image" -> MediaGroup.IMAGE
+                                            else -> null
+                                        }
+                                        if (existingMediaGroup != null && existingMediaGroup != nextMediaGroup) {
+                                            onSetMediaSettings?.invoke(null)
+                                        }
+                                        if (wasUnknown && autoEnableOnClassify && !model.enabled && onToggle != null) {
+                                            val updated = model.copy(
+                                                remoteModelId = editRemoteModelId.trim(),
+                                                type = spec.key,
+                                                name = editName,
+                                                contextLength = editContext.toIntOrNull() ?: model.contextLength,
+                                                maxOutputTokens = editOutput,
+                                                capabilities = nextCaps.toList(),
+                                                sessionHeaderMode = sessionHeaderMode,
+                                                reasoningConfig = reasoningConfig?.takeIf { it.isEffectiveOverride() },
+                                            )
+                                            onUpdate(updated.withRecordedUserEdits(model))
+                                            onToggle()
+                                            onAutoEnableConsumed()
+                                            noticeHost?.show(InfinityNoticeSeverity.SUCCESS, classifiedEnabledText)
+                                        }
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = LocalContentColor.current,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = spec.icon,
+                                        contentDescription = null,
+                                        tint = LocalContentColor.current,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                },
+                                showSelectedCheck = false,
+                                modifier = Modifier
+                                    .semantics {
+                                        role = Role.RadioButton
+                                        selected = isSelected
+                                    }
+                                    .testTag(UiTags.providerModelsTypeAction(model.id, spec.key)),
+                            )
+                        }
+                    }
+                }
+            }
+            item("cloud-media") {
+                val showCloudMediaSection = mediaPresetGroup != null || (onOpenMediaSettings != null && effectiveMedia != null)
+                AnimatedVisibility(
+                    visible = showCloudMediaSection,
+                    enter = InfinityMotion.expandIn,
+                    exit = InfinityMotion.shrinkOut,
+                ) {
+                    if (mediaPresetGroup != null) {
+                        val presetIcon = when (mediaPresetGroup) {
+                            MediaGroup.VIDEO -> Icons.Rounded.Movie
+                            MediaGroup.SPEECH -> Icons.Rounded.RecordVoiceOver
+                            MediaGroup.MUSIC -> Icons.Rounded.MusicNote
+                            MediaGroup.IMAGE -> Icons.Rounded.Image
+                        }
+                        val currentPresetLabel = matchedCloudPreset?.let { stringResource(cloudMediaPresetLabelRes(it)) }
+                            ?: stringResource(Res.string.model_editor_media_preset_none)
+                        InfinitySettingsSection(
+                            title = stringResource(Res.string.model_editor_group_cloud_media),
+                            footer = stringResource(Res.string.model_editor_media_preset_footer),
+                            typographicFooter = true,
+                        ) {
+                            InfinitySettingsItem(
+                                title = stringResource(Res.string.model_editor_media_preset),
+                                subtitle = currentPresetLabel,
+                                icon = presetIcon,
+                                showChevron = onSetMediaSettings != null,
+                                onClick = { if (onSetMediaSettings != null) showMediaPresetPicker = true },
+                                modifier = Modifier.testTag(UiTags.providerModelsMediaPresetPicker(model.id)),
+                            )
+                            if (onOpenMediaSettings != null && effectiveMedia != null) {
+                                InfinityGroupDivider()
+                                InfinitySettingsItem(
+                                    title = stringResource(Res.string.model_editor_media_settings_item),
+                                    subtitle = stringResource(
+                                        when (mediaPresetGroup) {
+                                            MediaGroup.VIDEO -> Res.string.model_editor_media_settings_video_subtitle
+                                            MediaGroup.SPEECH -> Res.string.model_editor_media_settings_speech_subtitle
+                                            MediaGroup.MUSIC -> Res.string.model_editor_media_settings_music_subtitle
+                                            MediaGroup.IMAGE -> Res.string.model_editor_media_settings_image_subtitle
+                                        },
+                                    ),
+                                    icon = Icons.Rounded.Tune,
+                                    showChevron = true,
+                                    onClick = onOpenMediaSettings,
+                                )
+                            }
+                        }
+                    } else if (onOpenMediaSettings != null && effectiveMedia != null) {
+                        InfinitySettingsSection(
+                            title = stringResource(Res.string.media_settings_title),
+                            typographicFooter = true,
+                        ) {
+                            InfinitySettingsItem(
+                                title = stringResource(Res.string.model_editor_media_settings_item),
+                                subtitle = stringResource(Res.string.model_editor_media_settings_image_subtitle),
+                                icon = Icons.Rounded.Image,
+                                showChevron = true,
+                                onClick = onOpenMediaSettings,
+                            )
+                        }
+                    }
                 }
             }
             item("specs") {
@@ -612,136 +798,6 @@ internal fun ModelEditorScreen(
                                 variant = InfinityButtonVariant.Surface,
                                 size = InfinityButtonSize.Compact,
                                 icon = Icons.Rounded.Edit,
-                            )
-                        }
-                    }
-                }
-            }
-            item("type") {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.provider_models_editor_type),
-                    typographicFooter = true,
-                ) {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .testTag("model_editor_type_picker"),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
-                    ) {
-                        ModelTypeSpecs.forEach { spec ->
-                            val isSelected = normalizedModelFilterType(selectedType) == spec.key
-                            val label = stringResource(spec.labelRes)
-                            InfinityFilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    if (spec.key != selectedType) {
-                                        activeCaps = capabilitiesForTypeChange(activeCaps, spec.key)
-                                        selectedType = spec.key
-                                        val existingMediaGroup = model.mediaSettings?.group
-                                        val nextMediaGroup = when (spec.key.lowercase()) {
-                                            "video" -> MediaGroup.VIDEO
-                                            "speech", "audio" -> MediaGroup.SPEECH
-                                            "music" -> MediaGroup.MUSIC
-                                            "image" -> MediaGroup.IMAGE
-                                            else -> null
-                                        }
-                                        if (existingMediaGroup != null && existingMediaGroup != nextMediaGroup) {
-                                            onSetMediaSettings?.invoke(null)
-                                        }
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        ),
-                                        color = LocalContentColor.current,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = spec.icon,
-                                        contentDescription = null,
-                                        tint = LocalContentColor.current,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                },
-                                showSelectedCheck = false,
-                                modifier = Modifier
-                                    .semantics {
-                                        role = Role.RadioButton
-                                        selected = isSelected
-                                    }
-                                    .testTag(UiTags.providerModelsTypeAction(model.id, spec.key)),
-                            )
-                        }
-                    }
-                }
-            }
-            item("cloud-media") {
-                val showCloudMediaSection = mediaPresetGroup != null || (onOpenMediaSettings != null && effectiveMedia != null)
-                AnimatedVisibility(
-                    visible = showCloudMediaSection,
-                    enter = InfinityMotion.expandIn,
-                    exit = InfinityMotion.shrinkOut,
-                ) {
-                    if (mediaPresetGroup != null) {
-                        val presetIcon = when (mediaPresetGroup) {
-                            MediaGroup.VIDEO -> Icons.Rounded.Movie
-                            MediaGroup.SPEECH -> Icons.Rounded.RecordVoiceOver
-                            MediaGroup.MUSIC -> Icons.Rounded.MusicNote
-                            MediaGroup.IMAGE -> Icons.Rounded.Image
-                        }
-                        val currentPresetLabel = matchedCloudPreset?.let { stringResource(cloudMediaPresetLabelRes(it)) }
-                            ?: stringResource(Res.string.model_editor_media_preset_none)
-                        InfinitySettingsSection(
-                            title = stringResource(Res.string.model_editor_group_cloud_media),
-                            footer = stringResource(Res.string.model_editor_media_preset_footer),
-                            typographicFooter = true,
-                        ) {
-                            InfinitySettingsItem(
-                                title = stringResource(Res.string.model_editor_media_preset),
-                                subtitle = currentPresetLabel,
-                                icon = presetIcon,
-                                showChevron = onSetMediaSettings != null,
-                                onClick = { if (onSetMediaSettings != null) showMediaPresetPicker = true },
-                                modifier = Modifier.testTag(UiTags.providerModelsMediaPresetPicker(model.id)),
-                            )
-                            if (onOpenMediaSettings != null && effectiveMedia != null) {
-                                InfinityGroupDivider()
-                                InfinitySettingsItem(
-                                    title = stringResource(Res.string.model_editor_media_settings_item),
-                                    subtitle = stringResource(
-                                        when (mediaPresetGroup) {
-                                            MediaGroup.VIDEO -> Res.string.model_editor_media_settings_video_subtitle
-                                            MediaGroup.SPEECH -> Res.string.model_editor_media_settings_speech_subtitle
-                                            MediaGroup.MUSIC -> Res.string.model_editor_media_settings_music_subtitle
-                                            MediaGroup.IMAGE -> Res.string.model_editor_media_settings_image_subtitle
-                                        },
-                                    ),
-                                    icon = Icons.Rounded.Tune,
-                                    showChevron = true,
-                                    onClick = onOpenMediaSettings,
-                                )
-                            }
-                        }
-                    } else if (onOpenMediaSettings != null && effectiveMedia != null) {
-                        InfinitySettingsSection(
-                            title = stringResource(Res.string.media_settings_title),
-                            typographicFooter = true,
-                        ) {
-                            InfinitySettingsItem(
-                                title = stringResource(Res.string.model_editor_media_settings_item),
-                                subtitle = stringResource(Res.string.model_editor_media_settings_image_subtitle),
-                                icon = Icons.Rounded.Image,
-                                showChevron = true,
-                                onClick = onOpenMediaSettings,
                             )
                         }
                     }

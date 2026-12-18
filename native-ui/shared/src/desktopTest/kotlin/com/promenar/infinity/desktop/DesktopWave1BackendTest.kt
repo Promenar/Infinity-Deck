@@ -24,6 +24,8 @@ import com.promenar.infinity.data.remote.oauth.OpenRouterCallbackResult
 import com.promenar.infinity.data.remote.oauth.OpenRouterLoopbackServer
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.security.SecretCatalog
+import com.promenar.infinity.desktop.service.DesktopModelEntry
+import com.promenar.infinity.desktop.service.DesktopProviderDraft
 import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.onboarding.settleOnboardingRestore
 import com.promenar.infinity.platform.DesktopKeyValueStoreFactory
@@ -42,6 +44,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -73,6 +76,8 @@ class DesktopWave1BackendTest {
             manager.updateExtraProvider(provider.id, provider.copy(name = "已更新"))
             assertTrue(manager.addCustomModel(provider.id, "second", "第二个模型"))
             manager.disableAllModels(provider.id)
+            val first = manager.providerModels.value.single { it.id == modelId }
+            manager.applyUserModelUpdate(first.copy(type = "chat", userEditedFields = first.userEditedFields + "type"))
             manager.toggleModel(modelId)
             manager.setCustomModelPricing(modelId, pricing)
             manager.setPresetModel("summary", modelId)
@@ -92,6 +97,31 @@ class DesktopWave1BackendTest {
             manager.deleteProvider(provider.id)
             assertFalse(secrets.contains(SecretCatalog.providerApiKey(provider.id)))
             assertTrue(manager.providers.value.none { it.id == provider.id })
+        }
+    }
+
+    @Test
+    fun `桌面聊天路由拒绝未分类模型并在自动回退时跳过它`() = runBlocking<Unit> {
+        DesktopAppGraph.createEphemeral(DesktopAppPaths.fromBaseDir(directory)).use { graph ->
+            graph.providerStore.upsertProvider(
+                DesktopProviderDraft(
+                    id = "routing-fixture",
+                    name = "路由测试提供商",
+                    baseUrl = "https://provider.invalid/v1",
+                    models = listOf(
+                        DesktopModelEntry("unknown-model", "unknown-model", type = "unknown"),
+                        DesktopModelEntry("chat-model", "chat-model", type = "chat"),
+                        DesktopModelEntry("reasoning-model", "reasoning-model", type = "reasoning"),
+                    ),
+                ),
+            )
+
+            assertThrows(IllegalStateException::class.java) { graph.llmRouter.resolve("unknown-model") }
+            assertEquals("chat-model", graph.llmRouter.resolve(null).second.id)
+            assertEquals("reasoning-model", graph.llmRouter.resolve("reasoning-model").second.id)
+
+            graph.providerStore.setDefaultModel("unknown-model")
+            assertThrows(IllegalStateException::class.java) { graph.llmRouter.resolve(null) }
         }
     }
 

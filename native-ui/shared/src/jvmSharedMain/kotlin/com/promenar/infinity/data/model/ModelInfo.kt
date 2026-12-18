@@ -59,6 +59,8 @@ data class ModelInfo(
     val localReasoning: LocalReasoningProfile? = null,
 )
 
+fun ModelInfo.isUnknownModelType(): Boolean = type.isBlank() || type.equals("unknown", ignoreCase = true)
+
 internal fun ResolvedModelMetadata.toLegacyType(): String = mediaModelPreset(remoteModelId)?.group?.name?.lowercase() ?: when (workload) {
     ModelWorkload.GENERATIVE_TEXT -> if (
         capabilities[ModelCapability.REASONING] == SupportState.SUPPORTED

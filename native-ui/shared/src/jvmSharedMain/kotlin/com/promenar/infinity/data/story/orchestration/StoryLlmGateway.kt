@@ -67,7 +67,7 @@ interface StoryLlmGateway {
     suspend fun selectNextSpeaker(request: StoryRouterRequest): String?
 }
 
-private val chatCandidateModelTypes = setOf("chat", "reasoning", "unknown")
+private val chatCandidateModelTypes = setOf("chat", "reasoning")
 
 internal fun resolveStoryDefaultChatModelId(
     legacyModelId: String?,
@@ -94,7 +94,7 @@ internal fun resolveStoryDefaultChatModelId(
         ?: summaryModelId?.takeIf(::canRoute)
         ?: mainConfiguredModelId()?.takeIf(::canRoute)
         ?: providerModels.asSequence()
-            // 保留未分类的自定义模型，已标记的专用类型即使没有媒体配置也不参与回退。
+            // 仅已分类的聊天和推理模型参与列表回退。
             .filter { it.enabled && it.type.lowercase() in chatCandidateModelTypes && it.effectiveMediaSettings() == null }
             .map { it.id }
             .firstOrNull(::canRoute)

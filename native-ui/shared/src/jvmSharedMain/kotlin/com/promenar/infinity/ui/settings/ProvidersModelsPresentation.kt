@@ -188,6 +188,7 @@ internal data class ProviderModelFilterOption(
 )
 
 private val ModelFilterTypeOrder = listOf(
+    "unknown",
     "reasoning",
     "chat",
     "speech",
@@ -199,12 +200,13 @@ private val ModelFilterTypeOrder = listOf(
     "rerank",
 )
 
-internal fun normalizedModelFilterType(rawType: String): String = when (val lower = rawType.lowercase()) {
+internal fun normalizedModelFilterType(rawType: String): String = when (val lower = rawType.trim().lowercase()) {
+    "" -> "unknown"
     "audio" -> "speech"
     else -> lower
 }
 
-/** 根据当前提供商实际模型列表动态生成筛选胶囊选项：全部 → 已启用（若有）→ 按预设顺序出现过的各类型。 */
+/** 根据当前提供商实际模型列表动态生成筛选胶囊选项：全部 → 已启用（若有）→ 未知（紧随其后优先暴露待分类模型）→ 其余出现过的类型。 */
 internal fun buildModelFilterOptions(models: List<ModelInfo>): List<ProviderModelFilterOption> {
     if (models.isEmpty()) return emptyList()
     val options = mutableListOf<ProviderModelFilterOption>()
@@ -215,7 +217,7 @@ internal fun buildModelFilterOptions(models: List<ModelInfo>): List<ProviderMode
     }
     val countsByType = models.groupingBy { normalizedModelFilterType(it.type) }.eachCount()
     val presentKnownTypes = ModelFilterTypeOrder.filter { (countsByType[it] ?: 0) > 0 }
-    if (presentKnownTypes.size > 1) {
+    if (presentKnownTypes.size > 1 || "unknown" in presentKnownTypes) {
         presentKnownTypes.forEach { typeKey ->
             options += ProviderModelFilterOption(ProviderModelFilter.Type(typeKey), countsByType.getValue(typeKey))
         }

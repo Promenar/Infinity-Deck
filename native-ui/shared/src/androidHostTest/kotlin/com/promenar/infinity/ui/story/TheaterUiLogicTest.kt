@@ -378,7 +378,7 @@ class TheaterUiLogicTest {
     }
 
     @Test
-    fun `剧场聊天模型过滤应排除嵌入重排多媒体与不可路由模型`() {
+    fun `剧场聊天模型过滤应排除未分类嵌入重排多媒体与不可路由模型`() {
         val models = listOf(
             ModelInfo(id = "p1:gemini-3.8-flash", name = "Gemini 3.8 Flash", description = "", type = "chat", enabled = true, chatEndpointCompatible = SupportState.SUPPORTED),
             ModelInfo(id = "p1:deepseek-r1", name = "DeepSeek R1", description = "", type = "reasoning", enabled = true, chatEndpointCompatible = SupportState.SUPPORTED),
@@ -392,7 +392,7 @@ class TheaterUiLogicTest {
         )
 
         assertThat(models.theaterChatModels().map { it.id })
-            .containsExactly("p1:gemini-3.8-flash", "p1:deepseek-r1", "p1:custom-local")
+            .containsExactly("p1:gemini-3.8-flash", "p1:deepseek-r1")
             .inOrder()
         assertThat(models.theaterSpeechModels().map { it.id })
             .containsExactly("p1:tts-1")
