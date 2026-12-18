@@ -114,7 +114,7 @@ class RecordingHotwordsTest {
         val explicitOverlap = RecordingHotwordReplacer(listOf(word("超能天地"), word("特例", "天敌")))
         assertEquals("朝能特例", explicitOverlap.replace("朝能天敌"))
         val correctOverlap = RecordingHotwordReplacer(listOf(word("超能天地"), word("天敌")))
-        assertEquals("朝能天敌", correctOverlap.replace("朝能天敌"))
+        assertEquals("它的天敌与超能天地", correctOverlap.replace("它的天敌与朝能天敌"))
     }
 
     @Test fun homophonesPreferLongestOverlappingWordAndExactOverFuzzyAtSameLength() {
@@ -222,5 +222,11 @@ class RecordingHotwordsTest {
         val segmentation = RecordingSegmentation(0)
         assertEquals("llama.cpp", segmentation.accept(ShortArray(640), decoder.accept(ShortArray(640)).text, false).frame.partial)
         assertEquals("llama.cpp", segmentation.finish(decoder.finish()).segment?.text)
+    }
+
+    @Test fun longerHomophoneStillMatchesWhenShorterPrefixHotwordIsAlsoPresent() {
+        val replacer = RecordingHotwordReplacer(listOf(word("超能"), word("超能天地"), word("陈默"), word("沉默")))
+        assertEquals("参观超能天地和超能项目", replacer.replace("参观超能天敌和超能项目"))
+        assertEquals("沉默不语的陈默", replacer.replace("沉默不语的沉墨"))
     }
 }

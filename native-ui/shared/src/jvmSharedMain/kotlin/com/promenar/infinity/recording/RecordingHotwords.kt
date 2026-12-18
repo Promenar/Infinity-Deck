@@ -218,14 +218,18 @@ internal class RecordingHotwordReplacer(entries: List<RecordingHotword>) {
             val fuzzySeen = IntArray(enabled.size)
             val bestByLength = arrayOfNulls<HomophoneMatch>(maxHomophoneLength + 1)
             for (start in text.indices) {
-                // 正确写法也占用原文区间，防止不同热词间的同音覆盖。
+                if (locked[start]) continue
+                // 正确写法按自身长度参与最长优先竞争：等长时保护原热词不被同音词覆盖，更长的同音热词仍可胜出。
                 for (written in writtenByFirst[text[start]].orEmpty()) {
                     val end = start + written.length
-                    if (text.startsWith(written, start) &&
-                        recordingLatinBoundaries(text, start, end, written)
-                    ) locked.fill(true, start, end)
+                    if (end <= text.length &&
+                        text.startsWith(written, start) &&
+                        recordingLatinBoundaries(text, start, end, written) &&
+                        (start until end).none { locked[it] }
+                    ) {
+                        matches.add(HomophoneMatch(HomophoneWord(written, written.filterNot(Char::isWhitespace), -1), start, end, fuzzy = false, exactWritten = true))
+                    }
                 }
-                if (locked[start]) continue
                 exactIndex.collect(text, start, locked, exactSeen, bestByLength)
                 fuzzyIndex.collect(text, start, locked, fuzzySeen, bestByLength)
                 for (length in 2..maxHomophoneLength) {
@@ -234,12 +238,15 @@ internal class RecordingHotwordReplacer(entries: List<RecordingHotword>) {
                     bestByLength[length] = null
                 }
             }
-            // 全段最长词优先；同长度时先选择精确同音，再按原文位置和词库顺序消歧。
+            // 全段最长词优先；同长度时先保护正确原文写法，再选精确同音、原文位置和词库顺序消歧。
             matches.sortWith(compareByDescending<HomophoneMatch> { it.word.letters.length }
+                .thenByDescending { it.exactWritten }
                 .thenBy { it.fuzzy }.thenBy { it.start }.thenBy { it.word.order })
             for (match in matches) {
                 if ((match.start until match.end).any { locked[it] }) continue
-                edits[match.start] = Edit(match.end, match.word.written)
+                if (!match.exactWritten) {
+                    edits[match.start] = Edit(match.end, match.word.written)
+                }
                 locked.fill(true, match.start, match.end)
             }
         }
@@ -309,7 +316,13 @@ private data class HomophoneWord(val written: String, val letters: String, val o
     }
 }
 
-private data class HomophoneMatch(val word: HomophoneWord, val start: Int, val end: Int, val fuzzy: Boolean)
+private data class HomophoneMatch(
+    val word: HomophoneWord,
+    val start: Int,
+    val end: Int,
+    val fuzzy: Boolean,
+    val exactWritten: Boolean = false,
+)
 
 /** 按前两个音节建立索引，避免逐字遍历整个热词库或展开所有多音字组合。 */
 private class HomophoneIndex(words: List<HomophoneWord>, private val fuzzy: Boolean) {
