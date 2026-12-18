@@ -449,6 +449,15 @@ internal fun Message.hasRagArtifacts(): Boolean =
 internal fun selectRagActiveMessage(messages: List<Message>): Message? =
     messages.find { it.hasRagArtifacts() } ?: messages.lastOrNull()
 
+/** 存在进行中阶段，或尚未进入任何已执行阶段的全等待列表时，视为检索仍在运行中，避免误显示「0 条结果」。 */
+internal fun isRagPhasesLoading(
+    isGeneratingGroup: Boolean,
+    phases: List<com.promenar.infinity.data.model.RagPhase>,
+): Boolean = isGeneratingGroup && (
+    phases.any { it.status == PhaseStatus.ACTIVE } ||
+        (phases.isNotEmpty() && phases.all { it.status == PhaseStatus.PENDING })
+)
+
 internal fun chatRenderStateTag(uiState: ChatUiState): String = when {
     uiState.error != null || uiState.generationNotice != null ||
         uiState.status == GenerationStatus.ERROR -> UiTags.CHAT_STATE_ERROR
@@ -2016,7 +2025,7 @@ private fun ChatScreenContentBody(
                                 val targetPhases = if (isGeneratingGroup) ragPhases else emptyList()
                                 val hasRagArtifacts = ragActiveMsg?.hasRagArtifacts() == true
                                 val ragVisible = ragActiveMsg != null && (targetPhases.isNotEmpty() || hasRagArtifacts)
-                                val ragLoading = isGeneratingGroup && targetPhases.any { it.status == PhaseStatus.ACTIVE }
+                                val ragLoading = isRagPhasesLoading(isGeneratingGroup, targetPhases)
                                 val ragComplete = targetPhases.isNotEmpty() && targetPhases.all { it.status == PhaseStatus.DONE }
                                 val liveSnapshot = ragActiveMsg?.takeIf { targetPhases.isNotEmpty() || hasRagArtifacts }?.let { activeMsg ->
                                     RagCardRenderSnapshot(
@@ -2029,7 +2038,7 @@ private fun ChatScreenContentBody(
                                     )
                                 }
                                 val shownSnapshot = rememberLastNonNull(liveSnapshot, key = group.messages.firstOrNull()?.id)
-                                // 历史消息带 RAG 产物时首帧直接呈现；实时生成期进出与 0 命中退场走平滑纵展收起，消除单帧高度跳变。
+                                // 历史消息带 RAG 产物时首帧直接呈现；实时生成期仅在真实触发检索时平滑展开，结束后无论命中与否原地常驻摘要。
                                 val ragVisibility = remember(group.messages.firstOrNull()?.id) {
                                     MutableTransitionState(ragVisible && !isGeneratingGroup)
                                 }

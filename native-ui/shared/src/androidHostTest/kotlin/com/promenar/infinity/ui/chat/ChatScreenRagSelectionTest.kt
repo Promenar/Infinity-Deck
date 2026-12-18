@@ -5,7 +5,9 @@ import com.promenar.infinity.data.model.KgNode
 import com.promenar.infinity.data.model.KgPath
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
+import com.promenar.infinity.data.model.PhaseStatus
 import com.promenar.infinity.data.model.RagMetadata
+import com.promenar.infinity.data.model.RagPhase
 import com.promenar.infinity.data.model.RagRetrievalTrace
 import org.junit.jupiter.api.Test
 
@@ -88,6 +90,29 @@ class ChatScreenRagSelectionTest {
         )
 
         assertThat(message.hasRagArtifacts()).isTrue()
+    }
+
+    @Test
+    fun `全等待或含进行中阶段视为检索运行中而部分完成无进行中视为已完成`() {
+        val allPending = listOf(
+            RagPhase("embed", "Embedding", PhaseStatus.PENDING),
+            RagPhase("memory", "Memory", PhaseStatus.PENDING),
+        )
+        val running = listOf(
+            RagPhase("embed", "Embedding", PhaseStatus.ACTIVE),
+            RagPhase("memory", "Memory", PhaseStatus.PENDING),
+        )
+        val completedPartial = listOf(
+            RagPhase("embed", "Embedding", PhaseStatus.DONE),
+            RagPhase("memory", "Memory", PhaseStatus.DONE),
+            RagPhase("rerank", "Rerank", PhaseStatus.PENDING),
+        )
+
+        assertThat(isRagPhasesLoading(isGeneratingGroup = true, phases = allPending)).isTrue()
+        assertThat(isRagPhasesLoading(isGeneratingGroup = true, phases = running)).isTrue()
+        assertThat(isRagPhasesLoading(isGeneratingGroup = true, phases = completedPartial)).isFalse()
+        assertThat(isRagPhasesLoading(isGeneratingGroup = false, phases = allPending)).isFalse()
+        assertThat(isRagPhasesLoading(isGeneratingGroup = true, phases = emptyList())).isFalse()
     }
 
     @Test
