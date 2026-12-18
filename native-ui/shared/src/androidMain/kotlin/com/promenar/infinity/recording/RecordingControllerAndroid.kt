@@ -15,20 +15,60 @@ import com.promenar.infinity.data.remote.protocol.LocalProtocol
 import com.promenar.infinity.recording.host.InfinityRecordingLogger
 import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal typealias RecordingAudioCapture = suspend (
     Context, RecordingStore, RecordingSession, () -> CaptureCommand, WithRecordingDecoder,
     suspend () -> Unit, RecordingWaveformSampler, suspend (CaptureFrame) -> Unit,
 ) -> CaptureCommand
+
+private val defaultAndroidCapture: RecordingAudioCapture = ::captureRecording
+
+internal class AndroidRecordingCaptureResilienceBridge(
+    private val runtime: AndroidRecordingCaptureRuntime,
+    private val io: CoroutineScope,
+) : RecordingCaptureResilienceBridge {
+    override val captureState = runtime.state
+    override val inputDevices = runtime.inputRouter.devices
+    private val selected = MutableStateFlow(runtime.inputRouter.activeDevice.value?.id)
+    override val selectedInputDeviceId = selected.asStateFlow()
+
+    override fun selectInputDevice(deviceId: String?) {
+        // 路由选择当前为同步操作，立即提交选择，避免随后开始采集时使用旧设备。
+        io.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (deviceId == null) {
+                runtime.inputRouter.clearSelection()
+                selected.value = null
+            } else if (runtime.inputRouter.select(deviceId)) {
+                selected.value = deviceId
+            }
+        }
+    }
+
+    override fun onCaptureEnded() {
+        when (runtime.state.value) {
+            is RecordingCaptureState.Paused, is RecordingCaptureState.Failed -> {
+                runtime.stateMachine.beginStop()
+                runtime.stateMachine.beginFinalizing()
+                runtime.stateMachine.completeFinalizing()
+            }
+            else -> Unit
+        }
+    }
+}
+
 internal fun RecordingController(
     app: InfinityApplication,
     io: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     decoderFactory: RecordingDecoderFactory = RecordingDecoderFactory { createRecordingDecoder(it, app.assets) },
-    recordAudio: RecordingAudioCapture = ::captureRecording,
+    recordAudio: RecordingAudioCapture = defaultAndroidCapture,
     organizationEnabled: Boolean = true,
     publishDocument: RecordingDocumentPublisher = { item, prepare -> RecordingLibrary(app).publish(item, prepare) },
     recognizeWithWakeLock: suspend (suspend () -> List<RecordingSegment>) -> List<RecordingSegment> =
@@ -36,41 +76,59 @@ internal fun RecordingController(
     refinerFactory: RecordingRefinerFactory = RecordingRefinerFactory { dir, hotwords ->
         createSenseVoiceRefiner(dir, hotwords)
     },
-): RecordingController = RecordingController(
-    store = RecordingStore(app),
-    recommendedModel = RecordingModelInstaller(app, io),
-    model = RecordingModel(app),
-    asr = RecordingAsrModelManager(app, io),
-    refine = RecordingRefineModelManager(app, io),
-    speakerModels = RecordingSpeakerModelManager(app, io),
-    hotwordStore = RecordingHotwordStore(app.filesDir.resolve(RecordingHotwordStore.FILE_NAME)),
-    voiceStore = RecordingVoiceStore(app.noBackupFilesDir.resolve(RecordingVoiceStore.FILE_NAME)),
-    io = io,
-    decoderFactory = decoderFactory,
-    recordAudio = { store, item, command, decoder, started, waveform, frame ->
-        recordAudio(app, store, item, command, decoder, started, waveform, frame)
-    },
-    publishDocument = publishDocument,
-    refinerFactory = refinerFactory,
-    speakerEngine = RecordingSpeakerAnalysisAndroid,
-    platform = RecordingControllerPlatform(
-        defaultTitle = { app.getString(R.string.recording_default_title, it) },
-        enrollmentTitle = { app.getString(R.string.recording_voice_enroll) },
-        assessHardware = { RecordingHardwareAdvisor.assess(app) },
-        awaitStartup = { timeout ->
-            withTimeoutOrNull(timeout) { app.startupState.first { it == BackupStartupState.Ready } } != null
+    archiveCoordinator: RecordingAudioArchiveCoordinator? = null,
+    captureResilience: RecordingCaptureResilienceBridge? = null,
+): RecordingController {
+    val store = RecordingStore(app)
+    val captureRuntime = runCatching { AndroidRecordingCaptureRegistry.forContext(app) }.getOrNull()
+    val resolvedResilience = captureResilience ?: captureRuntime?.let { AndroidRecordingCaptureResilienceBridge(it, io) }
+    return RecordingController(
+        store = store,
+        recommendedModel = RecordingModelInstaller(app, io),
+        model = RecordingModel(app),
+        asr = RecordingAsrModelManager(app, io),
+        refine = RecordingRefineModelManager(app, io),
+        speakerModels = RecordingSpeakerModelManager(app, io),
+        hotwordStore = RecordingHotwordStore(app.filesDir.resolve(RecordingHotwordStore.FILE_NAME)),
+        voiceStore = RecordingVoiceStore(app.noBackupFilesDir.resolve(RecordingVoiceStore.FILE_NAME)),
+        io = io,
+        decoderFactory = decoderFactory,
+        recordAudio = { store, item, command, decoder, started, waveform, frame ->
+            if (recordAudio === defaultAndroidCapture && captureRuntime != null) {
+                captureRecordingWithRuntime(
+                    app, store, item, command, decoder, started, waveform,
+                    runtime = captureRuntime,
+                    preferredDeviceId = resolvedResilience?.selectedInputDeviceId?.value,
+                    onFrame = frame,
+                )
+            } else {
+                recordAudio(app, store, item, command, decoder, started, waveform, frame)
+            }
         },
-        isForeground = { ProcessLifecycleOwner.get().lifecycle.currentStateFlow.value.isAtLeast(Lifecycle.State.STARTED) },
-        elapsedRealtime = SystemClock::elapsedRealtime,
-        scheduleCloudRetry = { RecordingRetryService.ensureScheduled(app) },
-        wakeLock = object : RecordingWakeLock {
-            override suspend fun <T> hold(action: suspend () -> T): T = withRecordingRecognitionWakeLock(app, action)
-        },
-    ),
-    organizationEnabled = organizationEnabled,
-    recognizeWithWakeLock = recognizeWithWakeLock,
-    openLegacyOutput = { destination -> requireNotNull(app.contentResolver.openOutputStream(destination, "wt")) },
-)
+        publishDocument = publishDocument,
+        refinerFactory = refinerFactory,
+        speakerEngine = RecordingSpeakerAnalysisAndroid,
+        platform = RecordingControllerPlatform(
+            defaultTitle = { app.getString(R.string.recording_default_title, it) },
+            enrollmentTitle = { app.getString(R.string.recording_voice_enroll) },
+            assessHardware = { RecordingHardwareAdvisor.assess(app) },
+            awaitStartup = { timeout ->
+                withTimeoutOrNull(timeout) { app.startupState.first { it == BackupStartupState.Ready } } != null
+            },
+            isForeground = { ProcessLifecycleOwner.get().lifecycle.currentStateFlow.value.isAtLeast(Lifecycle.State.STARTED) },
+            elapsedRealtime = SystemClock::elapsedRealtime,
+            scheduleCloudRetry = { RecordingRetryService.ensureScheduled(app) },
+            wakeLock = object : RecordingWakeLock {
+                override suspend fun <T> hold(action: suspend () -> T): T = withRecordingRecognitionWakeLock(app, action)
+            },
+        ),
+        organizationEnabled = organizationEnabled,
+        recognizeWithWakeLock = recognizeWithWakeLock,
+        openLegacyOutput = { destination -> requireNotNull(app.contentResolver.openOutputStream(destination, "wt")) },
+        archiveCoordinator = archiveCoordinator ?: RecordingAudioArchiveCoordinator(store, AndroidRecordingAudioArchiver()),
+        captureResilience = resolvedResilience,
+    )
+}
 
 internal fun RecordingModel(app: InfinityApplication): RecordingModel = RecordingModel(
     gateway = InfinityRecordingTextProcessingGateway(

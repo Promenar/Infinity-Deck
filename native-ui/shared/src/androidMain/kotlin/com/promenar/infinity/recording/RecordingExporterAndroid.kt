@@ -65,12 +65,13 @@ internal class AndroidRecordingDocumentExportRenderer(context: Context) : Record
 internal fun RecordingExporter(context: Context): RecordingExporter {
     val appContext = context.applicationContext
     val store by lazy { RecordingStore(appContext) }
+    val archiveCoordinator by lazy { RecordingAudioArchiveCoordinator(store, AndroidRecordingAudioArchiver()) }
     return RecordingExporter(
         cacheDir = { appContext.cacheDir },
         documentRenderer = AndroidRecordingDocumentExportRenderer(appContext),
         audioSourceProvider = object : RecordingAudioSourceProvider {
             override suspend fun open(ref: RecordingAudioRef, range: AudioFrameRange?): RecordingAudioSourceReader =
-                store.asWavAudioSourceProvider().open(ref, range)
+                archiveCoordinator.asResolvingAudioSourceProvider(loadSession = { store.readSession(it) }).open(ref, range)
         },
         audioArchiveLocator = object : RecordingAudioArchiveLocator {
             override fun verifiedArchiveFile(sessionId: String, audioRevision: Long): File? = runCatching {

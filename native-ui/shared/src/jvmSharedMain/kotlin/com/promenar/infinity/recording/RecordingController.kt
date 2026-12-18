@@ -2,6 +2,9 @@ package com.promenar.infinity.recording
 
 import com.promenar.infinity.data.local.inference.RecordingModelInstaller
 import com.promenar.infinity.platform.LegacyImageUri
+import com.promenar.infinity.recording.contracts.RecordingArchivePolicy
+import com.promenar.infinity.recording.contracts.RecordingAudioAvailability
+import com.promenar.infinity.recording.contracts.RecordingAudioFormat
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 import java.io.OutputStream
@@ -12,11 +15,13 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -59,8 +64,24 @@ internal data class RecordingScreenState(
     val organizeRun: RecordingOrganizeRun? = null,
     val organizeUpdatedId: String? = null,
     val organizeCanceledIds: Set<String> = emptySet(),
+    val archivePolicy: RecordingArchivePolicy = RecordingArchivePolicy.KEEP_PCM,
 ) {
     val localReady get() = localLabel != null
+}
+
+internal data class RecordingAudioExportAvailability(
+    val wavFile: File?,
+    val m4aFile: File?,
+    val canExportWav: Boolean,
+    val canExportM4a: Boolean,
+)
+
+internal interface RecordingCaptureResilienceBridge {
+    val captureState: StateFlow<RecordingCaptureState>
+    val inputDevices: StateFlow<List<RecordingInputDevice>>
+    val selectedInputDeviceId: StateFlow<String?>
+    fun selectInputDevice(deviceId: String?)
+    fun onCaptureEnded() = Unit
 }
 
 internal typealias RecordingDocumentPublisher = suspend (RecordingSession, suspend (String?, String) -> Unit) -> RecordingDocument
@@ -110,7 +131,20 @@ internal class RecordingController(
     private val recognizeWithWakeLock: suspend (suspend () -> List<RecordingSegment>) -> List<RecordingSegment> =
         { platform.wakeLock.hold(it) },
     private val openLegacyOutput: ((LegacyImageUri) -> OutputStream)? = null,
+    private val archiveCoordinator: RecordingAudioArchiveCoordinator? = null,
+    private val captureResilience: RecordingCaptureResilienceBridge? = null,
 ) {
+    val captureState: StateFlow<RecordingCaptureState> =
+        captureResilience?.captureState ?: MutableStateFlow<RecordingCaptureState>(RecordingCaptureState.Idle).asStateFlow()
+    val inputDevices: StateFlow<List<RecordingInputDevice>> =
+        captureResilience?.inputDevices ?: MutableStateFlow<List<RecordingInputDevice>>(emptyList()).asStateFlow()
+    val selectedInputDeviceId: StateFlow<String?> =
+        captureResilience?.selectedInputDeviceId ?: MutableStateFlow<String?>(null).asStateFlow()
+
+    fun selectInputDevice(deviceId: String?) {
+        captureResilience?.selectInputDevice(deviceId)
+    }
+
     val asrModel = asr.state
     val asrModelInstalledBytes = asr.spec.installedBytes
     val asrModelDownloadBytes = asr.spec.bytes
@@ -132,6 +166,7 @@ internal class RecordingController(
     private val recognizerUse = Mutex()
     @Volatile private var recognition: Job? = null
     private val lock = Mutex()
+    private val archiveJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val publishing = Mutex()
     private val microphone = Mutex()
     private val command = AtomicReference(CaptureCommand.Continue)
@@ -189,6 +224,7 @@ internal class RecordingController(
                     failure = hotwordFailure,
                     refineMode = savedRefineMode,
                     refineCapability = hardware?.capability ?: RecordingRefineCapability.STREAMING_ONLY,
+                    archivePolicy = runCatching { store.archivePolicy }.getOrDefault(RecordingArchivePolicy.KEEP_PCM),
                 )
             }
             restored.filter {
@@ -232,44 +268,74 @@ internal class RecordingController(
     }
 
     private suspend fun startCapture(id: String?, onIdle: () -> Unit) {
-        lock.withLock {
-            if (capture?.isActive == true) return@withLock
+        val resumeSnapshot = lock.withLock {
+            if (capture?.isActive == true) return
             val previous = _state.value.activeId?.let(::session)
-            if (previous != null && (previous.id != id || previous.phase != RecordingPhase.Paused)) return@withLock
+            if (previous != null && (previous.id != id || previous.phase != RecordingPhase.Paused)) return
             val resume = id?.let(::session)
-            val fromPause = previous != null && previous.id == id
             if (id != null && resume?.canContinue != true) {
                 if (_state.value.activeId == null) onIdle()
-                return@withLock
+                return
             }
-            val item = (resume ?: store.newSession(
-                platform.defaultTitle(
-                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())),
-            )).copy(phase = RecordingPhase.Recording, lastOrganizeFailure = null)
+            if (id != null) cancelArchive(id)
+            id?.let(::session)
+        }
+        // 续录前恢复被归档替换的 PCM。恢复回调需要控制器锁，故在锁外解码。
+        val resumeLease = resumeSnapshot?.let {
+            synchronized(store.audioLeases) {
+                store.audioLeases.acquireReadLease(it.id, it.audio.audioRevision)
+            }
+        }
+        resumeLease.use {
             try {
-                if (fromPause) save(item) else {
-                    store.beginCapture(resume, item)
-                    replace(item)
-                }
+                if (resumeSnapshot != null && needsPcmRestoration(resumeSnapshot)) restorePcm(resumeSnapshot)
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 report(RecordingMessage.STORAGE_FAILED.code)
                 if (_state.value.activeId == null) onIdle()
-                return@withLock
+                return
+            } catch (_: LinkageError) {
+                report(RecordingMessage.STORAGE_FAILED.code)
+                if (_state.value.activeId == null) onIdle()
+                return
             }
-            recognition?.cancel()
-            speakerJob?.cancel()
-            if (_state.value.refiningId == item.id) refineJob?.cancel()
-            quiet = false
-            if (!fromPause) firstLocalDraftAttempted = resume != null
-            command.set(CaptureCommand.Continue)
-            (_state.value.organizeRun?.sessionId ?: _state.value.organizingId)?.let(::cancelOrganizationFor)
-            nextAttempt.remove(item.id)
-            if (!fromPause) _waveform.value = RecordingWaveformSamples()
-            _state.value = _state.value.copy(activeId = item.id, opening = true,
-                organizeCanceledIds = _state.value.organizeCanceledIds - item.id,
-                appending = if (fromPause) _state.value.appending else resume != null, lastDiscardedId = null, audioOnly = false, partial = "", durationMs = item.durationMs, failure = null)
-            capture = io.launch { record(item, onIdle) }
+            lock.withLock {
+                if (id != null) cancelArchive(id)
+                val resume = id?.let(::session)
+                val fromPause = _state.value.activeId == id && id != null
+                if (id != null && resume?.canContinue != true) {
+                    if (_state.value.activeId == null) onIdle()
+                    return@withLock
+                }
+                val item = (resume ?: store.newSession(
+                    platform.defaultTitle(
+                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())),
+                )).copy(phase = RecordingPhase.Recording, lastOrganizeFailure = null)
+                try {
+                    if (fromPause) save(item) else {
+                        store.beginCapture(resume, item)
+                        replace(item)
+                    }
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    report(RecordingMessage.STORAGE_FAILED.code)
+                    if (_state.value.activeId == null) onIdle()
+                    return@withLock
+                }
+                recognition?.cancel()
+                speakerJob?.cancel()
+                if (_state.value.refiningId == item.id) refineJob?.cancel()
+                quiet = false
+                if (!fromPause) firstLocalDraftAttempted = resume != null
+                command.set(CaptureCommand.Continue)
+                (_state.value.organizeRun?.sessionId ?: _state.value.organizingId)?.let(::cancelOrganizationFor)
+                nextAttempt.remove(item.id)
+                if (!fromPause) _waveform.value = RecordingWaveformSamples()
+                _state.value = _state.value.copy(activeId = item.id, opening = true,
+                    organizeCanceledIds = _state.value.organizeCanceledIds - item.id,
+                    appending = if (fromPause) _state.value.appending else resume != null, lastDiscardedId = null, audioOnly = false, partial = "", durationMs = item.durationMs, failure = null)
+                capture = io.launch { record(item, onIdle) }
+            }
         }
     }
 
@@ -309,7 +375,10 @@ internal class RecordingController(
                                 queuedSegment = current.segments.size to segment
                                 current.segments + segment
                             } else current.segments
-                            save(current.copy(audioBytes = frame.bytes, segments = segments, checkpointText = frame.provisional))
+                            save(current.copy(
+                                audioBytes = frame.bytes, segments = segments, checkpointText = frame.provisional,
+                                audio = capturedAudioMetadata(current, frame.bytes, item.audio.audioRevision),
+                            ))
                         }
                         val quietChanged = quiet != frame.quiet
                         // 说话一旦恢复，立即中止正在进行的本地 LLM 整理任务，将全部算力归还给实时语音识别。
@@ -345,17 +414,21 @@ internal class RecordingController(
             }
             if (command.get() == CaptureCommand.Finish && outcome == RecordingPhase.Paused) outcome = RecordingPhase.Finished
             val current = requireNotNull(session(item.id))
-            val final = if (outcome == RecordingPhase.Interrupted) {
+            val recovered = if (outcome == RecordingPhase.Interrupted) {
                 runCatching { store.recover(current) }.getOrDefault(current.copy(phase = outcome))
             } else current.copy(phase = outcome)
-            try {
+            val final = recovered.copy(audio = capturedAudioMetadata(current, recovered.audioBytes, item.audio.audioRevision))
+            val saved = try {
                 save(final)
+                true
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 replace(final)
                 report(RecordingMessage.STORAGE_FAILED.code)
+                false
             }
             if (outcome == RecordingPhase.Interrupted) report(RecordingMessage.CAPTURE_FAILED.code)
+            if (outcome == RecordingPhase.Finished) captureResilience?.onCaptureEnded()
             capture = null
             quiet = true
             _state.value = _state.value.copy(
@@ -372,6 +445,7 @@ internal class RecordingController(
                 nextAttempt.remove(item.id)
                 publish(item.id)
                 startSpeakerAnalysis(item.id)
+                if (saved) scheduleArchive(item.id)
                 if (organizationEnabled) scheduleOrganization()
             }
             if (outcome != RecordingPhase.Paused) onIdle()
@@ -400,12 +474,14 @@ internal class RecordingController(
                     store.clearCapture(current.id)
                     nextAttempt.remove(current.id)
                     _state.value = _state.value.copy(activeId = null)
+                    captureResilience?.onCaptureEnded()
                     if (_state.value.refiningId != current.id) {
                         if (hasPendingRefinement(finished)) {
                             scheduleDeferredRefine(current.id)
                         } else {
                             publish(current.id)
                             startSpeakerAnalysis(current.id)
+                            scheduleArchive(current.id)
                             if (organizationEnabled) scheduleOrganization()
                         }
                     }
@@ -457,6 +533,7 @@ internal class RecordingController(
         capture = null
         quiet = true
         command.set(CaptureCommand.Finish)
+        captureResilience?.onCaptureEnded()
         if (restored?.needsDocumentPublication() == true) publish(id)
         onIdle()
     }
@@ -528,18 +605,29 @@ internal class RecordingController(
         speakerAnalysisFailures.remove(id)
         _state.value = _state.value.copy(speakerAnalysisId = id, speakerProgress = 0f)
         speakerJob = io.launch(start = CoroutineStart.ATOMIC) {
+            var analyzedBytes = item.audioBytes
             try {
-                val request = lock.withLock { decoderRequest(item) }
+                val snapshot = lock.withLock {
+                    currentCoroutineContext().ensureActive()
+                    cancelArchive(id)
+                    session(id) ?: return@launch
+                }
+                val activeItem = ensurePcmForProcessing(snapshot)
+                analyzedBytes = activeItem.audioBytes
+                val request = lock.withLock { decoderRequest(activeItem) }
                 val people = voicePeopleValue.value
-                val (result, refined) = platform.wakeLock.hold {
-                    analyzeSpeakerRecording(item, files, item.segments, request, people) { fraction ->
-                        lock.withLock { _state.value = _state.value.copy(speakerProgress = fraction) }
+                val (result, refined) = store.audioLeases.acquireReadLease(id, activeItem.audio.audioRevision).use {
+                    platform.wakeLock.hold {
+                        analyzeSpeakerRecording(activeItem, files, activeItem.segments, request, people) { fraction ->
+                            lock.withLock { _state.value = _state.value.copy(speakerProgress = fraction) }
+                        }
                     }
                 }
                 lock.withLock {
+                    currentCoroutineContext().ensureActive()
                     val current = session(id) ?: return@withLock
-                    if (current.audioBytes != item.audioBytes || current.segments != item.segments ||
-                        current.speakers != item.speakers || !current.distinguishSpeakers ||
+                    if (current.audioBytes != activeItem.audioBytes || current.audio.audioRevision != activeItem.audio.audioRevision ||
+                        current.segments != activeItem.segments || current.speakers != activeItem.speakers || !current.distinguishSpeakers ||
                         effective(current) != request.hotwords || voicePeopleValue.value != people) return@withLock
                     val analyzed = current.copy(segments = refined).applySpeakerAnalysis(result)
                     save(analyzed.forSpeakerOrganization())
@@ -548,15 +636,16 @@ internal class RecordingController(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                lock.withLock { speakerAnalysisFailures[id] = item.audioBytes }
+                lock.withLock { speakerAnalysisFailures[id] = analyzedBytes }
                 report(RecordingMessage.SPEAKER_ANALYSIS_FAILED.code)
             } catch (_: LinkageError) {
-                lock.withLock { speakerAnalysisFailures[id] = item.audioBytes }
+                lock.withLock { speakerAnalysisFailures[id] = analyzedBytes }
                 report(RecordingMessage.SPEAKER_ANALYSIS_FAILED.code)
             } finally {
                 withContext(NonCancellable) {
                     lock.withLock {
                         _state.value = _state.value.copy(speakerAnalysisId = null, speakerProgress = 0f)
+                        scheduleArchive(id)
                         if (organizationEnabled) scheduleOrganization()
                     }
                 }
@@ -671,7 +760,14 @@ internal class RecordingController(
         val segment = item.segments.filter { it.speakerId == speakerId }.maxByOrNull { it.endMs - it.startMs }
             ?: error("说话人没有可用音频")
         val files = speakerModels.installed() ?: error("声纹模型未安装")
-        speakerUse.withLock { speakerEngine.sample(files, store.audio(id), segment, item.title) }
+        // 先取得读租约，再确认 PCM 可读，避免归档在检查与打开之间删除 WAV。
+        val lease = synchronized(store.audioLeases) {
+            store.audioLeases.acquireReadLease(id, item.audio.audioRevision)
+        }
+        lease.use {
+            val activeItem = ensurePcmForProcessing(item)
+            speakerUse.withLock { speakerEngine.sample(files, store.audio(id), segment, activeItem.title) }
+        }
     }
 
     suspend fun enrollVoice(input: FloatArray): RecordingVoiceSample = withContext(Dispatchers.IO) {
@@ -754,6 +850,137 @@ internal class RecordingController(
             refineRuntimeDegraded = if (mode != RecordingRefineMode.AUTO) false else _state.value.refineRuntimeDegraded,
         )
     }
+
+    fun setArchivePolicy(policy: RecordingArchivePolicy) {
+        store.archivePolicy = policy
+        _state.value = _state.value.copy(archivePolicy = policy)
+    }
+
+    // 调用方持有 lock；归档任务等待合并时可响应取消，避免持锁等待形成死锁。
+    private suspend fun cancelArchive(id: String, refreshAudio: Boolean = true) {
+        val job = archiveJobs.remove(id) ?: return
+        job.cancelAndJoin()
+        if (refreshAudio) {
+            // 归档可能在等待内存合并时被取消，先接纳已经提交的音频表示。
+            try {
+                store.readSession(id)?.let { mergeAudioRepresentation(it) }
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                InfinityLogger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
+            } catch (failure: LinkageError) {
+                InfinityLogger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
+            }
+        }
+    }
+
+    // 调用方持有 lock，转写和精修结束后才允许释放源 PCM。
+    private fun scheduleArchive(id: String) {
+        val coordinator = archiveCoordinator ?: return
+        val snapshot = session(id) ?: return
+        val current = _state.value
+        if (snapshot.phase != RecordingPhase.Finished ||
+            snapshot.captureRollbackPending || snapshot.audioBytes <= 0 ||
+            current.activeId == id || current.refiningId == id || current.recognizingId == id ||
+            current.speakerAnalysisId == id || archiveJobs[id]?.isCompleted == false) return
+        val job = io.launch(start = CoroutineStart.LAZY) {
+            try {
+                val policy = store.archivePolicy
+                if (policy == RecordingArchivePolicy.DISABLED) return@launch
+                val archived = coordinator.archiveSession(snapshot, policy)
+                lock.withLock {
+                    if (_state.value.activeId != id && archived.audio.audioRevision == snapshot.audio.audioRevision) {
+                        mergeAudioRepresentation(archived)
+                    }
+                }
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                InfinityLogger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
+            } catch (failure: LinkageError) {
+                InfinityLogger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
+            }
+        }
+        archiveJobs[id] = job
+        job.invokeOnCompletion { archiveJobs.remove(id, job) }
+        job.start()
+    }
+
+    private fun needsPcmRestoration(item: RecordingSession): Boolean {
+        if (archiveCoordinator == null || item.audioBytes <= 0L) return false
+        return item.audio.availability == RecordingAudioAvailability.ARCHIVE_ONLY ||
+            store.archiveJournal(item.id).exists() ||
+            runCatching { readValidatedWavPcmFrameCount(store.audio(item.id)) * 2L }.getOrNull() != item.audioBytes
+    }
+
+    private suspend fun restorePcm(item: RecordingSession): RecordingSession {
+        val restored = archiveCoordinator?.ensurePcmAvailable(item) ?: return item
+        applyRestoredAudio(restored)
+        return item.copy(audioBytes = restored.audioBytes, audio = restored.audio)
+    }
+
+    private suspend fun ensurePcmForProcessing(item: RecordingSession): RecordingSession {
+        if (!needsPcmRestoration(item)) return item
+        // 仅恢复阶段与删除、续录互斥，正常 WAV 识别无需等待文档发布。
+        return publishing.withLock {
+            val current = lock.withLock { session(item.id) }
+            check(current != null && current.audio.audioRevision == item.audio.audioRevision &&
+                current.phase != RecordingPhase.Recording && !current.captureRollbackPending)
+            restorePcm(item)
+        }
+    }
+
+    internal suspend fun applyRestoredAudio(restored: RecordingSession) = lock.withLock {
+        mergeAudioRepresentation(restored)
+    }
+
+    private suspend fun mergeAudioRepresentation(restored: RecordingSession) {
+        val current = session(restored.id) ?: return
+        if (current.phase == RecordingPhase.Recording || current.captureRollbackPending ||
+            current.audio.audioRevision != restored.audio.audioRevision ||
+            current.audio.representationRevision > restored.audio.representationRevision) return
+        val merged = current.copy(audioBytes = restored.audioBytes, audio = restored.audio)
+        if (merged != current) {
+            store.write(merged)
+            replace(merged)
+        }
+    }
+
+    // 每次采集实际改变 PCM 后，旧归档即失效，回滚仍可使用续录检查点保存的原始元数据。
+    private fun capturedAudioMetadata(current: RecordingSession, bytes: Long, initialRevision: Long) =
+        if (bytes != current.audioBytes && current.audio.audioRevision == initialRevision) {
+            current.audio.copy(
+                audioRevision = current.audio.audioRevision + 1,
+                representationRevision = current.audio.representationRevision + 1,
+                availability = RecordingAudioAvailability.PCM_ONLY,
+                archive = null,
+            )
+        } else current.audio
+
+    suspend fun playbackEnvelope(session: RecordingSession): List<Float> = store.playbackEnvelope(session)
+
+    fun playbackEnvelope(id: String, audioBytes: Long): List<Float> = store.playbackEnvelope(id, audioBytes)
+
+    private fun playableWav(session: RecordingSession): File? = store.audio(session.id).takeIf {
+        it.isFile && it.length() > RecordingStore.WAV_HEADER_BYTES
+    }
+
+    private fun verifiedArchive(session: RecordingSession): File? {
+        val archive = session.audio.archive ?: return null
+        return store.archiveAudio(session.id).takeIf {
+            archive.audioRevision == session.audio.audioRevision &&
+                archive.format == RecordingAudioFormat.M4A_AAC_LC && archive.verificationVersion > 0 &&
+                archive.encodedBytes > 0 && it.isFile && it.length() == archive.encodedBytes
+        }
+    }
+
+    fun playableAudioFile(session: RecordingSession): File? = playableWav(session) ?: verifiedArchive(session)
+
+    fun audioExportAvailability(session: RecordingSession): RecordingAudioExportAvailability {
+        val wav = playableWav(session)
+        val m4a = verifiedArchive(session)
+        val canRestore = m4a != null && archiveCoordinator != null
+        return RecordingAudioExportAvailability(wav, m4a, wav != null || canRestore, m4a != null)
+    }
+
     fun unknownHotwordCharacters(text: String): List<Char>? = asr.unknownCharacters(text)
 
     private fun effectiveRefineStrategy(): RecordingRefineStrategy =
@@ -838,8 +1065,9 @@ internal class RecordingController(
         refineJob = io.launch(start = CoroutineStart.ATOMIC) {
             try {
                 val directory = refine.installedDirectory()
-                val snapshot = lock.withLock { session(id) }
-                if (directory != null && snapshot != null && !snapshot.captureRollbackPending) {
+                val item = lock.withLock { session(id) }
+                if (directory != null && item != null && !item.captureRollbackPending) {
+                    val snapshot = ensurePcmForProcessing(item)
                     val hotwords = effective(snapshot)
                     val audio = store.audio(id)
                     val alreadyRefined = lock.withLock { refinedKeys[id]?.toSet().orEmpty() }
@@ -848,21 +1076,24 @@ internal class RecordingController(
                         .map { it.index }
                     if (pendingIndexes.isNotEmpty()) {
                         val updates = mutableMapOf<Int, String>()
-                        refineUse.withLock {
-                            refinerFactory.create(directory, hotwords).use { refiner ->
-                                for (index in pendingIndexes) {
-                                    currentCoroutineContext().ensureActive()
-                                    val seg = snapshot.segments[index]
-                                    val pcm = readRecordingWavSlice(audio, seg.startMs, seg.endMs) ?: continue
-                                    val text = runCatching { refiner.refine(pcm) }.getOrNull()
-                                    if (!text.isNullOrBlank()) updates[index] = text
+                        store.audioLeases.acquireReadLease(id, snapshot.audio.audioRevision).use {
+                            refineUse.withLock {
+                                refinerFactory.create(directory, hotwords).use { refiner ->
+                                    for (index in pendingIndexes) {
+                                        currentCoroutineContext().ensureActive()
+                                        val seg = snapshot.segments[index]
+                                        val pcm = readRecordingWavSlice(audio, seg.startMs, seg.endMs) ?: continue
+                                        val text = runCatching { refiner.refine(pcm) }.getOrNull()
+                                        if (!text.isNullOrBlank()) updates[index] = text
+                                    }
                                 }
                             }
                         }
                         lock.withLock {
                             currentCoroutineContext().ensureActive()
                             val current = session(id)
-                            if (current != null && !current.captureRollbackPending && current.segments.size == snapshot.segments.size) {
+                            if (current != null && !current.captureRollbackPending &&
+                                current.audio.audioRevision == snapshot.audio.audioRevision && current.segments.size == snapshot.segments.size) {
                                 val merged = current.segments.toMutableList()
                                 val set = refinedKeys.getOrPut(id) { mutableSetOf() }
                                 var minChanged = Int.MAX_VALUE
@@ -905,6 +1136,7 @@ internal class RecordingController(
                             nextAttempt.remove(id)
                             publish(id)
                             startSpeakerAnalysis(id)
+                            scheduleArchive(id)
                         }
                         if (organizationEnabled) scheduleOrganization()
                     }
@@ -996,9 +1228,11 @@ internal class RecordingController(
         io.launch {
             state.first { it.ready }
             lock.withLock {
-                val item = session(id) ?: return@withLock
-                if (!recordingCanRecognize(item, _state.value.activeId, _state.value.recognizingId) ||
+                val snapshot = session(id) ?: return@withLock
+                if (!recordingCanRecognize(snapshot, _state.value.activeId, _state.value.recognizingId) ||
                     capture?.isActive == true || recognition?.isCompleted == false || !asr.isInstalled()) return@withLock
+                cancelArchive(id)
+                val item = session(id) ?: return@withLock
                 cancelOrganizationFor(id)
                 if (_state.value.speakerAnalysisId == id) speakerJob?.cancel()
                 if (_state.value.refiningId == id) refineJob?.cancel()
@@ -1008,96 +1242,99 @@ internal class RecordingController(
                 recognition = io.launch(start = CoroutineStart.ATOMIC) {
                     try {
                         currentCoroutineContext().ensureActive()
-                        val speakerFiles = speakerModels.installed()?.takeIf { item.distinguishSpeakers }
-                        val streamShare = when {
-                            refineDir != null && speakerFiles != null -> .55f
-                            refineDir != null -> .70f
-                            speakerFiles != null -> .85f
-                            else -> 1f
-                        }
-                        val refineShare = 0.30f
-                        val people = voicePeopleValue.value
-                        val streamedSegments = recognizerUse.withLock {
-                            recognizeWithWakeLock {
-                                decoderFactory.create(request).use { decoder ->
-                                    val audio = store.audio(id)
-                                    val recognized = recognizeRecordingWav(audio, decoder) { progress ->
-                                        lock.withLock { _state.value = _state.value.copy(recognizeProgress = progress.coerceIn(0f, 1f) * streamShare) }
-                                    }
-                                    if (refineDir != null || !item.distinguishSpeakers || !item.speakerAssignmentsEdited) recognized
-                                    else {
-                                        decoder.reset()
-                                        val refined = refineRecordingSpeakerSegments(
-                                            audio, recognized, item.assignedSpeakerTurns(), decoder, protectAssignments = true,
-                                        )
-                                        item.copy(segments = refined).preserveSpeakerAssignments(item).segments
-                                    }
-                                }
+                        val activeItem = ensurePcmForProcessing(item)
+                        store.audioLeases.acquireReadLease(id, activeItem.audio.audioRevision).use {
+                            val speakerFiles = speakerModels.installed()?.takeIf { activeItem.distinguishSpeakers }
+                            val streamShare = when {
+                                refineDir != null && speakerFiles != null -> .55f
+                                refineDir != null -> .70f
+                                speakerFiles != null -> .85f
+                                else -> 1f
                             }
-                        }
-                        val segments = if (refineDir == null) {
-                            streamedSegments
-                        } else {
-                            val audio = store.audio(id)
-                            val twoPass = refineUse.withLock {
-                                platform.wakeLock.hold {
-                                    refinerFactory.create(refineDir, request.hotwords).use { refiner ->
-                                        refineRecordingSegments(audio, streamedSegments, refiner) { progress ->
-                                            lock.withLock {
-                                                _state.value = _state.value.copy(
-                                                    recognizeProgress = (streamShare + progress.coerceIn(0f, 1f) * refineShare).coerceIn(0f, 1f),
-                                                )
-                                            }
+                            val refineShare = 0.30f
+                            val people = voicePeopleValue.value
+                            val streamedSegments = recognizerUse.withLock {
+                                recognizeWithWakeLock {
+                                    decoderFactory.create(request).use { decoder ->
+                                        val audio = store.audio(id)
+                                        val recognized = recognizeRecordingWav(audio, decoder) { progress ->
+                                            lock.withLock { _state.value = _state.value.copy(recognizeProgress = progress.coerceIn(0f, 1f) * streamShare) }
+                                        }
+                                        if (refineDir != null || !activeItem.distinguishSpeakers || !activeItem.speakerAssignmentsEdited) recognized
+                                        else {
+                                            decoder.reset()
+                                            val refined = refineRecordingSpeakerSegments(
+                                                audio, recognized, activeItem.assignedSpeakerTurns(), decoder, protectAssignments = true,
+                                            )
+                                            activeItem.copy(segments = refined).preserveSpeakerAssignments(activeItem).segments
                                         }
                                     }
                                 }
                             }
-                            if (!item.distinguishSpeakers || !item.speakerAssignmentsEdited) twoPass
-                            else recognizerUse.withLock {
-                                platform.wakeLock.hold {
-                                    decoderFactory.create(request).use { decoder ->
-                                        val refined = refineRecordingSpeakerSegments(
-                                            audio, twoPass, item.assignedSpeakerTurns(), decoder, protectAssignments = true,
+                            val segments = if (refineDir == null) {
+                                streamedSegments
+                            } else {
+                                val audio = store.audio(id)
+                                val twoPass = refineUse.withLock {
+                                    platform.wakeLock.hold {
+                                        refinerFactory.create(refineDir, request.hotwords).use { refiner ->
+                                            refineRecordingSegments(audio, streamedSegments, refiner) { progress ->
+                                                lock.withLock {
+                                                    _state.value = _state.value.copy(
+                                                        recognizeProgress = (streamShare + progress.coerceIn(0f, 1f) * refineShare).coerceIn(0f, 1f),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!activeItem.distinguishSpeakers || !activeItem.speakerAssignmentsEdited) twoPass
+                                else recognizerUse.withLock {
+                                    platform.wakeLock.hold {
+                                        decoderFactory.create(request).use { decoder ->
+                                            val refined = refineRecordingSpeakerSegments(
+                                                audio, twoPass, activeItem.assignedSpeakerTurns(), decoder, protectAssignments = true,
+                                            )
+                                            activeItem.copy(segments = refined).preserveSpeakerAssignments(activeItem).segments
+                                        }
+                                    }
+                                }
+                            }
+                            val speakerResult = speakerFiles?.let { files ->
+                                try {
+                                    platform.wakeLock.hold {
+                                        analyzeSpeakerRecording(activeItem, files, segments, request, people) { fraction ->
+                                            lock.withLock { _state.value = _state.value.copy(recognizeProgress = .85f + fraction * .15f) }
+                                        }
+                                    }
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    report(RecordingMessage.SPEAKER_ANALYSIS_FAILED.code)
+                                    null
+                                }
+                            }
+                            lock.withLock {
+                                currentCoroutineContext().ensureActive()
+                                val current = session(id) ?: return@withLock
+                                if (current.copy(documentId = activeItem.documentId, documentHash = activeItem.documentHash,
+                                        pendingDocumentHash = activeItem.pendingDocumentHash) != activeItem ||
+                                    effective(current) != request.hotwords) return@withLock
+                                val result = speakerResult.takeIf { voicePeopleValue.value == people }
+                                val next = recordingRecognitionResult(current, result?.second ?: segments, rewriteOrganized)
+                                withContext(NonCancellable) {
+                                    save(if (result == null) {
+                                        next.preserveSpeakerAssignments(current).copy(
+                                            speakerAnalyzedBytes = if (current.distinguishSpeakers) 0 else current.speakerAnalyzedBytes,
                                         )
-                                        item.copy(segments = refined).preserveSpeakerAssignments(item).segments
+                                    } else next.applySpeakerAnalysis(result.first))
+                                    if (rewriteOrganized) {
+                                        _state.value = _state.value.copy(organizeCanceledIds = _state.value.organizeCanceledIds - id)
                                     }
                                 }
+                                nextAttempt.remove(id)
+                                publish(id)
                             }
-                        }
-                        val speakerResult = speakerFiles?.let { files ->
-                            try {
-                                platform.wakeLock.hold {
-                                    analyzeSpeakerRecording(item, files, segments, request, people) { fraction ->
-                                        lock.withLock { _state.value = _state.value.copy(recognizeProgress = .85f + fraction * .15f) }
-                                    }
-                                }
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (_: Exception) {
-                                report(RecordingMessage.SPEAKER_ANALYSIS_FAILED.code)
-                                null
-                            }
-                        }
-                        lock.withLock {
-                            currentCoroutineContext().ensureActive()
-                            val current = session(id) ?: return@withLock
-                            if (current.copy(documentId = item.documentId, documentHash = item.documentHash,
-                                    pendingDocumentHash = item.pendingDocumentHash) != item ||
-                                effective(current) != request.hotwords) return@withLock
-                            val result = speakerResult.takeIf { voicePeopleValue.value == people }
-                            val next = recordingRecognitionResult(current, result?.second ?: segments, rewriteOrganized)
-                            withContext(NonCancellable) {
-                                save(if (result == null) {
-                                    next.preserveSpeakerAssignments(current).copy(
-                                        speakerAnalyzedBytes = if (current.distinguishSpeakers) 0 else current.speakerAnalyzedBytes,
-                                    )
-                                } else next.applySpeakerAnalysis(result.first))
-                                if (rewriteOrganized) {
-                                    _state.value = _state.value.copy(organizeCanceledIds = _state.value.organizeCanceledIds - id)
-                                }
-                            }
-                            nextAttempt.remove(id)
-                            publish(id)
                         }
                     } catch (failure: Exception) {
                         if (failure is CancellationException) throw failure
@@ -1227,6 +1464,7 @@ internal class RecordingController(
     // 调用方持有 publishing 与 lock。存储提交失败时保留会话及其后台任务。
     private suspend fun discard(id: String): Boolean = withContext(NonCancellable) {
         try {
+            cancelArchive(id, refreshAudio = false)
             store.delete(id)
             cancelOrganizationFor(id)
             if (id == _state.value.recognizingId) recognition?.cancel()
