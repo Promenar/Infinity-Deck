@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.chat.manager
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.agent.AgentRetrievalConfig
+import com.promenar.infinity.data.model.ConversationScope
 import com.promenar.infinity.data.model.KgEdge
 import com.promenar.infinity.data.model.KgNode
 import com.promenar.infinity.data.model.KgPath
@@ -608,6 +609,75 @@ class ContextBuilderTest {
         assertThat(result.ragTrace).isNull()
         assertThat(result.hasPersistableRagContext()).isFalse()
         assertThat(notConfiguredSignals).isEqualTo(0)
+    }
+
+    @Test
+    fun `向量检索跳过但图谱实际执行未命中时保留图谱轨迹`() = testScope.runTest {
+        for (outcome in listOf(RagRetrievalTrace.OUTCOME_UNAVAILABLE, RagRetrievalTrace.OUTCOME_NO_SCOPE)) {
+            var kgCalls = 0
+            val kg = object : KgProvider {
+                override suspend fun extractContext(query: String, sessionId: String, topKResults: List<RagReference>): KgContextResult {
+                    kgCalls++
+                    return KgContextResult("", jitExtractionCount = 1, jitModel = "p::kg-model")
+                }
+            }
+            val session = Session("s", "a", ragOptions = RagOptions(
+                enableKnowledgeGraph = true, graphScope = ConversationScope.AGENT,
+            ))
+            val result = ContextBuilder(ragProvider = fixedTraceProvider(outcome), kgProvider = kg)
+                .buildContext(ContextBuilderParams("s", "问题", assistantMsgId = "m", session = session))
+
+            assertThat(kgCalls).isEqualTo(1)
+            assertThat(result.ragTrace).isEqualTo(RagRetrievalTrace(
+                outcome = RagRetrievalTrace.OUTCOME_EMPTY,
+                selectedCount = 0,
+                graphScope = ConversationScope.AGENT,
+                jitExtractionCount = 1,
+                jitModel = "p::kg-model",
+            ))
+            assertThat(result.retrieval.ragTrace).isEqualTo(result.ragTrace)
+            assertThat(result.hasPersistableRagContext()).isTrue()
+        }
+    }
+
+    @Test
+    fun `向量检索跳过且图谱执行失败时保留失败轨迹`() = testScope.runTest {
+        val session = Session("s", "a", ragOptions = RagOptions(enableKnowledgeGraph = true))
+        for (throwException in listOf(false, true)) {
+            val kg = object : KgProvider {
+                override suspend fun extractContext(query: String, sessionId: String, topKResults: List<RagReference>): KgContextResult {
+                    if (throwException) error("图谱服务异常")
+                    return KgContextResult("", status = com.promenar.infinity.data.rag.KgExtractionStatus.PROVIDER_ERROR)
+                }
+            }
+            val result = ContextBuilder(ragProvider = fixedTraceProvider(RagRetrievalTrace.OUTCOME_NO_SCOPE), kgProvider = kg)
+                .buildContext(ContextBuilderParams("s", "问题", assistantMsgId = "m", session = session))
+
+            assertThat(result.ragTrace?.outcome).isEqualTo(RagRetrievalTrace.OUTCOME_FAILED)
+            assertThat(result.ragTrace?.graphScope).isEqualTo(ConversationScope.SESSION)
+        }
+    }
+
+    @Test
+    fun `仅图谱检索命中时记录路径数量和图谱范围`() = testScope.runTest {
+        val path = KgPath(
+            nodes = listOf(KgNode("A", "A", "concept"), KgNode("B", "B", "concept")),
+            edges = listOf(KgEdge(sourceId = "A", targetId = "B", relation = "related_to")),
+        )
+        val kg = object : KgProvider {
+            override suspend fun extractContext(query: String, sessionId: String, topKResults: List<RagReference>) =
+                KgContextResult("A → B", paths = listOf(path))
+        }
+        val session = Session("s", "a", ragOptions = RagOptions(
+            enableMemory = false, enableDocs = false, enableKnowledgeGraph = true,
+        ))
+        val result = ContextBuilder(kgProvider = kg)
+            .buildContext(ContextBuilderParams("s", "问题", assistantMsgId = "m", session = session))
+
+        assertThat(result.kgPaths).hasSize(1)
+        assertThat(result.ragTrace?.outcome).isEqualTo(RagRetrievalTrace.OUTCOME_HIT)
+        assertThat(result.ragTrace?.selectedCount).isEqualTo(1)
+        assertThat(result.ragTrace?.graphScope).isEqualTo(ConversationScope.SESSION)
     }
 
     @Test

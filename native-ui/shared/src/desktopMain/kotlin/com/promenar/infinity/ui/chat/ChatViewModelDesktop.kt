@@ -12,7 +12,6 @@ import com.promenar.infinity.data.document.DocumentReadResult
 import com.promenar.infinity.data.exec.ToolLiveOutputStore
 import com.promenar.infinity.data.generation.ApproximateTokenEstimator
 import com.promenar.infinity.data.generation.ContextUsageEstimate
-import com.promenar.infinity.data.generation.DefaultSessionToolResolver
 import com.promenar.infinity.data.generation.DraftBudgetContext
 import com.promenar.infinity.data.generation.DraftDocumentBudget
 import com.promenar.infinity.data.generation.DraftDocumentBudgetEvaluator
@@ -232,7 +231,7 @@ internal fun createDesktopChatViewModel(
     val wave3 = graph.wave3
     val settingsStore = graph.preferences.open("infinity_settings")
     val configResolver = AgentConfigResolver(settingsStore)
-    val toolResolver = DefaultSessionToolResolver(settingsStore, graph.skillRegistry)
+    val toolResolver = wave2.sessionToolResolver
     val fallbackLlmProvider = LlmProvider.resolving(ProtocolType.OpenAI_ChatCompletions) {
         error("请求缺少已配置的会话模型")
     }

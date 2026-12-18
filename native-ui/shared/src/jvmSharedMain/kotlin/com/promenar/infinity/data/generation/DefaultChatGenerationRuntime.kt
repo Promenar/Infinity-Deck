@@ -153,7 +153,7 @@ sealed interface TailnetWaitState {
     data object Connected : TailnetWaitState
 }
 
-// 检索轨迹本身也是需要持久化的结果：未命中、嵌入不可用等情形没有引用，但检索指示器仍要显示。
+// 实际执行过的检索即使未命中或失败，也需要持久化轨迹以保留检索入口。
 private fun ContextBuilderResult.hasPersistableRagContext(): Boolean =
     ragContext.isNotBlank() || ragReferences.isNotEmpty() || citations.isNotEmpty() ||
         kgPaths.isNotEmpty() || ragUsage != null || ragTrace != null
@@ -810,7 +810,7 @@ internal class DefaultChatGenerationRuntime(
         val reusedRetrieval = cachedRetrieval ?: savedTurnContext?.let {
             com.promenar.infinity.ui.chat.manager.ContextRetrieval("", emptyList(), "", emptyList(), null, "", emptyList())
         }
-        if (reusedRetrieval == null) ui.replaceRagPhases(defaultRagPhases())
+        if (reusedRetrieval == null) ui.replaceRagPhases(emptyList())
         val sendConfiguration = if (refreshingForSend || emptyReplyReminder) null else sendConfiguration()
         val stagedUserEdit = hasStagedUserEdit(request)
         var session = (store.getSession(request.sessionId) ?: error("生成会话不存在")).forReplacementContext(request)
@@ -844,7 +844,10 @@ internal class DefaultChatGenerationRuntime(
                     assistantMessageId(request),
                     RagProgress(stage, percentage, detail),
                 )
-                ui.updateRagPhases { updateRagProgress(it, stage, percentage, detail) }
+                ui.updateRagPhases {
+                    val base = if (it.isEmpty()) defaultRagPhases() else it
+                    updateRagProgress(base, stage, percentage, detail)
+                }
             },
             agentSystemPrompt = agentConfig.systemPrompt.takeIf(String::isNotBlank),
             sessionCustomPrompt = session.customPrompt,

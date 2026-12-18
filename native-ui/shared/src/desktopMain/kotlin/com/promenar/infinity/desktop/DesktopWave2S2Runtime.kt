@@ -1,6 +1,9 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.agent.AgentMemoryPolicy
+import com.promenar.infinity.data.agent.AgentRetrievalMode
 import com.promenar.infinity.data.agent.AgentSubagentModelPolicy
+import com.promenar.infinity.data.agent.KnowledgeFileAccess
 import com.promenar.infinity.data.approval.TimedApprovalGrantStore
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.branch.BranchWorktreeCommandOutput
@@ -37,11 +40,13 @@ import com.promenar.infinity.data.generation.HeadlessGenerationResumer
 import com.promenar.infinity.data.generation.MediaViewTarget
 import com.promenar.infinity.data.generation.RemoteMountTargetResolver
 import com.promenar.infinity.data.generation.RoutedToolResultSummarizer
+import com.promenar.infinity.data.generation.SessionToolResolver
 import com.promenar.infinity.data.generation.TransferLocalBinding
 import com.promenar.infinity.data.generation.UnlimitedAutomationConsent
 import com.promenar.infinity.data.generation.ViewedMediaContextLoader
 import com.promenar.infinity.data.generation.WorkspaceMediaViewer
 import com.promenar.infinity.data.generation.generationResumption
+import com.promenar.infinity.data.generation.knowledgeSearchAvailableForPrompt
 import com.promenar.infinity.data.git.remote.SecretGitCredentialStore
 import com.promenar.infinity.data.jobs.BackgroundJobCompletion
 import com.promenar.infinity.data.jobs.BackgroundJobLocation
@@ -54,6 +59,9 @@ import com.promenar.infinity.data.mediagen.cloud.WorkspaceCloudMediaInputSource
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.network.DefaultAgentNetworkAccess
 import com.promenar.infinity.data.network.DesktopPublicNetworkMonitor
+import com.promenar.infinity.data.rag.effectiveKnowledgeFileAccess
+import com.promenar.infinity.data.rag.effectiveRetrievalMode
+import com.promenar.infinity.data.rag.resolveEffectiveRagOptions
 import com.promenar.infinity.data.remote.ProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.mcp.McpInputSchemaPolicy
@@ -481,9 +489,38 @@ class DesktopWave2S2Runtime internal constructor(
         builtinRegistry, scheduleSkillRegistry(scheduledTasks), AgentSkillToolRegistry(skillCatalog, sessionId = null),
         UserSkillRegistry(systems.skillRepository), mcpSkillRegistry,
     ))
-    private val resolver = DefaultSessionToolResolver(settings, skillRegistry, mediaCapabilities = { session ->
-        MediaViewTarget.capabilities(graph.providerManager.providerModels.value.firstOrNull { it.id == session.modelId })
-    })
+    val sessionToolResolver: SessionToolResolver by lazy { createDesktopSessionToolResolver(false) }
+    val mainChatToolResolver: SessionToolResolver by lazy { createDesktopSessionToolResolver(true) }
+
+    private fun createDesktopSessionToolResolver(stableKnowledgeAvailability: Boolean): SessionToolResolver =
+        object : SessionToolResolver {
+            override fun resolve(session: Session): List<ProtocolTool> =
+                error("桌面会话工具需要使用挂起解析入口")
+
+            override suspend fun resolveAsync(session: Session): List<ProtocolTool> {
+                val config = if (session.options.toolsEnabled) graph.agentRepository.getById(session.agentId)?.retrievalConfig else null
+                return DefaultSessionToolResolver(
+                    settings = settings,
+                    skillRegistry = skillRegistry,
+                    longTermMemoryAllowedAsync = rag.longTermMemoryAccess::isEnabled,
+                    knowledgeSearchAllowedAsync = { current ->
+                        if (stableKnowledgeAvailability) knowledgeSearchAvailableForPrompt(current, config)
+                        else effectiveRetrievalMode(config, current.options.toolsEnabled) != AgentRetrievalMode.AUTO &&
+                            rag.knowledgeCatalog.hasIndexedMaterialAsync(current, resolveEffectiveRagOptions(
+                                current.ragOptions, memoryPolicy = config?.memoryPolicy ?: AgentMemoryPolicy(),
+                            ))
+                    },
+                    knowledgeAccessAllowed = { current ->
+                        effectiveKnowledgeFileAccess(config, current.options.toolsEnabled) == KnowledgeFileAccess.ON_REQUEST
+                    },
+                    subagentModelPolicy = { config?.subagentModels ?: AgentSubagentModelPolicy() },
+                    modelName = { modelId -> graph.providerManager.providerModels.value.firstOrNull { it.id == modelId }?.name },
+                    mediaCapabilities = { current ->
+                        MediaViewTarget.capabilities(graph.providerManager.providerModels.value.firstOrNull { it.id == current.modelId })
+                    },
+                ).resolveAsync(session)
+            }
+        }
     private val routeGate = ChatProviderRouteGate(routes)
     private val fallbackProvider = LlmProvider.resolving(ProtocolType.OpenAI_ChatCompletions) { error("请求缺少已配置的会话模型") }
     private val summarizer = RoutedToolResultSummarizer(routeGate) { error("当前制品未启用本地 GGUF 推理") }
@@ -495,7 +532,7 @@ class DesktopWave2S2Runtime internal constructor(
         SubagentModelSelection.supportsToolCalling(modelId, graph.providerManager.providerModels.value)
 
     private val subagentToolHost = object : SubagentToolHost {
-        override suspend fun tools(session: Session): List<ProtocolTool> = resolver.resolveForExecution(session)
+        override suspend fun tools(session: Session): List<ProtocolTool> = sessionToolResolver.resolveForExecution(session)
 
         override suspend fun target(session: Session, tool: ProtocolTool, arguments: String): String? =
             approvalTarget(session, tool, arguments)
@@ -606,7 +643,7 @@ class DesktopWave2S2Runtime internal constructor(
     }
 
     val toolExecutor = ToolExecutor(
-        store, messageManager, skillRegistry, resolver, tasks, ledger, gate,
+        store, messageManager, skillRegistry, mainChatToolResolver, tasks, ledger, gate,
         grantVerifier = { session, definition, args, target -> approvalTarget(session, definition.toProtocolTool(), args.toString()) == target },
         liveOutput = live,
         afterTools = { graph.gitStatusCache.invalidateAll() },
@@ -616,7 +653,7 @@ class DesktopWave2S2Runtime internal constructor(
         resolveExecutionTarget = { session, assistantId, identity ->
             val args = session.messages.firstOrNull { it.id == assistantId }?.toolCalls
                 ?.firstOrNull { it.id == identity.toolCallId }?.arguments
-            val definition = resolver.resolveForExecution(session).singleOrNull { it.runtimeToolId == identity.runtimeToolId }
+            val definition = mainChatToolResolver.resolveForExecution(session).singleOrNull { it.runtimeToolId == identity.runtimeToolId }
             if (args == null || definition == null) null else approvalTarget(session, definition, args)
         },
         timedGrants = grants,
@@ -678,7 +715,7 @@ class DesktopWave2S2Runtime internal constructor(
             sessionGraph = { session, assistant, user -> rag.sessionGraphScheduler.schedule(session, assistant, user) },
             sessionState = { session, assistant, user -> rag.sessionStateScheduler.schedule(session, assistant, user) },
             summaryManager = summarizer.historySummaryManager(fallbackProvider), sessionManager = sessionManager,
-            skillRegistry = skillRegistry, toolResolver = resolver, presentationStore = presentations, skillCatalog = skillCatalog,
+            skillRegistry = skillRegistry, toolResolver = mainChatToolResolver, presentationStore = presentations, skillCatalog = skillCatalog,
             workspaceRepository = workspace, externalFolders = mounts, outputStore = output, interactionStore = interactions, sshRuntime = ssh,
             compactionService = contextCompactionService, sessionWorkspace = graph::resolveS2Workspace,
             runtimeHostIdentity = localRuntimeHostIdentity({ graph.secretStore }, "macos") {
