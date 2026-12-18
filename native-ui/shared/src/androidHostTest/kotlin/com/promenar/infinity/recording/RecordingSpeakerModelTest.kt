@@ -1,7 +1,7 @@
 package com.promenar.infinity.recording
 
 import com.promenar.infinity.R
-import com.promenar.infinity.data.local.inference.ModelDownloadIntegrityException
+import com.promenar.infinity.recording.contracts.RecordingModelIntegrityException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -255,7 +255,7 @@ class RecordingSpeakerModelTest {
                 ): File {
                     directory.mkdirs()
                     File(directory, "stale.part").writeText("leftover")
-                    throw ModelDownloadIntegrityException("digest mismatch")
+                    throw RecordingModelIntegrityException("digest mismatch")
                 }
                 override fun cancel() = Unit
             }

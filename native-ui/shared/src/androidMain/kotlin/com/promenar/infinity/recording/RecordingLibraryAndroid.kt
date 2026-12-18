@@ -3,10 +3,11 @@ package com.promenar.infinity.recording
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.domain.repository.WriteResult
+import com.promenar.infinity.recording.contracts.RecordingLibraryGateway
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal fun RecordingLibrary(app: InfinityApplication): RecordingLibrary = RecordingLibrary {
+private fun openAndroidLibraryBackend(app: InfinityApplication): suspend () -> RecordingLibraryBackend = {
     check(withTimeoutOrNull(15_000) { app.startupState.first { it == BackupStartupState.Ready } } != null)
     val root = app.globalKnowledgeWorkspaceProvisioner.ensureRoot()
     val repository = app.workspaceRepository
@@ -38,5 +39,17 @@ internal fun RecordingLibrary(app: InfinityApplication): RecordingLibrary = Reco
         override suspend fun confirm(id: String) {
             repository.confirmCreatedEntry(root.uuid, id)
         }
+
+        override suspend fun remove(id: String) {
+            if (repository.getByUuid(root.uuid, id) != null) {
+                repository.permanentDelete(root.uuid, id)
+            }
+        }
     }
 }
+
+internal fun RecordingLibrary(app: InfinityApplication): RecordingLibrary =
+    RecordingLibrary(openAndroidLibraryBackend(app))
+
+internal fun AndroidRecordingLibraryGateway(app: InfinityApplication): RecordingLibraryGateway =
+    BackendRecordingLibraryGateway(openAndroidLibraryBackend(app))

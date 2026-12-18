@@ -11,6 +11,8 @@ import com.promenar.infinity.data.remote.protocol.PromptRequest
 import com.promenar.infinity.data.remote.protocol.StreamChunk
 import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.generation.GenerationFailureCode
+import com.promenar.infinity.recording.contracts.RecordingCloudTarget
+import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
 import io.ktor.http.HttpStatusCode
 import io.mockk.*
 import kotlinx.coroutines.flow.flowOf
@@ -27,6 +29,13 @@ class RecordingModelOutputTest {
 
     @Before fun setup() { mockkConstructor(LocalProtocol::class) }
     @After fun teardown() { unmockkConstructor(LocalProtocol::class) }
+
+    private fun textProcessingGateway() = InfinityRecordingTextProcessingGateway(
+        cloudRoute = { null },
+        localModel = { null },
+        cloudProtocol = { app.createRoutedModelProtocol(it) },
+        localProtocol = { name, prefix -> LocalProtocol(app.localInferenceEngine, name, assistantPrefix = prefix) },
+    )
 
     private fun output(text: String, finished: Boolean = true) {
         coEvery { anyConstructed<LocalProtocol>().sendPrompt(any()) } returns flowOf(
@@ -65,7 +74,8 @@ class RecordingModelOutputTest {
             StreamChunk.TextDelta("本地要点"),
             StreamChunk.Completed(CompletionReason.END_TURN),
         )
-        val model = RecordingModel(app)
+        val gateway = textProcessingGateway()
+        val model = RecordingModel(gateway, defaultSpeakerName = { "说话人 $it" })
         val localPoints = model.summarizeBatch(session, RecordingSummaryProgress(fingerprint = "test"), null, "local", "")
         model.advanceOverview(
             session,
@@ -85,7 +95,8 @@ class RecordingModelOutputTest {
         val route = mockk<ResolvedProviderModel>(relaxed = true)
         every { route.remoteModelId } returns "deepseek-v4.1-flash"
         every { app.createRoutedModelProtocol(route) } returns cloudProtocol
-        val cloud = RecordingModel.Cloud(key = "cloud-key", label = "NEWAPI · deepseek-v4.1-flash", route = route)
+        val cloud = RecordingCloudTarget(key = "cloud-key", label = "NEWAPI · deepseek-v4.1-flash", modelId = route.remoteModelId)
+        gateway.registerCloudRoute(cloud.key, route)
         val cloudSession = session.copy(cloudConsent = "cloud-key")
 
         val cloudPoints = model.summarizeBatch(cloudSession, RecordingSummaryProgress(fingerprint = "test"), cloud, null, "")
@@ -100,9 +111,11 @@ class RecordingModelOutputTest {
         val route = mockk<ResolvedProviderModel>(relaxed = true)
         every { route.remoteModelId } returns "deepseek-v4.1-flash"
         every { app.createRoutedModelProtocol(route) } returns cloudProtocol
-        val cloud = RecordingModel.Cloud(key = "cloud-key", label = "NEWAPI · deepseek-v4.1-flash", route = route)
+        val cloud = RecordingCloudTarget(key = "cloud-key", label = "NEWAPI · deepseek-v4.1-flash", modelId = route.remoteModelId)
         val cloudSession = session.copy(cloudConsent = "cloud-key")
-        val model = RecordingModel(app)
+        val gateway = textProcessingGateway()
+        gateway.registerCloudRoute(cloud.key, route)
+        val model = RecordingModel(gateway, defaultSpeakerName = { "说话人 $it" })
 
         coEvery { cloudProtocol.sendPrompt(any()) } returns flowOf(
             StreamChunk.Error(code = GenerationFailureCode.TIMEOUT, retryable = true, technical = "gateway timeout"),
@@ -131,12 +144,15 @@ class RecordingModelOutputTest {
         val route = mockk<ResolvedProviderModel>(relaxed = true)
         every { route.remoteModelId } returns "deepseek-v4.1-flash"
         every { app.createRoutedModelProtocol(route) } returns cloudProtocol
-        val cloud = RecordingModel.Cloud(key = "cloud-key", label = "NEWAPI · deepseek-v4.1-flash", route = route)
+        val cloud = RecordingCloudTarget(key = "cloud-key", label = "NEWAPI · deepseek-v4.1-flash", modelId = route.remoteModelId)
         val cloudSession = session.copy(cloudConsent = "cloud-key")
         val longPoints = List(3) { RecordingSummaryPoint(null, "第${it + 1}阶段讨论内容：" + "要".repeat(1_900), listOf(it * 1000L)) }
         val progress = RecordingSummaryProgress(cursor = 1, points = longPoints, fingerprint = "test")
 
-        val updated = RecordingModel(app).advanceOverview(cloudSession, progress, cloud, null)
+        val gateway = textProcessingGateway()
+        gateway.registerCloudRoute(cloud.key, route)
+        val model = RecordingModel(gateway, defaultSpeakerName = { "说话人 $it" })
+        val updated = model.advanceOverview(cloudSession, progress, cloud, null)
         assertEquals(3, updated.overviewCursor)
         assertEquals(1, captured.size)
         assertTrue(captured.single().messages[1].content.length > 5_000)
@@ -152,7 +168,7 @@ class RecordingModelOutputTest {
         val route = mockk<ResolvedProviderModel>(relaxed = true)
         every { route.remoteModelId } returns "deepseek-v4.1-flash"
         every { app.createRoutedModelProtocol(route) } returns cloudProtocol
-        val cloud = RecordingModel.Cloud(key = "cloud-key", label = "NEWAPI · deepseek-v4.1-flash", route = route)
+        val cloud = RecordingCloudTarget(key = "cloud-key", label = "NEWAPI · deepseek-v4.1-flash", modelId = route.remoteModelId)
         val multiSession = RecordingSession(
             id = "multi",
             createdAt = 1L,
@@ -166,7 +182,9 @@ class RecordingModelOutputTest {
                 RecordingSegment(3000, 4000, "乙第二句", speakerId = 1),
             ),
         )
-        val model = RecordingModel(app)
+        val gateway = textProcessingGateway()
+        gateway.registerCloudRoute(cloud.key, route)
+        val model = RecordingModel(gateway, defaultSpeakerName = { "说话人 $it" })
         val first = model.summarizeBatch(multiSession, RecordingSummaryProgress(fingerprint = "test"), cloud, null, "")
         assertEquals(0, first.cursor)
         assertEquals(1, first.speakerCursor)
@@ -194,10 +212,12 @@ class RecordingModelOutputTest {
             every { app.createRoutedModelProtocol(resolved) } answers {
                 endpoint.router.createProtocol(resolved) { endpoint.protocol }
             }
-            val cloud = RecordingModel.Cloud(key = "cloud-key", label = "NEWAPI · model", route = resolved)
+            val cloud = RecordingCloudTarget(key = "cloud-key", label = "NEWAPI · model", modelId = resolved.remoteModelId)
             val cloudSession = session.copy(id = "rec-session-42", cloudConsent = "cloud-key")
 
-            val model = RecordingModel(app)
+            val gateway = textProcessingGateway()
+            gateway.registerCloudRoute(cloud.key, resolved)
+            val model = RecordingModel(gateway, defaultSpeakerName = { "说话人 $it" })
             val points = model.summarizeBatch(cloudSession, RecordingSummaryProgress(fingerprint = "test"), cloud, null, "")
             model.advanceOverview(cloudSession, points, cloud, null)
             assertEquals(2, endpoint.requests.size)
@@ -211,7 +231,8 @@ class RecordingModelOutputTest {
             every { app.createRoutedModelProtocol(disabledResolved) } answers {
                 endpoint.router.createProtocol(disabledResolved) { endpoint.protocol }
             }
-            val disabledCloud = RecordingModel.Cloud(key = "cloud-key", label = "NEWAPI · model", route = disabledResolved)
+            val disabledCloud = RecordingCloudTarget(key = "cloud-key", label = "NEWAPI · model", modelId = disabledResolved.remoteModelId)
+            gateway.registerCloudRoute(disabledCloud.key, disabledResolved)
             model.summarizeBatch(cloudSession, RecordingSummaryProgress(fingerprint = "test"), disabledCloud, null, "")
             assertNull(endpoint.requests.last().headers["x-opencode-session"])
             assertFalse(endpoint.requests.last().headers["User-Agent"]?.startsWith("Infinity-Deck/") == true)

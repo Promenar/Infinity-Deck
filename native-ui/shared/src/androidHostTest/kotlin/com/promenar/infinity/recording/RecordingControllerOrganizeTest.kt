@@ -8,7 +8,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.data.local.inference.SlotState
+import com.promenar.infinity.recording.contracts.RecordingCloudTarget
+import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import io.mockk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +47,7 @@ class RecordingControllerOrganizeTest {
         every { app.assets } returns context.assets
         mockkConstructor(RecordingModel::class)
         every { anyConstructed<RecordingModel>().cloud() } returns null
-        every { anyConstructed<RecordingModel>().local() } returns SlotState(isLoaded = true, modelName = "本地模型", modelPath = "local")
+        every { anyConstructed<RecordingModel>().local() } returns RecordingLocalTarget(modelName = "本地模型", modelPath = "local")
         val lifecycle = mockk<Lifecycle>()
         every { lifecycle.currentStateFlow } returns MutableStateFlow(Lifecycle.State.STARTED)
         val owner = mockk<LifecycleOwner>()
@@ -108,7 +109,7 @@ class RecordingControllerOrganizeTest {
             entered.complete(Unit)
             awaitCancellation()
         }
-        every { anyConstructed<RecordingModel>().local() } returns SlotState(isLoaded = true, modelName = "本地模型", modelPath = "local")
+        every { anyConstructed<RecordingModel>().local() } returns RecordingLocalTarget(modelName = "本地模型", modelPath = "local")
         val idle = CompletableDeferred<Unit>()
         controller.finish { idle.complete(Unit) }
         withTimeout(2000) { idle.await(); entered.await() }
@@ -150,7 +151,7 @@ class RecordingControllerOrganizeTest {
             entered.complete(Unit)
             awaitCancellation()
         }
-        every { anyConstructed<RecordingModel>().local() } returns SlotState(isLoaded = true, modelName = "本地模型", modelPath = "local")
+        every { anyConstructed<RecordingModel>().local() } returns RecordingLocalTarget(modelName = "本地模型", modelPath = "local")
         controller.recognize(original.id, rewriteOrganized = true)
         withTimeout(2000) { entered.await() }
         val recognized = controller.state.value.sessions.single()
@@ -295,7 +296,7 @@ class RecordingControllerOrganizeTest {
         withTimeout(5000) { controller.state.first { it.ready } }
         controller.cancelOrganize(original.id)
         waitFor { original.id in controller.state.value.organizeCanceledIds }
-        every { anyConstructed<RecordingModel>().local() } returns SlotState(isLoaded = true, modelName = "本地模型", modelPath = "local")
+        every { anyConstructed<RecordingModel>().local() } returns RecordingLocalTarget(modelName = "本地模型", modelPath = "local")
         val entered = CompletableDeferred<Unit>()
         coEvery { anyConstructed<RecordingModel>().summarizeBatch(any(), any(), any(), any(), any()) } coAnswers {
             entered.complete(Unit); awaitCancellation()
@@ -378,7 +379,7 @@ class RecordingControllerOrganizeTest {
     @Test fun cloudCompletionRecordsProviderModelAndPublishedLanguage() = runBlocking {
         val item = original.copy(mode = RecordingMode.Auto, cloudConsent = "key", outputLanguage = RecordingLanguage.English)
         seed(item)
-        every { anyConstructed<RecordingModel>().cloud() } returns RecordingModel.Cloud("key", "提供商 · 云模型", mockk())
+        every { anyConstructed<RecordingModel>().cloud() } returns RecordingCloudTarget(key = "key", label = "提供商 · 云模型", modelId = "云模型")
         coEvery { anyConstructed<RecordingModel>().summarizeBatch(any(), any(), any(), any(), any()) } coAnswers {
             secondArg<RecordingSummaryProgress>().copy(cursor = 1, points = listOf(RecordingSummaryPoint(null, "Discussion", listOf(0))))
         }

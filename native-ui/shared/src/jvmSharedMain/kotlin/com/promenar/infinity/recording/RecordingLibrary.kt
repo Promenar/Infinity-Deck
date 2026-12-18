@@ -1,6 +1,8 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.infra.util.Sha256Utils
+import com.promenar.infinity.recording.contracts.RecordingDigest
+import com.promenar.infinity.recording.contracts.RecordingLibraryEntry
+import com.promenar.infinity.recording.contracts.RecordingLibraryGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -18,6 +20,7 @@ internal interface RecordingLibraryBackend {
     suspend fun create(id: String, filename: String, content: ByteArray): RecordingDocument
     suspend fun update(id: String, base: RecordingDocument, content: String): RecordingDocument
     suspend fun confirm(id: String)
+    suspend fun remove(id: String) = Unit
 }
 
 internal class RecordingLibrary(private val openBackend: suspend () -> RecordingLibraryBackend) {
@@ -26,7 +29,7 @@ internal class RecordingLibrary(private val openBackend: suspend () -> Recording
             val backend = openBackend()
             val content = recordingMarkdown(session)
             val bytes = content.toByteArray()
-            val hash = Sha256Utils.hash(bytes)
+            val hash = RecordingDigest.sha256Hex(bytes)
             val existing = backend.find(session.id)
             if (existing != null) {
                 if (existing.hash == hash) {
@@ -45,4 +48,55 @@ internal class RecordingLibrary(private val openBackend: suspend () -> Recording
             backend.confirm(session.id)
             entry
         }
+}
+
+internal class BackendRecordingLibraryGateway(
+    private val openBackend: suspend () -> RecordingLibraryBackend,
+) : RecordingLibraryGateway {
+    override suspend fun upsert(
+        entry: RecordingLibraryEntry,
+        content: String,
+        onBeforeWrite: suspend (baseHash: String?, targetHash: String) -> Unit,
+    ): RecordingLibraryEntry = withContext(Dispatchers.IO) {
+        val backend = openBackend()
+        val bytes = content.toByteArray()
+        val targetHash = RecordingDigest.sha256Hex(bytes)
+        val existing = backend.find(entry.sessionId)
+        if (existing != null && existing.hash == targetHash) {
+            backend.confirm(entry.sessionId)
+            return@withContext entry.copy(documentPath = existing.path, contentHash = existing.hash)
+        }
+
+        val document = if (existing != null) {
+            onBeforeWrite(existing.hash, targetHash)
+            backend.update(entry.sessionId, existing, content)
+        } else {
+            val title = entry.title.map { if (it == '/' || it.code == 92 || it.isISOControl()) ' ' else it }
+                .joinToString("").trim().take(70).ifBlank { "Recording" }
+            val filename = "$title-${entry.sessionId.take(8)}.md"
+            onBeforeWrite(null, targetHash)
+            val created = backend.create(entry.sessionId, filename, bytes)
+            backend.confirm(entry.sessionId)
+            created
+        }
+        entry.copy(documentPath = document.path, contentHash = document.hash)
+    }
+
+    override suspend fun remove(sessionId: String) = withContext(Dispatchers.IO) {
+        openBackend().remove(sessionId)
+    }
+
+    override suspend fun find(sessionId: String): RecordingLibraryEntry? = withContext(Dispatchers.IO) {
+        openBackend().find(sessionId)?.let { doc ->
+            RecordingLibraryEntry(
+                sessionId = sessionId,
+                title = "",
+                durationMs = 0L,
+                audioRevision = 0L,
+                updatedAtEpochMs = 0L,
+                documentPath = doc.path,
+                contentHash = doc.hash,
+            )
+        }
+    }
 }

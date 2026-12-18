@@ -10,6 +10,16 @@ import com.promenar.infinity.platform.KeyValueStoreFactory
 import com.promenar.infinity.platform.PlatformAssets
 import com.promenar.infinity.platform.PlatformPaths
 import com.promenar.infinity.recording.*
+import com.promenar.infinity.recording.contracts.RecordingAudioArchiveLocator
+import com.promenar.infinity.recording.contracts.RecordingLibraryGateway
+import com.promenar.infinity.recording.contracts.RecordingModelAssetGateway
+import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
+import com.promenar.infinity.recording.host.InfinityRecordingLogger
+import com.promenar.infinity.recording.host.InfinityRecordingModelAssetGateway
+import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
+import com.promenar.infinity.recording.host.RecordingAsrHttpDownload
+import com.promenar.infinity.recording.host.RecordingRefineHttpDownload
+import com.promenar.infinity.recording.host.RecordingSpeakerHttpDownload
 import com.promenar.infinity.utils.AtomicFileOps
 import java.io.File
 import java.nio.file.Files
@@ -46,14 +56,42 @@ internal class DesktopRecordingRuntime(
     )
     val speakerInstaller = RecordingSpeakerModelManager(
         paths.filesDir.resolve("speaker-models/v1"), scope, RecordingSpeakerHttpDownload(ModelDownloader(models)),
+        logger = InfinityRecordingLogger,
     )
+    val textProcessingGateway: RecordingTextProcessingGateway = InfinityRecordingTextProcessingGateway(
+        cloudRoute, localModel, cloudProtocol, localProtocol, InfinityRecordingLogger,
+    )
+    val modelAssetGateway: RecordingModelAssetGateway = InfinityRecordingModelAssetGateway(
+        asrInstaller, refineInstaller, speakerInstaller, modelInstaller, models, InfinityRecordingLogger,
+    )
+    val libraryGateway: RecordingLibraryGateway = BackendRecordingLibraryGateway { libraryBackend }
     val library = RecordingLibrary { libraryBackend }
-    val exporter = RecordingExporter(paths.cacheDir)
+    private val recordingStore = RecordingStore(paths, preferences.open("recording_defaults"))
+    val exporter = RecordingExporter(
+        cacheDir = { paths.cacheDir },
+        audioSourceProvider = recordingStore.asWavAudioSourceProvider(),
+        audioArchiveLocator = object : RecordingAudioArchiveLocator {
+            override fun verifiedArchiveFile(sessionId: String, audioRevision: Long): File? = runCatching {
+                if (UUID.fromString(sessionId).toString() != sessionId) return@runCatching null
+                val file = recordingStore.archiveAudio(sessionId)
+                if (file.canonicalFile != file.absoluteFile || !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) {
+                    return@runCatching null
+                }
+                // 读取已保存的会话元数据，核对归档修订号。
+                val metadata = file.resolveSibling("transcript.json").toPath()
+                if (!Files.isRegularFile(metadata, NOFOLLOW_LINKS)) return@runCatching null
+                val session = Files.newInputStream(metadata, NOFOLLOW_LINKS).bufferedReader().use {
+                    decodeRecordingSession(it.readText())
+                }
+                file.takeIf { session.id == sessionId && session.audio.archive?.audioRevision == audioRevision }
+            }.getOrNull()
+        },
+    )
     private val vad = DesktopRecordingVadAsset(paths.cacheDir.resolve("recording-model-assets/silero_vad.onnx"), assets)
     val controller = RecordingController(
-        store = RecordingStore(paths, preferences.open("recording_defaults")),
+        store = recordingStore,
         recommendedModel = modelInstaller,
-        model = RecordingModel(cloudRoute, localModel, cloudProtocol, localProtocol) { "说话人 $it" },
+        model = RecordingModel(textProcessingGateway, { "说话人 $it" }, InfinityRecordingLogger),
         asr = asrInstaller,
         refine = refineInstaller,
         speakerModels = speakerInstaller,
@@ -149,6 +187,12 @@ internal class DesktopRecordingLibraryBackend(private val root: File) : Recordin
         }
 
     override suspend fun confirm(id: String) = Unit
+
+    override suspend fun remove(id: String) {
+        synchronized(writeLock) {
+            Files.deleteIfExists(document(id).toPath())
+        }
+    }
 
     private fun document(id: String): File {
         require(UUID.fromString(id).toString() == id) { "无效的录音标识" }

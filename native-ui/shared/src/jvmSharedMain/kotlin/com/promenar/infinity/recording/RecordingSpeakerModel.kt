@@ -1,8 +1,8 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.data.local.inference.ModelDownloadIntegrityException
-import com.promenar.infinity.data.local.inference.ModelDownloader
-import com.promenar.infinity.utils.InfinityLogger
+import com.promenar.infinity.recording.contracts.NoOpRecordingLogger
+import com.promenar.infinity.recording.contracts.RecordingLogger
+import com.promenar.infinity.recording.contracts.RecordingModelIntegrityException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,33 +77,13 @@ internal interface RecordingSpeakerDownload {
     fun cancel()
 }
 
-internal class RecordingSpeakerHttpDownload(private val downloader: ModelDownloader) : RecordingSpeakerDownload {
-
-    override suspend fun downloadFile(
-        url: String,
-        fileName: String,
-        directory: File,
-        expectedSha256: String,
-        expectedBytes: Long,
-        progress: (Long, Long) -> Unit,
-    ): File = downloader.downloadFile(
-        url = url,
-        fileName = fileName,
-        directory = directory,
-        expectedSha256 = expectedSha256,
-        expectedBytes = expectedBytes,
-        onProgress = progress,
-    ).getOrThrow()
-
-    override fun cancel() = downloader.cancel()
-}
-
 /** 管理说话人分离与声纹提取模型的不可变主源下载、GitHub 回退与原子安装。 */
 internal class RecordingSpeakerModelManager(
     private val root: File,
     private val scope: CoroutineScope,
     private val download: RecordingSpeakerDownload,
     val spec: RecordingSpeakerPackage = RecordingSpeakerPackage.CURRENT,
+    private val logger: RecordingLogger = NoOpRecordingLogger,
     private val availableBytes: (File) -> Long = { it.usableSpace },
 ) {
     private val files = RecordingSpeakerModels(
@@ -175,12 +155,12 @@ internal class RecordingSpeakerModelManager(
             stateValue.value = if (installed() != null) RecordingAsrModelState.Installed else RecordingAsrModelState.Missing
             throw error
         } catch (error: Exception) {
-            InfinityLogger.logError("recording_speaker_model_install", error)
-            if (error is ModelDownloadIntegrityException) downloads.deleteRecursively()
+            logger.error("recording_speaker_model_install", error)
+            if (error is RecordingModelIntegrityException) downloads.deleteRecursively()
             stateValue.value = RecordingAsrModelState.Failed(
                 when {
                     error is SpeakerStorageException || isAsrStorageFailure(error) -> RecordingMessage.SPEAKER_STORAGE.code
-                    error is ModelDownloadIntegrityException -> RecordingMessage.SPEAKER_INTEGRITY.code
+                    error is RecordingModelIntegrityException -> RecordingMessage.SPEAKER_INTEGRITY.code
                     error is IOException && stateValue.value is RecordingAsrModelState.Downloading -> RecordingMessage.SPEAKER_NETWORK.code
                     else -> RecordingMessage.SPEAKER_DOWNLOAD_FAILED.code
                 },
@@ -222,7 +202,7 @@ internal class RecordingSpeakerModelManager(
         } catch (primaryError: Exception) {
             if (primaryError is CancellationException) throw primaryError
             stagedSegmentation.delete()
-            InfinityLogger.logError("recording_speaker_model_primary_segmentation", primaryError)
+            logger.error("recording_speaker_model_primary_segmentation", primaryError)
             val archive = download.downloadFile(
                 url = spec.segmentationArchiveFallbackUrl,
                 fileName = "segmentation.tar.bz2",
@@ -251,7 +231,7 @@ internal class RecordingSpeakerModelManager(
                 entry = tar.nextEntry
             }
             if (entry == null || !entry.isFile || entry.isSymbolicLink || entry.isLink || entry.size != spec.segmentation.bytes) {
-                throw ModelDownloadIntegrityException("声纹分割模型归档条目无效")
+                throw RecordingModelIntegrityException("声纹分割模型归档条目无效")
             }
             copyVerifiedFile(tar, stagedSegmentation, spec.segmentation, "声纹分割模型文件")
         }
@@ -268,7 +248,7 @@ internal class RecordingSpeakerModelManager(
         } catch (primaryError: Exception) {
             if (primaryError is CancellationException) throw primaryError
             stagedEmbedding.delete()
-            InfinityLogger.logError("recording_speaker_model_primary_embedding", primaryError)
+            logger.error("recording_speaker_model_primary_embedding", primaryError)
             val file = downloadDirectEmbedding(spec.embeddingFallbackUrl)
             currentCoroutineContext().ensureActive()
             file.inputStream().buffered().use { input ->

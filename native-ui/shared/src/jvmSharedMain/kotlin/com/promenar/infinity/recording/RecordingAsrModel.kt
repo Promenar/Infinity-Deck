@@ -1,7 +1,6 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.data.local.inference.ModelDownloadIntegrityException
-import com.promenar.infinity.data.local.inference.ModelDownloader
+import com.promenar.infinity.recording.contracts.RecordingModelIntegrityException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,12 +64,6 @@ internal data class RecordingAsrPackage(
 internal interface RecordingAsrDownload {
     suspend fun download(spec: RecordingAsrPackage, directory: File, progress: (Long, Long) -> Unit): File
     fun cancel()
-}
-
-internal class RecordingAsrHttpDownload(private val downloader: ModelDownloader) : RecordingAsrDownload {
-    override suspend fun download(spec: RecordingAsrPackage, directory: File, progress: (Long, Long) -> Unit): File =
-        downloader.downloadFile(spec.url, spec.archiveName, directory, spec.sha256, spec.bytes, onProgress = progress).getOrThrow()
-    override fun cancel() = downloader.cancel()
 }
 
 internal class RecordingAsrModelManager(
@@ -162,14 +155,14 @@ internal class RecordingAsrModelManager(
                             val entry = tar.nextEntry ?: break
                             val expected = spec.files.firstOrNull { entry.name == "${spec.archiveRoot}/${it.name}" } ?: continue
                             if (remainingFiles.remove(entry.name) == null || !entry.isFile || entry.isSymbolicLink || entry.isLink || entry.size != expected.bytes) {
-                                throw ModelDownloadIntegrityException("听写模型归档条目无效")
+                                throw RecordingModelIntegrityException("听写模型归档条目无效")
                             }
                             copyVerified(tar, File(temporary, expected.name), expected)
                         }
                     }
                 }
             }
-            if (remainingFiles.isNotEmpty()) throw ModelDownloadIntegrityException("听写模型文件缺失")
+            if (remainingFiles.isNotEmpty()) throw RecordingModelIntegrityException("听写模型文件缺失")
             asset(spec.vocabAsset).use { copyVerified(it, File(temporary, spec.vocab.name), spec.vocab) }
             val tokens = File(temporary, "tokens.txt").useLines { recordingTokenCharacters(it) }
             File(temporary, "version").outputStream().use { it.write(spec.version.toByteArray()); it.fd.sync() }
@@ -184,13 +177,13 @@ internal class RecordingAsrModelManager(
             _state.value = if (isInstalled()) RecordingAsrModelState.Installed else RecordingAsrModelState.Missing
             throw e
         } catch (e: Exception) {
-            if (e is ModelDownloadIntegrityException) {
+            if (e is RecordingModelIntegrityException) {
                 File(downloads, spec.archiveName).delete()
                 File(downloads, "${spec.archiveName}.part").delete()
             }
             _state.value = RecordingAsrModelState.Failed(when {
                 e is AsrStorageException || storageFailure(e) -> RecordingMessage.ASR_STORAGE.code
-                e is ModelDownloadIntegrityException -> RecordingMessage.ASR_INTEGRITY.code
+                e is RecordingModelIntegrityException -> RecordingMessage.ASR_INTEGRITY.code
                 e is IOException && _state.value is RecordingAsrModelState.Downloading -> RecordingMessage.ASR_NETWORK.code
                 else -> RecordingMessage.ASR_OTHER.code
             })
@@ -219,7 +212,7 @@ internal suspend fun copyVerifiedFile(
             currentCoroutineContext().ensureActive()
             val count = input.read(buffer)
             if (count < 0) break
-            if (count > expected.bytes - done) throw ModelDownloadIntegrityException("${label}过大")
+            if (count > expected.bytes - done) throw RecordingModelIntegrityException("${label}过大")
             output.write(buffer, 0, count)
             digest.update(buffer, 0, count)
             done += count
@@ -227,7 +220,7 @@ internal suspend fun copyVerifiedFile(
         output.fd.sync()
     }
     if (done != expected.bytes || digest.digest().joinToString("") { "%02x".format(it) } != expected.sha256) {
-        throw ModelDownloadIntegrityException("${label}校验不符")
+        throw RecordingModelIntegrityException("${label}校验不符")
     }
 }
 
@@ -276,27 +269,6 @@ internal interface RecordingRefineDownload {
     ): File
 
     fun cancel()
-}
-
-internal class RecordingRefineHttpDownload(private val downloader: ModelDownloader) : RecordingRefineDownload {
-
-    override suspend fun downloadFile(
-        url: String,
-        fileName: String,
-        directory: File,
-        expectedSha256: String,
-        expectedBytes: Long,
-        progress: (Long, Long) -> Unit,
-    ): File = downloader.downloadFile(
-        url = url,
-        fileName = fileName,
-        directory = directory,
-        expectedSha256 = expectedSha256,
-        expectedBytes = expectedBytes,
-        onProgress = progress,
-    ).getOrThrow()
-
-    override fun cancel() = downloader.cancel()
 }
 
 /** 独立管理 SenseVoice-Small (int8) 二遍精修模型的断点下载、SHA-256 校验与原子安装。 */
@@ -405,13 +377,13 @@ internal class RecordingRefineModelManager(
             _state.value = if (isInstalled()) RecordingAsrModelState.Installed else RecordingAsrModelState.Missing
             throw e
         } catch (e: Exception) {
-            if (e is ModelDownloadIntegrityException) {
+            if (e is RecordingModelIntegrityException) {
                 downloads.deleteRecursively()
             }
             _state.value = RecordingAsrModelState.Failed(
                 when {
                     e is RefineStorageException || isAsrStorageFailure(e) -> RecordingMessage.ASR_STORAGE.code
-                    e is ModelDownloadIntegrityException -> RecordingMessage.ASR_INTEGRITY.code
+                    e is RecordingModelIntegrityException -> RecordingMessage.ASR_INTEGRITY.code
                     e is IOException && _state.value is RecordingAsrModelState.Downloading -> RecordingMessage.ASR_NETWORK.code
                     else -> RecordingMessage.ASR_OTHER.code
                 },

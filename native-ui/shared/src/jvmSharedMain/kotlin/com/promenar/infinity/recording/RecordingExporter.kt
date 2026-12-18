@@ -1,15 +1,23 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.recording.contracts.RecordingAudioArchiveLocator
+import com.promenar.infinity.recording.contracts.RecordingAudioRef
+import com.promenar.infinity.recording.contracts.RecordingAudioSourceProvider
+import com.promenar.infinity.recording.contracts.RecordingExportSink
+import com.promenar.infinity.recording.contracts.RecordingM4aStreamEncoder
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 import kotlinx.coroutines.*
 
@@ -18,6 +26,7 @@ internal enum class RecordingExportScope { ORGANIZED_ONLY, ORGANIZED_AND_RAW, RA
 internal enum class RecordingExportFormat(val extension: String, val mimeType: String) {
     MARKDOWN("md", "text/markdown"), TXT("txt", "text/plain"), HTML("html", "text/html"),
     PDF("pdf", "application/pdf"), PNG("png", "image/png"),
+    WAV("wav", "audio/wav"), M4A("m4a", "audio/mp4"),
 }
 
 internal data class RecordingExportEstimate(
@@ -43,13 +52,67 @@ internal data class RecordingExportContent(
 
 internal data class RecordingExportLine(val timestamp: String, val speaker: String?, val text: String)
 
+internal interface RecordingDocumentExportRenderer {
+    fun renderHtml(content: RecordingExportContent, format: RecordingExportFormat): String
+
+    suspend fun renderPages(
+        html: String,
+        workDir: File,
+        baseName: String,
+        format: RecordingExportFormat,
+        widthPx: Int,
+    ): List<RecordingExportFile>
+
+    fun formatBaseName(title: String, createdAtEpochMs: Long): String = recordingExportBaseName(title, createdAtEpochMs)
+}
+
+internal data class RecordingExportRequest(
+    val session: RecordingSession,
+    val audioRevision: Long = session.audio.audioRevision,
+    val format: RecordingExportFormat,
+    val scope: RecordingExportScope = RecordingExportScope.ORGANIZED_AND_RAW,
+)
+
+internal class OutputStreamRecordingExportSink(private val output: OutputStream) : RecordingExportSink {
+    private val closed = AtomicBoolean(false)
+
+    override suspend fun write(bytes: ByteArray, offset: Int, length: Int): Unit = withContext(Dispatchers.IO) {
+        require(offset in 0..bytes.size && length in 0..(bytes.size - offset)) { "录音导出写入范围无效" }
+        check(!closed.get()) { "录音导出输出流已关闭" }
+        output.write(bytes, offset, length)
+    }
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) output.close()
+    }
+}
+
 internal class RecordingExporter(
     private val cacheDir: () -> File,
     private val htmlRenderer: ((RecordingExportContent, RecordingExportFormat) -> String)? = null,
     private val renderPages: (suspend (String, File, String, RecordingExportFormat, Int) -> List<RecordingExportFile>)? = null,
     private val baseName: (String, Long) -> String = ::recordingExportBaseName,
+    private val audioSourceProvider: RecordingAudioSourceProvider? = null,
+    private val audioArchiveLocator: RecordingAudioArchiveLocator? = null,
+    private val m4aEncoder: RecordingM4aStreamEncoder? = null,
 ) {
     constructor(cacheDir: File) : this({ cacheDir })
+
+    constructor(
+        cacheDir: () -> File,
+        documentRenderer: RecordingDocumentExportRenderer,
+        audioSourceProvider: RecordingAudioSourceProvider? = null,
+        audioArchiveLocator: RecordingAudioArchiveLocator? = null,
+        m4aEncoder: RecordingM4aStreamEncoder? = null,
+    ) : this(
+        cacheDir = cacheDir,
+        htmlRenderer = documentRenderer::renderHtml,
+        renderPages = documentRenderer::renderPages,
+        baseName = documentRenderer::formatBaseName,
+        audioSourceProvider = audioSourceProvider,
+        audioArchiveLocator = audioArchiveLocator,
+        m4aEncoder = m4aEncoder,
+    )
 
     private val root get() = File(cacheDir(), "recording-export")
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -82,6 +145,13 @@ internal class RecordingExporter(
     }
 
     fun estimate(session: RecordingSession, format: RecordingExportFormat, scope: RecordingExportScope): RecordingExportEstimate {
+        if (format == RecordingExportFormat.WAV) {
+            val bytes = if (session.audioBytes > 0L) 44L + session.audioBytes else 0L
+            return RecordingExportEstimate(1, false, bytes)
+        }
+        if (format == RecordingExportFormat.M4A) {
+            return RecordingExportEstimate(1, false, session.audio.archive?.encodedBytes ?: session.durationMs * 6L)
+        }
         val doc = buildDocument(session, scope)
         if (format in setOf(RecordingExportFormat.MARKDOWN, RecordingExportFormat.TXT, RecordingExportFormat.HTML)) {
             return RecordingExportEstimate(1, false, renderContent(doc, format).encodeToByteArray().size.toLong())
@@ -100,6 +170,13 @@ internal class RecordingExporter(
     suspend fun export(
         session: RecordingSession, format: RecordingExportFormat, scope: RecordingExportScope,
     ): RecordingExportResult = stage { workDir ->
+        if (format == RecordingExportFormat.WAV || format == RecordingExportFormat.M4A) {
+            val file = File(workDir, "${baseName(session.title, session.createdAt)}.${format.extension}")
+            OutputStreamRecordingExportSink(file.outputStream().buffered()).use { sink ->
+                exportToSink(RecordingExportRequest(session, format = format, scope = scope), sink)
+            }
+            return@stage listOf(RecordingExportFile(file, file.name, format.mimeType))
+        }
         val doc = buildDocument(session, scope)
         val base = baseName(doc.title, doc.createdAt)
         if (format == RecordingExportFormat.PNG || format == RecordingExportFormat.PDF) {
@@ -112,6 +189,83 @@ internal class RecordingExporter(
             listOf(RecordingExportFile(file, file.name, format.mimeType))
         }
     }
+
+    /** 输出到调用方提供的接收器，由调用方负责关闭。 */
+    suspend fun exportToSink(request: RecordingExportRequest, sink: RecordingExportSink) {
+        currentCoroutineContext().ensureActive()
+        when (request.format) {
+            RecordingExportFormat.MARKDOWN, RecordingExportFormat.TXT, RecordingExportFormat.HTML -> {
+                val doc = buildDocument(request.session, request.scope)
+                sink.write(renderContent(doc, request.format).encodeToByteArray())
+            }
+            RecordingExportFormat.WAV -> exportWavToSink(request, sink)
+            RecordingExportFormat.M4A -> exportM4aToSink(request, sink)
+            RecordingExportFormat.PDF, RecordingExportFormat.PNG ->
+                throw UnsupportedOperationException("录音 PDF 或图片需要页面渲染导出")
+        }
+    }
+
+    private suspend fun exportWavToSink(request: RecordingExportRequest, sink: RecordingExportSink) {
+        val provider = audioSourceProvider ?: throw UnsupportedOperationException("当前平台不支持流式录音 WAV 导出")
+        provider.open(RecordingAudioRef(request.session.id, request.audioRevision)).use { reader ->
+            val descriptor = reader.descriptor
+            val format = descriptor.format
+            require(format.channelCount == 1 && format.bitsPerSample == 16 && format.sampleRate in 1..Int.MAX_VALUE / 2) {
+                "录音 WAV 导出需要单声道 PCM16 音频"
+            }
+            val totalFrames = descriptor.totalFrames
+            require(totalFrames in 0L..((0xffff_ffffL - 36L) / 2L)) { "录音音频帧数超出 WAV 容量" }
+            val audioBytes = totalFrames * 2L
+            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            header.put("RIFF".encodeToByteArray()).putInt((audioBytes + 36L).toInt())
+            header.put("WAVEfmt ".encodeToByteArray()).putInt(16).putShort(1).putShort(1)
+            header.putInt(format.sampleRate).putInt(format.sampleRate * 2).putShort(2).putShort(16)
+            header.put("data".encodeToByteArray()).putInt(audioBytes.toInt())
+            sink.write(header.array())
+
+            val samples = ShortArray(8192)
+            val bytes = ByteArray(16384)
+            var writtenFrames = 0L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = reader.read(samples)
+                check(count in 0..samples.size && count.toLong() <= totalFrames - writtenFrames) {
+                    "录音 WAV 导出读取帧数异常"
+                }
+                if (count == 0) break
+                repeat(count) { index ->
+                    val sample = samples[index].toInt()
+                    bytes[index * 2] = sample.toByte()
+                    bytes[index * 2 + 1] = (sample shr 8).toByte()
+                }
+                sink.write(bytes, length = count * 2)
+                writtenFrames += count.toLong()
+            }
+            check(writtenFrames == totalFrames) { "录音 WAV 导出帧数不一致" }
+        }
+    }
+
+    private suspend fun exportM4aToSink(request: RecordingExportRequest, sink: RecordingExportSink): Unit =
+        withContext(Dispatchers.IO) {
+            val archive = audioArchiveLocator?.verifiedArchiveFile(request.session.id, request.audioRevision)
+            if (archive != null) {
+                Files.newInputStream(archive.toPath(), NOFOLLOW_LINKS).use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        sink.write(buffer, length = count)
+                    }
+                }
+            } else {
+                val encoder = m4aEncoder ?: throw UnsupportedOperationException("当前平台不支持录音 M4A 编码导出")
+                val provider = audioSourceProvider ?: throw UnsupportedOperationException("当前平台缺少录音音频源")
+                provider.open(RecordingAudioRef(request.session.id, request.audioRevision)).use { reader ->
+                    encoder.encode(reader, sink)
+                }
+            }
+        }
 
     suspend fun exportWav(session: RecordingSession, source: File): RecordingExportResult = stage { workDir ->
         val headerSize = RecordingStore.WAV_HEADER_BYTES.toLong()

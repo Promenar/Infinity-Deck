@@ -12,6 +12,8 @@ import com.promenar.infinity.data.local.inference.RecordingModelInstaller
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.protocol.LocalProtocol
+import com.promenar.infinity.recording.host.InfinityRecordingLogger
+import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,19 +73,23 @@ internal fun RecordingController(
 )
 
 internal fun RecordingModel(app: InfinityApplication): RecordingModel = RecordingModel(
-    cloudRoute = {
-        ProviderManager.getInstance().summaryModelId.value.takeIf(String::isNotBlank)?.let { id ->
-            (app.providerRequestRouter.resolve(id) as? ProviderResolution.Success)?.value
-        }
-    },
-    localModel = {
-        if (app.localInferenceRuntimeGate.isAvailable &&
-            app.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE).getBoolean("local_models_enabled", false)
-        ) app.localInferenceEngine.mainSlot.value.takeIf { it.isLoaded } else null
-    },
-    cloudProtocol = { app.createRoutedModelProtocol(it) },
-    localProtocol = { name, prefix -> LocalProtocol(app.localInferenceEngine, name, assistantPrefix = prefix) },
+    gateway = InfinityRecordingTextProcessingGateway(
+        cloudRoute = {
+            ProviderManager.getInstance().summaryModelId.value.takeIf(String::isNotBlank)?.let { id ->
+                (app.providerRequestRouter.resolve(id) as? ProviderResolution.Success)?.value
+            }
+        },
+        localModel = {
+            if (app.localInferenceRuntimeGate.isAvailable &&
+                app.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE).getBoolean("local_models_enabled", false)
+            ) app.localInferenceEngine.mainSlot.value.takeIf { it.isLoaded } else null
+        },
+        cloudProtocol = { app.createRoutedModelProtocol(it) },
+        localProtocol = { name, prefix -> LocalProtocol(app.localInferenceEngine, name, assistantPrefix = prefix) },
+        logger = InfinityRecordingLogger,
+    ),
     defaultSpeakerName = { app.getString(R.string.recording_speaker_default, it) },
+    logger = InfinityRecordingLogger,
 )
 
 internal fun RecordingController.exportRaw(id: String, destination: Uri) = exportLegacyRaw(id, destination)
