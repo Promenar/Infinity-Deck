@@ -154,6 +154,7 @@ import com.promenar.infinity.ui.chat.components.AgentActivityAccess
 import com.promenar.infinity.ui.chat.components.BackgroundJobLogDialog
 import com.promenar.infinity.ui.chat.components.LocalAgentActivity
 import com.promenar.infinity.ui.chat.export.SessionExportHost
+import com.promenar.infinity.ui.chat.export.SessionExportViewModel
 import com.promenar.infinity.ui.chat.export.rememberSessionExportViewModel
 import com.promenar.infinity.ui.chat.runmode.RunModeBadge
 import com.promenar.infinity.ui.common.EditorMode
@@ -168,6 +169,7 @@ import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinitySurfaceMood
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.LocalInfinityInspectorLayout
+import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.LocalInfinitySurfaceMood
 import com.promenar.infinity.ui.common.SnackbarType
@@ -628,7 +630,6 @@ private fun SharedChatRouteBody(
     val themePreferences by host.themePreferencesFlow.collectAsStateWithLifecycle()
     val isImportingDocument by chatViewModel.isImportingDocument.collectAsStateWithLifecycle()
     val draftConsumptionEpoch by chatViewModel.draftConsumptionEpoch.collectAsStateWithLifecycle()
-    val deletionUndo by chatViewModel.deletionUndo.collectAsStateWithLifecycle()
     val haptics by rememberUpdatedState(LocalInfinityHaptics.current)
     val statusHaptics = remember(chatViewModel) { ChatStatusHapticTracker() }
     val hapticSnapshot = ChatHapticSnapshot(uiState.session?.id, uiState.status, uiState.approvalRequest?.hapticKey())
@@ -640,7 +641,6 @@ private fun SharedChatRouteBody(
             statusHaptics.onOutcome(outcome, System.currentTimeMillis())?.let(haptics::perform)
         }
     }
-    val taskCompletionUndo by chatViewModel.taskCompletionUndo.collectAsStateWithLifecycle()
     val persistedProviderModels by host.providerManager.providerModels.collectAsStateWithLifecycle()
     val activeLocalModel = host.rememberActiveLocalModel()
     val providerModels = remember(persistedProviderModels, activeLocalModel) {
@@ -875,251 +875,27 @@ private fun SharedChatRouteBody(
 
     // 触摸锁定状态：移动端在防误触时生效，桌面端按能力位隐藏入口。
     var touchLocked by rememberSaveable(sessionId) { mutableStateOf(false) }
-    // 流式回复打字微振：仅前台可见、未锁定触摸且开启对应开关时，随正文增量按限频触发。
     val lifecycleOwner = LocalLifecycleOwner.current
-    val streamHapticLifecycle = lifecycleOwner.lifecycle
-    val streamingHaptics = remember(chatViewModel) { ChatStreamingHapticTracker() }
-    LaunchedEffect(
-        streamingHaptics,
-        uiState.session?.id,
-        uiState.streamingMessageId,
-        uiState.status,
-        uiState.streamingContent.length,
-        uiState.approvalRequest != null,
-        touchLocked,
-    ) {
-        val foreground = streamHapticLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        val pulse = streamingHaptics.onStreamSnapshot(
-            sessionId = uiState.session?.id,
-            messageId = uiState.streamingMessageId,
-            status = uiState.status,
-            content = uiState.streamingContent,
-            isForeground = foreground,
-            touchLocked = touchLocked,
-            nowMs = System.currentTimeMillis(),
-            approvalPending = uiState.approvalRequest != null,
-        )
-        if (pulse != null) {
-            haptics.performStreamTick(accent = pulse == StreamHapticPulse.ACCENT)
-        }
-    }
-
     val copiedLabel = stringResource(Res.string.chat_copy_success)
     val branchFailedLabel = stringResource(Res.string.chat_branch_failed)
     val branchUnstableLabel = stringResource(Res.string.chat_branch_failed_unstable)
-    val generationNotice = uiState.generationNotice
-    val generationTemplate = generationNotice?.let(GenerationFailureNotice::resourceTemplate)
-    val generationBaseMessage = if (generationTemplate != null) {
-        if (generationTemplate.args.isEmpty()) {
-            stringResource(generationTemplate.resource)
-        } else {
-            stringResource(generationTemplate.resource, *generationTemplate.args.toTypedArray())
-        }
-    } else {
-        null
-    }
-    val generationDetail = generationNotice?.detail
-    val generationErrorMessage = if (generationBaseMessage != null && generationDetail != null) {
-        generationBaseMessage + "\n" + stringResource(Res.string.generation_failure_provider_detail, generationDetail)
-    } else {
-        generationBaseMessage
-    }
-    LaunchedEffect(
-        uiState.generationNotice,
-        generationErrorMessage,
-        uiState.error,
-        permissionDialogVisible,
-    ) {
-        if (permissionDialogVisible) {
-            globalNotice?.dismiss()
-            snackbarHostState.currentSnackbarData?.dismiss()
-            return@LaunchedEffect
-        }
-        val message = when {
-            uiState.error != null -> uiState.error
-            shouldShowGenerationFailureSnackbar(uiState) -> generationErrorMessage
-            else -> null
-        } ?: return@LaunchedEffect
-        showNotice(InfinityNoticeSeverity.ERROR, message, null, null, null)
-        chatViewModel.clearError()
-    }
-    LaunchedEffect(
-        uiState.backgroundWarning,
-        uiState.generationNotice,
-        uiState.error,
-        permissionDialogVisible,
-    ) {
-        if (
-            permissionDialogVisible ||
-            uiState.generationNotice != null ||
-            uiState.error != null
-        ) return@LaunchedEffect
-        val warning = uiState.backgroundWarning ?: return@LaunchedEffect
-        showNotice(InfinityNoticeSeverity.INFO, warning.message, null, null, 4_500L)
-        chatViewModel.clearBackgroundWarning(warning.taskId)
-    }
-
-    // 未选择嵌入模型时检索静默跳过；首次遇到时给一次指向“默认模型”的引导，之后不再提醒。
-    val embeddingSetupHintPending by host.embeddingSetupHint.pending.collectAsStateWithLifecycle()
-    val embeddingSetupMessage = stringResource(Res.string.chat_embedding_setup_hint)
-    val embeddingSetupAction = stringResource(Res.string.chat_embedding_setup_action)
-    LaunchedEffect(
-        embeddingSetupHintPending,
-        uiState.generationNotice,
-        uiState.error,
-        permissionDialogVisible,
-    ) {
-        if (
-            !embeddingSetupHintPending ||
-            permissionDialogVisible ||
-            uiState.generationNotice != null ||
-            uiState.error != null
-        ) return@LaunchedEffect
-        host.embeddingSetupHint.markShown()
-        showNotice(InfinityNoticeSeverity.INFO, embeddingSetupMessage, embeddingSetupAction, onOpenDefaultModels, 5_500L)
-    }
-
-    // 保密输入提交 / 取消 / 过期瞬间通过顶部悬浮胶囊短暂确认，不再在消息列表底部残留孤儿回执卡。
-    LaunchedEffect(chatViewModel, sessionId, globalNotice) {
-        val noticeHost = globalNotice ?: return@LaunchedEffect
-        chatViewModel.secretInputNoticeEvents.collect { receipt ->
-            if (receipt.sessionId != sessionId) return@collect
-            when (receipt.status) {
-                SecretInputReceipt.Status.SAVED -> noticeHost.show(
-                    severity = InfinityNoticeSeverity.SUCCESS,
-                    message = getString(Res.string.secret_input_saved, receipt.destinationLabel),
-                    subtitle = if (receipt.username != null) {
-                        getString(Res.string.secret_input_saved_username, receipt.username)
-                    } else {
-                        getString(Res.string.secret_input_saved_plain)
-                    },
-                )
-                SecretInputReceipt.Status.CANCELLED -> noticeHost.show(
-                    severity = InfinityNoticeSeverity.INFO,
-                    message = getString(Res.string.secret_input_cancelled),
-                )
-                SecretInputReceipt.Status.EXPIRED -> noticeHost.show(
-                    severity = InfinityNoticeSeverity.WARNING,
-                    message = getString(Res.string.secret_input_expired),
-                )
-            }
-        }
-    }
-
-    // 异步交互（提问 / 分支方案）落盘后即刻收起底部过渡条，改由顶部悬浮胶囊短暂确认。
-    LaunchedEffect(chatViewModel, sessionId, globalNotice) {
-        val noticeHost = globalNotice ?: return@LaunchedEffect
-        chatViewModel.asyncInteractiveNotices.collect { notice ->
-            if (notice.sessionId != sessionId) return@collect
-            val titleRes = when (notice.kind) {
-                InteractiveSubmissionKind.ASK_USER -> Res.string.interactive_submitting_ask_queued
-                InteractiveSubmissionKind.SECRET_INPUT -> Res.string.interactive_submitting_secret_queued
-                InteractiveSubmissionKind.BRANCH_PLAN -> Res.string.interactive_submitting_branch_queued
-            }
-            noticeHost.show(
-                severity = InfinityNoticeSeverity.SUCCESS,
-                message = getString(titleRes),
-                subtitle = notice.summary.takeIf { it.isNotBlank() },
-            )
-        }
-    }
-
-    // 上下文压缩终态（无可压缩 / 失败带重试 / 无时间线锚点完成）收口至顶部悬浮胶囊，与剧场页对齐，消除列表底部滞留卡。
-    LaunchedEffect(compressionState, globalNotice) {
-        val noticeHost = globalNotice ?: return@LaunchedEffect
-        if (compressionState.isCompressing) return@LaunchedEffect
-        when {
-            compressionState.isNoOp && compressionState.detail.isNotBlank() -> {
-                noticeHost.show(
-                    severity = InfinityNoticeSeverity.INFO,
-                    message = compressionState.detail,
-                )
-                chatViewModel.dismissCompressionResult()
-            }
-            compressionState.failureReason != null || (compressionState.result == null && compressionState.detail.isNotBlank()) -> {
-                val retryAction = if (compressionState.failureReason != ContextCompactionFailureReason.GENERATION_ACTIVE) {
-                    InfinityNoticeAction(
-                        label = getString(Res.string.chat_context_compaction_retry),
-                        onClick = chatViewModel::compactNow,
-                    )
-                } else null
-                noticeHost.show(
-                    severity = InfinityNoticeSeverity.ERROR,
-                    message = getString(Res.string.chat_context_compaction_failed_title),
-                    subtitle = compressionState.detail.takeIf { it.isNotBlank() },
-                    action = retryAction,
-                )
-                chatViewModel.dismissCompressionResult()
-            }
-            compressionState.result != null && compressionState.anchoredNoticeId == null -> {
-                noticeHost.show(
-                    severity = InfinityNoticeSeverity.SUCCESS,
-                    message = getString(Res.string.chat_context_compacted_title),
-                    subtitle = compressionState.result,
-                )
-                chatViewModel.dismissCompressionResult()
-            }
-        }
-    }
-
-    val undoLabel = stringResource(Res.string.chat_btn_undo)
-    val currentDeletionUndo = deletionUndo
-    val deletedLabel = if (currentDeletionUndo != null) {
-        pluralStringResource(
-            if (currentDeletionUndo.withMemory) Res.plurals.chat_undo_delete_with_memory else Res.plurals.chat_undo_delete_count,
-            currentDeletionUndo.count,
-            currentDeletionUndo.count,
-        )
-    } else {
-        ""
-    }
-    LaunchedEffect(deletionUndo) {
-        val undo = deletionUndo ?: return@LaunchedEffect
-        if (globalNotice != null) {
-            globalNotice.show(
-                severity = InfinityNoticeSeverity.INFO,
-                message = deletedLabel,
-                action = InfinityNoticeAction(undoLabel, chatViewModel::undoLastDeletion),
-                durationMillis = 6_000L,
-            )
-            delay(6_200L)
-            chatViewModel.dismissDeletionUndo(undo.token)
-        } else {
-            snackbarAction = chatViewModel::undoLastDeletion
-            snackbarData = InfinitySnackbarData(deletedLabel, SnackbarType.INFO, undoLabel)
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = deletedLabel,
-                actionLabel = undoLabel,
-                duration = SnackbarDuration.Long,
-            )
-            if (result == SnackbarResult.Dismissed) chatViewModel.dismissDeletionUndo(undo.token)
-        }
-    }
-    val taskCompletedLabel = stringResource(Res.string.chat_task_marked_completed)
-    LaunchedEffect(taskCompletionUndo) {
-        val undo = taskCompletionUndo ?: return@LaunchedEffect
-        if (globalNotice != null) {
-            globalNotice.show(
-                severity = InfinityNoticeSeverity.INFO,
-                message = taskCompletedLabel,
-                action = InfinityNoticeAction(undoLabel, chatViewModel::undoTaskCompletion),
-                durationMillis = 6_000L,
-            )
-            delay(6_200L)
-            chatViewModel.dismissTaskCompletionUndo(undo.token)
-        } else {
-            snackbarAction = chatViewModel::undoTaskCompletion
-            snackbarData = InfinitySnackbarData(taskCompletedLabel, SnackbarType.INFO, undoLabel)
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = taskCompletedLabel,
-                actionLabel = undoLabel,
-                duration = SnackbarDuration.Long,
-            )
-            if (result == SnackbarResult.Dismissed) chatViewModel.dismissTaskCompletionUndo(undo.token)
-        }
-    }
+    ChatRouteNoticeAndUndoEffects(
+        sessionId = sessionId,
+        chatViewModel = chatViewModel,
+        host = host,
+        uiState = uiState,
+        compressionState = compressionState,
+        touchLocked = touchLocked,
+        permissionDialogVisible = permissionDialogVisible,
+        globalNotice = globalNotice,
+        snackbarHostState = snackbarHostState,
+        onLegacySnackbar = { data, action ->
+            snackbarAction = action
+            snackbarData = data
+        },
+        showNotice = showNotice,
+        onOpenDefaultModels = onOpenDefaultModels,
+    )
 
     val showCommandFeedback: (String, SnackbarType) -> Unit = { message, type ->
         val severity = when (type) {
@@ -1759,24 +1535,375 @@ private fun SharedChatRouteBody(
         }
     }
 
-    val activeAnnotationTarget = annotationTarget
-    if (activeAnnotationTarget != null) {
+    ChatRouteOverlays(
+        sessionId = sessionId,
+        host = host,
+        chatViewModel = chatViewModel,
+        uiState = uiState,
+        activeOverlay = activeOverlay,
+        onOverlayTokenChange = { activeOverlayToken = it },
+        annotationTarget = annotationTarget,
+        annotationReplaceIndex = annotationReplaceIndex,
+        onAnnotationExported = { uri, replace ->
+            selectedImageUriStrings = selectedImageUriStrings.toMutableList().apply {
+                if (replace != null && replace in indices) set(replace, uri) else add(uri)
+            }
+            annotationTarget = null
+            annotationReplaceIndex = null
+        },
+        onDismissAnnotation = {
+            annotationTarget = null
+            annotationReplaceIndex = null
+        },
+        notificationPermission = notificationPermission,
+        permissionDialogVisible = permissionDialogVisible,
+        onMarkLocallyDeletingSession = { locallyDeletingSession = true },
+        onNavigateBack = onNavigateBack,
+        onNavigateToSession = onNavigateToSession,
+        sessionExportViewModel = sessionExportViewModel,
+        showCommandFeedback = showCommandFeedback,
+        turnGraphStates = turnGraphStates,
+        onOpenKnowledgeGraph = onOpenKnowledgeGraph,
+        popoverAnchors = popoverAnchors,
+        onRequestTurnAnchor = { targetUserKey ->
+            externalTurnAnchorRequest = ChatTurnAnchorRequest(
+                nonce = (externalTurnAnchorRequest?.nonce ?: 0) + 1,
+                userGroupKey = targetUserKey,
+            )
+        },
+        showStartupIssues = showStartupIssues,
+        onDismissStartupIssues = { showStartupIssues = false },
+        runModeState = runModeState,
+        showNotice = showNotice,
+        pickingWorkspace = pickingWorkspace,
+        onDismissPickingWorkspace = { pickingWorkspace = false },
+        workspaceBusy = workspaceBusy,
+        workspaceSwitchFailed = workspaceSwitchFailed,
+        onClearWorkspaceSwitchFailed = { workspaceSwitchFailed = false },
+        onWorkspaceSwitched = onWorkspaceSwitched,
+        showAgentReach = showAgentReach,
+        onOpenAgentReach = { showAgentReach = true },
+        onDismissAgentReach = { showAgentReach = false },
+        boundWorkspaceId = boundWorkspaceId,
+        workspaceRefresh = workspaceRefresh,
+        wideWindow = wideWindow,
+        onOpenTailscaleSettings = onOpenTailscaleSettings,
+        showSecretGitHubLogin = showSecretGitHubLogin,
+        onDismissSecretGitHubLogin = { showSecretGitHubLogin = false },
+    )
+}
+
+@Composable
+private fun ChatRouteNoticeAndUndoEffects(
+    sessionId: String,
+    chatViewModel: ChatViewModel,
+    host: ChatRouteHost,
+    uiState: ChatUiState,
+    compressionState: ChatViewModel.CompressionState,
+    touchLocked: Boolean,
+    permissionDialogVisible: Boolean,
+    globalNotice: InfinityNoticeController?,
+    snackbarHostState: SnackbarHostState,
+    onLegacySnackbar: (InfinitySnackbarData, (() -> Unit)?) -> Unit,
+    showNotice: (InfinityNoticeSeverity, String, String?, (() -> Unit)?, Long?) -> Unit,
+    onOpenDefaultModels: () -> Unit,
+) {
+    val haptics by rememberUpdatedState(LocalInfinityHaptics.current)
+    val streamHapticLifecycle = LocalLifecycleOwner.current.lifecycle
+    val streamingHaptics = remember(chatViewModel) { ChatStreamingHapticTracker() }
+    LaunchedEffect(
+        streamingHaptics,
+        uiState.session?.id,
+        uiState.streamingMessageId,
+        uiState.status,
+        uiState.streamingContent.length,
+        uiState.approvalRequest != null,
+        touchLocked,
+    ) {
+        val foreground = streamHapticLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val pulse = streamingHaptics.onStreamSnapshot(
+            sessionId = uiState.session?.id,
+            messageId = uiState.streamingMessageId,
+            status = uiState.status,
+            content = uiState.streamingContent,
+            isForeground = foreground,
+            touchLocked = touchLocked,
+            nowMs = System.currentTimeMillis(),
+            approvalPending = uiState.approvalRequest != null,
+        )
+        if (pulse != null) {
+            haptics.performStreamTick(accent = pulse == StreamHapticPulse.ACCENT)
+        }
+    }
+
+    val generationNotice = uiState.generationNotice
+    val generationTemplate = generationNotice?.let(GenerationFailureNotice::resourceTemplate)
+    val generationBaseMessage = if (generationTemplate != null) {
+        if (generationTemplate.args.isEmpty()) {
+            stringResource(generationTemplate.resource)
+        } else {
+            stringResource(generationTemplate.resource, *generationTemplate.args.toTypedArray())
+        }
+    } else {
+        null
+    }
+    val generationDetail = generationNotice?.detail
+    val generationErrorMessage = if (generationBaseMessage != null && generationDetail != null) {
+        generationBaseMessage + "\n" + stringResource(Res.string.generation_failure_provider_detail, generationDetail)
+    } else {
+        generationBaseMessage
+    }
+    LaunchedEffect(
+        uiState.generationNotice,
+        generationErrorMessage,
+        uiState.error,
+        permissionDialogVisible,
+    ) {
+        if (permissionDialogVisible) {
+            globalNotice?.dismiss()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            return@LaunchedEffect
+        }
+        val message = when {
+            uiState.error != null -> uiState.error
+            shouldShowGenerationFailureSnackbar(uiState) -> generationErrorMessage
+            else -> null
+        } ?: return@LaunchedEffect
+        showNotice(InfinityNoticeSeverity.ERROR, message, null, null, null)
+        chatViewModel.clearError()
+    }
+    LaunchedEffect(
+        uiState.backgroundWarning,
+        uiState.generationNotice,
+        uiState.error,
+        permissionDialogVisible,
+    ) {
+        if (
+            permissionDialogVisible ||
+            uiState.generationNotice != null ||
+            uiState.error != null
+        ) return@LaunchedEffect
+        val warning = uiState.backgroundWarning ?: return@LaunchedEffect
+        showNotice(InfinityNoticeSeverity.INFO, warning.message, null, null, 4_500L)
+        chatViewModel.clearBackgroundWarning(warning.taskId)
+    }
+
+    // 未选择嵌入模型时检索静默跳过；首次遇到时给一次指向“默认模型”的引导，之后不再提醒。
+    val embeddingSetupHintPending by host.embeddingSetupHint.pending.collectAsStateWithLifecycle()
+    val embeddingSetupMessage = stringResource(Res.string.chat_embedding_setup_hint)
+    val embeddingSetupAction = stringResource(Res.string.chat_embedding_setup_action)
+    LaunchedEffect(
+        embeddingSetupHintPending,
+        uiState.generationNotice,
+        uiState.error,
+        permissionDialogVisible,
+    ) {
+        if (
+            !embeddingSetupHintPending ||
+            permissionDialogVisible ||
+            uiState.generationNotice != null ||
+            uiState.error != null
+        ) return@LaunchedEffect
+        host.embeddingSetupHint.markShown()
+        showNotice(InfinityNoticeSeverity.INFO, embeddingSetupMessage, embeddingSetupAction, onOpenDefaultModels, 5_500L)
+    }
+
+    // 保密输入提交 / 取消 / 过期瞬间通过顶部悬浮胶囊短暂确认，不再在消息列表底部残留孤儿回执卡。
+    LaunchedEffect(chatViewModel, sessionId, globalNotice) {
+        val noticeHost = globalNotice ?: return@LaunchedEffect
+        chatViewModel.secretInputNoticeEvents.collect { receipt ->
+            if (receipt.sessionId != sessionId) return@collect
+            when (receipt.status) {
+                SecretInputReceipt.Status.SAVED -> noticeHost.show(
+                    severity = InfinityNoticeSeverity.SUCCESS,
+                    message = getString(Res.string.secret_input_saved, receipt.destinationLabel),
+                    subtitle = if (receipt.username != null) {
+                        getString(Res.string.secret_input_saved_username, receipt.username)
+                    } else {
+                        getString(Res.string.secret_input_saved_plain)
+                    },
+                )
+                SecretInputReceipt.Status.CANCELLED -> noticeHost.show(
+                    severity = InfinityNoticeSeverity.INFO,
+                    message = getString(Res.string.secret_input_cancelled),
+                )
+                SecretInputReceipt.Status.EXPIRED -> noticeHost.show(
+                    severity = InfinityNoticeSeverity.WARNING,
+                    message = getString(Res.string.secret_input_expired),
+                )
+            }
+        }
+    }
+
+    // 异步交互（提问 / 分支方案）落盘后即刻收起底部过渡条，改由顶部悬浮胶囊短暂确认。
+    LaunchedEffect(chatViewModel, sessionId, globalNotice) {
+        val noticeHost = globalNotice ?: return@LaunchedEffect
+        chatViewModel.asyncInteractiveNotices.collect { notice ->
+            if (notice.sessionId != sessionId) return@collect
+            val titleRes = when (notice.kind) {
+                InteractiveSubmissionKind.ASK_USER -> Res.string.interactive_submitting_ask_queued
+                InteractiveSubmissionKind.SECRET_INPUT -> Res.string.interactive_submitting_secret_queued
+                InteractiveSubmissionKind.BRANCH_PLAN -> Res.string.interactive_submitting_branch_queued
+            }
+            noticeHost.show(
+                severity = InfinityNoticeSeverity.SUCCESS,
+                message = getString(titleRes),
+                subtitle = notice.summary.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    // 上下文压缩终态（无可压缩 / 失败带重试 / 无时间线锚点完成）收口至顶部悬浮胶囊，与剧场页对齐，消除列表底部滞留卡。
+    LaunchedEffect(compressionState, globalNotice) {
+        val noticeHost = globalNotice ?: return@LaunchedEffect
+        if (compressionState.isCompressing) return@LaunchedEffect
+        when {
+            compressionState.isNoOp && compressionState.detail.isNotBlank() -> {
+                noticeHost.show(
+                    severity = InfinityNoticeSeverity.INFO,
+                    message = compressionState.detail,
+                )
+                chatViewModel.dismissCompressionResult()
+            }
+            compressionState.failureReason != null || (compressionState.result == null && compressionState.detail.isNotBlank()) -> {
+                val retryAction = if (compressionState.failureReason != ContextCompactionFailureReason.GENERATION_ACTIVE) {
+                    InfinityNoticeAction(
+                        label = getString(Res.string.chat_context_compaction_retry),
+                        onClick = chatViewModel::compactNow,
+                    )
+                } else null
+                noticeHost.show(
+                    severity = InfinityNoticeSeverity.ERROR,
+                    message = getString(Res.string.chat_context_compaction_failed_title),
+                    subtitle = compressionState.detail.takeIf { it.isNotBlank() },
+                    action = retryAction,
+                )
+                chatViewModel.dismissCompressionResult()
+            }
+            compressionState.result != null && compressionState.anchoredNoticeId == null -> {
+                noticeHost.show(
+                    severity = InfinityNoticeSeverity.SUCCESS,
+                    message = getString(Res.string.chat_context_compacted_title),
+                    subtitle = compressionState.result,
+                )
+                chatViewModel.dismissCompressionResult()
+            }
+        }
+    }
+
+    val deletionUndo by chatViewModel.deletionUndo.collectAsStateWithLifecycle()
+    val taskCompletionUndo by chatViewModel.taskCompletionUndo.collectAsStateWithLifecycle()
+    val undoLabel = stringResource(Res.string.chat_btn_undo)
+    val currentDeletionUndo = deletionUndo
+    val deletedLabel = if (currentDeletionUndo != null) {
+        pluralStringResource(
+            if (currentDeletionUndo.withMemory) Res.plurals.chat_undo_delete_with_memory else Res.plurals.chat_undo_delete_count,
+            currentDeletionUndo.count,
+            currentDeletionUndo.count,
+        )
+    } else {
+        ""
+    }
+    LaunchedEffect(deletionUndo) {
+        val undo = deletionUndo ?: return@LaunchedEffect
+        if (globalNotice != null) {
+            globalNotice.show(
+                severity = InfinityNoticeSeverity.INFO,
+                message = deletedLabel,
+                action = InfinityNoticeAction(undoLabel, chatViewModel::undoLastDeletion),
+                durationMillis = 6_000L,
+            )
+            delay(6_200L)
+            chatViewModel.dismissDeletionUndo(undo.token)
+        } else {
+            onLegacySnackbar(InfinitySnackbarData(deletedLabel, SnackbarType.INFO, undoLabel), chatViewModel::undoLastDeletion)
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = deletedLabel,
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.Dismissed) chatViewModel.dismissDeletionUndo(undo.token)
+        }
+    }
+    val taskCompletedLabel = stringResource(Res.string.chat_task_marked_completed)
+    LaunchedEffect(taskCompletionUndo) {
+        val undo = taskCompletionUndo ?: return@LaunchedEffect
+        if (globalNotice != null) {
+            globalNotice.show(
+                severity = InfinityNoticeSeverity.INFO,
+                message = taskCompletedLabel,
+                action = InfinityNoticeAction(undoLabel, chatViewModel::undoTaskCompletion),
+                durationMillis = 6_000L,
+            )
+            delay(6_200L)
+            chatViewModel.dismissTaskCompletionUndo(undo.token)
+        } else {
+            onLegacySnackbar(InfinitySnackbarData(taskCompletedLabel, SnackbarType.INFO, undoLabel), chatViewModel::undoTaskCompletion)
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = taskCompletedLabel,
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.Dismissed) chatViewModel.dismissTaskCompletionUndo(undo.token)
+        }
+    }
+}
+
+@Composable
+private fun ChatRouteOverlays(
+    sessionId: String,
+    host: ChatRouteHost,
+    chatViewModel: ChatViewModel,
+    uiState: ChatUiState,
+    activeOverlay: ChatOverlay?,
+    onOverlayTokenChange: (String?) -> Unit,
+    annotationTarget: AnnotationTarget?,
+    annotationReplaceIndex: Int?,
+    onAnnotationExported: (uri: String, replaceIndex: Int?) -> Unit,
+    onDismissAnnotation: () -> Unit,
+    notificationPermission: ChatNotificationPermissionController?,
+    permissionDialogVisible: Boolean,
+    onMarkLocallyDeletingSession: () -> Unit,
+    onNavigateBack: () -> Unit,
+    onNavigateToSession: (String) -> Unit,
+    sessionExportViewModel: SessionExportViewModel,
+    showCommandFeedback: (String, SnackbarType) -> Unit,
+    turnGraphStates: Map<String, com.promenar.infinity.data.rag.TurnGraphState>,
+    onOpenKnowledgeGraph: ((String) -> Unit)?,
+    popoverAnchors: ChatPopoverAnchors,
+    onRequestTurnAnchor: (userGroupKey: String?) -> Unit,
+    showStartupIssues: Boolean,
+    onDismissStartupIssues: () -> Unit,
+    runModeState: ChatRunModeState?,
+    showNotice: (InfinityNoticeSeverity, String, String?, (() -> Unit)?, Long?) -> Unit,
+    pickingWorkspace: Boolean,
+    onDismissPickingWorkspace: () -> Unit,
+    workspaceBusy: Boolean,
+    workspaceSwitchFailed: Boolean,
+    onClearWorkspaceSwitchFailed: () -> Unit,
+    onWorkspaceSwitched: (WorkspaceSwitchResult) -> Unit,
+    showAgentReach: Boolean,
+    onOpenAgentReach: () -> Unit,
+    onDismissAgentReach: () -> Unit,
+    boundWorkspaceId: String?,
+    workspaceRefresh: Int,
+    wideWindow: Boolean,
+    onOpenTailscaleSettings: (() -> Unit)?,
+    showSecretGitHubLogin: Boolean,
+    onDismissSecretGitHubLogin: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    if (annotationTarget != null) {
         ImageAnnotationEditor(
-            target = activeAnnotationTarget,
+            target = annotationTarget,
             readWorkspaceImage = chatViewModel::readAnnotationSourceImage,
             onExport = { export ->
                 val uri = chatViewModel.saveImageAnnotation(export).toString()
-                val replace = annotationReplaceIndex
-                selectedImageUriStrings = selectedImageUriStrings.toMutableList().apply {
-                    if (replace != null && replace in indices) set(replace, uri) else add(uri)
-                }
-                annotationTarget = null
-                annotationReplaceIndex = null
+                onAnnotationExported(uri, annotationReplaceIndex)
             },
-            onDismiss = {
-                annotationTarget = null
-                annotationReplaceIndex = null
-            },
+            onDismiss = onDismissAnnotation,
         )
     }
 
@@ -1786,12 +1913,12 @@ private fun SharedChatRouteBody(
 
     if (activeOverlay == ChatOverlay.ClearHistory) {
         InfinityConfirmDialog(
-            onDismissRequest = { activeOverlayToken = null },
+            onDismissRequest = { onOverlayTokenChange(null) },
             title = stringResource(Res.string.chat_dialog_clear_history_title),
             message = stringResource(Res.string.chat_dialog_clear_history_msg),
             confirmText = stringResource(Res.string.common_btn_confirm),
-            onConfirm = { chatViewModel.clearHistory(); activeOverlayToken = null },
-            onCancel = { activeOverlayToken = null },
+            onConfirm = { chatViewModel.clearHistory(); onOverlayTokenChange(null) },
+            onCancel = { onOverlayTokenChange(null) },
         )
     }
     if (activeOverlay == ChatOverlay.DeleteSession) {
@@ -1799,8 +1926,8 @@ private fun SharedChatRouteBody(
             sessionId = sessionId,
             loadSummary = host.loadDeleteSessionSummary,
             onConfirm = { retentionMode, removeWorktree ->
-                locallyDeletingSession = true
-                activeOverlayToken = null
+                onMarkLocallyDeletingSession()
+                onOverlayTokenChange(null)
                 ChatSessionDockCache.shared.remove(sessionId)
                 val remover = host.removeBranchWorktree
                 if (host.coordinatedWorktreeDeletion) {
@@ -1816,7 +1943,7 @@ private fun SharedChatRouteBody(
                     chatViewModel.deleteSession(onNavigateBack, retentionMode = retentionMode)
                 }
             },
-            onCancel = { activeOverlayToken = null },
+            onCancel = { onOverlayTokenChange(null) },
             loadWorktreeBranch = host.loadDeleteWorktreeBranch,
         )
     }
@@ -1832,14 +1959,14 @@ private fun SharedChatRouteBody(
         show = activeOverlay == ChatOverlay.ExportSession,
         sessionTitle = uiState.session?.title ?: stringResource(Res.string.chat_title_new),
         messageCount = exportableMessageCount,
-        onDismiss = { if (activeOverlay == ChatOverlay.ExportSession) activeOverlayToken = null },
+        onDismiss = { if (activeOverlay == ChatOverlay.ExportSession) onOverlayTokenChange(null) },
         showFeedback = showCommandFeedback,
     )
     if (activeOverlay == ChatOverlay.RenameSession) {
         RenameDialog(
             currentName = uiState.session?.title ?: stringResource(Res.string.chat_title_new),
-            onDismiss = { activeOverlayToken = null },
-            onConfirm = { chatViewModel.renameSession(it); activeOverlayToken = null },
+            onDismiss = { onOverlayTokenChange(null) },
+            onConfirm = { chatViewModel.renameSession(it); onOverlayTokenChange(null) },
         )
     }
     val turnMemoryOverlay = activeOverlay as? ChatOverlay.TurnMemory
@@ -1850,19 +1977,19 @@ private fun SharedChatRouteBody(
         val state = message?.turnMemory
         val graph = message?.let { turnGraphStates[it.id] }
         if (state == null && graph == null) {
-            if (session != null) LaunchedEffect(turnMemoryOverlay) { activeOverlayToken = null }
+            if (session != null) LaunchedEffect(turnMemoryOverlay) { onOverlayTokenChange(null) }
         } else {
             TurnMemorySheet(
                 state = state,
                 loadDetails = { chatViewModel.loadTurnMemory(turnMemoryOverlay.messageId) },
                 onRemove = { chatViewModel.removeTurnMemory(turnMemoryOverlay.messageId) },
                 onRewrite = { chatViewModel.rewriteTurnMemory(turnMemoryOverlay.messageId) },
-                onDismiss = { activeOverlayToken = null },
+                onDismiss = { onOverlayTokenChange(null) },
                 graph = graph,
                 loadGraph = { chatViewModel.loadTurnGraph(turnMemoryOverlay.messageId) },
                 onRetryGraph = { chatViewModel.retryTurnGraph(turnMemoryOverlay.messageId) },
                 onOpenGraph = onOpenKnowledgeGraph?.let { open ->
-                    { query: String -> activeOverlayToken = null; open(query) }
+                    { query: String -> onOverlayTokenChange(null); open(query) }
                 },
                 popover = InfinityPopoverSpec(popoverAnchors.turnMemory, InfinityPopoverSide.Above, InfinityPopoverAlign.Auto, TurnMemoryPopoverWidth),
             )
@@ -1871,7 +1998,7 @@ private fun SharedChatRouteBody(
     val truncateOverlay = activeOverlay as? ChatOverlay.Truncate
     if (truncateOverlay != null) {
         InfinityConfirmDialog(
-            onDismissRequest = { activeOverlayToken = null },
+            onDismissRequest = { onOverlayTokenChange(null) },
             title = stringResource(Res.string.chat_confirm_truncate_title),
             message = stringResource(Res.string.chat_confirm_truncate_message),
             confirmText = stringResource(Res.string.common_btn_confirm),
@@ -1882,21 +2009,18 @@ private fun SharedChatRouteBody(
                 } else {
                     null
                 }
-                externalTurnAnchorRequest = ChatTurnAnchorRequest(
-                    nonce = (externalTurnAnchorRequest?.nonce ?: 0) + 1,
-                    userGroupKey = targetUserKey,
-                )
+                onRequestTurnAnchor(targetUserKey)
                 chatViewModel.regenerateMessage(truncateOverlay.messageId)
-                activeOverlayToken = null
+                onOverlayTokenChange(null)
             },
-            onCancel = { activeOverlayToken = null },
+            onCancel = { onOverlayTokenChange(null) },
             isDestructive = true,
         )
     }
     val startupSlot = host.startupIssuesSheetSlot
     if (showStartupIssues && startupSlot != null) {
         startupSlot(
-            { showStartupIssues = false },
+            onDismissStartupIssues,
             { uiState.session?.agentId },
             onNavigateToSession,
         )
@@ -1912,28 +2036,28 @@ private fun SharedChatRouteBody(
         onWorkspaceSwitched(result)
         if (result is WorkspaceSwitchResult.Switched ||
             result is WorkspaceSwitchResult.Unchanged
-        ) pickingWorkspace = false
+        ) onDismissPickingWorkspace()
     }
     WorkspacePickerSheet(
         show = pickingWorkspace,
-        onDismiss = { pickingWorkspace = false },
+        onDismiss = onDismissPickingWorkspace,
         currentWorkspaceId = uiState.session?.workspaceId,
         runMode = runModeState?.currentMode,
         onPicked = { picked ->
-            workspaceSwitchFailed = false
-            if (picked.id == uiState.session?.workspaceId) pickingWorkspace = false
+            onClearWorkspaceSwitchFailed()
+            if (picked.id == uiState.session?.workspaceId) onDismissPickingWorkspace()
             else chatViewModel.switchSessionWorkspace(picked.id, closePickerAfter)
         },
         onPickPrivate = {
-            workspaceSwitchFailed = false
-            if (uiState.session?.workspaceId == null) pickingWorkspace = false
+            onClearWorkspaceSwitchFailed()
+            if (uiState.session?.workspaceId == null) onDismissPickingWorkspace()
             else chatViewModel.switchSessionWorkspace(null, closePickerAfter)
         },
         switchStatus = WorkspaceSwitchStatus(
             executionMode = ExecutionModeCodec.parseOrWorkspace(uiState.session?.executionMode),
             busy = workspaceBusy,
             failed = workspaceSwitchFailed,
-            onOpenReach = { showAgentReach = true },
+            onOpenReach = onOpenAgentReach,
             // 与输入区停止按钮同一入口；只在本会话确有生成进行时提供，待审批造成的停用不显示。
             onStopGeneration = if (uiState.isGenerating) chatViewModel::stopGeneration else null,
         ),
@@ -1942,7 +2066,7 @@ private fun SharedChatRouteBody(
         AgentReachSheet(
             sessionId = sessionId,
             executionMode = uiState.session?.executionMode,
-            onDismiss = { showAgentReach = false },
+            onDismiss = onDismissAgentReach,
             onOpenTailscaleSettings = onOpenTailscaleSettings,
             workspaceKey = boundWorkspaceId to workspaceRefresh,
         )
@@ -1953,15 +2077,15 @@ private fun SharedChatRouteBody(
         ModelQuickPickPopover(
             anchor = popoverAnchors.model,
             chatViewModel = chatViewModel,
-            onDismiss = { activeOverlayToken = null },
-            onMoreSettings = { activeOverlayToken = saveChatOverlay(ChatOverlay.SessionParams) },
+            onDismiss = { onOverlayTokenChange(null) },
+            onMoreSettings = { onOverlayTokenChange(saveChatOverlay(ChatOverlay.SessionParams)) },
             onOpenTailscaleSettings = onOpenTailscaleSettings,
         )
     }
     SessionSettingsSheet(
         show = activeOverlay == ChatOverlay.ModelSettings || activeOverlay == ChatOverlay.SessionTools ||
             activeOverlay == ChatOverlay.SessionParams || (activeOverlay == ChatOverlay.ModelQuickPick && !quickPickPopover),
-        onDismiss = { activeOverlayToken = null },
+        onDismiss = { onOverlayTokenChange(null) },
         chatViewModel = chatViewModel,
         onOpenTailscaleSettings = onOpenTailscaleSettings,
         initialPage = when (activeOverlay) {
@@ -1973,12 +2097,12 @@ private fun SharedChatRouteBody(
     if (showSecretGitHubLogin) {
         SecretGitHubLoginHost(
             onLoggedIn = chatViewModel::completeSecretInputWithGitHubLogin,
-            onClose = { showSecretGitHubLogin = false },
+            onClose = onDismissSecretGitHubLogin,
         )
     }
     UnifiedPromptEditor(
         show = activeOverlay == ChatOverlay.PromptEditor,
-        onDismiss = { activeOverlayToken = null },
+        onDismiss = { onOverlayTokenChange(null) },
         onSave = chatViewModel::saveCustomPrompt,
         initialText = uiState.session?.customPrompt.orEmpty(),
         title = stringResource(Res.string.chat_session_prompt_title),

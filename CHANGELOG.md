@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.133.2-beta] - 2026-12-18
+
+- **修复云端发行流水线全量冷编译 `:shared:compileAndroidMain` 堆溢出**：
+  - 将 `ChatRoute.kt` 中 `SharedChatRouteBody` 拆分为 `ChatRouteNoticeAndUndoEffects` 与 `ChatRouteOverlays` 两个独立私有 Composable（零运行时行为变更），大幅降低单方法局部变量数与 Kotlin 后端 ASM `Frame` 分析峰值内存；
+  - 将 `native-ui/gradle.properties` 中 `kotlin.daemon.jvmargs` 由 `-Xmx5g` 提升为 `-Xmx7g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC`，消除 16 GiB CI Runner 在无增量缓存冷编译阶段触发 `OutOfMemoryError` / `GC overhead limit exceeded`。
+
 ## [0.133.1-beta] - 2026-12-18
 
 - **修复对话检索状态行闪现跳变并补齐桌面端工具准入回调**：

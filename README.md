@@ -14,7 +14,7 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 
 ---
 
-> 当前版本：`v0.133.1-beta`（Android `377` · macOS `1.133.1`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
+> 当前版本：`v0.133.2-beta`（Android `378` · macOS `1.133.2`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
 
 ## 核心能力
 
@@ -87,17 +87,17 @@ Infinity Deck 把模型调度、真实执行环境、多模态创作与个人知
 
 ## 快速安装
 
-- **Android**：要求 Android 12 及以上（推荐 `arm64-v8a`），前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载侧载版 `infinity-v0.133.1-beta.apk` 与 `.sha256` 文件并核对摘要：
+- **Android**：要求 Android 12 及以上（推荐 `arm64-v8a`），前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载侧载版 `infinity-v0.133.2-beta.apk` 与 `.sha256` 文件并核对摘要：
 
 ```bash
-sha256sum infinity-v0.133.1-beta.apk
+sha256sum infinity-v0.133.2-beta.apk
 ```
 
-- **macOS（Apple Silicon）**：要求 macOS 13+，前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载 `infinity-v0.133.1-beta-macos-arm64.dmg`（或按 [macOS 桌面构建指南](docs/guide/development.md#macos-桌面构建) 从源码打包），打开镜像并将 `Infinity Deck.app` 拖入「应用程序」：
+- **macOS（Apple Silicon）**：要求 macOS 13+，前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载 `infinity-v0.133.2-beta-macos-arm64.dmg`（或按 [macOS 桌面构建指南](docs/guide/development.md#macos-桌面构建) 从源码打包），打开镜像并将 `Infinity Deck.app` 拖入「应用程序」：
 
 ```bash
 # 核对镜像校验值
-shasum -a 256 infinity-v0.133.1-beta-macos-arm64.dmg
+shasum -a 256 infinity-v0.133.2-beta-macos-arm64.dmg
 
 # 因开源项目未购置付费 Apple 开发者公证，首次打开若提示「已损坏」或「无法验证开发者」，
 # 仅清除本应用的下载隔离标记即可（无需 sudo，不关闭系统级 Gatekeeper）：
