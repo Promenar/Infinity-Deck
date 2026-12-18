@@ -567,17 +567,17 @@ private fun HotwordCandidatePill(
     val selected = candidate.selected && !candidate.alreadyExists
     val containerColor = when {
         candidate.alreadyExists -> scheme.surface
-        selected -> scheme.primaryContainer
+        selected -> scheme.primary.copy(alpha = 0.16f)
         else -> scheme.surface
     }
     val contentColor = when {
         candidate.alreadyExists -> scheme.onSurfaceVariant
-        selected -> scheme.onPrimaryContainer
+        selected -> scheme.primary
         else -> scheme.onSurface
     }
     val borderColor = when {
         candidate.alreadyExists -> scheme.outline
-        selected -> scheme.primary
+        selected -> scheme.primary.copy(alpha = 0.45f)
         else -> scheme.outline.copy(alpha = 0.72f)
     }
     val existsTag = stringResource(Res.string.recording_hotword_review_exists_tag)
@@ -673,8 +673,11 @@ private fun HotwordActionCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = if (highlight) scheme.primaryContainer else scheme.surfaceContainerHigh,
-        border = if (highlight) null else BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.75f)),
+        color = if (highlight) scheme.primary.copy(alpha = 0.13f) else scheme.surfaceContainerHigh,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (highlight) scheme.primary.copy(alpha = 0.30f) else scheme.outlineVariant.copy(alpha = 0.75f),
+        ),
     ) {
         Row(
             modifier = Modifier
@@ -693,18 +696,14 @@ private fun HotwordActionCard(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = if (highlight) scheme.onPrimaryContainer else scheme.onSurface,
+                    color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = InfinityTypography.labelSmall.copy(fontSize = 11.5.sp),
-                    color = if (highlight) {
-                        scheme.onPrimaryContainer.copy(alpha = 0.82f)
-                    } else {
-                        scheme.onSurfaceVariant
-                    },
+                    color = scheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
