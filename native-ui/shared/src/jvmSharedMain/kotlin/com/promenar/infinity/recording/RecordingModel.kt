@@ -2,6 +2,7 @@ package com.promenar.infinity.recording
 
 import com.promenar.infinity.recording.contracts.NoOpRecordingLogger
 import com.promenar.infinity.recording.contracts.RecordingCloudTarget
+import com.promenar.infinity.recording.contracts.RecordingHotwordExtractionResult
 import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.contracts.RecordingLogger
 import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
@@ -25,6 +26,16 @@ internal class RecordingModel(
     fun cloud(): RecordingCloudTarget? = gateway.currentCloudTarget()
 
     fun local(): RecordingLocalTarget? = gateway.currentLocalTarget()
+
+    fun aiExtractionTargetLabel(): String? = cloud()?.label ?: local()?.modelName
+
+    suspend fun extractHotwords(
+        raw: String,
+        existing: List<RecordingHotword>,
+        sourceLabel: String? = null,
+        maxInputChars: Int = 12_000,
+    ): RecordingHotwordExtractionResult =
+        RecordingHotwordExtractor.extractWithAi(raw, existing, gateway, sourceLabel, maxInputChars)
 
     suspend fun organize(
         session: RecordingSession,
