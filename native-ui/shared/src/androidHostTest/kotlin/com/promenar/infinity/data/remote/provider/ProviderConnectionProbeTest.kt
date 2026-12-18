@@ -345,6 +345,29 @@ class ProviderConnectionProbeTest {
     }
 
     @Test
+    fun `硅基流动模型目录的空owned_by允许连接探测成功`() = runTest {
+        val body = """{"object":"list","data":[{"id":"deepseek-ai/DeepSeek-V3","object":"model","created":0,"owned_by":""}]}"""
+        val probe = ProviderConnectionProbe(
+            HttpClient(MockEngine { request ->
+                assertThat(request.method).isEqualTo(HttpMethod.Get)
+                assertThat(request.url.toString()).isEqualTo("https://api.siliconflow.cn/v1/models")
+                respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            }),
+        )
+
+        val result = probe.probe(
+            UnifiedProviderConfig(
+                protocolType = ProtocolType.Generic_OpenAI_Compat,
+                baseUrl = "https://api.siliconflow.cn/v1",
+                apiKey = "pk-fake-key",
+                defaultModel = "",
+            ),
+        )
+
+        assertThat(result).isEqualTo(ProviderConnectionProbeResult.Success)
+    }
+
+    @Test
     fun `自定义网关的探针接受结构化推理配置的模型目录`() = runTest {
         val body = """{
           "data":[

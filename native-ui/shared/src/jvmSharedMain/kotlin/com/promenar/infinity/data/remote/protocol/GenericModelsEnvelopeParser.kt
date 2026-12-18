@@ -41,9 +41,9 @@ internal object GenericModelsEnvelopeParser {
                 val id = model.requiredString(if (envelope.isGemini) "name" else "id") ?: return null
                 RemoteModelDescriptor(
                     id = id,
-                    ownedBy = model.optionalString("owned_by") ?: model.optionalString("ownedBy"),
-                    sourceProviderId = model.optionalString("source_provider_id")
-                        ?: model.optionalString("sourceProviderId"),
+                    ownedBy = model.optionalDescriptiveString("owned_by") ?: model.optionalDescriptiveString("ownedBy"),
+                    sourceProviderId = model.optionalDescriptiveString("source_provider_id")
+                        ?: model.optionalDescriptiveString("sourceProviderId"),
                     metadata = parseMetadata(model, envelope.isGemini) ?: return null,
                 )
             }
@@ -93,7 +93,7 @@ internal object GenericModelsEnvelopeParser {
             model.optionalBoolean(field)?.let { capabilities[capability] = it.toState() }
         }
         val generationMethods = if (isGemini) model.optionalStringArray("supportedGenerationMethods") else null
-        val declaredWorkload = model.optionalString("workload")?.let(::workloadFor)
+        val declaredWorkload = model.optionalDescriptiveString("workload")?.let(::workloadFor)
         val isGeminiBidiOnly = isGemini && generationMethods != null && generationMethods.isNotEmpty() &&
             "bidiGenerateContent" in generationMethods &&
             "generateContent" !in generationMethods &&
@@ -108,9 +108,9 @@ internal object GenericModelsEnvelopeParser {
             else -> null
         }
         return ModelMetadataOverride(
-            displayName = model.optionalString("display_name")
-                ?: model.optionalString("displayName")
-                ?: if (isGemini) null else model.optionalString("name"),
+            displayName = model.optionalDescriptiveString("display_name")
+                ?: model.optionalDescriptiveString("displayName")
+                ?: if (isGemini) null else model.optionalDescriptiveString("name"),
             workload = workload,
             capabilities = capabilities,
             contextTokens = model.optionalTokenLimit("context_tokens")
@@ -140,8 +140,14 @@ internal object GenericModelsEnvelopeParser {
         if (element is JsonNull) return null
         val primitive = element as? JsonPrimitive ?: throw IllegalArgumentException()
         if (!primitive.isString) throw IllegalArgumentException()
-        return primitive.content.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException()
+        return primitive.content
     }
+
+    private fun JsonObject.optionalDescriptiveString(name: String): String? =
+        optionalString(name)?.takeIf { it.isNotBlank() }
+
+    private fun JsonObject.optionalNonBlankString(name: String): String? =
+        optionalString(name)?.also { require(it.isNotBlank()) }
 
     private fun JsonObject.optionalBoolean(name: String): Boolean? {
         val element = this[name] ?: return null
@@ -166,7 +172,7 @@ internal object GenericModelsEnvelopeParser {
             supported = if ("supported" in reasoning) requireNotNull(reasoning.requiredBoolean("supported")) else null,
             mandatory = reasoning.optionalBoolean("mandatory"),
             defaultEnabled = reasoning.optionalBoolean("default_enabled"),
-            defaultEffort = reasoning.optionalString("default_effort"),
+            defaultEffort = reasoning.optionalNonBlankString("default_effort"),
             supportedEfforts = reasoning.optionalStringArray("supported_efforts")
                 ?.also { require(it.isNotEmpty()) }.orEmpty(),
             acceptsReasoningParam = acceptsParam,

@@ -34,6 +34,64 @@ class GenericModelsEnvelopeTest {
     }
 
     @Test
+    fun `硅基流动模型目录允许空白描述性字段并归一化为null`() = runTest {
+        val body = """{"object":"list","data":[{
+          "id":"deepseek-ai/DeepSeek-V3","object":"model","created":0,
+          "owned_by":"","ownedBy":"  ",
+          "source_provider_id":"  ","sourceProviderId":"",
+          "display_name":"  ","displayName":"","name":"  ","workload":" "
+        }]}"""
+
+        val descriptor = descriptors(body).single()
+        assertThat(descriptor.id).isEqualTo("deepseek-ai/DeepSeek-V3")
+        assertThat(descriptor.ownedBy).isNull()
+        assertThat(descriptor.sourceProviderId).isNull()
+        assertThat(descriptor.metadata.displayName).isNull()
+        assertThat(descriptor.metadata.workload).isNull()
+        assertThat(listModels(body)).containsExactly("deepseek-ai/DeepSeek-V3")
+    }
+
+    @Test
+    fun `空白描述性字段允许回退到有效别名并保留原字符串`() = runTest {
+        val parsed = descriptors(
+            """{"data":[{
+              "id":"aliases","owned_by":"","ownedBy":" Vendor ",
+              "source_provider_id":"  ","sourceProviderId":" Provider ",
+              "display_name":"","displayName":" Display "
+            },{
+              "id":"name-fallback","display_name":null,"displayName":" ","name":" Name "
+            }]}""",
+        )
+
+        assertThat(parsed.first().ownedBy).isEqualTo(" Vendor ")
+        assertThat(parsed.first().sourceProviderId).isEqualTo(" Provider ")
+        assertThat(parsed.first().metadata.displayName).isEqualTo(" Display ")
+        assertThat(parsed.last().metadata.displayName).isEqualTo(" Name ")
+    }
+
+    @Test
+    fun `描述性字段为非字符串时仍拒绝整包`() {
+        val fields = listOf(
+            "owned_by", "ownedBy", "source_provider_id", "sourceProviderId",
+            "display_name", "displayName", "name", "workload",
+        )
+        fields.forEach { field ->
+            listOf("123", "true", """{"a":1}""", "[]").forEach { value ->
+                val body = """{"data":[{"id":"valid"},{"id":"invalid","$field":$value}]}"""
+                assertThat(GenericModelsEnvelopeParser.parseDescriptors(body)).isNull()
+            }
+        }
+    }
+
+    @Test
+    fun `允许空白描述性字段时推理默认力度仍要求非空白字符串`() {
+        val body = """{"data":[{"id":"valid","owned_by":""},
+          {"id":"invalid","reasoning":{"default_effort":" "}}]}"""
+
+        assertThat(GenericModelsEnvelopeParser.parseDescriptors(body)).isNull()
+    }
+
+    @Test
     fun `模型列表接受混合推理配置且仅记录明确声明的推理能力`() = runTest {
         val body = """
             {
