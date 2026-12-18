@@ -10,7 +10,9 @@ import android.graphics.drawable.Icon as AndroidIcon
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,8 +21,15 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.InfinityApplication
@@ -78,6 +87,88 @@ internal actual fun rememberMicrophonePermissionRequester(onResult: (Boolean) ->
             launcher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
+}
+
+@Composable
+internal actual fun rememberHotwordFilePicker(
+    onReadFile: suspend (File) -> String,
+    onPicked: (sourceLabel: String, text: String) -> Unit,
+    onError: () -> Unit,
+): () -> Unit {
+    if (LocalInspectionMode.current) return {}
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val latestRead by rememberUpdatedState(onReadFile)
+    val latestPicked by rememberUpdatedState(onPicked)
+    val latestError by rememberUpdatedState(onError)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val (displayName, text) = withContext(Dispatchers.IO) {
+                    val name = queryHotwordDisplayName(context, uri)
+                    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                        .takeIf { it.length in 1..10 && it.all(Char::isLetterOrDigit) }
+                    val suffix = if (ext != null) ".$ext" else ".txt"
+                    val temp = File.createTempFile("hotword-pick-", suffix, context.cacheDir)
+                    try {
+                        val maxBytes = 100L * 1024 * 1024
+                        val stream = context.contentResolver.openInputStream(uri)
+                            ?: throw IOException("无法打开所选文件")
+                        stream.use { input ->
+                            temp.outputStream().buffered().use { output ->
+                                val buffer = ByteArray(16 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    ensureActive()
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    if (total > maxBytes) throw IOException("文件超过读取上限")
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        }
+                        name to latestRead(temp)
+                    } finally {
+                        temp.delete()
+                    }
+                }
+                latestPicked(displayName, text)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                latestError()
+            }
+        }
+    }
+    return {
+        launcher.launch(
+            arrayOf(
+                "text/*",
+                "application/pdf",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/msword",
+                "application/json",
+                "application/octet-stream",
+            ),
+        )
+    }
+}
+
+private fun queryHotwordDisplayName(context: Context, uri: Uri): String {
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val value = cursor.getString(idx)?.trim()
+                    if (!value.isNullOrBlank()) return value
+                }
+            }
+        }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank) ?: "hotwords.txt"
 }
 
 @SuppressLint("MissingPermission")

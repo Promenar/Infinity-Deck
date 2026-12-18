@@ -53,8 +53,11 @@
     <string name="recording_hotword_select">选择一条热词进行编辑</string>
     <string name="recording_hotword_add">添加热词</string>
     <string name="recording_hotword_edit">编辑热词</string>
-    <string name="recording_hotword_written">写法</string>
-    <string name="recording_hotword_spoken">读法（可选）</string>
+    <string name="recording_hotword_written">热词</string>
+    <string name="recording_hotword_spoken">特殊读法（选填，仅英文缩写等需要）</string>
+    <string name="recording_hotword_homophone_hint">中文自动同音纠偏</string>
+    <string name="recording_hotword_homophone_footnote">2 字及以上中文热词会自动同音纠偏，无需手写替换。英文缩写可按需用「写法=读法」（如 K8s=K八S）。</string>
+    <string name="recording_hotword_edit_footnote">2 字及以上中文热词会自动同音纠偏，无需手写替换。英文缩写可按需填写读法（如 K8s 读作 K八S）。</string>
     <string name="recording_hotword_read_as">读作 %1$s</string>
     <string name="recording_hotword_out_of_vocab">听写暂不支持：%1$s</string>
     <string name="recording_hotword_out_of_vocab_detail">%1$s 仅在整理稿纠错时生效。</string>
@@ -62,7 +65,78 @@
     <string name="recording_hotword_delete">删除热词？</string>
     <string name="recording_hotword_delete_detail">从热词库中移除 %1$s。</string>
     <string name="recording_hotword_import">导入热词</string>
-    <string name="recording_hotword_import_format">每行一条：写法或写法=读法</string>
+    <string name="recording_hotword_import_subtitle">支持规整词表或杂乱文档自动抽取</string>
+    <string name="recording_hotword_import_tab_paste">粘贴与文件</string>
+    <string name="recording_hotword_import_tab_kb">从资料库</string>
+    <string name="recording_hotword_import_file_title">从本地文件读取</string>
+    <string name="recording_hotword_import_file_sub">支持 .txt / .md / .csv / .docx / .pdf</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_import_file_loaded">已读取正文 %1$d 字 · 可直接抽取或核对</string>
+    <string name="recording_hotword_import_file_pick">选择文件</string>
+    <string name="recording_hotword_import_file_error">未能读取该文件，请选择文本、Markdown、CSV、Word 或 PDF 文档。</string>
+    <string name="recording_hotword_import_format">粘贴词表、会议纪要或笔记正文</string>
+    <string name="recording_hotword_import_placeholder">直接粘贴词表（每行一条或顿号分隔），也可直接粘贴整段文档，系统会自动识别并抽取候选热词</string>
+    <string name="recording_hotword_import_waiting">等待粘贴热词或选择文件</string>
+    <string name="recording_hotword_import_link_only">检测到纯外部链接，受原应用登录态限制无法直接抓取。请在原应用中选择「复制全文」或「导出为文件」后再分享导入。</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_import_glossary_preview">识别为规整词表：新增 %1$d 条 · 重复 %2$d 条</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_import_prose_preview">识别为长文档正文 · 离线初筛 %1$d 个候选词</string>
+    <string name="recording_hotword_import_direct">直接导入 %1$d 条</string>
+    <string name="recording_hotword_import_direct_empty">直接导入</string>
+    <string name="recording_hotword_import_review_action">勾选筛选</string>
+    <string name="recording_hotword_import_extract_action">提取候选热词</string>
+    <string name="recording_hotword_import_kg_title">从知识图谱实体一键导入</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_import_kg_sub">复用已抽取的 %1$d 个人名、机构与项目名 · 零模型消耗</string>
+    <string name="recording_hotword_import_kg_empty">当前资料库暂未生成知识图谱实体</string>
+    <string name="recording_hotword_import_kg_action">立即勾选</string>
+    <string name="recording_hotword_import_kb_section">或选择资料库文档抽取热词</string>
+    <string name="recording_hotword_import_kb_loading">正在加载资料库文档…</string>
+    <string name="recording_hotword_import_kb_empty">资料库中暂无可提取正文的文档</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="recording_hotword_import_kb_doc_sub_kg">知识库 · 含 %1$d 个图谱实体</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="recording_hotword_import_kb_doc_sub_plain">知识库 · 可提取正文</string>
+    <string name="recording_hotword_import_kb_extract">提取 %1$d 篇文档热词</string>
+    <string name="recording_hotword_import_kb_pick_prompt">请选择文档</string>
+    <string name="recording_hotword_import_kb_failed">读取所选资料文档失败，请重试。</string>
+    <string name="recording_hotword_review_title">确认导入热词</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_review_origin_offline">来源：%1$s · 本地离线提取</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_review_origin_ai">来源：%1$s · AI 精筛</string>
+    <string name="recording_hotword_review_origin_kg">知识图谱实体库（零模型消耗）</string>
+    <string name="recording_hotword_review_origin_kb">资料库 %1$d 篇文档与图谱实体</string>
+    <string name="recording_hotword_review_origin_paste">粘贴内容</string>
+    <string name="recording_hotword_review_ai_title">AI 智能精筛</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_review_ai_sub">%1$s · 按需剔除杂词</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_review_ai_unavailable">未配置快速或本地模型 · 仅使用离线初筛</string>
+    <string name="recording_hotword_review_ai_running">正在用 AI 提炼专有名词…</string>
+    <string name="recording_hotword_review_ai_done_title">已完成 AI 精筛 · 已剔除噪声短语</string>
+    <string name="recording_hotword_review_ai_done_sub">已由 %1$s 按专名分类整理</string>
+    <string name="recording_hotword_review_ai_failed">AI 提炼失败，已保留本地候选词</string>
+    <string name="recording_hotword_review_ai_action">AI 提炼</string>
+    <string name="recording_hotword_review_ai_busy">提炼中…</string>
+    <string name="recording_hotword_review_ai_done_btn">已精筛</string>
+    <string name="recording_hotword_review_ai_retry">重试</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="recording_hotword_review_stats">已选 %1$d / %2$d 条 · 跳过 %3$d 条已有</string>
+    <string name="recording_hotword_review_select_all">全选可用</string>
+    <string name="recording_hotword_review_deselect_all">取消全选</string>
+    <string name="recording_hotword_review_cat_place">项目与地标</string>
+    <string name="recording_hotword_review_cat_person">人名与机构</string>
+    <string name="recording_hotword_review_cat_term">术语与缩写</string>
+    <string name="recording_hotword_review_cat_general_heuristic">本地初筛（可取消）</string>
+    <string name="recording_hotword_review_cat_general">其他候选</string>
+    <string name="recording_hotword_review_exists_tag">已有</string>
+    <string name="recording_hotword_review_empty">未从内容中识别到可导入的候选热词。</string>
+    <string name="recording_hotword_review_back">返回</string>
+    <string name="recording_hotword_review_commit">导入 %1$d 条热词</string>
+    <string name="recording_hotword_drop_title">松手提取候选热词</string>
+    <string name="recording_hotword_drop_sub">支持 .txt / .md / .csv / .docx / .pdf，本地离线抽取专有名词后由你勾选导入</string>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="recording_hotword_import_count">新增 %1$d 条 · 重复 %2$d 条 · 无效 %3$d 条</string>
     <string name="recording_hotword_session">本录音热词</string>

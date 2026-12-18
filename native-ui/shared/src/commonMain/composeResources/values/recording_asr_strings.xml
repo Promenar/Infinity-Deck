@@ -53,8 +53,11 @@
     <string name="recording_hotword_select">Select a hotword to edit</string>
     <string name="recording_hotword_add">Add hotword</string>
     <string name="recording_hotword_edit">Edit hotword</string>
-    <string name="recording_hotword_written">Written form</string>
-    <string name="recording_hotword_spoken">Spoken form (optional)</string>
+    <string name="recording_hotword_written">Hotword</string>
+    <string name="recording_hotword_spoken">Pronunciation (optional, for acronyms)</string>
+    <string name="recording_hotword_homophone_hint">Auto Chinese homophone fix</string>
+    <string name="recording_hotword_homophone_footnote">Chinese hotwords of 2+ characters auto-correct homophones without writing pairs. Use written=spoken only when needed for acronyms (e.g. K8s=K eight S).</string>
+    <string name="recording_hotword_edit_footnote">Chinese hotwords of 2+ characters auto-correct homophones automatically. Fill in pronunciation only for acronyms or special readings.</string>
     <string name="recording_hotword_read_as">Spoken as %1$s</string>
     <string name="recording_hotword_out_of_vocab">Unsupported in dictation: %1$s</string>
     <string name="recording_hotword_out_of_vocab_detail">%1$s applies during summary cleanup only.</string>
@@ -62,7 +65,78 @@
     <string name="recording_hotword_delete">Delete hotword?</string>
     <string name="recording_hotword_delete_detail">Remove %1$s from the hotword library.</string>
     <string name="recording_hotword_import">Import hotwords</string>
-    <string name="recording_hotword_import_format">One per line: written form or written=spoken</string>
+    <string name="recording_hotword_import_subtitle">Supports structured lists or raw documents</string>
+    <string name="recording_hotword_import_tab_paste">Paste &amp; File</string>
+    <string name="recording_hotword_import_tab_kb">From Library</string>
+    <string name="recording_hotword_import_file_title">Read from local file</string>
+    <string name="recording_hotword_import_file_sub">Supports .txt / .md / .csv / .docx / .pdf</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_import_file_loaded">Loaded %1$d chars · ready to extract or review</string>
+    <string name="recording_hotword_import_file_pick">Choose file</string>
+    <string name="recording_hotword_import_file_error">Could not read this file. Choose a TXT, Markdown, CSV, Word, or PDF document.</string>
+    <string name="recording_hotword_import_format">Paste word list, meeting notes, or document text</string>
+    <string name="recording_hotword_import_placeholder">Paste a word list (one per line or separated by commas) or paste full document text to auto-extract hotwords</string>
+    <string name="recording_hotword_import_waiting">Paste hotwords or choose a file</string>
+    <string name="recording_hotword_import_link_only">Only an external link was detected. Private app links cannot be fetched without sign-in. Copy the full text or export as a file in the source app first.</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_import_glossary_preview">Detected word list: %1$d new · %2$d existing</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_import_prose_preview">Detected document text · %1$d offline candidates</string>
+    <string name="recording_hotword_import_direct">Import %1$d now</string>
+    <string name="recording_hotword_import_direct_empty">Import now</string>
+    <string name="recording_hotword_import_review_action">Review &amp; pick</string>
+    <string name="recording_hotword_import_extract_action">Extract candidates</string>
+    <string name="recording_hotword_import_kg_title">Import from Knowledge Graph entities</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_import_kg_sub">Reuse %1$d extracted people, orgs &amp; projects · zero model cost</string>
+    <string name="recording_hotword_import_kg_empty">No Knowledge Graph entities available yet</string>
+    <string name="recording_hotword_import_kg_action">Review now</string>
+    <string name="recording_hotword_import_kb_section">Or select Library documents to extract</string>
+    <string name="recording_hotword_import_kb_loading">Loading Library documents…</string>
+    <string name="recording_hotword_import_kb_empty">No readable documents in Library</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="recording_hotword_import_kb_doc_sub_kg">Library · %1$d graph entities</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="recording_hotword_import_kb_doc_sub_plain">Library · readable text</string>
+    <string name="recording_hotword_import_kb_extract">Extract from %1$d docs</string>
+    <string name="recording_hotword_import_kb_pick_prompt">Select documents</string>
+    <string name="recording_hotword_import_kb_failed">Could not read the selected Library documents.</string>
+    <string name="recording_hotword_review_title">Review hotwords</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_review_origin_offline">Source: %1$s · Offline extraction</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_review_origin_ai">Source: %1$s · AI refined</string>
+    <string name="recording_hotword_review_origin_kg">Knowledge Graph entities (zero model cost)</string>
+    <string name="recording_hotword_review_origin_kb">%1$d Library docs &amp; graph entities</string>
+    <string name="recording_hotword_review_origin_paste">Pasted text</string>
+    <string name="recording_hotword_review_ai_title">AI smart refine</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_review_ai_sub">%1$s · filter noise on demand</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
+    <string name="recording_hotword_review_ai_unavailable">No fast or local model configured · offline candidates only</string>
+    <string name="recording_hotword_review_ai_running">Refining proper nouns with AI…</string>
+    <string name="recording_hotword_review_ai_done_title">AI refinement complete</string>
+    <string name="recording_hotword_review_ai_done_sub">Categorized by %1$s</string>
+    <string name="recording_hotword_review_ai_failed">AI refinement failed; offline candidates kept</string>
+    <string name="recording_hotword_review_ai_action">AI refine</string>
+    <string name="recording_hotword_review_ai_busy">Refining…</string>
+    <string name="recording_hotword_review_ai_done_btn">Refined</string>
+    <string name="recording_hotword_review_ai_retry">Retry</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="recording_hotword_review_stats">%1$d / %2$d selected · %3$d existing skipped</string>
+    <string name="recording_hotword_review_select_all">Select all</string>
+    <string name="recording_hotword_review_deselect_all">Clear all</string>
+    <string name="recording_hotword_review_cat_place">Projects &amp; Places</string>
+    <string name="recording_hotword_review_cat_person">People &amp; Organizations</string>
+    <string name="recording_hotword_review_cat_term">Terms &amp; Acronyms</string>
+    <string name="recording_hotword_review_cat_general_heuristic">Local suggestions</string>
+    <string name="recording_hotword_review_cat_general">Other candidates</string>
+    <string name="recording_hotword_review_exists_tag">Exists</string>
+    <string name="recording_hotword_review_empty">No candidate hotwords found in this content.</string>
+    <string name="recording_hotword_review_back">Back</string>
+    <string name="recording_hotword_review_commit">Import %1$d hotwords</string>
+    <string name="recording_hotword_drop_title">Drop document to extract hotwords</string>
+    <string name="recording_hotword_drop_sub">Supports .txt / .md / .csv / .docx / .pdf. Extracts proper nouns offline for you to review.</string>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="recording_hotword_import_count">%1$d new · %2$d duplicates · %3$d invalid</string>
     <string name="recording_hotword_session">Hotwords for this recording</string>

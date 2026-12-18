@@ -120,6 +120,14 @@ internal expect fun formatRecordingShortFileSize(bytes: Long): String
 @Composable
 internal expect fun rememberMicrophonePermissionRequester(onResult: (Boolean) -> Unit): () -> Unit
 
+/** 平台本地文档选择器：读取选中的文本或文档文件（.txt/.md/.csv/.docx/.pdf 等）并返回文件名与正文。 */
+@Composable
+internal expect fun rememberHotwordFilePicker(
+    onReadFile: suspend (File) -> String,
+    onPicked: (sourceLabel: String, text: String) -> Unit,
+    onError: () -> Unit,
+): () -> Unit
+
 internal expect suspend fun captureRecordingVoiceprint(
     durationSeconds: Int,
     onProgress: suspend (Int, Float) -> Unit,

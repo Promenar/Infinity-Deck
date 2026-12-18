@@ -17,6 +17,10 @@
     <string name="share_import_ext_linux_install">去安装</string>
     <string name="share_import_ext_target_kb">存储空间…</string>
     <string name="share_import_ext_target_kb_sub">可选子文件夹，能解析的格式会建索引</string>
+    <string name="share_import_ext_target_hotwords">录音热词库</string>
+    <string name="share_import_ext_target_hotwords_sub">提取专有名词并开启中文自动同音纠偏</string>
+    <string name="share_import_ext_hotwords_action">下一步：勾选热词</string>
+    <string name="share_import_ext_note_hotwords">仅提取文本与文档中的专有名词供你勾选导入，不会改动会话或资料库文件。</string>
     <string name="share_import_ext_change">更换</string>
     <string name="share_import_ext_choose_session">选择会话</string>
     <string name="share_import_ext_choose_folder">选择文件夹</string>

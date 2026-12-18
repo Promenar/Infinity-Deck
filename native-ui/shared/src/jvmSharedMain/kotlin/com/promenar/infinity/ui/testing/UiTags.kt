@@ -617,6 +617,7 @@ object UiTags {
     const val SHARE_IMPORT_TARGET_CURRENT = "share_import_target_current"
     const val SHARE_IMPORT_TARGET_OTHER = "share_import_target_other"
     const val SHARE_IMPORT_TARGET_LINUX = "share_import_target_linux"
+    const val SHARE_IMPORT_TARGET_HOTWORDS = "share_import_target_hotwords"
     const val SHARE_IMPORT_TARGET_CHANGE = "share_import_target_change"
     const val SHARE_IMPORT_LINUX_INSTALL = "share_import_linux_install"
     const val SHARE_IMPORT_NOTE = "share_import_note"

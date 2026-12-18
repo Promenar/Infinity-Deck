@@ -17,6 +17,10 @@
     <string name="share_import_ext_linux_install">Install Linux</string>
     <string name="share_import_ext_target_kb">Storage…</string>
     <string name="share_import_ext_target_kb_sub">Pick a folder; supported formats are indexed</string>
+    <string name="share_import_ext_target_hotwords">Recording hotwords</string>
+    <string name="share_import_ext_target_hotwords_sub">Extract proper nouns with auto Chinese homophone fix</string>
+    <string name="share_import_ext_hotwords_action">Next: review hotwords</string>
+    <string name="share_import_ext_note_hotwords">Extracts proper nouns from shared text or documents for you to review without saving extra files.</string>
     <string name="share_import_ext_change">Change</string>
     <string name="share_import_ext_choose_session">Choose chat</string>
     <string name="share_import_ext_choose_folder">Choose folder</string>

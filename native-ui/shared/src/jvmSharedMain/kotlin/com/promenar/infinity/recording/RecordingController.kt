@@ -1224,9 +1224,20 @@ internal class RecordingController(
         state.first { it.ready }
         val source = checkNotNull(hotwordKnowledgeSource) { "当前宿主未接入热词资料库" }
         val graph = source.loadGraphEntities(documentIds)
-        val rawText = source.readDocumentsText(documentIds)
+        val rawText = try {
+            source.readDocumentsText(documentIds)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (graph.isEmpty()) throw failure
+            ""
+        }
         val existing = _hotwords.value
-        val offline = RecordingHotwordExtractor.extractOffline(rawText, existing, sourceLabel)
+        val offline = if (rawText.isNotBlank()) {
+            RecordingHotwordExtractor.extractOffline(rawText, existing, sourceLabel)
+        } else {
+            RecordingHotwordExtractionResult(emptyList(), detectedStructuredList = false, sourceLabel = sourceLabel)
+        }
         val graphCandidates = markExistingGraphHotwords(graph, existing)
         val candidates = (graphCandidates + offline.candidates).distinctBy { it.text.trim().lowercase(Locale.ROOT) }
         rawText to offline.copy(

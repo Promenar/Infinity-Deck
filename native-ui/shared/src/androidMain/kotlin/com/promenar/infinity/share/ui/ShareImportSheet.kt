@@ -292,8 +292,12 @@ internal fun ColumnScope.ShareImportSheetContent(
                 InfinityPillRow(modifier = Modifier.weight(1f)) {
                     if (ShareImportAction.RETRY in actions) retryButton()
                     InfinityPillButton(
-                        text = if (state.importing) stringResource(R.string.share_import_importing)
-                        else stringResource(R.string.share_import_action),
+                        text = when {
+                            state.importing -> stringResource(R.string.share_import_importing)
+                            state.selectedKind == ShareTargetKind.RecordingHotwords ->
+                                stringResource(R.string.share_import_ext_hotwords_action)
+                            else -> stringResource(R.string.share_import_action)
+                        },
                         onClick = onImport,
                         tone = InfinityPillTone.PRIMARY,
                         enabled = !state.importing && state.canImportTo &&
@@ -404,6 +408,16 @@ private fun ShareImportTargets(
                 onAction = pickers.onOpenFolderPicker,
             )
         }
+        if (state.hotwordImportSupported) {
+            ShareTargetRow(
+                title = stringResource(R.string.share_import_ext_target_hotwords),
+                subtitle = stringResource(R.string.share_import_ext_target_hotwords_sub),
+                selected = state.selectedKind == ShareTargetKind.RecordingHotwords,
+                enabled = enabled,
+                onClick = { onSelectTarget(ShareTargetKind.RecordingHotwords) },
+                tag = UiTags.SHARE_IMPORT_TARGET_HOTWORDS,
+            )
+        }
     }
 }
 
@@ -495,7 +509,8 @@ private fun ShareImportNote(state: ShareImportUiState) {
             R.string.share_import_ext_note_kb,
             state.knowledgeFolder?.let { knowledgeFolderLabel(it.path) } ?: stringResource(R.string.share_import_ext_kb_root),
         )
-        ShareTargetKind.RecordingHotwords, null -> return
+        ShareTargetKind.RecordingHotwords -> stringResource(R.string.share_import_ext_note_hotwords)
+        null -> return
     }
     Surface(
         shape = RoundedCornerShape(12.dp),

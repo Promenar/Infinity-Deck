@@ -106,6 +106,37 @@ internal actual fun rememberMicrophonePermissionRequester(onResult: (Boolean) ->
     }
 }
 
+@Composable
+internal actual fun rememberHotwordFilePicker(
+    onReadFile: suspend (File) -> String,
+    onPicked: (sourceLabel: String, text: String) -> Unit,
+    onError: () -> Unit,
+): () -> Unit {
+    val actions = LocalPlatformUiActions.current
+    val scope = rememberCoroutineScope()
+    val latestRead by rememberUpdatedState(onReadFile)
+    val latestPicked by rememberUpdatedState(onPicked)
+    val latestError by rememberUpdatedState(onError)
+    return remember(actions, scope) {
+        {
+            scope.launch {
+                val picked = withContext(Dispatchers.IO) {
+                    runCatching { actions.pickFiles(allowMultiple = false).firstOrNull() }.getOrNull()
+                } ?: return@launch
+                try {
+                    val file = File(picked.pathOrUri)
+                    val text = withContext(Dispatchers.IO) { latestRead(file) }
+                    latestPicked(picked.displayName.ifBlank { file.name }, text)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    latestError()
+                }
+            }
+        }
+    }
+}
+
 internal actual suspend fun captureRecordingVoiceprint(
     durationSeconds: Int,
     onProgress: suspend (Int, Float) -> Unit,

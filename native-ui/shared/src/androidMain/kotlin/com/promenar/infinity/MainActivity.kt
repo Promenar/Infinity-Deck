@@ -125,7 +125,9 @@ open class MainActivity : ComponentActivity() {
             indexScheduler = AndroidShareIndexScheduler(app),
             linuxFiles = app.linux.files,
             linuxReady = { app.linux.runtime.state.value is com.promenar.infinity.domain.linux.LinuxRuntimeState.Ready },
-        )
+        ).apply {
+            hotwordTempDirectory = cacheDir
+        }
     }
     private val externalDocumentViewModel by viewModels<com.promenar.infinity.ui.document.external.ExternalDocumentViewModel> {
         com.promenar.infinity.ui.document.external.externalDocumentViewModelFactory(application as InfinityApplication, shareTargetProvider)
@@ -273,7 +275,8 @@ open class MainActivity : ComponentActivity() {
                             ),
                             chatDestination = { sessionId, onNavigateBack, onNavigateToSession, onOpenDefaultModels, onOpenKnowledgeGraph, onOpenSubagent, onOpenTailscaleSettings ->
                                 val windowOccluded = noticeController.current != null || noticeOverlayActive ||
-                                    importState.visible || importState.pendingCount > 0
+                                    importState.visible || importState.pendingCount > 0 ||
+                                    importState.pendingHotwordPayload != null
                                 CompositionLocalProvider(
                                     com.promenar.infinity.ui.browser.LocalBrowserWindowOccluded provides windowOccluded,
                                 ) {
@@ -380,6 +383,21 @@ open class MainActivity : ComponentActivity() {
                                 },
                             ),
                         )
+                        importState.pendingHotwordPayload?.let { payload ->
+                            com.promenar.infinity.recording.RecordingHotwordExternalReviewHost(
+                                sourceLabel = payload.sourceLabel,
+                                rawText = payload.rawText,
+                                controller = app.recordings,
+                                onDismiss = shareImportViewModel::consumePendingHotwordPayload,
+                                onImported = { _, summaryMessage ->
+                                    noticeController.show(
+                                        severity = com.promenar.infinity.ui.common.InfinityNoticeSeverity.SUCCESS,
+                                        message = summaryMessage,
+                                    )
+                                    shareImportViewModel.consumePendingHotwordPayload()
+                                },
+                            )
+                        }
                         com.promenar.infinity.ui.document.external.ExternalDocumentViewer(externalDocumentViewModel)
                         LaunchedEffect(externalDocumentViewModel) {
                             externalDocumentViewModel.events.collect { event ->
