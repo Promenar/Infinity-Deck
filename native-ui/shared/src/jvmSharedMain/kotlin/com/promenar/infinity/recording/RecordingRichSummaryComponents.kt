@@ -1,5 +1,6 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -8,12 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,8 +28,10 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Functions
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schema
 import androidx.compose.material.icons.rounded.Share
@@ -58,12 +63,24 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFormat
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.recording_cancel
 import com.promenar.infinity.resources.recording_editor_mode_edit
 import com.promenar.infinity.resources.recording_editor_mode_preview
+import com.promenar.infinity.resources.recording_export_audio_avail_both
+import com.promenar.infinity.resources.recording_export_audio_avail_m4a_only
+import com.promenar.infinity.resources.recording_export_audio_avail_none
+import com.promenar.infinity.resources.recording_export_audio_avail_wav_only
+import com.promenar.infinity.resources.recording_export_audio_m4a
+import com.promenar.infinity.resources.recording_export_audio_restore_note
+import com.promenar.infinity.resources.recording_export_audio_section
+import com.promenar.infinity.resources.recording_export_audio_share_m4a
+import com.promenar.infinity.resources.recording_export_audio_share_wav
+import com.promenar.infinity.resources.recording_export_audio_unavailable_note
+import com.promenar.infinity.resources.recording_export_audio_wav
 import com.promenar.infinity.resources.recording_export_estimate_pages
 import com.promenar.infinity.resources.recording_export_estimate_pdf_label
 import com.promenar.infinity.resources.recording_export_estimate_png_label
@@ -725,6 +742,28 @@ internal data class RecordingExportSheetState(
     val estimating: Boolean = false,
     val exporting: Boolean = false,
     val error: String? = null,
+    val exportingLabel: String? = null,
+)
+
+/** 录音导出面板中音频导出区的可用状态（WAV / M4A 对称入口）。 */
+internal data class RecordingAudioExportState(
+    val canExportWav: Boolean = false,
+    val canExportM4a: Boolean = false,
+    val wavBytes: Long = 0L,
+    val m4aBytes: Long = 0L,
+    val archiveOnly: Boolean = false,
+)
+
+internal fun recordingAudioExportState(
+    session: RecordingSession,
+    availability: RecordingAudioExportAvailability,
+): RecordingAudioExportState = RecordingAudioExportState(
+    canExportWav = availability.canExportWav && !session.captureRollbackPending,
+    canExportM4a = availability.canExportM4a && !session.captureRollbackPending,
+    wavBytes = availability.wavFile?.length()
+        ?: if (session.audioBytes > 0L) RecordingStore.WAV_HEADER_BYTES + session.audioBytes else 0L,
+    m4aBytes = availability.m4aFile?.length() ?: session.audio.archive?.encodedBytes ?: 0L,
+    archiveOnly = availability.wavFile == null && availability.m4aFile != null,
 )
 
 @Composable
@@ -745,6 +784,9 @@ internal fun RecordingExportSheet(
     extraActionLabel: String? = null,
     extraActionIcon: ImageVector? = null,
     onExtraAction: (() -> Unit)? = null,
+    audioExport: RecordingAudioExportState? = null,
+    onExportAudioSave: ((RecordingExportFormat) -> Unit)? = null,
+    onExportAudioShare: ((RecordingExportFormat) -> Unit)? = null,
 ) {
     InfinityBottomSheet(
         show = state.visible,
@@ -771,6 +813,9 @@ internal fun RecordingExportSheet(
             extraActionLabel = extraActionLabel,
             extraActionIcon = extraActionIcon,
             onExtraAction = onExtraAction,
+            audioExport = audioExport,
+            onExportAudioSave = onExportAudioSave,
+            onExportAudioShare = onExportAudioShare,
         )
     }
 }
@@ -792,6 +837,9 @@ internal fun RecordingExportSheetContent(
     extraActionLabel: String? = null,
     extraActionIcon: ImageVector? = null,
     onExtraAction: (() -> Unit)? = null,
+    audioExport: RecordingAudioExportState? = null,
+    onExportAudioSave: ((RecordingExportFormat) -> Unit)? = null,
+    onExportAudioShare: ((RecordingExportFormat) -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -876,7 +924,14 @@ internal fun RecordingExportSheetContent(
             }
         }
 
-        if (!state.exporting && extraActionLabel != null && onExtraAction != null) {
+        if (audioExport != null && onExportAudioSave != null) {
+            RecordingAudioExportCard(
+                audio = audioExport,
+                exporting = state.exporting,
+                onSave = onExportAudioSave,
+                onShare = onExportAudioShare,
+            )
+        } else if (!state.exporting && extraActionLabel != null && onExtraAction != null) {
             InfinityButton(
                 text = extraActionLabel,
                 onClick = onExtraAction,
@@ -889,6 +944,7 @@ internal fun RecordingExportSheetContent(
         RecordingExportFooterActions(
             exporting = state.exporting,
             format = state.format,
+            exportingLabel = state.exportingLabel,
             enabled = state.hasOrganized || state.hasRaw,
             saveLabel = saveLabel,
             shareLabel = shareLabel,
@@ -898,6 +954,206 @@ internal fun RecordingExportSheetContent(
             onShare = onShare,
             onCancel = onCancelExport,
         )
+    }
+}
+
+@Composable
+private fun RecordingAudioExportCard(
+    audio: RecordingAudioExportState,
+    exporting: Boolean,
+    onSave: (RecordingExportFormat) -> Unit,
+    onShare: ((RecordingExportFormat) -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val badgeText: String
+    val badgeColor: androidx.compose.ui.graphics.Color
+    val badgeBg: androidx.compose.ui.graphics.Color
+    val badgeBorder: androidx.compose.ui.graphics.Color
+    when {
+        audio.canExportWav && audio.canExportM4a && !audio.archiveOnly -> {
+            badgeText = stringResource(Res.string.recording_export_audio_avail_both)
+            badgeColor = domain.success
+            badgeBg = domain.success.copy(alpha = 0.12f)
+            badgeBorder = domain.success.copy(alpha = 0.30f)
+        }
+        audio.archiveOnly && audio.canExportM4a -> {
+            badgeText = stringResource(Res.string.recording_export_audio_avail_m4a_only)
+            badgeColor = scheme.primary
+            badgeBg = scheme.primary.copy(alpha = 0.12f)
+            badgeBorder = scheme.primary.copy(alpha = 0.30f)
+        }
+        audio.canExportWav -> {
+            badgeText = stringResource(Res.string.recording_export_audio_avail_wav_only)
+            badgeColor = domain.success
+            badgeBg = domain.success.copy(alpha = 0.12f)
+            badgeBorder = domain.success.copy(alpha = 0.30f)
+        }
+        else -> {
+            badgeText = stringResource(Res.string.recording_export_audio_avail_none)
+            badgeColor = scheme.onSurfaceVariant
+            badgeBg = scheme.surfaceContainerHigh
+            badgeBorder = scheme.outlineVariant
+        }
+    }
+    val m4aSize = if (audio.canExportM4a && audio.m4aBytes > 0L) formatRecordingShortFileSize(audio.m4aBytes) else null
+    val wavSize = if (audio.canExportWav && audio.wavBytes > 0L) formatRecordingShortFileSize(audio.wavBytes) else null
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, scheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                SettingsSectionHeader(
+                    title = stringResource(Res.string.recording_export_audio_section),
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = InfinityShapeTokens.Capsule,
+                    color = badgeBg,
+                    border = BorderStroke(0.75.dp, badgeBorder),
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = badgeColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+            ) {
+                RecordingAudioFormatButton(
+                    label = stringResource(Res.string.recording_export_audio_m4a),
+                    sizeText = m4aSize,
+                    enabled = audio.canExportM4a && !exporting,
+                    onClick = { onSave(RecordingExportFormat.M4A) },
+                    modifier = Modifier.weight(1f),
+                )
+                RecordingAudioFormatButton(
+                    label = stringResource(Res.string.recording_export_audio_wav),
+                    sizeText = wavSize,
+                    enabled = audio.canExportWav && !exporting,
+                    onClick = { onSave(RecordingExportFormat.WAV) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (onShare != null && (audio.canExportM4a || audio.canExportWav)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                ) {
+                    if (audio.canExportM4a) {
+                        InfinityButton(
+                            text = stringResource(Res.string.recording_export_audio_share_m4a),
+                            onClick = { onShare(RecordingExportFormat.M4A) },
+                            variant = InfinityButtonVariant.Outline,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Share,
+                            enabled = !exporting,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (audio.canExportWav) {
+                        InfinityButton(
+                            text = stringResource(Res.string.recording_export_audio_share_wav),
+                            onClick = { onShare(RecordingExportFormat.WAV) },
+                            variant = InfinityButtonVariant.Outline,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Share,
+                            enabled = !exporting,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            if (audio.archiveOnly && audio.canExportWav) {
+                Text(
+                    text = stringResource(Res.string.recording_export_audio_restore_note),
+                    style = InfinityTypography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else if (!audio.canExportWav && !audio.canExportM4a) {
+                Text(
+                    text = stringResource(Res.string.recording_export_audio_unavailable_note),
+                    style = InfinityTypography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingAudioFormatButton(
+    label: String,
+    sizeText: String?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    InfinityButton(
+        onClick = onClick,
+        modifier = modifier,
+        variant = InfinityButtonVariant.Surface,
+        size = InfinityButtonSize.Compact,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.FileDownload,
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (sizeText != null) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = sizeText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = InfinityMonospace,
+                    fontFeatureSettings = "tnum",
+                    fontSize = 11.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+            )
+        }
     }
 }
 
@@ -983,6 +1239,7 @@ private fun RecordingExportEstimateBox(state: RecordingExportSheetState) {
 private fun RecordingExportFooterActions(
     exporting: Boolean,
     format: SessionExportFormat,
+    exportingLabel: String?,
     enabled: Boolean,
     saveLabel: String?,
     shareLabel: String?,
@@ -1000,7 +1257,10 @@ private fun RecordingExportFooterActions(
         ) {
             InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             Text(
-                text = stringResource(Res.string.session_export_running, recordingExportFormatLongLabel(format)),
+                text = stringResource(
+                    Res.string.session_export_running,
+                    exportingLabel ?: recordingExportFormatLongLabel(format),
+                ),
                 style = InfinityTypography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),

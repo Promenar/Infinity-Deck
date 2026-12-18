@@ -18,6 +18,8 @@ import com.promenar.infinity.resources.recording_hotword_invalid
 import com.promenar.infinity.resources.recording_hotword_storage
 import com.promenar.infinity.resources.recording_mode_raw
 import com.promenar.infinity.resources.recording_organize_failed
+import com.promenar.infinity.resources.recording_permission_denied
+import com.promenar.infinity.resources.recording_play_failed
 import com.promenar.infinity.resources.recording_publish_failed
 import com.promenar.infinity.resources.recording_recognize_failed
 import com.promenar.infinity.resources.recording_route_cloud
@@ -33,8 +35,9 @@ import com.promenar.infinity.resources.recording_storage_failed
 import java.io.File
 import java.util.Locale
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
-/** 仅由界面层上报的非后端消息枚举（各端映射到自己的消息码）。 */
+/** 仅由界面层上报的非后端消息枚举，统一映射为稳定的负整数消息码。 */
 internal enum class RecordingUiMessage {
     PERMISSION_DENIED,
     PLAY_FAILED,
@@ -84,10 +87,29 @@ internal fun recordingRouteLabel(route: RecordingRoute): StringResource = when (
     RecordingRoute.Unavailable -> Res.string.recording_route_unavailable
 }
 
-internal expect fun recordingUiMessageCode(message: RecordingUiMessage): Int
+internal fun recordingUiMessageCode(message: RecordingUiMessage): Int = -(message.ordinal + 101)
+
+internal fun recordingUiMessageResource(code: Int): StringResource? =
+    when (RecordingUiMessage.entries.firstOrNull { recordingUiMessageCode(it) == code }) {
+        RecordingUiMessage.PERMISSION_DENIED -> Res.string.recording_permission_denied
+        RecordingUiMessage.PLAY_FAILED -> Res.string.recording_play_failed
+        RecordingUiMessage.MODE_RAW -> Res.string.recording_mode_raw
+        RecordingUiMessage.ROUTE_UNAVAILABLE -> Res.string.recording_route_unavailable
+        null -> null
+    }
+
+/** 允许特定平台覆盖系统权限引导文案（例如 macOS 隐私设置路径），默认返回 null 走共享资源。 */
+@Composable
+internal expect fun recordingPlatformMessageTextOverride(code: Int): String?
 
 @Composable
-internal expect fun recordingMessageText(code: Int): String
+internal fun recordingMessageText(code: Int): String {
+    recordingPlatformMessageTextOverride(code)?.let { return it }
+    val resource = recordingUiMessageResource(code)
+        ?: recordingMessageResource(code)
+        ?: Res.string.recording_capture_failed
+    return stringResource(resource)
+}
 
 @Composable
 internal expect fun rememberRecordingLocale(): Locale

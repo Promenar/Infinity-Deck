@@ -244,10 +244,9 @@ class NavigationMotionContractTest {
             markers.forEach { marker -> assertWithMessage(path).that(text).contains(marker) }
         }
         mapOf(
-            "recording/RecordingActivity.kt" to listOf("InfinityPageStack("),
             "recording/RecordingSettings.kt" to listOf("InfinityPageStack("),
             "recording/RecordingVoiceLibrary.kt" to listOf("InfinityPageStack("),
-            "recording/RecordingContent.kt" to listOf("rememberPanelTabPagerState(", "HorizontalPager("),
+            "recording/RecordingContent.kt" to listOf("InfinityPageStack(", "rememberPanelTabPagerState(", "HorizontalPager("),
             "navigation/PageTransitions.kt" to listOf("rememberSaveableStateHolder()", "SaveableStateProvider("),
         ).forEach { (path, markers) ->
             val text = readPkg(path)

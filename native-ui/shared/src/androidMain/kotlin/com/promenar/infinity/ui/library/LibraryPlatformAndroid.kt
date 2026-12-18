@@ -17,11 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.rag.KgBatchExtraction
@@ -29,6 +27,8 @@ import com.promenar.infinity.data.rag.KgEntityResolutionStore
 import com.promenar.infinity.domain.files.FileManagerServices
 import com.promenar.infinity.domain.storage.RemoteTransferController
 import com.promenar.infinity.recording.LibraryRecordingPlayback
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_play
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.files.LINUX_ROOT_LOCATION_ID
 import com.promenar.infinity.ui.linux.files.linuxAbsolutePath
@@ -40,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
 
 /** Android 端知识图谱动作宿主，直接委派到 [InfinityApplication]。 */
 internal class AndroidLibraryKgActionsHost(
@@ -80,7 +81,7 @@ internal actual fun LibraryRecordingPlaybackButton(
     if (state.sessions.none { it.id == documentId && it.durationMs > 0 }) return
     InfinityIconButton(
         icon = Icons.Rounded.PlayArrow,
-        contentDescription = stringResource(R.string.recording_play),
+        contentDescription = stringResource(Res.string.recording_play),
         onClick = { onOpenRecording(documentId) },
     )
 }

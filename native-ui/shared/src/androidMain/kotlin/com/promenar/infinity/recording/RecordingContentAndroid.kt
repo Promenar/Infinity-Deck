@@ -15,17 +15,24 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.platform.LocalAppLocale
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_add_tile
+import com.promenar.infinity.resources.recording_pin_shortcut
+import com.promenar.infinity.resources.recording_play
+import com.promenar.infinity.resources.recording_shortcuts
+import com.promenar.infinity.resources.recording_tile_manual
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import java.util.Locale
@@ -33,16 +40,10 @@ import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-
-internal actual fun recordingUiMessageCode(message: RecordingUiMessage): Int = when (message) {
-    RecordingUiMessage.PERMISSION_DENIED -> R.string.recording_permission_denied
-    RecordingUiMessage.PLAY_FAILED -> R.string.recording_play_failed
-    RecordingUiMessage.MODE_RAW -> R.string.recording_mode_raw
-    RecordingUiMessage.ROUTE_UNAVAILABLE -> R.string.recording_route_unavailable
-}
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal actual fun recordingMessageText(code: Int): String = stringResource(code)
+internal actual fun recordingPlatformMessageTextOverride(code: Int): String? = null
 
 @Composable
 internal actual fun rememberRecordingLocale(): Locale {
@@ -164,23 +165,23 @@ internal fun RecordingSettingsScreen(
         onLocalModels = onLocalModels,
         localInferenceAvailable = app.localInferenceRuntimeGate.isAvailable,
         shortcutsSection = {
-            InfinitySettingsSection(title = stringResource(R.string.recording_shortcuts)) {
+            InfinitySettingsSection(title = stringResource(Res.string.recording_shortcuts)) {
                 if (Build.VERSION.SDK_INT >= 33) {
                     InfinitySettingsItem(
-                        title = stringResource(R.string.recording_add_tile),
+                        title = stringResource(Res.string.recording_add_tile),
                         onClick = { requestAddRecordingTile(context) },
                     )
                 } else {
                     InfinitySettingsItem(
-                        title = stringResource(R.string.recording_add_tile),
-                        subtitle = stringResource(R.string.recording_tile_manual),
+                        title = stringResource(Res.string.recording_add_tile),
+                        subtitle = stringResource(Res.string.recording_tile_manual),
                         onClick = {},
                         enabled = false,
                     )
                 }
                 if (shortcuts?.isRequestPinShortcutSupported == true) {
                     InfinitySettingsItem(
-                        title = stringResource(R.string.recording_pin_shortcut),
+                        title = stringResource(Res.string.recording_pin_shortcut),
                         onClick = {
                             runCatching { shortcuts.requestPinShortcut(context.recordingShortcut(), null) }
                         },
@@ -191,24 +192,17 @@ internal fun RecordingSettingsScreen(
     )
 }
 
-/** 兼容既有 Android [RecordingActivity] 传入 `R.string.*` 资源 ID 的确认弹层重载。 */
 @Composable
-internal fun RecordingConfirm(
-    title: Int,
-    message: String,
-    confirm: Int,
-    dismiss: () -> Unit,
-    action: () -> Unit,
-    cancel: String = stringResource(R.string.recording_cancel),
-    icon: ImageVector = Icons.Rounded.Info,
-    note: String? = null,
-) = RecordingConfirm(
-    title = stringResource(title),
-    message = message,
-    confirm = stringResource(confirm),
-    dismiss = dismiss,
-    action = action,
-    cancel = cancel,
-    icon = icon,
-    note = note,
-)
+internal fun LibraryRecordingPlayback(documentId: String) {
+    val context = LocalContext.current
+    val controller = (context.applicationContext as? InfinityApplication)?.recordings ?: return
+    val state by controller.state.collectAsStateWithLifecycle()
+    if (state.sessions.none { it.id == documentId && it.durationMs > 0 }) return
+    InfinityIconButton(
+        icon = Icons.Rounded.PlayArrow,
+        contentDescription = stringResource(Res.string.recording_play),
+        onClick = {
+            context.startActivity(recordingIntent(context).putExtra("viewSession", documentId))
+        },
+    )
+}

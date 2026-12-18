@@ -14,8 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import com.promenar.infinity.R
 import com.promenar.infinity.recording.RecordingAsrModelState
 import com.promenar.infinity.recording.RecordingDialogGroup
 import com.promenar.infinity.recording.RecordingDialogRow
@@ -31,6 +29,11 @@ import com.promenar.infinity.recording.RecordingSession
 import com.promenar.infinity.recording.RecordingSpeaker
 import com.promenar.infinity.recording.RecordingWaveformSamples
 import com.promenar.infinity.recording.RecordingWorkspaceSettings
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_dialog_resources
+import com.promenar.infinity.resources.recording_hotword_library
+import com.promenar.infinity.resources.recording_setup_title
+import com.promenar.infinity.resources.recording_speaker_library
 import com.promenar.infinity.ui.common.ImmersiveSystemBars
 import com.promenar.infinity.ui.lab.chat.LAB_MODEL
 import com.promenar.infinity.ui.lab.chat.isChinese
@@ -38,6 +41,7 @@ import com.promenar.infinity.ui.lab.stage.LabScene
 import com.promenar.infinity.ui.lab.stage.LabSceneScope
 import com.promenar.infinity.ui.lab.stage.LabStateScene
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 录音与语音整理目录下的版本：工作台双栏对照（逐字稿、说话人与整理稿）以及录音整理设置弹层（外屏上滑面板 / 内屏双栏弹窗）。
@@ -98,10 +102,10 @@ private fun LabSceneScope.RecordingWorkbenchScene(showSettings: Boolean) {
             localInferenceAvailable = true,
         ) {
             ImmersiveSystemBars(true)
-            RecordingDialogGroup(stringResource(R.string.recording_dialog_resources)) {
-                RecordingDialogRow(stringResource(R.string.recording_setup_title), onClick = {}, icon = Icons.Rounded.FileDownload)
-                RecordingDialogRow(stringResource(R.string.recording_hotword_library), onClick = {}, icon = Icons.Rounded.Description)
-                RecordingDialogRow(stringResource(R.string.recording_speaker_library), onClick = {}, icon = Icons.Rounded.Person)
+            RecordingDialogGroup(stringResource(Res.string.recording_dialog_resources)) {
+                RecordingDialogRow(stringResource(Res.string.recording_setup_title), onClick = {}, icon = Icons.Rounded.FileDownload)
+                RecordingDialogRow(stringResource(Res.string.recording_hotword_library), onClick = {}, icon = Icons.Rounded.Description)
+                RecordingDialogRow(stringResource(Res.string.recording_speaker_library), onClick = {}, icon = Icons.Rounded.Person)
             }
         }
     }

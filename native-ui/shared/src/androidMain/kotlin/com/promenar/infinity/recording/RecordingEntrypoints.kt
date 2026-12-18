@@ -177,7 +177,7 @@ class RecordingService : Service() {
         try {
             ServiceCompat.startForeground(this, FOREGROUND_NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (_: RuntimeException) {
-            controller.report(R.string.recording_capture_failed)
+            controller.report(RecordingMessage.CAPTURE_FAILED.code)
             idle()
             return START_NOT_STICKY
         }

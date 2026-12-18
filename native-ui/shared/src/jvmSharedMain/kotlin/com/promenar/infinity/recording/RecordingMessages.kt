@@ -1,6 +1,6 @@
 package com.promenar.infinity.recording
 
-// 保留既有 Android 界面和宿主测试所用的资源 ID。
+// 跨端录音后端错误消息枚举，映射为稳定的正整数消息码供界面层解析。
 internal enum class RecordingMessage {
     ASR_INTEGRITY,
     ASR_NETWORK,
@@ -24,4 +24,4 @@ internal enum class RecordingMessage {
     val code: Int get() = recordingMessageCode(this)
 }
 
-internal expect fun recordingMessageCode(message: RecordingMessage): Int
+internal fun recordingMessageCode(message: RecordingMessage): Int = message.ordinal + 1

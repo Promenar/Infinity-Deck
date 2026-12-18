@@ -7,8 +7,6 @@ internal actual fun isPlatformStorageExhausted(error: Throwable): Boolean =
     error is java.nio.file.FileSystemException &&
         error.reason?.contains("No space left on device", ignoreCase = true) == true
 
-internal actual fun recordingMessageCode(message: RecordingMessage): Int = message.ordinal + 1
-
 internal actual fun readRecordingHardwareMetrics(context: LegacyContext): DeviceHardwareMetrics =
     desktopRecordingHardwareMetrics()
 

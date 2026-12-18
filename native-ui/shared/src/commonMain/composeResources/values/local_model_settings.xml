@@ -38,4 +38,14 @@
     <string name="local_models_show_library">View model library</string>
     <string name="local_models_unload">Unload model</string>
     <string name="local_models_load_failed">Could not load the model.</string>
+    <string name="local_models_download_failed">Model download or verification failed</string>
+    <string name="local_models_import_failed">Couldn't import model</string>
+    <string name="local_models_locked">Unpin the current chat model or import a matching file</string>
+    <string name="local_models_pin_failed">Could not pin model version</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="local_models_revision">Checksum · %1$s</string>
+    <string name="local_models_pin_model">Pin for recording cleanup</string>
+    <string name="local_models_recording_model">Recording cleanup model</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="local_models_download_details">%1$s · %2$s · %3$s</string>
 </resources>

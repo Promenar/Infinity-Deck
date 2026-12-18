@@ -483,7 +483,7 @@ internal fun LocalModelsScreenContent(
                     )
                     if (fixed) {
                         SelectionContainer {
-                            Text(stringResource(R.string.recording_model_revision, pinned.sha256), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.local_models_revision, pinned.sha256), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -497,7 +497,7 @@ internal fun LocalModelsScreenContent(
                 if (onTogglePin != null && model.supportsAssignment(SlotType.MAIN)) {
                     InfinityOptionItem(
                         icon = Icons.Rounded.PushPin,
-                        title = stringResource(if (fixed) R.string.local_models_unpin else R.string.recording_library_ui_pin_model),
+                        title = stringResource(if (fixed) R.string.local_models_unpin else R.string.local_models_pin_model),
                         enabled = pinned == null || fixed,
                         titleMaxLines = 2,
                         selected = fixed,
@@ -545,11 +545,11 @@ private fun RecordingModelDownloadRow(
     val lastProgress = rememberLastNonNull(progress)
     Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
         InfinitySettingsRowLayout(
-            title = stringResource(R.string.recording_library_ui_local_model),
+            title = stringResource(R.string.local_models_recording_model),
             icon = Icons.Rounded.Layers,
             singleLineTitle = true,
             subtitle = if (progress == null) stringResource(
-                R.string.recording_model_download_details,
+                R.string.local_models_download_details,
                 RecordingModelPackage.displayName, formatFileSize(RecordingModelPackage.bytes), RecordingModelPackage.quantization,
             )
             else stringResource(R.string.local_models_downloading, RecordingModelPackage.displayName),
@@ -685,7 +685,7 @@ private fun AssignmentSheet(
             }
             if (options.isEmpty() && !state.isLoaded) {
                 SheetHint(stringResource(
-                    if (pinned == null) R.string.local_models_no_compatible else R.string.recording_model_locked,
+                    if (pinned == null) R.string.local_models_no_compatible else R.string.local_models_locked,
                 ))
                 val seeModelLibrary = role == SlotType.MAIN
                 InfinityOptionItem(

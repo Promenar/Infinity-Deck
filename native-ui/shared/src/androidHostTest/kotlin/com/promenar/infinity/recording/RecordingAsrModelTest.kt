@@ -1,6 +1,5 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.R
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
@@ -79,7 +78,7 @@ class RecordingAsrModelTest {
                 val spec = spec(f, corrupt = !badVocab)
                 val manager = RecordingAsrModelManager(f.root, f.scope, copied(f), { (if (badVocab) "wrong".toByteArray() else f.vocab).inputStream() }, spec) { Long.MAX_VALUE }
                 manager.start()
-                assertEquals(RecordingAsrModelState.Failed(R.string.recording_asr_integrity), done(manager, f))
+                assertEquals(RecordingAsrModelState.Failed(RecordingMessage.ASR_INTEGRITY.code), done(manager, f))
                 assertFalse(File(f.root, spec.version).exists())
                 assertFalse(File(f.root, ".${spec.version}.install").exists())
             } finally { f.close() }
@@ -97,7 +96,7 @@ class RecordingAsrModelTest {
             }
             val manager = RecordingAsrModelManager(f.root, f.scope, fake, { f.vocab.inputStream() }, spec) { 0 }
             manager.start()
-            assertEquals(RecordingAsrModelState.Failed(R.string.recording_asr_storage), done(manager, f))
+            assertEquals(RecordingAsrModelState.Failed(RecordingMessage.ASR_STORAGE.code), done(manager, f))
             assertFalse(started)
             assertNull(manager.unknownCharacters("张"))
         } finally { f.close() }

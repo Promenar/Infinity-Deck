@@ -74,7 +74,7 @@ class LocalModelsViewModel internal constructor(
         viewModelScope.launch {
             installer.state.collect { download ->
                 if (download?.isComplete == true) refreshModelList()
-                if (download?.error != null) _modelError.value = R.string.recording_model_download_failed
+                if (download?.error != null) _modelError.value = R.string.local_models_download_failed
             }
         }
     }
@@ -94,7 +94,7 @@ class LocalModelsViewModel internal constructor(
             try {
                 storageManager.importModel(uri)
                     .onSuccess { refreshModelList() }
-                    .onFailure { _modelError.value = R.string.recording_model_import_failed }
+                    .onFailure { _modelError.value = R.string.local_models_import_failed }
             } finally {
                 _isImporting.value = false
             }
@@ -127,7 +127,7 @@ class LocalModelsViewModel internal constructor(
         if (!_isEngineEnabled.value) return
         val pin = revisions.read().takeIf { slot == SlotType.MAIN }
         if (pin != null && (pin.path != modelPath || !revisions.verify(pin))) {
-            _modelError.value = R.string.recording_model_locked
+            _modelError.value = R.string.local_models_locked
             return
         }
         if (!_isEngineEnabled.value || (restoring && !autoLoadOnStartup.value)) return
@@ -168,7 +168,7 @@ class LocalModelsViewModel internal constructor(
                         revisions.unpin()
                         _pinnedRevision.value = null
                     } else if (current != null) {
-                        _modelError.value = R.string.recording_model_locked
+                        _modelError.value = R.string.local_models_locked
                     } else {
                         val pin = revisions.pin(path)
                         _pinnedRevision.value = pin
@@ -180,7 +180,7 @@ class LocalModelsViewModel internal constructor(
                     }
                 } catch (failure: Exception) {
                     if (failure is CancellationException) throw failure
-                    _modelError.value = R.string.recording_model_pin_failed
+                    _modelError.value = R.string.local_models_pin_failed
                 }
             }
         }

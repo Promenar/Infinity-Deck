@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 系统框架刚需词条（Manifest、前台服务通知、快捷设置磁贴、桌面快捷方式与同步默认标题）；全部 Compose 界面文案已统一至 commonMain/composeResources。 -->
+<resources>
+    <string name="recording_title">录音听写</string>
+    <string name="recording_paused">已暂停</string>
+    <string name="recording_notification">点按返回录音页</string>
+    <string name="recording_finish">结束并保存</string>
+    <string name="recording_start">开始录音</string>
+    <string name="recording_tile_added">已添加到系统快捷设置</string>
+    <string name="recording_tile_already_added">快捷设置面板中已存在该磁贴</string>
+    <string name="recording_tile_manual">在系统快捷设置的编辑页面添加</string>
+    <string name="recording_tile_subtitle_idle">点击速记</string>
+    <string name="recording_tile_subtitle_active">录音中 · 点击打开</string>
+    <string name="recording_tile_subtitle_paused">已暂停 · 点击打开</string>
+    <string name="recording_continue_channel">录音时长提醒</string>
+    <string name="recording_continue_title">已连续录音 %1$d 分钟，是否继续？</string>
+    <string name="recording_continue_body">未操作将默认继续录音，当前录音不会中断。</string>
+    <string name="recording_continue_action_keep">继续录音（默认）</string>
+    <string name="recording_continue_action_finish">结束并保存</string>
+    <string name="recording_default_title">录音 %1$s</string>
+    <string name="recording_voice_enroll">录入声纹</string>
+    <string name="recording_speaker_default">说话人 %1$d</string>
+</resources>

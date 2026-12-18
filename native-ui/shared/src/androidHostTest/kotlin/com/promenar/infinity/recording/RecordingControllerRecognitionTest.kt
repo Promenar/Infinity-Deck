@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.*
@@ -220,7 +219,7 @@ class RecordingControllerRecognitionTest {
                 controller.recognize(f.original.id, true)
                 assertTrue(entered.await(5, TimeUnit.SECONDS))
                 if (cancel) { controller.cancelRecognize(); release.countDown() }
-                waitFor { controller.state.value.recognizingId == null && (cancel || controller.state.value.failure == R.string.recording_recognize_failed) }
+                waitFor { controller.state.value.recognizingId == null && (cancel || controller.state.value.failure == RecordingMessage.RECOGNIZE_FAILED.code) }
                 assertEquals(f.original, controller.state.value.sessions.single())
                 assertEquals(0, f.published.get())
             } finally { release.countDown(); f.close() }

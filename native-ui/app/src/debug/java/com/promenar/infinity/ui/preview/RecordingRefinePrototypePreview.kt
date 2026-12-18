@@ -28,11 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.R
 import com.promenar.infinity.recording.RecordingAsrControls
 import com.promenar.infinity.recording.RecordingAsrModelState
 import com.promenar.infinity.recording.RecordingRefineCapability
@@ -40,6 +38,28 @@ import com.promenar.infinity.recording.RecordingRefineControls
 import com.promenar.infinity.recording.RecordingRefineMode
 import com.promenar.infinity.recording.RecordingRefinePackage
 import com.promenar.infinity.recording.RecordingRefineStrategyControls
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_asr_section
+import com.promenar.infinity.resources.recording_refine_section_footer
+import com.promenar.infinity.resources.recording_refine_strategy_title
+import com.promenar.infinity.resources.recording_settings
+import com.promenar.infinity.resources.recording_setup_asr
+import com.promenar.infinity.resources.recording_setup_asr_detail
+import com.promenar.infinity.resources.recording_setup_download
+import com.promenar.infinity.resources.recording_setup_entry_subtitle
+import com.promenar.infinity.resources.recording_setup_intro
+import com.promenar.infinity.resources.recording_setup_local
+import com.promenar.infinity.resources.recording_setup_local_detail
+import com.promenar.infinity.resources.recording_setup_mb
+import com.promenar.infinity.resources.recording_setup_privacy
+import com.promenar.infinity.resources.recording_setup_ready
+import com.promenar.infinity.resources.recording_setup_recommended
+import com.promenar.infinity.resources.recording_setup_refine
+import com.promenar.infinity.resources.recording_setup_refine_detail
+import com.promenar.infinity.resources.recording_setup_skip
+import com.promenar.infinity.resources.recording_setup_speakers
+import com.promenar.infinity.resources.recording_setup_speakers_detail
+import com.promenar.infinity.resources.recording_setup_title
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -54,6 +74,8 @@ import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.InfinityTypography
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 录音二遍精修正式组件与引导页预览：直接组合生产无状态控件，用于深浅色与窄屏核验。
@@ -77,7 +99,7 @@ private fun RefinePrototypeFrame(
 @Composable
 fun RecordingSettingsRefineFlagshipDarkPreview() {
     RefinePrototypeFrame(InfinityThemeMode.DARK) {
-        InfinitySettingsPageLayout(title = stringResource(R.string.recording_settings), onBack = {}) { padding ->
+        InfinitySettingsPageLayout(title = stringResource(Res.string.recording_settings), onBack = {}) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = padding,
@@ -85,12 +107,12 @@ fun RecordingSettingsRefineFlagshipDarkPreview() {
             ) {
                 item {
                     InfinitySettingsSection(
-                        title = stringResource(R.string.recording_asr_section),
-                        footer = stringResource(R.string.recording_refine_section_footer),
+                        title = stringResource(Res.string.recording_asr_section),
+                        footer = stringResource(Res.string.recording_refine_section_footer),
                     ) {
                         InfinitySettingsItem(
-                            title = stringResource(R.string.recording_setup_title),
-                            subtitle = stringResource(R.string.recording_setup_entry_subtitle),
+                            title = stringResource(Res.string.recording_setup_title),
+                            subtitle = stringResource(Res.string.recording_setup_entry_subtitle),
                             onClick = {},
                             showChevron = true,
                         )
@@ -133,7 +155,7 @@ fun RecordingSettingsRefineFlagshipDarkPreview() {
 @Composable
 fun RecordingSettingsRefineStatesLightPreview() {
     RefinePrototypeFrame(InfinityThemeMode.LIGHT) {
-        InfinitySettingsPageLayout(title = stringResource(R.string.recording_settings), onBack = {}) { padding ->
+        InfinitySettingsPageLayout(title = stringResource(Res.string.recording_settings), onBack = {}) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = padding,
@@ -141,8 +163,8 @@ fun RecordingSettingsRefineStatesLightPreview() {
             ) {
                 item {
                     InfinitySettingsSection(
-                        title = stringResource(R.string.recording_asr_section),
-                        footer = stringResource(R.string.recording_refine_section_footer),
+                        title = stringResource(Res.string.recording_asr_section),
+                        footer = stringResource(Res.string.recording_refine_section_footer),
                     ) {
                         RecordingRefineControls(
                             state = RecordingAsrModelState.Missing,
@@ -163,7 +185,7 @@ fun RecordingSettingsRefineStatesLightPreview() {
                     }
                 }
                 item {
-                    InfinitySettingsSection(title = stringResource(R.string.recording_refine_strategy_title)) {
+                    InfinitySettingsSection(title = stringResource(Res.string.recording_refine_strategy_title)) {
                         RecordingRefineStrategyControls(
                             selectedMode = RecordingRefineMode.AUTO,
                             capability = RecordingRefineCapability.DEFERRED_TWO_PASS,
@@ -187,8 +209,8 @@ fun RecordingSettingsRefineStatesLightPreview() {
 }
 
 private data class PrototypeSetupRow(
-    val titleRes: Int,
-    val detailRes: Int,
+    val titleRes: StringResource,
+    val detailRes: StringResource,
     val sizeText: String,
     val checked: Boolean,
     val enabled: Boolean = true,
@@ -200,36 +222,36 @@ private data class PrototypeSetupRow(
 fun RecordingSetupRefineDarkPreview() {
     val rows = listOf(
         PrototypeSetupRow(
-            titleRes = R.string.recording_setup_asr,
-            detailRes = R.string.recording_setup_asr_detail,
-            sizeText = stringResource(R.string.recording_setup_ready),
+            titleRes = Res.string.recording_setup_asr,
+            detailRes = Res.string.recording_setup_asr_detail,
+            sizeText = stringResource(Res.string.recording_setup_ready),
             checked = true,
             enabled = false,
         ),
         PrototypeSetupRow(
-            titleRes = R.string.recording_setup_refine,
-            detailRes = R.string.recording_setup_refine_detail,
-            sizeText = stringResource(R.string.recording_setup_mb, 237),
+            titleRes = Res.string.recording_setup_refine,
+            detailRes = Res.string.recording_setup_refine_detail,
+            sizeText = stringResource(Res.string.recording_setup_mb, 237),
             checked = true,
             recommended = true,
         ),
         PrototypeSetupRow(
-            titleRes = R.string.recording_setup_speakers,
-            detailRes = R.string.recording_setup_speakers_detail,
-            sizeText = stringResource(R.string.recording_setup_mb, 30),
+            titleRes = Res.string.recording_setup_speakers,
+            detailRes = Res.string.recording_setup_speakers_detail,
+            sizeText = stringResource(Res.string.recording_setup_mb, 30),
             checked = true,
         ),
         PrototypeSetupRow(
-            titleRes = R.string.recording_setup_local,
-            detailRes = R.string.recording_setup_local_detail,
-            sizeText = stringResource(R.string.recording_setup_mb, 639),
+            titleRes = Res.string.recording_setup_local,
+            detailRes = Res.string.recording_setup_local_detail,
+            sizeText = stringResource(Res.string.recording_setup_mb, 639),
             checked = false,
         ),
     )
     val subtitleMaxLines = if (LocalDensity.current.fontScale > 1f) 2 else 1
     RefinePrototypeFrame(InfinityThemeMode.DARK) {
         InfinityPageLayout(
-            title = stringResource(R.string.recording_setup_title),
+            title = stringResource(Res.string.recording_setup_title),
             onBack = {},
             scrollable = false,
             bodyPadding = PaddingValues(),
@@ -260,11 +282,11 @@ fun RecordingSetupRefineDarkPreview() {
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
                         Text(
-                            text = stringResource(R.string.recording_setup_title),
+                            text = stringResource(Res.string.recording_setup_title),
                             style = MaterialTheme.typography.headlineSmall,
                         )
                         InfinitySectionFooterCard(
-                            text = stringResource(R.string.recording_setup_intro),
+                            text = stringResource(Res.string.recording_setup_intro),
                             maxLines = 3,
                         )
                     }
@@ -309,7 +331,7 @@ fun RecordingSetupRefineDarkPreview() {
                                                     color = MaterialTheme.colorScheme.primaryContainer,
                                                 ) {
                                                     Text(
-                                                        text = stringResource(R.string.recording_setup_recommended),
+                                                        text = stringResource(Res.string.recording_setup_recommended),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -344,7 +366,7 @@ fun RecordingSetupRefineDarkPreview() {
                         }
                     }
                     InfinitySectionFooterCard(
-                        text = stringResource(R.string.recording_setup_privacy),
+                        text = stringResource(Res.string.recording_setup_privacy),
                         maxLines = 3,
                     )
                     Row(
@@ -353,12 +375,12 @@ fun RecordingSetupRefineDarkPreview() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         InfinityPillButton(
-                            text = stringResource(R.string.recording_setup_skip),
+                            text = stringResource(Res.string.recording_setup_skip),
                             onClick = {},
                             tone = InfinityPillTone.NEUTRAL,
                         )
                         InfinityPillButton(
-                            text = stringResource(R.string.recording_setup_download, 267),
+                            text = stringResource(Res.string.recording_setup_download, 267),
                             onClick = {},
                             tone = InfinityPillTone.PRIMARY,
                             icon = Icons.Rounded.Download,

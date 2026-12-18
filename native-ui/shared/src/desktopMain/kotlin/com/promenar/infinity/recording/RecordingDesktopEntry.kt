@@ -29,10 +29,8 @@ import com.promenar.infinity.resources.desktop_recording_mic_denied_desc
 import com.promenar.infinity.resources.desktop_recording_mic_denied_title
 import com.promenar.infinity.resources.desktop_recording_mic_open_settings
 import com.promenar.infinity.resources.desktop_recording_mic_recheck
-import com.promenar.infinity.resources.recording_capture_failed
-import com.promenar.infinity.resources.recording_mode_raw
-import com.promenar.infinity.resources.recording_play_failed
-import com.promenar.infinity.resources.recording_route_unavailable
+import com.promenar.infinity.resources.recording_export_audio_action_m4a
+import com.promenar.infinity.resources.recording_export_audio_action_wav
 import com.promenar.infinity.resources.session_export_failed
 import com.promenar.infinity.resources.session_export_save_failed
 import com.promenar.infinity.resources.session_export_saved
@@ -53,28 +51,16 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
-private const val DESKTOP_MSG_PERMISSION_DENIED = -101
-private const val DESKTOP_MSG_PLAY_FAILED = -102
-private const val DESKTOP_MSG_MODE_RAW = -103
-private const val DESKTOP_MSG_ROUTE_UNAVAILABLE = -104
-
 private val DesktopExportFormats = listOf(
     SessionExportFormat.MARKDOWN,
     SessionExportFormat.TXT,
 )
 
-internal actual fun recordingUiMessageCode(message: RecordingUiMessage): Int = when (message) {
-    RecordingUiMessage.PERMISSION_DENIED -> DESKTOP_MSG_PERMISSION_DENIED
-    RecordingUiMessage.PLAY_FAILED -> DESKTOP_MSG_PLAY_FAILED
-    RecordingUiMessage.MODE_RAW -> DESKTOP_MSG_MODE_RAW
-    RecordingUiMessage.ROUTE_UNAVAILABLE -> DESKTOP_MSG_ROUTE_UNAVAILABLE
-}
-
 @Composable
-internal actual fun recordingMessageText(code: Int): String {
+internal actual fun recordingPlatformMessageTextOverride(code: Int): String? {
     val isZh = rememberRecordingLocale().language.equals("zh", ignoreCase = true)
     return when (code) {
-        DESKTOP_MSG_PERMISSION_DENIED -> if (isZh) {
+        recordingUiMessageCode(RecordingUiMessage.PERMISSION_DENIED) -> if (isZh) {
             "未获得麦克风权限，请前往「系统设置 → 隐私与安全性 → 麦克风」允许 Infinity Deck 访问麦克风后重试。"
         } else {
             "Microphone permission is required. Open System Settings → Privacy & Security → Microphone and allow Infinity Deck."
@@ -84,13 +70,7 @@ internal actual fun recordingMessageText(code: Int): String {
         } else {
             "Couldn't start recording. Check your microphone and allow Infinity Deck in System Settings → Privacy & Security → Microphone."
         }
-        DESKTOP_MSG_PLAY_FAILED -> stringResource(Res.string.recording_play_failed)
-        DESKTOP_MSG_MODE_RAW -> stringResource(Res.string.recording_mode_raw)
-        DESKTOP_MSG_ROUTE_UNAVAILABLE -> stringResource(Res.string.recording_route_unavailable)
-        else -> {
-            val resource = recordingMessageResource(code)
-            if (resource != null) stringResource(resource) else stringResource(Res.string.recording_capture_failed)
-        }
+        else -> null
     }
 }
 
@@ -315,6 +295,7 @@ internal fun RecordingDesktopEntry(
     var exportEstimate by remember { mutableStateOf<SessionExportEstimate?>(null) }
     var exportEstimating by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var exportingLabel by remember { mutableStateOf<String?>(null) }
     var exportError by remember { mutableStateOf<String?>(null) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
     val savedPaths = remember { mutableStateMapOf<String, String>() }
@@ -330,7 +311,8 @@ internal fun RecordingDesktopEntry(
     val saveAsLabel = if (isZh) "另存为" else "Save As"
     val saveAndRevealLabel = if (isZh) "保存并访达显示" else "Save & Reveal"
     val revealFinderLabel = if (isZh) "在访达中显示" else "Show in Finder"
-    val exportWavLabel = if (isZh) "导出 WAV 音频" else "Export WAV Audio"
+    val exportM4aLabel = stringResource(Res.string.recording_export_audio_action_m4a)
+    val exportWavLabel = stringResource(Res.string.recording_export_audio_action_wav)
 
     DisposableEffect(exporter, playback) {
         onDispose {
@@ -344,6 +326,7 @@ internal fun RecordingDesktopEntry(
             exportJob?.cancel()
             exportJob = null
             exporting = false
+            exportingLabel = null
             exportSessionId = null
         }
     }
@@ -388,15 +371,16 @@ internal fun RecordingDesktopEntry(
         }
     }
 
-    fun exportWavFor(session: RecordingSession, revealAfterSave: Boolean = false) {
+    fun exportAudioFor(session: RecordingSession, format: RecordingExportFormat, revealAfterSave: Boolean = false) {
         if (exporting) return
         exportJob?.cancel()
         exportError = null
         exporting = true
+        exportingLabel = format.extension.uppercase()
         exportJob = scope.launch {
             var staged: RecordingExportResult? = null
             try {
-                staged = exporter.exportWav(session, controller.store.audio(session.id))
+                staged = exporter.export(session, format, RecordingExportScope.RAW_ONLY)
                 val file = staged.files.single()
                 val destination = withContext(Dispatchers.IO) {
                     platformActions.saveFile(file.displayName, file.mimeType)
@@ -417,6 +401,7 @@ internal fun RecordingDesktopEntry(
             } finally {
                 staged?.let(exporter::release)
                 exporting = false
+                exportingLabel = null
             }
         }
     }
@@ -426,6 +411,7 @@ internal fun RecordingDesktopEntry(
         exportJob?.cancel()
         exportError = null
         exporting = true
+        exportingLabel = null
         exportJob = scope.launch {
             var staged: RecordingExportResult? = null
             try {
@@ -450,13 +436,14 @@ internal fun RecordingDesktopEntry(
             } finally {
                 staged?.let(exporter::release)
                 exporting = false
+                exportingLabel = null
             }
         }
     }
 
     fun revealExistingOrExport(session: RecordingSession) {
         val saved = savedPaths[session.id]
-        val audioFile = controller.store.audio(session.id).takeIf { session.audioBytes > 0L }
+        val audioFile = controller.playableAudioFile(session)
         val fmt = exportFormat
         val sc = effectiveExportScope
         scope.launch {
@@ -496,7 +483,7 @@ internal fun RecordingDesktopEntry(
             if (authStatus == MacMicrophoneAuthStatus.DENIED || authStatus == MacMicrophoneAuthStatus.RESTRICTED) {
                 micPermissionDialogSessionId = id
                 micPermissionDialogVisible = true
-                controller.report(DESKTOP_MSG_PERMISSION_DENIED)
+                controller.report(recordingUiMessageCode(RecordingUiMessage.PERMISSION_DENIED))
                 return@launch
             }
             val hasDevice = withContext(Dispatchers.IO) {
@@ -558,17 +545,36 @@ internal fun RecordingDesktopEntry(
         onLocalModels = { currentOnLocalModels() },
         showModelSettingsRow = true,
         extraActionRows = { session, dismiss ->
-            if (session.audioBytes > 0L && !session.captureRollbackPending) {
+            val availability = remember(
+                session.id,
+                session.audioBytes,
+                session.audio.audioRevision,
+                session.audio.representationRevision,
+                session.captureRollbackPending,
+            ) {
+                controller.audioExportAvailability(session)
+            }
+            if (!session.captureRollbackPending && availability.canExportM4a) {
                 RecordingDialogRow(
-                    title = exportWavLabel,
+                    title = exportM4aLabel,
                     onClick = {
                         dismiss()
-                        exportWavFor(session, revealAfterSave = true)
+                        exportAudioFor(session, RecordingExportFormat.M4A, revealAfterSave = true)
                     },
                     icon = Icons.Rounded.GraphicEq,
                 )
             }
-            val hasLocalArtifact = savedPaths[session.id] != null || session.audioBytes > 0L
+            if (!session.captureRollbackPending && availability.canExportWav) {
+                RecordingDialogRow(
+                    title = exportWavLabel,
+                    onClick = {
+                        dismiss()
+                        exportAudioFor(session, RecordingExportFormat.WAV, revealAfterSave = true)
+                    },
+                    icon = Icons.Rounded.GraphicEq,
+                )
+            }
+            val hasLocalArtifact = savedPaths[session.id] != null || availability.wavFile != null || availability.m4aFile != null
             if (hasLocalArtifact) {
                 RecordingDialogRow(
                     title = revealFinderLabel,
@@ -616,7 +622,15 @@ internal fun RecordingDesktopEntry(
     }
 
     if (exportSession != null && !exportActive) {
-        val canExportWav = exportSession.audioBytes > 0L && !exportSession.captureRollbackPending
+        val audioState = remember(
+            exportSession.id,
+            exportSession.audioBytes,
+            exportSession.audio.audioRevision,
+            exportSession.audio.representationRevision,
+            exportSession.captureRollbackPending,
+        ) {
+            recordingAudioExportState(exportSession, controller.audioExportAvailability(exportSession))
+        }
         RecordingExportSheet(
             state = RecordingExportSheetState(
                 visible = true,
@@ -631,6 +645,7 @@ internal fun RecordingDesktopEntry(
                 estimating = exportEstimating,
                 exporting = exporting,
                 error = exportError,
+                exportingLabel = exportingLabel,
             ),
             onDismiss = {
                 if (!exporting) {
@@ -652,14 +667,14 @@ internal fun RecordingDesktopEntry(
                 exportJob?.cancel()
                 exportJob = null
                 exporting = false
+                exportingLabel = null
             },
             availableFormats = DesktopExportFormats,
             saveLabel = saveAsLabel,
             shareLabel = saveAndRevealLabel,
             shareIcon = Icons.Rounded.FolderOpen,
-            extraActionLabel = if (canExportWav) exportWavLabel else null,
-            extraActionIcon = if (canExportWav) Icons.Rounded.GraphicEq else null,
-            onExtraAction = if (canExportWav) ({ exportWavFor(exportSession, revealAfterSave = true) }) else null,
+            audioExport = audioState,
+            onExportAudioSave = { format -> exportAudioFor(exportSession, format, revealAfterSave = true) },
         )
     }
 }

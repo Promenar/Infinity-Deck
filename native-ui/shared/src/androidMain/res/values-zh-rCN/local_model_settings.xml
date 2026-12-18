@@ -38,4 +38,14 @@
     <string name="local_models_show_library">查看模型库</string>
     <string name="local_models_unload">卸载模型</string>
     <string name="local_models_load_failed">无法加载模型。</string>
+    <string name="local_models_download_failed">模型下载或摘要校验失败</string>
+    <string name="local_models_import_failed">无法导入本地模型</string>
+    <string name="local_models_locked">请先解除已固定的对话模型版本，或重新导入匹配文件</string>
+    <string name="local_models_pin_failed">无法固定模型版本</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="local_models_revision">校验值 · %1$s</string>
+    <string name="local_models_pin_model">固定用于录音整理</string>
+    <string name="local_models_recording_model">录音整理模型</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
+    <string name="local_models_download_details">%1$s · %2$s · %3$s</string>
 </resources>

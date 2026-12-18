@@ -1,6 +1,5 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.R
 import com.promenar.infinity.recording.contracts.RecordingModelIntegrityException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -213,7 +212,7 @@ class RecordingSpeakerModelTest {
             }
             val integrityMgr = RecordingSpeakerModelManager(fIntegrity.root, fIntegrity.scope, tamperedDownload, fIntegrity.spec) { Long.MAX_VALUE }
             integrityMgr.start()
-            assertEquals(RecordingAsrModelState.Failed(R.string.recording_speaker_integrity), done(integrityMgr, fIntegrity))
+            assertEquals(RecordingAsrModelState.Failed(RecordingMessage.SPEAKER_INTEGRITY.code), done(integrityMgr, fIntegrity))
             assertFalse(File(fIntegrity.root, ".download").exists())
             assertNull(integrityMgr.installed())
         } finally { fIntegrity.close() }
@@ -229,7 +228,7 @@ class RecordingSpeakerModelTest {
             }
             val storageMgr = RecordingSpeakerModelManager(fStorage.root, fStorage.scope, unusedDownload, fStorage.spec) { 0L }
             storageMgr.start()
-            assertEquals(RecordingAsrModelState.Failed(R.string.recording_speaker_storage), done(storageMgr, fStorage))
+            assertEquals(RecordingAsrModelState.Failed(RecordingMessage.SPEAKER_STORAGE.code), done(storageMgr, fStorage))
         } finally { fStorage.close() }
 
         // 3) 主源与兜底均网络异常映射为 recording_speaker_network
@@ -243,7 +242,7 @@ class RecordingSpeakerModelTest {
             }
             val networkMgr = RecordingSpeakerModelManager(fNetwork.root, fNetwork.scope, failingDownload, fNetwork.spec) { Long.MAX_VALUE }
             networkMgr.start()
-            assertEquals(RecordingAsrModelState.Failed(R.string.recording_speaker_network), done(networkMgr, fNetwork))
+            assertEquals(RecordingAsrModelState.Failed(RecordingMessage.SPEAKER_NETWORK.code), done(networkMgr, fNetwork))
         } finally { fNetwork.close() }
 
         // 4) ModelDownloadIntegrityException 直抛同样清理 .download
@@ -261,7 +260,7 @@ class RecordingSpeakerModelTest {
             }
             val directMgr = RecordingSpeakerModelManager(fDirectIntegrity.root, fDirectIntegrity.scope, directBad, fDirectIntegrity.spec) { Long.MAX_VALUE }
             directMgr.start()
-            assertEquals(RecordingAsrModelState.Failed(R.string.recording_speaker_integrity), done(directMgr, fDirectIntegrity))
+            assertEquals(RecordingAsrModelState.Failed(RecordingMessage.SPEAKER_INTEGRITY.code), done(directMgr, fDirectIntegrity))
             assertFalse(File(fDirectIntegrity.root, ".download").exists())
         } finally { fDirectIntegrity.close() }
     }

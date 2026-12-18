@@ -8,7 +8,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.espresso.Espresso.pressBack
 import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_entry
 import com.promenar.infinity.ui.theme.InfinityTheme
+import org.jetbrains.compose.resources.stringResource
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -18,13 +21,14 @@ class LibraryAddMenuTest {
 
     @Test
     fun addMenuDismissesAndDispatchesExactlyTheSelectedAction() {
-        val actions = mutableListOf<Int>()
-        val record = R.string.recording_entry
-        val importFiles = R.string.library_add_import
-        val note = R.string.library_note_title
+        val actions = mutableListOf<String>()
+        lateinit var record: String
+        val importFiles = rule.activity.getString(R.string.library_add_import)
+        val note = rule.activity.getString(R.string.library_note_title)
         val add = rule.activity.getString(R.string.explorer_action_add_location)
         rule.setContent {
             InfinityTheme {
+                record = stringResource(Res.string.recording_entry)
                 LibraryAddMenu(
                     onRecord = { actions.add(record) },
                     onImport = { actions.add(importFiles) },
@@ -32,7 +36,7 @@ class LibraryAddMenuTest {
                 )
             }
         }
-        fun node(label: Int) = rule.onNodeWithText(rule.activity.getString(label))
+        fun node(label: String) = rule.onNodeWithText(label)
 
         rule.onNodeWithContentDescription(add).performClick()
         node(record).assertIsDisplayed()
@@ -40,7 +44,7 @@ class LibraryAddMenuTest {
         node(note).assertIsDisplayed()
         pressBack()
         node(record).assertDoesNotExist()
-        rule.runOnIdle { assertEquals(emptyList<Int>(), actions) }
+        rule.runOnIdle { assertEquals(emptyList<String>(), actions) }
 
         listOf(record, importFiles, note).forEach { action ->
             rule.onNodeWithContentDescription(add).performClick()

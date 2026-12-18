@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 系统框架刚需词条（Manifest、前台服务通知、快捷设置磁贴、桌面快捷方式与同步默认标题）；全部 Compose 界面文案已统一至 commonMain/composeResources。 -->
+<resources>
+    <string name="recording_title">Recording</string>
+    <string name="recording_paused">Paused</string>
+    <string name="recording_notification">Tap to return to the recorder</string>
+    <string name="recording_finish">Finish and save</string>
+    <string name="recording_start">Start recording</string>
+    <string name="recording_tile_added">Quick Settings tile added</string>
+    <string name="recording_tile_already_added">Quick Settings tile is already added</string>
+    <string name="recording_tile_manual">Add from the system Quick Settings editor</string>
+    <string name="recording_tile_subtitle_idle">Tap to record</string>
+    <string name="recording_tile_subtitle_active">Recording · Tap to open</string>
+    <string name="recording_tile_subtitle_paused">Paused · Tap to open</string>
+    <string name="recording_continue_channel">Recording duration reminder</string>
+    <string name="recording_continue_title">Recorded for %1$d min. Continue?</string>
+    <string name="recording_continue_body">Recording continues automatically if you take no action.</string>
+    <string name="recording_continue_action_keep">Continue (Default)</string>
+    <string name="recording_continue_action_finish">Finish &amp; Save</string>
+    <string name="recording_default_title">Recording %1$s</string>
+    <string name="recording_voice_enroll">Enroll voiceprint</string>
+    <string name="recording_speaker_default">Speaker %1$d</string>
+</resources>
