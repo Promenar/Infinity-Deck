@@ -580,6 +580,20 @@ class TailnetBinaryTest(ApkFixtureTestCase):
                 with self.assertRaisesRegex(verify_release_apk.VerificationError, "敏感信息"):
                     verify_release_apk.scan_sensitive_content(self.make_apk(entries))
 
+    def test_allows_only_unbound_remote_home_sentinel_in_app_dex(self) -> None:
+        content = b"NOT LIKE '/home/.infinity-unbound-remote/%'\x00/home/.infinity-unbound-remote/"
+        verify_release_apk.scan_sensitive_content(self.make_apk({"classes.dex": content, "classes2.dex": content}))
+        cases = {
+            "其它用户目录": {"classes.dex": b"/home/alice/project/"},
+            "runner 构建目录": {"classes2.dex": b"/home/runner/work/"},
+            "非 dex 条目": {"assets/sync.json": b"/home/.infinity-unbound-remote/"},
+            "伪装 dex": {"assets/classes.dex": b"/home/.infinity-unbound-remote/"},
+        }
+        for label, entries in cases.items():
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(verify_release_apk.VerificationError, "敏感信息"):
+                    verify_release_apk.scan_sensitive_content(self.make_apk(entries))
+
     @staticmethod
     def _build_minimal_dex(
         *,

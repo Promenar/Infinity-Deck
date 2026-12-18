@@ -118,13 +118,16 @@ PROXY_GO_ADDRESS_ALLOWANCES = re.compile(rb"100\.64\.0\.0|10\.0\.649\.0")
 # DEX 中的专用 NO_PROXY 值只豁免这段完整的固定 CIDR 列表。
 APP_PROXY_BYPASS_SETTING = b"localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10"
 
-# 应用 dex：视觉实验室的虚构 Tailscale 设备使用固定的 100.101.7.0/24 地址（ui/lab/tailnet/LabTailnet.kt）。
-# 只对 classes*.dex 放行这一网段；其它私网与 CGNAT 地址照常报警。
+# 应用 dex：
+# 1. 视觉实验室的虚构 Tailscale 设备使用固定的 100.101.7.0/24 地址（ui/lab/tailnet/LabTailnet.kt）；
+# 2. 跨设备同步遗留远端占位路径识别使用固定的 /home/.infinity-unbound-remote/ 哨兵前缀（WorkspaceDomainApplier.kt）。
+# 只对 classes*.dex 放行这两个精确字面模式；其它私网/CGNAT 地址与用户目录路径照常报警。
 # DEX 的 TYPE_LIST 段仅存连续 uint16 类型索引（不含任何字符串或字节数组常量），在大型 DEX 中可能巧合编码出
 # 如 "10.0.0.0" 的 ASCII 字节；仅在完整校验 DEX 头、map_list 与每条 type_list 结构合法后才跳过该纯索引段。
 APP_DEX_PATTERN = re.compile(r"classes\d*\.dex\Z")
 APP_DEX_ALLOWANCES: dict[str, re.Pattern[bytes]] = {
     "私网或 CGNAT 测试地址": re.compile(rb"100\.101\.7\.\d{1,3}"),
+    "Linux 用户绝对路径": re.compile(rb"/home/\.infinity-unbound-remote/"),
 }
 DEX_MAGIC_PATTERN = re.compile(rb"dex\n0[34]\d\x00")
 DEX_HEADER_SIZE = 0x70
