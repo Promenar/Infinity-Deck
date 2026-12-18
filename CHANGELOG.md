@@ -14,6 +14,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.133.0-beta] - 2026-12-18
+
+- **离线录音中文自动同音纠偏与多源三层渐进热词智能导入（Android + macOS 双端共享，Room 保持 v42 零迁移）**：
+  - **离线中文自动同音纠偏引擎**：内置 20,992 汉字无调拼音表（`hanzi_pinyin_v1.bin`，43,736 字节，覆盖 108 常见多音字），新增 `ChinesePinyinTable` 与 `RecordingHotwordHomophoneCorrector`；导入热词无需手写 `=` 别名映射，系统自动对 2 字及以上中文热词执行精确同音匹配，并对 3 字及以上中文热词启用受控首尾音模糊纠偏，自动衔接流式 X-ASR 与 SenseVoice 二阶段转写结果。
+  - **三层渐进提取引擎与零宿主耦合接缝**：新增 `RecordingHotwordSourceSeam`（文档提取/资料库/知识图谱零宿主耦合接口，便于后续独立录音转写 App 拆分）、`RecordingHotwordExtractor`（L1 结构化词表即时解析 + L2 非结构化正文启发式提取与纯链接告警 + L3 按需接入 AI `RecordingTextTask.HOTWORD_EXTRACTION` 结构化 JSON 提炼与推理标签容错解析）以及 `InfinityRecordingHotwordSourceGateway`（支持解析 TXT/MD/CSV/HTML/PDF/Word、列出资料库文档及零成本一键导入知识图谱实体）。
+  - **双端统一多源导入交互、桌面拖放与 Android 外部「分享」直达**：重构双端热词库导入弹窗为「第 1 步来源选择（粘贴/文件与资料库/图谱实体）→ 第 2 步分组候选勾选与原地按需 AI 提炼」双步流程，热词库列表右对齐展示「中文自动同音纠偏」状态并在桌面端支持原生拖拽文件导入；Android 系统分享入口 `ShareImportSheet` 新增第 5 目标「录音热词库（`ShareTargetKind.RecordingHotwords`）」，支持从外部笔记/网盘/文档应用分享文件或正文直达统一候选审核弹窗（更新 9 张录音与分享截图基线）。
+- **修复硅基流动等 OpenAI 兼容服务端空白可选字段导致初始化校验失败**：
+  - 修复 `GenericModelsEnvelopeParser` 严格拒绝 `GET /v1/models` 响应中 `"owned_by": ""` 等空白可选描述字段的问题，消除硅基流动新版密钥与同类兼容端点在首次引导连接阶段误报「服务返回非预期响应」的阻塞故障。
+- **发行 APK 敏感扫描白名单同步**：
+  - 在 `scripts/verify-release-apk.py` 的 `APP_DEX_ALLOWANCES` 登记遗留跨端工作区清理哨兵路径 `/home/.infinity-unbound-remote/` 并补充回归测试，确保侧载发行校验稳定通过。
+
 ## [0.132.0-beta] - 2026-12-18
 
 - **录音听写技术栈升级一期（M1A/M1B/M1C，Android + macOS 双端共享，Room 保持 v42 零迁移）**：

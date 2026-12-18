@@ -14,7 +14,7 @@
 
 ---
 
-> 当前源码版本为 `v0.132.0-beta`（375，macOS `1.132.0`）。本版升级双端离线录音基础链路（升级语音识别运行时至 Sherpa-ONNX 2.0.4、原生 48kbps M4A 音频归档、0.75×–2× 流式倍速回听、双端对称 WAV/M4A 导出、Android 长录音中断与蓝牙断连安全暂停恢复及双端 UI 壳合一），并重构剧场房间列表为通栏三层剧目卡与横向叠层头像。[Android 工作台](docs/guide/workspace-craft.md#android-工作台) 与 [macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 继续共享计划时间线、作业检视、产物版本回看、⌘K 快速查找与免批准宿主命令执行。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本为 `v0.133.0-beta`（376，macOS `1.133.0`）。本版新增离线录音中文自动同音纠偏与多源三层渐进热词智能导入（支持粘贴、TXT/MD/CSV/HTML/PDF/Word、资料库文档、知识图谱实体一键导入、桌面原生拖放及 Android 外部应用系统分享直达，按需结合 AI 提炼专有名词），并修复硅基流动等兼容服务商空白字段导致初始化连接失败的问题；延续双端离线录音流式倍速回听与 48kbps M4A 归档、剧场通栏剧目卡，[Android 工作台](docs/guide/workspace-craft.md#android-工作台) 与 [macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 继续共享计划时间线、作业检视、产物版本回看、⌘K 快速查找与免批准宿主命令执行。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
 
 ## 它能为你做什么
 
@@ -86,7 +86,7 @@ Infinity Deck 不是又一个把聊天接口套壳进手机的客户端。它把
 - **完整性校验**：
 
 ```bash
-sha256sum infinity-v0.116.6-beta.apk
+sha256sum infinity-v0.133.0-beta.apk
 ```
 
 安装后进入首次引导，配置任一模型服务商（支持 OpenAI、Anthropic、Gemini、DeepSeek、智谱、MiniMax、OpenRouter 一键 OAuth 登录或自托管兼容端点）即可开始使用。详细渠道差异与迁移方法见 [安装、升级与数据迁移](docs/guide/install-and-upgrade.md)。
