@@ -5,6 +5,11 @@ import com.promenar.infinity.platform.LegacyImageUri
 import com.promenar.infinity.recording.contracts.RecordingArchivePolicy
 import com.promenar.infinity.recording.contracts.RecordingAudioAvailability
 import com.promenar.infinity.recording.contracts.RecordingAudioFormat
+import com.promenar.infinity.recording.contracts.RecordingHotwordCandidate
+import com.promenar.infinity.recording.contracts.RecordingHotwordDocumentReader
+import com.promenar.infinity.recording.contracts.RecordingHotwordExtractionResult
+import com.promenar.infinity.recording.contracts.RecordingHotwordKnowledgeSource
+import com.promenar.infinity.recording.contracts.RecordingKnowledgeDocumentSummary
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 import java.io.OutputStream
@@ -36,6 +41,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
 internal data class RecordingScreenState(
@@ -133,6 +139,8 @@ internal class RecordingController(
     private val openLegacyOutput: ((LegacyImageUri) -> OutputStream)? = null,
     private val archiveCoordinator: RecordingAudioArchiveCoordinator? = null,
     private val captureResilience: RecordingCaptureResilienceBridge? = null,
+    private val hotwordDocumentReader: RecordingHotwordDocumentReader? = null,
+    private val hotwordKnowledgeSource: RecordingHotwordKnowledgeSource? = null,
 ) {
     val captureState: StateFlow<RecordingCaptureState> =
         captureResilience?.captureState ?: MutableStateFlow<RecordingCaptureState>(RecordingCaptureState.Idle).asStateFlow()
@@ -1171,6 +1179,113 @@ internal class RecordingController(
         hotwordStore.write(entries)
         _hotwords.value = entries
     }
+
+    val hasKnowledgeHotwordSource: Boolean get() = hotwordKnowledgeSource != null
+    val canReadHotwordFiles: Boolean get() = hotwordDocumentReader != null
+
+    fun hotwordAiTargetLabel(): String? = model.aiExtractionTargetLabel()
+
+    suspend fun readHotwordFileText(file: File, maxChars: Int = 80_000): String =
+        checkNotNull(hotwordDocumentReader) { "当前宿主未接入热词文件读取" }.readText(file, maxChars)
+
+    fun extractHotwordsOffline(raw: String, sourceLabel: String? = null): RecordingHotwordExtractionResult =
+        RecordingHotwordExtractor.extractOffline(raw, _hotwords.value, sourceLabel)
+
+    suspend fun extractHotwordsWithAi(raw: String, sourceLabel: String? = null): RecordingHotwordExtractionResult =
+        withContext(Dispatchers.IO) {
+            state.first { it.ready }
+            model.extractHotwords(raw, _hotwords.value, sourceLabel)
+        }
+
+    suspend fun listKnowledgeDocumentsForHotwords(): List<RecordingKnowledgeDocumentSummary> =
+        hotwordKnowledgeSource?.listDocuments().orEmpty()
+
+    suspend fun countKnowledgeGraphEntitiesForHotwords(): Int =
+        hotwordKnowledgeSource?.loadGraphEntities().orEmpty().size
+
+    suspend fun loadKnowledgeGraphHotwords(
+        documentIds: List<String>? = null,
+        sourceLabel: String? = null,
+    ): RecordingHotwordExtractionResult {
+        state.first { it.ready }
+        val candidates = hotwordKnowledgeSource?.loadGraphEntities(documentIds).orEmpty()
+        return RecordingHotwordExtractionResult(
+            candidates = markExistingGraphHotwords(candidates, _hotwords.value),
+            detectedStructuredList = false,
+            sourceLabel = sourceLabel,
+        )
+    }
+
+    suspend fun extractKnowledgeDocumentsHotwords(
+        documentIds: List<String>,
+        sourceLabel: String? = null,
+    ): Pair<String, RecordingHotwordExtractionResult> = withContext(Dispatchers.IO) {
+        require(documentIds.isNotEmpty()) { "请先选择资料文档" }
+        state.first { it.ready }
+        val source = checkNotNull(hotwordKnowledgeSource) { "当前宿主未接入热词资料库" }
+        val graph = source.loadGraphEntities(documentIds)
+        val rawText = source.readDocumentsText(documentIds)
+        val existing = _hotwords.value
+        val offline = RecordingHotwordExtractor.extractOffline(rawText, existing, sourceLabel)
+        val graphCandidates = markExistingGraphHotwords(graph, existing)
+        val candidates = (graphCandidates + offline.candidates).distinctBy { it.text.trim().lowercase(Locale.ROOT) }
+        rawText to offline.copy(
+            candidates = candidates,
+            detectedLinksOnly = offline.detectedLinksOnly && graphCandidates.isEmpty(),
+        )
+    }
+
+    private fun markExistingGraphHotwords(
+        candidates: List<RecordingHotwordCandidate>,
+        existing: List<RecordingHotword>,
+    ): List<RecordingHotwordCandidate> {
+        val names = existing.mapTo(mutableSetOf()) { it.text.trim().lowercase(Locale.ROOT) }
+        return candidates.distinctBy { it.text.trim().lowercase(Locale.ROOT) }.map { candidate ->
+            val alreadyExists = candidate.text.trim().lowercase(Locale.ROOT) in names
+            candidate.copy(alreadyExists = alreadyExists, selected = candidate.selected && !alreadyExists)
+        }
+    }
+
+    suspend fun importHotwordCandidates(candidates: List<RecordingHotwordCandidate>): RecordingHotwordImport? =
+        withContext(Dispatchers.IO) {
+            state.first { it.ready }
+            lock.withLock {
+                val entries = _hotwords.value.toMutableList()
+                val names = entries.mapTo(mutableSetOf()) { it.text.lowercase(Locale.ROOT) }
+                var added = 0
+                var existing = 0
+                var invalid = 0
+                for (candidate in candidates) {
+                    if (!candidate.selected || candidate.alreadyExists) continue
+                    val entry = try {
+                        require(candidate.text.none(Char::isISOControl) && candidate.spoken.none(Char::isISOControl))
+                        RecordingHotwordPolicy.normalize(
+                            RecordingHotword(UUID.randomUUID().toString(), candidate.text, candidate.spoken),
+                        )
+                    } catch (_: IllegalArgumentException) {
+                        invalid++
+                        continue
+                    }
+                    val key = entry.text.lowercase(Locale.ROOT)
+                    when {
+                        key in names -> existing++
+                        entries.size >= RecordingHotwordPolicy.MAX_LIBRARY -> invalid++
+                        else -> {
+                            entries.add(entry)
+                            names.add(key)
+                            added++
+                        }
+                    }
+                }
+                try {
+                    if (added > 0) writeHotwords(entries)
+                    RecordingHotwordImport(added, existing, invalid)
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    null
+                }
+            }
+        }
 
     /** 返回可显示的错误，表单只在持久化成功后关闭。 */
     suspend fun saveHotword(entry: RecordingHotword): Int? = withContext(Dispatchers.IO) {

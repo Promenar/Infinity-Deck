@@ -12,6 +12,8 @@ import com.promenar.infinity.data.local.inference.RecordingModelInstaller
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.protocol.LocalProtocol
+import com.promenar.infinity.recording.host.InfinityRecordingHotwordDocumentReader
+import com.promenar.infinity.recording.host.InfinityRecordingHotwordKnowledgeSource
 import com.promenar.infinity.recording.host.InfinityRecordingLogger
 import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +129,16 @@ internal fun RecordingController(
         openLegacyOutput = { destination -> requireNotNull(app.contentResolver.openOutputStream(destination, "wt")) },
         archiveCoordinator = archiveCoordinator ?: RecordingAudioArchiveCoordinator(store, AndroidRecordingAudioArchiver()),
         captureResilience = resolvedResilience,
+        hotwordDocumentReader = InfinityRecordingHotwordDocumentReader(),
+        hotwordKnowledgeSource = InfinityRecordingHotwordKnowledgeSource(
+            fileDao = { app.database.fileEntryDao() },
+            kgNodeDao = { app.database.kgNodeDao() },
+            ensureRoot = {
+                app.startupState.first { it == BackupStartupState.Ready }
+                app.globalKnowledgeWorkspaceProvisioner.ensureRoot()
+            },
+            cacheDirectory = { app.cacheDir },
+        ),
     )
 }
 

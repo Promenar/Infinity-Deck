@@ -104,6 +104,7 @@ import com.promenar.infinity.recording.RecordingLibraryBackend
 import com.promenar.infinity.recording.RecordingMaintenanceGate
 import com.promenar.infinity.recording.RecordingMaintenanceLease
 import com.promenar.infinity.recording.RecordingStore
+import com.promenar.infinity.recording.host.InfinityRecordingHotwordKnowledgeSource
 import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
 import java.io.File
@@ -514,6 +515,15 @@ class DesktopAppGraph private constructor(
                         }
                     },
                     cloudProtocol = { providerRouter.createProtocol(it, "recording") },
+                    hotwordKnowledgeSource = InfinityRecordingHotwordKnowledgeSource(
+                        fileDao = { database.fileEntryDao() },
+                        kgNodeDao = { database.kgNodeDao() },
+                        ensureRoot = {
+                            backupRuntime.state.first { it == BackupStartupState.Ready }
+                            ensureLibraryRoot()
+                        },
+                        cacheDirectory = { platformPaths.cacheDir },
+                    ),
                 )
             },
         )

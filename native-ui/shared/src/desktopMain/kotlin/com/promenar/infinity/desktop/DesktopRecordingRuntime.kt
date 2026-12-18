@@ -12,10 +12,12 @@ import com.promenar.infinity.platform.PlatformPaths
 import com.promenar.infinity.recording.*
 import com.promenar.infinity.recording.contracts.RecordingAudioArchiveLocator
 import com.promenar.infinity.recording.contracts.RecordingAudioFormat
+import com.promenar.infinity.recording.contracts.RecordingHotwordKnowledgeSource
 import com.promenar.infinity.recording.contracts.RecordingLibraryGateway
 import com.promenar.infinity.recording.contracts.RecordingModelAssetGateway
 import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
 import com.promenar.infinity.recording.host.InfinityRecordingLogger
+import com.promenar.infinity.recording.host.InfinityRecordingHotwordDocumentReader
 import com.promenar.infinity.recording.host.InfinityRecordingModelAssetGateway
 import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
 import com.promenar.infinity.recording.host.RecordingAsrHttpDownload
@@ -44,6 +46,7 @@ internal class DesktopRecordingRuntime(
     cloudProtocol: (ResolvedProviderModel) -> LlmProtocol = { error("未配置录音整理协议") },
     localModel: () -> SlotState? = { null },
     localProtocol: (String, String) -> LlmProtocol = { _, _ -> error("未配置本地录音整理协议") },
+    hotwordKnowledgeSource: RecordingHotwordKnowledgeSource? = null,
 ) : AutoCloseable {
     private val libraryFiles = DesktopRecordingLibraryFiles(paths)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -127,6 +130,8 @@ internal class DesktopRecordingRuntime(
             assessHardware = { RecordingHardwareAdvisor.assess(desktopRecordingHardwareMetrics()) },
         ),
         archiveCoordinator = archiveCoordinator,
+        hotwordDocumentReader = InfinityRecordingHotwordDocumentReader(),
+        hotwordKnowledgeSource = hotwordKnowledgeSource,
     )
 
     suspend fun shutdown() {
