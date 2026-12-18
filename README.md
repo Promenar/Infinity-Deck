@@ -14,7 +14,7 @@
 
 ---
 
-> 当前源码版本为 `v0.131.0-beta`（374）。[Android 工作台](docs/guide/workspace-craft.md#android-工作台) 在一页展示计划和作业，可回看产物版本、将文件加入草稿。内屏和平板支持拖动分隔条和固定分组。全屏窗口从左上角关闭，右侧保留完成、保存和常用工具。[macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 1.130.0 的任务页直接显示最多六步计划，完成后保留一行供回看。智能体可以使用系统 SSH 配置。免批准时本机命令按当前 Mac 账户权限执行，按风险审批时可为单条命令申请宿主权限。可用 ⌘K 切换会话和面板，在任务页展开作业输出，一次选择图片和文档加入草稿，也可从文件面板拖入草稿，在对话里比较网页产物。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本为 `v0.132.0-beta`（375，macOS `1.132.0`）。本版升级双端离线录音基础链路（升级语音识别运行时至 Sherpa-ONNX 2.0.4、原生 48kbps M4A 音频归档、0.75×–2× 流式倍速回听、双端对称 WAV/M4A 导出、Android 长录音中断与蓝牙断连安全暂停恢复及双端 UI 壳合一），并重构剧场房间列表为通栏三层剧目卡与横向叠层头像。[Android 工作台](docs/guide/workspace-craft.md#android-工作台) 与 [macOS 桌面工作台](docs/guide/workspace-craft.md#桌面工作台) 继续共享计划时间线、作业检视、产物版本回看、⌘K 快速查找与免批准宿主命令执行。[从源码构建 Apple Silicon 版本](docs/guide/development.md#macos-桌面构建)。
 
 ## 它能为你做什么
 

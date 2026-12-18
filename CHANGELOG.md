@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.132.0-beta] - 2026-12-18
+
+- **录音听写技术栈升级一期（M1A/M1B/M1C，Android + macOS 双端共享，Room 保持 v42 零迁移）**：
+  - **存储统一、帧级流式读取与运行时升级（M1A）**：统一 Android 录音存储根目录为 `filesDir/recording-sessions`（保留旧目录无缝迁移）；引入帧级（`Long`）音频契约、`WavRecordingAudioReader` 流式解码、`envelope.json` 波形包络持久化缓存与 `RecordingAudioLeaseManager`；退役冗余的 `DesktopRecordingService`，收口 `RecordingActivityMonitor` / `RecordingMaintenanceGate`；双端升级 Sherpa-ONNX `v2.0.1` → `v2.0.4`（Android AAR + macOS `arm64` JVM/JNI）并落地 `RecordingHotwordFormatter`。
+  - **双端 M4A 48kbps 原子归档、Android 长录韧性与双端倍速流式回放（M1B）**：Android 通过 `MediaCodec`/`MediaMuxer`、macOS 通过 `libmacaudio.dylib` AudioToolbox `ExtAudioFile`（关闭默认 24 KiB 保留头以对齐压缩率）实现原生 M4A 48kbps AAC-LC 压缩与四阶段防崩溃原子归档 `RecordingAudioArchiveCoordinator`（默认保留原音频，并将 `recording_defaults.archive_policy` 登记为本机偏好不进入跨端备份）；Android 新增普通权限 `MODIFY_AUDIO_SETTINGS`（零新增危险/通话/蓝牙运行时权限），实现来电、音频焦点丢失、系统静音、音频服务失效与蓝牙断连四路自动安全暂停与原地前台恢复；双端替换 `Clip` 全内存回放为流式倍速播放（Android Media3 `ExoPlayer`、macOS `AVAudioEngine` + `AVAudioUnitTimePitch` JNI + `StreamingSourceDataLineBackend` 兜底，支持 `0.75×–2.0×` 变速播放与 8 小时稀疏 WAV `< 128 MiB` 堆压测）。
+  - **宿主解耦、双端 UI 壳合一与四项界面增量（M1C）**：抽出五条宿主接缝接口隔离录音核心外部耦合；将 Android `RecordingActivity` 收薄为复用共享 `RecordingContent` 的 `RecordingUiHost`，删除 12 份重复 `recording*.xml` 镜像与 `RecordingMessagesAndroid.kt` 统一收口 `commonMain/composeResources`；新增播放器倍速胶囊、录音设置「音频归档」三档策略、零高度跳变原地录音中断/蓝牙恢复与设备选择，以及双端对称的 WAV/M4A 音频导出入口。
+- **剧场房间列表通栏三层剧目卡重构（Android + macOS 双端共享）**：重构 `TheaterHubScreen`、`TheaterRoomCardBackdrop` 与 `TheaterUiPrimitives`，消除左侧 48dp 头像列与隐形 48dp 更多按钮撑高导致的标题截断与视觉倾斜；改为通栏完整标题 + 等宽时间/呼吸「演绎中」行、两行剧情摘录、底部横向叠层头像（最多 4 槽）与右侧等宽在场人数；桌面支持悬停/聚焦原地切换 24dp 更多按钮与右键菜单，浅色立绘背景加强水平阅读遮罩，移除冗余「全部剧场」小标题与非空底部提示。
+
 ## [0.131.0-beta] - 2026-12-17
 
 - Android 任务面板合并计划、子代理、会话作业、定时任务及最近产物。计划可展开目标和全部步骤，完成后仍能回看。折叠屏内屏和平板可调节栏宽、固定分组。
