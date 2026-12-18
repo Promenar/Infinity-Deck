@@ -2,12 +2,16 @@ package com.promenar.infinity.data.generation
 
 import android.content.SharedPreferences
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.agent.AgentRetrievalConfig
+import com.promenar.infinity.data.agent.AgentRetrievalMode
 import com.promenar.infinity.data.local.db.dao.MessageDao
 import com.promenar.infinity.data.local.db.dao.stubUpdateWith
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
+import com.promenar.infinity.data.model.PhaseStatus
 import com.promenar.infinity.data.model.RagOptions
+import com.promenar.infinity.data.model.RagPhase
 import com.promenar.infinity.data.model.RagReference
 import com.promenar.infinity.data.model.RagRetrievalTrace
 import com.promenar.infinity.data.model.RagUsage
@@ -39,6 +43,7 @@ import com.promenar.infinity.domain.generation.GenerationSnapshot
 import com.promenar.infinity.domain.generation.GenerationTerminalStatus
 import com.promenar.infinity.domain.generation.GenerationToolCall
 import com.promenar.infinity.domain.generation.GenerationToolDecision
+import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.repository.IAgentRepository
 import com.promenar.infinity.domain.tool.ToolRisk
 import com.promenar.infinity.domain.usecase.AgentConfigResolver
@@ -85,7 +90,58 @@ class DefaultChatGenerationRuntimeRagTraceTest {
         fixture.buildAndEnterProvider()
 
         fixture.assertNoRetrievalStep()
+        fixture.assertOnlyEmptyRagPhases()
         assertThat(fixture.networkEntries.single().last().ragMetadata).isNull()
+    }
+
+    @Test
+    fun `工具检索模式跳过自动检索且全过程不展示阶段`() = runTest {
+        val provider = RecordingRagProvider()
+        val fixture = fixture(provider, retrievalMode = AgentRetrievalMode.TOOL)
+
+        fixture.buildAndEnterProvider()
+
+        assertThat(provider.calls).isEqualTo(0)
+        fixture.assertOnlyEmptyRagPhases()
+        fixture.assertNoRetrievalStep()
+    }
+
+    @Test
+    fun `自动检索无嵌入或无范围时全过程不展示阶段`() = runTest {
+        for (outcome in listOf(RagRetrievalTrace.OUTCOME_UNAVAILABLE, RagRetrievalTrace.OUTCOME_NO_SCOPE)) {
+            val provider = RecordingRagProvider(RagRetrievalResult("", emptyList(), null, RagRetrievalTrace(outcome = outcome)))
+            val fixture = fixture(provider)
+
+            fixture.buildAndEnterProvider()
+
+            assertThat(provider.calls).isEqualTo(1)
+            fixture.assertOnlyEmptyRagPhases()
+            fixture.assertNoRetrievalStep()
+        }
+    }
+
+    @Test
+    fun `自动检索未命中时按进度展示阶段并收敛及持久化轨迹`() = runTest {
+        val trace = RagRetrievalTrace(outcome = RagRetrievalTrace.OUTCOME_EMPTY)
+        val fixture = fixture(RecordingRagProvider(
+            result = RagRetrievalResult("", emptyList(), null, trace),
+            emitProgress = true,
+        ))
+
+        fixture.runtime.prepare(fixture.request)
+        assertThat(fixture.runtime.buildContext(fixture.request)).isEqualTo(GenerationPreparationOutcome.Ready)
+
+        assertThat(fixture.ragPhaseUpdates.first()).isEmpty()
+        val firstProgress = fixture.ragPhaseUpdates.first { it.isNotEmpty() }
+        assertThat(firstProgress.single { it.id == "embed" }.status).isEqualTo(PhaseStatus.ACTIVE)
+        assertThat(fixture.ragPhaseUpdates.any { phases ->
+            phases.any { it.id == "memory" && it.status == PhaseStatus.ACTIVE }
+        }).isTrue()
+        val finalPhases = fixture.ragPhaseUpdates.last()
+        assertThat(finalPhases.filter { it.status == PhaseStatus.DONE }.map { it.id })
+            .containsExactly("embed", "memory")
+        assertThat(finalPhases.none { it.status == PhaseStatus.ACTIVE }).isTrue()
+        fixture.assertPersistedTrace(trace)
     }
 
     @Test
@@ -231,6 +287,7 @@ class DefaultChatGenerationRuntimeRagTraceTest {
     private class RecordingRagProvider(
         private val result: RagRetrievalResult = RagRetrievalResult("", emptyList(), null),
         private val failure: Throwable? = null,
+        private val emitProgress: Boolean = false,
     ) : RagProvider {
         var calls = 0
             private set
@@ -243,6 +300,10 @@ class DefaultChatGenerationRuntimeRagTraceTest {
         ): RagRetrievalResult {
             calls++
             failure?.let { throw it }
+            if (emitProgress) {
+                onProgress?.invoke("Embedding query", 10, null)
+                onProgress?.invoke("Searching memory", 30, null)
+            }
             return result
         }
     }
@@ -253,6 +314,7 @@ class DefaultChatGenerationRuntimeRagTraceTest {
         val repository: MessageRepository,
         val store: ChatStore,
         val networkEntries: List<List<Message>>,
+        val ragPhaseUpdates: List<List<RagPhase>>,
     ) {
         suspend fun buildAndEnterProvider() {
             runtime.prepare(request)
@@ -266,6 +328,11 @@ class DefaultChatGenerationRuntimeRagTraceTest {
             assertThat(reloaded.ragReferences).isNull()
             assertThat(reloaded.hasRagArtifacts()).isFalse()
             assertThat(store.getSession("session")?.messages?.last()?.hasRagArtifacts()).isFalse()
+        }
+
+        fun assertOnlyEmptyRagPhases() {
+            assertThat(ragPhaseUpdates).isNotEmpty()
+            assertThat(ragPhaseUpdates.all { it.isEmpty() }).isTrue()
         }
 
         suspend fun assertPersistedTrace(provided: RagRetrievalTrace) {
@@ -283,6 +350,7 @@ class DefaultChatGenerationRuntimeRagTraceTest {
         enabled: Boolean = true,
         memoryManager: MemoryManager? = null,
         savedOptions: Boolean = true,
+        retrievalMode: AgentRetrievalMode = AgentRetrievalMode.AUTO,
     ): Fixture {
         val settings = mockk<SharedPreferences>()
         every { settings.getStringSet(any(), any()) } returns emptySet()
@@ -366,11 +434,30 @@ class DefaultChatGenerationRuntimeRagTraceTest {
             risk = ToolRisk.SAFE_READ,
             runtimeToolId = "calculator",
         )
+        val tools = if (retrievalMode == AgentRetrievalMode.TOOL) listOf(calculator, ProtocolTool(
+            function = ProtocolToolFunction("knowledge_search", "知识检索", "{\"type\":\"object\",\"properties\":{}}"),
+            risk = ToolRisk.SAFE_READ,
+            runtimeToolId = "knowledge_search",
+        )) else listOf(calculator)
+        val agent = if (retrievalMode == AgentRetrievalMode.AUTO) null else Agent(
+            id = session.agentId,
+            name = "测试智能体",
+            retrievalConfig = AgentRetrievalConfig(retrievalMode = retrievalMode),
+        )
+        val ragPhaseUpdates = mutableListOf<List<RagPhase>>()
+        val ui = mockk<GenerationUiPort>(relaxed = true)
+        every { ui.replaceRagPhases(any()) } answers {
+            ragPhaseUpdates += firstArg<List<RagPhase>>().toList()
+        }
+        every { ui.updateRagPhases(any()) } answers {
+            val transform = firstArg<(List<RagPhase>) -> List<RagPhase>>()
+            ragPhaseUpdates += transform(ragPhaseUpdates.lastOrNull().orEmpty()).toList()
+        }
         val runtime = DefaultChatGenerationRuntime(
             settings = settings,
             applicationScope = this,
             store = store,
-            agentRepository = mockk<IAgentRepository> { coEvery { getById(any()) } returns null },
+            agentRepository = mockk<IAgentRepository> { coEvery { getById(any()) } returns agent },
             configResolver = AgentConfigResolver(settings),
             routeGate = ChatProviderRouteGate(router, UnconfinedTestDispatcher(testScheduler)),
             contextBuilder = ContextBuilder(ragProvider = provider),
@@ -383,13 +470,13 @@ class DefaultChatGenerationRuntimeRagTraceTest {
             memoryManager = memoryManager,
             summaryManager = mockk(relaxed = true),
             sessionManager = SessionManager(store, sessionRepository),
-            contentStrategy = DefaultChatGenerationContentStrategy(settings, null, SessionToolResolver { listOf(calculator) }),
-            ui = mockk(relaxed = true),
+            contentStrategy = DefaultChatGenerationContentStrategy(settings, null, SessionToolResolver { tools }),
+            ui = ui,
         )
         val request = GenerationRequest(
             session.id, "assistant", "user", "问题", emptyList(), GenerationRuntimePolicy.BACKGROUND_ALLOWED,
         )
-        return Fixture(runtime, request, repository, store, networkEntries)
+        return Fixture(runtime, request, repository, store, networkEntries, ragPhaseUpdates)
     }
 }
 

@@ -309,9 +309,11 @@ class ContextBuilder(
 
         // KG 启用判定与 RAG 共享同一份生效配置。
         val kgEnabled = effectiveRagOptions.enableKnowledgeGraph == true
+        val kgAttempted = kgProvider != null && kgEnabled
+        var kgFailed = false
         var jitExtractionCount = 0
         var jitModel: String? = null
-        val (kgContext, kgPaths) = if (kgProvider != null && kgEnabled) {
+        val (kgContext, kgPaths) = if (kgAttempted) {
             try {
                 params.onRagProgress?.invoke("KG retrieval", 95, null)
                 val kgResult = if (params.excludedMessageIds.isNotEmpty()) {
@@ -323,6 +325,7 @@ class ContextBuilder(
                     kgProvider.retrieveContext(params.content, params.sessionId, ragResult.references, effectiveRagOptions)
                 else kgProvider.retrieveWithScope(params.content, params.sessionId, ragResult.references, effectiveRagOptions, ragResult.resolvedScope, false)
                 if (kgResult == null || kgResult.status != com.promenar.infinity.data.rag.KgExtractionStatus.SUCCESS || kgResult.error != null) {
+                    kgFailed = true
                     params.onRagProgress?.invoke("KG failed", 95, kgResult?.status?.name ?: "PROVIDER_ERROR")
                     "" to emptyList<com.promenar.infinity.data.model.KgPath>()
                 } else {
@@ -338,11 +341,31 @@ class ContextBuilder(
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                kgFailed = true
                 InfinityLogger.logError("ContextBuilder.KGExtract", e)
                 params.onRagProgress?.invoke("KG failed", 95, "PROVIDER_ERROR")
                 "" to emptyList<com.promenar.infinity.data.model.KgPath>()
             }
         } else "" to emptyList<com.promenar.infinity.data.model.KgPath>()
+
+        // 向量检索跳过时，仅为实际执行过的图谱检索补记轨迹。
+        val ragTrace = ragResult.trace?.takeUnless { it.isSkipped }?.copy(
+            memoryScope = (ragResult.trace?.memoryScope ?: effectiveRagOptions.effectiveMemoryScope).takeIf { effectiveRagOptions.enableMemory },
+            graphScope = effectiveRagOptions.effectiveGraphScope.takeIf { kgEnabled },
+            documentScope = effectiveRagOptions.effectiveDocumentScope.takeIf { effectiveRagOptions.enableDocs },
+            jitExtractionCount = jitExtractionCount,
+            jitModel = jitModel,
+        ) ?: if (kgAttempted) RagRetrievalTrace(
+            outcome = when {
+                kgPaths.isNotEmpty() -> RagRetrievalTrace.OUTCOME_HIT
+                kgFailed -> RagRetrievalTrace.OUTCOME_FAILED
+                else -> RagRetrievalTrace.OUTCOME_EMPTY
+            },
+            selectedCount = kgPaths.size,
+            graphScope = effectiveRagOptions.effectiveGraphScope,
+            jitExtractionCount = jitExtractionCount,
+            jitModel = jitModel,
+        ) else null
 
         return ContextRetrieval(
             searchContext = searchContext,
@@ -352,14 +375,7 @@ class ContextBuilder(
             ragUsage = ragResult.usage,
             kgContext = kgContext,
             kgPaths = kgPaths,
-            // 未配置嵌入模型或没有检索范围时检索并未执行：不记录轨迹，回复中不出现检索步骤。
-            ragTrace = ragResult.trace?.takeUnless { it.isSkipped }?.copy(
-                memoryScope = (ragResult.trace?.memoryScope ?: effectiveRagOptions.effectiveMemoryScope).takeIf { effectiveRagOptions.enableMemory },
-                graphScope = effectiveRagOptions.effectiveGraphScope.takeIf { kgEnabled },
-                documentScope = effectiveRagOptions.effectiveDocumentScope.takeIf { effectiveRagOptions.enableDocs },
-                jitExtractionCount = jitExtractionCount,
-                jitModel = jitModel,
-            ),
+            ragTrace = ragTrace,
             effectiveRagOptions = effectiveRagOptions,
         )
     }
