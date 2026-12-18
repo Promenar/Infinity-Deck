@@ -2025,6 +2025,7 @@
     <string name="theater_badge_director">Director Mode</string>
     <string name="theater_badge_player">Player View</string>
     <string name="theater_badge_player_locked">Player View · Locked</string>
+    <string name="theater_badge_locked_short">Locked</string>
     <string name="theater_badge_gm">Host</string>
     <string name="theater_badge_npc">Character</string>
     <string name="theater_badge_guest">Guest Agent</string>
@@ -2268,6 +2269,7 @@
     <string name="theater_action_duplicate">Duplicate</string>
     <string name="theater_filter_all_stories">All Stories</string>
     <string name="theater_room_present_count">%1$d present</string>
+    <string name="theater_room_present_ratio">%1$d/%2$d present</string>
     <string name="theater_room_present_absent_count">%1$d present / %2$d away</string>
     <string name="theater_global_models_section">Theater Default Models</string>
     <string name="theater_global_models_footer">Used when no room or seat override is set.</string>

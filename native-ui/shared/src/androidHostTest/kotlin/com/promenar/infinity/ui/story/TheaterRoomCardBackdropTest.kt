@@ -30,6 +30,40 @@ class TheaterRoomCardBackdropTest {
     }
 
     @Test
+    fun `横向叠层头像槽位对 0 到 9 人正确划分直出与溢出计次且封顶 4 槽`() {
+        assertThat(computeStackedAvatarStripLayout(-2)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 0, overflowCount = 0, slotCount = 0),
+        )
+        assertThat(computeStackedAvatarStripLayout(0)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 0, overflowCount = 0, slotCount = 0),
+        )
+        assertThat(computeStackedAvatarStripLayout(1)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 1, overflowCount = 0, slotCount = 1),
+        )
+        assertThat(computeStackedAvatarStripLayout(2)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 2, overflowCount = 0, slotCount = 2),
+        )
+        assertThat(computeStackedAvatarStripLayout(3)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 3, overflowCount = 0, slotCount = 3),
+        )
+        assertThat(computeStackedAvatarStripLayout(4)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 4, overflowCount = 0, slotCount = 4),
+        )
+        assertThat(computeStackedAvatarStripLayout(5)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 3, overflowCount = 2, slotCount = 4),
+        )
+        assertThat(computeStackedAvatarStripLayout(6)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 3, overflowCount = 3, slotCount = 4),
+        )
+        assertThat(computeStackedAvatarStripLayout(9)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 3, overflowCount = 6, slotCount = 4),
+        )
+        assertThat(computeStackedAvatarStripLayout(totalCount = 4, maxSlots = 1)).isEqualTo(
+            TheaterStackedAvatarStripLayout(visibleCount = 1, overflowCount = 3, slotCount = 2),
+        )
+    }
+
+    @Test
     fun `斜角平行四边形拼图切片保持单调衔接且全宽边界合法`() {
         for (count in 2..4) {
             val slices = computeSlantedCollageSlices(widthPx = 600f, heightPx = 300f, count = count)

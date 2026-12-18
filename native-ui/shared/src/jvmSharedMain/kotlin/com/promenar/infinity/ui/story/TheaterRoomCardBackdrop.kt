@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,9 +35,12 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.LocalPlatformContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -50,7 +54,44 @@ import java.io.File
 import kotlin.math.roundToInt
 
 internal const val THEATER_HUB_AVATAR_MAX_SLOTS = 6
+internal const val THEATER_ROOM_STACKED_AVATAR_MAX_SLOTS = 4
 internal const val THEATER_HUB_COLLAGE_SLANT_RATIO = 0.24f
+
+@Immutable
+internal data class TheaterStackedAvatarStripLayout(
+    val visibleCount: Int,
+    val overflowCount: Int,
+    val slotCount: Int,
+)
+
+/**
+ * 计算剧场通栏房间卡底栏横向叠层头像槽位分配：
+ * - 不超过 [maxSlots] 时全部显示，不额外占用溢出徽章槽；
+ * - 超出 [maxSlots] 时显示 `maxSlots - 1` 颗头像 + 1 颗 `+N` 溢出计次徽章，总槽数封顶为 [maxSlots]。
+ */
+internal fun computeStackedAvatarStripLayout(
+    totalCount: Int,
+    maxSlots: Int = THEATER_ROOM_STACKED_AVATAR_MAX_SLOTS,
+): TheaterStackedAvatarStripLayout {
+    val safeTotal = totalCount.coerceAtLeast(0)
+    val safeMax = maxSlots.coerceAtLeast(2)
+    if (safeTotal == 0) {
+        return TheaterStackedAvatarStripLayout(
+            visibleCount = 0,
+            overflowCount = 0,
+            slotCount = 0,
+        )
+    }
+    val hasOverflow = safeTotal > safeMax
+    val visible = if (hasOverflow) safeMax - 1 else safeTotal
+    val overflow = safeTotal - visible
+    val slots = visible + if (hasOverflow) 1 else 0
+    return TheaterStackedAvatarStripLayout(
+        visibleCount = visible,
+        overflowCount = overflow,
+        slotCount = slots,
+    )
+}
 
 @Immutable
 internal data class TheaterAvatarColumnLayout(
@@ -131,10 +172,93 @@ internal fun computeSlantedCollageSlices(
 }
 
 /**
- * 剧场大厅房间卡左侧固定宽度（48dp）头像列：
- * - 1 人：单颗 40dp 头像居中；
- * - 2+ 人：2 列×最多 3 行（22dp 头像，4dp 间距），超过 6 人时末槽显示等宽数字 +N；
- * - 无论人数多少，槽位宽度永远严格 48dp，锁定右侧标题左缘零偏移。
+ * 剧场通栏剧目卡底栏横向紧凑叠层头像：
+ * - `22.dp` 圆头像、`-6.dp` 叠距、`1.5.dp` 卡片底色切割描边；
+ * - 超过 4 人时显示前 3 颗角色头像 + 末尾等宽数字 `+N` 槽位，总槽数不超过 4 槽；
+ * - 按 `zIndex` 递减叠放，让首位头像始终位于最上层。
+ */
+@Composable
+internal fun TheaterStackedAvatarStrip(
+    items: List<TheaterAvatarSpec>,
+    ringColor: Color,
+    modifier: Modifier = Modifier,
+    avatarSize: Dp = 22.dp,
+    overlap: Dp = 6.dp,
+    ringWidth: Dp = 1.5.dp,
+    maxSlots: Int = THEATER_ROOM_STACKED_AVATAR_MAX_SLOTS,
+) {
+    val layout = remember(items.size, maxSlots) {
+        computeStackedAvatarStripLayout(items.size, maxSlots)
+    }
+    if (layout.slotCount == 0) return
+
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val step = (avatarSize - overlap).coerceAtLeast(1.dp)
+    val totalWidth = avatarSize + step * (layout.slotCount - 1)
+    val visibleActors = remember(items, layout.visibleCount) { items.take(layout.visibleCount) }
+
+    Box(
+        modifier = modifier
+            .width(totalWidth)
+            .height(avatarSize),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        visibleActors.forEachIndexed { idx, actor ->
+            Box(
+                modifier = Modifier
+                    .offset(x = step * idx)
+                    .zIndex((layout.slotCount - idx).toFloat()),
+            ) {
+                TheaterActorAvatar(
+                    name = actor.name,
+                    avatarPath = actor.avatarPath,
+                    avatarColor = actor.avatarColor,
+                    seed = actor.seed,
+                    isGm = actor.isGm,
+                    size = avatarSize,
+                    cutoutRingColor = ringColor,
+                    cutoutRingWidth = ringWidth,
+                )
+            }
+        }
+        if (layout.overflowCount > 0) {
+            Box(
+                modifier = Modifier
+                    .offset(x = step * layout.visibleCount)
+                    .zIndex(0f)
+                    .size(avatarSize)
+                    .clip(CircleShape)
+                    .background(
+                        if (isDark) InfinityObsidianDialogChip else scheme.surfaceContainerHigh,
+                    )
+                    .border(
+                        width = ringWidth,
+                        color = ringColor,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "+${layout.overflowCount}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 剧场大厅房间卡左侧固定宽度（48dp）头像列（保留供历史单测与预览兼容）。
  */
 @Composable
 internal fun TheaterFixedWidthAvatarColumn(
@@ -250,11 +374,11 @@ internal fun TheaterRoomCinemaBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentFallback.copy(alpha = if (isDark) 0.14f else 0.08f),
+                            accentFallback.copy(alpha = if (isDark) 0.10f else 0.06f),
                             Color.Transparent,
                         ),
-                        center = Offset(size.width * 0.88f, size.height * 0.35f),
-                        radius = size.maxDimension * 0.60f,
+                        center = Offset(size.width * 0.92f, size.height * 0.18f),
+                        radius = size.maxDimension * 0.58f,
                     ),
                 )
             }
@@ -403,22 +527,22 @@ internal fun TheaterRoomCinemaBackdrop(
             }
         }
 
-        // 全卡左深右透阅读护航渐变 + 上下压边，保障深浅双主题下文字、徽章与时间戳对比度稳定
+        // 全卡左深右透阅读护航渐变 + 上下压边，浅色模式加强护航以确保右侧 2 行摘录与角标清晰可读
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.horizontalGradient(
-                    0.00f to cardBase.copy(alpha = 0.98f),
-                    0.38f to cardBase.copy(alpha = if (isDark) 0.90f else 0.92f),
-                    0.60f to cardBase.copy(alpha = if (isDark) 0.62f else 0.70f),
-                    0.82f to cardBase.copy(alpha = if (isDark) 0.28f else 0.38f),
-                    1.00f to cardBase.copy(alpha = if (isDark) 0.18f else 0.28f),
+                    0.00f to cardBase.copy(alpha = if (isDark) 0.99f else 1.00f),
+                    0.40f to cardBase.copy(alpha = if (isDark) 0.92f else 0.95f),
+                    0.65f to cardBase.copy(alpha = if (isDark) 0.60f else 0.76f),
+                    0.84f to cardBase.copy(alpha = if (isDark) 0.28f else 0.52f),
+                    1.00f to cardBase.copy(alpha = if (isDark) 0.18f else 0.40f),
                 ),
             )
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.00f to cardBase.copy(alpha = if (isDark) 0.20f else 0.24f),
+                    0.00f to cardBase.copy(alpha = if (isDark) 0.18f else 0.24f),
                     0.45f to Color.Transparent,
-                    1.00f to cardBase.copy(alpha = if (isDark) 0.52f else 0.60f),
+                    1.00f to cardBase.copy(alpha = if (isDark) 0.52f else 0.64f),
                 ),
             )
         }

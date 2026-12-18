@@ -180,6 +180,7 @@ internal fun TheaterActorAvatar(
     size: Dp = 36.dp,
     highlighted: Boolean = false,
     cutoutRingColor: Color? = null,
+    cutoutRingWidth: Dp = 2.dp,
     modifier: Modifier = Modifier,
 ) {
     val accent = theaterActorAccent(seed, avatarColor, isGm)
@@ -187,7 +188,7 @@ internal fun TheaterActorAvatar(
     val bottomColor = lerp(InfinityObsidianSolidContainer, accent, 0.44f)
     val borderMod = when {
         highlighted -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-        cutoutRingColor != null -> Modifier.border(2.dp, cutoutRingColor, CircleShape)
+        cutoutRingColor != null -> Modifier.border(cutoutRingWidth, cutoutRingColor, CircleShape)
         else -> Modifier.border(1.dp, InfinityPureWhite.copy(alpha = 0.22f), CircleShape)
     }
     val hasLocalFile = !isGm && !avatarPath.isNullOrBlank() && File(avatarPath).isFile
