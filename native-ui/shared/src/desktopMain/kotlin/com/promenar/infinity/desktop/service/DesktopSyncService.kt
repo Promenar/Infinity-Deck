@@ -50,6 +50,7 @@ class DesktopSyncService internal constructor(
     private val dialer: SyncNetworkDialer? = null,
     private val beforeRestore: suspend () -> Unit = {},
     private val afterRestore: suspend () -> Unit = {},
+    private val onRestoreSettled: suspend () -> Unit = {},
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutable = MutableStateFlow(DesktopSyncState())
@@ -237,101 +238,115 @@ class DesktopSyncService internal constructor(
 
     private suspend fun restoreArchive(backup: ValidatedBackup, mode: DesktopSyncImportMode) {
         beforeRestore()
-        val preferences = desktopJson.decodeFromString<BackupPreferenceSnapshot>(backup.blobs.getValue("preferences.json").open().use { it.readBytes().decodeToString() })
-        fun preference(key: String) = preferences.entries.lastOrNull { it.namespace == "desktop" && it.key == key }?.value
-        val incomingProviders = preference("providers")?.let { desktopJson.decodeFromString<DesktopProvidersSnapshot>(it) }
-        val incomingSettings = preference("settings")?.let { desktopJson.decodeFromString<DesktopSettingsState>(it) }
-        val archiveFiles = preference("files")?.let { desktopJson.decodeFromString<List<DesktopArchiveFile>>(it) }.orEmpty()
-        val tableNames = readTables().keys
-        val tables = backup.blobs.filterKeys { it.startsWith("database/") }.entries.groupBy { it.key.split('/')[1] }
-            .mapValues { (_, parts) -> BackupDatabaseRows.read(parts.sortedBy { it.key }.map { it.value }) }
-        require(tables.keys.all { it in tableNames }) { "归档包含当前桌面数据库不支持的表" }
-        val mappings = linkedMapOf<String, String>()
-        if (mode == DesktopSyncImportMode.IMPORT_AS_NEW) {
-            tables.forEach { (table, rows) -> val key = primaryKey(table); rows.forEach { row ->
-                (row[key] as? JsonPrimitive)?.takeIf { it.isString && !it.content.startsWith("__") }?.content?.let { mappings.putIfAbsent(it, UUID.randomUUID().toString()) }
-            } }
-            incomingProviders?.providers?.forEach { provider -> mappings.putIfAbsent(provider.id, UUID.randomUUID().toString()); provider.models.forEach { mappings.putIfAbsent(it.id, UUID.randomUUID().toString()) } }
-        }
-        fun remap(element: JsonElement): JsonElement = when (element) {
-            is JsonObject -> JsonObject(element.map { (key, value) -> (mappings[key] ?: key) to remap(value) }.toMap())
-            is JsonArray -> JsonArray(element.map(::remap))
-            is JsonPrimitive -> if (!element.isString) element else JsonPrimitive(mappings[element.content] ?: element.content)
-            else -> element
-        }
-        fun remapRow(row: JsonObject): JsonObject = JsonObject(row.mapValues { (_, value) ->
-            if (value is JsonPrimitive && value.isString && (value.content.startsWith("{") || value.content.startsWith("["))) {
-                runCatching { JsonPrimitive(remap(desktopJson.parseToJsonElement(value.content)).toString()) }.getOrDefault(value)
-            } else remap(value)
-        })
-        val restoredProviders = incomingProviders?.let { incoming ->
-            incoming.copy(providers = incoming.providers.map { p -> p.copy(id = mappings[p.id] ?: p.id, models = p.models.map { m -> m.copy(id = mappings[m.id] ?: m.id) }) },
-                defaultModelId = incoming.defaultModelId?.let { mappings[it] ?: it })
-        }
-        val filesBefore = linkedMapOf<File, ByteArray?>()
-        val secretsBefore = linkedMapOf<SecretId, ByteArray?>()
-        fun writeFile(file: File, bytes: ByteArray) { filesBefore.putIfAbsent(file, if (file.isFile) file.readBytes() else null); AtomicFileOps.writeBytesAtomically(file, bytes) }
+        var failure: Throwable? = null
         try {
-            db.runInDatabaseTransaction {
-                db.executeBoundSql("PRAGMA defer_foreign_keys = ON")
-                if (mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED) {
-                    val old = readTables()
-                    val index = BackupLayerPolicy.Index(old)
-                    insertOrder(tableNames).asReversed().forEach { table ->
-                        if (table in tables) old.getValue(table).filter { index.layer(table, it) in backup.manifest.layers.orEmpty() }.forEach { row ->
-                            val key = primaryKey(table)
-                            db.executeBoundSql("DELETE FROM `$table` WHERE `$key` = ?", arrayOf(sqlValue(row.getValue(key))))
+            val preferences = desktopJson.decodeFromString<BackupPreferenceSnapshot>(backup.blobs.getValue("preferences.json").open().use { it.readBytes().decodeToString() })
+            fun preference(key: String) = preferences.entries.lastOrNull { it.namespace == "desktop" && it.key == key }?.value
+            val incomingProviders = preference("providers")?.let { desktopJson.decodeFromString<DesktopProvidersSnapshot>(it) }
+            val incomingSettings = preference("settings")?.let { desktopJson.decodeFromString<DesktopSettingsState>(it) }
+            val archiveFiles = preference("files")?.let { desktopJson.decodeFromString<List<DesktopArchiveFile>>(it) }.orEmpty()
+            val tableNames = readTables().keys
+            val tables = backup.blobs.filterKeys { it.startsWith("database/") }.entries.groupBy { it.key.split('/')[1] }
+                .mapValues { (_, parts) -> BackupDatabaseRows.read(parts.sortedBy { it.key }.map { it.value }) }
+            require(tables.keys.all { it in tableNames }) { "归档包含当前桌面数据库不支持的表" }
+            val mappings = linkedMapOf<String, String>()
+            if (mode == DesktopSyncImportMode.IMPORT_AS_NEW) {
+                tables.forEach { (table, rows) -> val key = primaryKey(table); rows.forEach { row ->
+                    (row[key] as? JsonPrimitive)?.takeIf { it.isString && !it.content.startsWith("__") }?.content?.let { mappings.putIfAbsent(it, UUID.randomUUID().toString()) }
+                } }
+                incomingProviders?.providers?.forEach { provider -> mappings.putIfAbsent(provider.id, UUID.randomUUID().toString()); provider.models.forEach { mappings.putIfAbsent(it.id, UUID.randomUUID().toString()) } }
+            }
+            fun remap(element: JsonElement): JsonElement = when (element) {
+                is JsonObject -> JsonObject(element.map { (key, value) -> (mappings[key] ?: key) to remap(value) }.toMap())
+                is JsonArray -> JsonArray(element.map(::remap))
+                is JsonPrimitive -> if (!element.isString) element else JsonPrimitive(mappings[element.content] ?: element.content)
+                else -> element
+            }
+            fun remapRow(row: JsonObject): JsonObject = JsonObject(row.mapValues { (_, value) ->
+                if (value is JsonPrimitive && value.isString && (value.content.startsWith("{") || value.content.startsWith("["))) {
+                    runCatching { JsonPrimitive(remap(desktopJson.parseToJsonElement(value.content)).toString()) }.getOrDefault(value)
+                } else remap(value)
+            })
+            val restoredProviders = incomingProviders?.let { incoming ->
+                incoming.copy(providers = incoming.providers.map { p -> p.copy(id = mappings[p.id] ?: p.id, models = p.models.map { m -> m.copy(id = mappings[m.id] ?: m.id) }) },
+                    defaultModelId = incoming.defaultModelId?.let { mappings[it] ?: it })
+            }
+            val filesBefore = linkedMapOf<File, ByteArray?>()
+            val secretsBefore = linkedMapOf<SecretId, ByteArray?>()
+            fun writeFile(file: File, bytes: ByteArray) { filesBefore.putIfAbsent(file, if (file.isFile) file.readBytes() else null); AtomicFileOps.writeBytesAtomically(file, bytes) }
+            try {
+                db.runInDatabaseTransaction {
+                    db.executeBoundSql("PRAGMA defer_foreign_keys = ON")
+                    if (mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED) {
+                        val old = readTables()
+                        val index = BackupLayerPolicy.Index(old)
+                        insertOrder(tableNames).asReversed().forEach { table ->
+                            if (table in tables) old.getValue(table).filter { index.layer(table, it) in backup.manifest.layers.orEmpty() }.forEach { row ->
+                                val key = primaryKey(table)
+                                db.executeBoundSql("DELETE FROM `$table` WHERE `$key` = ?", arrayOf(sqlValue(row.getValue(key))))
+                            }
                         }
                     }
-                }
-                insertOrder(tableNames).filter { it in tables }.forEach { table ->
-                    val columns = columns(table)
-                    tables.getValue(table).forEach { source ->
-                        var row = remapRow(source)
-                        if (table == "story_runs") row = JsonObject(row + mapOf("status" to JsonPrimitive("CANCELLED"), "active_slot" to JsonNull, "owner_token" to JsonNull))
-                        if (table == "sessions") row = JsonObject(row + mapOf("loop_status" to JsonPrimitive("idle"), "approval_request" to JsonNull,
-                            "pending_intervention" to JsonNull, "workspace_path" to JsonNull, "workspace_id" to JsonNull))
-                        if (table == "player_personas" && mode == DesktopSyncImportMode.IMPORT_AS_NEW) row = JsonObject(row + ("default_slot" to JsonNull))
-                        val keys = row.keys.filter { it in columns }
-                        require(keys.isNotEmpty()) { "数据库行缺少可恢复字段" }
-                        val marks = keys.joinToString { "?" }
-                        db.executeBoundSql("INSERT ${if (mode == DesktopSyncImportMode.IMPORT_AS_NEW) "OR IGNORE " else ""}INTO `$table` (${keys.joinToString { "`$it`" }}) VALUES ($marks)", keys.map { sqlValue(row.getValue(it)) }.toTypedArray())
+                    insertOrder(tableNames).filter { it in tables }.forEach { table ->
+                        val columns = columns(table)
+                        tables.getValue(table).forEach { source ->
+                            var row = remapRow(source)
+                            if (table == "story_runs") row = JsonObject(row + mapOf("status" to JsonPrimitive("CANCELLED"), "active_slot" to JsonNull, "owner_token" to JsonNull))
+                            if (table == "sessions") row = JsonObject(row + mapOf("loop_status" to JsonPrimitive("idle"), "approval_request" to JsonNull,
+                                "pending_intervention" to JsonNull, "workspace_path" to JsonNull, "workspace_id" to JsonNull))
+                            if (table == "player_personas" && mode == DesktopSyncImportMode.IMPORT_AS_NEW) row = JsonObject(row + ("default_slot" to JsonNull))
+                            val keys = row.keys.filter { it in columns }
+                            require(keys.isNotEmpty()) { "数据库行缺少可恢复字段" }
+                            val marks = keys.joinToString { "?" }
+                            db.executeBoundSql("INSERT ${if (mode == DesktopSyncImportMode.IMPORT_AS_NEW) "OR IGNORE " else ""}INTO `$table` (${keys.joinToString { "`$it`" }}) VALUES ($marks)", keys.map { sqlValue(row.getValue(it)) }.toTypedArray())
+                        }
+                    }
+                    require(!db.withReadSql("PRAGMA foreign_key_check") { it.step() }) { "恢复后数据库引用不完整，已回滚" }
+                    if (incomingSettings != null && mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED) writeFile(paths.dataDir.resolve("desktop-settings.json"), desktopJson.encodeToString(incomingSettings.copy(workspaceRootPath = settings.state.value.workspaceRootPath, defaultShell = settings.state.value.defaultShell)).encodeToByteArray())
+                    if (restoredProviders != null) {
+                        val merged = if (mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED) restoredProviders else providers.state.value.copy(providers = providers.state.value.providers + restoredProviders.providers)
+                        writeFile(paths.dataDir.resolve("providers.json"), desktopJson.encodeToString(merged).encodeToByteArray())
+                    }
+                    archiveFiles.forEach { item ->
+                        require(item.category == "recording" && item.entry.startsWith("files/")) { "不支持的桌面文件类别" }
+                        val relative = item.relativePath.split('/')
+                        require(relative.isNotEmpty() && relative.none { it.isBlank() || it == "." || it == ".." || '\\' in it }) { "归档文件路径无效" }
+                        val root = paths.recordingsDir.canonicalFile
+                        val file = root.resolve(item.relativePath).canonicalFile
+                        require(file.toPath().startsWith(root.toPath())) { "归档文件超出录音目录" }
+                        require(mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED || !file.exists()) { "录音标识冲突，请选择确认覆盖后恢复" }
+                        writeFile(file, backup.blobs.getValue(item.entry).open().use { it.readBytes() })
+                    }
+                    backup.secrets.forEach { (sourceId, value) ->
+                        val provider = incomingProviders?.providers?.firstOrNull { SecretCatalog.providerApiKey(it.id) == sourceId }
+                        val id = if (provider != null) providers.keyId(mappings[provider.id] ?: provider.id) else sourceId
+                        require(provider != null || SecretCatalog.isBackupEligible(id, preferences.providerIds)) { "归档包含不允许恢复的密钥类型" }
+                        require(mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED || !secrets.contains(id)) { "密钥标识冲突，已保留现有密钥" }
+                        secretsBefore[id] = secrets.get(id); secrets.put(id, value)
                     }
                 }
-                require(!db.withReadSql("PRAGMA foreign_key_check") { it.step() }) { "恢复后数据库引用不完整，已回滚" }
-                if (incomingSettings != null && mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED) writeFile(paths.dataDir.resolve("desktop-settings.json"), desktopJson.encodeToString(incomingSettings.copy(workspaceRootPath = settings.state.value.workspaceRootPath, defaultShell = settings.state.value.defaultShell)).encodeToByteArray())
-                if (restoredProviders != null) {
-                    val merged = if (mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED) restoredProviders else providers.state.value.copy(providers = providers.state.value.providers + restoredProviders.providers)
-                    writeFile(paths.dataDir.resolve("providers.json"), desktopJson.encodeToString(merged).encodeToByteArray())
+            } catch (failure: Throwable) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    filesBefore.entries.toList().asReversed().forEach { (file, original) -> runCatching { if (original == null) Files.deleteIfExists(file.toPath()) else AtomicFileOps.writeBytesAtomically(file, original) }.onFailure(failure::addSuppressed) }
+                    secretsBefore.forEach { (id, value) -> runCatching { if (value == null) secrets.remove(id) else secrets.put(id, value) }.onFailure(failure::addSuppressed) }
                 }
-                archiveFiles.forEach { item ->
-                    require(item.category == "recording" && item.entry.startsWith("files/")) { "不支持的桌面文件类别" }
-                    val relative = item.relativePath.split('/')
-                    require(relative.isNotEmpty() && relative.none { it.isBlank() || it == "." || it == ".." || '\\' in it }) { "归档文件路径无效" }
-                    val root = paths.recordingsDir.canonicalFile
-                    val file = root.resolve(item.relativePath).canonicalFile
-                    require(file.toPath().startsWith(root.toPath())) { "归档文件超出录音目录" }
-                    require(mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED || !file.exists()) { "录音标识冲突，请选择确认覆盖后恢复" }
-                    writeFile(file, backup.blobs.getValue(item.entry).open().use { it.readBytes() })
-                }
-                backup.secrets.forEach { (sourceId, value) ->
-                    val provider = incomingProviders?.providers?.firstOrNull { SecretCatalog.providerApiKey(it.id) == sourceId }
-                    val id = if (provider != null) providers.keyId(mappings[provider.id] ?: provider.id) else sourceId
-                    require(provider != null || SecretCatalog.isBackupEligible(id, preferences.providerIds)) { "归档包含不允许恢复的密钥类型" }
-                    require(mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED || !secrets.contains(id)) { "密钥标识冲突，已保留现有密钥" }
-                    secretsBefore[id] = secrets.get(id); secrets.put(id, value)
-                }
+                throw failure
+            } finally { filesBefore.values.forEach { it?.fill(0) }; secretsBefore.values.forEach { it?.fill(0) } }
+            providers.reload()
+            if (incomingSettings != null && mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED) settings.update { incomingSettings.copy(workspaceRootPath = it.workspaceRootPath, defaultShell = it.defaultShell) }
+            afterRestore()
+        } catch (error: Throwable) {
+            failure = error
+            throw error
+        } finally {
+            try {
+                withContext(NonCancellable + Dispatchers.IO) { onRestoreSettled() }
+            } catch (error: Throwable) {
+                val original = failure
+                if (original == null) throw error
+                if (original !== error) original.addSuppressed(error)
             }
-        } catch (failure: Throwable) {
-            withContext(NonCancellable + Dispatchers.IO) {
-                filesBefore.entries.toList().asReversed().forEach { (file, original) -> runCatching { if (original == null) Files.deleteIfExists(file.toPath()) else AtomicFileOps.writeBytesAtomically(file, original) }.onFailure(failure::addSuppressed) }
-                secretsBefore.forEach { (id, value) -> runCatching { if (value == null) secrets.remove(id) else secrets.put(id, value) }.onFailure(failure::addSuppressed) }
-            }
-            throw failure
-        } finally { filesBefore.values.forEach { it?.fill(0) }; secretsBefore.values.forEach { it?.fill(0) } }
-        providers.reload()
-        if (incomingSettings != null && mode == DesktopSyncImportMode.OVERWRITE_CONFIRMED) settings.update { incomingSettings.copy(workspaceRootPath = it.workspaceRootPath, defaultShell = it.defaultShell) }
-        afterRestore()
+        }
     }
 
     private suspend fun readTables(): Map<String, List<JsonObject>> = db.runInDatabaseTransaction {

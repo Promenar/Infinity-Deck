@@ -16,6 +16,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -219,25 +220,39 @@ class DesktopM4ServicesTest {
             val voiceFile = paths.recordingsDir.resolve(RecordingVoiceStore.FILE_NAME)
             val person = RecordingVoicePerson(name = "合成说话人", samples = listOf(RecordingVoiceSample(source = "测试", durationMs = 1200, embedding = List(192) { 0.1f })))
             RecordingVoiceStore(voiceFile).write(listOf(person))
-            graph.recordingService.refresh()
-            assertTrue(graph.recordingService.state.value.models.none { it.ready })
-            assertFalse(graph.recordingService.transcribeRecording(session.id))
-            assertTrue(graph.recordingService.state.value.errorMessage.orEmpty().contains(paths.recordingModelsDir.path))
-            graph.recordingService.addHotword("Infinity Deck")
-            graph.recordingService.renameSpeakerVoiceprint(person.id, "已命名说话人")
+            graph.wave4StoryRecording.acquireMaintenanceLease("test-reload").release()
+            val state = withTimeout(5_000) { graph.recordingController.state.first { it.ready } }
+            assertTrue(state.sessions.any { it.id == session.id })
+            assertTrue(graph.recordingController.voicePeople.value.any { it.id == person.id })
+
+            assertFalse(graph.recordingRuntime.asrInstaller.isInstalled())
+            assertEquals(RecordingAsrModelState.Missing, graph.recordingController.asrModel.value)
+            assertNull(graph.recordingRuntime.refineInstaller.installedDirectory())
+            assertNull(graph.recordingRuntime.speakerInstaller.installed())
+            graph.recordingController.recognize(session.id, rewriteOrganized = false)
+            delay(50)
+            assertNull(graph.recordingController.state.value.recognizingId)
+            assertEquals(session.segments, graph.recordingController.state.value.sessions.single { it.id == session.id }.segments)
+
+            assertNull(graph.recordingController.saveHotword(RecordingHotword(UUID.randomUUID().toString(), "Infinity Deck")))
+            graph.recordingController.renameVoicePerson(person.id, "已命名说话人")
             assertEquals("已命名说话人", RecordingVoiceStore(voiceFile).read().single().name)
-            val markdown = root.resolve("transcript.md")
-            graph.recordingService.exportMarkdown(session.id, markdown.toString())
-            assertTrue(Files.readString(markdown).contains("讨论下一步计划"))
-            graph.recordingService.deleteRecording(session.id)
+            val exported = graph.recordingExporter.export(session, RecordingExportFormat.MARKDOWN, RecordingExportScope.ORGANIZED_AND_RAW)
+            assertTrue(exported.files.single().file.readText().contains("讨论下一步计划"))
+            val deletion = graph.recordingController.deleteBatch(listOf(session.id)).await()
+            assertEquals(setOf(session.id), deletion.deleted)
             assertFalse(audio.exists())
         }
         DesktopAppGraph.create(paths, MemorySecrets()).use { reopened ->
-            reopened.recordingService.refresh()
-            assertEquals(listOf("Infinity Deck"), reopened.recordingService.state.value.hotwords)
-            assertEquals("已命名说话人", reopened.recordingService.state.value.voiceprints.single().name)
-            reopened.recordingService.removeHotword("Infinity Deck")
-            reopened.recordingService.deleteSpeakerVoiceprint(reopened.recordingService.state.value.voiceprints.single().id)
+            withTimeout(5_000) { reopened.recordingController.state.first { it.ready } }
+            val hotword = reopened.recordingController.hotwords.value.single()
+            assertEquals("Infinity Deck", hotword.text)
+            val voicePerson = reopened.recordingController.voicePeople.value.single()
+            assertEquals("已命名说话人", voicePerson.name)
+            reopened.recordingController.deleteHotword(hotword.id)
+            withTimeout(5_000) { reopened.recordingController.hotwords.first { it.isEmpty() } }
+            reopened.recordingController.deleteVoicePerson(voicePerson.id)
+            assertTrue(reopened.recordingController.voicePeople.value.isEmpty())
         }
     }
 

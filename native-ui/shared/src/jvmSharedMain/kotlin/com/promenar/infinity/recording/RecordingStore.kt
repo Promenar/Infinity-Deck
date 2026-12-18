@@ -1,5 +1,11 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.recording.contracts.AudioFrameRange
+import com.promenar.infinity.recording.contracts.RecordingArchivePolicy
+import com.promenar.infinity.recording.contracts.RecordingAudioLeaseManager
+import com.promenar.infinity.recording.contracts.RecordingAudioRef
+import com.promenar.infinity.recording.contracts.RecordingAudioSourceProvider
+import com.promenar.infinity.recording.contracts.RecordingAudioSourceReader
 import com.promenar.infinity.utils.AtomicFileOps.writeBytesAtomically
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,6 +42,14 @@ internal class RecordingStore(
     private val prefs: RecordingDefaults = InMemoryRecordingDefaults(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    val audioLeases = RecordingAudioLeaseManager()
+    val envelopeRepository = RecordingEnvelopeRepository()
+
+    var archivePolicy: RecordingArchivePolicy
+        get() = RecordingArchivePolicy.entries.firstOrNull { it.name == prefs.getString("archive_policy") }
+            ?: RecordingArchivePolicy.KEEP_PCM
+        set(value) { prefs.putString("archive_policy", value.name) }
 
     var mode: RecordingMode
         get() = RecordingMode.entries.firstOrNull { it.name == prefs.getString("mode") } ?: RecordingMode.Auto
@@ -112,6 +126,7 @@ internal class RecordingStore(
         require(validSessionId(id))
         val saved = requireNotNull(readJournal(id)).also { check(it.discarding) }
         val original = saved.original
+        deleteRecordingAtomicFile(envelopeFile(id))
         if (original == null) {
             // 在目录删除完成前保留事务文件，重启时继续清理。
             val directory = audio(id).parentFile!!
@@ -217,6 +232,48 @@ internal class RecordingStore(
     }
 
     fun audio(id: String) = File(File(rootDir, id), "audio.wav")
+
+    fun archiveAudio(id: String) = File(File(rootDir, id), "audio.m4a")
+
+    fun archiveJournal(id: String) = File(File(rootDir, id), "archive.json")
+
+    fun envelopeFile(id: String) = File(File(rootDir, id), "envelope.json")
+
+    fun openWavAudioReader(
+        id: String,
+        audioRevision: Long = 0L,
+        range: AudioFrameRange? = null,
+    ): RecordingAudioSourceReader {
+        require(validSessionId(id))
+        val ref = RecordingAudioRef(id, audioRevision)
+        return WavRecordingAudioReader.open(audio(id), ref, range, audioLeases.acquireReadLease(id, audioRevision))
+    }
+
+    fun asWavAudioSourceProvider(): RecordingAudioSourceProvider = object : RecordingAudioSourceProvider {
+        override suspend fun open(ref: RecordingAudioRef, range: AudioFrameRange?): RecordingAudioSourceReader {
+            require(ref.trackId == RecordingAudioRef.DEFAULT_TRACK_ID)
+            var opened: RecordingAudioSourceReader? = null
+            try {
+                return withContext(Dispatchers.IO) {
+                    openWavAudioReader(ref.sessionId, ref.audioRevision, range).also { opened = it }
+                }
+            } catch (failure: Throwable) {
+                // 协程切换回调用方时若已取消，打开成功的读取器也必须释放。
+                runCatching { opened?.close() }.onFailure(failure::addSuppressed)
+                throw failure
+            }
+        }
+    }
+
+    suspend fun playbackEnvelope(session: RecordingSession): List<Float> {
+        require(validSessionId(session.id))
+        return envelopeRepository.loadOrBuild(
+            envelopeFile(session.id),
+            RecordingAudioRef(session.id, session.audio.audioRevision),
+            session.audioBytes / 2L,
+            asWavAudioSourceProvider(),
+        )
+    }
 
     fun playbackEnvelope(id: String, audioBytes: Long): List<Float> {
         val sampleCount = audioBytes / 2

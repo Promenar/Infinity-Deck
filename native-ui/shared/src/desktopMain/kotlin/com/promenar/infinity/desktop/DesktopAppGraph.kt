@@ -98,8 +98,11 @@ import com.promenar.infinity.platform.DesktopKeyValueStoreFactory
 import com.promenar.infinity.platform.DesktopPlatformAssets
 import com.promenar.infinity.platform.DesktopPlatformPaths
 import com.promenar.infinity.recording.LOCAL_RECORDING_MIME
+import com.promenar.infinity.recording.RecordingActivityMonitor
 import com.promenar.infinity.recording.RecordingDocument
 import com.promenar.infinity.recording.RecordingLibraryBackend
+import com.promenar.infinity.recording.RecordingMaintenanceGate
+import com.promenar.infinity.recording.RecordingMaintenanceLease
 import com.promenar.infinity.recording.RecordingStore
 import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
@@ -110,6 +113,7 @@ import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -157,6 +161,8 @@ class DesktopAppGraph private constructor(
     val realtimeSyncCoordinator get() = wave4SysSync.realtimeSyncCoordinator
     private val closed = AtomicBoolean(false)
     private val resumeRestoredIndex = AtomicBoolean(false)
+    private val backupRestoreLease = AtomicReference<RecordingMaintenanceLease?>(null)
+    private val syncRestoreLease = AtomicReference<RecordingMaintenanceLease?>(null)
     internal val database: InfinityDatabase = databaseHandle.database
     internal val sshHostStore = RoomSshHostStore(database.sshHostDao(), secretStore, database.keychainDao())
     internal val keychainRepository = DefaultKeychainRepository(
@@ -196,7 +202,6 @@ class DesktopAppGraph private constructor(
     internal val settingsRemoteSyncBridge by lazy {
         com.promenar.infinity.data.sync.realtime.SettingsRemoteSyncBridge(providerManager) { namespace, value ->
             recordingRuntime.controller.applySyncedLibrary(namespace, value)
-            recordingService.reloadSyncedLibrary()
         }
     }
 
@@ -409,6 +414,10 @@ class DesktopAppGraph private constructor(
     internal val wave4StoryRecording get() = storyRecordingRuntime
     internal val theaterRuntime get() = wave4StoryRecording.theater
     internal val recordingRuntime get() = wave4StoryRecording.recording
+    internal val recordingController get() = wave4StoryRecording.recordingController
+    internal val recordingExporter get() = wave4StoryRecording.recordingExporter
+    internal val recordingActivityMonitor: RecordingActivityMonitor get() = wave4StoryRecording
+    internal val recordingMaintenanceGate: RecordingMaintenanceGate get() = wave4StoryRecording
     val backupRuntime get() = wave4SysSync.backupRuntime
     val backupRepository get() = wave4SysSync.backupRepository
     val syncSessionController get() = wave4SysSync.syncSessionController
@@ -450,15 +459,19 @@ class DesktopAppGraph private constructor(
 
     val theaterService = DesktopTheaterService(database, storyCatalogRepository, storyRoomManager, storyAccessPolicy,
         storyRunStore, storyLlmGateway ?: DesktopStoryLlmGateway(llmRouter, settingsStore), settingsStore)
-    val recordingService = DesktopRecordingService(paths, recordingStore, llmRouter)
     val syncService = DesktopSyncService(paths, database, secretStore, settingsStore, providerStore, syncLanProvider,
         beforeRestore = {
-            check(!recordingService.state.value.isRecording && recordingService.state.value.busyRecordingId == null) { "请先结束录音或转写" }
             checkTheaterIdleForRestore()
             checkSubagentsIdleForRestore()
             check(chatService.sessions.value.none { it.isGenerating } &&
                 (!::generationRuntime.isInitialized || generationCoordinator.active.value == null)) { "请先结束聊天与剧场生成" }
-        }, afterRestore = { recordingService.refresh() })
+            if (::storyRecordingRuntime.isInitialized) {
+                syncRestoreLease.set(storyRecordingRuntime.acquireMaintenanceLease("sync-restore"))
+            }
+        },
+        afterRestore = { syncRestoreLease.getAndSet(null)?.release() },
+        onRestoreSettled = { syncRestoreLease.getAndSet(null)?.release() },
+    )
 
     private fun currentEmbeddingSpaceKey() = if (::ragRuntime.isInitialized) wave3.embeddingSpaceKey() else null
 
@@ -626,11 +639,10 @@ class DesktopAppGraph private constructor(
         checkSubagentsIdleForRestore()
         check(chatService.sessions.value.none { it.isGenerating } &&
             generationCoordinator.active.value == null && generationCoordinator.sessions.value.keys.none(generationCoordinator::isSessionBusy)) { "请先结束聊天与剧场生成" }
-        check(!recordingService.state.value.isRecording && recordingService.state.value.busyRecordingId == null) { "请先结束录音或转写" }
         check(backgroundJobManager.observe(null).first().all { it.state.isTerminal }) { "请先结束后台任务" }
         val indexing = wave3.vectorizationQueue.state.value
         check(!indexing.isProcessing && indexing.activeTaskIds.isEmpty()) { "请先等待资料索引结束" }
-        wave4StoryRecording.pauseRecordingForRestore()
+        backupRestoreLease.set(wave4StoryRecording.acquireMaintenanceLease("backup-restore"))
     }
 
     private suspend fun checkTheaterIdleForRestore() {
@@ -663,12 +675,12 @@ class DesktopAppGraph private constructor(
         }
         providerStore.reload()
         wave2S2.reloadAfterRestore()
-        wave4StoryRecording.reloadRecording()
-        recordingService.refresh()
+        backupRestoreLease.getAndSet(null)?.release() ?: wave4StoryRecording.reloadRecordingIfPaused()
         resumeRestoredIndex.set(true)
     }
 
     private suspend fun onRestoreSettled() {
+        backupRestoreLease.getAndSet(null)?.release()
         wave4StoryRecording.reloadRecordingIfPaused()
         if (resumeRestoredIndex.getAndSet(false)) wave3.resumeAfterRestore()
     }
@@ -720,7 +732,10 @@ class DesktopAppGraph private constructor(
                 { workspaceServicesScope.coroutineContext[Job]?.cancelAndJoin() },
                 { if (::ragRuntime.isInitialized) ragRuntime.stopWork() },
                 { if (::storyRecordingRuntime.isInitialized) storyRecordingRuntime.shutdown() },
-                { recordingService.shutdown() },
+                {
+                    backupRestoreLease.set(null)
+                    syncRestoreLease.set(null)
+                },
                 { workspaceBrowser.shutdown() },
                 {
                     mediaLock.withLock {

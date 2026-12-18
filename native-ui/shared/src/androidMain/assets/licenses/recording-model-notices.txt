@@ -1,7 +1,7 @@
 录音听写组件
 
-Sherpa-ONNX v2.0.1 · Apache-2.0
-https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.1
+Sherpa-ONNX v2.0.4 · Apache-2.0
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4
 
 ONNX Runtime v1.28.2 · MIT
 https://github.com/microsoft/onnxruntime/tree/v1.28.2

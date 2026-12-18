@@ -439,20 +439,20 @@ val desktopBuildInfo = tasks.register<GenerateDesktopBuildInfo>("generateDesktop
 
 val recordingInputs = File(gradle.gradleUserHomeDir, "caches/infinity-recording")
 val sherpaAndroidAar = tasks.register<FetchVerifiedFile>("fetchSherpaAndroidAar") {
-    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-2.0.1.aar")
-    sha256.set("a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7")
-    outputFile.set(recordingInputs.resolve("sherpa-onnx-2.0.1.aar"))
+    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar")
+    sha256.set("1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc")
+    outputFile.set(recordingInputs.resolve("sherpa-onnx-2.0.4.aar"))
 }
 val sherpaAndroidFiles = files(sherpaAndroidAar.flatMap { it.outputFile }).builtBy(sherpaAndroidAar)
 val sherpaJvmJar = tasks.register<FetchVerifiedFile>("fetchSherpaJvmJar") {
-    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-jvm-2.0.1.jar")
-    sha256.set("8320e2457b6e38dd624fb619d3552e11ef78ffeb394622056126b16f2fd99d12")
-    outputFile.set(recordingInputs.resolve("sherpa-onnx-jvm-2.0.1.jar"))
+    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-jvm-2.0.4.jar")
+    sha256.set("fcafcfc2f038d3b6837f6169fb1a1ff58fa67d75dc1461b0045a9f40669df899")
+    outputFile.set(recordingInputs.resolve("sherpa-onnx-jvm-2.0.4.jar"))
 }
 val sherpaMacosArm64NativeJar = tasks.register<FetchVerifiedFile>("fetchSherpaMacosArm64NativeJar") {
-    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-native-lib-osx-aarch64-2.0.1.jar")
-    sha256.set("718a4ea4799341146ef9a0cc15daa70e6622ae4a16911952604035f396703499")
-    outputFile.set(recordingInputs.resolve("sherpa-onnx-native-lib-osx-aarch64-2.0.1.jar"))
+    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar")
+    sha256.set("6c5236d7304ccbd48440b415e5da5e8e9f38b0f1be46a297e703ed2399202b92")
+    outputFile.set(recordingInputs.resolve("sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar"))
 }
 val sherpaDesktopFiles = files(
     sherpaJvmJar.flatMap { it.outputFile },

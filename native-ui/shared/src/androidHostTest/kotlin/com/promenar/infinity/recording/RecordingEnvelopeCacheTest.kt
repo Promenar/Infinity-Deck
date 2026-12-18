@@ -1,0 +1,152 @@
+package com.promenar.infinity.recording
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+
+class RecordingEnvelopeCacheTest {
+    @TempDir
+    lateinit var root: File
+
+    private val json = Json { encodeDefaults = true }
+
+    @Test
+    fun firstBuildFindsEveryBarPeakAndSecondStoreHitsWithoutWav() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val samples = ShortArray(96 * 5_000)
+        // 峰值位于每柱末尾，且跨越流式缓冲边界。
+        repeat(96) { bar ->
+            samples[(bar + 1) * 5_000 - 1] = if (bar == 95) Short.MIN_VALUE else (-8192).toShort()
+        }
+        val session = store.newSession("录音").copy(audioBytes = samples.size * 2L)
+        writeTestRecordingWav(store.audio(session.id), samples)
+        val expected = List(95) { 0.5f } + 1f
+        assertEquals(expected, store.playbackEnvelope(session))
+        val cached = json.decodeFromString<RecordingEnvelopeCacheData>(store.envelopeFile(session.id).readText())
+        assertEquals(session.audio.audioRevision, cached.audioRevision)
+        assertEquals(samples.size.toLong(), cached.frameCount)
+        assertEquals(96, cached.barCount)
+        assertEquals(expected, cached.peakValues)
+        assertFalse(store.audioLeases.hasActiveReadLeases(session.id))
+        assertTrue(store.audio(session.id).delete())
+        assertEquals(expected, RecordingStore(root).playbackEnvelope(session))
+    }
+
+    @Test
+    fun audioRevisionAndFrameCountChangesRebuildButRepresentationRevisionDoesNot() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val id = store.newSession("录音").id
+        val session = RecordingSession(id, 1, "录音", audioBytes = 4)
+        writeTestRecordingWav(store.audio(id), shortArrayOf(0, 8192))
+        assertEquals(listOf(0f, 0.5f), store.playbackEnvelope(session))
+        assertEquals(listOf(0f, 0.5f), store.playbackEnvelope(id, session.audioBytes))
+        writeTestRecordingWav(store.audio(id), shortArrayOf(16384, -4096))
+        val representationChanged = session.copy(audio = session.audio.copy(representationRevision = 1))
+        assertEquals(listOf(0f, 0.5f), store.playbackEnvelope(representationChanged))
+        val revised = session.copy(audio = session.audio.copy(audioRevision = 1))
+        assertEquals(listOf(1f, 0.25f), store.playbackEnvelope(revised))
+        writeTestRecordingWav(store.audio(id), shortArrayOf(8192, 0, Short.MIN_VALUE))
+        val extended = revised.copy(audioBytes = 6)
+        assertEquals(listOf(0.5f, 0f, 1f), store.playbackEnvelope(extended))
+        val cached = json.decodeFromString<RecordingEnvelopeCacheData>(store.envelopeFile(id).readText())
+        assertEquals(1L, cached.audioRevision)
+        assertEquals(3L, cached.frameCount)
+    }
+
+    @Test
+    fun invalidCacheVersionsCountsAndValuesAreRebuilt() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val session = store.newSession("录音").copy(audioBytes = 4)
+        writeTestRecordingWav(store.audio(session.id), shortArrayOf(8192, 0))
+        val expected = listOf(0.5f, 0f)
+        assertEquals(expected, store.playbackEnvelope(session))
+        val file = store.envelopeFile(session.id)
+        val current = json.decodeFromString<RecordingEnvelopeCacheData>(file.readText())
+        val stale = current.copy(peakValues = listOf(0f, 0f))
+        val invalid = listOf(
+            stale.copy(schemaVersion = current.schemaVersion + 1),
+            stale.copy(algorithmVersion = current.algorithmVersion + 1),
+            stale.copy(frameCount = 3),
+            stale.copy(barCount = 1, peakValues = listOf(0f)),
+            stale.copy(peakValues = listOf(0f)),
+            stale.copy(peakValues = listOf(-0.1f, 2f)),
+        )
+        for (entry in invalid) {
+            file.writeText(json.encodeToString(entry))
+            assertEquals(expected, store.playbackEnvelope(session))
+            assertEquals(current, json.decodeFromString<RecordingEnvelopeCacheData>(file.readText()))
+        }
+        file.writeText("{损坏")
+        assertEquals(expected, store.playbackEnvelope(session))
+        assertEquals(current, json.decodeFromString<RecordingEnvelopeCacheData>(file.readText()))
+        file.writeText("""{"audioRevision":0,"frameCount":2,"barCount":2,"peakValues":[0,0]}""")
+        assertEquals(expected, store.playbackEnvelope(session))
+        assertEquals(current, json.decodeFromString<RecordingEnvelopeCacheData>(file.readText()))
+    }
+
+    @Test
+    fun unevenBarsUseIntegerFrameBoundariesAndLogicalLength() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val session = store.newSession("录音").copy(audioBytes = 97 * 2L)
+        val samples = ShortArray(98)
+        samples[95] = 4096
+        samples[96] = -8192
+        samples[97] = Short.MIN_VALUE
+        writeTestRecordingWav(store.audio(session.id), samples)
+        assertEquals(List(95) { 0f } + 0.5f, store.playbackEnvelope(session))
+    }
+
+    @Test
+    fun zeroFrameSessionNeedsNoWavAndCanPersistEmptyEnvelope() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val session = store.newSession("录音")
+        assertEquals(emptyList<Float>(), store.playbackEnvelope(session))
+        val cached = json.decodeFromString<RecordingEnvelopeCacheData>(store.envelopeFile(session.id).readText())
+        assertEquals(0L, cached.frameCount)
+        assertEquals(0, cached.barCount)
+        assertEquals(emptyList<Float>(), cached.peakValues)
+        assertEquals(emptyList<Float>(), store.playbackEnvelope(session.id, 0))
+        assertEquals(emptyList<Float>(), RecordingStore(root).playbackEnvelope(session))
+    }
+
+    @Test
+    fun cacheWriteFailureStillReturnsComputedEnvelope() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val session = store.newSession("录音").copy(audioBytes = 2)
+        writeTestRecordingWav(store.audio(session.id), shortArrayOf(8192))
+        val file = store.envelopeFile(session.id)
+        assertTrue(file.mkdirs())
+        File(file, "occupied").writeText("占用")
+        assertEquals(listOf(0.5f), store.playbackEnvelope(session))
+        assertFalse(store.audioLeases.hasActiveReadLeases(session.id))
+    }
+
+    @Test
+    fun rollbackInvalidatesEnvelopeForExistingAndNewSessions() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val original = store.newSession("录音").copy(phase = RecordingPhase.Finished, audioBytes = 2)
+        val appended = original.copy(phase = RecordingPhase.Recording, audioBytes = 4)
+        writeTestRecordingWav(store.audio(original.id), shortArrayOf(8192, 16384))
+        store.beginCapture(original, appended)
+        assertEquals(listOf(0.5f, 1f), store.playbackEnvelope(appended))
+        store.markDiscard(original.id)
+        assertEquals(original, store.rollbackCapture(original.id))
+        assertFalse(store.envelopeFile(original.id).exists())
+        assertEquals(listOf(0.5f), store.playbackEnvelope(original))
+
+        val fresh = store.newSession("录音").copy(audioBytes = 2)
+        writeTestRecordingWav(store.audio(fresh.id), shortArrayOf(8192))
+        store.beginCapture(null, fresh)
+        assertEquals(listOf(0.5f), store.playbackEnvelope(fresh))
+        store.markDiscard(fresh.id)
+        store.rollbackCapture(fresh.id)
+        assertFalse(store.envelopeFile(fresh.id).exists())
+        assertFalse(store.audio(fresh.id).parentFile!!.exists())
+    }
+}

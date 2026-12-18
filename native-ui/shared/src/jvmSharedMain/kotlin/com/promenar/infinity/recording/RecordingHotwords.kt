@@ -135,14 +135,39 @@ private fun cjk(char: Char): Boolean = when (Character.UnicodeScript.of(char.cod
     else -> false
 }
 
-internal fun recordingRecognizerHotwords(entries: List<RecordingHotword>, vocabulary: Set<Char>): List<String> = entries.mapNotNull { entry ->
-    val word = entry.spoken.ifBlank { entry.text }.replace(Regex("[/\\r\\n]"), " ")
-    if (unknownRecordingCharacters(word + entry.text, vocabulary).isNotEmpty()) null else buildString {
-        word.forEach { char ->
-            if (cjk(char)) append(' ').append(char).append(' ') else append(char)
+internal enum class RecordingTokenizerKind { BPE_CJK_SPACED, BBPE_RAW, CHAR }
+
+internal interface RecordingHotwordFormatter {
+    fun format(
+        entries: List<RecordingHotword>,
+        vocabulary: Set<Char>,
+        tokenizerKind: RecordingTokenizerKind = RecordingTokenizerKind.BPE_CJK_SPACED,
+    ): List<String>
+}
+
+internal object DefaultRecordingHotwordFormatter : RecordingHotwordFormatter {
+    override fun format(
+        entries: List<RecordingHotword>,
+        vocabulary: Set<Char>,
+        tokenizerKind: RecordingTokenizerKind,
+    ): List<String> = entries.mapNotNull { entry ->
+        val word = entry.spoken.ifBlank { entry.text }.replace(Regex("[/\\r\\n]"), " ")
+        if (unknownRecordingCharacters(word + entry.text, vocabulary).isNotEmpty()) return@mapNotNull null
+        val formatted = when (tokenizerKind) {
+            RecordingTokenizerKind.BPE_CJK_SPACED -> buildString {
+                word.forEach { char ->
+                    if (cjk(char)) append(' ').append(char).append(' ') else append(char)
+                }
+            }.replace(Regex("\\s+"), " ").trim()
+            RecordingTokenizerKind.BBPE_RAW -> word.replace(Regex("[\\s\\p{Z}]+"), " ").trim()
+            RecordingTokenizerKind.CHAR -> word.asSequence().filterNot(Char::isWhitespace).joinToString(" ")
         }
-    }.replace(Regex("\\s+"), " ").trim().takeIf(String::isNotBlank)
-}.distinct()
+        formatted.takeIf(String::isNotBlank)
+    }.distinct()
+}
+
+internal fun recordingRecognizerHotwords(entries: List<RecordingHotword>, vocabulary: Set<Char>): List<String> =
+    DefaultRecordingHotwordFormatter.format(entries, vocabulary, RecordingTokenizerKind.BPE_CJK_SPACED)
 
 /** 合并为一次匹配，避免替换结果被其它读法二次改写。 */
 internal class RecordingHotwordReplacer(entries: List<RecordingHotword>) {

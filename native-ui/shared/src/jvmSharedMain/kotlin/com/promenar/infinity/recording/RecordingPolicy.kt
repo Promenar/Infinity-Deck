@@ -1,5 +1,6 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.recording.contracts.RecordingAudioMetadata
 import kotlinx.serialization.Serializable
 import java.util.Locale
 
@@ -68,6 +69,7 @@ internal data class RecordingSession(
     val organizedSource: RecordingOrganizeSource? = null,
     val lastOrganizeFailure: RecordingOrganizeFailure? = null,
     val libraryDocumentSnapshotHash: String? = null,
+    val audio: RecordingAudioMetadata = RecordingAudioMetadata(),
 ) {
     val durationMs get() = audioBytes / 32
     val organizationCursor get() = reprocessThrough ?: organizedThrough

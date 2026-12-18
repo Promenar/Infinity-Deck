@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -23,7 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -217,7 +215,6 @@ class DesktopKeepAliveController internal constructor(
     private val enableNativeTray: Boolean = true,
     private val database: InfinityDatabase? = null,
 ) : Closeable {
-    @OptIn(ExperimentalCoroutinesApi::class)
     constructor(
         graph: DesktopAppGraph,
         port: DesktopNativeKeepAlivePort = MacDesktopNativeKeepAlivePort,
@@ -226,19 +223,7 @@ class DesktopKeepAliveController internal constructor(
         sessionsFlow = graph.generationCoordinator.sessions,
         jobsFlow = graph.backgroundJobManager.observe(null),
         schedulesFlow = graph.scheduledTaskController.observe(null),
-        recordingActiveFlow = combine(
-            graph.recordingService.state.map { it.isRecording || it.busyRecordingId != null },
-            graph.wave4StoryRecording.recordingChanges.flatMapLatest { runtime ->
-                runtime.controller.state.map {
-                    it.activeId != null ||
-                        it.opening ||
-                        it.recognizingId != null ||
-                        it.organizingId != null ||
-                        it.refiningId != null ||
-                        it.speakerAnalysisId != null
-                }
-            },
-        ) { legacyBusy, runtimeBusy -> legacyBusy || runtimeBusy }.distinctUntilChanged(),
+        recordingActiveFlow = graph.wave4StoryRecording.activity.map { it.hasActiveMutation }.distinctUntilChanged(),
         languageTagFlow = graph.platformServices.localeController.languageTag,
         notificationsEnabled = { graph.settingsStore.state.value.desktopNotificationsEnabled },
         port = port,
