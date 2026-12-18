@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 
 // 文本处理接缝
 
-internal enum class RecordingTextTask { TRANSCRIPT_REFINEMENT, MEETING_SUMMARY, CONTENT_ORGANIZATION }
+internal enum class RecordingTextTask { TRANSCRIPT_REFINEMENT, MEETING_SUMMARY, CONTENT_ORGANIZATION, HOTWORD_EXTRACTION }
 
 internal enum class RecordingTextReasoningEffort { NONE, LOW }
 

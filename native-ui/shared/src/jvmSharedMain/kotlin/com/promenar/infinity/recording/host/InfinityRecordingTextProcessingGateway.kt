@@ -20,6 +20,7 @@ import com.promenar.infinity.recording.contracts.RecordingLogger
 import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
 import com.promenar.infinity.recording.contracts.RecordingTextRequest
 import com.promenar.infinity.recording.contracts.RecordingTextResult
+import com.promenar.infinity.recording.contracts.RecordingTextTask
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeoutException
 
@@ -65,10 +66,16 @@ internal class InfinityRecordingTextProcessingGateway(
         request: RecordingTextRequest,
         onFirstOutput: () -> Unit,
     ): RecordingTextResult {
+        val operation = when (request.task) {
+            RecordingTextTask.TRANSCRIPT_REFINEMENT,
+            RecordingTextTask.MEETING_SUMMARY,
+            RecordingTextTask.CONTENT_ORGANIZATION -> "整理"
+            RecordingTextTask.HOTWORD_EXTRACTION -> "热词提取"
+        }
         val route = request.cloudTarget?.let { target ->
             cloudRoutes[target.key] ?: run {
                 currentCloudTarget()
-                checkNotNull(cloudRoutes[target.key]) { "云端整理模型路由已变更" }
+                checkNotNull(cloudRoutes[target.key]) { "云端${operation}模型路由已变更" }
             }
         }
         val modelId = route?.remoteModelId ?: requireNotNull(request.localModelName)
@@ -105,9 +112,9 @@ internal class InfinityRecordingTextProcessingGateway(
                         "chars" to result.length.toString(),
                     ))
                     if (chunk.code == GenerationFailureCode.TIMEOUT) {
-                        throw TimeoutException("整理请求超时")
+                        throw TimeoutException("${operation}请求超时")
                     }
-                    error("整理请求失败: ${chunk.code.name}")
+                    error("${operation}请求失败: ${chunk.code.name}")
                 }
                 is StreamChunk.Completed -> finished = chunk.reason == CompletionReason.END_TURN
                 else -> Unit

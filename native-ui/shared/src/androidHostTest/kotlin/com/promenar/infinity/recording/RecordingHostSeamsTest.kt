@@ -218,6 +218,10 @@ class RecordingHostSeamsTest {
                 ),
             )
         }
+        val extractionTimeout = expectFailure<TimeoutException> {
+            gateway.process(request.copy(task = RecordingTextTask.HOTWORD_EXTRACTION))
+        }
+        assertEquals("热词提取请求超时", extractionTimeout.message)
     }
 
     @Test
@@ -569,6 +573,7 @@ class RecordingHostSeamsTest {
                 RecordingTextTask.TRANSCRIPT_REFINEMENT -> "讨论会议安排。"
                 RecordingTextTask.MEETING_SUMMARY -> "会议安排要点。"
                 RecordingTextTask.CONTENT_ORGANIZATION -> "会议安排综述。"
+                RecordingTextTask.HOTWORD_EXTRACTION -> "[]"
             }
             return RecordingTextResult(text, cloud.modelId, request.transcriptRevision + revisionOffset)
         }
