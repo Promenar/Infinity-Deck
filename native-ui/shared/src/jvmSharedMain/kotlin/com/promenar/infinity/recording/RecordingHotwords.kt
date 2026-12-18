@@ -61,8 +61,14 @@ internal object RecordingHotwordPolicy {
         val names = entries.mapTo(mutableSetOf()) { it.text.lowercase(Locale.ROOT) }
         var existing = 0
         var invalid = 0
-        text.lineSequence().map(String::trim).filter(String::isNotBlank).forEach { line ->
-            val pieces = line.split(Regex("[=＝]"), limit = 3)
+        val lines = text.removePrefix("\uFEFF").lineSequence().map(String::trim)
+            .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("//") }
+            .flatMap { line ->
+                if ('=' in line || '＝' in line) sequenceOf(line)
+                else line.splitToSequence('、', '，', ',', '；', ';').map(String::trim).filter(String::isNotBlank)
+            }
+        for (line in lines) {
+            val pieces = line.split('=', '＝', limit = 3)
             val entry = runCatching {
                 require(pieces.size <= 2)
                 normalize(RecordingHotword("import", pieces[0], pieces.getOrElse(1) { "" }))
@@ -169,24 +175,215 @@ internal object DefaultRecordingHotwordFormatter : RecordingHotwordFormatter {
 internal fun recordingRecognizerHotwords(entries: List<RecordingHotword>, vocabulary: Set<Char>): List<String> =
     DefaultRecordingHotwordFormatter.format(entries, vocabulary, RecordingTokenizerKind.BPE_CJK_SPACED)
 
-/** 合并为一次匹配，避免替换结果被其它读法二次改写。 */
+/** 两阶段均在原始转写上匹配，已占用的区间不会再被改写。 */
 internal class RecordingHotwordReplacer(entries: List<RecordingHotword>) {
-    private val replacements = entries.filter { it.spoken.isNotBlank() && it.spoken != it.text }
+    private val enabled = entries.filter { it.enabled }
+    private val replacements = enabled.filter { it.spoken.isNotBlank() && it.spoken != it.text }
         .sortedByDescending { it.spoken.replace(Regex("\\s+"), "").length }
     private val regex = replacements.takeIf { it.isNotEmpty() }?.joinToString("|") { "(${recordingWordPattern(it.spoken.trim(), flexibleSpaces = true)})" }
         ?.let { Regex(it, RegexOption.IGNORE_CASE) }
 
-    fun replace(text: String): String = regex?.replace(text) { match ->
-        replacements[match.groups.drop(1).indexOfFirst { it != null }].text
-    } ?: text
+    private val writtenByFirst = enabled.map { it.text }.filter(String::isNotEmpty)
+        .groupBy { it.first() }
+    private val homophones = enabled.mapIndexedNotNull { order, entry ->
+        val letters = entry.text.filterNot(Char::isWhitespace)
+        val hanCount = letters.count { it in '\u4E00'..'\u9FFF' }
+        if (hanCount < 2 || letters.any { !recordingLatin(it) && it !in '\u4E00'..'\u9FFF' } ||
+            (hanCount == letters.length && letters != entry.text)
+        ) null else HomophoneWord(entry.text, letters, order)
+    }
+    private val exactIndex = HomophoneIndex(homophones, fuzzy = false)
+    private val fuzzyIndex = HomophoneIndex(homophones.filter { it.allowFuzzy }, fuzzy = true)
+    private val maxHomophoneLength = homophones.maxOfOrNull { it.letters.length } ?: 0
+
+    private data class Edit(val end: Int, val written: String)
+
+    fun replace(text: String): String {
+        if (text.isEmpty() || (regex == null && homophones.isEmpty())) return text
+        val locked = BooleanArray(text.length)
+        val edits = arrayOfNulls<Edit>(text.length)
+
+        // 显式读法优先，沿用原有最长读法、弹性空白和拉丁词边界规则。
+        regex?.findAll(text)?.forEach { match ->
+            val start = match.range.first
+            val end = match.range.last + 1
+            val written = replacements[match.groups.drop(1).indexOfFirst { it != null }].text
+            edits[start] = Edit(end, written)
+            locked.fill(true, start, end)
+        }
+
+        if (homophones.isNotEmpty()) {
+            val matches = mutableListOf<HomophoneMatch>()
+            val exactSeen = IntArray(enabled.size)
+            val fuzzySeen = IntArray(enabled.size)
+            val bestByLength = arrayOfNulls<HomophoneMatch>(maxHomophoneLength + 1)
+            for (start in text.indices) {
+                // 正确写法也占用原文区间，防止不同热词间的同音覆盖。
+                for (written in writtenByFirst[text[start]].orEmpty()) {
+                    val end = start + written.length
+                    if (text.startsWith(written, start) &&
+                        recordingLatinBoundaries(text, start, end, written)
+                    ) locked.fill(true, start, end)
+                }
+                if (locked[start]) continue
+                exactIndex.collect(text, start, locked, exactSeen, bestByLength)
+                fuzzyIndex.collect(text, start, locked, fuzzySeen, bestByLength)
+                for (length in 2..maxHomophoneLength) {
+                    val match = bestByLength[length] ?: continue
+                    matches.add(match)
+                    bestByLength[length] = null
+                }
+            }
+            // 全段最长词优先；同长度时先选择精确同音，再按原文位置和词库顺序消歧。
+            matches.sortWith(compareByDescending<HomophoneMatch> { it.word.letters.length }
+                .thenBy { it.fuzzy }.thenBy { it.start }.thenBy { it.word.order })
+            for (match in matches) {
+                if ((match.start until match.end).any { locked[it] }) continue
+                edits[match.start] = Edit(match.end, match.word.written)
+                locked.fill(true, match.start, match.end)
+            }
+        }
+
+        if (edits.all { it == null }) return text
+        return buildString(text.length) {
+            var index = 0
+            while (index < text.length) {
+                val edit = edits[index]
+                if (edit == null) {
+                    append(text[index])
+                    index++
+                } else {
+                    append(edit.written)
+                    index = edit.end
+                }
+            }
+        }
+    }
 }
+
+private data class HomophoneWord(val written: String, val letters: String, val order: Int) {
+    private val mixed = letters.any(::recordingLatin)
+    val allowFuzzy = !mixed && letters.length >= 3
+    // 混合词原有的同类字符间空白予以保留，跨中英文边界的空白可以省略。
+    private val spaceBefore = if (written.length == letters.length) null else BooleanArray(letters.length).apply {
+        var position = 0
+        for (char in written) {
+            if (char.isWhitespace()) {
+                if (position in indices) this[position] = true
+            } else position++
+        }
+    }
+
+    fun matchEnd(text: String, start: Int, locked: BooleanArray, fuzzy: Boolean): Int? {
+        if (text.length - start < letters.length) return null
+        var index = start
+        for (position in letters.indices) {
+            val expected = letters[position]
+            val latin = recordingLatin(expected)
+            if (mixed && position > 0) {
+                val scriptBoundary = recordingLatin(letters[position - 1]) != latin
+                val writtenSpace = spaceBefore?.get(position) == true
+                if (scriptBoundary || writtenSpace) {
+                    val beforeSpace = index
+                    while (index < text.length && text[index].isWhitespace()) {
+                        if (locked[index]) return null
+                        index++
+                    }
+                    if (!scriptBoundary && index == beforeSpace) return null
+                }
+            }
+            if (index >= text.length || locked[index]) return null
+            val actual = text[index]
+            if (expected != actual) {
+                if (latin) {
+                    if (!recordingLatin(actual) || !expected.equals(actual, ignoreCase = true)) return null
+                } else {
+                    if (recordingLatin(actual)) return null
+                    val actualReadings = homophoneKeys(actual, fuzzy)
+                    if (!homophoneKeys(expected, fuzzy).any { it in actualReadings }) return null
+                }
+            }
+            index++
+        }
+        return index.takeIf { recordingLatinBoundaries(text, start, it, letters) }
+    }
+}
+
+private data class HomophoneMatch(val word: HomophoneWord, val start: Int, val end: Int, val fuzzy: Boolean)
+
+/** 按前两个音节建立索引，避免逐字遍历整个热词库或展开所有多音字组合。 */
+private class HomophoneIndex(words: List<HomophoneWord>, private val fuzzy: Boolean) {
+    private val prefixes = mutableMapOf<String, MutableMap<String, MutableList<HomophoneWord>>>()
+
+    init {
+        for (word in words) {
+            val firstKeys = homophoneKeys(word.letters[0], fuzzy)
+            val secondKeys = homophoneKeys(word.letters[1], fuzzy)
+            for (first in firstKeys) {
+                val secondIndex = prefixes.getOrPut(first) { mutableMapOf() }
+                for (second in secondKeys) {
+                    secondIndex.getOrPut(second) { mutableListOf() }.add(word)
+                }
+            }
+        }
+    }
+
+    fun collect(
+        text: String,
+        start: Int,
+        locked: BooleanArray,
+        seen: IntArray,
+        bestByLength: Array<HomophoneMatch?>,
+    ) {
+        if (prefixes.isEmpty() || start + 1 >= text.length) return
+        val firstKeys = homophoneKeys(text[start], fuzzy)
+        if (firstKeys.isEmpty()) return
+        var next = start + 1
+        if (!fuzzy) {
+            while (next < text.length && text[next].isWhitespace() && !locked[next]) next++
+        }
+        if (next >= text.length || locked[next]) return
+        val secondKeys = homophoneKeys(text[next], fuzzy)
+        for (first in firstKeys) {
+            val secondIndex = prefixes[first] ?: continue
+            for (second in secondKeys) {
+                for (word in secondIndex[second].orEmpty()) {
+                    // 多音字可能通过多个索引键命中，同一位置只验证一次该候选。
+                    if (seen[word.order] == start + 1) continue
+                    seen[word.order] = start + 1
+                    val length = word.letters.length
+                    // 同一起点与紧凑长度的有效候选消耗相同原文区间，只保留优先命中。
+                    val previous = bestByLength[length]
+                    if (previous != null) {
+                        if (!previous.fuzzy && fuzzy) continue
+                        if (previous.fuzzy == fuzzy && previous.word.order <= word.order) continue
+                    }
+                    val end = word.matchEnd(text, start, locked, fuzzy) ?: continue
+                    bestByLength[length] = HomophoneMatch(word, start, end, fuzzy)
+                }
+            }
+        }
+    }
+}
+
+private fun recordingLatin(char: Char): Boolean =
+    char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9'
+
+private fun homophoneKeys(char: Char, fuzzy: Boolean): List<String> = when {
+    recordingLatin(char) -> listOf(char.uppercaseChar().toString())
+    fuzzy -> RecordingChinesePinyin.fuzzyReadings(char)
+    else -> RecordingChinesePinyin.readings(char)
+}
+
+private fun recordingLatinBoundaries(text: String, start: Int, end: Int, word: String): Boolean =
+    (!recordingLatin(word.first()) || start == 0 || !recordingLatin(text[start - 1])) &&
+        (!recordingLatin(word.last()) || end == text.length || !recordingLatin(text[end]))
 
 /** 拉丁词按完整字母数字片段匹配，中文词可出现在连续句子中。 */
 private fun recordingWordPattern(word: String, flexibleSpaces: Boolean): String {
     val body = if (flexibleSpaces) word.split(Regex("\\s+")).joinToString("\\s*") { Regex.escape(it) } else Regex.escape(word)
-    fun latin(char: Char) = char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9'
-    return (if (latin(word.first())) "(?<![A-Za-z0-9])" else "") + body +
-        (if (latin(word.last())) "(?![A-Za-z0-9])" else "")
+    return (if (recordingLatin(word.first())) "(?<![A-Za-z0-9])" else "") + body +
+        (if (recordingLatin(word.last())) "(?![A-Za-z0-9])" else "")
 }
 
 internal fun recordingHotwordPattern(entries: List<RecordingHotword>): Regex? {
