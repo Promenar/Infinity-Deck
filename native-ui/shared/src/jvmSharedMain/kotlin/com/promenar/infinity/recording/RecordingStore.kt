@@ -127,6 +127,9 @@ internal class RecordingStore(
         val saved = requireNotNull(readJournal(id)).also { check(it.discarding) }
         val original = saved.original
         deleteRecordingAtomicFile(envelopeFile(id))
+        clearArchiveJournal(id)
+        archiveStaging(id).delete()
+        restoreStaging(id).delete()
         if (original == null) {
             // 在目录删除完成前保留事务文件，重启时继续清理。
             val directory = audio(id).parentFile!!
@@ -149,6 +152,13 @@ internal class RecordingStore(
 
     private fun metadata(id: String) = File(File(rootDir, id), "transcript.json")
 
+    internal fun readSession(id: String): RecordingSession? {
+        require(validSessionId(id))
+        val file = recoverLegacyRecordingFile(metadata(id))
+        if (!file.exists()) return null
+        return decodeRecordingSession(file.readText()).also { check(it.id == id) }
+    }
+
     suspend fun write(session: RecordingSession) = withContext(Dispatchers.IO) {
         require(validSessionId(session.id))
         beforeWrite()
@@ -168,12 +178,13 @@ internal class RecordingStore(
             if (!validSessionId(dir.name)) return@mapNotNull null
             val pending = runCatching { readJournal(dir.name) }.getOrNull()
             if (pending?.discarding == true) {
-                return@mapNotNull try {
+                val rolledBack = try {
                     rollbackCapture(dir.name)
                 } catch (failure: Exception) {
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
                     pending.original?.copy(captureRollbackPending = true)
                 }
+                return@mapNotNull rolledBack?.let { restoreArchiveRepresentation(it) }
             }
             var migration = false
             val session = try {
@@ -190,8 +201,8 @@ internal class RecordingStore(
                 }
             }
             if (pending != null) clearCapture(session.id)
-            if (session.phase != RecordingPhase.Recording && session.phase != RecordingPhase.Paused) {
-                session
+            if (session.phase == RecordingPhase.Finished || session.phase == RecordingPhase.Interrupted) {
+                restoreArchiveRepresentation(session)
             } else {
                 val recovered = runCatching { recover(session) }
                     .getOrDefault(session.copy(phase = RecordingPhase.Interrupted))
@@ -204,6 +215,14 @@ internal class RecordingStore(
             }
         }.sortedByDescending { it.createdAt }
     }
+
+    private suspend fun restoreArchiveRepresentation(session: RecordingSession): RecordingSession =
+        try {
+            reconcileRecordingArchiveOnRestore(this, session)
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            session
+        }
 
     /** 原子移出可见目录后再清理内容。若清理中断，恢复时继续清理。 */
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
@@ -237,6 +256,27 @@ internal class RecordingStore(
 
     fun archiveJournal(id: String) = File(File(rootDir, id), "archive.json")
 
+    internal fun archiveStaging(id: String) = File(File(rootDir, id), "audio.m4a.part")
+
+    internal fun restoreStaging(id: String) = File(File(rootDir, id), "audio.wav.restore")
+
+    internal fun writeArchiveJournal(id: String, journal: RecordingArchiveJournal) {
+        require(validSessionId(id) && journal.sessionId == id)
+        writeAtomic(archiveJournal(id), json.encodeToString(journal))
+    }
+
+    internal fun readArchiveJournal(id: String): RecordingArchiveJournal? {
+        require(validSessionId(id))
+        val file = recoverLegacyRecordingFile(archiveJournal(id))
+        if (!file.exists()) return null
+        return json.decodeFromString<RecordingArchiveJournal>(file.readText()).also { check(it.sessionId == id) }
+    }
+
+    internal fun clearArchiveJournal(id: String) {
+        require(validSessionId(id))
+        deleteRecordingAtomicFile(archiveJournal(id))
+    }
+
     fun envelopeFile(id: String) = File(File(rootDir, id), "envelope.json")
 
     fun openWavAudioReader(
@@ -246,7 +286,9 @@ internal class RecordingStore(
     ): RecordingAudioSourceReader {
         require(validSessionId(id))
         val ref = RecordingAudioRef(id, audioRevision)
-        return WavRecordingAudioReader.open(audio(id), ref, range, audioLeases.acquireReadLease(id, audioRevision))
+        return synchronized(audioLeases) {
+            WavRecordingAudioReader.open(audio(id), ref, range, audioLeases.acquireReadLease(id, audioRevision))
+        }
     }
 
     fun asWavAudioSourceProvider(): RecordingAudioSourceProvider = object : RecordingAudioSourceProvider {

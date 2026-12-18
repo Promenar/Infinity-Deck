@@ -76,12 +76,17 @@ internal suspend fun recordPcmAudio(
     waveform: RecordingWaveformSampler? = null,
     onReaderStart: () -> Unit = {},
     onBacklog: (RecordingBacklog) -> Unit = {},
+    externalPauseReason: () -> CapturePauseReason? = { null },
+    onAudioBlock: (ShortArray, Int) -> Unit = { _, _ -> },
+    onReadError: (Int) -> CapturePauseReason? = { null },
+    onStorageError: (Throwable) -> Unit = {},
     onFrame: suspend (CaptureFrame) -> Unit,
 ): CaptureCommand {
     val state = RecordingSegmentation(initialBytes)
     val changes = Channel<Unit>(Channel.CONFLATED)
     val stopping = AtomicBoolean(false)
     val stopped = AtomicBoolean(false)
+    val recoverableReadPause = AtomicBoolean(false)
     val failure = AtomicReference<Throwable?>(null)
     val written = AtomicLong(initialBytes)
     val consumed = AtomicLong(initialBytes)
@@ -92,20 +97,51 @@ internal suspend fun recordPcmAudio(
     if (actualLength != initialLength && !(actualLength == 0L && initialBytes == 0L)) {
         throw IOException("录音文件长度与已有记录不一致")
     }
-    updateRecordingWavHeader(file, initialBytes)
+    fun reportStorageError(error: Throwable) {
+        if (isAsrStorageFailure(error)) onStorageError(error)
+    }
+
+    fun shouldPauseForStorage(error: Throwable): Boolean =
+        isAsrStorageFailure(error) &&
+            (externalPauseReason() != null || command() == CaptureCommand.Pause)
+
+    try {
+        updateRecordingWavHeader(file, initialBytes)
+    } catch (error: Throwable) {
+        reportStorageError(error)
+        throw error
+    }
     val checkpointLock = Any()
     var durable = initialBytes
 
-    fun checkpoint(bytes: Long) = synchronized(checkpointLock) {
-        if (bytes > durable) {
-            updateRecordingWavHeader(file, bytes)
-            file.fd.sync()
-            durable = bytes
+    fun checkpoint(bytes: Long) {
+        try {
+            synchronized(checkpointLock) {
+                if (bytes > durable) {
+                    updateRecordingWavHeader(file, bytes)
+                    file.fd.sync()
+                    durable = bytes
+                }
+            }
+        } catch (error: Throwable) {
+            reportStorageError(error)
+            throw error
         }
     }
 
     fun stop() {
         if (stopped.compareAndSet(false, true)) source.stop()
+    }
+
+    fun checkpointDuringDecode(bytes: Long) {
+        try {
+            checkpoint(bytes)
+        } catch (error: Throwable) {
+            if (!shouldPauseForStorage(error)) throw error
+            // 先停止采集，继续排空完整音频，最后在清理阶段重试 WAV 检查点。
+            stopping.set(true)
+            stop()
+        }
     }
 
     val reader = thread(start = false, name = "recording-audio-reader") {
@@ -115,22 +151,33 @@ internal suspend fun recordPcmAudio(
             val encoded = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
             var offset = initialBytes
             var periodicCheckpoint = initialBytes
-            while (!stopping.get() && command() == CaptureCommand.Continue) {
+            while (!stopping.get() && command() == CaptureCommand.Continue && externalPauseReason() == null) {
                 val remaining = (maxBytes - offset) / 2
                 if (remaining <= 0) break
                 val block = if (remaining >= samples.size) samples else ShortArray(remaining.toInt())
                 val count = source.read(block)
                 if (count <= 0) {
-                    if (stopping.get()) break
+                    if (stopping.get() || command() != CaptureCommand.Continue || externalPauseReason() != null) break
+                    if (onReadError(count) != null) {
+                        recoverableReadPause.set(true)
+                        break
+                    }
                     throw IOException("录音读取失败：$count")
                 }
                 check(count <= block.size)
+                onAudioBlock(block, count)
                 encoded.clear()
                 for (index in 0 until count) encoded.putShort(block[index])
                 encoded.flip()
-                while (encoded.hasRemaining()) {
-                    val position = RecordingStore.WAV_HEADER_BYTES + offset + encoded.position()
-                    check(channel.write(encoded, position) > 0)
+                try {
+                    while (encoded.hasRemaining()) {
+                        val position = RecordingStore.WAV_HEADER_BYTES + offset + encoded.position()
+                        check(channel.write(encoded, position) > 0)
+                    }
+                } catch (error: Throwable) {
+                    reportStorageError(error)
+                    if (shouldPauseForStorage(error)) break
+                    throw error
                 }
                 offset += count * 2L
                 written.set(offset)
@@ -139,7 +186,12 @@ internal suspend fun recordPcmAudio(
                 maxBacklog.accumulateAndGet(backlog, ::maxOf)
                 changes.trySend(Unit)
                 if (offset - periodicCheckpoint >= RecordingCapturePolicy.SAMPLE_RATE * 2L * RecordingCapturePolicy.CHECKPOINT_SECONDS) {
-                    checkpoint(offset)
+                    try {
+                        checkpoint(offset)
+                    } catch (error: Throwable) {
+                        if (shouldPauseForStorage(error)) break
+                        throw error
+                    }
                     periodicCheckpoint = offset
                 }
             }
@@ -170,7 +222,7 @@ internal suspend fun recordPcmAudio(
                 encoded.flip()
                 val pcm = ShortArray(count / 2) { encoded.getShort() }
                 decoder.advanceSegment(state, pcm) { frame ->
-                    if (frame.checkpoint) checkpoint(frame.bytes)
+                    if (frame.checkpoint) checkpointDuringDecode(frame.bytes)
                     onFrame(frame)
                 }
                 offset += count
@@ -180,16 +232,21 @@ internal suspend fun recordPcmAudio(
         }
         // 读取失败时也补齐已落盘的音频，再把异常交给控制器归类。
         val tail = state.finish(decoder.finish())
-        checkpoint(tail.bytes)
+        checkpointDuringDecode(tail.bytes)
         onFrame(tail)
         failure.get()?.let { throw it }
-        return command().takeUnless { it == CaptureCommand.Continue } ?: CaptureCommand.Finish
+        val requested = command()
+        return when {
+            requested == CaptureCommand.Finish || requested == CaptureCommand.Discard -> requested
+            requested == CaptureCommand.Pause || externalPauseReason() != null || recoverableReadPause.get() -> CaptureCommand.Pause
+            else -> CaptureCommand.Finish
+        }
     }
 
     var readerStarted = false
     try {
         currentCoroutineContext().ensureActive()
-        val shouldStart = command() == CaptureCommand.Continue && maxBytes - initialBytes >= 2
+        val shouldStart = command() == CaptureCommand.Continue && externalPauseReason() == null && maxBytes - initialBytes >= 2
         if (shouldStart) source.start()
         reader.start()
         readerStarted = true
@@ -204,10 +261,26 @@ internal suspend fun recordPcmAudio(
                 val bytes = written.get()
                 val finalLength = RecordingStore.WAV_HEADER_BYTES + bytes
                 if (file.length() != finalLength) {
-                    file.setLength(finalLength)
-                    file.fd.sync()
+                    try {
+                        file.setLength(finalLength)
+                        file.fd.sync()
+                    } catch (error: Throwable) {
+                        reportStorageError(error)
+                        if (!shouldPauseForStorage(error)) throw error
+                    }
                 }
-                checkpoint(bytes)
+                try {
+                    checkpoint(bytes)
+                } catch (error: Throwable) {
+                    if (!shouldPauseForStorage(error)) throw error
+                    // 存储不足时尽力补写 WAV 头，避免再次强制同步覆盖暂停结果。
+                    try {
+                        updateRecordingWavHeader(file, bytes)
+                    } catch (headerError: Throwable) {
+                        reportStorageError(headerError)
+                        if (!shouldPauseForStorage(headerError)) throw headerError
+                    }
+                }
                 onBacklog(RecordingBacklog(
                     maxBacklog.get() * 1_000 / (RecordingCapturePolicy.SAMPLE_RATE * 2),
                     (bytes - initialBytes) * 1_000 / (RecordingCapturePolicy.SAMPLE_RATE * 2),

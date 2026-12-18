@@ -40,6 +40,10 @@ abstract class CompileMacNativeDylib : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sourceFile: RegularFileProperty
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val additionalSourceFiles: ConfigurableFileCollection
+
     @get:Input abstract val libraryName: Property<String>
     @get:Input abstract val frameworks: ListProperty<String>
     @get:Input abstract val extraFlags: ListProperty<String>
@@ -62,7 +66,8 @@ abstract class CompileMacNativeDylib : DefaultTask() {
             "xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=13.0", "-O2", "-dynamiclib",
             "-I${headers.absolutePath}", "-I${headers.resolve("darwin").absolutePath}",
             "-Wl,-install_name,@rpath/${output.name}", source.absolutePath,
-        ) + frameworks.get().flatMap { listOf("-framework", it) } + extraFlags.get() +
+        ) + additionalSourceFiles.files.sortedBy { it.name }.map { it.absolutePath } +
+            frameworks.get().flatMap { listOf("-framework", it) } + extraFlags.get() +
             listOf("-o", staging.absolutePath)
         execOperations.exec { commandLine(arguments) }
         execOperations.exec { commandLine("codesign", "-s", "-", "-f", staging.absolutePath) }
@@ -117,6 +122,7 @@ val buildMacCameraDylib = tasks.register<CompileMacNativeDylib>("buildMacCameraD
 }
 val buildMacAudioDylib = tasks.register<CompileMacNativeDylib>("buildMacAudioDylib") {
     sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioCapture.m"))
+    additionalSourceFiles.from(layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioArchive.m"))
     libraryName.set("macaudio")
     frameworks.set(listOf("AVFoundation", "CoreMedia", "CoreAudio", "AudioToolbox", "AppKit", "Foundation"))
     extraFlags.set(listOf("-fobjc-arc"))

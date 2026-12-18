@@ -21,6 +21,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- 用于 API 31+ 音频路由管理，属于普通权限。 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 12+ 线性马达多原语精细触感与流式回复微振；普通权限，无需运行时弹窗。 -->
     <uses-permission android:name="android.permission.VIBRATE" />

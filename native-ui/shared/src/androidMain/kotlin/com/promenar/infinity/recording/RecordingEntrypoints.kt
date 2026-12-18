@@ -208,6 +208,12 @@ class RecordingService : Service() {
                 if (signature != lastTileSignature) {
                     lastTileSignature = signature
                     requestRecordingTileUpdate(this@RecordingService)
+                    if (active != null) {
+                        getSystemService(NotificationManager::class.java)?.notify(
+                            FOREGROUND_NOTIFICATION_ID,
+                            notification(paused = active.phase == RecordingPhase.Paused),
+                        )
+                    }
                 }
                 if (active == null || active.phase != RecordingPhase.Recording) {
                     if (active == null) {
@@ -271,7 +277,7 @@ class RecordingService : Service() {
         getSystemService(NotificationManager::class.java)?.cancel(CONTINUE_NOTIFICATION_ID)
     }
 
-    private fun notification(): Notification {
+    private fun notification(paused: Boolean = false): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(
             "recording", getString(R.string.recording_title), NotificationManager.IMPORTANCE_LOW,
@@ -281,7 +287,7 @@ class RecordingService : Service() {
             Intent(this, RecordingService::class.java).setAction(ACTION_FINISH), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, "recording")
             .setSmallIcon(R.drawable.ic_recording_mic)
-            .setContentTitle(getString(R.string.recording_title))
+            .setContentTitle(getString(if (paused) R.string.recording_paused else R.string.recording_title))
             .setContentText(getString(R.string.recording_notification))
             .setContentIntent(open)
             .setOngoing(true)
