@@ -1,13 +1,20 @@
 {
-  "tag": "v0.116.6-beta",
-  "version": "0.116.6-beta",
-  "publishedAt": "2026-12-12T16:25:29Z",
-  "pageUrl": "https://github.com/Promenar/Infinity-Deck/releases/tag/v0.116.6-beta",
+  "tag": "v0.133.4-beta",
+  "version": "0.133.4-beta",
+  "publishedAt": "2026-12-18T17:17:26Z",
+  "pageUrl": "https://github.com/Promenar/Infinity-Deck/releases/tag/v0.133.4-beta",
   "apk": {
-    "name": "infinity-v0.116.6-beta.apk",
-    "size": 141895562,
-    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.116.6-beta/infinity-v0.116.6-beta.apk"
+    "name": "infinity-v0.133.4-beta.apk",
+    "size": 155390628,
+    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.133.4-beta/infinity-v0.133.4-beta.apk"
   },
-  "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.116.6-beta/infinity-v0.116.6-beta.apk.sha256",
-  "sha256": "ba834746d92b1db37e82242dbe69e9c3d8ba1d10ac0ef09087b8021ff2e5525e"
+  "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.133.4-beta/infinity-v0.133.4-beta.apk.sha256",
+  "sha256": "03de48cc6ea21f8f03cea5a7688f724a74477c722e7f10bc015a1a6d347ea440",
+  "macos": {
+    "name": "infinity-v0.133.4-beta-macos-arm64.dmg",
+    "size": 237203720,
+    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.133.4-beta/infinity-v0.133.4-beta-macos-arm64.dmg",
+    "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.133.4-beta/infinity-v0.133.4-beta-macos-arm64.dmg.sha256",
+    "sha256": "bcefcba844724449976394712f94acaf4c6881027fd8bd489741b11f28e6a24f"
+  }
 }
