@@ -340,7 +340,8 @@ class DurableShareInbox(
             val root = when (destination) {
                 is ShareImportDestination.SessionFolder -> destination.workspaceRootUuid
                 is ShareImportDestination.KnowledgeFolder -> destination.workspaceRootUuid
-                is ShareImportDestination.LinuxDirectory -> null
+                is ShareImportDestination.LinuxDirectory,
+                ShareImportDestination.RecordingHotwords -> null
             }
             val json = JSONObject(readAuthenticated(manifest))
                 .put("targetDestination", encoded).put("targetWorkspaceRootUuid", root ?: JSONObject.NULL)

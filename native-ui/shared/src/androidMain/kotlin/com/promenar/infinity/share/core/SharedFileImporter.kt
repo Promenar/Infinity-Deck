@@ -46,6 +46,7 @@ class SharedFileImporter(
     private val linuxReady: () -> Boolean = { false },
 ) {
     internal var linuxFileSystem: com.promenar.infinity.data.storage.RealPathFileSystem = com.promenar.infinity.data.storage.AndroidRealPathFileSystem
+    internal var hotwordTempDirectory: File? = null
 
     suspend fun import(
         request: ShareRequest,
@@ -166,7 +167,7 @@ class SharedFileImporter(
             throw IOException("分享文档超过热词提取读取上限")
         }
         // 文档提取器接收应用私有文件；暂存副本使用随机文件名，始终在 finally 清理。
-        val snapshot = File.createTempFile("share-hotwords-", ".tmp")
+        val snapshot = File.createTempFile("share-hotwords-", ".tmp", hotwordTempDirectory?.apply { mkdirs() })
         try {
             val count = snapshot.outputStream().buffered().use { copyHotwordSource(item.uri, it, limit) }
             if (count >= limit || count > itemLimit) throw IOException("分享文档超过热词提取读取上限")

@@ -330,9 +330,18 @@ internal object RecordingHotwordExtractor {
             assistantPrefix = if (local?.modelName?.contains("qwen3-0.6b", ignoreCase = true) == true)
                 "<think>\n\n</think>\n\n" else "",
         )
-        val response = gateway.process(request).text.trim().removePrefix("\uFEFF")
-        val content = jsonFence.find(response)?.groupValues?.get(1)?.trim() ?: response
-        val array = checkNotNull(runCatching { Json.parseToJsonElement(content) as? JsonArray }.getOrNull()) {
+        val rawResponse = gateway.process(request).text.substringAfter("</think>").trim().removePrefix("\uFEFF")
+        val fenced = jsonFence.find(rawResponse)?.groupValues?.get(1)?.trim() ?: rawResponse
+        val array = checkNotNull(
+            runCatching { Json.parseToJsonElement(fenced) as? JsonArray }.getOrNull()
+                ?: run {
+                    val start = fenced.indexOf('[')
+                    val end = fenced.lastIndexOf(']')
+                    if (start >= 0 && end > start) {
+                        runCatching { Json.parseToJsonElement(fenced.substring(start, end + 1)) as? JsonArray }.getOrNull()
+                    } else null
+                },
+        ) {
             "热词提取结果不是有效的 JSON 数组"
         }
         val existingNames = existing.mapTo(mutableSetOf()) { nameKey(it.text) }
