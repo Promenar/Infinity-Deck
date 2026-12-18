@@ -168,6 +168,16 @@ private class DesktopRecordingPlayback(
     override var playing by mutableStateOf(false)
         private set
     override var position by mutableFloatStateOf(0f)
+    private var currentSpeed by mutableFloatStateOf(1.0f)
+    override val playbackSpeed: Float get() = currentSpeed
+
+    override fun setPlaybackSpeed(speed: Float) {
+        val normalized = normalizeRecordingPlaybackSpeed(speed)
+        synchronized(player) {
+            player.setPlaybackSpeed(normalized)
+            currentSpeed = normalized
+        }
+    }
 
     override fun refreshPosition() {
         val currentMs = runCatching { player.currentPositionMs() }.getOrDefault(position.toLong())
@@ -216,7 +226,10 @@ private class DesktopRecordingPlayback(
                         timeMs.coerceAtLeast(0L)
                     }
                     player.seekTo(targetMs)
-                    player.play()
+                    synchronized(player) {
+                        player.setPlaybackSpeed(playbackSpeed)
+                        player.play()
+                    }
                     fileKey to targetMs
                 }.getOrNull()
             }
@@ -263,6 +276,7 @@ private class DesktopRecordingPlayback(
             player.close()
         }
         playing = false
+        position = 0f
     }
 
     private companion object {

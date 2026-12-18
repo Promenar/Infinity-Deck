@@ -46,10 +46,12 @@ internal enum class RecordingUiMessage {
 internal interface RecordingUiPlayback {
     val playing: Boolean
     var position: Float
+    val playbackSpeed: Float get() = 1.0f
     fun refreshPosition()
     fun play(file: File, timeMs: Long, onError: () -> Unit): Boolean
     fun pause()
     fun release()
+    fun setPlaybackSpeed(speed: Float) = Unit
 }
 
 internal fun recordingMessageResource(code: Int): StringResource? =

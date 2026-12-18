@@ -122,7 +122,10 @@ val buildMacCameraDylib = tasks.register<CompileMacNativeDylib>("buildMacCameraD
 }
 val buildMacAudioDylib = tasks.register<CompileMacNativeDylib>("buildMacAudioDylib") {
     sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioCapture.m"))
-    additionalSourceFiles.from(layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioArchive.m"))
+    additionalSourceFiles.from(
+        layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioArchive.m"),
+        layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioPlayback.m"),
+    )
     libraryName.set("macaudio")
     frameworks.set(listOf("AVFoundation", "CoreMedia", "CoreAudio", "AudioToolbox", "AppKit", "Foundation"))
     extraFlags.set(listOf("-fobjc-arc"))

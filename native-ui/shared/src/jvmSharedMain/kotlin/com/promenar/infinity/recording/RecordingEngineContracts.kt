@@ -50,6 +50,15 @@ internal enum class RecordingRefineMode {
     OFF,
 }
 
+internal const val RECORDING_PLAYBACK_MIN_SPEED = 0.75f
+internal const val RECORDING_PLAYBACK_MAX_SPEED = 2.0f
+internal val RECORDING_PLAYBACK_SPEED_PRESETS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+internal fun normalizeRecordingPlaybackSpeed(speed: Float): Float {
+    require(speed.isFinite()) { "播放倍速必须是有限数值" }
+    return speed.coerceIn(RECORDING_PLAYBACK_MIN_SPEED, RECORDING_PLAYBACK_MAX_SPEED)
+}
+
 internal interface RecordingAudioPlayer : AutoCloseable {
     fun open(wavFile: File)
     fun play()
@@ -59,4 +68,6 @@ internal interface RecordingAudioPlayer : AutoCloseable {
     fun currentPositionMs(): Long
     fun durationMs(): Long
     fun isPlaying(): Boolean
+    fun setPlaybackSpeed(speed: Float) { normalizeRecordingPlaybackSpeed(speed) }
+    fun playbackSpeed(): Float = 1.0f
 }
