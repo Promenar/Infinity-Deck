@@ -23,11 +23,20 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
-import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.prompt_editor_cd_heading
+import com.promenar.infinity.resources.prompt_editor_cd_undo
+import com.promenar.infinity.resources.prompt_editor_discard_confirm
+import com.promenar.infinity.resources.prompt_editor_discard_message
+import com.promenar.infinity.resources.prompt_editor_discard_title
+import com.promenar.infinity.resources.prompt_editor_tab_edit
+import com.promenar.infinity.resources.shared_btn_close
+import com.promenar.infinity.resources.shared_error_generic
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import org.jetbrains.compose.resources.stringResource
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -65,8 +74,10 @@ class UnifiedPromptEditorE2ETest {
     fun saveClosesEditorAndActionsMeetAccessibleContract() {
         var show by mutableStateOf(true)
         var saved: String? = null
+        lateinit var editTabLabel: String
         rule.setContent {
             InfinityTheme {
+                editTabLabel = stringResource(Res.string.prompt_editor_tab_edit)
                 UnifiedPromptEditor(
                     show = show,
                     onDismiss = { show = false },
@@ -85,7 +96,7 @@ class UnifiedPromptEditorE2ETest {
         assertTrue(bounds.width >= minimumPx)
         assertTrue(bounds.height >= minimumPx)
 
-        rule.onNodeWithText(resources.getString(R.string.prompt_editor_tab_edit))
+        rule.onNodeWithText(editTabLabel)
             .assertIsSelected()
             .assertHasClickAction()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
@@ -99,8 +110,16 @@ class UnifiedPromptEditorE2ETest {
     @Test
     fun dirtyCloseRequiresExplicitConfirmation() {
         var show by mutableStateOf(true)
+        lateinit var closeLabel: String
+        lateinit var discardTitle: String
+        lateinit var discardMessage: String
+        lateinit var discardConfirm: String
         rule.setContent {
             InfinityTheme {
+                closeLabel = stringResource(Res.string.shared_btn_close)
+                discardTitle = stringResource(Res.string.prompt_editor_discard_title)
+                discardMessage = stringResource(Res.string.prompt_editor_discard_message)
+                discardConfirm = stringResource(Res.string.prompt_editor_discard_confirm)
                 UnifiedPromptEditor(
                     show = show,
                     onDismiss = { show = false },
@@ -111,14 +130,14 @@ class UnifiedPromptEditorE2ETest {
         }
 
         rule.onNodeWithText("before").performTextReplacement("after")
-        rule.onNodeWithContentDescription(resources.getString(R.string.shared_btn_close))
+        rule.onNodeWithContentDescription(closeLabel)
             .performClick()
 
-        rule.onNodeWithText(resources.getString(R.string.prompt_editor_discard_title))
+        rule.onNodeWithText(discardTitle)
             .assertIsDisplayed()
-        rule.onNodeWithText(resources.getString(R.string.prompt_editor_discard_message).keepCjkTailTogether())
+        rule.onNodeWithText(discardMessage.keepCjkTailTogether())
             .assertIsDisplayed()
-        rule.onNodeWithText(resources.getString(R.string.prompt_editor_discard_confirm)).performClick()
+        rule.onNodeWithText(discardConfirm).performClick()
         rule.onNodeWithTag(UiTags.PROMPT_EDITOR_SAVE)
             .assertDoesNotExist()
     }
@@ -187,8 +206,10 @@ class UnifiedPromptEditorE2ETest {
     @Test
     fun failedSaveKeepsEditorAndEditedTextVisible() {
         var show by mutableStateOf(true)
+        lateinit var genericErrorLabel: String
         rule.setContent {
             InfinityTheme {
+                genericErrorLabel = stringResource(Res.string.shared_error_generic)
                 UnifiedPromptEditor(
                     show = show,
                     onDismiss = { show = false },
@@ -204,7 +225,7 @@ class UnifiedPromptEditorE2ETest {
         rule.waitForIdle()
 
         rule.onNodeWithText("after").assertIsDisplayed()
-        rule.onNodeWithText(resources.getString(R.string.shared_error_generic)).assertIsDisplayed()
+        rule.onNodeWithText(genericErrorLabel).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.PROMPT_EDITOR_SAVE)
             .assertIsDisplayed()
     }
@@ -213,8 +234,10 @@ class UnifiedPromptEditorE2ETest {
     fun closeDuringSaveCancelsPersistenceAndKeepsEditorOpen() {
         var show by mutableStateOf(true)
         var cancelled = false
+        lateinit var closeLabel: String
         rule.setContent {
             InfinityTheme {
+                closeLabel = stringResource(Res.string.shared_btn_close)
                 UnifiedPromptEditor(
                     show = show,
                     onDismiss = { show = false },
@@ -232,7 +255,7 @@ class UnifiedPromptEditorE2ETest {
 
         rule.onNodeWithTag(UiTags.PROMPT_EDITOR_SAVE)
             .performClick()
-        rule.onNodeWithContentDescription(resources.getString(R.string.shared_btn_close))
+        rule.onNodeWithContentDescription(closeLabel)
             .performClick()
         rule.waitForIdle()
 
@@ -244,8 +267,12 @@ class UnifiedPromptEditorE2ETest {
 
     @Test
     fun headingButtonFormatsCurrentLineAndUndoRestoresIt() {
+        lateinit var headingCd: String
+        lateinit var undoCd: String
         rule.setContent {
             InfinityTheme {
+                headingCd = stringResource(Res.string.prompt_editor_cd_heading)
+                undoCd = stringResource(Res.string.prompt_editor_cd_undo)
                 UnifiedPromptEditor(
                     show = true,
                     onDismiss = {},
@@ -255,9 +282,9 @@ class UnifiedPromptEditorE2ETest {
             }
         }
 
-        rule.onNodeWithContentDescription(resources.getString(R.string.prompt_editor_cd_heading)).performClick()
+        rule.onNodeWithContentDescription(headingCd).performClick()
         rule.onNodeWithTag(UiTags.PROMPT_EDITOR_INPUT).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("# 规则")))
-        rule.onNodeWithContentDescription(resources.getString(R.string.prompt_editor_cd_undo)).performClick()
+        rule.onNodeWithContentDescription(undoCd).performClick()
         rule.onNodeWithTag(UiTags.PROMPT_EDITOR_INPUT).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("规则")))
     }
 }

@@ -179,6 +179,7 @@ open class MainActivity : ComponentActivity() {
         routeOpenLabIntent(intent)
         routeOpenRouterOAuthIntent(intent)
         val app = application as InfinityApplication
+        onboardingStore.reloadFromPersistence()
         setContent {
             val themePreferences by app.themePreferenceStore.state.collectAsStateWithLifecycle()
             InfinityTheme(preferences = themePreferences) {

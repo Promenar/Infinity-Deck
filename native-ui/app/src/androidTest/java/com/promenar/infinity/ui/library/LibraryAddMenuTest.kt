@@ -7,8 +7,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.espresso.Espresso.pressBack
-import com.promenar.infinity.R
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.explorer_action_add_location
+import com.promenar.infinity.resources.library_add_import
+import com.promenar.infinity.resources.library_note_title
 import com.promenar.infinity.resources.recording_entry
 import com.promenar.infinity.ui.theme.InfinityTheme
 import org.jetbrains.compose.resources.stringResource
@@ -23,12 +25,15 @@ class LibraryAddMenuTest {
     fun addMenuDismissesAndDispatchesExactlyTheSelectedAction() {
         val actions = mutableListOf<String>()
         lateinit var record: String
-        val importFiles = rule.activity.getString(R.string.library_add_import)
-        val note = rule.activity.getString(R.string.library_note_title)
-        val add = rule.activity.getString(R.string.explorer_action_add_location)
+        lateinit var importFiles: String
+        lateinit var note: String
+        lateinit var add: String
         rule.setContent {
             InfinityTheme {
                 record = stringResource(Res.string.recording_entry)
+                importFiles = stringResource(Res.string.library_add_import)
+                note = stringResource(Res.string.library_note_title)
+                add = stringResource(Res.string.explorer_action_add_location)
                 LibraryAddMenu(
                     onRecord = { actions.add(record) },
                     onImport = { actions.add(importFiles) },

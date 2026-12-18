@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.133.4-beta] - 2026-12-19
+
+- **修复 Android 跨端资源设备测试语言对齐与主界面重建引导态同步**：
+  - 将 `LegacyAttachmentDeviceTest`、`AgentHubScreenContentTest`、`UnifiedPromptEditorE2ETest`、`LibraryAddMenuTest`、`AccessibilitySmokeTest`、`OnboardingScreenLayoutTest` 与 `BackupComposeSafRoundTripTest` 中对已迁入 `jvmSharedMain` 组件的文本与无障碍断言统一改为经 Compose Multiplatform `stringResource(Res.string.*)` 读取，修复英文系统环境下 `targetContext.getString(R.string.*)` 与应用默认中文 `Res.string.*` 语言错位；
+  - 在 `OnboardingStateStore` 新增 `reloadFromPersistence()` 并在 `MainActivity.onCreate()` 同步持久化引导状态，修复应用级单例在外部偏好更新或重置后重建主界面仍停留在旧内存步骤的问题（配套 `OnboardingStateStoreTest` 单测与 API 31 英文模拟器 26/26 组全绿）。
+
 ## [0.133.3-beta] - 2026-12-18
 
 - **修复云端发行流水线设备回归编译与模拟器内存释放**：

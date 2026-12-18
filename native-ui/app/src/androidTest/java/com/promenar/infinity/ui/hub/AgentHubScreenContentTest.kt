@@ -15,13 +15,20 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import androidx.test.platform.app.InstrumentationRegistry
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.data.model.Session
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_state_collapsed
+import com.promenar.infinity.resources.common_state_expanded
+import com.promenar.infinity.resources.hub_section_recent
+import com.promenar.infinity.resources.hub_sessions_empty
+import com.promenar.infinity.resources.sessions_tag_pinned
+import com.promenar.infinity.resources.shared_btn_delete
+import com.promenar.infinity.resources.shared_btn_edit
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.testing.UiTags
 import com.google.common.truth.Truth.assertThat
+import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,9 +37,6 @@ import java.util.concurrent.atomic.AtomicReference
 class AgentHubScreenContentTest {
     @get:Rule
     val rule = createComposeRule()
-
-    private val resources
-        get() = InstrumentationRegistry.getInstrumentation().targetContext.resources
 
     private val coder = AgentDisplayItem(
         agent = previewAgent("agent-coder", "Coding Expert", "Full-stack development"),
@@ -72,8 +76,10 @@ class AgentHubScreenContentTest {
             )
         }
         val opened = AtomicReference<String>()
+        lateinit var expandedLabel: String
         rule.setContent {
             InfinityTheme {
+                expandedLabel = stringResource(Res.string.common_state_expanded)
                 AgentHubScreenContent(
                     AgentHubScreenState(
                         displayAgents = agents,
@@ -92,7 +98,7 @@ class AgentHubScreenContentTest {
         rule.onNodeWithTag(UiTags.hubAgentCard("agent-18")).assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.StateDescription,
-                resources.getString(R.string.common_state_expanded),
+                expandedLabel,
             ),
         )
         rule.onNodeWithTag(UiTags.HUB_AGENT_LIST).performScrollToNode(hasTestTag(UiTags.hubAgentSession("session-18")))
@@ -102,8 +108,10 @@ class AgentHubScreenContentTest {
 
     @Test
     fun expandedAgentHasNoInlineNewSessionRow() {
+        lateinit var emptySessionsLabel: String
         rule.setContent {
             InfinityTheme {
+                emptySessionsLabel = stringResource(Res.string.hub_sessions_empty)
                 AgentHubScreenContent(
                     state = AgentHubScreenState(displayAgents = listOf(coder)),
                     actions = AgentHubScreenActions(),
@@ -112,7 +120,7 @@ class AgentHubScreenContentTest {
         }
 
         rule.onNodeWithTag(UiTags.hubAgentCard("agent-coder")).performClick()
-        rule.onNodeWithText(resources.getString(R.string.hub_sessions_empty)).assertIsDisplayed()
+        rule.onNodeWithText(emptySessionsLabel).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.hubAgentNewSession("agent-coder")).assertDoesNotExist()
     }
 
@@ -165,8 +173,12 @@ class AgentHubScreenContentTest {
     @Test
     fun agentLongPressOpensLocalizedMenuWithoutNavigating() {
         val opened = AtomicBoolean(false)
+        lateinit var editLabel: String
+        lateinit var deleteLabel: String
         rule.setContent {
             InfinityTheme {
+                editLabel = stringResource(Res.string.shared_btn_edit)
+                deleteLabel = stringResource(Res.string.shared_btn_delete)
                 AgentHubScreenContent(
                     state = AgentHubScreenState(displayAgents = listOf(coder)),
                     actions = AgentHubScreenActions(
@@ -180,8 +192,8 @@ class AgentHubScreenContentTest {
         rule.onNodeWithTag(UiTags.hubAgentCard("agent-coder")).performTouchInput { longClick() }
 
         rule.onNodeWithTag(UiTags.HUB_AGENT_MENU_PIN).assertExists()
-        rule.onNodeWithText(resources.getString(R.string.shared_btn_edit)).assertExists()
-        rule.onNodeWithText(resources.getString(R.string.shared_btn_delete)).assertExists()
+        rule.onNodeWithText(editLabel).assertExists()
+        rule.onNodeWithText(deleteLabel).assertExists()
         rule.onNodeWithTag(UiTags.hubAgentNewSession("agent-coder")).assertDoesNotExist()
         assertThat(opened.get()).isFalse()
     }
@@ -189,8 +201,10 @@ class AgentHubScreenContentTest {
     @Test
     fun recentSessionClickDispatchesExactSessionId() {
         val opened = AtomicReference<String>()
+        lateinit var recentSectionLabel: String
         rule.setContent {
             InfinityTheme {
+                recentSectionLabel = stringResource(Res.string.hub_section_recent)
                 AgentHubScreenContent(
                     state = AgentHubScreenState(
                         displayAgents = listOf(coder),
@@ -202,7 +216,7 @@ class AgentHubScreenContentTest {
                 )
             }
         }
-        rule.onNodeWithText(resources.getString(R.string.hub_section_recent)).assertIsDisplayed()
+        rule.onNodeWithText(recentSectionLabel).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.hubSession("session-exact")).assertHasClickAction().performClick()
         assertThat(opened.get()).isEqualTo("session-exact")
     }
@@ -226,8 +240,12 @@ class AgentHubScreenContentTest {
 
     @Test
     fun pinnedRowExposesLocalizedStateDescription() {
+        lateinit var pinnedLabel: String
+        lateinit var collapsedLabel: String
         rule.setContent {
             InfinityTheme {
+                pinnedLabel = stringResource(Res.string.sessions_tag_pinned)
+                collapsedLabel = stringResource(Res.string.common_state_collapsed)
                 AgentHubScreenContent(
                     state = AgentHubScreenState(
                         displayAgents = listOf(
@@ -252,8 +270,7 @@ class AgentHubScreenContentTest {
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
-                    resources.getString(R.string.sessions_tag_pinned) + ", " +
-                        resources.getString(R.string.common_state_collapsed),
+                    "$pinnedLabel, $collapsedLabel",
                 ),
             )
     }

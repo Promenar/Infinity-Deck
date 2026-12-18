@@ -261,4 +261,22 @@ class OnboardingStateStoreTest {
         assertThat(onboardingOffersLinux(linuxRuntimeAvailable = true, primaryAbi = "x86_64")).isFalse()
         assertThat(onboardingOffersLinux(linuxRuntimeAvailable = true, primaryAbi = null)).isFalse()
     }
+
+    @Test
+    fun `reloadFromPersistence同步外部修改与清空后的持久化引导状态`() {
+        val instance = store()
+        assertThat(instance.state.value.step).isEqualTo(OnboardingStep.LANGUAGE)
+
+        context.getSharedPreferences(OnboardingStateStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit().putString("step", OnboardingStep.COMPLETED.name).commit()
+        assertThat(instance.reloadFromPersistence().step).isEqualTo(OnboardingStep.COMPLETED)
+        assertThat(instance.state.value.step).isEqualTo(OnboardingStep.COMPLETED)
+
+        context.getSharedPreferences(OnboardingStateStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        assertThat(instance.reloadFromPersistence().step).isEqualTo(OnboardingStep.LANGUAGE)
+        assertThat(instance.state.value.step).isEqualTo(OnboardingStep.LANGUAGE)
+    }
 }

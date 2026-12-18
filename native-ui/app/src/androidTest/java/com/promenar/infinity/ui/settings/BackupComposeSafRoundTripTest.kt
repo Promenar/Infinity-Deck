@@ -22,7 +22,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
 import com.promenar.infinity.data.backup.AndroidPendingRestoreStore
 import com.promenar.infinity.data.backup.BackupExportOptions
 import com.promenar.infinity.data.backup.BackupStartupState
@@ -34,12 +33,19 @@ import com.promenar.infinity.data.remote.webdav.WebDavConfig
 import com.promenar.infinity.data.repository.BackupRepository
 import com.promenar.infinity.data.repository.BackupUploadReceipt
 import com.promenar.infinity.data.security.SecretCatalog
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.backup_error_restore
+import com.promenar.infinity.resources.backup_password_confirm_hint
+import com.promenar.infinity.resources.backup_password_hint
+import com.promenar.infinity.resources.backup_password_restore_title
+import com.promenar.infinity.resources.common_btn_confirm
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTheme
 import java.io.InputStream
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import org.jetbrains.compose.resources.stringResource
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -54,6 +60,11 @@ class BackupComposeSafRoundTripTest {
 
     private lateinit var app: InfinityApplication
     private lateinit var repository: BackupRepository
+    private lateinit var restoreErrorLabel: String
+    private lateinit var passwordHintLabel: String
+    private lateinit var passwordConfirmHintLabel: String
+    private lateinit var restorePasswordTitleLabel: String
+    private lateinit var confirmButtonLabel: String
 
     @Before
     fun setUp() = runBlocking {
@@ -146,7 +157,7 @@ class BackupComposeSafRoundTripTest {
         }
 
         rule.onNodeWithTag(UiTags.BACKUP_OPERATION_STATUS).assertIsDisplayed()
-        rule.onNodeWithText(rule.activity.getString(R.string.backup_error_restore)).assertIsDisplayed()
+        rule.onNodeWithText(restoreErrorLabel).assertIsDisplayed()
         assertThat(app.database.agentDao().getAll().map { it.id }).containsExactlyElementsIn(beforeAgents)
         assertThat(restartCount).isEqualTo(0)
         assertThat(app.noBackupFilesDir.resolve(AndroidPendingRestoreStore.FILE_NAME).exists()).isFalse()
@@ -155,26 +166,33 @@ class BackupComposeSafRoundTripTest {
     private fun showScreen(viewModel: BackupViewModel, registry: ImmediateDocumentRegistry) {
         rule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) {
-                InfinityTheme { BackupSettingsScreen(onNavigateBack = {}, viewModel = viewModel) }
+                InfinityTheme {
+                    restoreErrorLabel = stringResource(Res.string.backup_error_restore)
+                    passwordHintLabel = stringResource(Res.string.backup_password_hint)
+                    passwordConfirmHintLabel = stringResource(Res.string.backup_password_confirm_hint)
+                    restorePasswordTitleLabel = stringResource(Res.string.backup_password_restore_title)
+                    confirmButtonLabel = stringResource(Res.string.common_btn_confirm)
+                    BackupSettingsScreen(onNavigateBack = {}, viewModel = viewModel)
+                }
             }
         }
         rule.waitForIdle()
     }
 
     private fun enterExportPassword(password: String) {
-        rule.onNodeWithContentDescription(rule.activity.getString(R.string.backup_password_hint))
+        rule.onNodeWithContentDescription(passwordHintLabel)
             .performTextInput(password)
-        rule.onNodeWithContentDescription(rule.activity.getString(R.string.backup_password_confirm_hint))
+        rule.onNodeWithContentDescription(passwordConfirmHintLabel)
             .performTextInput(password)
-        rule.onNodeWithText(rule.activity.getString(R.string.common_btn_confirm)).performClick()
+        rule.onNodeWithText(confirmButtonLabel).performClick()
     }
 
     private fun enterRestorePassword(password: String) {
-        rule.onNodeWithText(rule.activity.getString(R.string.backup_password_restore_title))
+        rule.onNodeWithText(restorePasswordTitleLabel)
             .assertIsDisplayed()
-        rule.onNodeWithContentDescription(rule.activity.getString(R.string.backup_password_hint))
+        rule.onNodeWithContentDescription(passwordHintLabel)
             .performTextInput(password)
-        rule.onNodeWithText(rule.activity.getString(R.string.common_btn_confirm)).performClick()
+        rule.onNodeWithText(confirmButtonLabel).performClick()
     }
 
     private fun realViewModel(onRestart: () -> Unit) = BackupViewModel(

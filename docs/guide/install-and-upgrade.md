@@ -22,7 +22,7 @@
 2. 安装前核对文件摘要与发布页一致：
 
 ```bash
-sha256sum infinity-v0.133.3-beta.apk
+sha256sum infinity-v0.133.4-beta.apk
 ```
 
 3. 在 Android 系统设置中允许当前浏览器或文件管理器「安装未知应用」，直接安装即可。
@@ -30,11 +30,11 @@ sha256sum infinity-v0.133.3-beta.apk
 
 ### macOS（Apple Silicon）安装与首次打开
 
-1. 从最新 Release 页面下载 `infinity-v0.133.3-beta-macos-arm64.dmg` 与同名 `.sha256` 文件，核对摘要后双击打开镜像，将 `Infinity Deck.app` 拖入「应用程序（Applications）」。
+1. 从最新 Release 页面下载 `infinity-v0.133.4-beta-macos-arm64.dmg` 与同名 `.sha256` 文件，核对摘要后双击打开镜像，将 `Infinity Deck.app` 拖入「应用程序（Applications）」。
 2. 因开源项目暂未购置付费 Apple 开发者账号进行公证（应用为本地自签名），通过浏览器下载后首次打开若系统提示「已损坏，无法打开」或「无法验证开发者」，打开「终端」执行以下单行命令清除本应用的下载隔离标记即可正常启动（无需 `sudo`，不会关闭系统级 Gatekeeper 防护）：
 
 ```bash
-shasum -a 256 infinity-v0.133.3-beta-macos-arm64.dmg
+shasum -a 256 infinity-v0.133.4-beta-macos-arm64.dmg
 xattr -dr com.apple.quarantine "/Applications/Infinity Deck.app"
 ```
 

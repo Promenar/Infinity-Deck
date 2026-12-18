@@ -27,6 +27,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.promenar.infinity.R
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_postprocess_summary
+import com.promenar.infinity.resources.chat_status_completed
+import com.promenar.infinity.resources.chat_status_error
+import com.promenar.infinity.resources.common_state_collapsed
+import com.promenar.infinity.resources.doc_editor_save_failed_title
+import com.promenar.infinity.resources.doc_editor_saving
 import com.promenar.infinity.data.model.PostProcessStatus
 import com.promenar.infinity.data.model.PostProcessTask
 import com.promenar.infinity.data.model.PostProcessType
@@ -54,6 +61,7 @@ import com.promenar.infinity.ui.rag.DocEditorUiState
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTheme
 import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -64,8 +72,10 @@ class AccessibilitySmokeTest {
 
     @Test
     fun chatInputCapsulesUseApproved36DpAndPrimaryControlsUse48DpTargets() {
+        lateinit var collapsedState: String
         composeRule.setContent {
             InfinityTheme {
+                collapsedState = stringResource(Res.string.common_state_collapsed)
                 ChatScreenContent(
                     state = ChatScreenState(),
                     actions = ChatScreenActions(),
@@ -88,8 +98,7 @@ class AccessibilitySmokeTest {
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
-                    InstrumentationRegistry.getInstrumentation().targetContext
-                        .getString(R.string.common_state_collapsed),
+                    collapsedState,
                 )
             )
         listOf(UiTags.CHAT_ADD_ATTACHMENT, UiTags.CHAT_TOKEN_INDICATOR).forEach { tag ->
@@ -114,8 +123,12 @@ class AccessibilitySmokeTest {
     @Test
     fun criticalChatActionsMeetTouchTargetAndExposeLiveStatus() {
         var status by mutableStateOf(GenerationStatus.THINKING)
+        lateinit var errorLabel: String
+        lateinit var completedLabel: String
         composeRule.setContent {
             InfinityTheme {
+                errorLabel = stringResource(Res.string.chat_status_error)
+                completedLabel = stringResource(Res.string.chat_status_completed)
                 Column {
                     ChatInputBar(
                         text = "hello",
@@ -150,13 +163,12 @@ class AccessibilitySmokeTest {
             )
         )
 
-        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
         composeRule.runOnIdle { status = GenerationStatus.ERROR }
         composeRule.onNodeWithTag("chat_generation_action")
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.ContentDescription,
-                    listOf(resources.getString(R.string.chat_status_error)),
+                    listOf(errorLabel),
                 )
             )
             .assert(
@@ -170,7 +182,7 @@ class AccessibilitySmokeTest {
         composeRule.onNodeWithTag("chat_generation_action").assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.ContentDescription,
-                listOf(resources.getString(R.string.chat_status_completed)),
+                listOf(completedLabel),
             )
         )
     }
@@ -227,10 +239,10 @@ class AccessibilitySmokeTest {
 
     @Test
     fun docEditorSavingStateAnnouncesSavingLabelOnPoliteLiveRegion() {
-        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
-        val savingLabel = resources.getString(R.string.doc_editor_saving)
+        lateinit var savingLabel: String
         composeRule.setContent {
             InfinityTheme {
+                savingLabel = stringResource(Res.string.doc_editor_saving)
                 DocEditorScreenContent(
                     state = DocEditorScreenState(
                         editorState = DocEditorUiState(
@@ -264,10 +276,10 @@ class AccessibilitySmokeTest {
 
     @Test
     fun docEditorSaveErrorNoticeUsesAssertiveLiveRegion() {
-        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
-        val saveErrorTitle = resources.getString(R.string.doc_editor_save_failed_title)
+        lateinit var saveErrorTitle: String
         composeRule.setContent {
             InfinityTheme {
+                saveErrorTitle = stringResource(Res.string.doc_editor_save_failed_title)
                 DocEditorScreenContent(
                     state = DocEditorScreenState(
                         editorState = DocEditorUiState(
@@ -344,8 +356,7 @@ class AccessibilitySmokeTest {
 
     @Test
     fun postProcessChipAndRunDockAccessibilityCoverage() {
-        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
-        val postProcessLabel = resources.getString(R.string.chat_postprocess_summary)
+        lateinit var postProcessLabel: String
 
         val fakeTask = PostProcessTask(
             id = "task-1",
@@ -365,6 +376,7 @@ class AccessibilitySmokeTest {
         val plan = taskPanelUiState(listOf(rootNode), isGenerating = false)!!
         composeRule.setContent {
             InfinityTheme {
+                postProcessLabel = stringResource(Res.string.chat_postprocess_summary)
                 Column {
                     PostProcessChip(
                         task = fakeTask,

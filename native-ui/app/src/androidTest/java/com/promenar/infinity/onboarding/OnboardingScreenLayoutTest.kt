@@ -12,14 +12,16 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.welcome_lang_chinese
+import com.promenar.infinity.resources.welcome_lang_english
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.welcome.OnboardingActions
 import com.promenar.infinity.ui.welcome.OnboardingScreen
 import com.promenar.infinity.ui.welcome.OnboardingTags
 import com.promenar.infinity.ui.welcome.OnboardingUiState
+import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
 import org.junit.Test
 
@@ -29,9 +31,8 @@ class OnboardingScreenLayoutTest {
 
     @Test
     fun languageScreen_landscapeAtDoubleFontScale_keepsBothChoicesReachable() {
-        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
-        val english = resources.getString(R.string.welcome_lang_english)
-        val chinese = resources.getString(R.string.welcome_lang_chinese)
+        lateinit var english: String
+        lateinit var chinese: String
 
         rule.setContent {
             DeviceConfigurationOverride(
@@ -39,6 +40,8 @@ class OnboardingScreenLayoutTest {
                     DeviceConfigurationOverride.FontScale(2f),
             ) {
                 InfinityTheme {
+                    english = stringResource(Res.string.welcome_lang_english)
+                    chinese = stringResource(Res.string.welcome_lang_chinese)
                     OnboardingScreen(OnboardingUiState(OnboardingStep.LANGUAGE), OnboardingActions())
                 }
             }

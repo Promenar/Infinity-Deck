@@ -171,6 +171,11 @@ class OnboardingStateStore private constructor(
         current.step != OnboardingStep.COMPLETED && completeAndClearCheckpoints(current)
     }
 
+    /** 重新从持久化存储同步当前引导状态（供 Activity 重建或外部重置偏好后对齐内存态）。 */
+    fun reloadFromPersistence(): OnboardingState = synchronized(lock) {
+        loadInitialState().also { _state.value = it }
+    }
+
     private fun completeAndClearCheckpoints(current: OnboardingState): Boolean {
         val completed = OnboardingState(step = OnboardingStep.COMPLETED, languageCode = current.languageCode)
         val editor = preferences.edit()

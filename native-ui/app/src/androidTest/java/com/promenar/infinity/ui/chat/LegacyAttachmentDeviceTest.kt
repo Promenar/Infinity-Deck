@@ -12,15 +12,18 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
-import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.recovery.LegacyAttachmentCodec
 import com.promenar.infinity.data.local.db.recovery.LegacyAttachmentItem
 import com.promenar.infinity.data.local.db.recovery.LegacyAttachmentOpenResult
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.chat_cd_attached_image
+import com.promenar.infinity.resources.chat_legacy_attachment_unreadable
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTheme
 import java.io.File
+import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
 import org.junit.Test
 
@@ -106,8 +109,10 @@ class LegacyAttachmentDeviceTest {
             ${attachmentJson("data:application/pdf;base64,QQ==", "application/pdf", "kept-document.pdf", "DOCUMENT")}
         ]""".trimIndent()
 
+        lateinit var attachedImageDescription: String
         composeRule.setContent {
             InfinityTheme {
+                attachedImageDescription = stringResource(Res.string.chat_cd_attached_image)
                 UserMessageBubble(
                     message = userMessage(
                         legacyAttachmentsPayload = payload,
@@ -128,15 +133,17 @@ class LegacyAttachmentDeviceTest {
         composeRule.onNodeWithText("kept-document.pdf", useUnmergedTree = true)
             .assertIsDisplayed()
         composeRule.onNodeWithContentDescription(
-            context.getString(R.string.chat_cd_attached_image),
+            attachedImageDescription,
             useUnmergedTree = true,
         ).assertIsDisplayed()
     }
 
     @Test
     fun damagedPayloadKeepsEntryVisibleWithExplicitUnreadablePrompt() {
+        lateinit var unreadablePrompt: String
         composeRule.setContent {
             InfinityTheme {
+                unreadablePrompt = stringResource(Res.string.chat_legacy_attachment_unreadable)
                 UserMessageBubble(
                     message = userMessage(legacyAttachmentsPayload = "{not-json"),
                     fontSize = 14,
@@ -149,7 +156,7 @@ class LegacyAttachmentDeviceTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("历史附件", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText(
-            context.getString(R.string.chat_legacy_attachment_unreadable),
+            unreadablePrompt,
             useUnmergedTree = true,
         ).assertIsDisplayed()
     }
