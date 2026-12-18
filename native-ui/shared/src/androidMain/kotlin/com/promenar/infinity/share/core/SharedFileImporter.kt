@@ -3,16 +3,25 @@ package com.promenar.infinity.share.core
 import android.net.Uri
 import com.promenar.infinity.ShareRequest
 import com.promenar.infinity.data.local.db.entity.FileEntry
+import com.promenar.infinity.data.rag.DocumentReferenceExtractor
+import com.promenar.infinity.data.rag.DocumentTextEncoding
+import com.promenar.infinity.data.rag.OfflineHtmlDocumentExtractor
 import com.promenar.infinity.data.repository.WorkspaceFileTooLargeException
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import com.promenar.infinity.data.rag.DocumentTextEncoding
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.Charset
 import java.util.UUID
 
 interface SharedContentSource {
@@ -50,6 +59,7 @@ class SharedFileImporter(
         }
         is ShareImportDestination.KnowledgeFolder -> import(request, destination.workspaceRootUuid, retryUris, destination.folderUuid)
         is ShareImportDestination.LinuxDirectory -> importShareToLinux(request, destination.path, retryUris, source, linuxFiles, linuxReady, linuxFileSystem) { inspect(request) }
+        ShareImportDestination.RecordingHotwords -> throw IllegalArgumentException("录音热词库须使用正文提取入口")
     }
 
     private suspend fun rejectedBatch(request: ShareRequest, retryUris: Set<Uri>?, reason: ShareRejectReason) =
@@ -74,6 +84,161 @@ class SharedFileImporter(
             source.preflightReason(uri)?.let { item.reject(it) } ?: item
         }
     }
+
+    /** 仅从安全分享输入流提取正文，不创建工作区文件或索引任务。 */
+    suspend fun extractTextForHotwords(request: ShareRequest, maxChars: Int = MAX_HOTWORD_CHARS): ShareHotwordPayload =
+        withContext(Dispatchers.IO) {
+            require(maxChars in 1..MAX_HOTWORD_CHARS) { "热词提取字符上限须在 1 到 80000 之间" }
+            val candidates = inspect(request).mapNotNull { item ->
+                item.hotwordMime()?.let { item to it }
+            }
+            if (candidates.isEmpty()) throw IOException("分享内容无可提取的文本或文档")
+            if (candidates.any { (item, _) -> item.status == ShareImportStatus.Rejected }) {
+                throw IOException("分享正文无法读取")
+            }
+
+            val result = StringBuilder()
+            var remainingBytes = MAX_BATCH_BYTES
+            var truncated = false
+            for ((item, mime) in candidates) {
+                ensureActive()
+                val separator = if (result.isEmpty()) "" else "\n\n"
+                val remainingChars = maxChars - result.length - separator.length
+                if (remainingChars <= 0 || remainingBytes == 0L) {
+                    truncated = true
+                    break
+                }
+
+                val extracted = if (mime in HOTWORD_DOCUMENT_MIMES) {
+                    extractHotwordDocument(item, mime, remainingChars, remainingBytes)
+                } else {
+                    extractHotwordText(item, mime, remainingChars, remainingBytes)
+                }
+                remainingBytes -= extracted.sourceBytes
+                truncated = truncated || extracted.truncated
+                val text = extracted.text.removePrefix("\uFEFF")
+                if (text.isBlank()) continue
+                // 分隔符同样占用总字符预算，截断处保留完整 Unicode 代理项。
+                val end = minOf(remainingChars, text.length).let { cut ->
+                    if (cut in 1 until text.length && text[cut - 1].isHighSurrogate()) cut - 1 else cut
+                }
+                if (end > 0) result.append(separator).append(text, 0, end)
+                if (end < text.length) {
+                    truncated = true
+                    break
+                }
+            }
+            if (result.isBlank()) throw IOException("分享内容未提取到有效正文")
+            val firstName = candidates.first().first.displayName
+            val sourceLabel = if (candidates.size == 1) firstName else "$firstName 等 ${candidates.size} 个文件"
+            ShareHotwordPayload(sourceLabel, result.toString(), truncated)
+        }
+
+    private suspend fun extractHotwordText(
+        item: ShareImportItem,
+        mime: String,
+        maxChars: Int,
+        remainingBytes: Long,
+    ): HotwordExtraction {
+        // UTF-8/UTF-16/GB18030 最多预读每字符四字节，另留 BOM 与截断检测空间。
+        val limit = minOf(remainingBytes, maxChars * 4L + 4L)
+        val output = ByteArrayOutputStream()
+        val count = copyHotwordSource(item.uri, output, limit)
+        val bytes = output.toByteArray()
+        val truncated = count == limit
+        if (sniffMime(bytes.inputStream(), "text/plain") in HOTWORD_BINARY_SIGNATURES) {
+            throw ShareContentMismatchException()
+        }
+        val text = decodeHotwordText(bytes, truncated)
+        val body = if (mime == "text/html") OfflineHtmlDocumentExtractor.extract(text) else text
+        return HotwordExtraction(body, count, truncated)
+    }
+
+    private suspend fun extractHotwordDocument(
+        item: ShareImportItem,
+        mime: String,
+        maxChars: Int,
+        remainingBytes: Long,
+    ): HotwordExtraction {
+        val itemLimit = if (mime == "application/pdf") MAX_ITEM_BYTES else MAX_HOTWORD_WORD_BYTES
+        val limit = minOf(remainingBytes, itemLimit + 1)
+        if (item.sizeBytes?.let { it > itemLimit || it >= limit } == true) {
+            throw IOException("分享文档超过热词提取读取上限")
+        }
+        // 文档提取器接收应用私有文件；暂存副本使用随机文件名，始终在 finally 清理。
+        val snapshot = File.createTempFile("share-hotwords-", ".tmp")
+        try {
+            val count = snapshot.outputStream().buffered().use { copyHotwordSource(item.uri, it, limit) }
+            if (count >= limit || count > itemLimit) throw IOException("分享文档超过热词提取读取上限")
+            val entry = FileEntry(
+                uuid = snapshot.name,
+                parentUuid = null,
+                name = item.displayName,
+                hash = "",
+                mimeType = mime,
+                sizeBytes = count,
+                physicalRootPath = snapshot.parentFile!!.canonicalPath,
+                materializedPath = "/${snapshot.name}",
+                createdAt = 0,
+                updatedAt = 0,
+            )
+            val extracted = DocumentReferenceExtractor(
+                chunkSize = 1024,
+                chunkOverlap = 0,
+                maxExtractedUtf8Bytes = maxChars * 4L + 4L,
+            ).extract(entry)
+            currentCoroutineContext().ensureActive()
+            return HotwordExtraction(extracted.graphText.trim(), count, extracted.truncated)
+        } finally {
+            snapshot.delete()
+        }
+    }
+
+    private suspend fun copyHotwordSource(uri: Uri, output: OutputStream, limit: Long): Long {
+        var copied = 0L
+        progressStream(openSource(uri)).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (copied < limit) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer, 0, minOf(buffer.size.toLong(), limit - copied).toInt())
+                if (count < 0) break
+                output.write(buffer, 0, count)
+                copied += count
+            }
+        }
+        return copied
+    }
+
+    private fun decodeHotwordText(bytes: ByteArray, truncated: Boolean): String {
+        // 对有限前缀使用严格解码；只有读到字节上限时才允许末尾不完整的编码序列。
+        val bom = when {
+            bytes.size >= 3 && bytes[0] == 0xef.toByte() && bytes[1] == 0xbb.toByte() && bytes[2] == 0xbf.toByte() ->
+                DocumentTextEncoding.Encoding(Charsets.UTF_8, 3)
+            bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() ->
+                DocumentTextEncoding.Encoding(Charsets.UTF_16LE, 2)
+            bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() ->
+                DocumentTextEncoding.Encoding(Charsets.UTF_16BE, 2)
+            else -> null
+        }
+        val encodings = bom?.let { listOf(it) } ?: listOf(
+            DocumentTextEncoding.Encoding(Charsets.UTF_8, 0),
+            DocumentTextEncoding.Encoding(Charset.forName("GB18030"), 0),
+        )
+        for (encoding in encodings) {
+            val input = ByteBuffer.wrap(bytes, encoding.skip, bytes.size - encoding.skip)
+            val output = CharBuffer.allocate(bytes.size)
+            val decoded = encoding.charset.newDecoder().decode(input, output, !truncated)
+            if (decoded.isError || decoded.isOverflow) continue
+            output.flip()
+            val text = output.toString()
+            if ('\u0000' in text) continue
+            val controls = text.count { it.isISOControl() && it !in "\t\n\r\u000c" }
+            if (controls.toLong() * 100 <= text.length) return text
+        }
+        throw IOException("分享正文编码无法识别")
+    }
+
+    private data class HotwordExtraction(val text: String, val sourceBytes: Long, val truncated: Boolean)
 
     suspend fun import(
         request: ShareRequest,
@@ -379,6 +544,8 @@ class SharedFileImporter(
     companion object {
         const val MAX_ITEM_BYTES = 100L * 1024 * 1024
         const val MAX_BATCH_BYTES = 100L * 1024 * 1024
+        private const val MAX_HOTWORD_CHARS = 80_000
+        private const val MAX_HOTWORD_WORD_BYTES = 50L * 1024 * 1024
         private const val MAX_NAME_ATTEMPTS = 10_000
         val SUPPORTED_MIME_TYPES = setOf(
             "text/plain",
@@ -560,6 +727,8 @@ class SharedFileImporter(
         private const val DOCX_SNIFF_EXPANDED_BYTES = 64L * 1024 * 1024
         internal const val DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         internal const val DOC_MIME = "application/msword"
+        private val HOTWORD_DOCUMENT_MIMES = setOf("application/pdf", DOC_MIME, DOCX_MIME)
+        private val HOTWORD_BINARY_SIGNATURES = HOTWORD_DOCUMENT_MIMES + "application/zip"
         internal val TEXT_MIME_TYPES = setOf(
             "text/plain",
             "text/markdown",
@@ -568,4 +737,18 @@ class SharedFileImporter(
             "application/json",
         )
     }
+}
+
+/** 依据分享元数据判断是否可提取正文，不打开内容流。 */
+fun ShareImportItem.supportsHotwordExtraction(): Boolean = hotwordMime() != null
+
+private fun ShareImportItem.hotwordMime(): String? {
+    val mime = mimeType?.let(SharedFileImporter::normalizeMime)
+    if (mime?.substringBefore('/') in setOf("image", "audio", "video")) return null
+    return SharedFileImporter.parseableMime(mime, displayName)
+        ?: when {
+            displayName.endsWith(".tsv", ignoreCase = true) -> "text/tab-separated-values"
+            mime?.startsWith("text/") == true -> mime
+            else -> null
+        }
 }

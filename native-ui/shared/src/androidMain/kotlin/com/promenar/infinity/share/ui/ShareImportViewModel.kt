@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.promenar.infinity.ShareIntentQueue
 import com.promenar.infinity.ShareLease
+import com.promenar.infinity.share.core.ShareHotwordPayload
 import com.promenar.infinity.share.core.ShareImportBatchResult
 import com.promenar.infinity.share.core.ShareImportDestination
 import com.promenar.infinity.share.core.ShareImportItem
@@ -16,6 +17,7 @@ import com.promenar.infinity.share.core.ShareLinuxAvailability
 import com.promenar.infinity.share.core.ShareSessionChoice
 import com.promenar.infinity.share.core.ShareTargetKind
 import com.promenar.infinity.share.core.SharedFileImporter
+import com.promenar.infinity.share.core.supportsHotwordExtraction
 import com.promenar.infinity.data.rag.VectorizationQueue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,9 +25,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 enum class SharePresentationState { Idle, Presenting, Visible }
@@ -77,8 +83,10 @@ data class ShareImportUiState(
     val presentation: SharePresentationState = SharePresentationState.Idle,
     val pendingCount: Int = 0,
     val error: ShareImportErrorCode? = null,
+    val pendingHotwordPayload: ShareHotwordPayload? = null,
 ) {
     val linuxReady: Boolean get() = options?.linux == ShareLinuxAvailability.Ready
+    val hotwordImportSupported: Boolean get() = items.any { it.supportsHotwordExtraction() }
 
     /** 选中的落点是否完整可用。 */
     val canImportTo: Boolean get() = when (selectedKind) {
@@ -86,6 +94,7 @@ data class ShareImportUiState(
         ShareTargetKind.OtherSession -> otherSession != null
         ShareTargetKind.Linux -> linuxReady && linuxDirectory != null
         ShareTargetKind.KnowledgeBase -> options != null
+        ShareTargetKind.RecordingHotwords -> hotwordImportSupported
         null -> false
     }
 }
@@ -124,6 +133,7 @@ class ShareImportViewModel(
         viewModelScope.launch {
             presentMutex.withLock {
                 if (_state.value.presentation != SharePresentationState.Idle || _state.value.importing) return@withLock
+                if (_state.value.pendingHotwordPayload != null) return@withLock
                 _state.value = _state.value.copy(presentation = SharePresentationState.Presenting)
                 // 呈现阶段若 durable nack 失败，保留原 lease 并重放同一次呈现，
                 // 不得再 claim 另一条请求导致顺序错乱。
@@ -175,6 +185,7 @@ class ShareImportViewModel(
         when (kind) {
             ShareTargetKind.CurrentSession -> if (options.currentSession == null) return
             ShareTargetKind.Linux -> if (!state.linuxReady) return
+            ShareTargetKind.RecordingHotwords -> if (!state.hotwordImportSupported) return
             ShareTargetKind.OtherSession, ShareTargetKind.KnowledgeBase -> Unit
         }
         _state.value = state.copy(
@@ -279,6 +290,8 @@ class ShareImportViewModel(
                 folderUuid = state.knowledgeFolder?.uuid ?: options.knowledgeRootUuid,
                 displayPath = state.knowledgeFolder?.path ?: "/",
             )
+            ShareTargetKind.RecordingHotwords ->
+                ShareImportDestination.RecordingHotwords.takeIf { state.hotwordImportSupported }
             null -> null
         }
     }
@@ -312,6 +325,9 @@ class ShareImportViewModel(
                         ShareKnowledgeFolder(uuid, saved.displayPath.trimEnd('/').substringAfterLast('/'), saved.displayPath)
                     },
                 )
+            ShareImportDestination.RecordingHotwords ->
+                if (base.hotwordImportSupported) base.copy(selectedKind = ShareTargetKind.RecordingHotwords)
+                else fallback
         }
     }
 
@@ -325,6 +341,10 @@ class ShareImportViewModel(
                 val destination = resolveDestination(selection)
                     ?: throw ShareImportPersistenceException("导入位置已失效")
                 queue.recordTargetDurably(active.request.requestId, destination)
+                if (destination == ShareImportDestination.RecordingHotwords) {
+                    importHotwords(active)
+                    return@launch
+                }
                 lastDestination = destination
                 val result = importer.import(active.request, destination)
                 completedRequest = active.request
@@ -347,10 +367,38 @@ class ShareImportViewModel(
         }
     }
 
+    /** 提取成功且确认收件箱 lease 后，原子发布下一步所需的正文。 */
+    private suspend fun importHotwords(active: ShareLease) {
+        val payload = importer.extractTextForHotwords(active.request)
+        if (payload.rawText.isBlank()) throw ShareImportPersistenceException("分享内容无有效正文")
+        currentCoroutineContext().ensureActive()
+        // 确认成功会删除暂存文件，须保证确认与内存交接之间不会因协程取消丢失正文。
+        withContext(NonCancellable) {
+            if (!queue.ackDurably(active.token)) throw ShareImportPersistenceException("确认热词提取结果失败")
+            lease = null
+            completedRequest = null
+            lastDestination = null
+            _state.value = ShareImportUiState(
+                pendingCount = queue.durablePendingCount.value,
+                pendingHotwordPayload = payload,
+            )
+        }
+    }
+
+    fun consumePendingHotwordPayload() {
+        _state.value = _state.value.copy(pendingHotwordPayload = null)
+    }
+
+    fun importSelected() = importAll()
+
     fun retryRejected() {
         val request = completedRequest ?: lease?.request ?: return
         val selection = _state.value
         if (!selection.canImportTo) return
+        if (selection.selectedKind == ShareTargetKind.RecordingHotwords) {
+            importAll()
+            return
+        }
         val failed = _state.value.items.filter {
             it.status == ShareImportStatus.Rejected && it.reason?.retryable == true
         }.mapTo(linkedSetOf()) { it.uri }
@@ -367,7 +415,9 @@ class ShareImportViewModel(
                     val root = when (val destination = lastDestination ?: resolveDestination(selection)) {
                         is ShareImportDestination.SessionFolder -> destination.workspaceRootUuid
                         is ShareImportDestination.KnowledgeFolder -> destination.workspaceRootUuid
-                        is ShareImportDestination.LinuxDirectory, null -> throw ShareImportPersistenceException("落点没有索引")
+                        is ShareImportDestination.LinuxDirectory,
+                        ShareImportDestination.RecordingHotwords,
+                        null -> throw ShareImportPersistenceException("落点没有索引")
                     }
                     // 队列为重试换用新的任务标识，旧标识随即从快照中消失；重试挂起期间先解除对旧标识的跟踪，
                     // 否则界面线程处理到这份快照时会把它误判为已完成。
@@ -445,7 +495,7 @@ class ShareImportViewModel(
     }
 
     fun postpone(): Boolean {
-        if (_state.value.importing) return false
+        if (_state.value.importing || _state.value.pendingHotwordPayload != null) return false
         val shouldAdvance = lease == null
         val active = lease
         viewModelScope.launch {

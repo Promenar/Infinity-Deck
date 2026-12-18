@@ -19,6 +19,168 @@ import java.io.InputStream
 @RunWith(RobolectricTestRunner::class)
 class SharedFileImporterTest {
     @Test
+    fun `热词提取支持文本与Markdown并兼容编码和BOM`() = runTest {
+        val text = "术语与项目名称 😀"
+        val fixtures = listOf(
+            Triple("shared.txt", "text/plain", text.toByteArray()),
+            Triple("note.md", "application/octet-stream", text.toByteArray()),
+            Triple("utf8.txt", "text/plain", byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte()) + text.toByteArray()),
+            Triple("utf16.txt", "text/plain", byteArrayOf(0xff.toByte(), 0xfe.toByte()) + text.toByteArray(Charsets.UTF_16LE)),
+            Triple("gbk.txt", "text/plain", text.toByteArray(java.nio.charset.Charset.forName("GB18030"))),
+            Triple("terms.tsv", "application/octet-stream", text.toByteArray()),
+            Triple("terms", "text/x-custom", text.toByteArray()),
+        )
+        for ((name, mime, bytes) in fixtures) {
+            val uri = Uri.parse("content://fixture/$name")
+            val source = FakeSource(mapOf(uri to meta(name, mime, bytes.size.toLong())), mapOf(uri to bytes))
+            val repo = mockk<IWorkspaceRepository>()
+            val importer = SharedFileImporter(source, repo)
+            val request = request(listOf(uri), mime)
+
+            assertThat(importer.inspect(request).single().supportsHotwordExtraction()).isTrue()
+            assertThat(importer.extractTextForHotwords(request)).isEqualTo(ShareHotwordPayload(name, text))
+            verify { repo wasNot Called }
+        }
+    }
+
+    @Test
+    fun `多文件热词提取按分享顺序合并且不打开音视频图片或二进制`() = runTest {
+        val first = Uri.parse("content://fixture/one.txt")
+        val second = Uri.parse("content://fixture/two.md")
+        val image = Uri.parse("content://fixture/image.png")
+        val audio = Uri.parse("content://fixture/audio.mp3")
+        val video = Uri.parse("content://fixture/video.mp4")
+        val binary = Uri.parse("content://fixture/data.sqlite")
+        val source = FakeSource(
+            metadata = mapOf(
+                first to meta("one.txt", "text/plain", 3),
+                second to meta("two.md", "text/markdown", 3),
+                image to meta("image.png", "image/png", 100),
+                audio to meta("audio.mp3", "audio/mpeg", 100),
+                video to meta("video.mp4", "video/mp4", 100),
+                binary to meta("data.sqlite", "application/octet-stream", 100),
+            ),
+            // 非文本条目没有提供可读流，若尝试打开则测试失败。
+            bytes = mapOf(first to "甲".toByteArray(), second to "乙".toByteArray()),
+        )
+        val importer = SharedFileImporter(source, mockk())
+        val batch = request(listOf(image, first, audio, second, video, binary), "*/*")
+
+        assertThat(importer.inspect(batch).filter { it.supportsHotwordExtraction() }.map { it.uri })
+            .containsExactly(first, second).inOrder()
+        assertThat(importer.extractTextForHotwords(batch))
+            .isEqualTo(ShareHotwordPayload("one.txt 等 2 个文件", "甲\n\n乙"))
+        assertThat(runCatching { importer.extractTextForHotwords(request(listOf(image, binary), "*/*")) }.exceptionOrNull())
+            .isInstanceOf(IOException::class.java)
+    }
+
+    @Test
+    fun `热词提取限制实际读取和合并字符数且不切断Unicode代理项`() = runTest {
+        val uri = Uri.parse("content://fixture/large.txt")
+        val bytes = ("甲😀乙" + "末".repeat(100_000)).toByteArray()
+        var readBytes = 0
+        val source = object : SharedContentSource {
+            override fun metadata(uri: Uri) = SharedContentMetadata("large.txt", "text/plain", null)
+            override fun open(uri: Uri): InputStream = object : ByteArrayInputStream(bytes) {
+                override fun read(target: ByteArray, offset: Int, length: Int): Int =
+                    super.read(target, offset, length).also { if (it > 0) readBytes += it }
+                override fun read(): Int = super.read().also { if (it >= 0) readBytes++ }
+            }
+        }
+        val importer = SharedFileImporter(source, mockk())
+
+        val payload = importer.extractTextForHotwords(request(listOf(uri)), maxChars = 2)
+
+        assertThat(payload.rawText).isEqualTo("甲")
+        assertThat(payload.truncated).isTrue()
+        assertThat(readBytes).isAtMost(2 * 4 + 4)
+    }
+
+    @Test
+    fun `合并多个小文件时分隔符也计入热词字符预算`() = runTest {
+        val first = Uri.parse("content://fixture/one.txt")
+        val second = Uri.parse("content://fixture/two.txt")
+        val source = FakeSource(
+            metadata = mapOf(first to meta("one.txt", "text/plain", 3), second to meta("two.txt", "text/plain", 3)),
+            bytes = mapOf(first to "abc".toByteArray(), second to "def".toByteArray()),
+        )
+        val importer = SharedFileImporter(source, mockk())
+        val request = request(listOf(first, second))
+
+        assertThat(importer.extractTextForHotwords(request, maxChars = 6))
+            .isEqualTo(ShareHotwordPayload("one.txt 等 2 个文件", "abc\n\nd", truncated = true))
+        assertThat(importer.extractTextForHotwords(request, maxChars = 8))
+            .isEqualTo(ShareHotwordPayload("one.txt 等 2 个文件", "abc\n\ndef"))
+    }
+
+    @Test
+    fun `HTML提取正文且Word文档复用现有解析器`() = runTest {
+        val html = Uri.parse("content://fixture/article.html")
+        val docx = Uri.parse("content://fixture/terms.docx")
+        val htmlBytes = "<html><body><p>项目名称</p><script>ignored</script></body></html>".toByteArray()
+        val wordBytes = ByteArrayOutputStream().use { output ->
+            org.apache.poi.xwpf.usermodel.XWPFDocument().use { document ->
+                document.createParagraph().createRun().setText("测试项目术语")
+                document.write(output)
+            }
+            output.toByteArray()
+        }
+        val source = FakeSource(
+            metadata = mapOf(
+                html to meta("article.html", "text/html", htmlBytes.size.toLong()),
+                docx to meta("terms.docx", SharedFileImporter.DOCX_MIME, wordBytes.size.toLong()),
+            ),
+            bytes = mapOf(html to htmlBytes, docx to wordBytes),
+        )
+        val importer = SharedFileImporter(source, mockk())
+
+        val result = importer.extractTextForHotwords(request(listOf(html, docx), "*/*"))
+
+        assertThat(result.rawText).isEqualTo("项目名称\n\n测试项目术语")
+        assertThat(result.truncated).isFalse()
+    }
+
+    @Test
+    fun `旧版Word复用正文提取器且PDF元数据允许选择热词库`() = runTest {
+        val doc = Uri.parse("content://fixture/sample.doc")
+        val pdf = Uri.parse("content://fixture/sample.pdf")
+        val bytes = requireNotNull(javaClass.classLoader?.getResource("library/sample.doc"))
+            .openStream().use { it.readBytes() }
+        val source = FakeSource(
+            metadata = mapOf(
+                doc to meta("sample.doc", "application/octet-stream", bytes.size.toLong()),
+                pdf to meta("sample.pdf", "application/pdf", 100),
+            ),
+            bytes = mapOf(doc to bytes),
+        )
+        val importer = SharedFileImporter(source, mockk())
+        assertThat(importer.inspect(request(listOf(doc, pdf), "*/*")).all { it.supportsHotwordExtraction() }).isTrue()
+        assertThat(importer.extractTextForHotwords(request(listOf(doc), "*/*")).rawText)
+            .contains("The harbor bell rang twice.")
+    }
+
+    @Test
+    fun `支持的文件读取失败或全文空白时报告提取失败`() = runTest {
+        val blank = Uri.parse("content://fixture/blank.txt")
+        val denied = Uri.parse("content://fixture/denied.txt")
+        val valid = Uri.parse("content://fixture/valid.txt")
+        val source = FakeSource(
+            metadata = mapOf(
+                blank to meta("blank.txt", "text/plain", 3),
+                denied to meta("denied.txt", "text/plain", 100),
+                valid to meta("valid.txt", "text/plain", 3),
+            ),
+            bytes = mapOf(blank to " \n\t".toByteArray(), valid to "abc".toByteArray()),
+            preflightReasons = mapOf(denied to ShareRejectReason.ReadFailed),
+        )
+        val importer = SharedFileImporter(source, mockk())
+        assertThat(runCatching { importer.extractTextForHotwords(request(listOf(blank))) }.exceptionOrNull())
+            .isInstanceOf(IOException::class.java)
+        assertThat(runCatching { importer.extractTextForHotwords(request(listOf(valid, denied))) }.exceptionOrNull())
+            .isInstanceOf(IOException::class.java)
+    }
+
+    @Test
     fun `DOCX嗅探跳过条目时也限制实际解压量`() = runTest {
         for (expandedMiB in listOf(1, 65)) {
             val uri = Uri.parse("content://fixture/skipped-$expandedMiB.docx")

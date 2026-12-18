@@ -8,6 +8,7 @@ internal fun ShareImportDestination.toJson(): JSONObject = when (this) {
     is ShareImportDestination.LinuxDirectory -> JSONObject().put("type", "linux").put("path", path)
     is ShareImportDestination.KnowledgeFolder -> JSONObject().put("type", "knowledge")
         .put("workspaceRootUuid", workspaceRootUuid).put("folderUuid", folderUuid).put("displayPath", displayPath)
+    ShareImportDestination.RecordingHotwords -> JSONObject().put("type", "recording_hotwords")
 }
 
 internal fun shareImportDestination(json: JSONObject): ShareImportDestination {
@@ -16,6 +17,7 @@ internal fun shareImportDestination(json: JSONObject): ShareImportDestination {
         "session" -> ShareImportDestination.SessionFolder(text("sessionId"), text("workspaceRootUuid"), json.getBoolean("current"))
         "linux" -> ShareImportDestination.LinuxDirectory(text("path").also { require(it.startsWith('/')) })
         "knowledge" -> ShareImportDestination.KnowledgeFolder(text("workspaceRootUuid"), text("folderUuid"), text("displayPath"))
+        "recording_hotwords" -> ShareImportDestination.RecordingHotwords
         else -> throw IllegalArgumentException("未知分享落点")
     }
 }

@@ -26,6 +26,24 @@ class ShareImportDestinationsTest {
     }
 
     @Test
+    fun `分享落点JSON兼容既有四种落点并支持录音热词库`() {
+        val cases = listOf(
+            ShareImportDestination.SessionFolder("current", "current-root", true) to
+                """{"type":"session","sessionId":"current","workspaceRootUuid":"current-root","current":true}""",
+            ShareImportDestination.SessionFolder("other", "other-root", false) to
+                """{"type":"session","sessionId":"other","workspaceRootUuid":"other-root","current":false}""",
+            ShareImportDestination.LinuxDirectory("/root") to """{"type":"linux","path":"/root"}""",
+            ShareImportDestination.KnowledgeFolder("knowledge", "books", "/books") to
+                """{"type":"knowledge","workspaceRootUuid":"knowledge","folderUuid":"books","displayPath":"/books"}""",
+            ShareImportDestination.RecordingHotwords to """{"type":"recording_hotwords"}""",
+        )
+        cases.forEach { (destination, encoded) ->
+            assertThat(shareImportDestination(org.json.JSONObject(encoded))).isEqualTo(destination)
+            assertThat(destination.toJson().toString()).isEqualTo(org.json.JSONObject(encoded).toString())
+        }
+    }
+
+    @Test
     fun `两类会话落在各自根且存储空间可选根或子文件夹`() = runTest {
         val fixture = ShareWorkspaceFixture(temporary.newFolder())
         val scheduler = mockk<ShareIndexScheduler>()
