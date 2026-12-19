@@ -8,18 +8,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
-enum class ModelWorkload {
-    GENERATIVE_TEXT,
-    EMBEDDING,
-    RERANK,
-    IMAGE_GENERATION,
-    SPEECH,
-    MUSIC,
-    REALTIME,
-    VIDEO,
-    UNKNOWN,
-}
-
 enum class ModelCapability {
     REASONING,
     CHAT_ENDPOINT,

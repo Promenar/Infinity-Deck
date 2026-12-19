@@ -3179,6 +3179,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         super.onCreate()
         if (android.os.Process.isIsolated()) return
         installDeckPlatformCapabilities()
+        com.promenar.infinity.data.local.inference.installDeckLocalLlmHooks()
         com.promenar.infinity.utils.InfinityLogger.install(DeckAndroidLogBackend)
         if (com.promenar.infinity.distribution.DistributionCapabilities.linuxRuntimeAvailable) {
             startupScope.launch(Dispatchers.IO) {

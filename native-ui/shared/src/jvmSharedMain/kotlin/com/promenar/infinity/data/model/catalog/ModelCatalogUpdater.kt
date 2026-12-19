@@ -285,26 +285,3 @@ class ModelCatalogUpdater internal constructor(
         }
     }
 }
-
-internal fun catalogPublicKeys(): Map<String, ByteArray> {
-    val publicKey = Base64.getDecoder().decode(
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzD29At+nig0aL8gom0jbIrgwWlwqm7cbrkkA47AJ8xqtFeq0ccrmYsJxI7Vu12ysijxzM5jFWRnt1LO05662Bg==",
-    )
-    return mapOf(
-        "infinity-catalog-p256-20260922" to publicKey,
-        // 旧 keyId 是项目改名前已发布目录的兼容别名。
-        "nexara-catalog-p256-20260922" to publicKey,
-    )
-}
-
-internal fun readCatalogLimited(input: InputStream, limit: Int): ByteArray {
-    val result = ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
-    while (true) {
-        val count = input.read(buffer)
-        if (count < 0) break
-        require(result.size() + count <= limit) { "目录缓存过大" }
-        result.write(buffer, 0, count)
-    }
-    return result.toByteArray()
-}

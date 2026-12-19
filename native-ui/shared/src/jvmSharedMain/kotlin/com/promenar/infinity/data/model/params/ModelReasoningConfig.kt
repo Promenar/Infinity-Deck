@@ -56,14 +56,6 @@ fun encodeProviderReasoningMetadata(metadata: ProviderReasoningMetadata): String
 fun decodeProviderReasoningMetadata(raw: String?): ProviderReasoningMetadata? =
     raw?.let { runCatching { reasoningJson.decodeFromString<ProviderReasoningMetadata>(it) }.getOrNull() }
 
-enum class LocalReasoningTemplateKind { NONE, THINK_TAG, GEMMA4_CHANNEL }
-
-data class LocalReasoningProfile(
-    val support: ReasoningSupport?,
-    val thinksByDefault: Boolean,
-    val templateKind: LocalReasoningTemplateKind = LocalReasoningTemplateKind.NONE,
-)
-
 enum class AutoReasoningSummaryKind { TOGGLE_ON, TOGGLE_OFF, LEVELS, FIXED_ON, UNKNOWN_REASONING_MODEL, UNSUPPORTED }
 
 data class AutoReasoningSummary(

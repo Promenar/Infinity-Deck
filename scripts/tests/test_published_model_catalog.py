@@ -18,7 +18,7 @@ SCRIPT = ROOT / "scripts/model-catalog/build-published-catalog.py"
 OFFICIAL_OVERRIDES = ROOT / "scripts/model-catalog/official-model-overrides.json"
 LOCAL_RECOMMENDATIONS = ROOT / "scripts/model-catalog/local-model-recommendations.json"
 BUNDLED_LOCAL_RECOMMENDATIONS = (
-    ROOT / "native-ui/shared/src/androidMain/assets/model-catalog/local-model-recommendations.json"
+    ROOT / "native-ui/core-local-llm/src/androidMain/assets/model-catalog/local-model-recommendations.json"
 )
 THIRD_PARTY_NOTICES = ROOT / "scripts/model-catalog/third-party-notices.txt"
 FIXTURES = Path(__file__).resolve().parent / "fixtures/published-model-catalog"

@@ -49,12 +49,7 @@ class BundledModelCatalog private constructor(
         }
 
         fun load(assets: PlatformAssets): BundledModelCatalog {
-            val recommendations = runCatching {
-                LocalModelRecommendation.fromJson(assets.readText("model-catalog/local-model-recommendations.json"))
-            }.getOrElse { error ->
-                InfinityLogger.logError("local_model_catalog_load_failed", error)
-                emptyList()
-            }
+            val recommendations = LocalModelRecommendationLoader.loadOrEmpty(assets)
             return runCatching {
                 fromJson(assets.readText("model-catalog/models-dev.normalized.json"), recommendations)
             }.getOrElse { error ->

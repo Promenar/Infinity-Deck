@@ -26,10 +26,10 @@ data class LocalModelOverride(
     val reasoningConfig: ModelReasoningConfig? = null,
     val enabled: Boolean = true,
     val catalogId: String? = null,
-    val mmprojFileName: String? = null,
-) {
+    override val mmprojFileName: String? = null,
+) : LocalModelProjectorOverride {
     companion object {
-        const val MMPROJ_DISABLED = "__none__"
+        const val MMPROJ_DISABLED = LocalModelStorage.MMPROJ_DISABLED
     }
 }
 

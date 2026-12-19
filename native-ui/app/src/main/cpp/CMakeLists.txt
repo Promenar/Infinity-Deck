@@ -85,7 +85,9 @@ if(NOT INFINITY_LLAMA_PREBUILT)
 endif()
 
 # ── JNI bridge library ──
-add_library(infinity_llama SHARED native-lib.cpp)
+add_library(infinity_llama SHARED
+    ../../../../core-local-llm/src/native/llama/native-lib.cpp
+)
 target_compile_definitions(infinity_llama PRIVATE INFINITY_ENABLE_MTMD=$<BOOL:${INFINITY_ENABLE_MTMD}>)
 
 # Android log library

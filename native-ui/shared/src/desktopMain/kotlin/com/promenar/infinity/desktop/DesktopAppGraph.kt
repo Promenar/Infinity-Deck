@@ -1006,6 +1006,7 @@ class DesktopAppGraph private constructor(
             try {
                 DeckDesktopLogBackend.ensureInstalled()
                 installDeckPlatformCapabilities()
+                com.promenar.infinity.data.local.inference.installDeckLocalLlmHooks()
                 if (!ephemeral) InfinityLogger.init(paths.logsDir)
                 val platformPaths = DesktopPlatformPaths(paths)
                 val preferences = DesktopKeyValueStoreFactory(platformPaths.prefsDir)
