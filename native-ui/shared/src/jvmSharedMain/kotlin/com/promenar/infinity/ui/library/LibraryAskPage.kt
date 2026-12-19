@@ -91,7 +91,6 @@ import com.promenar.infinity.resources.library_ask_filter_all
 import com.promenar.infinity.resources.library_ask_filter_documents
 import com.promenar.infinity.resources.library_ask_filter_graph
 import com.promenar.infinity.resources.library_ask_filter_memories
-import com.promenar.infinity.resources.library_ask_hint
 import com.promenar.infinity.resources.library_ask_keyword_body
 import com.promenar.infinity.resources.library_ask_keyword_title
 import com.promenar.infinity.resources.library_ask_kind_document
@@ -223,14 +222,8 @@ internal fun LibraryAskResults(
         label = "library_ask_stage",
     ) { blankHint ->
         if (blankHint) {
-            Box(Modifier.fillMaxSize()) {
-                Text(
-                    stringResource(Res.string.library_ask_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal + InfinitySpacing.Large, vertical = InfinitySpacing.Medium),
-                )
-            }
+            // 输入框占位提示已承担搜索引导，空白阶段不再重复放置散落灰字。
+            Box(Modifier.fillMaxSize())
         } else {
             val listed = state.listedHits
             val shown = listed.withIndex().filter { state.filter == null || it.value.kind == state.filter }

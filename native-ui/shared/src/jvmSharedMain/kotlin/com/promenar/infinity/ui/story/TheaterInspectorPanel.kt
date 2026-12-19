@@ -28,13 +28,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -56,14 +54,11 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -88,7 +83,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -102,7 +96,6 @@ import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
-import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.external.StoryExternalChapterItem
@@ -126,7 +119,6 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.promenar.infinity.data.story.graph.StoryGraphProjection
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
 import com.promenar.infinity.data.story.orchestration.StoryChapterBookmarkItem
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
@@ -150,13 +142,11 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
-import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityInlineStepper
-import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
@@ -174,12 +164,6 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.roundToInt
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import com.promenar.infinity.platform.LegacyImageUri
 import com.promenar.infinity.ui.avatar.avatarFileImageUri
 import com.promenar.infinity.resources.Res
@@ -208,7 +192,6 @@ import com.promenar.infinity.resources.theater_cast_present_section
 import com.promenar.infinity.resources.theater_cast_remove
 import com.promenar.infinity.resources.theater_cast_set_absent
 import com.promenar.infinity.resources.theater_cast_set_present
-import com.promenar.infinity.resources.theater_cast_started_hint
 import com.promenar.infinity.resources.theater_clone_locked_hint
 import com.promenar.infinity.resources.theater_empty_characters_desc
 import com.promenar.infinity.resources.theater_field_personality
@@ -290,7 +273,6 @@ import com.promenar.infinity.resources.theater_room_scenario_has_secret
 import com.promenar.infinity.resources.theater_room_scenario_section
 import com.promenar.infinity.resources.theater_seat_absence_note_label
 import com.promenar.infinity.resources.theater_seat_absence_note_placeholder
-import com.promenar.infinity.resources.theater_seat_avatar_hint
 import com.promenar.infinity.resources.theater_seat_avatar_none
 import com.promenar.infinity.resources.theater_seat_avatar_override_badge
 import com.promenar.infinity.resources.theater_seat_avatar_section
@@ -957,18 +939,7 @@ private fun TheaterCastTab(
                 }
             }
 
-            if (hasStoryTurns) {
-                item(key = "cast-started-hint") {
-                    Text(
-                        text = stringResource(Res.string.theater_cast_started_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-                    )
-                }
-            } else {
-                item { Spacer(Modifier.height(12.dp)) }
-            }
+            item { Spacer(Modifier.height(12.dp)) }
         }
     }
 
@@ -1543,10 +1514,7 @@ private fun TheaterInPaneSeatEditor(
                                 isGm = false,
                                 size = 48.dp,
                             )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
+                            Box(modifier = Modifier.weight(1f)) {
                                 when {
                                     isRoomAvatarOverride -> {
                                         TheaterTagBadge(
@@ -1570,13 +1538,6 @@ private fun TheaterInPaneSeatEditor(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = stringResource(Res.string.theater_seat_avatar_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                         Row(

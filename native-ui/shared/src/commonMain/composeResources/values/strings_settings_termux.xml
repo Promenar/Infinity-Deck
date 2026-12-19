@@ -23,12 +23,12 @@
     <string name="termux_step_complete">Complete</string>
     <string name="termux_step_pending">Setup required</string>
     <string name="termux_step_optional">Optional</string>
-    <string name="termux_install_description">Requires 0.109+. Open Termux once after installing.</string>
+    <string name="termux_install_description">Requires 0.109+; open once after installing</string>
     <string name="termux_fdroid">F-Droid</string>
     <string name="termux_github">GitHub</string>
     <string name="termux_external_apps_description">Run the command above in Termux</string>
     <string name="termux_external_apps_verified">Verified by diagnostic</string>
-    <string name="termux_external_apps_unverified">Run the diagnostic to verify</string>
+    <string name="termux_external_apps_unverified">Run diagnostic to verify</string>
     <string name="termux_request_permission">Request command permission</string>
     <string name="termux_app_details">&brand; app info</string>
     <string name="termux_open_ssh">Open SSH host settings</string>
@@ -38,7 +38,7 @@
     <string name="termux_copy_public_key">Copy public key</string>
     <string name="termux_copy_key_command">Copy authorized_keys command</string>
     <string name="termux_background_section">Background execution and child processes</string>
-    <string name="termux_background_description">Allow background activity for both apps if tasks stop; wake-lock uses more battery.</string>
+    <string name="termux_background_description">Allow background activity; wake-lock uses battery</string>
     <string name="termux_diagnostic_success">Diagnostic passed</string>
     <string name="termux_diagnostic_failure">Diagnostic failed</string>
     <string name="termux_exit_code">Exit code: %1$s</string>

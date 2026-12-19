@@ -2,8 +2,8 @@
 <resources>
     <!-- SSH 页面简体中文资源。 -->
     <string name="ssh_settings_title">SSH 主机</string>
-    <string name="ssh_settings_description">智能体只能看到主机 ID，看不到密码和密钥</string>
-    <string name="ssh_backup_notice">主机和凭据不随备份迁移。</string>
+    <string name="ssh_settings_description">智能体不可见主机密码与密钥</string>
+    <string name="ssh_backup_notice">主机和凭据不随备份迁移</string>
     <string name="ssh_add_host">添加主机</string>
     <string name="ssh_edit_host">编辑主机</string>
     <string name="ssh_no_hosts">还没有 SSH 主机</string>
@@ -42,7 +42,7 @@
     <string name="ssh_agent_manage_title">允许智能体管理 SSH 主机</string>
     <string name="ssh_agent_manage_summary_on">每次变更都需你审批</string>
     <string name="ssh_agent_manage_summary_off">智能体只能连接已配置的主机</string>
-    <string name="ssh_agent_manage_description">密码与指纹始终由你本人输入和确认。</string>
+    <string name="ssh_agent_manage_description">密码与指纹始终由本人确认</string>
     <string name="ssh_cancel">取消</string>
     <string name="ssh_forward_configure">本地端口转发</string>
     <string name="ssh_forward_local_port">本地端口（1–65535）</string>

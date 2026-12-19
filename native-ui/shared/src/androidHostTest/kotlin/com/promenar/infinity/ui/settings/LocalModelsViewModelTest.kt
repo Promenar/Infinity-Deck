@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.data.local.inference.LocalIdleUnloadTimeout
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
 import com.promenar.infinity.data.local.inference.LoadConfig
 import com.promenar.infinity.data.local.inference.LocalModelOverrideStore
@@ -16,6 +17,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,6 +93,52 @@ class LocalModelsViewModelTest {
             runCurrent()
             coVerify(exactly = 1) { engine.loadModel(SlotType.MAIN, path, any()) }
             assertThat(store.readAutoLoadOnStartup()).isFalse()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun `空闲自动卸载超时默认 5 分钟并同步持久化与推理引擎`() = runTest {
+        val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val context = ApplicationProvider.getApplicationContext<Application>()
+            val store = LocalModelSlotStore(context)
+            val engine = mockk<LocalInferenceEngine> {
+                every { mainSlot } returns MutableStateFlow(SlotState())
+                every { embeddingSlot } returns MutableStateFlow(SlotState())
+                every { rerankSlot } returns MutableStateFlow(SlotState())
+                every { setIdleUnloadTimeoutMillis(any()) } returns Unit
+                every { setIdleUnloadTimeoutMillis(null) } returns Unit
+            }
+            val app = mockk<InfinityApplication> {
+                every { applicationContext } returns context
+                every { localInferenceEngine } returns engine
+                every { localModelOverrideStore } returns LocalModelOverrideStore(
+                    AndroidKeyValueStoreFactory(context).open(LocalModelOverrideStore.PREFS_NAME),
+                )
+                every { recordings } returns mockk {
+                    every { recommendedModel } returns mockk {
+                        every { state } returns MutableStateFlow<ModelDownloader.DownloadState?>(null)
+                        every { downloadsState } returns MutableStateFlow(emptyMap())
+                        every { projectorDownloadsState } returns MutableStateFlow(emptyMap())
+                    }
+                }
+            }
+            val vm = LocalModelsViewModel(app, dispatcher)
+            assertThat(vm.idleUnloadTimeout.value).isEqualTo(LocalIdleUnloadTimeout.MINUTES_5)
+
+            vm.setIdleUnloadTimeout(LocalIdleUnloadTimeout.MINUTES_30)
+            assertThat(vm.idleUnloadTimeout.value).isEqualTo(LocalIdleUnloadTimeout.MINUTES_30)
+            assertThat(store.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_ANDROID))
+                .isEqualTo(LocalIdleUnloadTimeout.MINUTES_30)
+            verify(exactly = 1) { engine.setIdleUnloadTimeoutMillis(LocalIdleUnloadTimeout.MINUTES_30.timeoutMillis) }
+
+            vm.setIdleUnloadTimeout(LocalIdleUnloadTimeout.NEVER)
+            assertThat(vm.idleUnloadTimeout.value).isEqualTo(LocalIdleUnloadTimeout.NEVER)
+            assertThat(store.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_ANDROID))
+                .isEqualTo(LocalIdleUnloadTimeout.NEVER)
+            verify(exactly = 1) { engine.setIdleUnloadTimeoutMillis(null) }
         } finally {
             Dispatchers.resetMain()
         }

@@ -31,9 +31,9 @@
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_ext_cutoff_set">Up to #%1$d · %2$s</string>
     <string name="theater_ext_cutoff_unset">No cutoff (full collection)</string>
-    <string name="theater_ext_cutoff_desc_range">Includes selected chapter; #%1$d–%2$d isolated by spoiler policy</string>
-    <string name="theater_ext_cutoff_desc_end">Covers through final chapter; adjust cutoff anytime</string>
-    <string name="theater_ext_cutoff_desc_unset">Pick an entry chapter to prevent later-chapter spoilers</string>
+    <string name="theater_ext_cutoff_desc_range">Includes chapter; #%1$d–%2$d hidden</string>
+    <string name="theater_ext_cutoff_desc_end">Through final chapter; adjustable anytime</string>
+    <string name="theater_ext_cutoff_desc_unset">Set an entry chapter to block spoilers</string>
     <string name="theater_ext_cutoff_btn">Cutoff</string>
     <string name="theater_ext_spoiler_policy_label">Future Chapter Spoiler Policy</string>
     <string name="theater_ext_spoiler_strict">Strict Cutoff</string>
@@ -41,14 +41,14 @@
     <string name="theater_ext_spoiler_gm_inertia">Host Backstage Inertia</string>
     <string name="theater_ext_spoiler_gm_inertia_full">Host Backstage Canon Inertia</string>
     <string name="theater_ext_mount_btn">Mount Library Collection or Doc</string>
-    <string name="theater_ext_precedence_hint">Active branch events, state board, and theater memory always override read-only external canon; deleting this room never touches library files.</string>
-    <string name="theater_ext_empty_mounts_hint">No external collections or documents mounted yet. Add read-only sources below.</string>
+    <string name="theater_ext_precedence_hint">Branch events take priority; library stays safe</string>
+    <string name="theater_ext_empty_mounts_hint">No external read-only sources mounted</string>
     <string name="theater_ext_remove_cd">Remove mount</string>
     <string name="theater_ext_status_ready">Read-only mount ready</string>
     <string name="theater_ext_status_missing">Removed from library; skipped automatically</string>
-    <string name="theater_ext_status_cutoff_invalid">Chapter order changed or anchor missing; please reselect cutoff</string>
+    <string name="theater_ext_status_cutoff_invalid">Chapters changed; reselect cutoff</string>
     <string name="theater_ext_locked_title">External Mounts &amp; Cutoff Locked</string>
-    <string name="theater_ext_locked_desc">Player anti-spoiler lock is active: mounted sources, entry chapter, and spoiler policy are read-only.</string>
+    <string name="theater_ext_locked_desc">Spoiler lock active; sources and cutoff are read-only</string>
     <string name="theater_ext_locked_badge">Locked</string>
     <string name="theater_ext_saved_notice">External library mounts updated</string>
 
@@ -59,15 +59,15 @@
     <string name="theater_ext_picker_tab_files">Folders &amp; Docs</string>
     <string name="theater_ext_picker_empty_collections">No collections available yet. Import a novel or setting docs in Library first.</string>
     <string name="theater_ext_picker_empty_files">No library folders or documents available.</string>
-    <string name="theater_ext_picker_readonly_note">Read-only reference; deleting this theater room never modifies or deletes library files or graphs.</string>
+    <string name="theater_ext_picker_readonly_note">Read-only; deleting room leaves library intact</string>
     <string name="theater_ext_picker_confirm">Confirm Mount (%1$d)</string>
     <string name="theater_ext_picker_loading">Loading library catalog…</string>
 
     <!-- Chapter cutoff picker dialog -->
     <string name="theater_ext_cutoff_dialog_title">Choose Entry Chapter</string>
-    <string name="theater_ext_cutoff_dialog_subtitle">Includes the selected chapter; your branch diverges right after</string>
+    <string name="theater_ext_cutoff_dialog_subtitle">Includes this chapter; branch starts next</string>
     <string name="theater_ext_cutoff_none_option">Full Collection (No Cutoff)</string>
-    <string name="theater_ext_cutoff_none_desc">Allow retrieval across every chapter in this collection</string>
+    <string name="theater_ext_cutoff_none_desc">No cutoff; all chapters searchable</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_ext_cutoff_chapter_label">#%1$d · %2$s</string>
     <string name="theater_ext_cutoff_empty">No chapters found in this collection</string>
@@ -105,13 +105,13 @@
     <string name="theater_novel_wizard_room_title_label">Room Title</string>
     <string name="theater_novel_wizard_cast_hint">Co-starring Cast (includes Out-of-Story Host)</string>
     <string name="theater_novel_wizard_gm_name">Host</string>
-    <string name="theater_novel_wizard_gm_desc">Out-of-story Host with no persona; runs the world dynamically without forcing canon</string>
+    <string name="theater_novel_wizard_gm_desc">No persona; runs the world along your branch</string>
     <string name="theater_novel_wizard_gm_badge">Host</string>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_novel_wizard_npc_evidence">%1$d mentions up to cutoff · Canon NPC</string>
-    <string name="theater_novel_wizard_no_chars">No graph characters extracted up to this cutoff yet. You can start directly with the Out-of-Story Host and your own identity.</string>
+    <string name="theater_novel_wizard_no_chars">No extracted characters yet; start with a custom role</string>
     <string name="theater_novel_wizard_empty_library_title">No Library Collections Available</string>
-    <string name="theater_novel_wizard_empty_library_desc">Import a novel or world-setting folder in the Library tab first, then mount it read-only here to branch off any chapter.</string>
+    <string name="theater_novel_wizard_empty_library_desc">Import a novel or collection in Library first</string>
     <string name="theater_novel_wizard_footer_hint">Read-only mounts and branch isolation are enabled automatically and can be adjusted anytime.</string>
     <string name="theater_novel_wizard_create_btn">Create &amp; Enter Theater</string>
     <string name="theater_novel_wizard_creating">Creating Theater…</string>

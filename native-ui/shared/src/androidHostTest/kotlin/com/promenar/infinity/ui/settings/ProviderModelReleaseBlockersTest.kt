@@ -95,9 +95,12 @@ class ProviderModelReleaseBlockersTest {
 
         val protocol = source("ui/settings/ProviderFormScreen.kt").substringAfter("private fun ProviderProtocolSelector(")
             .substringBefore("private fun ProviderPresetSelector(")
-        assertThat(protocol).contains("InfinityValueRow(")
-        assertThat(protocol).contains("InfinityBottomSheet(")
-        assertThat(protocol).contains("InfinityOptionItem(")
+        assertThat(protocol).contains("InfinitySettingsItem(")
+        assertThat(protocol).contains("infinityMenuHost(")
+        assertThat(protocol).contains("InfinityDropdownMenu(")
+        assertThat(protocol).contains("alignToAnchorEnd = true")
+        assertThat(protocol).contains("InfinityMenuItem(")
+        assertThat(protocol).doesNotContain("InfinityBottomSheet(")
         assertThat(source("ui/common/InfinityOptionSheet.kt")).contains("role: Role = Role.RadioButton")
     }
 

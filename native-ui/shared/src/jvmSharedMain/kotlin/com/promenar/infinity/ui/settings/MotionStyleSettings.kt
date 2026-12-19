@@ -86,7 +86,6 @@ import com.promenar.infinity.resources.motion_surface_title
 import com.promenar.infinity.resources.motion_theater_composer_title
 import com.promenar.infinity.resources.motion_theater_follow_agent
 import com.promenar.infinity.resources.motion_theater_follow_agent_desc
-import com.promenar.infinity.resources.motion_theater_footer
 import com.promenar.infinity.resources.motion_theater_indicator_title
 import com.promenar.infinity.ui.chat.LedEmptyChat
 import com.promenar.infinity.ui.chat.ParticleWordmark
@@ -257,12 +256,6 @@ internal fun MotionStyleRows(
                         onSelect = onTheaterIndicatorSelect,
                         phaseDemo = true,
                     ) { IndicatorPreview(it) }
-                    Text(
-                        text = stringResource(Res.string.motion_theater_footer),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
                 }
             }
         }

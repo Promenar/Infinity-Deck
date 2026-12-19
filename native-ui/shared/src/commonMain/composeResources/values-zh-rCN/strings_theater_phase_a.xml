@@ -29,7 +29,7 @@
 
     <!-- 检视器「图谱」与滚动前情摘要 -->
     <string name="theater_graph_disabled_title">剧情图谱未开启</string>
-    <string name="theater_graph_disabled_desc">当前房间默认关闭关系图谱抽取，可在房间「设置」中随时开启，开启后将按当前分支增量维护人物与线索关系。</string>
+    <string name="theater_graph_disabled_desc">开启后自动追踪本分支人物与线索</string>
     <string name="theater_graph_go_settings">前往设置开启</string>
     <string name="theater_graph_sync_running_title">正在同步关系图谱与记忆…</string>
     <string name="theater_graph_sync_failed_title">关系图谱同步失败</string>
@@ -64,7 +64,7 @@
     <string name="theater_scenario_gm_section">主持人幕后真相与世界时间轴（仅主持人与导演可见）</string>
     <string name="theater_scenario_truth_label">核心真相与线索树</string>
     <string name="theater_scenario_timeline_label">世界时间轴 / 原著惯性</string>
-    <string name="theater_scenario_timeline_hint">玩家介入改变关键事件后，主持人将以当前分支已发生剧情为准，不再强行拉回原定路线</string>
+    <string name="theater_scenario_timeline_hint">剧情被改写后将按当前分支推进</string>
     <string name="theater_scenario_private_goal_label">主持人幕后暗线目标（可选）</string>
     <string name="theater_scenario_save_btn">保存剧本</string>
     <string name="theater_scenario_saved_notice">剧本大纲已更新</string>
@@ -98,10 +98,10 @@
     <string name="theater_lore_vis_selected">指定角色</string>
     <string name="theater_lore_vis_role_gm">主持人（戏外）</string>
     <string name="theater_lore_vis_role_player">玩家本人</string>
-    <string name="theater_lore_vis_hint">勾选角色自动绑定其稳定身份；未选中的角色及玩家视角均无法触发或看到本条目。</string>
+    <string name="theater_lore_vis_hint">仅所选角色可见，其余与玩家隐藏</string>
     <string name="theater_lore_vis_badge_gm">仅主持人</string>
     <string name="theater_lore_vis_badge_custom">限定 %1$d 席</string>
     <string name="theater_lore_constant_title">常驻词条</string>
-    <string name="theater_lore_constant_desc">开启后无需命中关键词，每回合按优先级自动纳入上下文</string>
+    <string name="theater_lore_constant_desc">每回合自动生效，无需触发词</string>
     <string name="theater_lore_edit_entry_title">编辑世界书词条</string>
 </resources>

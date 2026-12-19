@@ -141,7 +141,6 @@ import com.promenar.infinity.resources.theater_create_player_save_library
 import com.promenar.infinity.resources.theater_create_player_section
 import com.promenar.infinity.resources.theater_create_quick_char_confirm_add
 import com.promenar.infinity.resources.theater_create_quick_char_confirm_save
-import com.promenar.infinity.resources.theater_create_quick_char_media_hint
 import com.promenar.infinity.resources.theater_create_quick_char_pick_avatar
 import com.promenar.infinity.resources.theater_create_quick_char_pick_portrait
 import com.promenar.infinity.resources.theater_create_quick_char_save_library
@@ -961,46 +960,40 @@ internal fun CreateTheaterRoomScreen(
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TheaterActorAvatar(
-                            name = quickCharName.ifBlank { "?" },
-                            avatarPath = quickCharAvatarPath,
-                            seed = quickCharName.ifBlank { "new" },
-                            isGm = false,
-                            size = 36.dp,
-                        )
-                        InfinityButton(
-                            text = stringResource(Res.string.theater_create_quick_char_pick_avatar),
-                            onClick = { quickCharAvatarLauncher.launch() },
-                            variant = InfinityButtonVariant.Surface,
-                            size = InfinityButtonSize.Compact,
-                            icon = Icons.Rounded.Image,
-                        )
-                        if (quickCharAvatarPath != null) {
-                            InfinityIconButton(
-                                onClick = { quickCharAvatarPath = null },
-                                size = InfinityIconButtonSize.Compact,
-                                contentDescription = stringResource(Res.string.theater_portrait_avatar_clear),
-                            ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TheaterActorAvatar(
+                        name = quickCharName.ifBlank { "?" },
+                        avatarPath = quickCharAvatarPath,
+                        seed = quickCharName.ifBlank { "new" },
+                        isGm = false,
+                        size = 36.dp,
+                    )
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_create_quick_char_pick_avatar),
+                        onClick = { quickCharAvatarLauncher.launch() },
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Image,
+                    )
+                    if (quickCharAvatarPath != null) {
+                        InfinityIconButton(
+                            onClick = { quickCharAvatarPath = null },
+                            size = InfinityIconButtonSize.Compact,
+                            contentDescription = stringResource(Res.string.theater_portrait_avatar_clear),
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
-                        InfinityButton(
-                            text = stringResource(Res.string.theater_create_quick_char_pick_portrait),
-                            onClick = { quickCharPortraitLauncher.launch() },
-                            variant = InfinityButtonVariant.Surface,
-                            size = InfinityButtonSize.Compact,
-                            icon = Icons.Rounded.Portrait,
-                        )
                     }
-                    Text(
-                        text = stringResource(Res.string.theater_create_quick_char_media_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_create_quick_char_pick_portrait),
+                        onClick = { quickCharPortraitLauncher.launch() },
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Portrait,
                     )
                 }
             }

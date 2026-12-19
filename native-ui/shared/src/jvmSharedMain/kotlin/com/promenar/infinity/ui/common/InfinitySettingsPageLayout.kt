@@ -3,6 +3,7 @@ package com.promenar.infinity.ui.common
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
@@ -45,6 +47,26 @@ val LocalInfinitySettingsEmbedded = compositionLocalOf<PaddingValues?> { null }
  */
 val LocalInfinitySettingsLeading = compositionLocalOf<(@Composable () -> Unit)?> { null }
 
+/** 宽屏桌面双栏设置左目录为 true：目录使用平面紧凑侧栏行（保留顶部品牌动画与头像），移动端与平板触控保持原貌。 */
+internal val LocalSettingsMasterSidebarCompact = compositionLocalOf { false }
+
+/**
+ * 计算宽屏设置页水平居中收束的额外外边距：
+ * - 窄屏或 [maxContentWidth] 为 [Dp.Unspecified] 时返回 `0.dp`，移动端像素级零变化；
+ * - 宽屏下使正文分组卡片宽度稳定收敛至 [maxContentWidth]（默认 `780.dp`），
+ *   无论子页使用默认 `16.dp` 还是 `0.dp` 外边距均严格落于同一中轴线。
+ */
+internal fun settingsCenteredExtraHorizontalPadding(
+    availableWidth: Dp,
+    maxContentWidth: Dp,
+    standardEdgePadding: Dp = InfinitySpacing.ScreenHorizontal,
+): Dp {
+    if (maxContentWidth == Dp.Unspecified || availableWidth <= maxContentWidth + standardEdgePadding * 2) {
+        return 0.dp
+    }
+    return ((availableWidth - maxContentWidth) / 2 - standardEdgePadding).coerceAtLeast(0.dp)
+}
+
 /**
  * 设置层级页共用骨架。
  *
@@ -69,6 +91,8 @@ fun InfinitySettingsPageLayout(
     search: InfinityPageSearch? = null,
     // 顶栏分割线与首项内容之间的默认留白：带标准/毛玻璃顶栏时对齐 InfinityPageLayout 与左右边距（16dp），自定义无底线主标签页头默认 0dp。
     topContentPadding: Dp = if ((header != null && !headerFrosted) || !showTopBar) 0.dp else InfinitySpacing.Large,
+    // 宽屏右栏默认最大阅读宽度；全画布页（如知识图谱、壁纸工坊）传 [Dp.Unspecified] 关闭居中收束。
+    maxContentWidth: Dp = InfinitySpacing.SettingsMaxWidth,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val embedded = LocalInfinitySettingsEmbedded.current
@@ -99,78 +123,92 @@ fun InfinitySettingsPageLayout(
     val frosted = (if (header != null) headerFrosted else showTopBar) &&
         LocalInfinityMotionStyles.current.surface == ComposerSurfaceStyle.FROSTED
     val backdrop = rememberBackdropSource(enabled = frosted)
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = if (LocalFrostedChromeMaterial.current != null) Color.Transparent else MaterialTheme.colorScheme.background,
-        contentWindowInsets = pageInsets,
-        topBar = {
-            if (header != null) {
-                if (headerFrosted) FrostedTopBar(backdrop, bottomEdgeAlpha = 1f) { header() } else header()
-            } else if (showTopBar) FrostedTopBar(backdrop, bottomEdgeAlpha = 1f) {
-                if (search != null) InfinitySearchTopBar(
-                    title = title,
-                    search = search,
-                    onBack = onBack,
-                    actions = actions,
-                    containerColor = Color.Transparent,
-                    windowInsets = topBarInsets,
-                ) else TopAppBar(
-                title = {
-                    if (titleLeading != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            titleLeading()
-                            InfinityHeaderTitle(
-                                text = title,
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                        }
+    val effectiveMaxWidth = if (header != null || inInspector) Dp.Unspecified else maxContentWidth
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val extraHorizontal = settingsCenteredExtraHorizontalPadding(
+            availableWidth = maxWidth,
+            maxContentWidth = effectiveMaxWidth,
+        )
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = if (LocalFrostedChromeMaterial.current != null) Color.Transparent else MaterialTheme.colorScheme.background,
+            contentWindowInsets = pageInsets,
+            topBar = {
+                if (header != null) {
+                    if (headerFrosted) FrostedTopBar(backdrop, bottomEdgeAlpha = 1f) { header() } else header()
+                } else if (showTopBar) FrostedTopBar(backdrop, bottomEdgeAlpha = 1f) {
+                    val topBarModifier = if (extraHorizontal > 0.dp) {
+                        Modifier.fillMaxWidth().padding(horizontal = extraHorizontal)
                     } else {
-                        InfinityHeaderTitle(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
+                        Modifier
                     }
-                },
-                navigationIcon = {
-                    val leading = LocalInfinitySettingsLeading.current
-                    when {
-                        leading != null -> leading()
-                        onBack != null && !LocalInfinitySettingsPaneRoot.current -> InfinityBackButton(onClick = onBack)
-                    }
-                },
-                actions = actions,
-                windowInsets = topBarInsets,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            )
-            } else if (!inInspector) {
-                // 无顶栏时用页面背景色垫住状态栏，滚动内容不会从状态栏图标下方穿过。
-                Spacer(
-                    Modifier
-                        .fillMaxWidth()
-                        .windowInsetsTopHeight(WindowInsets.statusBars)
-                        .background(MaterialTheme.colorScheme.background),
+                    if (search != null) InfinitySearchTopBar(
+                        title = title,
+                        search = search,
+                        modifier = topBarModifier,
+                        onBack = onBack,
+                        actions = actions,
+                        containerColor = Color.Transparent,
+                        windowInsets = topBarInsets,
+                    ) else TopAppBar(
+                        modifier = topBarModifier,
+                        title = {
+                            if (titleLeading != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    titleLeading()
+                                    InfinityHeaderTitle(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleLarge,
+                                    )
+                                }
+                            } else {
+                                InfinityHeaderTitle(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                            }
+                        },
+                        navigationIcon = {
+                            val leading = LocalInfinitySettingsLeading.current
+                            when {
+                                leading != null -> leading()
+                                onBack != null && !LocalInfinitySettingsPaneRoot.current -> InfinityBackButton(onClick = onBack)
+                            }
+                        },
+                        actions = actions,
+                        windowInsets = topBarInsets,
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                } else if (!inInspector) {
+                    // 无顶栏时用页面背景色垫住状态栏，滚动内容不会从状态栏图标下方穿过。
+                    Spacer(
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsTopHeight(WindowInsets.statusBars)
+                            .background(MaterialTheme.colorScheme.background),
+                    )
+                }
+            },
+        ) { scaffoldPadding ->
+            Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
+                content(
+                    PaddingValues(
+                        start = horizontalContentPadding + extraHorizontal,
+                        top = scaffoldPadding.calculateTopPadding() + topContentPadding,
+                        end = horizontalContentPadding + extraHorizontal,
+                        bottom = scaffoldPadding.calculateBottomPadding() + InfinitySpacing.XLarge,
+                    ),
                 )
             }
-        },
-    ) { scaffoldPadding ->
-        Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
-            content(
-                PaddingValues(
-                    start = horizontalContentPadding,
-                    top = scaffoldPadding.calculateTopPadding() + topContentPadding,
-                    end = horizontalContentPadding,
-                    bottom = scaffoldPadding.calculateBottomPadding() + InfinitySpacing.XLarge,
-                ),
-            )
         }
     }
 }

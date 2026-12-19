@@ -11,7 +11,7 @@
     <string name="token_cache_title">输入缓存</string>
     <string name="token_cache_coverage">覆盖 %1$s 的请求</string>
     <plurals name="token_cache_unreported_requests">
-        <item quantity="other">%1$d 次请求未报告缓存，未计入命中率</item>
+        <item quantity="other">%1$d 次请求无缓存数据，未计入</item>
     </plurals>
     <string name="token_cache_none_reported">提供商未报告缓存数据</string>
     <string name="token_cache_hit_short">缓存命中 %1$s</string>

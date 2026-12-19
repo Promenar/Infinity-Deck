@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
@@ -122,9 +125,7 @@ import com.promenar.infinity.resources.model_editor_group_specs
 import com.promenar.infinity.resources.model_editor_id_copied
 import com.promenar.infinity.resources.model_editor_list_separator
 import com.promenar.infinity.resources.model_editor_media_preset
-import com.promenar.infinity.resources.model_editor_media_preset_footer
 import com.promenar.infinity.resources.model_editor_media_preset_none
-import com.promenar.infinity.resources.model_editor_media_preset_sheet_title
 import com.promenar.infinity.resources.model_editor_media_settings_image_subtitle
 import com.promenar.infinity.resources.model_editor_media_settings_item
 import com.promenar.infinity.resources.model_editor_media_settings_music_subtitle
@@ -140,7 +141,6 @@ import com.promenar.infinity.resources.model_editor_pricing_input
 import com.promenar.infinity.resources.model_editor_pricing_output
 import com.promenar.infinity.resources.model_editor_pricing_section
 import com.promenar.infinity.resources.model_editor_pricing_source_row
-import com.promenar.infinity.resources.model_editor_specs_footer_merged
 import com.promenar.infinity.resources.model_editor_test_action
 import com.promenar.infinity.resources.model_editor_test_running
 import com.promenar.infinity.resources.model_editor_type_pending
@@ -166,25 +166,27 @@ import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityChoice
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFieldRow
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMultiChoiceSheet
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.InfinitySingleChoiceSheet
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ModelBrandTile
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -641,18 +643,103 @@ internal fun ModelEditorScreen(
                         }
                         val currentPresetLabel = matchedCloudPreset?.let { stringResource(cloudMediaPresetLabelRes(it)) }
                             ?: stringResource(Res.string.model_editor_media_preset_none)
+                        val canPickPreset = onSetMediaSettings != null
+                        val presetMenuOpen = showMediaPresetPicker && canPickPreset
                         InfinitySettingsSection(
                             title = stringResource(Res.string.model_editor_group_cloud_media),
-                            footer = stringResource(Res.string.model_editor_media_preset_footer),
                             typographicFooter = true,
                         ) {
+                            // 媒体参数预设采用行尾贴合下拉选单，点选即绑定协议并关闭。
                             InfinitySettingsItem(
                                 title = stringResource(Res.string.model_editor_media_preset),
-                                subtitle = currentPresetLabel,
                                 icon = presetIcon,
-                                showChevron = onSetMediaSettings != null,
-                                onClick = { if (onSetMediaSettings != null) showMediaPresetPicker = true },
-                                modifier = Modifier.testTag(UiTags.providerModelsMediaPresetPicker(model.id)),
+                                onClick = { if (canPickPreset) showMediaPresetPicker = true },
+                                modifier = Modifier
+                                    .infinityMenuHost(active = presetMenuOpen)
+                                    .semantics { stateDescription = currentPresetLabel }
+                                    .testTag(UiTags.providerModelsMediaPresetPicker(model.id)),
+                                trailingContent = {
+                                    Box {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            InfinityScrollingLine(Modifier.widthIn(max = 180.dp)) {
+                                                Text(
+                                                    text = currentPresetLabel,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                            if (canPickPreset) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ExpandMore,
+                                                    contentDescription = null,
+                                                    tint = scheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                        if (canPickPreset) {
+                                            InfinityDropdownMenu(
+                                                expanded = showMediaPresetPicker,
+                                                onDismissRequest = { showMediaPresetPicker = false },
+                                                alignToAnchorEnd = true,
+                                            ) {
+                                                InfinityMenuItem(
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.NotInterested,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    },
+                                                    text = {
+                                                        Text(
+                                                            text = stringResource(Res.string.model_editor_media_preset_none),
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    },
+                                                    selected = matchedCloudPreset == null,
+                                                    onClick = {
+                                                        onSetMediaSettings(null)
+                                                        showMediaPresetPicker = false
+                                                    },
+                                                    modifier = Modifier.testTag(UiTags.providerModelsMediaPresetOption("none")),
+                                                )
+                                                cloudMediaPresetsFor(mediaPresetGroup).forEach { preset ->
+                                                    InfinityMenuItem(
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = presetIcon,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        },
+                                                        text = {
+                                                            Text(
+                                                                text = stringResource(cloudMediaPresetLabelRes(preset)),
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        },
+                                                        selected = matchedCloudPreset == preset,
+                                                        onClick = {
+                                                            onSetMediaSettings(mediaPresetSettings(preset))
+                                                            showMediaPresetPicker = false
+                                                        },
+                                                        modifier = Modifier.testTag(UiTags.providerModelsMediaPresetOption(preset.name)),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
                             )
                             if (onOpenMediaSettings != null && effectiveMedia != null) {
                                 InfinityGroupDivider()
@@ -727,7 +814,6 @@ internal fun ModelEditorScreen(
                 }
                 InfinitySettingsSection(
                     title = stringResource(Res.string.model_editor_group_specs),
-                    footer = stringResource(Res.string.model_editor_specs_footer_merged),
                     typographicFooter = true,
                 ) {
                     ModelSpecGrid(primaryCells)
@@ -964,40 +1050,6 @@ internal fun ModelEditorScreen(
         onDismiss = { editingLimit = null },
         fieldTag = UiTags.providerModelsOutputField(model.id),
     )
-
-    if (mediaPresetGroup != null && onSetMediaSettings != null) {
-        val groupIcon = when (mediaPresetGroup) {
-            MediaGroup.VIDEO -> Icons.Rounded.Movie
-            MediaGroup.SPEECH -> Icons.Rounded.RecordVoiceOver
-            MediaGroup.MUSIC -> Icons.Rounded.MusicNote
-            MediaGroup.IMAGE -> Icons.Rounded.Image
-        }
-        val presetChoices = listOf(
-            InfinityChoice<CloudMediaPreset?>(
-                value = null,
-                label = stringResource(Res.string.model_editor_media_preset_none),
-                icon = Icons.Rounded.NotInterested,
-                tag = UiTags.providerModelsMediaPresetOption("none"),
-            ),
-        ) + cloudMediaPresetsFor(mediaPresetGroup).map { preset ->
-            InfinityChoice<CloudMediaPreset?>(
-                value = preset,
-                label = stringResource(cloudMediaPresetLabelRes(preset)),
-                icon = groupIcon,
-                tag = UiTags.providerModelsMediaPresetOption(preset.name),
-            )
-        }
-        InfinitySingleChoiceSheet(
-            show = showMediaPresetPicker,
-            title = stringResource(Res.string.model_editor_media_preset_sheet_title),
-            choices = presetChoices,
-            selected = matchedCloudPreset,
-            onSelect = { preset ->
-                onSetMediaSettings(preset?.let(::mediaPresetSettings))
-            },
-            onDismiss = { showMediaPresetPicker = false },
-        )
-    }
 
     if (showPricingEditor && onSetCustomPricing != null) {
         val resolvedPricing = remember(model.id, model.remoteModelId, model.sourceProviderId, model.providerOwnedBy, model.customPricing) {

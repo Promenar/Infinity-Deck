@@ -7,7 +7,7 @@
     <string name="mount_add_real_path">挂载存储路径</string>
     <string name="mount_source_saf">文件夹授权</string>
     <string name="mount_source_real_path">存储路径</string>
-    <string name="mount_system_limits">系统限制部分目录（如根目录、Download、Android/data）不可授权。</string>
+    <string name="mount_system_limits">系统受限目录不可授权</string>
     <string name="mount_form_title">挂载外部文件夹</string>
     <string name="mount_alias">挂载别名</string>
     <string name="mount_alias_hint">文件路径为 /mnt/别名/</string>
@@ -45,8 +45,8 @@
     <string name="mount_add_real_path_desc">需要“所有文件访问”权限</string>
     <string name="mount_more_actions">%1$s 的更多操作</string>
     <string name="mount_form_section_target">文件夹</string>
-    <string name="mount_saf_command_note">仅文件工具可访问，命令不可见</string>
-    <string name="mount_real_path_command_note">文件工具与命令均可访问此目录。</string>
+    <string name="mount_saf_command_note">仅文件工具访问，受限目录不可选</string>
+    <string name="mount_real_path_command_note">文件与命令均可访问，不含系统目录</string>
     <string name="mount_picker_root">位置</string>
     <string name="mount_pick_real_path_desc">浏览手机存储</string>
     <string name="mount_pick_saf_desc">在系统文件夹选择器中授权</string>

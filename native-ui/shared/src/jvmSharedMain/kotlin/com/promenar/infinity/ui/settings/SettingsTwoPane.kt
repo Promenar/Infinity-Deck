@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,11 +36,16 @@ import com.promenar.infinity.navigation.SettingsPaneRoots
 import com.promenar.infinity.navigation.concreteRoute
 import com.promenar.infinity.navigation.isPaneRootEntry
 import com.promenar.infinity.navigation.trackSettingsPaneStack
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.MainTabsState
+import com.promenar.infinity.ui.common.LocalSettingsMasterSidebarCompact
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
 
-/** 双列时左列（设置目录）宽度。 */
+/** 双列时触控端左列（设置目录）宽度。 */
 internal val SettingsListPaneWidth = 320.dp
+
+/** 双列时桌面端左列（紧凑设置目录）宽度：保留完整品牌粒子字标与头像的同时避免右侧过度留白。 */
+internal val DesktopSettingsListPaneWidth = 272.dp
 
 /** 去掉导航栏（80dp）后至少要有这么宽才分两列，右列不窄于约 380dp。 */
 private const val SettingsTwoPaneMinBodyWidthDp = 700
@@ -102,14 +109,31 @@ internal fun SettingsTwoPane(
         enabled = detailStartOffset != null,
     )
 
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    val listPaneWidth = if (isDesktop) DesktopSettingsListPaneWidth else SettingsListPaneWidth
+
     Row(modifier = Modifier.fillMaxSize().testTag(SettingsTwoPaneTags.ROOT)) {
-        Box(modifier = Modifier.width(SettingsListPaneWidth).fillMaxHeight().testTag(SettingsTwoPaneTags.LIST)) {
-            homeContent(
-                { route ->
-                    if (route in SettingsPaneRoots) selectRoot(route) else onNavigateToSecondary(route)
-                },
-                state.settingsStack.firstOrNull() ?: state.settingsLastRoot,
-            )
+        Box(
+            modifier = Modifier
+                .width(listPaneWidth)
+                .fillMaxHeight()
+                .then(
+                    if (isDesktop) {
+                        Modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f))
+                    } else {
+                        Modifier
+                    },
+                )
+                .testTag(SettingsTwoPaneTags.LIST),
+        ) {
+            CompositionLocalProvider(LocalSettingsMasterSidebarCompact provides isDesktop) {
+                homeContent(
+                    { route ->
+                        if (route in SettingsPaneRoots) selectRoot(route) else onNavigateToSecondary(route)
+                    },
+                    state.settingsStack.firstOrNull() ?: state.settingsLastRoot,
+                )
+            }
         }
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         // 右列内前进、后退用视差推入（以右列宽度为准并裁剪在右列内）；左列切换根页面时新页盖在旧页上叠化。

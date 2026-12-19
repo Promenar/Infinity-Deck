@@ -58,6 +58,7 @@ data class InfinityPageSearch(
 fun InfinitySearchTopBar(
     title: String? = null,
     search: InfinityPageSearch?,
+    modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.background,
     windowInsets: androidx.compose.foundation.layout.WindowInsets = TopAppBarDefaults.windowInsets,
@@ -80,6 +81,7 @@ fun InfinitySearchTopBar(
     }
 
     TopAppBar(
+        modifier = modifier,
         title = {
             AnimatedContent(
                 targetState = searching,

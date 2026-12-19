@@ -6,6 +6,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,10 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Hub
@@ -35,8 +38,10 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,12 +64,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.local.inference.BackendType
 import com.promenar.infinity.data.local.inference.LocalHardwareSnapshot
+import com.promenar.infinity.data.local.inference.LocalIdleUnloadTimeout
 import com.promenar.infinity.data.local.inference.LocalModelOverride
 import com.promenar.infinity.data.local.inference.LocalModelRevision
 import com.promenar.infinity.data.local.inference.ModelDownloader
@@ -110,8 +119,6 @@ import com.promenar.infinity.resources.local_models_badge_recommended
 import com.promenar.infinity.resources.local_models_badge_uncensored
 import com.promenar.infinity.resources.local_models_badge_vision
 import com.promenar.infinity.resources.local_models_catalog_badge
-import com.promenar.infinity.resources.local_models_desktop_installed_footer
-import com.promenar.infinity.resources.local_models_desktop_recommended_footer
 import com.promenar.infinity.resources.local_models_download
 import com.promenar.infinity.resources.local_models_download_details
 import com.promenar.infinity.resources.local_models_downloading
@@ -122,11 +129,20 @@ import com.promenar.infinity.resources.local_models_downloading_vision_only
 import com.promenar.infinity.resources.local_models_empty_library
 import com.promenar.infinity.resources.local_models_enable_engine
 import com.promenar.infinity.resources.local_models_engine_disabled
-import com.promenar.infinity.resources.local_models_engine_on_demand_footer
 import com.promenar.infinity.resources.local_models_filter_all
 import com.promenar.infinity.resources.local_models_filter_chat
 import com.promenar.infinity.resources.local_models_filter_embedding
 import com.promenar.infinity.resources.local_models_filter_rerank
+import com.promenar.infinity.resources.local_models_idle_unload_15m
+import com.promenar.infinity.resources.local_models_idle_unload_30m
+import com.promenar.infinity.resources.local_models_idle_unload_5m
+import com.promenar.infinity.resources.local_models_idle_unload_60m
+import com.promenar.infinity.resources.local_models_idle_unload_never
+import com.promenar.infinity.resources.local_models_idle_unload_never_short
+import com.promenar.infinity.resources.local_models_idle_unload_recommended
+import com.promenar.infinity.resources.local_models_idle_unload_subtitle_resident
+import com.promenar.infinity.resources.local_models_idle_unload_subtitle_timed
+import com.promenar.infinity.resources.local_models_idle_unload_title
 import com.promenar.infinity.resources.local_models_import
 import com.promenar.infinity.resources.local_models_import_gguf
 import com.promenar.infinity.resources.local_models_import_short
@@ -142,7 +158,6 @@ import com.promenar.infinity.resources.local_models_projector_hint_manual_only
 import com.promenar.infinity.resources.local_models_projector_hint_with_rec
 import com.promenar.infinity.resources.local_models_projector_import
 import com.promenar.infinity.resources.local_models_projector_replace
-import com.promenar.infinity.resources.local_models_projector_shared_hint
 import com.promenar.infinity.resources.local_models_projector_status_missing
 import com.promenar.infinity.resources.local_models_projector_status_ready
 import com.promenar.infinity.resources.local_models_projector_title
@@ -154,9 +169,7 @@ import com.promenar.infinity.resources.local_models_recording_pinned
 import com.promenar.infinity.resources.local_models_refresh_catalog
 import com.promenar.infinity.resources.local_models_saved_status
 import com.promenar.infinity.resources.local_models_section_installed
-import com.promenar.infinity.resources.local_models_section_installed_footer
 import com.promenar.infinity.resources.local_models_section_recommended
-import com.promenar.infinity.resources.local_models_section_recommended_footer
 import com.promenar.infinity.resources.local_models_section_slots
 import com.promenar.infinity.resources.local_models_shard_count
 import com.promenar.infinity.resources.local_models_show_library
@@ -184,10 +197,13 @@ import com.promenar.infinity.ui.common.InfinityButtonGroup
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityMenuDivider
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityOptionItem
 import com.promenar.infinity.ui.common.InfinityOptionSectionHeader
@@ -208,6 +224,7 @@ import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.brandAccentColor
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -283,6 +300,8 @@ internal fun LocalModelsScreenContent(
     onCancelProjector: (String) -> Unit = {},
     onImportProjector: ((StoredModel) -> Unit)? = null,
     onRemoveProjector: ((StoredModel) -> Unit)? = null,
+    idleUnloadTimeout: LocalIdleUnloadTimeout = LocalIdleUnloadTimeout.defaultFor(isDesktopSurface),
+    onIdleUnloadTimeoutChange: (LocalIdleUnloadTimeout) -> Unit = {},
 ) {
     var openRole by rememberSaveable { mutableStateOf<SlotType?>(null) }
     var editingModelPath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -449,15 +468,6 @@ internal fun LocalModelsScreenContent(
                                         key.equals(spec.filename, ignoreCase = true)
                                     }?.value
                             }
-                            val sharedRecNames = remember(recommendations, matchedRec, recommendedMmproj) {
-                                val target = recommendedMmproj?.filename ?: return@remember emptyList<String>()
-                                recommendations
-                                    .filter { other ->
-                                        other.id != matchedRec?.id &&
-                                            other.mmproj?.filename.equals(target, ignoreCase = true)
-                                    }
-                                    .map(LocalModelRecommendation::displayName)
-                            }
                             val projectorSharedOnDisk = remember(availableModels, activeEditModel) {
                                 val boundName = activeEditModel.mmprojFileName ?: return@remember false
                                 availableModels.any { other ->
@@ -470,7 +480,6 @@ internal fun LocalModelsScreenContent(
                                 model = activeEditModel,
                                 matchedRecommendation = matchedRec,
                                 projectorDownload = projectorDownload,
-                                sharedRecommendationName = sharedRecNames.firstOrNull(),
                                 sharedOnDisk = projectorSharedOnDisk,
                                 actionEnabled = !isImporting,
                                 isDesktopSurface = isDesktopSurface,
@@ -533,12 +542,26 @@ internal fun LocalModelsScreenContent(
                 LazyColumn(state = listState, modifier = Modifier.fillMaxWidth(), contentPadding = padding) {
                     // Section 1: 本地推理引擎
                     item(key = "engine") {
-                        val topFooter = if (engineEnabled) {
-                            stringResource(Res.string.local_models_engine_on_demand_footer)
-                        } else {
-                            null
+                        var idleMenuOpen by remember { mutableStateOf(false) }
+                        LaunchedEffect(engineEnabled) {
+                            if (!engineEnabled) idleMenuOpen = false
                         }
-                        InfinitySettingsGroup(footer = topFooter) {
+                        val recommendedIdleOption = LocalIdleUnloadTimeout.defaultFor(isDesktopSurface)
+                        val idleValueText = when (idleUnloadTimeout) {
+                            LocalIdleUnloadTimeout.MINUTES_5 -> stringResource(Res.string.local_models_idle_unload_5m)
+                            LocalIdleUnloadTimeout.MINUTES_15 -> stringResource(Res.string.local_models_idle_unload_15m)
+                            LocalIdleUnloadTimeout.MINUTES_30 -> stringResource(Res.string.local_models_idle_unload_30m)
+                            LocalIdleUnloadTimeout.MINUTES_60 -> stringResource(Res.string.local_models_idle_unload_60m)
+                            LocalIdleUnloadTimeout.NEVER -> stringResource(Res.string.local_models_idle_unload_never_short)
+                        }
+                        val idleSubtitle = stringResource(
+                            if (idleUnloadTimeout == LocalIdleUnloadTimeout.NEVER) {
+                                Res.string.local_models_idle_unload_subtitle_resident
+                            } else {
+                                Res.string.local_models_idle_unload_subtitle_timed
+                            },
+                        )
+                        InfinitySettingsGroup {
                             SettingsToggle(
                                 title = stringResource(Res.string.local_models_inference),
                                 description = engineDescription,
@@ -558,6 +581,92 @@ internal fun LocalModelsScreenContent(
                                 enabled = engineEnabled,
                                 descriptionMaxLines = 1,
                                 onCheckedChange = onAutoLoadOnStartupChange,
+                            )
+                            HorizontalDivider()
+                            // 空闲自动卸载使用行尾紧贴下拉选单，点选即生效关闭。
+                            InfinitySettingsItem(
+                                icon = Icons.Rounded.TimerOff,
+                                title = stringResource(Res.string.local_models_idle_unload_title),
+                                subtitle = idleSubtitle,
+                                enabled = engineEnabled,
+                                onClick = { idleMenuOpen = true },
+                                modifier = Modifier
+                                    .semantics { stateDescription = idleValueText }
+                                    .infinityMenuHost(active = idleMenuOpen)
+                                    .testTag("local_models_idle_unload_picker"),
+                                trailingContent = {
+                                    Box {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = idleValueText,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.ExpandMore,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = scheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        InfinityDropdownMenu(
+                                            expanded = idleMenuOpen,
+                                            onDismissRequest = { idleMenuOpen = false },
+                                            alignToAnchorEnd = true,
+                                        ) {
+                                            LocalIdleUnloadTimeout.entries.forEach { option ->
+                                                if (option == LocalIdleUnloadTimeout.NEVER) {
+                                                    InfinityMenuDivider()
+                                                }
+                                                val baseLabel = stringResource(
+                                                    when (option) {
+                                                        LocalIdleUnloadTimeout.MINUTES_5 -> Res.string.local_models_idle_unload_5m
+                                                        LocalIdleUnloadTimeout.MINUTES_15 -> Res.string.local_models_idle_unload_15m
+                                                        LocalIdleUnloadTimeout.MINUTES_30 -> Res.string.local_models_idle_unload_30m
+                                                        LocalIdleUnloadTimeout.MINUTES_60 -> Res.string.local_models_idle_unload_60m
+                                                        LocalIdleUnloadTimeout.NEVER -> Res.string.local_models_idle_unload_never
+                                                    },
+                                                )
+                                                val optionLabel = if (option == recommendedIdleOption) {
+                                                    stringResource(Res.string.local_models_idle_unload_recommended, baseLabel)
+                                                } else {
+                                                    baseLabel
+                                                }
+                                                InfinityMenuItem(
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = if (option == LocalIdleUnloadTimeout.NEVER) {
+                                                                Icons.Rounded.AllInclusive
+                                                            } else {
+                                                                Icons.Rounded.Schedule
+                                                            },
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    },
+                                                    text = {
+                                                        Text(
+                                                            text = optionLabel,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    },
+                                                    selected = idleUnloadTimeout == option,
+                                                    onClick = {
+                                                        onIdleUnloadTimeoutChange(option)
+                                                        idleMenuOpen = false
+                                                    },
+                                                    modifier = Modifier.testTag("local_models_idle_unload_${option.minutes}"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
                             )
                         }
                     }
@@ -777,19 +886,6 @@ internal fun LocalModelsScreenContent(
                                     )
                                 }
                             }
-                            if (availableModels.isNotEmpty() && onUpdateOverride != null) {
-                                Text(
-                                    text = stringResource(
-                                        if (isDesktopSurface) Res.string.local_models_desktop_installed_footer
-                                        else Res.string.local_models_section_installed_footer,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .padding(horizontal = InfinitySpacing.RowHorizontal)
-                                        .padding(top = InfinitySpacing.FooterTop),
-                                )
-                            }
                             Spacer(Modifier.height(InfinitySpacing.SectionGap))
                         }
                     }
@@ -861,12 +957,7 @@ internal fun LocalModelsScreenContent(
                                     }
                                 }
 
-                                InfinitySettingsGroup(
-                                    footer = stringResource(
-                                        if (isDesktopSurface) Res.string.local_models_desktop_recommended_footer
-                                        else Res.string.local_models_section_recommended_footer,
-                                    ),
-                                ) {
+                                InfinitySettingsGroup {
                                     filteredRecommendations.forEachIndexed { idx, rec ->
                                         if (idx > 0) HorizontalDivider()
                                         val installedModel = installedByFileName[rec.filename.lowercase()]
@@ -1238,7 +1329,6 @@ private fun LocalVisionProjectorSettingsRow(
     model: StoredModel,
     matchedRecommendation: LocalModelRecommendation?,
     projectorDownload: ModelDownloader.DownloadState?,
-    sharedRecommendationName: String?,
     sharedOnDisk: Boolean,
     actionEnabled: Boolean,
     isDesktopSurface: Boolean,
@@ -1363,14 +1453,6 @@ private fun LocalVisionProjectorSettingsRow(
                             color = scheme.onSurfaceVariant,
                             maxLines = 3,
                         )
-                        if (sharedRecommendationName != null) {
-                            Text(
-                                text = stringResource(Res.string.local_models_projector_shared_hint, sharedRecommendationName),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.primary.copy(alpha = 0.9f),
-                                maxLines = 2,
-                            )
-                        }
                     }
                 }
             }

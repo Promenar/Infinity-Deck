@@ -22,12 +22,12 @@
     <string name="model_reasoning_wire_local">Local template</string>
     <string name="model_reasoning_footer_auto_toggle_on">Auto-detected: toggle, on by default</string>
     <string name="model_reasoning_footer_auto_toggle_off">Auto-detected: toggle, off by default</string>
-    <string name="model_reasoning_footer_auto_levels">Auto-detected: %1$d levels, default %2$s</string>
-    <string name="model_reasoning_footer_auto_levels_can_disable">Auto-detected: %1$d levels, default %2$s, can turn off</string>
+    <string name="model_reasoning_footer_auto_levels">Auto: %1$d levels, default %2$s</string>
+    <string name="model_reasoning_footer_auto_levels_can_disable">Auto: %1$d levels, default %2$s, toggleable</string>
     <string name="model_reasoning_footer_auto_fixed_on">Auto-detected: always-on thinking</string>
-    <string name="model_reasoning_footer_auto_unknown">No control scheme detected; choose Toggle or Levels manually</string>
+    <string name="model_reasoning_footer_auto_unknown">Not detected; choose Toggle or Levels</string>
     <string name="model_reasoning_footer_auto_unsupported">Auto-detected: thinking control unavailable</string>
-    <string name="model_reasoning_footer_none">Hides the thinking button and uses model defaults</string>
+    <string name="model_reasoning_footer_none">Hides thinking control; uses model default</string>
     <string name="model_reasoning_footer_toggle">Shows a one-tap thinking toggle in the composer</string>
     <string name="model_reasoning_footer_levels">Shows a thinking effort menu in the composer</string>
 </resources>

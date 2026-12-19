@@ -3,7 +3,7 @@
     <plurals name="git_credentials_entry_count">
         <item quantity="other">已保存 %1$d 个主机</item>
     </plurals>
-    <string name="git_credentials_token_hint">同主机将覆盖原令牌；GitHub 需仓库读写权限。</string>
+    <string name="git_credentials_token_hint">同主机覆盖旧令牌，需仓库读写权限</string>
     <string name="git_credentials_host_label">主机</string>
     <string name="git_credentials_username_label">用户名</string>
     <string name="git_credentials_token_label">访问令牌</string>

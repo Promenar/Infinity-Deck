@@ -123,7 +123,7 @@
     <string name="library_doc_versions">Earlier versions</string>
     <string name="library_doc_body">Content</string>
     <string name="library_doc_extracted">Text extracted from the file</string>
-    <string name="library_doc_truncated">This document is long. Only the beginning is shown.</string>
+    <string name="library_doc_truncated">Long document; showing the beginning only</string>
     <string name="library_doc_not_found">This document no longer exists</string>
     <string name="library_doc_no_body">No readable content.</string>
 

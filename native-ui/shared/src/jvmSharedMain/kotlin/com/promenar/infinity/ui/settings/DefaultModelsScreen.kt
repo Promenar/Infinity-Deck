@@ -32,7 +32,6 @@ import com.promenar.infinity.resources.settings_default_cloud_image
 import com.promenar.infinity.resources.settings_default_cloud_music
 import com.promenar.infinity.resources.settings_default_cloud_speech
 import com.promenar.infinity.resources.settings_default_cloud_video
-import com.promenar.infinity.resources.settings_default_media_footer
 import com.promenar.infinity.resources.settings_default_media_section
 import com.promenar.infinity.resources.settings_default_models
 import com.promenar.infinity.resources.settings_default_text_section
@@ -42,7 +41,6 @@ import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 import com.promenar.infinity.resources.settings_model_quick_description
 import com.promenar.infinity.resources.settings_model_rerank
 import com.promenar.infinity.resources.settings_model_summary
-import com.promenar.infinity.resources.settings_model_timeout_footer
 import com.promenar.infinity.resources.settings_model_timeout_llm
 import com.promenar.infinity.resources.settings_model_timeout_section
 import com.promenar.infinity.resources.settings_model_timeout_unit
@@ -285,7 +283,6 @@ internal fun DefaultModelsScreenContent(
             item("cloud-media-models") {
                 InfinitySettingsSection(
                     title = stringResource(Res.string.settings_default_media_section),
-                    footer = stringResource(Res.string.settings_default_media_footer),
                 ) {
                     listOf(DefaultModelRole.IMAGE, DefaultModelRole.VIDEO, DefaultModelRole.SPEECH, DefaultModelRole.MUSIC).forEach { role ->
                         val (selectedModelName, providerName) = when (role) {
@@ -321,7 +318,6 @@ private fun ModelTimeoutSection(
     val unit = stringResource(Res.string.settings_model_timeout_unit)
     InfinitySettingsSection(
         title = stringResource(Res.string.settings_model_timeout_section),
-        footer = stringResource(Res.string.settings_model_timeout_footer),
     ) {
         ModelTimeoutKind.entries.forEach { kind ->
             val spec = remember(kind, unit) { modelTimeoutSpec(kind, unit) }

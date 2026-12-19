@@ -236,11 +236,14 @@ class SettingsLayoutTest {
         content {
             var show by remember { mutableStateOf(true) }
             english = stringResource(R.string.settings_language_en)
-            if (show) com.promenar.infinity.ui.hub.LanguageSelectorSheet(
-                currentLanguage = "zh",
-                onSelect = { selected = it; show = false },
-                onDismiss = { show = false },
-            )
+            Box {
+                com.promenar.infinity.ui.hub.LanguageDropdownMenu(
+                    expanded = show,
+                    currentLanguage = "zh",
+                    onSelect = { selected = it; show = false },
+                    onDismissRequest = { show = false },
+                )
+            }
         }
         rule.onNodeWithText(english).performClick()
         assertEquals("en", selected)

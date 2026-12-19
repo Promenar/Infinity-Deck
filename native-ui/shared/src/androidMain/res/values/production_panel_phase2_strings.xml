@@ -341,8 +341,8 @@
     <string name="p2_progress_shots_review">%1$d to review</string>
     <string name="p2_progress_shots_redo">%1$d redo</string>
     <string name="p2_empty_panel_title">No production linked</string>
-    <string name="p2_empty_panel_hint_with_candidates">Attach a project below or create one in chat.</string>
-    <string name="p2_empty_panel_hint_no_candidates">Attach a project below or create one in chat.</string>
+    <string name="p2_empty_panel_hint_with_candidates">Attach a project below or create one in chat</string>
+    <string name="p2_empty_panel_hint_no_candidates">Attach a project below or create one in chat</string>
     <string name="p2_empty_ask_agent_create">Create project</string>
     <string name="p2_empty_scan_workspace">Scan workspace</string>
     <string name="p2_empty_rescan">Rescan</string>

@@ -2,7 +2,6 @@ package com.promenar.infinity.data.local.inference
 
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
@@ -41,7 +40,7 @@ class LlamaContext private constructor(
             nThreads: Int = LocalHardwareProfile.current().recommendedThreads,
             useGpu: Boolean = false,
             mmprojPath: String? = null,
-        ): LlamaContext? = withContext(Dispatchers.IO) {
+        ): LlamaContext? = withContext(LocalInferenceDispatcher.dispatcher) {
             val effectiveGpu = useGpu && supportsGpuOffload()
             val ptr = nativeLoadModel(modelPath.encodeToByteArray(), contextSize, nThreads, effectiveGpu)
             if (ptr == 0L) null
@@ -70,7 +69,7 @@ class LlamaContext private constructor(
         private external fun nativeSupportsGpuOffload(): Boolean
     }
 
-    suspend fun loadProjector(path: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun loadProjector(path: String): Boolean = withContext(LocalInferenceDispatcher.dispatcher) {
         synchronized(nativeLock) {
             mmprojPath = null
             val loaded = nativeLoadProjector(nativePtr, path.encodeToByteArray(), gpuAccelerated)
@@ -79,7 +78,7 @@ class LlamaContext private constructor(
         }
     }
 
-    suspend fun unloadProjector() = withContext(Dispatchers.IO) {
+    suspend fun unloadProjector() = withContext(LocalInferenceDispatcher.dispatcher) {
         synchronized(nativeLock) {
             val ptr = handle.get()
             if (ptr != 0L) nativeUnloadProjector(ptr)
@@ -88,32 +87,32 @@ class LlamaContext private constructor(
     }
 
     suspend fun tokenize(text: String, addBos: Boolean = true): IntArray =
-        withContext(Dispatchers.IO) {
+        withContext(LocalInferenceDispatcher.dispatcher) {
             synchronized(nativeLock) { nativeTokenize(nativePtr, text.encodeToByteArray(), addBos) }
         }
 
     suspend fun detokenize(tokens: IntArray): String =
-        withContext(Dispatchers.IO) {
+        withContext(LocalInferenceDispatcher.dispatcher) {
             synchronized(nativeLock) { nativeDetokenize(nativePtr, tokens).decodeToString() }
         }
 
     suspend fun ingestPrompt(tokens: IntArray) {
-        withContext(Dispatchers.IO) {
+        withContext(LocalInferenceDispatcher.dispatcher) {
             synchronized(nativeLock) {
                 check(nativeIngestPrompt(nativePtr, tokens)) { "模型无法读取提示词" }
             }
         }
     }
 
-    suspend fun sample(): Int = withContext(Dispatchers.IO) {
+    suspend fun sample(): Int = withContext(LocalInferenceDispatcher.dispatcher) {
         synchronized(nativeLock) { nativeSample(nativePtr) }
     }
 
-    suspend fun decode(token: Int): Int = withContext(Dispatchers.IO) {
+    suspend fun decode(token: Int): Int = withContext(LocalInferenceDispatcher.dispatcher) {
         synchronized(nativeLock) { nativeDecode(nativePtr, token) }
     }
 
-    suspend fun embed(text: String): FloatArray = withContext(Dispatchers.IO) {
+    suspend fun embed(text: String): FloatArray = withContext(LocalInferenceDispatcher.dispatcher) {
         synchronized(nativeLock) { nativeEmbed(nativePtr, text.encodeToByteArray()) }
     }
 
@@ -147,7 +146,7 @@ class LlamaContext private constructor(
             ingestPrompt(tokens)
             tokens.size
         } else {
-            withContext(Dispatchers.IO) {
+            withContext(LocalInferenceDispatcher.dispatcher) {
                 synchronized(nativeLock) {
                     check(supportsVision) { "当前本地模型未加载视觉编码器（mmproj），无法处理图片" }
                     val count = nativeIngestMultimodalPrompt(
@@ -168,7 +167,7 @@ class LlamaContext private constructor(
                 utf8.finish().takeIf(String::isNotEmpty)?.let { emit(it) }
                 return@flow
             }
-            val bytes = withContext(Dispatchers.IO) {
+            val bytes = withContext(LocalInferenceDispatcher.dispatcher) {
                 synchronized(nativeLock) { nativeDetokenize(nativePtr, intArrayOf(currentToken)) }
             }
             utf8.append(bytes).takeIf(String::isNotEmpty)?.let { emit(it) }

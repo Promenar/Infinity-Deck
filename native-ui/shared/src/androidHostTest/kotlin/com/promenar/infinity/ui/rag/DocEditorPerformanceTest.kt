@@ -162,10 +162,10 @@ class DocEditorPerformanceTest {
             "<string name=\"doc_editor_preview_truncated\">预览已截断，不影响编辑和保存</string>",
         )
         assertThat(english).contains(
-            "Long document: previewing the start; save and copy use full text",
+            "Previewing the start; save and copy use full text",
         )
         assertThat(chinese).contains(
-            "文档较长，仅预览前段，保存和复制仍为全文",
+            "仅预览前段，保存和复制仍为全文",
         )
     }
 

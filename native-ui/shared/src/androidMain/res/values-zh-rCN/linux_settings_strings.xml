@@ -120,7 +120,7 @@
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_diagnostics_failed">上次未通过 · %1$s</string>
     <string name="linux_diagnostics_running">正在运行…</string>
-    <string name="linux_phantom_procs_footer">Android 12+ 限制后台子进程数；任务被系统强杀时，可在系统「开发者选项 → 停用子进程限制」中关闭。</string>
+    <string name="linux_phantom_procs_footer">任务被强杀请在开发者选项解除限制</string>
     <string name="linux_reset_title">重置环境</string>
     <string name="linux_reset_subtitle">清空包与 /root，保留工作区</string>
     <string name="linux_reset_confirm_title">重置 Linux 环境？</string>
@@ -149,7 +149,7 @@
     <string name="linux_mirror_custom_invalid">请输入 HTTP 或 HTTPS 地址</string>
     <string name="linux_mirror_latency_failed">无法连接</string>
     <string name="linux_mirror_latency_unknown">未测速</string>
-    <string name="linux_mirrors_note">始终用 Alpine 官方密钥校验签名</string>
+    <string name="linux_mirrors_note">始终校验 Alpine 官方签名</string>
     <string name="linux_mirrors_done">完成</string>
 
     <!-- 软件包 -->

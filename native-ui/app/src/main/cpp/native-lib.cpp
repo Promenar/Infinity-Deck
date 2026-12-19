@@ -7,6 +7,9 @@
 #include <exception>
 #include <memory>
 #include <utility>
+#include <chrono>
+#include <thread>
+#include <cstdlib>
 
 #include "llama.h"
 #include "mtmd.h"
@@ -34,6 +37,9 @@ struct LlamaSession {
     int32_t n_threads = 4;
     bool use_gpu = false;
 };
+
+constexpr uint32_t kGpuPrefillChunkTokens = 256u;
+constexpr auto kGpuChunkYield = std::chrono::milliseconds(2);
 
 static llama_context * init_context_with_kv_fallback(
         llama_model *model, uint32_t n_ctx, int32_t n_threads) {
@@ -68,10 +74,21 @@ static llama_context * init_context_with_kv_fallback(
 
 static std::once_flag backend_once;
 
+static void init_llama_backend() {
+#if defined(__APPLE__)
+    // ggml-metal 默认在空闲 180 秒后逐出驻留集，由引擎的空闲计时器负责实际内存释放。
+    // d_loop = 200 * keep_alive_s 使用 32 位 int，86400 秒（24 小时）处于安全范围内。
+    static constexpr const char *kMetalResidencyKeepAliveSeconds = "86400";
+    // 保留显式设置的环境变量。
+    setenv("GGML_METAL_RESIDENCY_KEEP_ALIVE_S", kMetalResidencyKeepAliveSeconds, 0);
+#endif
+    llama_backend_init();
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_00024Companion_nativeSupportsGpuOffload(
         JNIEnv *, jobject) {
-    std::call_once(backend_once, llama_backend_init);
+    std::call_once(backend_once, init_llama_backend);
     return llama_supports_gpu_offload() ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -105,7 +122,7 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_00024Companion_nati
 
     auto *session = new LlamaSession();
 
-    std::call_once(backend_once, llama_backend_init);
+    std::call_once(backend_once, init_llama_backend);
 
     llama_model_params model_params = llama_model_default_params();
     if (useGpu) {
@@ -141,6 +158,21 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_00024Companion_nati
     session->use_gpu = (useGpu == JNI_TRUE);
     session->n_past = 0;
     session->has_multimodal_prefix = false;
+
+    // 在加载阶段完成首次 GPU 计算，并清除预热留下的缓存。
+    if (session->use_gpu && llama_vocab_n_tokens(session->vocab) > 0) {
+        const llama_token bos = llama_vocab_bos(session->vocab);
+        llama_token warmup_token = bos >= 0 ? bos : 0;
+        llama_batch warmup_batch = llama_batch_get_one(&warmup_token, 1);
+        const int32_t warmup_res = llama_decode(session->ctx, warmup_batch);
+        llama_synchronize(session->ctx);
+        llama_memory_clear(llama_get_memory(session->ctx), true);
+        session->n_past = 0;
+        session->active_tokens.clear();
+        if (warmup_res != 0) {
+            LOGE("GPU warmup failed: %d", warmup_res);
+        }
+    }
 
     LOGI("Model loaded (requested_ctx=%d, actual_ctx=%u, train_ctx=%d, threads=%d, gpu=%s)",
          nCtx, llama_n_ctx(session->ctx), train_ctx, nThreads, useGpu ? "on" : "off");
@@ -352,11 +384,13 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestPrompt(
         }
     }
 
-    uint32_t n_batch = llama_n_batch(session->ctx);
+    const uint32_t n_batch = llama_n_batch(session->ctx);
+    const uint32_t chunk_tokens =
+            session->use_gpu ? std::min<uint32_t>(n_batch, kGpuPrefillChunkTokens) : n_batch;
     bool succeeded = true;
-    for (jsize i = common_prefix; i < len; i += static_cast<jsize>(n_batch)) {
+    for (jsize i = common_prefix; i < len; i += static_cast<jsize>(chunk_tokens)) {
         int32_t batch_size = static_cast<int32_t>(
-            std::min(static_cast<jsize>(n_batch), len - i));
+            std::min(static_cast<jsize>(chunk_tokens), len - i));
         llama_batch batch = llama_batch_get_one(
                 reinterpret_cast<llama_token *>(&token_arr[i]),
                 batch_size);
@@ -372,6 +406,11 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestPrompt(
         }
         auto *start_tok = reinterpret_cast<llama_token *>(&token_arr[i]);
         session->active_tokens.insert(session->active_tokens.end(), start_tok, start_tok + batch_size);
+        // 等待已提交的 GPU 计算完成，为界面渲染留出间隔。
+        if (session->use_gpu && i + batch_size < len) {
+            llama_synchronize(session->ctx);
+            std::this_thread::sleep_for(kGpuChunkYield);
+        }
     }
 
     env->ReleaseIntArrayElements(tokens, token_arr, JNI_ABORT);
@@ -454,12 +493,26 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimo
         if (total_tokens == 0 || total_tokens >= llama_n_ctx(session->ctx)) return fail();
 
         llama_pos new_n_past = 0;
-        int32_t eval_res = mtmd_helper_eval_chunks(
-                session->mtmd, session->ctx, chunks.get(), 0, 0,
-                static_cast<int32_t>(llama_n_batch(session->ctx)), true, &new_n_past);
-        if (eval_res != 0) {
-            LOGE("Multimodal prompt evaluation failed: %d", eval_res);
-            return fail();
+        const size_t n_chunks = mtmd_input_chunks_size(chunks.get());
+        const int32_t n_batch = static_cast<int32_t>(llama_n_batch(session->ctx));
+        for (size_t i = 0; i < n_chunks; ++i) {
+            const auto *chunk = mtmd_input_chunks_get(chunks.get(), i);
+            // 仅拆分文本，确保 Gemma 4 非因果视觉 token 在同一批次内完成评估。
+            const int32_t chunk_batch =
+                    session->use_gpu && mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_TEXT
+                    ? std::min<int32_t>(n_batch, static_cast<int32_t>(kGpuPrefillChunkTokens)) : n_batch;
+            const bool logits_last = (i == n_chunks - 1);
+            int32_t eval_res = mtmd_helper_eval_chunk_single(
+                    session->mtmd, session->ctx, chunk, new_n_past, 0,
+                    chunk_batch, logits_last, &new_n_past);
+            if (eval_res != 0) {
+                LOGE("Multimodal prompt evaluation failed: %d", eval_res);
+                return fail();
+            }
+            if (session->use_gpu && i + 1 < n_chunks) {
+                llama_synchronize(session->ctx);
+                std::this_thread::sleep_for(kGpuChunkYield);
+            }
         }
 
         // M-RoPE 的位置跨度可能与实际评估的 token 数不同，续写使用评估返回的位置。

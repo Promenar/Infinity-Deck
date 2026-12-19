@@ -72,8 +72,8 @@
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_output_truncated_log_path">仅显示日志最后 %1$s 字符 · 完整日志：%2$s</string>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
-    <string name="linux_output_footer_complete">— 完整输出 · %1$s 字节 —</string>
-    <string name="linux_output_footer_partial">— 以上为保留下来的尾部 —</string>
+    <string name="linux_output_footer_complete">— 完整输出（%1$s 字节）—</string>
+    <string name="linux_output_footer_partial">— 仅显示保留尾部 —</string>
     <string name="linux_output_empty">（无输出）</string>
     <string name="linux_output_copy">复制</string>
     <string name="linux_output_save">保存到工作区</string>

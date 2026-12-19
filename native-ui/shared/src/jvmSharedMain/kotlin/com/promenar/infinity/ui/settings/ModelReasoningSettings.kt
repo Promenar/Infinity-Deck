@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,9 +62,6 @@ import com.promenar.infinity.resources.model_reasoning_footer_auto_toggle_off
 import com.promenar.infinity.resources.model_reasoning_footer_auto_toggle_on
 import com.promenar.infinity.resources.model_reasoning_footer_auto_unknown
 import com.promenar.infinity.resources.model_reasoning_footer_auto_unsupported
-import com.promenar.infinity.resources.model_reasoning_footer_levels
-import com.promenar.infinity.resources.model_reasoning_footer_none
-import com.promenar.infinity.resources.model_reasoning_footer_toggle
 import com.promenar.infinity.resources.model_reasoning_levels_label
 import com.promenar.infinity.resources.model_reasoning_mode_auto
 import com.promenar.infinity.resources.model_reasoning_mode_levels
@@ -78,13 +81,15 @@ import com.promenar.infinity.resources.model_reasoning_wire_reasoning_effort
 import com.promenar.infinity.resources.model_reasoning_wire_thinking_type
 import com.promenar.infinity.ui.chat.reasoningEffortLabel
 import com.promenar.infinity.ui.common.InfinityChoice
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMultiChoiceSheet
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.InfinitySingleChoiceSheet
 import com.promenar.infinity.ui.common.SettingsToggle
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -142,7 +147,6 @@ internal fun ModelReasoningControlSetting(
     val animationsEnabled = rememberAnimationsEnabled()
     val effectiveConfig = config ?: ModelReasoningConfig()
     val mode = effectiveConfig.mode
-    var showWireSheet by remember(modelId) { mutableStateOf(false) }
     var showLevelsSheet by remember(modelId) { mutableStateOf(false) }
 
     val autoSummary = remember(
@@ -163,12 +167,7 @@ internal fun ModelReasoningControlSetting(
         )
     }
 
-    val footerText = when (mode) {
-        ModelReasoningControlMode.AUTO -> autoReasoningFooter(autoSummary)
-        ModelReasoningControlMode.NONE -> stringResource(Res.string.model_reasoning_footer_none)
-        ModelReasoningControlMode.TOGGLE -> stringResource(Res.string.model_reasoning_footer_toggle)
-        ModelReasoningControlMode.LEVELS -> stringResource(Res.string.model_reasoning_footer_levels)
-    }
+    val footerText = if (mode == ModelReasoningControlMode.AUTO) autoReasoningFooter(autoSummary) else null
 
     val activeLevels = effectiveConfig.normalizedLevels().ifEmpty {
         listOf(ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH)
@@ -177,7 +176,6 @@ internal fun ModelReasoningControlSetting(
         protocolType != ProtocolType.Google_Gemini &&
         protocolType != ProtocolType.Google_VertexAI &&
         protocolType != ProtocolType.Anthropic_Messages
-    val availableWireModes = if (mode == ModelReasoningControlMode.LEVELS) LevelsWireModes else ToggleWireModes
     val resolvedAutoWireDialect = remember(protocolType, remoteModelId, baseUrl, mode) {
         if (mode == ModelReasoningControlMode.TOGGLE || mode == ModelReasoningControlMode.LEVELS) {
             resolveModelParameterProfile(
@@ -257,8 +255,11 @@ internal fun ModelReasoningControlSetting(
                     InfinityGroupDivider()
                     ReasoningWireRow(
                         wireMode = effectiveConfig.wireMode,
+                        availableWireModes = ToggleWireModes,
                         autoDialect = resolvedAutoWireDialect,
-                        onClick = { showWireSheet = true },
+                        onSelect = { selected ->
+                            onConfigChange(effectiveConfig.copy(wireMode = selected))
+                        },
                     )
                 }
             }
@@ -331,38 +332,15 @@ internal fun ModelReasoningControlSetting(
                     InfinityGroupDivider()
                     ReasoningWireRow(
                         wireMode = effectiveConfig.wireMode,
+                        availableWireModes = LevelsWireModes,
                         autoDialect = resolvedAutoWireDialect,
-                        onClick = { showWireSheet = true },
+                        onSelect = { selected ->
+                            onConfigChange(effectiveConfig.copy(wireMode = selected))
+                        },
                     )
                 }
             }
         }
-    }
-
-    if (showWireSelector) {
-        val wireChoices = availableWireModes.map { wire ->
-            InfinityChoice(
-                value = wire,
-                label = if (wire == ModelReasoningWireMode.AUTO) {
-                    val autoName = resolvedAutoWireDialect?.let { dialectShortLabel(it) }
-                    if (autoName != null) stringResource(Res.string.model_reasoning_wire_auto_resolved, autoName)
-                    else stringResource(Res.string.model_reasoning_wire_auto)
-                } else {
-                    stringResource(wire.labelResource())
-                },
-                tag = "model_reasoning_wire:${wire.name}",
-            )
-        }
-        InfinitySingleChoiceSheet(
-            show = showWireSheet,
-            title = stringResource(Res.string.model_reasoning_wire_label),
-            choices = wireChoices,
-            selected = effectiveConfig.wireMode.takeIf { it in availableWireModes } ?: ModelReasoningWireMode.AUTO,
-            onSelect = { selected ->
-                onConfigChange(effectiveConfig.copy(wireMode = selected))
-            },
-            onDismiss = { showWireSheet = false },
-        )
     }
 
     val levelChoices = SelectableReasoningEfforts.map { effort ->
@@ -396,27 +374,27 @@ internal fun ModelReasoningControlSetting(
 @Composable
 private fun ReasoningWireRow(
     wireMode: ModelReasoningWireMode,
+    availableWireModes: List<ModelReasoningWireMode>,
     autoDialect: ReasoningDialect?,
-    onClick: () -> Unit,
+    onSelect: (ModelReasoningWireMode) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val valueText = if (wireMode == ModelReasoningWireMode.AUTO) {
-        val autoName = autoDialect?.let { dialectShortLabel(it) }
-        if (autoName != null) stringResource(Res.string.model_reasoning_wire_auto_resolved, autoName)
-        else stringResource(Res.string.model_reasoning_wire_auto)
-    } else {
-        stringResource(wireMode.labelResource())
-    }
+    var menuOpen by remember(availableWireModes) { mutableStateOf(false) }
+    val effectiveSelected = wireMode.takeIf { it in availableWireModes } ?: ModelReasoningWireMode.AUTO
+    val valueText = wireModeLabel(effectiveSelected, autoDialect)
+    // 3–6 项闭合思考协议字段采用行尾贴合下拉选单，点选即生效关闭。
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .infinityMenuHost(active = menuOpen)
+            .clickable(role = Role.Button) { menuOpen = true }
             .infinityPointerHand()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 12.dp)
+            .semantics { stateDescription = valueText }
             .testTag("model_reasoning_wire_row"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             text = stringResource(Res.string.model_reasoning_wire_label),
@@ -425,21 +403,77 @@ private fun ReasoningWireRow(
             maxLines = 1,
             softWrap = false,
         )
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = valueText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = scheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = valueText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                InfinityDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    alignToAnchorEnd = true,
+                ) {
+                    availableWireModes.forEach { wire ->
+                        val itemLabel = wireModeLabel(wire, autoDialect)
+                        InfinityMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (wire == ModelReasoningWireMode.AUTO) Icons.Rounded.AutoAwesome else Icons.Rounded.Code,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = itemLabel,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            selected = wire == effectiveSelected,
+                            onClick = {
+                                onSelect(wire)
+                                menuOpen = false
+                            },
+                            modifier = Modifier.testTag("model_reasoning_wire:${wire.name}"),
+                        )
+                    }
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun wireModeLabel(
+    wireMode: ModelReasoningWireMode,
+    autoDialect: ReasoningDialect?,
+): String = if (wireMode == ModelReasoningWireMode.AUTO) {
+    val autoName = autoDialect?.let { dialectShortLabel(it) }
+    if (autoName != null) stringResource(Res.string.model_reasoning_wire_auto_resolved, autoName)
+    else stringResource(Res.string.model_reasoning_wire_auto)
+} else {
+    stringResource(wireMode.labelResource())
 }
 
 @Composable

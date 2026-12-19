@@ -32,6 +32,7 @@ internal actual fun ColumnScope.DefaultUserSettingsEnvironmentRows(
         subtitle = sshHostCount?.let { stringResource(Res.string.settings_ssh_hosts_count, it) } ?: loading,
         onClick = { onOpen(NavDestinations.SSH_CONFIG) },
         selected = selectedRoute == NavDestinations.SSH_CONFIG,
+        compactTrailing = sshHostCount?.takeIf { it > 0 }?.toString(),
     )
     UserSettingsNavigationItem(
         icon = Icons.Rounded.Shield,

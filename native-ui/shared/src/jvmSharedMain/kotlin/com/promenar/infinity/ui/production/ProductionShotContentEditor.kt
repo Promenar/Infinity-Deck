@@ -3,16 +3,26 @@ package com.promenar.infinity.ui.production
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.production.*
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityChip
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -65,6 +75,17 @@ internal fun ProductionShotContentEditor(location: ShotLocation, production: Pro
     val characters = remember(production.assets) { production.assets.filter { it.kind == AssetKind.CHARACTER } }
     val locations = remember(production.assets) { production.assets.filter { it.kind == AssetKind.LOCATION } }
     val props = remember(production.assets) { production.assets.filter { it.kind == AssetKind.PROP } }
+    val noneLabel = stringResource(Res.string.p2_none)
+    val characterOptions = remember(characters) { characters.map { it.id to it.name } }
+    val locationOptions = remember(locations, noneLabel) {
+        listOf<Pair<String?, String>>(null to noneLabel) + locations.map { it.id to it.name }
+    }
+    LaunchedEffect(saving) {
+        if (saving) {
+            characterIndex = null
+            locationPickerOpen = false
+        }
+    }
     InfinityBottomSheet(show = true, title = stringResource(Res.string.p2_edit_content), onDismiss = { if (!saving) onDismiss() }, scrollContent = true) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (locked) Text(stringResource(if (connected) Res.string.p2_content_request_hint else Res.string.p2_change_unavailable), style = MaterialTheme.typography.bodySmall)
@@ -111,11 +132,17 @@ internal fun ProductionShotContentEditor(location: ShotLocation, production: Pro
                     }
                 }
                 if (locations.isNotEmpty()) {
-                    ProductionValueRow(
+                    ProductionInlineDropdownRow(
                         title = stringResource(Res.string.production_panel_asset_location),
-                        value = proposed.locationAssetId?.let { production.findAsset(it)?.name } ?: stringResource(Res.string.p2_none),
+                        value = proposed.locationAssetId?.let { production.findAsset(it)?.name } ?: noneLabel,
+                        options = locationOptions,
+                        selected = proposed.locationAssetId,
+                        expanded = locationPickerOpen,
                         enabled = !saving,
-                        onClick = { locationPickerOpen = true },
+                        emptyText = stringResource(Res.string.p2_no_locations),
+                        onOpen = { locationPickerOpen = true },
+                        onDismiss = { locationPickerOpen = false },
+                        onSelect = { id -> proposed = proposed.copy(locationAssetId = id) },
                     )
                 }
                 if (props.isNotEmpty()) {
@@ -144,10 +171,30 @@ internal fun ProductionShotContentEditor(location: ShotLocation, production: Pro
                 }
             }
             proposed.dialogue.forEachIndexed { index, line ->
-                ProductionValueRow(stringResource(Res.string.production_panel_asset_character), production.findAsset(line.characterAssetId)?.name ?: stringResource(Res.string.p2_choose_character), enabled = !saving) { characterIndex = index }
+                ProductionInlineDropdownRow(
+                    title = stringResource(Res.string.production_panel_asset_character),
+                    value = production.findAsset(line.characterAssetId)?.name ?: stringResource(Res.string.p2_choose_character),
+                    options = characterOptions,
+                    selected = line.characterAssetId,
+                    expanded = characterIndex == index,
+                    enabled = !saving,
+                    emptyText = stringResource(Res.string.p2_no_characters),
+                    onOpen = { characterIndex = index },
+                    onDismiss = { if (characterIndex == index) characterIndex = null },
+                    onSelect = { id ->
+                        proposed = proposed.copy(
+                            dialogue = proposed.dialogue.mapIndexed { i, old ->
+                                if (i == index) old.copy(characterAssetId = id) else old
+                            },
+                        )
+                    },
+                )
                 ContentField(stringResource(Res.string.p2_field_dialogue), line.text, !saving) { value -> proposed = proposed.copy(dialogue = proposed.dialogue.mapIndexed { i, old -> if (i == index) old.copy(text = value) else old }) }
                 ContentField(stringResource(Res.string.p2_field_tone), line.tone.orEmpty(), !saving) { value -> proposed = proposed.copy(dialogue = proposed.dialogue.mapIndexed { i, old -> if (i == index) old.copy(tone = value) else old }) }
-                ProductionCommand(stringResource(Res.string.p2_remove_dialogue), enabled = !saving) { proposed = proposed.copy(dialogue = proposed.dialogue.filterIndexed { i, _ -> i != index }) }
+                ProductionCommand(stringResource(Res.string.p2_remove_dialogue), enabled = !saving) {
+                    characterIndex = null
+                    proposed = proposed.copy(dialogue = proposed.dialogue.filterIndexed { i, _ -> i != index })
+                }
             }
             ProductionCommand(stringResource(Res.string.p2_add_dialogue), enabled = !saving) { proposed = proposed.copy(dialogue = proposed.dialogue + ShotDialogue("", "")) }
             ContentField(stringResource(Res.string.p2_field_sound), proposed.sound.orEmpty(), !saving) { proposed = proposed.copy(sound = it) }
@@ -168,29 +215,95 @@ internal fun ProductionShotContentEditor(location: ShotLocation, production: Pro
             }
         }
     }
-    characterIndex?.let { index ->
-        ProductionOptionSheet(
-            title = stringResource(Res.string.production_panel_asset_character),
-            options = characters.map { it.id to it.name },
-            selected = proposed.dialogue.getOrNull(index)?.characterAssetId,
-            onDismiss = { characterIndex = null },
-            emptyText = stringResource(Res.string.p2_no_characters),
-        ) { id ->
-            proposed = proposed.copy(dialogue = proposed.dialogue.mapIndexed { i, old -> if (i == index) old.copy(characterAssetId = id) else old })
-        }
-    }
-    if (locationPickerOpen) {
-        val options = listOf<Pair<String?, String>>(null to stringResource(Res.string.p2_none)) + locations.map { it.id to it.name }
-        ProductionOptionSheet(
-            title = stringResource(Res.string.production_panel_asset_location),
-            options = options,
-            selected = proposed.locationAssetId,
-            onDismiss = { locationPickerOpen = false },
-            emptyText = stringResource(Res.string.p2_no_locations),
-        ) { id ->
-            proposed = proposed.copy(locationAssetId = id)
-        }
-    }
+}
+
+/** 编辑弹层内的行尾贴合下拉选择器：可滚动且含空态禁用项，避免在编辑弹层内再套第二层底部弹层。 */
+@Composable
+private fun <T> ProductionInlineDropdownRow(
+    title: String,
+    value: String,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    expanded: Boolean,
+    enabled: Boolean,
+    emptyText: String,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    onSelect: (T) -> Unit,
+) {
+    val menuActive = expanded && enabled
+    ProductionRow(
+        title = title,
+        chevron = false,
+        enabled = enabled,
+        modifier = Modifier
+            .infinityMenuHost(active = menuActive)
+            .semantics { stateDescription = value },
+        trailing = {
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                InfinityDropdownMenu(
+                    expanded = menuActive,
+                    onDismissRequest = onDismiss,
+                    alignToAnchorEnd = true,
+                    modifier = Modifier.heightIn(max = 320.dp),
+                ) {
+                    if (options.isEmpty()) {
+                        InfinityMenuItem(
+                            text = {
+                                Text(
+                                    text = emptyText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            enabled = false,
+                            onClick = {},
+                        )
+                    } else {
+                        options.forEach { (id, label) ->
+                            InfinityMenuItem(
+                                text = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                selected = id == selected,
+                                onClick = {
+                                    onDismiss()
+                                    onSelect(id)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        onClick = onOpen,
+    )
 }
 
 @Composable

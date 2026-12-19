@@ -2,8 +2,8 @@
 <resources>
     <!-- SSH 页面使用独立资源文件，默认语言为英文。 -->
     <string name="ssh_settings_title">SSH hosts</string>
-    <string name="ssh_settings_description">The agent sees host IDs only, never passwords or keys</string>
-    <string name="ssh_backup_notice">Hosts and credentials aren't included in backups.</string>
+    <string name="ssh_settings_description">Agents cannot see passwords or keys</string>
+    <string name="ssh_backup_notice">Hosts and credentials are not backed up</string>
     <string name="ssh_add_host">Add host</string>
     <string name="ssh_edit_host">Edit host</string>
     <string name="ssh_no_hosts">No SSH hosts yet</string>
@@ -42,7 +42,7 @@
     <string name="ssh_agent_manage_title">Let agents manage SSH hosts</string>
     <string name="ssh_agent_manage_summary_on">Every change needs your approval</string>
     <string name="ssh_agent_manage_summary_off">Agents can only connect to configured hosts</string>
-    <string name="ssh_agent_manage_description">You always enter passwords and verify fingerprints yourself.</string>
+    <string name="ssh_agent_manage_description">Passwords and fingerprints require your confirmation</string>
     <string name="ssh_cancel">Cancel</string>
     <string name="ssh_forward_configure">Local port forwarding</string>
     <string name="ssh_forward_local_port">Local port (1–65535)</string>

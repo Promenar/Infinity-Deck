@@ -4,7 +4,7 @@
     <string name="ssh_tailnet_pick_title">从 Tailscale 选择</string>
     <string name="ssh_tailnet_pick_count">其它设备 %1$d 台</string>
     <string name="ssh_tailnet_pick_empty">没有可选设备</string>
-    <string name="ssh_tailnet_pick_footer">填入 tailnet IP，离线设备也可添加</string>
+    <string name="ssh_tailnet_pick_footer">填入内网 IP，离线设备也可添加</string>
     <string name="ssh_tailnet_added_as">已添加为 %1$s</string>
     <string name="ssh_tailnet_disconnected">内置 Tailscale 未连接</string>
     <string name="ssh_tailnet_add_host">SSH</string>

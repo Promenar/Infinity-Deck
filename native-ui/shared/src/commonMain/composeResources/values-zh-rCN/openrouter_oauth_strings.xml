@@ -30,7 +30,7 @@
     <string name="oauth_openrouter_btn_manual_short">手动粘贴密钥</string>
     <string name="oauth_openrouter_btn_back_oauth">改用一键登录</string>
     <string name="oauth_openrouter_waiting_title">等待 OpenRouter 授权返回…</string>
-    <string name="oauth_openrouter_waiting_desc">在浏览器确认授权后将自动返回。</string>
+    <string name="oauth_openrouter_waiting_desc">在浏览器确认授权后将自动返回</string>
     <string name="oauth_openrouter_exchanging_title">正在完成授权并写入密钥…</string>
     <string name="oauth_openrouter_btn_reopen">重新打开</string>
     <string name="oauth_openrouter_privacy_note">跳转官方页授权，密钥仅存本机</string>

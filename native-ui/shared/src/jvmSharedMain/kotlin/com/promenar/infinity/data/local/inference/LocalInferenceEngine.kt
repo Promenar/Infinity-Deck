@@ -5,13 +5,14 @@ import com.promenar.infinity.data.model.params.LocalReasoningProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,15 +52,41 @@ class LocalInferenceEngine internal constructor(
     private val mainBackend: InferenceBackend,
     private val embeddingBackend: InferenceBackend,
     private val rerankBackend: InferenceBackend,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val ioDispatcher: CoroutineDispatcher = LocalInferenceDispatcher.dispatcher,
     private val defaultMainContextSize: Int = 8192,
     private val defaultUseGpu: Boolean = false,
+    initialIdleUnloadTimeoutMillis: Long? = null,
 ) {
+    // 保留原有构造函数及其默认参数的 JVM 签名。
+    internal constructor(
+        mainBackend: InferenceBackend,
+        embeddingBackend: InferenceBackend,
+        rerankBackend: InferenceBackend,
+        ioDispatcher: CoroutineDispatcher = LocalInferenceDispatcher.dispatcher,
+        defaultMainContextSize: Int = 8192,
+        defaultUseGpu: Boolean = false,
+    ) : this(
+        mainBackend, embeddingBackend, rerankBackend, ioDispatcher, defaultMainContextSize, defaultUseGpu,
+        initialIdleUnloadTimeoutMillis = null,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val operationMutex = Mutex()
     private val lifecycleGuard = Any()
     private var isReleased = false
     private var activeOperation: Job? = null
+
+    private class SlotActivity {
+        var generation = 0L
+        var busy = false
+        var idleJob: Job? = null
+    }
+
+    private class ReleasedEngineException : IllegalStateException("Local inference engine is released")
+
+    private val slotActivities = SlotType.entries.associateWith { SlotActivity() }
+    private val _idleUnloadTimeoutMillis = MutableStateFlow(initialIdleUnloadTimeoutMillis?.takeIf { it > 0L })
+    val idleUnloadTimeoutMillis: StateFlow<Long?> = _idleUnloadTimeoutMillis.asStateFlow()
 
     private val _mainSlot = MutableStateFlow(SlotState())
     val mainSlot: StateFlow<SlotState> = _mainSlot.asStateFlow()
@@ -76,6 +103,16 @@ class LocalInferenceEngine internal constructor(
     @Volatile var onDemandModelPathResolver: ((String) -> String?)? = null
     @Volatile var onDemandProjectorPathResolver: ((String) -> String?)? = null
 
+    fun setIdleUnloadTimeoutMillis(timeoutMillis: Long?) {
+        synchronized(lifecycleGuard) {
+            _idleUnloadTimeoutMillis.value = timeoutMillis?.takeIf { it > 0L }
+            SlotType.entries.forEach { slot ->
+                cancelIdleUnloadLocked(slot)
+                scheduleIdleUnloadLocked(slot)
+            }
+        }
+    }
+
     fun defaultLoadConfig(slot: SlotType): LoadConfig = LoadConfig(
         contextSize = if (slot == SlotType.MAIN) defaultMainContextSize else 2048,
         useGpu = defaultUseGpu,
@@ -85,7 +122,7 @@ class LocalInferenceEngine internal constructor(
         modelPath: String,
         config: LoadConfig = defaultLoadConfig(SlotType.MAIN),
     ): Result<Unit> = withContext(ioDispatcher) {
-        withEngineLock { ensureMainModelLoadedLocked(modelPath, config) }
+        withEngineLock(SlotType.MAIN) { ensureMainModelLoadedLocked(modelPath, config) }
     }
 
     private suspend fun ensureMainModelLoadedLocked(modelPath: String, config: LoadConfig): Result<Unit> {
@@ -101,7 +138,7 @@ class LocalInferenceEngine internal constructor(
     }
 
     suspend fun ensureMainModelLoadedByName(modelName: String): Result<Unit> = withContext(ioDispatcher) {
-        withEngineLock {
+        withEngineLock(SlotType.MAIN) {
             val targetName = modelName.substringAfter("::").trim()
             val current = _mainSlot.value
             val config = defaultLoadConfig(SlotType.MAIN)
@@ -123,7 +160,7 @@ class LocalInferenceEngine internal constructor(
         modelPath: String,
         config: LoadConfig = defaultLoadConfig(slot),
     ): Result<Unit> = withContext(ioDispatcher) {
-        withEngineLock { loadModelLocked(slot, modelPath, config) }
+        withEngineLock(slot) { loadModelLocked(slot, modelPath, config) }
     }
 
     private suspend fun loadModelLocked(
@@ -189,7 +226,7 @@ class LocalInferenceEngine internal constructor(
 
     /** 同步已加载主模型的投影器，成功时返回当前视觉能力状态。 */
     suspend fun syncMainProjector(mmprojPath: String?): Result<Boolean> = withContext(ioDispatcher) {
-        withEngineLock { syncMainProjectorLocked(mmprojPath) }
+        withEngineLock(SlotType.MAIN) { syncMainProjectorLocked(mmprojPath) }
     }
 
     private suspend fun syncMainProjectorLocked(mmprojPath: String?): Result<Boolean> = withContext(NonCancellable) {
@@ -219,11 +256,8 @@ class LocalInferenceEngine internal constructor(
     }
 
     suspend fun unloadModel(slot: SlotType): Unit = withContext(ioDispatcher) {
-        withEngineLock {
-            val (stateField, backend) = slotResources(slot)
-            if (slot == SlotType.EMBEDDING) embeddingGeneration.incrementAndGet()
-            backend.release()
-            stateField.value = SlotState()
+        withEngineLock(slot) {
+            unloadSlotLocked(slot)
             onStateChanged?.invoke()
         }
     }
@@ -233,7 +267,7 @@ class LocalInferenceEngine internal constructor(
         config: GenerateConfig = GenerateConfig(),
         images: List<ByteArray> = emptyList(),
     ): Flow<String> = flow {
-        withEngineLock {
+        withEngineLock(SlotType.MAIN) {
             check(mainBackend.isLoaded) { "No model loaded in main slot" }
             // collect 返回前保留锁；结构化取消会等待正在执行的 JNI 调用及其收尾退出。
             if (images.isEmpty()) {
@@ -246,7 +280,7 @@ class LocalInferenceEngine internal constructor(
     }.flowOn(ioDispatcher)
 
     suspend fun embed(text: String): Result<FloatArray> = withContext(ioDispatcher) {
-        withEngineLock {
+        withEngineLock(SlotType.EMBEDDING) {
             if (!embeddingBackend.isLoaded)
                 return@withEngineLock Result.failure(IllegalStateException("No embedding model loaded"))
             embeddingBackend.embed(text)
@@ -254,7 +288,7 @@ class LocalInferenceEngine internal constructor(
     }
 
     suspend fun embedBatch(texts: List<String>): Result<List<FloatArray>> = withContext(ioDispatcher) {
-        withEngineLock {
+        withEngineLock(SlotType.EMBEDDING) {
             if (!embeddingBackend.isLoaded)
                 return@withEngineLock Result.failure(IllegalStateException("No embedding model loaded"))
             val results = mutableListOf<FloatArray>()
@@ -273,7 +307,7 @@ class LocalInferenceEngine internal constructor(
         documents: List<String>,
         topN: Int = 5
     ): Result<List<Pair<Int, Float>>> = withContext(ioDispatcher) {
-        withEngineLock {
+        withEngineLock(SlotType.RERANK) {
             if (!rerankBackend.isLoaded)
                 return@withEngineLock Result.failure(IllegalStateException("No reranker model loaded"))
 
@@ -296,20 +330,91 @@ class LocalInferenceEngine internal constructor(
         SlotType.RERANK -> _rerankSlot to rerankBackend
     }
 
-    private suspend fun <T> withEngineLock(block: suspend () -> T): T {
-        synchronized(lifecycleGuard) { check(!isReleased) { "Local inference engine is released" } }
+    private fun unloadSlotLocked(slot: SlotType) {
+        val (stateField, backend) = slotResources(slot)
+        if (slot == SlotType.EMBEDDING) embeddingGeneration.incrementAndGet()
+        backend.release()
+        stateField.value = SlotState()
+    }
+
+    // 活动状态、版本与计时任务统一在 lifecycleGuard 内读写。
+    private fun cancelIdleUnloadLocked(slot: SlotType) {
+        val activity = slotActivities.getValue(slot)
+        activity.generation++
+        val job = activity.idleJob
+        activity.idleJob = null
+        job?.cancel()
+    }
+
+    private fun scheduleIdleUnloadLocked(slot: SlotType) {
+        val timeoutMillis = _idleUnloadTimeoutMillis.value ?: return
+        val activity = slotActivities.getValue(slot)
+        val (stateField, _) = slotResources(slot)
+        if (isReleased || activity.busy || !stateField.value.isLoaded) return
+        val generation = activity.generation
+        // 创建任务时立即开始计时，恢复执行仍使用推理分发器。
+        activity.idleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                delay(timeoutMillis)
+                withEngineLock {
+                    val shouldUnload = synchronized(lifecycleGuard) {
+                        if (isReleased || activity.busy || activity.generation != generation ||
+                            _idleUnloadTimeoutMillis.value == null || !stateField.value.isLoaded
+                        ) {
+                            false
+                        } else {
+                            // 到期任务取得槽位的释放权，释放期间阻止新的空闲计时任务。
+                            activity.idleJob = null
+                            activity.generation++
+                            activity.busy = true
+                            true
+                        }
+                    }
+                    if (shouldUnload) {
+                        try {
+                            unloadSlotLocked(slot)
+                            onStateChanged?.invoke()
+                        } finally {
+                            synchronized(lifecycleGuard) {
+                                activity.busy = false
+                                scheduleIdleUnloadLocked(slot)
+                            }
+                        }
+                    }
+                }
+            } catch (_: CancellationException) {
+                // 活动、偏好变更或引擎关闭均可取消等待中的计时任务。
+            } catch (_: ReleasedEngineException) {
+                // 引擎可能在任务等待互斥锁期间已关闭。
+            }
+        }
+    }
+
+    private suspend fun <T> withEngineLock(activeSlot: SlotType? = null, block: suspend () -> T): T {
+        synchronized(lifecycleGuard) { if (isReleased) throw ReleasedEngineException() }
         return operationMutex.withLock {
             coroutineScope {
                 currentCoroutineContext().ensureActive()
                 val operation = currentCoroutineContext().job
                 synchronized(lifecycleGuard) {
-                    check(!isReleased) { "Local inference engine is released" }
+                    if (isReleased) throw ReleasedEngineException()
                     activeOperation = operation
+                    if (activeSlot != null) {
+                        // 持锁入口覆盖整个槽位操作，包括内部加载与投影器同步。
+                        cancelIdleUnloadLocked(activeSlot)
+                        slotActivities.getValue(activeSlot).busy = true
+                    }
                 }
                 try {
                     block()
                 } finally {
-                    synchronized(lifecycleGuard) { activeOperation = null }
+                    synchronized(lifecycleGuard) {
+                        if (activeSlot != null) {
+                            slotActivities.getValue(activeSlot).busy = false
+                            scheduleIdleUnloadLocked(activeSlot)
+                        }
+                        activeOperation = null
+                    }
                 }
             }
         }
@@ -331,6 +436,7 @@ class LocalInferenceEngine internal constructor(
         val operation = synchronized(lifecycleGuard) {
             if (isReleased) return
             isReleased = true
+            SlotType.entries.forEach(::cancelIdleUnloadLocked)
             activeOperation
         }
         operation?.cancel(CancellationException("Local inference engine is released"))

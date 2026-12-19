@@ -17,7 +17,7 @@
     <string name="keychain_category_service">服务</string>
     <string name="keychain_empty">没有匹配的条目</string>
     <string name="keychain_footer_backup">随加密备份保存 · 自动备份口令除外</string>
-    <string name="keychain_git_footer_ssh">git@ 与 ssh:// 远端用 SSH 密钥</string>
+    <string name="keychain_git_footer_ssh">SSH 远端请在 SSH 密钥中管理</string>
     <string name="keychain_new">新建</string>
     <string name="keychain_new_entry">新建条目</string>
     <string name="keychain_add_git">添加 Git 凭据</string>

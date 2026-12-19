@@ -6,7 +6,7 @@
     <string name="network_access_title">Network access</string>
 
     <string name="network_section_controls">What you can change</string>
-    <string name="network_section_controls_footer">Private network access follows your Tailscale permissions.</string>
+    <string name="network_section_controls_footer">Private network access uses Tailscale</string>
     <string name="network_section_matrix">Network routes by tool</string>
 
 
@@ -48,6 +48,6 @@
     <string name="network_tool_linux_hint">Uses system network</string>
     <string name="network_access_entry_routes">Direct network and built-in Tailscale routes</string>
     <string name="common_cleartext_url_hint">Unencrypted: others on the network may see the data</string>
-    <string name="proxy_scope_summary_footnote">Applies to the built-in browser and web tools; opt in per AI provider in its settings.</string>
+    <string name="proxy_scope_summary_footnote">Applies to web tools; enable per provider</string>
     <string name="proxy_status_empty_hint">Import nodes below</string>
 </resources>

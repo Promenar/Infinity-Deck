@@ -59,7 +59,7 @@
     <string name="workspace_kb_import">加入资料</string>
     <string name="workspace_kb_imported">已加入资料，正在索引</string>
     <string name="workspace_kb_import_failed">加入资料失败：%1$s</string>
-    <string name="workspace_kb_import_info">复制当前内容，之后的修改不会同步。</string>
+    <string name="workspace_kb_import_info">导入为快照，后续修改不同步</string>
     <string name="workspace_kb_preview_binary">无法预览此类型</string>
     <string name="workspace_kb_preview_too_large">文本预览上限为 256 KB。</string>
     <string name="workspace_kb_preview_failed">无法预览文件：%1$s</string>

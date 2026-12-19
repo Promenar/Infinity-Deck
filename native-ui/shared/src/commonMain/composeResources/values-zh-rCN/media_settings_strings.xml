@@ -191,7 +191,7 @@
     <string name="settings_default_cloud_speech">云端默认语音模型</string>
     <string name="settings_default_cloud_music">音乐模型</string>
     <string name="media_settings_voice_section">语音合成默认音色</string>
-    <string name="media_settings_voice_footer">用于回复朗读；对话生成语音时可按角色覆盖。</string>
+    <string name="media_settings_voice_footer">用于回复朗读，对话中可按角色覆盖</string>
     <string name="media_settings_voice_label">音色名称 / ID</string>
     <string name="media_settings_voice_tag">音色 %1$s</string>
     <string name="media_settings_audio_format_label">输出格式</string>

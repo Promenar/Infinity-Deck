@@ -7,8 +7,8 @@
         <item quantity="other">Needs your answer · %d questions</item>
     </plurals>
     <string name="ask_card_tab_done">Answered</string>
-    <string name="ask_card_single_hint">Pick one (or write a custom reply)</string>
-    <string name="ask_card_multi_hint">Pick any (or add a custom note)</string>
+    <string name="ask_card_single_hint">Pick one, or choose Other</string>
+    <string name="ask_card_multi_hint">Select multiple</string>
     <string name="ask_card_custom_single_label">Other (custom answer)</string>
     <string name="ask_card_custom_single_desc">Write a custom reply for this question</string>
     <string name="ask_card_custom_multi_label">Other (extra note)</string>

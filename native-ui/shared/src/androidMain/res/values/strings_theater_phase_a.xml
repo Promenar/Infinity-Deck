@@ -29,7 +29,7 @@
 
     <!-- Inspector Graph & Rolling Summary -->
     <string name="theater_graph_disabled_title">Story Graph Off</string>
-    <string name="theater_graph_disabled_desc">Graph extraction is off by default for this room. Enable it in Settings to track branch-isolated characters and clues.</string>
+    <string name="theater_graph_disabled_desc">Tracks characters and clues for this branch</string>
     <string name="theater_graph_go_settings">Open Settings</string>
     <string name="theater_graph_sync_running_title">Syncing story graph &amp; memory…</string>
     <string name="theater_graph_sync_failed_title">Story graph sync failed</string>
@@ -64,7 +64,7 @@
     <string name="theater_scenario_gm_section">Host Hidden Truth &amp; World Timeline (Host &amp; Director Only)</string>
     <string name="theater_scenario_truth_label">Hidden Truth &amp; Clue Tree</string>
     <string name="theater_scenario_timeline_label">World Timeline / Canon Inertia</string>
-    <string name="theater_scenario_timeline_hint">If players alter key events, the Host follows the new branch instead of railroading back</string>
+    <string name="theater_scenario_timeline_hint">Follows your branch if key events change</string>
     <string name="theater_scenario_private_goal_label">Host Private Objective (Optional)</string>
     <string name="theater_scenario_save_btn">Save Scenario</string>
     <string name="theater_scenario_saved_notice">Scenario updated</string>
@@ -98,10 +98,10 @@
     <string name="theater_lore_vis_selected">Selected</string>
     <string name="theater_lore_vis_role_gm">Host</string>
     <string name="theater_lore_vis_role_player">Player</string>
-    <string name="theater_lore_vis_hint">Selected characters bind by stable ID; unselected actors and Player view cannot trigger or inspect this entry.</string>
+    <string name="theater_lore_vis_hint">Visible only to selected characters</string>
     <string name="theater_lore_vis_badge_gm">Host Only</string>
     <string name="theater_lore_vis_badge_custom">%1$d seats</string>
     <string name="theater_lore_constant_title">Constant Entry</string>
-    <string name="theater_lore_constant_desc">Always included by priority without keyword triggers</string>
+    <string name="theater_lore_constant_desc">Active every turn without keyword triggers</string>
     <string name="theater_lore_edit_entry_title">Edit Lorebook Entry</string>
 </resources>

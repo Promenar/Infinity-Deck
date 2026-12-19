@@ -144,7 +144,6 @@ import com.promenar.infinity.resources.theater_ext_picker_empty_collections
 import com.promenar.infinity.resources.theater_ext_picker_empty_files
 import com.promenar.infinity.resources.theater_ext_picker_loading
 import com.promenar.infinity.resources.theater_ext_picker_readonly_note
-import com.promenar.infinity.resources.theater_ext_picker_subtitle
 import com.promenar.infinity.resources.theater_ext_picker_tab_collections
 import com.promenar.infinity.resources.theater_ext_picker_tab_files
 import com.promenar.infinity.resources.theater_ext_picker_title
@@ -174,7 +173,6 @@ import com.promenar.infinity.resources.theater_novel_wizard_creating
 import com.promenar.infinity.resources.theater_novel_wizard_empty_library_desc
 import com.promenar.infinity.resources.theater_novel_wizard_empty_library_title
 import com.promenar.infinity.resources.theater_novel_wizard_fast_badge
-import com.promenar.infinity.resources.theater_novel_wizard_footer_hint
 import com.promenar.infinity.resources.theater_novel_wizard_gm_badge
 import com.promenar.infinity.resources.theater_novel_wizard_gm_desc
 import com.promenar.infinity.resources.theater_novel_wizard_gm_name
@@ -682,19 +680,13 @@ internal fun TheaterMountSourcePickerDialog(
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(Res.string.theater_ext_picker_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(Res.string.theater_ext_picker_subtitle),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = stringResource(Res.string.theater_ext_picker_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
                     InfinityIconButton(
                         onClick = onDismiss,
                         variant = InfinityIconButtonVariant.Ghost,
@@ -1789,14 +1781,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (embeddedInWidePane) {
-                    Text(
-                        text = stringResource(Res.string.theater_novel_wizard_footer_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Spacer(Modifier.weight(1f))
                 }
                 InfinityButton(
                     text = stringResource(Res.string.theater_action_cancel),

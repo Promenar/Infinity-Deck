@@ -41,7 +41,7 @@
     <string name="provider_form_group_provider">提供商</string>
     <string name="provider_form_group_interface">接口与通道</string>
     <string name="provider_form_group_credentials">凭证</string>
-    <string name="provider_form_credentials_footer">密钥仅加密保存在本机。</string>
+    <string name="provider_form_credentials_footer">密钥仅加密保存在本机</string>
     <string name="provider_form_group_advanced">高级</string>
     <string name="provider_form_session_header_description">附带会话 ID 以提升缓存命中率</string>
     <string name="provider_form_connection_ok">连接正常</string>

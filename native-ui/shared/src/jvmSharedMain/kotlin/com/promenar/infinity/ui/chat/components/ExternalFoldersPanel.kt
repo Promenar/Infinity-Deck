@@ -131,7 +131,6 @@ import com.promenar.infinity.resources.mount_preview_binary
 import com.promenar.infinity.resources.mount_preview_failed
 import com.promenar.infinity.resources.mount_preview_too_large
 import com.promenar.infinity.resources.mount_real_path_command_note
-import com.promenar.infinity.resources.mount_real_path_help
 import com.promenar.infinity.resources.mount_reauthorize
 import com.promenar.infinity.resources.mount_refresh
 import com.promenar.infinity.resources.mount_reimport_to_kb
@@ -149,7 +148,6 @@ import com.promenar.infinity.resources.mount_source_changed
 import com.promenar.infinity.resources.mount_source_real_path
 import com.promenar.infinity.resources.mount_source_saf
 import com.promenar.infinity.resources.mount_source_sftp
-import com.promenar.infinity.resources.mount_system_limits
 import com.promenar.infinity.resources.mount_title
 import com.promenar.infinity.resources.mount_unavailable
 import com.promenar.infinity.resources.run_mode_folder_real_path_only
@@ -1059,11 +1057,10 @@ internal fun ExternalMountFormContent(
             .verticalScroll(rememberScrollState())
             .padding(top = InfinitySpacing.Small),
     ) {
-        val footerText = if (isSaf) {
-            stringResource(Res.string.mount_saf_command_note) + "\n" + stringResource(Res.string.mount_system_limits)
-        } else {
-            stringResource(Res.string.mount_real_path_command_note) + "\n" + stringResource(Res.string.mount_real_path_help)
-        }
+        // 表单页脚收敛为单段权限边界说明，不再换行拼接两段冗长限制提示。
+        val footerText = stringResource(
+            if (isSaf) Res.string.mount_saf_command_note else Res.string.mount_real_path_command_note,
+        )
         InfinitySettingsSection(
             title = stringResource(Res.string.mount_form_section_target),
             footer = footerText,

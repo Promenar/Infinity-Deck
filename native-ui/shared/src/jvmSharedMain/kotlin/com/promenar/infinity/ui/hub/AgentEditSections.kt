@@ -1,11 +1,15 @@
 package com.promenar.infinity.ui.hub
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderSpecial
@@ -21,10 +25,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.agent.AgentMemoryPolicy
 import com.promenar.infinity.data.agent.AgentRetrievalMode
@@ -66,22 +73,22 @@ import com.promenar.infinity.resources.numeric_default_value
 import com.promenar.infinity.resources.sheet_tool_execution_mode
 import com.promenar.infinity.resources.ux2_agent_tools_default
 import com.promenar.infinity.ui.common.InfinityBottomSheet
-import com.promenar.infinity.ui.common.InfinityOptionIconBadge
-import com.promenar.infinity.ui.common.InfinityPopoverSpec
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.SettingsToggle
-import com.promenar.infinity.ui.common.infinityPopoverAnchor
-import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.workspace.AgentDefaultWorkspaceRow
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** 单选面板的一项：标题、一句影响说明，默认项在标题后注明“（默认）”。 */
+/** 闭合单选下拉项：标题、单行影响说明，默认项在标题后注明“（默认）”。 */
 internal data class AgentChoice<T>(
     val value: T,
     val labelRes: StringResource,
@@ -106,7 +113,7 @@ internal val fileAccessChoices = listOf(
     AgentChoice(KnowledgeFileAccess.ALWAYS, Res.string.agent_edit_file_access_always, Res.string.agent_edit_file_access_always_desc),
 )
 
-private fun <T> List<AgentChoice<T>>.labelOf(value: T): StringResource = (firstOrNull { it.value == value } ?: first()).labelRes
+private fun <T> List<AgentChoice<T>>.choiceOf(value: T): AgentChoice<T> = firstOrNull { it.value == value } ?: first()
 
 /** MCP 面板的一行；已选但现已停用或不允许连接的服务器仍列出，便于取消选择。 */
 internal data class AgentMcpRow(val id: String, val name: String, val checked: Boolean, val available: Boolean)
@@ -146,19 +153,18 @@ internal fun AgentNewSessionDefaultsSection(
     /** 可选技能入口槽位：由 Wave 4 `SkillCatalogViewModel` 接管时传入，未传入时显示标准技能摘要行。 */
     skillBindingsSlot: (@Composable () -> Unit)? = null,
 ) {
-    var showModePicker by remember { mutableStateOf(false) }
-    val modeAnchor = rememberInfinityPopoverAnchor()
     var showMcp by remember { mutableStateOf(false) }
     val selectedMcp = mcpRows.count { it.checked && it.available }
     InfinitySettingsSection(
         title = stringResource(Res.string.agent_edit_section_new_session),
     ) {
-        InfinityValueRow(
+        AgentChoiceDropdownRow(
             icon = Icons.Rounded.Shield,
             title = stringResource(Res.string.sheet_tool_execution_mode),
-            value = stringResource(executionModeChoices.labelOf(executionMode)),
-            onClick = { if (!modeAnchor.consumeRecentDismiss()) showModePicker = true },
-            modifier = Modifier.infinityPopoverAnchor(modeAnchor).testTag("agent_edit_execution_mode"),
+            choices = executionModeChoices,
+            selected = executionMode,
+            tagPrefix = "agent_edit_execution_mode",
+            onSelect = onExecutionModeChange,
         )
         AgentDefaultWorkspaceRow(workspaceId = workspaceId, workspace = workspace, onChoose = onChooseWorkspace)
         SettingsToggle(
@@ -191,16 +197,6 @@ internal fun AgentNewSessionDefaultsSection(
             modifier = Modifier.testTag("agent_edit_mcp"),
         )
     }
-    AgentChoiceSheet(
-        show = showModePicker,
-        title = stringResource(Res.string.sheet_tool_execution_mode),
-        choices = executionModeChoices,
-        selected = executionMode,
-        tagPrefix = "agent_edit_execution_mode",
-        onSelect = { onExecutionModeChange(it); showModePicker = false },
-        onDismiss = { showModePicker = false },
-        popover = InfinityPopoverSpec(modeAnchor),
-    )
     AgentMcpSheet(show = showMcp, rows = mcpRows, onToggle = onMcpToggle, onDismiss = { showMcp = false })
 }
 
@@ -214,82 +210,112 @@ internal fun AgentKnowledgeMemorySection(
     onFileAccessChange: (KnowledgeFileAccess) -> Unit,
     onPolicyChange: ((AgentMemoryPolicy) -> AgentMemoryPolicy) -> Unit,
 ) {
-    var showMode by remember { mutableStateOf(false) }
-    val retrievalAnchor = rememberInfinityPopoverAnchor()
-    var showAccess by remember { mutableStateOf(false) }
-    val accessAnchor = rememberInfinityPopoverAnchor()
     InfinitySettingsSection(
         title = stringResource(Res.string.agent_edit_section_knowledge_memory),
     ) {
-        InfinityValueRow(
+        AgentChoiceDropdownRow(
             icon = Icons.Rounded.TravelExplore,
             title = stringResource(Res.string.agent_edit_retrieval_mode),
-            value = stringResource(retrievalModeChoices.labelOf(retrievalMode)),
-            onClick = { if (!retrievalAnchor.consumeRecentDismiss()) showMode = true },
-            modifier = Modifier.infinityPopoverAnchor(retrievalAnchor).testTag("agent_edit_retrieval_mode"),
+            choices = retrievalModeChoices,
+            selected = retrievalMode,
+            tagPrefix = "agent_edit_retrieval_mode",
+            onSelect = onRetrievalModeChange,
         )
-        InfinityValueRow(
+        AgentChoiceDropdownRow(
             icon = Icons.Rounded.FolderSpecial,
             title = stringResource(Res.string.agent_edit_file_access),
-            value = stringResource(fileAccessChoices.labelOf(fileAccess)),
-            onClick = { if (!accessAnchor.consumeRecentDismiss()) showAccess = true },
-            modifier = Modifier.infinityPopoverAnchor(accessAnchor).testTag("agent_edit_file_access"),
+            choices = fileAccessChoices,
+            selected = fileAccess,
+            tagPrefix = "agent_edit_file_access",
+            onSelect = onFileAccessChange,
         )
     }
-    AgentChoiceSheet(
-        show = showMode,
-        title = stringResource(Res.string.agent_edit_retrieval_mode),
-        choices = retrievalModeChoices,
-        selected = retrievalMode,
-        tagPrefix = "agent_edit_retrieval_mode",
-        onSelect = { onRetrievalModeChange(it); showMode = false },
-        onDismiss = { showMode = false },
-        popover = InfinityPopoverSpec(retrievalAnchor),
-    )
-    AgentChoiceSheet(
-        show = showAccess,
-        title = stringResource(Res.string.agent_edit_file_access),
-        choices = fileAccessChoices,
-        selected = fileAccess,
-        tagPrefix = "agent_edit_file_access",
-        onSelect = { onFileAccessChange(it); showAccess = false },
-        onDismiss = { showAccess = false },
-        popover = InfinityPopoverSpec(accessAnchor),
-    )
 }
 
+/** 闭合单选枚举采用行尾贴合下拉选单，触发行副标题动态展示当前选中项的单行说明。 */
 @Composable
-private fun <T> AgentChoiceSheet(
-    show: Boolean,
+private fun <T> AgentChoiceDropdownRow(
+    icon: ImageVector,
     title: String,
     choices: List<AgentChoice<T>>,
     selected: T,
     tagPrefix: String,
     onSelect: (T) -> Unit,
-    onDismiss: () -> Unit,
-    popover: InfinityPopoverSpec? = null,
 ) {
-    InfinityBottomSheet(show = show, onDismiss = onDismiss, title = title, scrollContent = true, popover = popover) {
-        choices.forEach { choice ->
-            val label = stringResource(choice.labelRes)
-            val isSelected = choice.value == selected
-            InfinitySettingsItem(
-                horizontalPadding = 0.dp,
-                leadingContent = {
-                    InfinityOptionIconBadge(icon = agentChoiceIcon(choice.value), selected = isSelected)
-                },
-                title = if (choice.isDefault) stringResource(Res.string.numeric_default_value, label) else label,
-                subtitle = stringResource(choice.descriptionRes),
-                role = Role.RadioButton,
-                selected = isSelected,
-                modifier = Modifier.testTag("${tagPrefix}_${choice.value.toString().lowercase()}"),
-                onClick = { onSelect(choice.value) },
-                trailingContent = {
-                    if (isSelected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
-                },
-            )
-        }
-    }
+    var menuOpen by remember { mutableStateOf(false) }
+    val selectedChoice = choices.choiceOf(selected)
+    val selectedLabel = stringResource(selectedChoice.labelRes)
+    InfinitySettingsItem(
+        icon = icon,
+        title = title,
+        subtitle = stringResource(selectedChoice.descriptionRes),
+        onClick = { menuOpen = true },
+        modifier = Modifier
+            .infinityMenuHost(active = menuOpen)
+            .semantics { stateDescription = selectedLabel }
+            .testTag(tagPrefix),
+        trailingContent = {
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                        Text(
+                            text = selectedLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                InfinityDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    alignToAnchorEnd = true,
+                ) {
+                    choices.forEach { choice ->
+                        val label = stringResource(choice.labelRes)
+                        val itemTitle = if (choice.isDefault) {
+                            stringResource(Res.string.numeric_default_value, label)
+                        } else {
+                            label
+                        }
+                        InfinityMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = agentChoiceIcon(choice.value),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = itemTitle,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            selected = choice.value == selected,
+                            modifier = Modifier.testTag("${tagPrefix}_${choice.value.toString().lowercase()}"),
+                            onClick = {
+                                menuOpen = false
+                                onSelect(choice.value)
+                            },
+                        )
+                    }
+                }
+            }
+        },
+    )
 }
 
 private fun <T> agentChoiceIcon(value: T): ImageVector = when (value) {

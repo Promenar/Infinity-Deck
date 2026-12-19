@@ -61,6 +61,9 @@ import com.promenar.infinity.desktop.service.DESKTOP_CACHE_GROUPS
 import com.promenar.infinity.desktop.service.DesktopCacheGroupSpec
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.desktop_sandbox_empty_dirs
+import com.promenar.infinity.resources.desktop_sandbox_policy_note
+import com.promenar.infinity.resources.desktop_sandbox_rw_badge
 import com.promenar.infinity.resources.desktop_sandbox_title
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -307,7 +310,7 @@ fun DesktopSandboxSettingsScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(
-                                        text = "暂未添加自定义目录",
+                                        text = stringResource(Res.string.desktop_sandbox_empty_dirs),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -341,7 +344,7 @@ fun DesktopSandboxSettingsScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = "沙箱读写直通（用户显式授权）",
+                                                text = stringResource(Res.string.desktop_sandbox_rw_badge),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -452,7 +455,7 @@ fun DesktopSandboxSettingsScreen(
 
             item(key = "sandbox_footnote") {
                 InfinityTypographicFootnote(
-                    text = "只读命令默认走只读沙箱；需调用宿主机能力时可申请单次无沙箱提权，系统级密码弹窗由 macOS 守卫。",
+                    text = stringResource(Res.string.desktop_sandbox_policy_note),
                 )
             }
         }

@@ -60,7 +60,7 @@
     <string name="workspace_kb_import">Add to Library</string>
     <string name="workspace_kb_imported">Added to the Library; indexing</string>
     <string name="workspace_kb_import_failed">Could not add to the Library: %1$s</string>
-    <string name="workspace_kb_import_info">Copies the current content; later changes aren\'t synced.</string>
+    <string name="workspace_kb_import_info">Imported as a snapshot; later edits stay separate</string>
     <string name="workspace_kb_preview_binary">Can\'t preview this type</string>
     <string name="workspace_kb_preview_too_large">Text preview is limited to 256 KB.</string>
     <string name="workspace_kb_preview_failed">Cannot preview the file: %1$s</string>

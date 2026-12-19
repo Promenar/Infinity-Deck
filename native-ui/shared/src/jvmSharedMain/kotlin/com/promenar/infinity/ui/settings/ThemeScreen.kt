@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -55,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,11 +70,7 @@ import com.promenar.infinity.resources.chat_agent_scroll_setting_title
 import com.promenar.infinity.resources.chat_pure_scroll_setting_summary
 import com.promenar.infinity.resources.chat_pure_scroll_setting_title
 import com.promenar.infinity.resources.chat_scroll_mode_follow_tail
-import com.promenar.infinity.resources.chat_scroll_mode_follow_tail_agent_desc
-import com.promenar.infinity.resources.chat_scroll_mode_follow_tail_chat_desc
 import com.promenar.infinity.resources.chat_scroll_mode_stay_at_start
-import com.promenar.infinity.resources.chat_scroll_mode_stay_at_start_desc
-import com.promenar.infinity.resources.chat_scroll_settings_footer
 import com.promenar.infinity.resources.chat_turn_anchor_setting_summary
 import com.promenar.infinity.resources.chat_turn_anchor_setting_title
 import com.promenar.infinity.resources.haptics_setting_summary
@@ -92,18 +92,14 @@ import com.promenar.infinity.resources.theme_dynamic_color
 import com.promenar.infinity.resources.theme_mode
 import com.promenar.infinity.resources.theme_pure_black
 import com.promenar.infinity.resources.theme_scheme_bright
-import com.promenar.infinity.resources.theme_scheme_bright_desc
 import com.promenar.infinity.resources.theme_scheme_fidelity
-import com.promenar.infinity.resources.theme_scheme_fidelity_desc
 import com.promenar.infinity.resources.theme_scheme_style
 import com.promenar.infinity.resources.theme_scheme_style_dynamic_note
 import com.promenar.infinity.resources.theme_scheme_tonal_spot
-import com.promenar.infinity.resources.theme_scheme_tonal_spot_desc
 import com.promenar.infinity.resources.theme_text
 import com.promenar.infinity.resources.theme_text_scale
 import com.promenar.infinity.resources.theme_text_scale_desc
 import com.promenar.infinity.resources.theme_title
-import com.promenar.infinity.resources.touch_lock_setting_footer
 import com.promenar.infinity.resources.touch_lock_setting_title
 import com.promenar.infinity.resources.touch_lock_unlock_hold
 import com.promenar.infinity.resources.touch_lock_unlock_hold_desc
@@ -114,21 +110,19 @@ import com.promenar.infinity.resources.turn_collapse_setting_title
 import com.promenar.infinity.resources.turn_collapse_settings_section
 import com.promenar.infinity.resources.wallpaper_entry_active_badge
 import com.promenar.infinity.resources.wallpaper_title
-import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNumericSetting
-import com.promenar.infinity.ui.common.InfinityOptionItem
-import com.promenar.infinity.ui.common.InfinityPopoverSpec
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.UnavailableReasons
-import com.promenar.infinity.ui.common.infinityPopoverAnchor
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.pressFeedback
-import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
@@ -349,7 +343,6 @@ fun ThemeScreenContent(
             item("chat") {
                 InfinitySettingsSection(
                     title = stringResource(Res.string.turn_collapse_settings_section),
-                    footer = stringResource(Res.string.chat_scroll_settings_footer),
                 ) {
                     SettingsToggle(
                         title = stringResource(Res.string.turn_collapse_setting_title),
@@ -381,7 +374,6 @@ fun ThemeScreenContent(
                 item("touch-lock") {
                     InfinitySettingsSection(
                         title = stringResource(Res.string.touch_lock_setting_title),
-                        footer = stringResource(Res.string.touch_lock_setting_footer),
                     ) {
                         TouchLockUnlockSelector(preferences.touchLockUnlock, onTouchLockUnlockChange)
                     }
@@ -411,38 +403,101 @@ fun ThemeScreenContent(
     }
 }
 
+/** 外观设置闭合单选下拉行：行尾紧贴展开 [InfinityDropdownMenu]，保留原有取值无障碍语义。 */
+@Composable
+private fun ThemeDropdownSettingRow(
+    title: String,
+    value: String,
+    expanded: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    menuContent: @Composable ColumnScope.() -> Unit,
+) {
+    val effectiveExpanded = expanded && enabled
+    InfinitySettingsItem(
+        title = title,
+        subtitle = subtitle,
+        enabled = enabled,
+        onClick = onOpen,
+        modifier = modifier
+            .semantics { stateDescription = value }
+            .infinityMenuHost(active = effectiveExpanded),
+        trailingContent = {
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                InfinityDropdownMenu(
+                    expanded = effectiveExpanded,
+                    onDismissRequest = onDismiss,
+                    alignToAnchorEnd = true,
+                    content = menuContent,
+                )
+            }
+        },
+    )
+}
+
 @Composable
 private fun ThemeModeSelector(
     selectedMode: InfinityThemeMode,
     onModeSelect: (InfinityThemeMode) -> Unit,
 ) {
-    var showModes by remember { mutableStateOf(false) }
-    val modesAnchor = rememberInfinityPopoverAnchor()
+    var menuOpen by remember { mutableStateOf(false) }
     val modes = listOf(
         Triple(InfinityThemeMode.SYSTEM, Icons.Rounded.BrightnessAuto, Res.string.settings_theme_system),
         Triple(InfinityThemeMode.LIGHT, Icons.Rounded.LightMode, Res.string.settings_theme_light),
         Triple(InfinityThemeMode.DARK, Icons.Rounded.DarkMode, Res.string.settings_theme_dark),
     )
-    InfinityValueRow(
+    ThemeDropdownSettingRow(
         title = stringResource(Res.string.theme_mode),
         value = stringResource(modes.first { it.first == selectedMode }.third),
-        modifier = Modifier.infinityPopoverAnchor(modesAnchor).testTag("theme_mode_picker"),
-        onClick = { if (!modesAnchor.consumeRecentDismiss()) showModes = true },
-    )
-    InfinityBottomSheet(
-        show = showModes,
-        title = stringResource(Res.string.theme_mode),
-        onDismiss = { showModes = false },
-        scrollContent = true,
-        popover = InfinityPopoverSpec(modesAnchor),
+        expanded = menuOpen,
+        onOpen = { menuOpen = true },
+        onDismiss = { menuOpen = false },
+        modifier = Modifier.testTag("theme_mode_picker"),
     ) {
         modes.forEach { (mode, icon, titleRes) ->
-            val selected = selectedMode == mode
-            InfinityOptionItem(
-                title = stringResource(titleRes),
-                icon = icon,
-                selected = selected,
-                onClick = { onModeSelect(mode); showModes = false },
+            InfinityMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(titleRes),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
+                selected = selectedMode == mode,
+                onClick = {
+                    onModeSelect(mode)
+                    menuOpen = false
+                },
                 modifier = Modifier.testTag("theme_mode_${mode.name.lowercase()}"),
             )
         }
@@ -653,47 +708,55 @@ private fun ChatStreamScrollModeSelector(
     selected: ChatStreamScrollMode,
     onSelect: (ChatStreamScrollMode) -> Unit,
 ) {
-    var show by remember { mutableStateOf(false) }
-    val scrollModeAnchor = rememberInfinityPopoverAnchor()
+    var menuOpen by remember { mutableStateOf(false) }
     val titleRes = if (isAgentMode) Res.string.chat_agent_scroll_setting_title else Res.string.chat_pure_scroll_setting_title
     val subtitleRes = if (isAgentMode) Res.string.chat_agent_scroll_setting_summary else Res.string.chat_pure_scroll_setting_summary
     val tagPrefix = if (isAgentMode) "theme_agent_scroll_mode" else "theme_chat_scroll_mode"
     val options = if (isAgentMode) {
         listOf(
-            Triple(ChatStreamScrollMode.FOLLOW_TAIL, Res.string.chat_scroll_mode_follow_tail, Res.string.chat_scroll_mode_follow_tail_agent_desc),
-            Triple(ChatStreamScrollMode.STAY_AT_TURN_START, Res.string.chat_scroll_mode_stay_at_start, Res.string.chat_scroll_mode_stay_at_start_desc),
+            ChatStreamScrollMode.FOLLOW_TAIL to Res.string.chat_scroll_mode_follow_tail,
+            ChatStreamScrollMode.STAY_AT_TURN_START to Res.string.chat_scroll_mode_stay_at_start,
         )
     } else {
         listOf(
-            Triple(ChatStreamScrollMode.STAY_AT_TURN_START, Res.string.chat_scroll_mode_stay_at_start, Res.string.chat_scroll_mode_stay_at_start_desc),
-            Triple(ChatStreamScrollMode.FOLLOW_TAIL, Res.string.chat_scroll_mode_follow_tail, Res.string.chat_scroll_mode_follow_tail_chat_desc),
+            ChatStreamScrollMode.STAY_AT_TURN_START to Res.string.chat_scroll_mode_stay_at_start,
+            ChatStreamScrollMode.FOLLOW_TAIL to Res.string.chat_scroll_mode_follow_tail,
         )
     }
-    InfinityValueRow(
+    ThemeDropdownSettingRow(
         title = stringResource(titleRes),
         subtitle = stringResource(subtitleRes),
         value = stringResource(options.first { it.first == selected }.second),
-        modifier = Modifier.infinityPopoverAnchor(scrollModeAnchor).testTag("${tagPrefix}_picker"),
-        onClick = { if (!scrollModeAnchor.consumeRecentDismiss()) show = true },
-    )
-    InfinityBottomSheet(
-        show = show,
-        title = stringResource(titleRes),
-        onDismiss = { show = false },
-        scrollContent = true,
-        popover = InfinityPopoverSpec(scrollModeAnchor),
+        expanded = menuOpen,
+        onOpen = { menuOpen = true },
+        onDismiss = { menuOpen = false },
+        modifier = Modifier.testTag("${tagPrefix}_picker"),
     ) {
-        options.forEach { (mode, labelRes, descRes) ->
+        options.forEach { (mode, labelRes) ->
             val icon = when (mode) {
                 ChatStreamScrollMode.FOLLOW_TAIL -> Icons.Rounded.ArrowDownward
                 ChatStreamScrollMode.STAY_AT_TURN_START -> Icons.Rounded.AutoStories
             }
-            InfinityOptionItem(
-                title = stringResource(labelRes),
-                subtitle = stringResource(descRes),
-                icon = icon,
+            InfinityMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(labelRes),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
                 selected = selected == mode,
-                onClick = { onSelect(mode); show = false },
+                onClick = {
+                    onSelect(mode)
+                    menuOpen = false
+                },
                 modifier = Modifier.testTag("${tagPrefix}_${mode.name.lowercase()}"),
             )
         }
@@ -703,41 +766,48 @@ private fun ChatStreamScrollModeSelector(
 /** 配色风格：决定种子色如何展开成整套配色（柔和 / 标准 / 明亮）；跟随系统取色时不可用。 */
 @Composable
 private fun SchemeStyleSelector(selected: InfinitySchemeStyle, enabled: Boolean, onSelect: (InfinitySchemeStyle) -> Unit) {
-    var show by remember { mutableStateOf(false) }
-    val anchor = rememberInfinityPopoverAnchor()
+    var menuOpen by remember { mutableStateOf(false) }
     val options = listOf(
-        Triple(InfinitySchemeStyle.TONAL_SPOT, Res.string.theme_scheme_tonal_spot, Res.string.theme_scheme_tonal_spot_desc),
-        Triple(InfinitySchemeStyle.FIDELITY, Res.string.theme_scheme_fidelity, Res.string.theme_scheme_fidelity_desc),
-        Triple(InfinitySchemeStyle.BRIGHT, Res.string.theme_scheme_bright, Res.string.theme_scheme_bright_desc),
+        InfinitySchemeStyle.TONAL_SPOT to Res.string.theme_scheme_tonal_spot,
+        InfinitySchemeStyle.FIDELITY to Res.string.theme_scheme_fidelity,
+        InfinitySchemeStyle.BRIGHT to Res.string.theme_scheme_bright,
     )
-    InfinityValueRow(
+    ThemeDropdownSettingRow(
         title = stringResource(Res.string.theme_scheme_style),
         value = stringResource(options.first { it.first == selected }.second),
         subtitle = if (enabled) null else stringResource(Res.string.theme_scheme_style_dynamic_note),
         enabled = enabled,
-        modifier = Modifier.infinityPopoverAnchor(anchor).testTag("theme_scheme_style_picker"),
-        onClick = { if (!anchor.consumeRecentDismiss()) show = true },
-    )
-    InfinityBottomSheet(
-        show = show,
-        title = stringResource(Res.string.theme_scheme_style),
-        onDismiss = { show = false },
-        scrollContent = true,
-        popover = InfinityPopoverSpec(anchor),
+        expanded = menuOpen,
+        onOpen = { menuOpen = true },
+        onDismiss = { menuOpen = false },
+        modifier = Modifier.testTag("theme_scheme_style_picker"),
     ) {
-        options.forEach { (style, titleRes, descriptionRes) ->
-            val isSelected = selected == style
+        options.forEach { (style, titleRes) ->
             val styleIcon = when (style) {
                 InfinitySchemeStyle.TONAL_SPOT -> Icons.Rounded.Palette
                 InfinitySchemeStyle.FIDELITY -> Icons.Rounded.Brush
                 InfinitySchemeStyle.BRIGHT -> Icons.Rounded.WbSunny
             }
-            InfinityOptionItem(
-                title = stringResource(titleRes),
-                subtitle = stringResource(descriptionRes),
-                icon = styleIcon,
-                selected = isSelected,
-                onClick = { onSelect(style); show = false },
+            InfinityMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = styleIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(titleRes),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
+                selected = selected == style,
+                onClick = {
+                    onSelect(style)
+                    menuOpen = false
+                },
                 modifier = Modifier.testTag("theme_scheme_${style.name.lowercase()}"),
             )
         }

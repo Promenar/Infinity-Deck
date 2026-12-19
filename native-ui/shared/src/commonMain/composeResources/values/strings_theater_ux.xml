@@ -58,7 +58,7 @@
     <string name="theater_media_crop_video_hint">Exports with hardware crop, muted audio, and auto first-frame poster.</string>
     <string name="theater_media_crop_animated_keep">Keep Original Animation + Frame Cover</string>
     <string name="theater_media_crop_animated_mp4">Convert to Muted Loop MP4 &amp; Crop</string>
-    <string name="theater_media_crop_animated_hint">Lossless mode preserves animated GIF/WebP frames and alpha while letting you frame the cover; MP4 mode applies spatial crop and 20s trim.</string>
+    <string name="theater_media_crop_animated_hint">Original keeps transparency; MP4 allows crop and trim</string>
     <string name="theater_media_crop_export_failed">Failed to process media: %1$s</string>
     <string name="theater_tool_query">Query Theater</string>
     <string name="theater_tool_query_desc">Read Theater rooms, characters, personas, world books, and workspace media with spoiler protection</string>

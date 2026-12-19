@@ -3,7 +3,7 @@
     <!-- 资料页级外部文件夹：入口与挂载面板 -->
     <string name="library_mounts_entry">添加外部文件夹</string>
     <string name="library_mounts_title">外部文件夹</string>
-    <string name="library_mounts_empty_hint">删除会话时保留，任何会话都能引用。</string>
+    <string name="library_mounts_empty_hint">独立于会话保留，任意会话可引用</string>
     <string name="library_mounts_attach_section">从资料引用</string>
     <string name="library_mounts_attach_hint">沿用已有授权</string>
     <string name="library_mounts_attach_desc">引用到本会话</string>

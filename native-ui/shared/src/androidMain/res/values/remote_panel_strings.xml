@@ -5,7 +5,7 @@
     <string name="remote_segment_git">Git credentials</string>
     <string name="remote_segment_tailscale">Tailscale</string>
     <string name="remote_segment_network">Network</string>
-    <string name="remote_linux_git_hint">HTTPS uses these credentials; SSH remotes need built-in mode</string>
+    <string name="remote_linux_git_hint">Linux mode supports HTTPS credentials only</string>
     <string name="remote_linux_network_hint">Linux commands aren\'t limited by this allowlist</string>
     <string name="remote_more_settings">More settings</string>
     <string name="remote_link_linux">Linux environment</string>

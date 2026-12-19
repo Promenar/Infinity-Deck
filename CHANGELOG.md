@@ -14,6 +14,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.138.0-beta] - 2026-12-20
+
+- **视觉与交互宪法提顶及全站双端容器克制与文案精简治理（Android + macOS）**：
+  - **宪法提顶与硬约束落地**：将视觉与交互宪法提至 `AGENTS.md` 与 `docs/design-system/DESIGN_SYSTEM.md`（v1.6）第 1 节，确立「选择器容器克制阶梯（L0–L3、2–7 项闭合单选强制行尾贴合 `InfinityDropdownMenu` 并绑定 `⌄`、严禁弹层套弹层）」与「UI 文案极端克制与零散落说明铁律（行标题与单行副标已自明时默认 `footer = null`，单行 ≤ 16 汉字，严禁技术黑话）」。
+  - **全站 19 处越级上浮面板 / 套娃弹层降级为紧贴下拉选单**：覆盖设置首页（语言、个人资料）、外观（主题模式、流式滚动方式、配色风格）、内置工具（搜索深度）、知识检索（增强策略）、提供商表单（接口协议）、模型编辑（思考协议方式、媒体参数预设）、会话设置（消除工具执行模式与主动记忆两处“弹层套弹层”）、多端同步（录音同步方式）、智能体编辑（执行模式、检索方式、资料文件访问与主动记忆 4 处）及制片工坊（分镜模式与镜头编辑器内 2 处套娃）；同步退役已零调用的 `InfinitySingleChoiceSheet` 与 `ScopePickerSheet`。
+  - **全站冗余灰字与过长文案系统性清扫**：依据 252 处全站只读审计清单，删除本地模型、外观动效、录音、模型/提供商、桌面宠物、代理/SSH/Termux/Linux/用量、剧场与资料库共 46 处 A 类重复解释与操作教导灰字；同步在 `commonMain` 与 `androidMain` 双套中英文资源中精简去黑话 155 个 B/C 类资源键，消除 360dp 窄屏同步引导单行截断，并将桌面沙箱 3 处硬编码中文迁入双语资源。
+- **macOS 桌面端设置页居中共享布局（零分叉架构）**：
+  - 在 `InfinitySettingsPageLayout` 统一约束宽屏设置页最大阅读列宽 `InfinitySpacing.SettingsMaxWidth`（`780dp`）并同步对齐顶栏标题/操作与正文卡片（`KnowledgeGraphScreen`、`WallpaperSettingsScreen` 全画布豁免）；`SettingsTwoPane` 左侧分类栏收敛至 `272dp` 紧凑扁平导航并完整保留 `LedMorphWordmark` 品牌粒子动画与头像；`BettboxListGroup` / `InfinitySettingsSection` / `InfinitySettingsItem` 桌面端采用 `14dp` 微描边与 `44dp / 56dp` 紧凑行高，Android 手机端 0 改动。
+- **本地推理 Metal 首字流畅度优化与双端「空闲自动卸载」+ 显存驻留对齐**：
+  - **消除 Metal GPU 首字瞬时卡顿**：新增低优先级守护推理线程池 `LocalInferenceDispatcher` 隔离 JNI 调用不阻塞 `Dispatchers.IO`；`native-lib.cpp` 保留 2048 `n_batch/n_ubatch` 保护 Gemma 4 非因果视觉的同时，在 GPU 文本 prefill 按 256 token 分块并在块间执行 `llama_synchronize` + 2ms 让出，并在 GPU 加载阶段执行 1-token 管线预热并即时清空缓存。
+  - **双端「空闲自动卸载」与 Metal 86400 秒驻留对齐**：在 `native-lib.cpp` 首次 `llama_backend_init()` 前（Apple 平台）设置 `GGML_METAL_RESIDENCY_KEEP_ALIVE_S=86400`（保留外部环境变量覆盖），消除 `ggml-metal` 默认 180 秒隐形换出；在 `LocalInferenceEngine` 实现按槽位独立倒计时（生成期间保护、活动刷新、到期彻底释放权重/KV 缓存/`mmproj`、动态修改即时生效），本机独立持久化（默认 macOS 15 分钟 / Android 5 分钟，排除备份与跨端同步），并在 `LocalModelsScreen` 接入紧贴行尾 5 档下拉选单（`5 分钟 / 15 分钟 / 30 分钟 / 1 小时 / 常驻`）。
+
 ## [0.137.0-beta] - 2026-12-19
 
 - **双端本地推理原生多模态视觉编码器（`libmtmd` + 配套 `mmproj`，Android 侧载版 + macOS Apple Silicon Metal）**：

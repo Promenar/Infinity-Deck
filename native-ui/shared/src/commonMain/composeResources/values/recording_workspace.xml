@@ -20,7 +20,7 @@
     <string name="recording_output_language">Summary output language</string>
     <string name="recording_default_language">Default summary language</string>
     <string name="recording_language_next">%1$s (next)</string>
-    <string name="recording_language_detail">Applies to summary only; transcript keeps original language.</string>
+    <string name="recording_language_detail">Applies to summary only; transcript keeps original</string>
     <string name="recording_reorganize_language">Regenerate summary in %1$s and replace the current version.</string>
     <string name="recording_edit_summary">Edit summary</string>
     <string name="recording_live_setting">Draft while recording</string>
@@ -43,7 +43,7 @@
     <string name="recording_selection_all">Select all</string>
     <string name="recording_selection_clear">Deselect all</string>
     <string name="recording_selection_results">Select results</string>
-    <string name="recording_selection_keep_documents">Documents saved to the library will be kept.</string>
+    <string name="recording_selection_keep_documents">Documents saved to the library will be kept</string>
     <string name="recording_selection_delete_failed">Deleted %1$d. Could not delete %2$d. Try again.</string>
     <string name="recording_selection_delete_skipped">Deleted %1$d. Skipped %2$d unavailable recordings.</string>
     <string name="recording_selection_delete_partial">Deleted %1$d. Skipped %3$d unavailable recordings. Try again for the %2$d still selected.</string>
@@ -73,7 +73,7 @@
     <string name="recording_route_title">Organization method</string>
     <string name="recording_setup_title">Offline recording setup</string>
     <string name="recording_setup_heading">Setup</string>
-    <string name="recording_setup_intro">Choose offline features, or install later in Settings.</string>
+    <string name="recording_setup_intro">Pick features now, or install in Settings</string>
     <string name="recording_setup_asr">Chinese and English transcription</string>
     <string name="recording_setup_asr_detail">Transcribe live and transcribe saved audio later.</string>
     <string name="recording_setup_refine">Refinement</string>
@@ -115,7 +115,7 @@
     <string name="recording_dialog_recognize_audio">Transcribe again from the saved audio.</string>
     <string name="recording_dialog_title">Recording title</string>
     <string name="recording_dialog_save_hotwords">Save hotwords</string>
-    <string name="recording_dialog_hotword_scope">Applies to future transcription. Run recognition again to update an existing transcript.</string>
+    <string name="recording_dialog_hotword_scope">Applies to new transcription; re-run for existing</string>
     <string name="recording_dialog_mode_local">Use a model on this device</string>
     <string name="recording_dialog_mode_cloud">Authorize each recording separately</string>
     <string name="recording_dialog_mode_raw">Save the audio and transcript</string>
@@ -248,7 +248,7 @@
     <string name="recording_capture_resume_now">Resume</string>
     <string name="recording_capture_switch_device">Switch mic</string>
     <string name="recording_device_sheet_title">Choose input microphone</string>
-    <string name="recording_device_sheet_subtitle">Recording stays paused until you confirm a microphone.</string>
+    <string name="recording_device_sheet_subtitle">Resumes recording after you confirm a mic</string>
     <string name="recording_device_system_default">System default mic</string>
     <string name="recording_device_system_default_sub">Use the current available input</string>
     <string name="recording_device_kind_builtin">Built-in mic</string>
@@ -258,7 +258,7 @@
     <string name="recording_device_kind_other">Audio input</string>
     <string name="recording_device_keep_paused">Stay paused</string>
     <string name="recording_device_confirm_resume">Switch &amp; resume</string>
-    <string name="recording_device_empty">No external mic detected. You can use the built-in mic.</string>
+    <string name="recording_device_empty">No external mic found; use built-in mic</string>
     <string name="recording_export_audio_section">Export audio (WAV / M4A)</string>
     <string name="recording_export_audio_m4a">Export M4A</string>
     <string name="recording_export_audio_wav">Export WAV</string>
@@ -270,6 +270,6 @@
     <string name="recording_export_audio_avail_wav_only">WAV ready</string>
     <string name="recording_export_audio_avail_m4a_only">M4A archive</string>
     <string name="recording_export_audio_avail_none">Audio unavailable</string>
-    <string name="recording_export_audio_restore_note">Exporting WAV automatically restores from the M4A archive.</string>
-    <string name="recording_export_audio_unavailable_note">No complete audio file is available for this recording.</string>
+    <string name="recording_export_audio_restore_note">WAV export restores from M4A archive</string>
+    <string name="recording_export_audio_unavailable_note">No complete audio file available to export</string>
 </resources>

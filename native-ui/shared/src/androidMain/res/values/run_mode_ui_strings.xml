@@ -8,7 +8,7 @@
     <string name="run_mode_chip_unavailable_cd">Run mode: %1$s, environment unavailable</string>
     <string name="run_mode_linux_desc">Full command line; can install packages</string>
     <string name="run_mode_builtin_desc">Limited tools; can\'t install packages</string>
-    <string name="run_mode_switch_note">Switching modes does not move existing files.</string>
+    <string name="run_mode_switch_note">Switching modes does not move existing files</string>
     <string name="run_mode_select_title">Choose a run mode</string>
     <string name="run_mode_unavailable_title">Linux unavailable</string>
     <string name="run_mode_unavailable_body">%1$s Fix it before running commands</string>
@@ -64,7 +64,7 @@
     <string name="run_mode_switch_failed">Couldn\'t switch the run mode. Try again.</string>
     <string name="run_mode_action_failed">Couldn\'t finish. Try again.</string>
     <string name="run_mode_startup_action">Fix</string>
-    <string name="run_mode_folder_real_path_only">Linux chats require a storage path.</string>
+    <string name="run_mode_folder_real_path_only">Linux chats require a storage path</string>
     <string name="run_mode_folder_need_all_files">Allow all-files access to add a device folder.</string>
     <string name="run_mode_folder_mode_required">Choose a run mode before adding folders.</string>
     <string name="run_mode_folder_saf_hidden">Hidden in Linux</string>

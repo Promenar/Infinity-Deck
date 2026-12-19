@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
@@ -223,10 +225,11 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFieldRow
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
-import com.promenar.infinity.ui.common.InfinityOptionItem
 import com.promenar.infinity.ui.common.InfinityOptionSectionHeader
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
@@ -234,11 +237,11 @@ import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
-import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ModelBrandResolver
 import com.promenar.infinity.ui.common.OpenRouterOAuthCallbackOutcome
@@ -254,6 +257,7 @@ import com.promenar.infinity.ui.common.SecretField
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.brandAccentColor
 import com.promenar.infinity.ui.common.cleartextUrlHelp
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.isDefaultProviderName
@@ -1456,7 +1460,7 @@ private val ProviderFormActionsImeTrim = 12.dp
 private fun LazyListScope.animatedFormItem(key: String, content: @Composable () -> Unit) =
     item(key) { Box(Modifier.animateItem()) { content() } }
 
-/** 协议选项带接口路径副标题，弹出层比默认宽一些。 */
+/** 预设提供商弹出层宽度（含搜索栏与权益徽章，比默认宽一些）。 */
 private val ProviderProtocolPopoverWidth = 360.dp
 
 @Composable
@@ -1478,44 +1482,93 @@ private fun ProviderPresetBadgePill(
 
 @Composable
 private fun ProviderProtocolSelector(state: ProviderFormUiState, actions: ProviderFormActions) {
-    val anchor = rememberInfinityPopoverAnchor()
-    InfinityValueRow(
+    val selectedProtocolLabel = state.localProtocol.label()
+    // 4 项闭合自定义接口协议使用紧贴行尾的轻量下拉选单，点选即生效关闭。
+    InfinitySettingsItem(
         title = stringResource(Res.string.provider_form_protocol_type),
-        value = state.localProtocol.label(),
-        onClick = { if (!anchor.consumeRecentDismiss()) actions.onProtocolMenuExpandedChange(true) },
-        modifier = Modifier.infinityPopoverAnchor(anchor).testTag("provider_protocol_picker"),
-    )
-    InfinityBottomSheet(
-        show = state.protocolMenuExpanded,
-        scrollContent = true,
-        title = stringResource(Res.string.provider_form_protocol_type),
-        onDismiss = { actions.onProtocolMenuExpandedChange(false) },
-        popover = InfinityPopoverSpec(anchor, width = ProviderProtocolPopoverWidth),
-    ) {
-        CUSTOM_PROTOCOL_OPTIONS.forEach { protocol ->
-            val selected = protocol == state.localProtocol
-            val (drawable, fallbackIcon, brandKey) = when (protocol) {
-                ProtocolType.Generic_OpenAI_Compat -> Triple(Res.drawable.ic_provider_openai, null, "openai")
-                ProtocolType.OpenAI_Responses -> Triple(null, Icons.Rounded.Hub, "openai")
-                ProtocolType.Anthropic_Messages -> Triple(Res.drawable.ic_provider_anthropic, null, "anthropic")
-                ProtocolType.Google_Gemini -> Triple(Res.drawable.ic_provider_gemini, null, "google")
-                else -> Triple(null, Icons.Rounded.Psychology, null)
+        onClick = { actions.onProtocolMenuExpandedChange(true) },
+        modifier = Modifier
+            .infinityMenuHost(active = state.protocolMenuExpanded)
+            .semantics { stateDescription = selectedProtocolLabel }
+            .testTag("provider_protocol_picker"),
+        trailingContent = {
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    InfinityScrollingLine(Modifier.widthIn(max = 180.dp)) {
+                        Text(
+                            text = selectedProtocolLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                InfinityDropdownMenu(
+                    expanded = state.protocolMenuExpanded,
+                    onDismissRequest = { actions.onProtocolMenuExpandedChange(false) },
+                    alignToAnchorEnd = true,
+                ) {
+                    CUSTOM_PROTOCOL_OPTIONS.forEach { protocol ->
+                        val selected = protocol == state.localProtocol
+                        val (drawable, fallbackIcon, brandKey) = when (protocol) {
+                            ProtocolType.Generic_OpenAI_Compat -> Triple(Res.drawable.ic_provider_openai, null, "openai")
+                            ProtocolType.OpenAI_Responses -> Triple(null, Icons.Rounded.Hub, "openai")
+                            ProtocolType.Anthropic_Messages -> Triple(Res.drawable.ic_provider_anthropic, null, "anthropic")
+                            ProtocolType.Google_Gemini -> Triple(Res.drawable.ic_provider_gemini, null, "google")
+                            else -> Triple(null, Icons.Rounded.Psychology, null)
+                        }
+                        val accent = brandAccentColor(brandKey)
+                        InfinityMenuItem(
+                            leadingIcon = {
+                                if (drawable != null) {
+                                    Icon(
+                                        painter = painterResource(drawable),
+                                        contentDescription = null,
+                                        tint = if (isMulticolorBrandDrawable(drawable)) {
+                                            Color.Unspecified
+                                        } else {
+                                            accent ?: LocalContentColor.current
+                                        },
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = fallbackIcon ?: Icons.Rounded.Psychology,
+                                        contentDescription = null,
+                                        tint = accent ?: LocalContentColor.current,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            },
+                            text = {
+                                Text(
+                                    text = protocol.label(),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            selected = selected,
+                            onClick = {
+                                actions.onProtocolSelected(protocol)
+                                actions.onProtocolMenuExpandedChange(false)
+                            },
+                        )
+                    }
+                }
             }
-            InfinityOptionItem(
-                title = protocol.label(),
-                subtitle = protocol.defaultPath.takeIf(String::isNotEmpty),
-                subtitleIsIdentifier = true,
-                icon = fallbackIcon,
-                drawable = drawable,
-                accentColor = brandAccentColor(brandKey),
-                selected = selected,
-                onClick = {
-                    actions.onProtocolSelected(protocol)
-                    actions.onProtocolMenuExpandedChange(false)
-                },
-            )
-        }
-    }
+        },
+    )
 }
 
 /** 预设提供商：点按打开带搜索、中立地域分组与权益小徽章的底部面板（宽窗口下贴着本行弹出）选择。 */

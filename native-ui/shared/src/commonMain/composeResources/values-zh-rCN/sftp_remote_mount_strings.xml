@@ -36,7 +36,7 @@
     <string name="sftp_mount_sheet_add_title">添加远程目录（SFTP）</string>
     <string name="sftp_mount_sheet_edit_title">编辑远程目录（SFTP）</string>
     <string name="sftp_mount_section_host">1. 选择 SSH 主机</string>
-    <string name="sftp_mount_section_host_footer">复用 SSH 主机的密钥与连接配置，不重复保存密码。</string>
+    <string name="sftp_mount_section_host_footer">复用 SSH 主机凭据，不重复保存</string>
     <string name="sftp_mount_no_hosts">尚未配置 SSH 主机</string>
     <string name="sftp_mount_no_hosts_desc">请先添加 SSH 主机。</string>
     <string name="sftp_mount_open_ssh_settings">前往 SSH 设置</string>
@@ -48,7 +48,7 @@
     <string name="sftp_mount_alias_label">挂载别名</string>
     <string name="sftp_mount_alias_supporting">会话内路径：/mnt/%1$s/</string>
     <string name="sftp_mount_section_permission">3. 访问权限</string>
-    <string name="sftp_mount_section_permission_footer">智能体写入均需逐次确认，且默认不覆盖不同文件。</string>
+    <string name="sftp_mount_section_permission_footer">写入需确认，默认不覆盖冲突文件</string>
     <string name="sftp_mount_mode_readonly_title">只读（推荐）</string>
     <string name="sftp_mount_mode_readonly_desc">可浏览、预览与下载到工作区</string>
     <string name="sftp_mount_mode_rw_title">可读写归档</string>

@@ -22,11 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LaptopMac
 import androidx.compose.material.icons.rounded.Link
@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,10 +91,8 @@ import com.promenar.infinity.data.sync.realtime.trust.RealtimePairingQrPayload
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.sync_action_refresh
-import com.promenar.infinity.resources.sync_recording_mode_banner_desc
 import com.promenar.infinity.resources.sync_recording_mode_off
 import com.promenar.infinity.resources.sync_recording_mode_off_desc
-import com.promenar.infinity.resources.sync_recording_mode_sheet_title
 import com.promenar.infinity.resources.sync_recording_mode_text_and_m4a
 import com.promenar.infinity.resources.sync_recording_mode_text_and_m4a_desc
 import com.promenar.infinity.resources.sync_recording_mode_text_only
@@ -169,18 +168,18 @@ import com.promenar.infinity.resources.sync_rt_unpair_desc
 import com.promenar.infinity.resources.sync_rt_unpair_title
 import com.promenar.infinity.resources.sync_rt_workspace_note_desc
 import com.promenar.infinity.resources.sync_rt_workspace_note_title
-import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityOptionItem
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
-import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityPureWhite
@@ -322,7 +321,6 @@ internal fun RealtimeLanSyncContent(
     var pairingInstance by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var pendingUnpairPeer by remember { mutableStateOf<PeerTrust?>(null) }
-    var showRecordingSyncModeSheet by remember { mutableStateOf(false) }
     var manualFeedbackByPeer by remember { mutableStateOf<Map<DeviceId, RealtimePeerManualFeedback>>(emptyMap()) }
     val syncJobs = remember { mutableMapOf<DeviceId, kotlinx.coroutines.Job>() }
 
@@ -366,7 +364,13 @@ internal fun RealtimeLanSyncContent(
                         .onFailure { actionError = it.message }
                 }
             },
-            onOpenRecordingSyncMode = { showRecordingSyncModeSheet = true },
+            onSelectRecordingSyncMode = { mode ->
+                actionError = null
+                scope.launch {
+                    runCatching { coordinator.setRecordingSyncMode(mode) }
+                        .onFailure { actionError = it.message }
+                }
+            },
         )
 
         val bannerError = actionError ?: status.lastGlobalError
@@ -498,48 +502,6 @@ internal fun RealtimeLanSyncContent(
             onDismiss = { pendingUnpairPeer = null },
         )
     }
-
-    InfinityBottomSheet(
-        show = showRecordingSyncModeSheet,
-        onDismiss = { showRecordingSyncModeSheet = false },
-        title = stringResource(Res.string.sync_recording_mode_sheet_title),
-        height = InfinitySheetHeight.Content,
-        scrollContent = true,
-    ) {
-        val options = listOf(
-            Triple(
-                RecordingSyncMode.TEXT_AND_M4A,
-                Icons.Rounded.Mic,
-                Res.string.sync_recording_mode_text_and_m4a to Res.string.sync_recording_mode_text_and_m4a_desc,
-            ),
-            Triple(
-                RecordingSyncMode.TEXT_ONLY,
-                Icons.Rounded.Description,
-                Res.string.sync_recording_mode_text_only to Res.string.sync_recording_mode_text_only_desc,
-            ),
-            Triple(
-                RecordingSyncMode.OFF,
-                Icons.Rounded.Block,
-                Res.string.sync_recording_mode_off to Res.string.sync_recording_mode_off_desc,
-            ),
-        )
-        options.forEach { (mode, icon, labels) ->
-            InfinityOptionItem(
-                icon = icon,
-                title = stringResource(labels.first),
-                subtitle = stringResource(labels.second),
-                selected = status.recordingSyncMode == mode,
-                onClick = {
-                    showRecordingSyncModeSheet = false
-                    actionError = null
-                    scope.launch {
-                        runCatching { coordinator.setRecordingSyncMode(mode) }
-                            .onFailure { actionError = it.message }
-                    }
-                },
-            )
-        }
-    }
 }
 
 @Composable
@@ -547,7 +509,7 @@ private fun RealtimeStatusBannerCard(
     status: RealtimeSyncStatus,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleGlobalSecrets: (Boolean) -> Unit,
-    onOpenRecordingSyncMode: () -> Unit,
+    onSelectRecordingSyncMode: (RecordingSyncMode) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -692,17 +654,30 @@ private fun RealtimeStatusBannerCard(
 
             InfinityGroupDivider(startInset = 0.dp)
 
+            var recordingModeMenuOpen by remember { mutableStateOf(false) }
+            LaunchedEffect(status.enabled) {
+                if (!status.enabled) recordingModeMenuOpen = false
+            }
             val recordingModeLabel = when (status.recordingSyncMode) {
                 RecordingSyncMode.TEXT_AND_M4A -> stringResource(Res.string.sync_recording_mode_text_and_m4a)
                 RecordingSyncMode.TEXT_ONLY -> stringResource(Res.string.sync_recording_mode_text_only)
                 RecordingSyncMode.OFF -> stringResource(Res.string.sync_recording_mode_off)
             }
+            // 副标题动态反映当前已选录音同步模式的简短说明，保持单行等高稳定。
+            val recordingModeDesc = when (status.recordingSyncMode) {
+                RecordingSyncMode.TEXT_AND_M4A -> stringResource(Res.string.sync_recording_mode_text_and_m4a_desc)
+                RecordingSyncMode.TEXT_ONLY -> stringResource(Res.string.sync_recording_mode_text_only_desc)
+                RecordingSyncMode.OFF -> stringResource(Res.string.sync_recording_mode_off_desc)
+            }
             val recordingModeTitle = stringResource(Res.string.sync_recording_mode_title)
+            val recordingMenuActive = recordingModeMenuOpen && status.enabled
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = status.enabled, role = Role.Button, onClick = onOpenRecordingSyncMode)
+                    .infinityMenuHost(active = recordingMenuActive)
+                    .semantics { stateDescription = recordingModeLabel }
+                    .clickable(enabled = status.enabled, role = Role.Button, onClick = { recordingModeMenuOpen = true })
                     .infinityPointerHand(status.enabled)
                     .padding(vertical = 2.dp)
                     .testTag("sync_rt_recording_mode_row"),
@@ -727,34 +702,85 @@ private fun RealtimeStatusBannerCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = stringResource(Res.string.sync_recording_mode_banner_desc),
+                        text = recordingModeDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant.copy(alpha = if (status.enabled) 1f else 0.45f),
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = recordingModeLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (status.enabled && status.recordingSyncMode != RecordingSyncMode.OFF) {
-                            scheme.primary
-                        } else {
-                            scheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant.copy(alpha = if (status.enabled) 1f else 0.45f),
-                        modifier = Modifier.size(18.dp),
-                    )
+                // 3 项闭合枚举贴合行尾展开轻量下拉选单，移动端与桌面端交互一致。
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = recordingModeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (status.enabled && status.recordingSyncMode != RecordingSyncMode.OFF) {
+                                scheme.primary
+                            } else {
+                                scheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant.copy(alpha = if (status.enabled) 1f else 0.45f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    InfinityDropdownMenu(
+                        expanded = recordingMenuActive,
+                        onDismissRequest = { recordingModeMenuOpen = false },
+                        alignToAnchorEnd = true,
+                    ) {
+                        val options = listOf(
+                            Triple(
+                                RecordingSyncMode.TEXT_AND_M4A,
+                                Icons.Rounded.Mic,
+                                Res.string.sync_recording_mode_text_and_m4a,
+                            ),
+                            Triple(
+                                RecordingSyncMode.TEXT_ONLY,
+                                Icons.Rounded.Description,
+                                Res.string.sync_recording_mode_text_only,
+                            ),
+                            Triple(
+                                RecordingSyncMode.OFF,
+                                Icons.Rounded.Block,
+                                Res.string.sync_recording_mode_off,
+                            ),
+                        )
+                        options.forEach { (mode, icon, labelRes) ->
+                            InfinityMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                selected = status.recordingSyncMode == mode,
+                                modifier = Modifier.testTag("sync_rt_recording_mode_${mode.name.lowercase()}"),
+                                onClick = {
+                                    recordingModeMenuOpen = false
+                                    onSelectRecordingSyncMode(mode)
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

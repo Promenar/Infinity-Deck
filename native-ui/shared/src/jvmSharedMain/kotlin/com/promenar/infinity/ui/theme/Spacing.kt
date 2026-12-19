@@ -25,4 +25,6 @@ object InfinitySpacing {
     val FooterTop = 8.dp
     val ChatHorizontal = 20.dp
     val ChatMaxWidth = 720.dp
+    /** 宽屏设置右栏默认最大阅读宽度，与聊天正文保持同构重心。 */
+    val SettingsMaxWidth = 780.dp
 }

@@ -164,7 +164,6 @@ import com.promenar.infinity.resources.theater_state_drop_hint_player
 import com.promenar.infinity.resources.theater_state_drop_hint_public
 import com.promenar.infinity.resources.theater_state_edit_empty_drop
 import com.promenar.infinity.resources.theater_state_edit_field_title
-import com.promenar.infinity.resources.theater_state_edit_guide
 import com.promenar.infinity.resources.theater_state_edit_title
 import com.promenar.infinity.resources.theater_state_empty
 import com.promenar.infinity.resources.theater_state_empty_player
@@ -1249,14 +1248,6 @@ private fun TheaterStateEditModeContent(
                 )
             }
         }
-        Text(
-            text = stringResource(Res.string.theater_state_edit_guide),
-            style = MaterialTheme.typography.labelSmall,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
-        )
 
         LazyColumn(
             state = listState,

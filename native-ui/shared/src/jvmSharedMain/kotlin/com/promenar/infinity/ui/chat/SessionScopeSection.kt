@@ -10,7 +10,6 @@ import com.promenar.infinity.resources.memory_scope_row_documents
 import com.promenar.infinity.resources.memory_scope_row_memory
 import com.promenar.infinity.resources.memory_scope_section
 import com.promenar.infinity.resources.perm_active_memory
-import com.promenar.infinity.resources.perm_active_switch_note
 import com.promenar.infinity.resources.perm_collections_pick_heading
 import com.promenar.infinity.resources.perm_default_all
 import com.promenar.infinity.resources.perm_default_all_desc
@@ -26,16 +25,29 @@ import com.promenar.infinity.resources.perm_session_only
 import com.promenar.infinity.resources.rag_trace_reach_agents
 import com.promenar.infinity.resources.settings_ia_scope_footer
 import com.promenar.infinity.resources.settings_ia_scope_footer_link
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -47,12 +59,17 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.agent.AgentMemoryPolicy
 import com.promenar.infinity.data.agent.GlobalMemoryPolicy
+import com.promenar.infinity.data.model.ActiveMemoryMode
 import com.promenar.infinity.data.model.ConversationScope
 import com.promenar.infinity.data.model.RagOptions
 import com.promenar.infinity.data.rag.ConversationReachStats
 import com.promenar.infinity.data.rag.KgCollectionSummary
 import com.promenar.infinity.ui.common.CollectionCheckList
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.PermissionChoiceItem
@@ -60,7 +77,7 @@ import com.promenar.infinity.ui.common.PermissionChoiceList
 import com.promenar.infinity.ui.common.PermissionHeading
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.activeMemoryChoiceItems
-import com.promenar.infinity.ui.common.activeMemoryLabelResource
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.reachChoiceItems
 import com.promenar.infinity.ui.common.reachLabelResource
 
@@ -79,6 +96,7 @@ internal fun SessionScopeSection(
     collections: List<KgCollectionSummary> = emptyList(),
 ) {
     var editing by remember { mutableStateOf<SessionPermission?>(null) }
+    var activeMemoryMenuOpen by remember { mutableStateOf(false) }
     val forbidden = policy.globalMemory == GlobalMemoryPolicy.FORBID
     val globalOn = ragOptions.globalMemoryEnabled && !forbidden
     val effectiveReach = policy.clamp(ragOptions).memoryScope ?: ConversationScope.SESSION
@@ -137,11 +155,78 @@ internal fun SessionScopeSection(
             onClick = { editing = SessionPermission.Documents },
             modifier = Modifier.testTag("session_scope_documents"),
         )
-        InfinityValueRow(
+        val activeMode = ragOptions.activeMemoryMode ?: policy.activeMemoryDefault
+        val activeChoice = activeMemoryChoiceItems.firstOrNull { it.value == activeMode } ?: activeMemoryChoiceItems.first()
+        val activeModeLabel = stringResource(activeChoice.label)
+        // 在会话设置弹层内采用行尾贴合下拉选单切换主动记忆模式，消除弹层套弹层。
+        InfinitySettingsItem(
             title = stringResource(Res.string.perm_active_memory),
-            value = stringResource(activeMemoryLabelResource(ragOptions.activeMemoryMode ?: policy.activeMemoryDefault)),
-            onClick = { editing = SessionPermission.ActiveMemory },
-            modifier = Modifier.testTag("session_scope_active_memory"),
+            subtitle = stringResource(activeChoice.description),
+            onClick = { activeMemoryMenuOpen = true },
+            modifier = Modifier
+                .infinityMenuHost(active = activeMemoryMenuOpen)
+                .semantics { stateDescription = activeModeLabel }
+                .testTag("session_scope_active_memory"),
+            trailingContent = {
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                            Text(
+                                text = activeModeLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    InfinityDropdownMenu(
+                        expanded = activeMemoryMenuOpen,
+                        onDismissRequest = { activeMemoryMenuOpen = false },
+                        alignToAnchorEnd = true,
+                    ) {
+                        activeMemoryChoiceItems.forEachIndexed { index, choice ->
+                            val label = stringResource(choice.label)
+                            InfinityMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (choice.value == ActiveMemoryMode.ISOLATED) {
+                                            Icons.Rounded.Lock
+                                        } else {
+                                            Icons.Rounded.Hub
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                selected = choice.value == activeMode,
+                                modifier = Modifier.testTag("session_scope_active_$index"),
+                                onClick = {
+                                    activeMemoryMenuOpen = false
+                                    onRagOptionsChange { it.copy(activeMemoryMode = choice.value) }
+                                },
+                            )
+                        }
+                    }
+                }
+            },
         )
     }
     when (editing) {
@@ -201,32 +286,11 @@ internal fun SessionScopeSection(
                 enabled = ragOptions.enableDocs,
             )
         }
-        SessionPermission.ActiveMemory -> InfinityBottomSheet(
-            show = true, onDismiss = { editing = null }, title = stringResource(Res.string.perm_active_memory), scrollContent = true,
-        ) {
-            PermissionChoiceList(
-                choices = activeMemoryChoiceItems,
-                selected = ragOptions.activeMemoryMode ?: policy.activeMemoryDefault,
-                onSelect = { mode -> onRagOptionsChange { it.copy(activeMemoryMode = mode) } },
-                testTagPrefix = "session_scope_active",
-            )
-            SessionPermissionNote(stringResource(Res.string.perm_active_switch_note))
-        }
         null -> Unit
     }
 }
 
-private enum class SessionPermission { Memory, Documents, ActiveMemory }
-
-@Composable
-private fun SessionPermissionNote(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-    )
-}
+private enum class SessionPermission { Memory, Documents }
 
 /** 范围页脚：“智能体设置”可点时带下划线链接色。 */
 @Composable

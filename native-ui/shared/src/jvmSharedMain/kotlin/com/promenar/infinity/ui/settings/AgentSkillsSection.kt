@@ -40,7 +40,6 @@ import com.promenar.infinity.resources.agent_skills_edit
 import com.promenar.infinity.resources.agent_skills_empty
 import com.promenar.infinity.resources.agent_skills_name_hint
 import com.promenar.infinity.resources.agent_skills_name_rule
-import com.promenar.infinity.resources.runtime_guide_builtin_footer
 import com.promenar.infinity.resources.shared_btn_save
 import com.promenar.infinity.resources.skills_group_always_on
 import com.promenar.infinity.resources.skills_group_builtin
@@ -96,7 +95,7 @@ fun AgentSkillsSection(
         if (builtin != null && builtin.skills.isNotEmpty()) {
             SkillScopeSection(
                 title = stringResource(Res.string.skills_group_builtin),
-                footer = stringResource(Res.string.runtime_guide_builtin_footer),
+                footer = null,
                 skills = builtin.skills,
                 emptyMessage = "",
                 actions = actions,

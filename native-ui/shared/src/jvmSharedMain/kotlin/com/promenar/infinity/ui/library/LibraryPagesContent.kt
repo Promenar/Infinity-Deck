@@ -176,7 +176,6 @@ import com.promenar.infinity.resources.library_overview_remote_mounts_count
 import com.promenar.infinity.resources.library_overview_remote_title
 import com.promenar.infinity.resources.library_archived_workspaces_count
 import com.promenar.infinity.resources.library_archived_workspaces_empty
-import com.promenar.infinity.resources.library_archived_workspaces_hint
 import com.promenar.infinity.resources.library_location_retained_session
 import com.promenar.infinity.resources.library_page_archived_workspaces
 import com.promenar.infinity.resources.library_page_ask
@@ -1274,7 +1273,6 @@ private fun LibraryArchivedWorkspacesContent(host: LibraryPageHost, padding: Pad
                             retained.size,
                             retained.size,
                         ),
-                        footer = stringResource(Res.string.library_archived_workspaces_hint),
                         bottomSpacing = 0.dp,
                     ) {
                         retained.forEachIndexed { index, location ->

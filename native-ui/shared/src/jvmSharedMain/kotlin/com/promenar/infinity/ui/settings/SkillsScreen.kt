@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,11 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -39,9 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.remote.mcp.McpEndpointPolicy
 import com.promenar.infinity.platform.LocalPlatformCapabilities
@@ -101,17 +107,19 @@ import com.promenar.infinity.resources.skills_mcp_add_btn
 import com.promenar.infinity.resources.skills_mcp_name_placeholder
 import com.promenar.infinity.resources.skills_mcp_url_placeholder
 import com.promenar.infinity.resources.skills_runtime_error
-import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityNumericSetting
 import com.promenar.infinity.ui.common.InfinityOptionItem
-import com.promenar.infinity.ui.common.InfinityPopoverSpec
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
@@ -125,8 +133,7 @@ import com.promenar.infinity.ui.common.SecretTextInput
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.cleartextUrlHelp
 import com.promenar.infinity.ui.common.excludeFromAutofill
-import com.promenar.infinity.ui.common.infinityPopoverAnchor
-import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.skills.SkillCatalogActions
 import com.promenar.infinity.ui.skills.SkillCatalogViewModel
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -648,7 +655,6 @@ internal fun SearchConfigContent(
     keenableSecretEditor: @Composable () -> Unit = {},
     tavilySecretEditor: @Composable () -> Unit = {},
 ) {
-    val depthAnchor = rememberInfinityPopoverAnchor()
     var editingDomains by remember { mutableStateOf<DomainListKind?>(null) }
     var showDepthPicker by remember(searchState.searchEngine) { mutableStateOf(false) }
     Column(
@@ -733,15 +739,57 @@ internal fun SearchConfigContent(
                 }
 
                 InfinitySettingsSection(title = stringResource(Res.string.settings_batch1_search_options)) {
-                    InfinityValueRow(
+                    val depthLabel = when (searchState.searchDepth) {
+                        "basic" -> stringResource(Res.string.search_depth_basic)
+                        "advanced" -> stringResource(Res.string.search_depth_advanced)
+                        else -> searchState.searchDepth
+                    }
+                    // 2 项闭合搜索深度枚举使用紧贴行尾的轻量下拉选单，避免在搜索配置弹层内再套弹层。
+                    InfinitySettingsItem(
                         title = stringResource(Res.string.search_depth_label),
-                        value = when (searchState.searchDepth) {
-                            "basic" -> stringResource(Res.string.search_depth_basic)
-                            "advanced" -> stringResource(Res.string.search_depth_advanced)
-                            else -> searchState.searchDepth
+                        onClick = { showDepthPicker = true },
+                        modifier = Modifier
+                            .infinityMenuHost(active = showDepthPicker)
+                            .semantics { stateDescription = depthLabel }
+                            .testTag("search_depth_picker"),
+                        trailingContent = {
+                            Box {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                                        Text(
+                                            text = depthLabel,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                InfinityDropdownMenu(
+                                    expanded = showDepthPicker,
+                                    onDismissRequest = { showDepthPicker = false },
+                                    alignToAnchorEnd = true,
+                                ) {
+                                    DepthChip("basic", stringResource(Res.string.search_depth_basic), searchState.searchDepth == "basic") {
+                                        onSearchDepthChange("basic")
+                                        showDepthPicker = false
+                                    }
+                                    DepthChip("advanced", stringResource(Res.string.search_depth_advanced), searchState.searchDepth == "advanced") {
+                                        onSearchDepthChange("advanced")
+                                        showDepthPicker = false
+                                    }
+                                }
+                            }
                         },
-                        onClick = { if (!depthAnchor.consumeRecentDismiss()) showDepthPicker = true },
-                        modifier = Modifier.infinityPopoverAnchor(depthAnchor).testTag("search_depth_picker"),
                     )
                 }
             }
@@ -760,22 +808,6 @@ internal fun SearchConfigContent(
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = TextStyle(fontFamily = InfinityMonospace).forInput(),
             )
-        }
-    }
-    InfinityBottomSheet(
-        show = showDepthPicker,
-        scrollContent = true,
-        title = stringResource(Res.string.search_depth_label),
-        onDismiss = { showDepthPicker = false },
-        popover = InfinityPopoverSpec(depthAnchor),
-    ) {
-        DepthChip("basic", stringResource(Res.string.search_depth_basic), searchState.searchDepth == "basic") {
-            onSearchDepthChange("basic")
-            showDepthPicker = false
-        }
-        DepthChip("advanced", stringResource(Res.string.search_depth_advanced), searchState.searchDepth == "advanced") {
-            onSearchDepthChange("advanced")
-            showDepthPicker = false
         }
     }
     when (editingDomains) {
@@ -840,12 +872,18 @@ internal fun EngineOption(id: String, label: String, isSelected: Boolean, onClic
     )
 }
 
-/** 搜索深度单选行；函数签名供既有无障碍测试复用。 */
+/** 搜索深度下拉菜单项；函数签名保留供既有无障碍测试复用。 */
 @Composable
 internal fun DepthChip(id: String, label: String, isSelected: Boolean, onClick: () -> Unit) {
-    InfinityOptionItem(
-        title = label,
-        icon = if (id == "advanced") Icons.Rounded.AutoAwesome else Icons.Rounded.Search,
+    InfinityMenuItem(
+        leadingIcon = {
+            Icon(
+                imageVector = if (id == "advanced") Icons.Rounded.AutoAwesome else Icons.Rounded.Search,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        text = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
         selected = isSelected,
         onClick = onClick,
         modifier = Modifier.testTag("search_depth_$id"),

@@ -47,7 +47,7 @@
     <string name="settings_ia_hybrid_title">Hybrid search</string>
     <string name="settings_ia_hybrid_desc">Combines meaning and keyword search</string>
     <string name="settings_ia_rewrite_title">Query rewriting</string>
-    <string name="settings_ia_retrieval_footer_custom">Customized in Debug &amp; advanced. Pick a level to reset</string>
+    <string name="settings_ia_retrieval_footer_custom">Custom parameters active; pick a preset to reset</string>
     <string name="settings_ia_embedding_model">Embedding model</string>
     <string name="settings_ia_rerank_model">Rerank model</string>
     <string name="settings_ia_kg_model">Graph extraction model</string>
@@ -58,7 +58,7 @@
     <string name="settings_ia_models_footer">Embedding and rerank models are set in Default models</string>
     <string name="settings_ia_extraction_section">Per-turn extraction</string>
     <string name="settings_ia_extra_call">One extra model call per turn</string>
-    <string name="settings_ia_extraction_footer">Each adds one background model call per turn. Events &amp; state need chat memory.</string>
+    <string name="settings_ia_extraction_footer">Each adds one model call per turn</string>
 
     <!-- 知识图谱 -->
     <plurals name="settings_ia_kg_entities">
@@ -66,9 +66,9 @@
         <item quantity="other">%1$d entities</item>
     </plurals>
     <string name="settings_ia_kg_budget_section">Document extraction budget</string>
-    <string name="settings_ia_kg_budget_footer">Per document; asks before exceeding the threshold</string>
+    <string name="settings_ia_kg_budget_footer">Per document; asks before exceeding limit</string>
     <string name="settings_ia_kg_window_section">Extraction windows</string>
-    <string name="settings_ia_kg_window_footer">Larger segments use fewer calls; extra passes add calls</string>
+    <string name="settings_ia_kg_window_footer">Larger chunks use fewer calls; extra passes add more</string>
     <string name="settings_ia_kg_extraction_model">Extraction model</string>
     <string name="settings_ia_kg_more">Extraction timeout and prompt</string>
     <string name="settings_ia_kg_more_desc">Adjust in Debug &amp; advanced</string>
@@ -158,7 +158,7 @@
     <string name="settings_ia_doc_scope_workspace_desc">Files in this session's workspace</string>
     <string name="settings_ia_doc_scope_kb">Workspace and knowledge base</string>
     <string name="settings_ia_doc_scope_kb_desc">Also documents in the knowledge base</string>
-    <string name="settings_ia_scope_footer">Limits and new-session defaults are set in %1$s.</string>
+    <string name="settings_ia_scope_footer">Adjust limits and defaults in %1$s</string>
     <string name="settings_ia_scope_footer_link">Agent settings</string>
     <string name="settings_ia_scope_above_cap">Above the Agent's limit. Raise it in Agent settings</string>
     <string name="settings_ia_message_font">Message text size</string>

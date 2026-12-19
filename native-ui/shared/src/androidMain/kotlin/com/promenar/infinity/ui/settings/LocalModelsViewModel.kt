@@ -76,6 +76,9 @@ class LocalModelsViewModel internal constructor(
     private val mutableAutoLoadOnStartup = MutableStateFlow(slotStore.readAutoLoadOnStartup())
     val autoLoadOnStartup: StateFlow<Boolean> = mutableAutoLoadOnStartup.asStateFlow()
 
+    private val mutableIdleUnloadTimeout = MutableStateFlow(slotStore.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_ANDROID))
+    val idleUnloadTimeout: StateFlow<LocalIdleUnloadTimeout> = mutableIdleUnloadTimeout.asStateFlow()
+
     private val _availableModels = MutableStateFlow<List<StoredModel>>(emptyList())
     val availableModels: StateFlow<List<StoredModel>> = _availableModels.asStateFlow()
 
@@ -466,6 +469,12 @@ class LocalModelsViewModel internal constructor(
     fun setAutoLoadOnStartup(enabled: Boolean) {
         slotStore.writeAutoLoadOnStartup(enabled)
         mutableAutoLoadOnStartup.value = enabled
+    }
+
+    fun setIdleUnloadTimeout(timeout: LocalIdleUnloadTimeout) {
+        slotStore.writeIdleUnloadTimeout(timeout)
+        mutableIdleUnloadTimeout.value = timeout
+        engine.setIdleUnloadTimeoutMillis(timeout.timeoutMillis)
     }
 
     fun setEngineEnabled(enabled: Boolean) {

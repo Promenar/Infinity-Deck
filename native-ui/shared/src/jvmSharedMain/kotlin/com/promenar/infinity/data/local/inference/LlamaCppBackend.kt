@@ -1,6 +1,5 @@
 package com.promenar.infinity.data.local.inference
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
@@ -24,7 +23,7 @@ class LlamaCppBackend : InferenceBackend {
     override val mmprojPath: String? get() = ctx?.mmprojPath
 
     override suspend fun loadModel(path: String, config: LoadConfig): Result<Unit> {
-        return withContext(Dispatchers.IO) {
+        return withContext(LocalInferenceDispatcher.dispatcher) {
             try {
                 val loadedCtx = LlamaContext.load(
                     modelPath = path,
@@ -43,14 +42,14 @@ class LlamaCppBackend : InferenceBackend {
         }
     }
 
-    override suspend fun loadProjector(path: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    override suspend fun loadProjector(path: String): Result<Boolean> = withContext(LocalInferenceDispatcher.dispatcher) {
         runCatching {
             val context = checkNotNull(ctx) { "主模型尚未加载" }
             context.loadProjector(path)
         }
     }
 
-    override suspend fun unloadProjector(): Result<Unit> = withContext(Dispatchers.IO) {
+    override suspend fun unloadProjector(): Result<Unit> = withContext(LocalInferenceDispatcher.dispatcher) {
         runCatching {
             ctx?.unloadProjector()
             Unit
@@ -67,7 +66,7 @@ class LlamaCppBackend : InferenceBackend {
 
     override suspend fun embed(text: String): Result<FloatArray> {
         val context = ctx ?: return Result.failure(IllegalStateException("No model loaded"))
-        return withContext(Dispatchers.IO) {
+        return withContext(LocalInferenceDispatcher.dispatcher) {
             try {
                 Result.success(context.embed(text))
             } catch (e: Exception) {

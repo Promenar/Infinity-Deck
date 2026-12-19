@@ -5,6 +5,7 @@ import androidx.compose.ui.res.stringResource
 import com.promenar.infinity.R
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.promenar.infinity.data.local.inference.LocalIdleUnloadTimeout
 import com.promenar.infinity.data.local.inference.StoredModel
 import com.promenar.infinity.ui.theme.InfinityTheme
 import org.junit.Assert.assertEquals
@@ -80,5 +81,48 @@ class LocalModelsSettingGateTest {
         rule.waitForIdle()
         rule.onNodeWithText(toggleTitle).performScrollTo().assertIsEnabled().performClick()
         assertEquals(listOf(true), toggled)
+    }
+
+    @Test fun idleUnloadPickerIsDisabledWhenEngineIsOff() {
+        val selected = mutableListOf<LocalIdleUnloadTimeout>()
+        rule.setContent {
+            InfinityTheme {
+                LocalModelsScreenContent(
+                    engineEnabled = false,
+                    idleUnloadTimeout = LocalIdleUnloadTimeout.MINUTES_5,
+                    onIdleUnloadTimeoutChange = { selected += it },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("local_models_idle_unload_picker")
+            .performScrollTo()
+            .assertIsNotEnabled()
+            .performClick()
+        rule.onNodeWithTag("local_models_idle_unload_15").assertDoesNotExist()
+        assertEquals(emptyList<LocalIdleUnloadTimeout>(), selected)
+    }
+
+    @Test fun idleUnloadPickerOpensDropdownAndInvokesCallbackWhenEngineIsOn() {
+        val selected = mutableListOf<LocalIdleUnloadTimeout>()
+        rule.setContent {
+            InfinityTheme {
+                LocalModelsScreenContent(
+                    engineEnabled = true,
+                    idleUnloadTimeout = LocalIdleUnloadTimeout.MINUTES_5,
+                    onIdleUnloadTimeoutChange = { selected += it },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("local_models_idle_unload_picker")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
+        LocalIdleUnloadTimeout.entries.forEach { option ->
+            rule.onNodeWithTag("local_models_idle_unload_${option.minutes}").assertExists()
+        }
+        rule.onNodeWithTag("local_models_idle_unload_30").performClick()
+        assertEquals(listOf(LocalIdleUnloadTimeout.MINUTES_30), selected)
     }
 }

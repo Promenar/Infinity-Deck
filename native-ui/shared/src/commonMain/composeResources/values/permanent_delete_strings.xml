@@ -11,7 +11,7 @@
     <string name="permanent_delete_approval_preview">Permanently delete</string>
     <string name="permanent_delete_rag_failed">Some documents couldn't be deleted. Try again</string>
     <string name="permanent_delete_linux_message">These files will be permanently deleted. This cannot be undone.</string>
-    <string name="permanent_delete_command_footer">Commands can permanently delete files.</string>
+    <string name="permanent_delete_command_footer">Commands can permanently delete files</string>
     <string name="file_cleanup_incomplete">File cleanup didn't finish</string>
     <string name="permanent_delete_diff_omitted">Deleted content not kept</string>
     <plurals name="permanent_delete_success">

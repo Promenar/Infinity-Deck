@@ -4,7 +4,7 @@
     <string name="network_access_title">网络访问</string>
 
     <string name="network_section_controls">可调整的范围</string>
-    <string name="network_section_controls_footer">私有内网访问由 Tailscale 权限控制。</string>
+    <string name="network_section_controls_footer">内网访问由 Tailscale 控制</string>
     <string name="network_section_matrix">各工具联网路径</string>
 
 
@@ -46,6 +46,6 @@
     <string name="network_tool_linux_hint">跟随系统网络</string>
     <string name="network_access_entry_routes">直连与内置 Tailscale 路径</string>
     <string name="common_cleartext_url_hint">未加密：同一网络中的他人可能看到内容</string>
-    <string name="proxy_scope_summary_footnote">开启后内置浏览器与联网工具自动生效；模型提供商可在编辑页单独开启。</string>
+    <string name="proxy_scope_summary_footnote">默认用于联网工具，提供商可单开</string>
     <string name="proxy_status_empty_hint">点击下方导入节点</string>
 </resources>

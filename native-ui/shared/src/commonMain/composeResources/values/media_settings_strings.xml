@@ -191,7 +191,7 @@
     <string name="settings_default_cloud_speech">Default cloud speech</string>
     <string name="settings_default_cloud_music">Music</string>
     <string name="media_settings_voice_section">Default speech voice</string>
-    <string name="media_settings_voice_footer">Default for read-aloud; can be overridden per speaker.</string>
+    <string name="media_settings_voice_footer">Used for read-aloud; overridable per speaker</string>
     <string name="media_settings_voice_label">Voice name / ID</string>
     <string name="media_settings_voice_tag">Voice %1$s</string>
     <string name="media_settings_audio_format_label">Output format</string>

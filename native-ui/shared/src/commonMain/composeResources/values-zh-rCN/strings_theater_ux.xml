@@ -58,7 +58,7 @@
     <string name="theater_media_crop_video_hint">导出时使用硬件加速裁切画面、自动移除音轨并提取首帧作为封面</string>
     <string name="theater_media_crop_animated_keep">保留原动图 + 框选封面</string>
     <string name="theater_media_crop_animated_mp4">转为静音循环 MP4 并裁切</string>
-    <string name="theater_media_crop_animated_hint">保留原动图可无损维持透明通道与原始帧率；转为 MP4 支持自由空间裁切与 20 秒片段裁剪。</string>
+    <string name="theater_media_crop_animated_hint">原动图保透明，MP4 可裁画面时长</string>
     <string name="theater_media_crop_export_failed">处理媒体失败：%1$s</string>
     <string name="theater_tool_query">查询剧场信息</string>
     <string name="theater_tool_query_desc">按视角防剧透规则读取剧场房间、角色、玩家人设、世界书与工作区素材</string>

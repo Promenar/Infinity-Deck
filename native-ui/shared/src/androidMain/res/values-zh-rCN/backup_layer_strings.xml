@@ -15,7 +15,7 @@
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="backup_layer_summary">%1$s · 约 %2$s</string>
     <string name="backup_encrypt_required">包含密钥时必须加密</string>
-    <string name="backup_layers_footer">恢复仅替换包内包含的项目。</string>
+    <string name="backup_layers_footer">恢复仅替换包内包含的项目</string>
     <string name="backup_export_result_title">备份完成</string>
     <plurals name="backup_export_result_skipped">
         <item quantity="other">%d 项没有备份</item>

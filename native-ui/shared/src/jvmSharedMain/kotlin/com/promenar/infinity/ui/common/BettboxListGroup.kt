@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.common
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
 
@@ -20,20 +22,26 @@ import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
  * Bettbox `CommonCard` filled 变体的 Compose 对应实现。
  *
  * 页面只在具有共同语义的一组连续列表外使用该表面；列表行本身保持透明，避免退化为
- * 每行一个卡片。分组只通过容器填色和留白建立层级，不叠加会被误认为项目边界的描边。
+ * 每行一个卡片。移动端通过容器填色和留白建立层级；桌面端额外收敛至 14dp 精密圆角与 0.5dp 微描边。
  */
 @Composable
 fun BettboxListGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    val shape = if (isDesktop) RoundedCornerShape(14.dp) else RoundedCornerShape(20.dp)
     val chrome = LocalFrostedChromeMaterial.current
+    val defaultBorder = if (isDesktop) {
+        BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+    } else {
+        null
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
         color = chrome?.innerCard ?: MaterialTheme.colorScheme.surfaceContainerLow,
-        border = chrome?.innerCardBorder,
+        border = chrome?.innerCardBorder ?: defaultBorder,
     ) {
         // 组内行等高：有一行带副标题，其余单行项也取双行高。
         ProvideGroupedPress { ProvideUniformRowHeight { Column(content = content) } }
@@ -56,7 +64,8 @@ fun ProvideGroupedPress(content: @Composable () -> Unit) {
 /** 用于必须保持 LazyColumn 惰性或滑动手势的连续列表容器。 */
 @Composable
 fun Modifier.bettboxListGroup(): Modifier {
-    val shape = RoundedCornerShape(20.dp)
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    val shape = if (isDesktop) RoundedCornerShape(14.dp) else RoundedCornerShape(20.dp)
     val cardColor = LocalFrostedChromeMaterial.current?.innerCard ?: MaterialTheme.colorScheme.surfaceContainerLow
     return this
         .clip(shape)
@@ -69,7 +78,7 @@ fun Modifier.bettboxListGroup(): Modifier {
  */
 @Composable
 fun Modifier.bettboxListGroupItem(index: Int, count: Int): Modifier {
-    val radius = 20.dp
+    val radius = if (LocalPlatformCapabilities.current.isDesktop) 14.dp else 20.dp
     val cardColor = LocalFrostedChromeMaterial.current?.innerCard ?: MaterialTheme.colorScheme.surfaceContainerLow
     val shape = RoundedCornerShape(
         topStart = if (index == 0) radius else 0.dp,

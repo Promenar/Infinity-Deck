@@ -98,7 +98,6 @@ internal fun ProviderApiSourceSection(
 ) {
     InfinitySettingsSection(
         title = stringResource(R.string.provider_api_source_title),
-        footer = stringResource(R.string.provider_api_source_footer),
     ) {
         ProviderApiSourceRows(
             source = source,

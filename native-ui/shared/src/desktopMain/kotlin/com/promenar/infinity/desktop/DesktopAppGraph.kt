@@ -27,6 +27,7 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.local.inference.LocalIdleUnloadTimeout
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
 import com.promenar.infinity.data.local.inference.LocalModelOverrideStore
 import com.promenar.infinity.data.local.inference.LocalModelRevisionStore
@@ -240,6 +241,9 @@ class DesktopAppGraph private constructor(
     )
     private val localInferenceEngineLazy = lazy {
         createDesktopLocalInferenceEngine().also { engine ->
+            engine.setIdleUnloadTimeoutMillis(
+                localModelSlotStore.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_DESKTOP).timeoutMillis,
+            )
             engine.onDemandModelPathResolver = { name ->
                 localModelStorage.listModelsSnapshot().firstOrNull { it.fileName.equals(name, ignoreCase = true) }?.filePath
             }

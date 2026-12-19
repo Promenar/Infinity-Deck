@@ -63,7 +63,7 @@
     <string name="desktop_sync_manual_connect">连接</string>
     <string name="desktop_sync_image_no_qr">未在图片中识别到有效的同步二维码，请重试</string>
     <string name="desktop_sync_clipboard_empty">剪贴板中未检测到二维码图片或同步配对链接</string>
-    <string name="desktop_sync_scanner_hint">将发送端二维码对准摄像头，或导入/粘贴二维码图片</string>
+    <string name="desktop_sync_scanner_hint">对准摄像头，或导入/粘贴二维码</string>
     <string name="desktop_storage_local_folder">本机目录</string>
     <string name="desktop_storage_local_disk">本机磁盘</string>
     <string name="desktop_storage_manage_local">管理本机目录</string>

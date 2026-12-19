@@ -10,7 +10,7 @@
     <plurals name="library_ask_answer_basis">
         <item quantity="other">依据 %d 条资料</item>
     </plurals>
-    <string name="library_ask_no_answer_tip">可以换个说法再问，下面是最接近的结果。</string>
+    <string name="library_ask_no_answer_tip">未找到直接答案，以下是最相近资料</string>
     <string name="library_ask_copy">复制</string>
     <string name="library_ask_regenerate">重新生成</string>
     <string name="library_ask_retry">重试</string>

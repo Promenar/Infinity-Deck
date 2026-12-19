@@ -4,7 +4,7 @@
         <item quantity="one">%1$d host saved</item>
         <item quantity="other">%1$d hosts saved</item>
     </plurals>
-    <string name="git_credentials_token_hint">Replaces existing token for this host; GitHub needs Contents read/write.</string>
+    <string name="git_credentials_token_hint">Replaces host token; needs repo read/write</string>
     <string name="git_credentials_host_label">Host</string>
     <string name="git_credentials_username_label">User name</string>
     <string name="git_credentials_token_label">Access token</string>

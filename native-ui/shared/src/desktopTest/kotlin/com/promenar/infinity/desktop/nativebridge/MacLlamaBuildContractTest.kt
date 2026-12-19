@@ -16,10 +16,12 @@ class MacLlamaBuildContractTest {
         val source = nativeUiRoot.resolve("app/src/main/cpp/native-lib.cpp").readText()
         val androidLogging = Regex("""(?s)#ifdef __ANDROID__\s+#include <android/log\.h>.*?#else.*?#endif""")
         assertTrue(androidLogging.containsMatchIn(source))
+        assertTrue(source.contains("static void init_llama_backend()"))
+        assertTrue(source.contains("llama_backend_init();"))
         assertTrue(
             Regex(
                 """Java_com_promenar_infinity_data_local_inference_LlamaContext_00024Companion_nativeSupportsGpuOffload""" +
-                    """\s*\([^)]*\)\s*\{\s*std::call_once\(backend_once, llama_backend_init\);\s*""" +
+                    """\s*\([^)]*\)\s*\{\s*std::call_once\(backend_once, init_llama_backend\);\s*""" +
                     """return llama_supports_gpu_offload\(\) \? JNI_TRUE : JNI_FALSE;\s*\}""",
             ).containsMatchIn(source),
         )

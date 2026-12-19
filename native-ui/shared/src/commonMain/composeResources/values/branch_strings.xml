@@ -17,7 +17,7 @@
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="branch_worktree_line">From %1$s · %2$s</string>
     <string name="branch_worktree_reason">Why: %1$s %2$s</string>
-    <string name="branch_worktree_approve_note">Creates a separate branch folder on approval.</string>
+    <string name="branch_worktree_approve_note">Creates a separate branch folder on approval</string>
     <string name="branch_plan_steps">Steps</string>
     <string name="branch_plan_exclusions">Out of scope</string>
     <string name="branch_plan_communication">Communication</string>

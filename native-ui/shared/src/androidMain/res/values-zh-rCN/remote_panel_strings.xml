@@ -5,7 +5,7 @@
     <string name="remote_segment_git">Git 凭据</string>
     <string name="remote_segment_tailscale">Tailscale</string>
     <string name="remote_segment_network">网络</string>
-    <string name="remote_linux_git_hint">HTTPS 远端使用此处凭据；Linux 下暂不支持 SSH 远端</string>
+    <string name="remote_linux_git_hint">Linux 下仅支持 HTTPS 凭据</string>
     <string name="remote_linux_network_hint">Linux 命令不受此白名单限制</string>
     <string name="remote_more_settings">更多设置</string>
     <string name="remote_link_linux">Linux 环境</string>

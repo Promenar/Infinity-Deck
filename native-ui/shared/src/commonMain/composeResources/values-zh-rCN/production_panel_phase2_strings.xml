@@ -341,8 +341,8 @@
     <string name="p2_progress_shots_review">%1$d 镜待审</string>
     <string name="p2_progress_shots_redo">%1$d 镜需重做</string>
     <string name="p2_empty_panel_title">当前会话未关联制作项目</string>
-    <string name="p2_empty_panel_hint_with_candidates">挂载已有项目，或在对话中新建。</string>
-    <string name="p2_empty_panel_hint_no_candidates">挂载已有项目，或在对话中新建。</string>
+    <string name="p2_empty_panel_hint_with_candidates">挂载已有项目，或在对话中新建</string>
+    <string name="p2_empty_panel_hint_no_candidates">挂载已有项目，或在对话中新建</string>
     <string name="p2_empty_ask_agent_create">新建制作项目</string>
     <string name="p2_empty_scan_workspace">扫描工作区项目</string>
     <string name="p2_empty_rescan">重新扫描</string>

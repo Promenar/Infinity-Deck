@@ -47,6 +47,54 @@ class LocalModelSlotStoreTest {
     }
 
     @Test
+    fun `未保存空闲卸载时采用对应平台默认值`() {
+        val store = LocalModelSlotStore(fakePrefs())
+
+        assertThat(LocalIdleUnloadTimeout.defaultFor(isDesktop = true))
+            .isEqualTo(LocalIdleUnloadTimeout.MINUTES_15)
+        assertThat(LocalIdleUnloadTimeout.defaultFor(isDesktop = false))
+            .isEqualTo(LocalIdleUnloadTimeout.MINUTES_5)
+        assertThat(store.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_DESKTOP))
+            .isEqualTo(LocalIdleUnloadTimeout.MINUTES_15)
+        assertThat(store.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_ANDROID))
+            .isEqualTo(LocalIdleUnloadTimeout.MINUTES_5)
+    }
+
+    @Test
+    fun `空闲卸载预设以整数分钟保存且零表示常驻`() {
+        val settings = fakePrefs()
+        val store = LocalModelSlotStore(settings)
+        val expectedMinutes = mapOf(
+            LocalIdleUnloadTimeout.MINUTES_5 to 5,
+            LocalIdleUnloadTimeout.MINUTES_15 to 15,
+            LocalIdleUnloadTimeout.MINUTES_30 to 30,
+            LocalIdleUnloadTimeout.MINUTES_60 to 60,
+            LocalIdleUnloadTimeout.NEVER to 0,
+        )
+
+        assertThat(LocalIdleUnloadTimeout.entries).containsExactlyElementsIn(expectedMinutes.keys)
+        expectedMinutes.forEach { (timeout, minutes) ->
+            store.writeIdleUnloadTimeout(timeout)
+            assertThat(settings.getInt(LocalModelSlotStore.KEY_LOCAL_IDLE_UNLOAD_MINUTES, -1))
+                .isEqualTo(minutes)
+            assertThat(store.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_DESKTOP)).isEqualTo(timeout)
+            assertThat(store.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_ANDROID)).isEqualTo(timeout)
+            assertThat(timeout.timeoutMillis).isEqualTo(if (minutes > 0) minutes * 60_000L else null)
+        }
+    }
+
+    @Test
+    fun `无效的空闲卸载分钟数回退到传入的默认值`() {
+        listOf(-1, 1, 10, 61, Int.MAX_VALUE).forEach { minutes ->
+            val store = LocalModelSlotStore(fakePrefs(mapOf(LocalModelSlotStore.KEY_LOCAL_IDLE_UNLOAD_MINUTES to minutes)))
+            assertThat(store.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_DESKTOP))
+                .isEqualTo(LocalIdleUnloadTimeout.DEFAULT_DESKTOP)
+            assertThat(store.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_ANDROID))
+                .isEqualTo(LocalIdleUnloadTimeout.DEFAULT_ANDROID)
+        }
+    }
+
+    @Test
     fun `保存与读取三个槽位时保持默认关闭自动加载`() {
         val settings = fakePrefs()
         val legacy = fakePrefs()

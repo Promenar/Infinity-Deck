@@ -47,7 +47,11 @@ class ThemeSettingsInteractionTest {
             )
         }
 
-        // 模式入口打开单选弹层，各选项保持48dp触控与选择语义。
+        // 模式入口打开轻量下拉选单，触发行保持 48dp 触控热区，各菜单项保持 44dp 行高与选中语义。
+        composeRule.onNodeWithTag("theme_mode_picker")
+            .assertExists()
+            .assert(hasClickAction())
+            .assertHeightIsAtLeast(48.dp)
         listOf(
             TestTags.MODE_SYSTEM to InfinityThemeMode.SYSTEM,
             TestTags.MODE_LIGHT to InfinityThemeMode.LIGHT,
@@ -58,7 +62,7 @@ class ThemeSettingsInteractionTest {
                 .assertExists()
                 .assert(hasClickAction())
                 .assertWidthIsAtLeast(48.dp)
-                .assertHeightIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(44.dp)
                 .performClick()
             assertThat(selectedMode.getAndSet(null)).isEqualTo(mode)
         }

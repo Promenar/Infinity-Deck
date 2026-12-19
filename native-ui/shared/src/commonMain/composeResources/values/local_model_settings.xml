@@ -8,6 +8,16 @@
     <string name="local_models_auto_load_on_startup_off">Load manually or on demand</string>
     <string name="local_models_auto_load_footer_on">Keeps models in memory; turn off to save RAM.</string>
     <string name="local_models_auto_load_footer_off">Keeps models in memory; turn off to save RAM.</string>
+    <string name="local_models_idle_unload_title">Auto-unload when idle</string>
+    <string name="local_models_idle_unload_subtitle_timed">Free memory after inactivity</string>
+    <string name="local_models_idle_unload_subtitle_resident">Keep loaded until unloaded or exit</string>
+    <string name="local_models_idle_unload_5m">5 min</string>
+    <string name="local_models_idle_unload_15m">15 min</string>
+    <string name="local_models_idle_unload_30m">30 min</string>
+    <string name="local_models_idle_unload_60m">1 hour</string>
+    <string name="local_models_idle_unload_never">Keep loaded</string>
+    <string name="local_models_idle_unload_never_short">Always</string>
+    <string name="local_models_idle_unload_recommended">%1$s (Recommended)</string>
     <string name="local_models_library">Model library</string>
     <string name="local_models_assignment">Model assignment</string>
     <string name="local_models_import">Import model</string>
@@ -33,14 +43,14 @@
     <string name="local_models_saved_status">Saved</string>
     <string name="local_models_assignment_footer">Assigned model slots are saved locally and restored automatically on app launch or when re-enabling local inference.</string>
     <string name="local_models_assignment_footer_manual">Assigned model slots are saved locally without auto-loading on startup. Tap a slot above to load on demand.</string>
-    <string name="local_models_engine_disabled">Enable local inference to load models.</string>
-    <string name="local_models_no_compatible">No compatible models in the library.</string>
+    <string name="local_models_engine_disabled">Enable local inference to load models</string>
+    <string name="local_models_no_compatible">No compatible models in the library</string>
     <string name="local_models_show_library">View model library</string>
     <string name="local_models_unload">Unload model</string>
-    <string name="local_models_load_failed">Could not load the model.</string>
+    <string name="local_models_load_failed">Could not load the model</string>
     <string name="local_models_download_failed">Model download or verification failed</string>
     <string name="local_models_import_failed">Couldn't import model</string>
-    <string name="local_models_locked">Unpin the current chat model or import a matching file</string>
+    <string name="local_models_locked">Unlock the pinned chat model first</string>
     <string name="local_models_pin_failed">Could not pin model version</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="local_models_revision">Checksum · %1$s</string>
@@ -100,8 +110,8 @@
     <string name="local_models_projector_title">Vision encoder (mmproj)</string>
     <string name="local_models_projector_status_ready">Ready</string>
     <string name="local_models_projector_status_missing">Not set</string>
-    <string name="local_models_projector_hint_with_rec">Text-only right now. Install the matching vision encoder (%1$s) or import a .gguf file.</string>
-    <string name="local_models_projector_hint_manual_only">Text-only right now. Import a matching mmproj .gguf file to enable vision.</string>
+    <string name="local_models_projector_hint_with_rec">Vision add-on (%1$s) needed for images</string>
+    <string name="local_models_projector_hint_manual_only">Import a matching vision add-on to read images</string>
     <string name="local_models_projector_shared_hint">Shares the same vision encoder with %1$s — install once to reuse.</string>
     <string name="local_models_projector_download_with_size">Install vision encoder (%1$s)</string>
     <string name="local_models_projector_import">Import .gguf</string>

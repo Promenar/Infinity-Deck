@@ -108,7 +108,7 @@
     <string name="settings_background_notifications_off">Off</string>
     <string name="settings_background_jobs_footer">Up to %1$d per chat, %2$d total</string>
     <string name="settings_background_jobs_empty">No background jobs</string>
-    <string name="settings_background_schedules_footer">Up to %1$d/chat, %2$d total (not backed up)</string>
+    <string name="settings_background_schedules_footer">Up to %1$d/chat, %2$d total; not backed up</string>
     <string name="settings_background_schedules_empty">No scheduled tasks</string>
     <string name="settings_background_untitled_session">Untitled chat</string>
     <string name="agent_jobs_log_title">Job log</string>

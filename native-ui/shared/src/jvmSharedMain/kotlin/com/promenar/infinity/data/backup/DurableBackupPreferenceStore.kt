@@ -504,7 +504,7 @@ internal class DurableBackupPreferenceStore(
                 "profile_show_brand", "wallpaper_assistant_card", "long_term_memory_enabled", "chat_turn_top_anchor",
                 "pet_enabled", "pet_lines_enabled", "pet_video_enabled", "pet_fling_gesture_enabled",
                 "pet_motion_sensor_enabled", "pet_haptics_enabled", "pet_blow_enabled")
-            typed("settings", PreferenceValueType.INT, "loop_limit", "extra_providers_count", "default_max_tokens")
+            typed("settings", PreferenceValueType.INT, "loop_limit", "extra_providers_count", "default_max_tokens", "local_idle_unload_minutes")
             typed("settings", PreferenceValueType.INT,
                 "task_token_limit", "tool_loop_repeat_limit", "stream_retry_limit", "wallpaper_blur_dp",
                 "model_timeout_llm_seconds", "model_timeout_image_seconds",

@@ -34,11 +34,11 @@
     <string name="recording_refine_hw_realtime">硬件评估：旗舰多核处理器 · 内存充裕</string>
     <string name="recording_refine_hw_deferred">硬件评估：主流多核处理器 · 均衡模式</string>
     <string name="recording_refine_hw_streaming">硬件评估：轻量设备或当前可用内存偏紧</string>
-    <string name="recording_refine_active_realtime">在句末实时精修，停顿与结束时兜底校准。</string>
-    <string name="recording_refine_active_deferred">录音时流畅出字，停顿或结束后统一精修。</string>
-    <string name="recording_refine_active_off">仅使用实时流式听写。</string>
-    <string name="recording_refine_active_uninstalled">安装精修模型后按所选模式自动生效。</string>
-    <string name="recording_refine_degraded_notice">连续精修耗时偏高，本场已自动降级为停顿精修</string>
+    <string name="recording_refine_active_realtime">句末实时精修，结束再校准</string>
+    <string name="recording_refine_active_deferred">停顿或结束后统一精修</string>
+    <string name="recording_refine_active_off">仅实时听写</string>
+    <string name="recording_refine_active_uninstalled">安装精修模型后生效</string>
+    <string name="recording_refine_degraded_notice">精修较慢，本场改在停顿处精修</string>
     <string name="recording_refine_section_footer">流式模型负责实时出字；SenseVoice 精修模型在句末与停顿后自动复核，校准漏词、标点与中英混读。</string>
     <string name="recording_setup_entry_subtitle">查看全部模型状态与一键补齐</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
@@ -56,11 +56,11 @@
     <string name="recording_hotword_written">热词</string>
     <string name="recording_hotword_spoken">特殊读法（选填，仅英文缩写等需要）</string>
     <string name="recording_hotword_homophone_hint">中文自动同音纠偏</string>
-    <string name="recording_hotword_homophone_footnote">2 字及以上中文热词会自动同音纠偏，无需手写替换。英文缩写可按需用「写法=读法」（如 K8s=K八S）。</string>
-    <string name="recording_hotword_edit_footnote">2 字及以上中文热词会自动同音纠偏，无需手写替换。英文缩写可按需填写读法（如 K8s 读作 K八S）。</string>
+    <string name="recording_hotword_homophone_footnote">缩写用写法=读法，K8s=K八S</string>
+    <string name="recording_hotword_edit_footnote">缩写可填读法，如 K8s 读 K八S</string>
     <string name="recording_hotword_read_as">读作 %1$s</string>
     <string name="recording_hotword_out_of_vocab">听写暂不支持：%1$s</string>
-    <string name="recording_hotword_out_of_vocab_detail">%1$s 仅在整理稿纠错时生效。</string>
+    <string name="recording_hotword_out_of_vocab_detail">%1$s 仅在整理稿纠错时生效</string>
     <string name="recording_hotword_toggle">启用热词 %1$s</string>
     <string name="recording_hotword_delete">删除热词？</string>
     <string name="recording_hotword_delete_detail">从热词库中移除 %1$s。</string>

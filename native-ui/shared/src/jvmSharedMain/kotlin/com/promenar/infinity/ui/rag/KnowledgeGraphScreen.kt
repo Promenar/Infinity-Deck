@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -231,6 +232,7 @@ fun KnowledgeGraphScreen(
         onBack = onNavigateBack,
         horizontalContentPadding = 0.dp,
         topContentPadding = 0.dp,
+        maxContentWidth = Dp.Unspecified,
         search = if (selectionRequired) {
             null
         } else {

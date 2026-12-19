@@ -73,7 +73,6 @@ import com.promenar.infinity.resources.provider_list_add_short
 import com.promenar.infinity.resources.provider_local_enabled_count
 import com.promenar.infinity.resources.provider_local_entry_title
 import com.promenar.infinity.resources.provider_local_installed_count
-import com.promenar.infinity.resources.provider_local_section_footer
 import com.promenar.infinity.resources.provider_local_section_title
 import com.promenar.infinity.resources.provider_list_empty_title
 import com.promenar.infinity.resources.provider_list_enabled_models_count
@@ -293,10 +292,7 @@ internal fun ProviderListScreenContent(
                                 title = stringResource(Res.string.provider_local_section_title),
                                 modifier = Modifier.padding(bottom = InfinitySpacing.SectionHeaderBottom),
                             )
-                            InfinitySettingsGroup(
-                                footer = stringResource(Res.string.provider_local_section_footer),
-                                typographicFooter = true,
-                            ) {
+                            InfinitySettingsGroup {
                                 LocalInferenceProviderCard(
                                     entry = local,
                                     onClick = actions.onOpenLocalModels,

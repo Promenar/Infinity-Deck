@@ -72,8 +72,8 @@
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_output_truncated_log_path">Showing the last %1$s characters · Full log: %2$s</string>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
-    <string name="linux_output_footer_complete">— Full output · %1$s bytes —</string>
-    <string name="linux_output_footer_partial">— Only the retained tail is shown above —</string>
+    <string name="linux_output_footer_complete">— Full output (%1$s bytes) —</string>
+    <string name="linux_output_footer_partial">— Retained tail only —</string>
     <string name="linux_output_empty">(no output)</string>
     <string name="linux_output_copy">Copy</string>
     <string name="linux_output_save">Save to workspace</string>

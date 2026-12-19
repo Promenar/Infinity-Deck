@@ -14,12 +14,13 @@ class BettboxGroupedSurfacesContractTest {
         resolveSharedSource(nativeUiRoot, "ui/$relativePath").readText()
 
     @Test
-    fun `共享分组面应使用无描边填色与二十 dp 圆角`() {
+    fun `共享分组面在移动端保持无描边二十 dp 圆角并在桌面端收敛至十四 dp 微描边`() {
         val group = source("common/BettboxListGroup.kt")
 
-        assertThat(group).contains("RoundedCornerShape(20.dp)")
+        assertThat(group).contains("val shape = if (isDesktop) RoundedCornerShape(14.dp) else RoundedCornerShape(20.dp)")
         assertThat(group).contains("MaterialTheme.colorScheme.surfaceContainerLow")
-        assertThat(group).doesNotContain("BorderStroke")
+        assertThat(group).contains("val defaultBorder = if (isDesktop) {")
+        assertThat(group).contains("} else {\n        null\n    }")
         assertThat(group).doesNotContain(".border(")
     }
 

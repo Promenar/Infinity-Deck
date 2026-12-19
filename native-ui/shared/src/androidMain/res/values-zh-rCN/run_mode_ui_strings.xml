@@ -8,7 +8,7 @@
     <string name="run_mode_chip_unavailable_cd">运行模式：%1$s，环境不可用</string>
     <string name="run_mode_linux_desc">完整命令行，可安装软件包</string>
     <string name="run_mode_builtin_desc">受限工具，不能安装软件包</string>
-    <string name="run_mode_switch_note">切换模式不会移动现有文件。</string>
+    <string name="run_mode_switch_note">切换模式不会移动现有文件</string>
     <string name="run_mode_select_title">选择运行模式</string>
     <string name="run_mode_unavailable_title">Linux 环境不可用</string>
     <string name="run_mode_unavailable_body">%1$s，处理后才能执行命令</string>
@@ -61,7 +61,7 @@
     <string name="run_mode_switch_failed">运行模式切换失败，请重试</string>
     <string name="run_mode_action_failed">没有完成，请重试</string>
     <string name="run_mode_startup_action">处理</string>
-    <string name="run_mode_folder_real_path_only">Linux 会话需通过存储路径添加。</string>
+    <string name="run_mode_folder_real_path_only">Linux 会话需挂载存储路径</string>
     <string name="run_mode_folder_need_all_files">需要允许“所有文件访问”后才能添加设备文件夹</string>
     <string name="run_mode_folder_mode_required">请先选择运行模式再添加文件夹</string>
     <string name="run_mode_folder_saf_hidden">Linux 中不可见</string>

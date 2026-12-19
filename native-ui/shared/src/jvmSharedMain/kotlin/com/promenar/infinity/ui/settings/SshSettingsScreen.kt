@@ -138,7 +138,6 @@ import com.promenar.infinity.resources.ssh_host_actions
 import com.promenar.infinity.resources.ssh_hostname
 import com.promenar.infinity.resources.ssh_idle_2h
 import com.promenar.infinity.resources.ssh_idle_30m
-import com.promenar.infinity.resources.ssh_idle_footer
 import com.promenar.infinity.resources.ssh_idle_off
 import com.promenar.infinity.resources.ssh_idle_summary
 import com.promenar.infinity.resources.ssh_idle_title
@@ -1370,7 +1369,6 @@ internal fun SshTerminalIdleSection(policy: SshTerminalIdlePolicy, enabled: Bool
     var menuOpen by remember { mutableStateOf(false) }
     InfinitySettingsSection(
         title = stringResource(Res.string.ssh_visual_terminal_section),
-        footer = stringResource(Res.string.ssh_idle_footer),
     ) {
         Box {
             InfinitySettingsItem(

@@ -2,19 +2,36 @@
 
 本文件遵循 [AGENTS.md 开放标准](https://agents.md/)，为所有参与 Infinity Deck（曾用名 Infinity Workbench、Nexara）开发的 AI Agent 和人类开发者提供核心开发规范。
 
-## 1. 核心规则引用
+## 1. 视觉与交互宪法（最高优先 UI 红线，所有界面与原型改动前必读）
+
+本项目唯一权威视觉规范为 **[视觉与交互宪法（DESIGN_SYSTEM.md）](docs/design-system/DESIGN_SYSTEM.md)**（总入口与交互式 VI 大卡、特效参考实现库见 [docs/design-system/README.md](docs/design-system/README.md)）。凡涉及任何界面设计、原型制作、文案编写或组件实现，以下硬约束优先于一切局部习惯，**双端（Android / macOS）与评审原型同步验收**：
+
+- **选择器容器克制阶梯（严禁越级，严禁弹层套弹层）**：
+  - 二态开关用 `SettingsToggle`；2–3 个极短高频互斥项优先原地 `InfinitySegmentedControl`；
+  - **2–7 项闭合单选枚举**（无搜索、无长表滚动、无实时预览、点选即生效关闭）**强制使用 `InfinityDropdownMenu` + `InfinityMenuItem`**，锚定在触发控件或行尾，**紧贴入口展开（零脱节空隙）**，行尾配 `Icons.Rounded.ExpandMore`（`⌄`）；**严禁升格为 `InfinityBottomSheet` / `InfinitySingleChoiceSheet` / 上浮面板或模态弹窗**；
+  - `InfinityBottomSheet` 仅允许用于 ≥ 8 项/动态列表（需搜索或滚动）、多选集合、滑块/表单/动效预览或需二次确认的富交互场景；**严禁在 `InfinityBottomSheet` 内再弹第二层 `InfinityBottomSheet`**；
+  - 行尾箭头语义严格绑定：`⌄`（`ExpandMore`）表示原地展开下拉选单，`>`（`ChevronRight`）仅用于压栈跳转子页或打开合法富弹层。
+- **UI 文案极端克制与零散落说明铁律**：
+  - **禁止到处乱怼散落的解释性小灰字与冗余脚注**：凡列表项标题、单行副标题、开关状态或控件图标已清楚表达语义的，分组 `footer` **默认留空（`null`）**，严禁在双行设置项下方再补一行重复解释、操作教导或防呆废话；
+  - **禁止技术自嗨与过度解释**：面向用户的文案严禁暴露底层实现原理、硬件探测、回退机制或工程黑话；
+  - **说明文单行硬限**：常规设置副标题与仅限白名单（安全风险、不可逆数据边界、权限前提）保留的极简脚注，按主流手机标准字号（`320–390dp`）必须严格控制在单行（≤ 16 汉字），严禁拖出孤字双行。
+- **按钮、图标、同高与布局稳定红线**：
+  - 禁止用裸文字替代按钮组件；复用 `InfinityButtons` 体系，独立图标按钮须有可访问名称；
+  - 严禁使用 Emoji 充当图标、徽章或占位插画，统一使用矢量图标；
+  - 严禁在实时毛玻璃面板内嵌套实时模糊；`ui/theme/` 外严禁硬编码 `Color(0x...)`；
+  - 同组兄弟列表项严格等高；交互中出现或消失的额外控件必须成对过渡并遵循系统减少动态效果设置，严禁外挂临时提示条撑高已渲染布局（`+0px` 稳定）。
+- **原型对齐自检红线**：评审原型严禁手拼脱离宿主内边距的裸容器；提交前必须逐图核对左右对齐基准线、下拉菜单与入口的贴合关系、以及零冗余解释文案。
+
+## 2. 核心开发规则与项目治理目录
+
 本项目严格遵循模型全局开发规则，包含：
 - **语言规范**：所有解释、规划、文档、注释必须使用简体中文。技术转译时，禁止直接搬运大段英文日志。
 - **闭环工作流**：在声称任务完成前，必须通过 **DIA 检查**。
 - **文档治理 (DIA 机制)**：每次修改必须评估对核心及按需文档的影响。核心文档包含 `CHANGELOG.md`、`README.md`、`.agent/handover.md`。
-- **全站 UI 门禁**：Infinity Deck 界面与评审原型禁止用裸文字替代按钮组件。复用项目按钮样式承载交互。带可见填充、描边或明确控件边界的按钮可只显示文字，图标按动作语义和组件规范使用。独立图标按钮须有可访问名称。原型和实际界面均验收。
-- **全站动效与布局门禁**：交互中出现或消失的额外控件必须有完整的进出过渡，并遵循系统减少动态效果设置。谨慎使用会改变已渲染布局高度的控件，优先复用现有区域。确需改变高度时，核对过渡、滚动锚点和操作可达性。
 
-## 2. 项目特定架构与文档注册表
 `.agent/`（交接、计划、注册表）与 `.pdec`（开发执行契约）是本地治理目录，不进入本仓库：`.agent/` 本身是私有仓库 `Promenar/Infinity-Workbench-governance` 的工作区，`.pdec` 是指向 `.agent/pdec` 的符号链接。新机器上在仓库根执行 `git clone https://github.com/Promenar/Infinity-Workbench-governance.git .agent && ln -s .agent/pdec .pdec`；写入 handover 后在 `.agent/` 内单独提交推送。
 
-本项目的完整文档治理体系、设计系统与文档注册表已在以下文件中声明：
-- **[视觉与交互宪法（Design System）]** — [docs/design-system/DESIGN_SYSTEM.md](docs/design-system/DESIGN_SYSTEM.md)（总入口与交互式 VI 大卡、特效参考实现库见 [docs/design-system/README.md](docs/design-system/README.md)）
+项目治理入口：
 - **[文档注册表]** — [.agent/registry.md](.agent/registry.md)
 - **[跨会话交接说明]** — [.agent/handover.md](.agent/handover.md)
 
@@ -88,4 +105,4 @@
   4. **治理闭环**：同步 `.agent/registry.md` 的最新公开发行版、Actions 运行号与官网部署链接，按 HLG 追加交接记录并在 `.agent/` 提交推送。完整构建与发布细节见 [docs/distribution-builds.md](docs/distribution-builds.md)。
 
 ---
-*规范更新于 2026-12-16。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*
+*规范更新于 2026-12-19。请每次开启新会话时首先阅读本文件（尤其是第 1 节视觉与交互宪法），并检查 `.agent/handover.md` 的 Next Steps！*

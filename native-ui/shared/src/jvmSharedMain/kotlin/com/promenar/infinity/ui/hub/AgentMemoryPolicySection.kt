@@ -1,8 +1,14 @@
 package com.promenar.infinity.ui.hub
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -10,8 +16,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -28,7 +37,6 @@ import com.promenar.infinity.resources.agent_memory_section
 import com.promenar.infinity.resources.agent_scope_footer
 import com.promenar.infinity.resources.agent_scope_footer_link
 import com.promenar.infinity.resources.perm_active_memory
-import com.promenar.infinity.resources.perm_active_switch_note
 import com.promenar.infinity.resources.perm_collections
 import com.promenar.infinity.resources.perm_collections_all
 import com.promenar.infinity.resources.perm_collections_all_desc
@@ -46,6 +54,9 @@ import com.promenar.infinity.resources.perm_reach_heading
 import com.promenar.infinity.resources.perm_reach_value
 import com.promenar.infinity.ui.common.CollectionCheckList
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.PermissionChoiceItem
@@ -56,6 +67,7 @@ import com.promenar.infinity.ui.common.activeMemoryChoiceItems
 import com.promenar.infinity.ui.common.activeMemoryLabelResource
 import com.promenar.infinity.ui.common.globalMemoryChoiceItems
 import com.promenar.infinity.ui.common.globalMemoryLabelResource
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.reachChoiceItems
 import com.promenar.infinity.ui.common.reachLabelResource
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -74,6 +86,9 @@ internal fun AgentScopeSection(
     collections: List<KgCollectionSummary> = emptyList(),
 ) {
     var editing by remember { mutableStateOf<AgentPermission?>(null) }
+    var activeMemoryMenuOpen by remember { mutableStateOf(false) }
+    val activeChoice = activeMemoryChoiceItems.firstOrNull { it.value == policy.activeMemoryDefault }
+    val activeMemoryLabel = stringResource(activeMemoryLabelResource(policy.activeMemoryDefault))
     InfinitySettingsSection(
         title = stringResource(Res.string.agent_memory_section),
         linkedFooter = agentScopeFooter(onOpenKnowledgeSettings),
@@ -86,11 +101,54 @@ internal fun AgentScopeSection(
             onClick = { editing = AgentPermission.GlobalMemory },
             modifier = Modifier.testTag("agent_perm_global_memory"),
         )
-        InfinityValueRow(
+        InfinitySettingsItem(
             title = stringResource(Res.string.perm_active_memory),
-            value = stringResource(activeMemoryLabelResource(policy.activeMemoryDefault)),
-            onClick = { editing = AgentPermission.ActiveMemory },
-            modifier = Modifier.testTag("agent_perm_active_memory"),
+            subtitle = activeChoice?.description?.let { stringResource(it) },
+            onClick = { activeMemoryMenuOpen = true },
+            modifier = Modifier
+                .semantics { stateDescription = activeMemoryLabel }
+                .infinityMenuHost(active = activeMemoryMenuOpen)
+                .testTag("agent_perm_active_memory"),
+            trailingContent = {
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = activeMemoryLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    InfinityDropdownMenu(
+                        expanded = activeMemoryMenuOpen,
+                        onDismissRequest = { activeMemoryMenuOpen = false },
+                        alignToAnchorEnd = true,
+                    ) {
+                        activeMemoryChoiceItems.forEachIndexed { index, item ->
+                            val selected = item.value == policy.activeMemoryDefault
+                            InfinityMenuItem(
+                                text = { Text(stringResource(item.label), maxLines = 1, softWrap = false) },
+                                selected = selected,
+                                onClick = {
+                                    onPolicyChange { it.copy(activeMemoryDefault = item.value) }
+                                    activeMemoryMenuOpen = false
+                                },
+                                modifier = Modifier.testTag("agent_perm_active_$index"),
+                            )
+                        }
+                    }
+                }
+            },
         )
         val allowed = policy.allowedCollectionIds
         InfinityValueRow(
@@ -128,20 +186,6 @@ internal fun AgentScopeSection(
                 testTagPrefix = "agent_perm_reach",
                 enabled = policy.globalMemory != GlobalMemoryPolicy.FORBID,
             )
-        }
-        AgentPermission.ActiveMemory -> InfinityBottomSheet(
-            show = true,
-            onDismiss = { editing = null },
-            title = stringResource(Res.string.perm_active_memory),
-            scrollContent = true,
-        ) {
-            PermissionChoiceList(
-                choices = activeMemoryChoiceItems,
-                selected = policy.activeMemoryDefault,
-                onSelect = { value -> onPolicyChange { it.copy(activeMemoryDefault = value) } },
-                testTagPrefix = "agent_perm_active",
-            )
-            PermissionNote(stringResource(Res.string.perm_active_switch_note))
         }
         AgentPermission.Collections -> InfinityBottomSheet(
             show = true,
@@ -190,17 +234,7 @@ internal fun AgentScopeSection(
     }
 }
 
-private enum class AgentPermission { GlobalMemory, ActiveMemory, Collections }
-
-@Composable
-private fun PermissionNote(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-    )
-}
+private enum class AgentPermission { GlobalMemory, Collections }
 
 /** 页脚中的“知识库设置”可点；没有跳转时只显示文字。 */
 @Composable

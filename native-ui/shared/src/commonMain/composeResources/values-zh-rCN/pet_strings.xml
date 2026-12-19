@@ -18,7 +18,7 @@
     <string name="pet_settings_association_remove_title">解除关联</string>
     <string name="pet_settings_missing">未安装</string>
     <string name="pet_settings_lines_section">台词</string>
-    <string name="pet_settings_lines_footer">未启用时使用内置台词；调用计入用量</string>
+    <string name="pet_settings_lines_footer">开启后调用模型并计入用量</string>
     <string name="pet_settings_lines_enabled">模型台词</string>
     <string name="pet_settings_lines_model">台词模型</string>
     <string name="pet_settings_not_set">未选择</string>

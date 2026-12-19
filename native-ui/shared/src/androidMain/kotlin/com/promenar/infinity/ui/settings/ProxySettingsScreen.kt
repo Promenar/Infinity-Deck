@@ -495,12 +495,7 @@ internal fun ProxySettingsContent(
                 if (fallbackMode) R.string.proxy_section_nodes_fallback else R.string.proxy_section_nodes_single,
                 enabledNodes.size,
             )
-            val sectionFooter = if (fallbackMode && settings.nodes.isNotEmpty()) {
-                stringResource(R.string.proxy_nodes_fallback_footer)
-            } else {
-                null
-            }
-            InfinitySettingsSection(title = sectionTitle, footer = sectionFooter) {
+            InfinitySettingsSection(title = sectionTitle) {
                 if (settings.nodes.isEmpty()) {
                     ProxyEmptyNodesCard(onImport = actions.onOpenImport)
                 } else {
@@ -769,19 +764,13 @@ private fun ProxyAdvancedModeBanner(onSyncManaged: () -> Unit) {
             tint = scheme.primary,
             modifier = Modifier.size(20.dp),
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = stringResource(R.string.proxy_advanced_banner_title),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurface,
-            )
-            Text(
-                text = stringResource(R.string.proxy_advanced_banner_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = stringResource(R.string.proxy_advanced_banner_title),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
         InfinityPillButton(
             text = stringResource(R.string.proxy_advanced_sync_action),
             onClick = onSyncManaged,

@@ -50,7 +50,6 @@ import com.promenar.infinity.resources.settings_ia_hybrid_title
 import com.promenar.infinity.resources.settings_ia_kb_settings_title
 import com.promenar.infinity.resources.settings_ia_kg_model
 import com.promenar.infinity.resources.settings_ia_model_unset
-import com.promenar.infinity.resources.settings_ia_new_session_footer
 import com.promenar.infinity.resources.settings_ia_new_session_section
 import com.promenar.infinity.resources.settings_ia_rerank
 import com.promenar.infinity.resources.settings_ia_rerank_model
@@ -164,7 +163,6 @@ internal fun KnowledgeBaseSettingsContent(
         ) {
             InfinitySettingsSection(
                 title = stringResource(Res.string.settings_ia_new_session_section),
-                footer = stringResource(Res.string.settings_ia_new_session_footer),
             ) {
                 SettingsToggle(
                     title = stringResource(Res.string.sheet_settings_memory),

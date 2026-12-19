@@ -1,29 +1,42 @@
 package com.promenar.infinity.ui.rag
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_retrieval_strategy_expansion
 import com.promenar.infinity.resources.agent_retrieval_strategy_hyde
 import com.promenar.infinity.resources.agent_retrieval_strategy_label
 import com.promenar.infinity.resources.agent_retrieval_strategy_multi
-import com.promenar.infinity.ui.common.InfinityBottomSheet
-import com.promenar.infinity.ui.common.InfinityOptionItem
-import com.promenar.infinity.ui.common.InfinityPopoverSpec
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinityStepperSetting
-import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.NumericSettingKind
 import com.promenar.infinity.ui.common.NumericSettingSpec
-import com.promenar.infinity.ui.common.infinityPopoverAnchor
-import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
+import com.promenar.infinity.ui.common.infinityMenuHost
 import org.jetbrains.compose.resources.stringResource
 
 /** 检索设置页共用的步进、策略选择与数值规格，全局“调试与高级”与智能体检索页都在用。 */
@@ -56,44 +69,75 @@ internal fun RetrievalStrategySetting(
     onValueChange: (String) -> Unit,
     enabled: Boolean = true,
 ) {
-    var showPicker by remember { mutableStateOf(false) }
-    val anchor = rememberInfinityPopoverAnchor()
+    var menuOpen by remember { mutableStateOf(false) }
     val options = listOf(
         "hyde" to stringResource(Res.string.agent_retrieval_strategy_hyde),
         "multi-query" to stringResource(Res.string.agent_retrieval_strategy_multi),
         "expansion" to stringResource(Res.string.agent_retrieval_strategy_expansion),
     )
-    InfinityValueRow(
+    val currentLabel = options.firstOrNull { it.first == strategy }?.second ?: strategy
+    val effectiveExpanded = menuOpen && enabled
+    // 3 项闭合检索增强策略采用行尾贴合下拉选单，点选即生效关闭。
+    InfinitySettingsItem(
         title = stringResource(Res.string.agent_retrieval_strategy_label),
-        value = options.firstOrNull { it.first == strategy }?.second ?: strategy,
-        onClick = { if (!anchor.consumeRecentDismiss()) showPicker = true },
-        modifier = Modifier.infinityPopoverAnchor(anchor),
+        onClick = { menuOpen = true },
         enabled = enabled,
-    )
-    InfinityBottomSheet(
-        show = showPicker,
-        scrollContent = true,
-        onDismiss = { showPicker = false },
-        title = stringResource(Res.string.agent_retrieval_strategy_label),
-        popover = InfinityPopoverSpec(anchor),
-    ) {
-        options.forEach { (id, label) ->
-            val icon = when (id) {
-                "hyde" -> Icons.Rounded.Psychology
-                "multi-query" -> Icons.Rounded.Hub
-                else -> Icons.Rounded.AutoAwesome
+        modifier = Modifier
+            .infinityMenuHost(active = effectiveExpanded)
+            .semantics { stateDescription = currentLabel },
+        trailingContent = {
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                        Text(
+                            text = currentLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                InfinityDropdownMenu(
+                    expanded = effectiveExpanded,
+                    onDismissRequest = { menuOpen = false },
+                    alignToAnchorEnd = true,
+                ) {
+                    options.forEach { (id, label) ->
+                        val icon = when (id) {
+                            "hyde" -> Icons.Rounded.Psychology
+                            "multi-query" -> Icons.Rounded.Hub
+                            else -> Icons.Rounded.AutoAwesome
+                        }
+                        InfinityMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            text = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                            selected = strategy == id,
+                            onClick = {
+                                onValueChange(id)
+                                menuOpen = false
+                            },
+                        )
+                    }
+                }
             }
-            InfinityOptionItem(
-                title = label,
-                icon = icon,
-                selected = strategy == id,
-                onClick = {
-                    onValueChange(id)
-                    showPicker = false
-                },
-            )
-        }
-    }
+        },
+    )
 }
 
 /** 各页保留自身的数值范围和档位；连续参数的 0 步长表示原始无档位滑块。 */

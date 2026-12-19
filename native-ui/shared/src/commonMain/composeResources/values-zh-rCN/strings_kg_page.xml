@@ -17,7 +17,7 @@
     <string name="kg_scope_meta_session">%1$d 轮 · %2$d 实体</string>
     <string name="kg_select_session">选择会话</string>
     <string name="kg_session_required">尚未选择会话</string>
-    <string name="kg_session_options_empty">暂无会话图谱，可在知识库设置中开启对话抽取</string>
+    <string name="kg_session_options_empty">暂无图谱，可在知识库设置开启</string>
     <string name="kg_session_options_load_failed">会话列表加载失败</string>
     <string name="kg_session_untitled">未命名会话</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->

@@ -212,7 +212,6 @@ import com.promenar.infinity.resources.recording_dialog_manual_kept
 import com.promenar.infinity.resources.recording_dialog_mode_cloud
 import com.promenar.infinity.resources.recording_dialog_mode_local
 import com.promenar.infinity.resources.recording_dialog_mode_raw
-import com.promenar.infinity.resources.recording_dialog_recognize_audio
 import com.promenar.infinity.resources.recording_dialog_recognize_keep
 import com.promenar.infinity.resources.recording_dialog_recognize_replace
 import com.promenar.infinity.resources.recording_dialog_resources
@@ -311,7 +310,6 @@ import com.promenar.infinity.resources.recording_speaker_default
 import com.promenar.infinity.resources.recording_speaker_distinguish
 import com.promenar.infinity.resources.recording_speaker_library
 import com.promenar.infinity.resources.recording_start
-import com.promenar.infinity.resources.recording_start_description
 import com.promenar.infinity.resources.recording_title
 import com.promenar.infinity.resources.recording_today
 import com.promenar.infinity.resources.recording_transcript_actions
@@ -984,7 +982,6 @@ internal fun RecordingContent(
                         )
                     }
                 }
-                RecordingDialogNote(stringResource(Res.string.recording_dialog_recognize_audio))
             }
         }
 
@@ -3326,13 +3323,6 @@ private fun RecordingWorkspaceHistory(
                                         softWrap = false,
                                     )
                                 }
-                            } else {
-                                Text(
-                                    stringResource(Res.string.recording_start_description),
-                                    style = InfinityTypography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.fillMaxWidth(if (wide) .55f else .72f),
-                                )
                             }
                             Spacer(Modifier.height(3.dp))
                             FlowRow(

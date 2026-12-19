@@ -36,7 +36,7 @@
     <string name="sftp_mount_sheet_add_title">Add remote folder (SFTP)</string>
     <string name="sftp_mount_sheet_edit_title">Edit remote folder (SFTP)</string>
     <string name="sftp_mount_section_host">1. Choose SSH host</string>
-    <string name="sftp_mount_section_host_footer">Uses your saved SSH host keys and connection settings.</string>
+    <string name="sftp_mount_section_host_footer">Reuses saved SSH host credentials</string>
     <string name="sftp_mount_no_hosts">No SSH hosts configured yet</string>
     <string name="sftp_mount_no_hosts_desc">Add an SSH host first.</string>
     <string name="sftp_mount_open_ssh_settings">Open SSH settings</string>
@@ -48,7 +48,7 @@
     <string name="sftp_mount_alias_label">Mount alias</string>
     <string name="sftp_mount_alias_supporting">Session path: /mnt/%1$s/</string>
     <string name="sftp_mount_section_permission">3. Access mode</string>
-    <string name="sftp_mount_section_permission_footer">Agent writes always ask first and won\'t overwrite differing files.</string>
+    <string name="sftp_mount_section_permission_footer">Writes require approval; skips conflicting files</string>
     <string name="sftp_mount_mode_readonly_title">Read-only (recommended)</string>
     <string name="sftp_mount_mode_readonly_desc">Browse, preview, and download to workspaces</string>
     <string name="sftp_mount_mode_rw_title">Archivable read-write</string>

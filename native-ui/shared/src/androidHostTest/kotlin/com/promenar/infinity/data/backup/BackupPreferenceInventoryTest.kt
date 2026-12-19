@@ -702,6 +702,7 @@ class BackupPreferenceInventoryTest {
             "local_models_enabled",
             "local_auto_load",
             "local_auto_load_on_startup",
+            "local_idle_unload_minutes",
             "last_local_model",
             "last_local_embedding_model",
             "last_local_rerank_model",

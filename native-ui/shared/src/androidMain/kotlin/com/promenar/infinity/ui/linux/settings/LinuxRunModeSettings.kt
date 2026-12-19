@@ -39,7 +39,6 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 internal fun LinuxDefaultModeSection(selected: SessionRunMode, onSelect: (SessionRunMode) -> Unit, modifier: Modifier = Modifier) {
     InfinitySettingsSection(
         title = stringResource(R.string.linux_run_mode_default_title),
-        footer = stringResource(R.string.linux_run_mode_default_note),
         modifier = modifier,
     ) {
         Column(Modifier.fillMaxWidth().selectableGroup()) {

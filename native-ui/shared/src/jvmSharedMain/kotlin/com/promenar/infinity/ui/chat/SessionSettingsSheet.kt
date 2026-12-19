@@ -88,7 +88,8 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Chat
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.School
@@ -100,6 +101,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -132,7 +134,10 @@ import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -648,9 +653,12 @@ internal fun SessionToolsContent(
     val selectedExecutionMode = ExecutionMode.valueOf(
         com.promenar.infinity.domain.model.ExecutionModeCodec.parseOrWorkspace(executionMode).name,
     )
-    var showModePicker by remember { mutableStateOf(false) }
-    val modePickerAnchor = rememberInfinityPopoverAnchor()
+    var modeMenuOpen by remember { mutableStateOf(false) }
     val toolsEnabled = options.toolsEnabled
+    val executionModeReason = UnavailableReasons.executionModeResource(toolsEnabled)
+    LaunchedEffect(executionModeReason) {
+        if (executionModeReason != null) modeMenuOpen = false
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = 16.dp),
@@ -679,14 +687,82 @@ internal fun SessionToolsContent(
                 onCheckedChange = { onToolToggle("keepWebSearchWhenToolsOff", it) },
                 modifier = Modifier.testTag("session_keep_web_search"),
             )
-            val executionModeReason = UnavailableReasons.executionModeResource(toolsEnabled)
-            InfinityValueRow(
+            val selectedModeLabel = stringResource(selectedExecutionMode.labelResource)
+            val modeMenuActive = modeMenuOpen && executionModeReason == null
+            InfinitySettingsItem(
                 title = stringResource(Res.string.sheet_tool_execution_mode),
-                value = stringResource(selectedExecutionMode.labelResource),
                 subtitle = if (executionModeReason != null) stringResource(executionModeReason) else null,
-                onClick = { if (!modePickerAnchor.consumeRecentDismiss()) showModePicker = true },
+                onClick = { modeMenuOpen = true },
                 enabled = executionModeReason == null,
-                modifier = Modifier.infinityPopoverAnchor(modePickerAnchor).testTag("session_execution_mode_picker"),
+                modifier = Modifier
+                    .infinityMenuHost(active = modeMenuActive)
+                    .semantics { stateDescription = selectedModeLabel }
+                    .testTag("session_execution_mode_picker"),
+                trailingContent = {
+                    // 在行尾贴合展开下拉选单，避免在会话设置弹层内再次弹出底部弹层。
+                    Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = selectedModeLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        InfinityDropdownMenu(
+                            expanded = modeMenuActive,
+                            onDismissRequest = { modeMenuOpen = false },
+                            alignToAnchorEnd = true,
+                        ) {
+                            ExecutionMode.entries.forEach { mode ->
+                                val label = stringResource(mode.labelResource)
+                                val itemTitle = if (mode == ExecutionMode.WORKSPACE) {
+                                    stringResource(Res.string.numeric_default_value, label)
+                                } else {
+                                    label
+                                }
+                                InfinityMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (mode == ExecutionMode.FULL_ACCESS) {
+                                                Icons.Rounded.GppMaybe
+                                            } else {
+                                                Icons.Rounded.VerifiedUser
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    text = {
+                                        Text(
+                                            text = itemTitle,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    selected = mode == selectedExecutionMode,
+                                    modifier = Modifier.testTag("session_execution_mode_${mode.name.lowercase()}"),
+                                    onClick = {
+                                        modeMenuOpen = false
+                                        onExecutionModeChange(mode.name.lowercase())
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
             )
         }
         if (skillsSummary != null) {
@@ -721,25 +797,6 @@ internal fun SessionToolsContent(
                 checked = options.enableTimeInjection,
                 icon = Icons.Rounded.Timer,
                 onCheckedChange = { onToolToggle("timeInjection", it) },
-            )
-        }
-    }
-    InfinityBottomSheet(show = showModePicker, onDismiss = { showModePicker = false },
-        title = stringResource(Res.string.sheet_tool_execution_mode), scrollContent = true,
-        popover = InfinityPopoverSpec(modePickerAnchor)) {
-        ExecutionMode.entries.forEach { mode ->
-            val label = stringResource(mode.labelResource)
-            InfinitySettingsItem(
-                horizontalPadding = 0.dp,
-                title = if (mode == ExecutionMode.WORKSPACE) stringResource(Res.string.numeric_default_value, label) else label,
-                subtitle = stringResource(mode.descriptionResource),
-                role = Role.RadioButton,
-                selected = mode == selectedExecutionMode,
-                modifier = Modifier.testTag("session_execution_mode_${mode.name.lowercase()}"),
-                onClick = { onExecutionModeChange(mode.name.lowercase()); showModePicker = false },
-                trailingContent = {
-                    if (mode == selectedExecutionMode) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
-                },
             )
         }
     }

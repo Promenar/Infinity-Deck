@@ -77,6 +77,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -465,6 +466,7 @@ internal fun WallpaperSettingsScreenContent(
         title = stringResource(Res.string.wallpaper_title),
         onBack = onNavigateBack,
         horizontalContentPadding = 0.dp,
+        maxContentWidth = Dp.Unspecified,
         actions = {
             if (config.isActive) {
                 InfinityButton(

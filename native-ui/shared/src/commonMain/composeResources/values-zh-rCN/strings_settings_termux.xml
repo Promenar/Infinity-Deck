@@ -23,12 +23,12 @@
     <string name="termux_step_complete">已完成</string>
     <string name="termux_step_pending">待配置</string>
     <string name="termux_step_optional">可选</string>
-    <string name="termux_install_description">需 0.109 及以上版本，安装后先打开一次。</string>
+    <string name="termux_install_description">需 0.109+，安装后先打开一次</string>
     <string name="termux_fdroid">F-Droid</string>
     <string name="termux_github">GitHub</string>
-    <string name="termux_external_apps_description">在 Termux 中运行上方命令</string>
+    <string name="termux_external_apps_description">在 Termux 运行上方命令</string>
     <string name="termux_external_apps_verified">诊断已通过</string>
-    <string name="termux_external_apps_unverified">执行后运行诊断确认</string>
+    <string name="termux_external_apps_unverified">执行后点诊断确认</string>
     <string name="termux_request_permission">申请运行命令权限</string>
     <string name="termux_app_details">&brand; 应用详情</string>
     <string name="termux_open_ssh">打开 SSH 主机设置</string>
@@ -38,7 +38,7 @@
     <string name="termux_copy_public_key">复制公钥</string>
     <string name="termux_copy_key_command">复制公钥写入命令</string>
     <string name="termux_background_section">后台运行与子进程限制</string>
-    <string name="termux_background_description">后台中断时请允许两应用后台运行；长任务可启用唤醒锁（更耗电）。</string>
+    <string name="termux_background_description">允许双应用后台运行，唤醒锁更耗电</string>
     <string name="termux_diagnostic_success">诊断通过</string>
     <string name="termux_diagnostic_failure">诊断未通过</string>
     <string name="termux_exit_code">退出码：%1$s</string>

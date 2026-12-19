@@ -63,7 +63,7 @@
     <string name="desktop_sync_manual_connect">Connect</string>
     <string name="desktop_sync_image_no_qr">No valid sync QR code found in the image</string>
     <string name="desktop_sync_clipboard_empty">No QR image or pairing link found in clipboard</string>
-    <string name="desktop_sync_scanner_hint">Point the sender QR at the camera, or import/paste a QR image</string>
+    <string name="desktop_sync_scanner_hint">Show QR to camera, or import/paste image</string>
     <string name="desktop_storage_local_folder">Local folder</string>
     <string name="desktop_storage_local_disk">Local disk</string>
     <string name="desktop_storage_manage_local">Manage local folders</string>

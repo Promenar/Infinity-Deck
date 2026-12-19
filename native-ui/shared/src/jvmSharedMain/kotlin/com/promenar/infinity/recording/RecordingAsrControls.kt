@@ -44,7 +44,6 @@ import com.promenar.infinity.resources.recording_asr_title
 import com.promenar.infinity.resources.recording_cancel
 import com.promenar.infinity.resources.recording_progress_label
 import com.promenar.infinity.resources.recording_refine_active_deferred
-import com.promenar.infinity.resources.recording_refine_active_off
 import com.promenar.infinity.resources.recording_refine_active_realtime
 import com.promenar.infinity.resources.recording_refine_active_uninstalled
 import com.promenar.infinity.resources.recording_refine_degraded_notice
@@ -161,11 +160,13 @@ internal fun RecordingRefineStrategyControls(
             stringResource(Res.string.recording_refine_active_realtime)
         effectiveStrategy == RecordingRefineStrategy.DEFERRED_ONLY ->
             stringResource(Res.string.recording_refine_active_deferred)
-        else -> stringResource(Res.string.recording_refine_active_off)
+        else -> null
     }
+    val lastFootnote = rememberLastNonNull(footnoteText)
     Column(
         Modifier
             .fillMaxWidth()
+            .animateContentSize(InfinityMotion.contentSizeSpec())
             .padding(InfinitySpacing.RowHorizontal),
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
@@ -184,15 +185,23 @@ internal fun RecordingRefineStrategyControls(
             fillWidth = true,
             compact = true,
         )
-        Text(
-            text = footnoteText.keepCjkTailTogether(),
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
-            color = if (isDegradedNotice) {
-                MaterialTheme.infinityDomainColors.warning
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-            },
-        )
+        AnimatedVisibility(
+            visible = !footnoteText.isNullOrBlank(),
+            enter = InfinityMotion.expandIn,
+            exit = InfinityMotion.shrinkOut,
+        ) {
+            lastFootnote?.let { text ->
+                Text(
+                    text = text.keepCjkTailTogether(),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                    color = if (isDegradedNotice) {
+                        MaterialTheme.infinityDomainColors.warning
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    },
+                )
+            }
+        }
     }
 }
 

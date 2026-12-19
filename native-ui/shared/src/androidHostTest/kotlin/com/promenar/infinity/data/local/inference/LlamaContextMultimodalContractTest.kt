@@ -82,7 +82,7 @@ class LlamaContextMultimodalContractTest {
         assertTrue(ingest.contains("mtmd_tokenize("))
         assertTrue(ingest.contains("mtmd_helper_get_n_tokens("))
         assertTrue(ingest.contains("total_tokens >= llama_n_ctx(session->ctx)"))
-        assertTrue(ingest.contains("mtmd_helper_eval_chunks("))
+        assertTrue(ingest.contains("mtmd_helper_eval_chunk_single("))
         assertTrue(ingest.contains("session->n_past = new_n_past"))
 
         val decode = nativeSource.substringAfter("LlamaContext_nativeDecode(")

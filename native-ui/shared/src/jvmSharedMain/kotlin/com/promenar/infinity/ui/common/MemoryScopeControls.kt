@@ -99,25 +99,9 @@ internal fun scopeChoices(resource: ScopeResource): List<ScopeChoice> = if (reso
 }
 
 /**
- * 档位单选面板，选中即关闭。超过 [maxOrdinal] 的档位保留在列表中但不可选，并注明原因，
+ * 档位单选列表；超过 [maxOrdinal] 的档位保留在列表中但不可选，并注明原因，
  * 让用户知道更大的范围存在、由智能体设置限制，可去调高（S7）。
  */
-@Composable
-internal fun ScopePickerSheet(
-    show: Boolean,
-    title: String,
-    resource: ScopeResource,
-    selectedOrdinal: Int,
-    onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit,
-    maxOrdinal: Int = Int.MAX_VALUE,
-    testTagPrefix: String = "scope_${resource.name.lowercase()}",
-) {
-    InfinityBottomSheet(show = show, onDismiss = onDismiss, title = title, scrollContent = true) {
-        ScopeChoiceList(resource, selectedOrdinal, { onSelect(it); onDismiss() }, maxOrdinal, testTagPrefix)
-    }
-}
-
 @Composable
 internal fun ScopeChoiceList(
     resource: ScopeResource,

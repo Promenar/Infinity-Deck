@@ -17,7 +17,7 @@
     <string name="keychain_category_service">Services</string>
     <string name="keychain_empty">No matching entries</string>
     <string name="keychain_footer_backup">Saved in encrypted backups · auto-backup password excluded</string>
-    <string name="keychain_git_footer_ssh">git@ and ssh:// remotes use SSH keys</string>
+    <string name="keychain_git_footer_ssh">Manage SSH remotes under SSH keys</string>
     <string name="keychain_new">New</string>
     <string name="keychain_new_entry">New entry</string>
     <string name="keychain_add_git">Add Git credential</string>

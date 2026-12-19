@@ -71,7 +71,6 @@ import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.state.StoryProjectedField
 import com.promenar.infinity.data.story.state.StoryRuleThresholdBand
 import com.promenar.infinity.data.story.state.StoryRuleWeightedTerm
-import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
 import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateRuleEngine
 import com.promenar.infinity.data.story.state.StoryStateRuleKind
@@ -119,7 +118,6 @@ import com.promenar.infinity.resources.theater_rules_detail_delta_public
 import com.promenar.infinity.resources.theater_rules_detail_disabled
 import com.promenar.infinity.resources.theater_rules_detail_sum
 import com.promenar.infinity.resources.theater_rules_editor_edit_title
-import com.promenar.infinity.resources.theater_rules_editor_hint
 import com.promenar.infinity.resources.theater_rules_editor_new_title
 import com.promenar.infinity.resources.theater_rules_empty
 import com.promenar.infinity.resources.theater_rules_enabled_title
@@ -131,7 +129,6 @@ import com.promenar.infinity.resources.theater_rules_kind_threshold
 import com.promenar.infinity.resources.theater_rules_max_label
 import com.promenar.infinity.resources.theater_rules_min_label
 import com.promenar.infinity.resources.theater_rules_no_eligible_fields
-import com.promenar.infinity.resources.theater_rules_only_present_hint
 import com.promenar.infinity.resources.theater_rules_only_present_title
 import com.promenar.infinity.resources.theater_rules_save_enable
 import com.promenar.infinity.resources.theater_rules_save_update
@@ -1217,14 +1214,6 @@ internal fun TheaterMicroRuleEditorCard(
                 )
             }
 
-            Text(
-                text = stringResource(Res.string.theater_rules_editor_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
             InfinitySegmentedControl(
                 segments = listOf(
                     InfinitySegment(StoryStateRuleKind.PER_PUBLIC_TURN_DELTA, stringResource(Res.string.theater_rules_kind_delta)),
@@ -1338,22 +1327,14 @@ internal fun TheaterMicroRuleEditorCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(Res.string.theater_rules_only_present_title),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.theater_rules_only_present_hint),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                Text(
+                                    text = stringResource(Res.string.theater_rules_only_present_title),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
                                 InfinitySwitch(checked = onlyWhenPresent, onCheckedChange = { onlyWhenPresent = it })
                             }
                         }

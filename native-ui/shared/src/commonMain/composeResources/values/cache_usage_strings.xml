@@ -11,8 +11,8 @@
     <string name="token_cache_title">Input cache</string>
     <string name="token_cache_coverage">Covers %1$s of requests</string>
     <plurals name="token_cache_unreported_requests">
-        <item quantity="one">%1$d request didn't report cache and isn't counted</item>
-        <item quantity="other">%1$d requests didn't report cache and aren't counted</item>
+        <item quantity="one">%1$d request lacks cache data (excluded)</item>
+        <item quantity="other">%1$d requests lack cache data (excluded)</item>
     </plurals>
     <string name="token_cache_none_reported">No cache data from providers</string>
     <string name="token_cache_hit_short">Cache hit %1$s</string>

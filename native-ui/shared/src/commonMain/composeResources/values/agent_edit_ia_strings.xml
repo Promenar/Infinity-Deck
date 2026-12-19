@@ -34,9 +34,9 @@
     <string name="agent_edit_file_access_on_request_desc">Asks first for read-only access</string>
     <string name="agent_edit_file_access_always">Always mounted</string>
     <string name="agent_edit_file_access_always_desc">Automatic read-only access</string>
-    <string name="agent_scope_footer">Sets limits for chats. More retrieval options in %1$s</string>
+    <string name="agent_scope_footer">Session limits; retrieval options in %1$s</string>
     <string name="agent_scope_footer_link">Knowledge base settings</string>
-    <string name="agent_edit_scheme_shared_footer">Changes apply everywhere this preset is used</string>
+    <string name="agent_edit_scheme_shared_footer">Changes affect all chats using this preset</string>
     <plurals name="agent_delete_message_sessions">
         <item quantity="one">Closes %1$d chat and deletes the agent. This can't be undone</item>
         <item quantity="other">Closes %1$d chats and deletes the agent. This can't be undone</item>

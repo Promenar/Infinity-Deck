@@ -36,7 +36,6 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_skills_files_count
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.permanent_delete_skill_message
-import com.promenar.infinity.resources.runtime_guide_builtin_footer
 import com.promenar.infinity.resources.runtime_guide_section_builtin
 import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.resources.skills_runtime_acknowledge
@@ -437,7 +436,7 @@ fun BuiltinSkillsSection(skills: List<DiscoveredSkill>, actions: SkillCatalogAct
     if (skills.isEmpty()) return
     SkillScopeSection(
         title = stringResource(Res.string.runtime_guide_section_builtin),
-        footer = stringResource(Res.string.runtime_guide_builtin_footer),
+        footer = null,
         skills = skills,
         emptyMessage = "",
         actions = actions,

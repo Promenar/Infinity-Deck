@@ -52,7 +52,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -120,7 +119,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
-import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.portraitManifest
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
@@ -202,11 +200,9 @@ import com.promenar.infinity.resources.theater_follow_system_chat_model
 import com.promenar.infinity.resources.theater_follow_system_speech_model
 import com.promenar.infinity.resources.theater_global_chat_model
 import com.promenar.infinity.resources.theater_global_host_model
-import com.promenar.infinity.resources.theater_global_models_footer
 import com.promenar.infinity.resources.theater_global_models_section
 import com.promenar.infinity.resources.theater_global_portrait_mode
 import com.promenar.infinity.resources.theater_global_speech_model
-import com.promenar.infinity.resources.theater_hub_add_hint
 import com.promenar.infinity.resources.theater_hub_generating_badge
 import com.promenar.infinity.resources.theater_hub_generating_generic
 import com.promenar.infinity.resources.theater_import_confirm
@@ -1074,11 +1070,6 @@ private fun TheaterRoomsListPane(
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
-                        Text(
-                            text = stringResource(Res.string.theater_hub_add_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
@@ -1861,7 +1852,6 @@ private fun TheaterSetupListPane(
         item(key = "theater-global-models") {
             InfinitySettingsSection(
                 title = stringResource(Res.string.theater_global_models_section),
-                footer = stringResource(Res.string.theater_global_models_footer),
                 bottomSpacing = 0.dp,
             ) {
                 TheaterSelectRow(

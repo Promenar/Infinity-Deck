@@ -72,9 +72,7 @@ import com.promenar.infinity.resources.settings_retrieval_data_section
 import com.promenar.infinity.resources.shared_btn_retry
 import com.promenar.infinity.resources.token_7day_trend
 import com.promenar.infinity.resources.token_by_model
-import com.promenar.infinity.resources.token_by_model_footer
 import com.promenar.infinity.resources.token_by_provider
-import com.promenar.infinity.resources.token_by_provider_footer
 import com.promenar.infinity.resources.token_cache_coverage
 import com.promenar.infinity.resources.token_cache_hit_short
 import com.promenar.infinity.resources.token_cache_none_reported
@@ -325,8 +323,6 @@ internal fun TokenUsageScreenContent(
                 if (state.providerBreakdown.isNotEmpty()) {
                     InfinitySettingsSection(
                         title = stringResource(Res.string.token_by_provider),
-                        footer = stringResource(Res.string.token_by_provider_footer),
-                        typographicFooter = true,
                     ) {
                         state.providerBreakdown.forEachIndexed { index, provider ->
                             ProviderBreakdownRow(
@@ -348,11 +344,6 @@ internal fun TokenUsageScreenContent(
                         stringResource(Res.string.token_by_model),
                         activeProviderName,
                     )
-                    val modelFooter = if (onSaveCustomPricing != null) {
-                        stringResource(Res.string.token_by_model_footer)
-                    } else {
-                        null
-                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -381,10 +372,7 @@ internal fun TokenUsageScreenContent(
                             )
                         }
                     }
-                    InfinitySettingsGroup(
-                        footer = modelFooter,
-                        typographicFooter = true,
-                    ) {
+                    InfinitySettingsGroup {
                         state.modelBreakdown.forEachIndexed { index, model ->
                             val editable = onSaveCustomPricing != null &&
                                 model.modelId != KgUsageStore.OTHER_MODEL_ID

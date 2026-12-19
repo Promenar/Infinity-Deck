@@ -17,7 +17,7 @@
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="branch_worktree_line">基于 %1$s · %2$s</string>
     <string name="branch_worktree_reason">建议理由：%1$s%2$s</string>
-    <string name="branch_worktree_approve_note">批准后将创建独立分支目录。</string>
+    <string name="branch_worktree_approve_note">批准后将创建独立分支目录</string>
     <string name="branch_plan_steps">工作步骤</string>
     <string name="branch_plan_exclusions">不做</string>
     <string name="branch_plan_communication">沟通约定</string>

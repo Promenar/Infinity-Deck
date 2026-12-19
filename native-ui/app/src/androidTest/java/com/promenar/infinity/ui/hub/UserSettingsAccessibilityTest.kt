@@ -411,28 +411,31 @@ class UserSettingsAccessibilityTest {
     }
 
     @Test
-    fun languageOptionExposesRadioButtonSelectionAnd48DpTarget() {
-        val selected = AtomicBoolean(false)
+    fun languageDropdownMenuExposesSelectionAndTriggersCallback() {
+        val selected = AtomicReference<String?>(null)
 
         rule.setContent {
             InfinityTheme {
-                LanguageOption(
-                    label = "中文",
-                    isSelected = true,
-                    onSelect = { selected.set(true) },
-                )
+                Box {
+                    LanguageDropdownMenu(
+                        expanded = true,
+                        currentLanguage = "zh",
+                        onSelect = { selected.set(it) },
+                        onDismissRequest = {},
+                    )
+                }
             }
         }
 
-        rule.onNodeWithText("中文")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        rule.onNodeWithTag("settings_language_zh")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assertIsSelected()
             .assertHasClickAction()
-            .assertHeightIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(44.dp)
             .performClick()
 
         rule.waitForIdle()
-        com.google.common.truth.Truth.assertThat(selected.get()).isTrue()
+        com.google.common.truth.Truth.assertThat(selected.get()).isEqualTo("zh")
     }
 
     @Test

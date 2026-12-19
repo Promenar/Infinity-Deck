@@ -32,9 +32,9 @@
     <string name="agent_edit_file_access_on_request_desc">需要时先征得你同意（只读）</string>
     <string name="agent_edit_file_access_always">始终挂载</string>
     <string name="agent_edit_file_access_always_desc">新会话自动允许只读访问</string>
-    <string name="agent_scope_footer">此处设为会话上限，详细检索参数见%1$s</string>
+    <string name="agent_scope_footer">上限设置，检索参数见%1$s</string>
     <string name="agent_scope_footer_link">知识库设置</string>
-    <string name="agent_edit_scheme_shared_footer">修改方案会同步影响所有使用它的会话</string>
+    <string name="agent_edit_scheme_shared_footer">修改会同步影响使用该方案的会话</string>
     <plurals name="agent_delete_message_sessions">
         <item quantity="other">将关闭 %d 个会话并删除智能体，无法撤销</item>
     </plurals>

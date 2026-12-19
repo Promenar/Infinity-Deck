@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -168,7 +169,7 @@ import com.promenar.infinity.resources.shot_plan_overflow
 import com.promenar.infinity.resources.shot_plan_unlocked
 import org.jetbrains.compose.resources.stringResource
 
-private enum class PlanningSheet { MODE, CHANNEL, LOOK }
+private enum class PlanningSheet { CHANNEL, LOOK }
 private enum class PlanningDialog { PROMPT, RECOMPILE, CONTENT }
 
 /**
@@ -273,6 +274,7 @@ internal fun ProductionShotDetail(
     val sceneReviewTarget = ReviewTarget.scene(episodeId, location.scene.code)
     var sceneReviewOpen by rememberSaveable(episodeId, location.scene.code) { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<PlanningSheet?>(null) }
+    var modeMenuOpen by remember { mutableStateOf(false) }
     var specsExpanded by rememberSaveable(episodeId, shot.code) { mutableStateOf(false) }
     var lookCharacter by remember { mutableStateOf<String?>(null) }
     var localBusy by remember { mutableStateOf(false) }
@@ -285,6 +287,9 @@ internal fun ProductionShotDetail(
     val failed = stringResource(Res.string.production_panel_action_failed)
     val noPlanner = stringResource(Res.string.p2_planner_unavailable)
     val working = busy || localBusy || loading
+    LaunchedEffect(working) {
+        if (working) modeMenuOpen = false
+    }
     val comfyWorkflows by produceState<List<com.promenar.infinity.domain.mediagen.ComfyWorkflowState>>(emptyList(), services.comfyRepository) {
         val repo = services.comfyRepository
         if (repo == null) value = emptyList() else repo.observeEffectiveWorkflows().collect { value = it }
@@ -536,7 +541,66 @@ internal fun ProductionShotDetail(
                             stringResource(Res.string.p2_channel_mode),
                             modifier = Modifier.animateContentSize(InfinityMotion.contentSizeSpec()),
                         ) {
-                            ProductionRow(stringResource(Res.string.p2_mode), value = shot.mode.label(), enabled = !working, onClick = { sheet = PlanningSheet.MODE })
+                            val modeLabel = shot.mode.label()
+                            val modeMenuActive = modeMenuOpen && !working
+                            // 5 项闭合拍摄模式枚举采用行尾贴合下拉选单，点选即切换关闭。
+                            ProductionRow(
+                                title = stringResource(Res.string.p2_mode),
+                                chevron = false,
+                                enabled = !working,
+                                modifier = Modifier
+                                    .infinityMenuHost(active = modeMenuActive)
+                                    .semantics { stateDescription = modeLabel },
+                                trailing = {
+                                    Box {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                                                Text(
+                                                    text = modeLabel,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.ExpandMore,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        InfinityDropdownMenu(
+                                            expanded = modeMenuActive,
+                                            onDismissRequest = { modeMenuOpen = false },
+                                            alignToAnchorEnd = true,
+                                        ) {
+                                            ShotMode.entries.forEach { mode ->
+                                                val label = mode.label()
+                                                InfinityMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = label,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    },
+                                                    selected = mode == shot.mode,
+                                                    onClick = {
+                                                        modeMenuOpen = false
+                                                        onRun(modeSelectionAction(location, mode, channels, channelOrder))
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                onClick = { modeMenuOpen = true },
+                            )
                             ProductionRow(stringResource(Res.string.p2_channel), valueSegments = channelName + listOfNotNull(defaultLabel), enabled = !working, onClick = { sheet = PlanningSheet.CHANNEL })
                             AnimatedVisibility(
                                 visible = noChannel && (!loading || preview != null || services.planner == null),
@@ -772,7 +836,6 @@ internal fun ProductionShotDetail(
         }
     }
     when (sheet) {
-        PlanningSheet.MODE -> ProductionOptionSheet(stringResource(Res.string.p2_mode), ShotMode.entries.map { it to it.label() }, shot.mode, { sheet = null }) { onRun(modeSelectionAction(location, it, channels, channelOrder)) }
         PlanningSheet.CHANNEL -> {
             val choices = channelChoices(channels, channelOrder, shot.mode)
             val cloudChoices = choices.filterNot { it.id.startsWith("comfy:") }

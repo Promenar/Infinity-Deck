@@ -45,7 +45,7 @@
     <string name="provider_form_group_provider">Provider</string>
     <string name="provider_form_group_interface">Interface &amp; Channel</string>
     <string name="provider_form_group_credentials">Credentials</string>
-    <string name="provider_form_credentials_footer">Keys are encrypted on this device only.</string>
+    <string name="provider_form_credentials_footer">Keys are encrypted on this device only</string>
     <string name="provider_form_group_advanced">Advanced</string>
     <string name="provider_form_session_header_description">Send session ID to improve cache hits</string>
     <string name="provider_form_connection_ok">Connection OK</string>

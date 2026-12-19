@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -48,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +87,6 @@ import com.promenar.infinity.resources.theater_header_bg_failed
 import com.promenar.infinity.resources.theater_header_bg_running
 import com.promenar.infinity.resources.theater_scenario_act_hint
 import com.promenar.infinity.resources.theater_scenario_act_label
-import com.promenar.infinity.resources.theater_scenario_dialog_subtitle
 import com.promenar.infinity.resources.theater_scenario_dialog_title
 import com.promenar.infinity.resources.theater_scenario_gm_section
 import com.promenar.infinity.resources.theater_scenario_premise_label
@@ -741,19 +738,13 @@ internal fun TheaterScenarioEditorDialog(
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(Res.string.theater_scenario_dialog_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(Res.string.theater_scenario_dialog_subtitle),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = stringResource(Res.string.theater_scenario_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
                     InfinityIconButton(
                         onClick = onDismiss,
                         variant = InfinityIconButtonVariant.Ghost,

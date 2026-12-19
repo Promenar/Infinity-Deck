@@ -153,10 +153,8 @@ import com.promenar.infinity.resources.theater_relations_legend_hostile
 import com.promenar.infinity.resources.theater_relations_legend_secret
 import com.promenar.infinity.resources.theater_relations_legend_trust
 import com.promenar.infinity.resources.theater_relations_list_badge
-import com.promenar.infinity.resources.theater_relations_list_hint
 import com.promenar.infinity.resources.theater_relations_locked_hint
 import com.promenar.infinity.resources.theater_relations_matrix_badge
-import com.promenar.infinity.resources.theater_relations_matrix_hint
 import com.promenar.infinity.resources.theater_relations_row_to_col
 import com.promenar.infinity.resources.theater_relations_secret_badge
 import com.promenar.infinity.resources.theater_relations_title
@@ -896,19 +894,15 @@ internal fun TheaterRelationsSection(
                         )
                     }
                 }
-                Text(
-                    text = stringResource(
-                        when {
-                            isSpoilerLocked -> Res.string.theater_relations_locked_hint
-                            useMatrix -> Res.string.theater_relations_matrix_hint
-                            else -> Res.string.theater_relations_list_hint
-                        },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (isSpoilerLocked) {
+                    Text(
+                        text = stringResource(Res.string.theater_relations_locked_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (canEdit) {
                 TheaterEvolutionPillButton(

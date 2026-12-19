@@ -46,7 +46,7 @@
     <string name="settings_ia_hybrid_title">混合搜索</string>
     <string name="settings_ia_hybrid_desc">结合语义与关键词查找</string>
     <string name="settings_ia_rewrite_title">查询改写</string>
-    <string name="settings_ia_retrieval_footer_custom">已在调试与高级中自定义，选择档位可恢复</string>
+    <string name="settings_ia_retrieval_footer_custom">已自定义参数，点选档位可恢复</string>
     <string name="settings_ia_embedding_model">嵌入模型</string>
     <string name="settings_ia_rerank_model">重排模型</string>
     <string name="settings_ia_kg_model">图谱抽取模型</string>
@@ -57,16 +57,16 @@
     <string name="settings_ia_models_footer">嵌入与重排模型在默认模型中设置</string>
     <string name="settings_ia_extraction_section">每轮抽取</string>
     <string name="settings_ia_extra_call">每轮额外调用一次模型</string>
-    <string name="settings_ia_extraction_footer">每项每轮回复后额外调用一次模型；事件与状态需开启对话记忆</string>
+    <string name="settings_ia_extraction_footer">每项每轮将额外调用一次模型</string>
 
     <!-- 知识图谱 -->
     <plurals name="settings_ia_kg_entities">
         <item quantity="other">%1$d 个实体</item>
     </plurals>
     <string name="settings_ia_kg_budget_section">文档抽取预算</string>
-    <string name="settings_ia_kg_budget_footer">按单篇文档计算，超出阈值前会先确认</string>
+    <string name="settings_ia_kg_budget_footer">按单篇计算，超阈值前先确认</string>
     <string name="settings_ia_kg_window_section">抽取窗口</string>
-    <string name="settings_ia_kg_window_footer">单次分段越大，模型调用越少；补抽会增加调用次数</string>
+    <string name="settings_ia_kg_window_footer">分段越大调用越少，补抽增加调用</string>
     <string name="settings_ia_kg_extraction_model">抽取模型</string>
     <string name="settings_ia_kg_more">抽取超时与提示词</string>
     <string name="settings_ia_kg_more_desc">在调试与高级中调整</string>
@@ -151,7 +151,7 @@
     <string name="settings_ia_doc_scope_workspace_desc">本会话工作区中的文件</string>
     <string name="settings_ia_doc_scope_kb">工作区与知识库</string>
     <string name="settings_ia_doc_scope_kb_desc">另含知识库中的文档</string>
-    <string name="settings_ia_scope_footer">范围上限与新会话默认在%1$s中调整。</string>
+    <string name="settings_ia_scope_footer">上限与默认请在%1$s调整</string>
     <string name="settings_ia_scope_footer_link">智能体设置</string>
     <string name="settings_ia_scope_above_cap">超出智能体上限，在智能体设置中调高</string>
     <string name="settings_ia_message_font">消息字号</string>

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.promenar.infinity.data.local.inference.LlamaContext
 import com.promenar.infinity.data.local.inference.LocalHardwareProfile
 import com.promenar.infinity.data.local.inference.LocalHardwareSnapshot
+import com.promenar.infinity.data.local.inference.LocalIdleUnloadTimeout
 import com.promenar.infinity.data.local.inference.LocalModelOverride
 import com.promenar.infinity.data.local.inference.LocalModelRevision
 import com.promenar.infinity.data.local.inference.ModelDownloader
@@ -96,6 +97,9 @@ internal class DesktopLocalModelsViewModel(
 
     private val _autoLoadOnStartup = MutableStateFlow(slotStore.readAutoLoadOnStartup())
     val autoLoadOnStartup: StateFlow<Boolean> = _autoLoadOnStartup.asStateFlow()
+
+    private val _idleUnloadTimeout = MutableStateFlow(slotStore.readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_DESKTOP))
+    val idleUnloadTimeout: StateFlow<LocalIdleUnloadTimeout> = _idleUnloadTimeout.asStateFlow()
 
     private val _availableModels = MutableStateFlow<List<StoredModel>>(emptyList())
     val availableModels: StateFlow<List<StoredModel>> = _availableModels.asStateFlow()
@@ -500,6 +504,12 @@ internal class DesktopLocalModelsViewModel(
     fun setAutoLoadOnStartup(enabled: Boolean) {
         slotStore.writeAutoLoadOnStartup(enabled)
         _autoLoadOnStartup.value = enabled
+    }
+
+    fun setIdleUnloadTimeout(timeout: LocalIdleUnloadTimeout) {
+        slotStore.writeIdleUnloadTimeout(timeout)
+        _idleUnloadTimeout.value = timeout
+        engine.setIdleUnloadTimeoutMillis(timeout.timeoutMillis)
     }
 
     fun setEngineEnabled(enabled: Boolean) {

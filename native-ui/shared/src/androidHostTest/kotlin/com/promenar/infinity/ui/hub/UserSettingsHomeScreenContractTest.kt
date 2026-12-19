@@ -209,17 +209,31 @@ class UserSettingsHomeScreenContractTest {
     }
 
     @Test
-    fun `个人资料面板有头像时才提供切换，并按有无头像区分设置与更换`() {
-        val sheet = screenSource.substringAfter("private fun ProfileMenuSheet(")
-            .substringBefore("internal fun LanguageOption(")
-        assertThat(sheet).contains("if (hasAvatar)")
-        assertThat(sheet).contains("SETTINGS_PROFILE_DISPLAY_TOGGLE")
-        assertThat(sheet).contains("if (showsBrand) Res.string.settings_profile_show_avatar else Res.string.settings_profile_show_brand")
-        assertThat(sheet).contains("if (hasAvatar) Res.string.settings_profile_change_avatar else Res.string.settings_profile_set_avatar")
-        assertThat(sheet).contains("Res.string.settings_edit_name")
-        val route = screenSource.substringAfter("ProfileMenuSheet(\n            hasAvatar")
+    fun `个人资料与语言选择采用轻量下拉选单并保留有头像切换语义`() {
+        val profileMenu = screenSource.substringAfter("private fun ProfileActionsDropdownMenu(")
+        assertThat(profileMenu).contains("InfinityDropdownMenu(")
+        assertThat(profileMenu).contains("alignToAnchorEnd = true")
+        assertThat(profileMenu).contains("InfinityMenuItem(")
+        assertThat(profileMenu).contains("if (hasAvatar)")
+        assertThat(profileMenu).contains("SETTINGS_PROFILE_DISPLAY_TOGGLE")
+        assertThat(profileMenu).contains("if (showsBrand) Res.string.settings_profile_show_avatar")
+        assertThat(profileMenu).contains("else Res.string.settings_profile_show_brand")
+        assertThat(profileMenu).contains("if (hasAvatar) Res.string.settings_profile_change_avatar")
+        assertThat(profileMenu).contains("else Res.string.settings_profile_set_avatar")
+        assertThat(profileMenu).contains("Res.string.settings_edit_name")
+        val contentMenuCall = screenSource.substringAfter("ProfileActionsDropdownMenu(\n                            expanded")
             .substringBefore("onSetAvatar")
-        assertThat(route).contains("actions.onToggleProfileDisplay()")
+        assertThat(contentMenuCall).contains("actions.onToggleProfileDisplay()")
+
+        val languageRow = screenSource.substringAfter("private fun LanguageSettingDropdownRow(")
+            .substringBefore("private fun ProfileActionsDropdownMenu(")
+        assertThat(languageRow).contains("infinityMenuHost(active = expanded)")
+        assertThat(languageRow).contains("Icons.Rounded.ExpandMore")
+        assertThat(languageRow).contains("InfinityDropdownMenu(")
+        assertThat(languageRow).contains("alignToAnchorEnd = true")
+        assertThat(languageRow).contains("InfinityMenuItem(")
+        assertThat(screenSource).doesNotContain("fun ProfileMenuSheet(")
+        assertThat(screenSource).doesNotContain("fun LanguageSelectorSheet(")
     }
 
     @Test

@@ -65,7 +65,6 @@ import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.state.StateOperation
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.state_add_item
-import com.promenar.infinity.resources.state_board_edit_note
 import com.promenar.infinity.resources.state_board_empty_value
 import com.promenar.infinity.resources.state_board_field_count
 import com.promenar.infinity.resources.state_board_maintained_by_agent
@@ -307,13 +306,16 @@ fun StateBoardDetails(
                 Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
-        HorizontalDivider(color = dividerColor)
-        Text(
-            text = stringResource(if (manual.isNotEmpty()) Res.string.state_board_manual_note else Res.string.state_board_edit_note),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        )
+        // 仅在存在手动改写时提示生效优先级，未编辑态不展示冗余操作教导。
+        if (manual.isNotEmpty()) {
+            HorizontalDivider(color = dividerColor)
+            Text(
+                text = stringResource(Res.string.state_board_manual_note),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
     }
 }
 

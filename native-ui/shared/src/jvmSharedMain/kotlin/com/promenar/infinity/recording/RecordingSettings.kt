@@ -57,7 +57,6 @@ import com.promenar.infinity.resources.recording_archive_disabled_sub
 import com.promenar.infinity.resources.recording_archive_estimate_disabled
 import com.promenar.infinity.resources.recording_archive_estimate_keep
 import com.promenar.infinity.resources.recording_archive_estimate_replace
-import com.promenar.infinity.resources.recording_archive_footer
 import com.promenar.infinity.resources.recording_archive_keep_pcm
 import com.promenar.infinity.resources.recording_archive_keep_pcm_sub
 import com.promenar.infinity.resources.recording_archive_replace_pcm
@@ -74,7 +73,6 @@ import com.promenar.infinity.resources.recording_local_model_badge_light
 import com.promenar.infinity.resources.recording_local_model_badge_recommended
 import com.promenar.infinity.resources.recording_local_model_manage
 import com.promenar.infinity.resources.recording_local_model_manage_desc
-import com.promenar.infinity.resources.recording_local_model_selector_footer
 import com.promenar.infinity.resources.recording_local_model_selector_title
 import com.promenar.infinity.resources.recording_local_unavailable
 import com.promenar.infinity.resources.recording_mode_auto
@@ -382,7 +380,6 @@ internal fun RecordingArchivePolicySection(
     InfinitySettingsSection(
         title = stringResource(Res.string.recording_archive_section),
         trailingHeader = stringResource(Res.string.recording_archive_section_meta),
-        footer = stringResource(Res.string.recording_archive_footer),
     ) {
         Column(Modifier.selectableGroup()) {
             val options = listOf(
@@ -560,7 +557,6 @@ private fun RecordingLocalModelPickerScreen(
             item(key = "local_model_options") {
                 InfinitySettingsSection(
                     title = stringResource(Res.string.recording_local_model_selector_title),
-                    footer = stringResource(Res.string.recording_local_model_selector_footer),
                     typographicFooter = true,
                 ) {
                     Column(Modifier.selectableGroup()) {

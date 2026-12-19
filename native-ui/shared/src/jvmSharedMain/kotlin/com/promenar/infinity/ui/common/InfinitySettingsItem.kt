@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.breakableIdentifier
 
@@ -144,19 +145,21 @@ internal fun InfinitySettingsRowLayout(
 ) {
     val segments = subtitleSegments?.filter(String::isNotBlank)?.takeIf { it.isNotEmpty() }
     val hasSubtitle = subtitle != null || segments != null || subtitleContent != null
-    // 同组有双行/多行副标题项时，其余项同步按统一行高排版，避免同组行高参差。
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    // 同组有双行/多行副标题项时，其余项同步按统一行高排版，避免同组行高参差；桌面端适度收紧键鼠行高，触控端维持标准触控热区。
     val rowHeight = uniformRowMinHeight(
         hasSubtitle = hasSubtitle,
-        singleLine = InfinitySpacing.RowSingleLineHeight,
-        twoLine = InfinitySpacing.RowTwoLineHeight,
+        singleLine = if (isDesktop) 44.dp else InfinitySpacing.RowSingleLineHeight,
+        twoLine = if (isDesktop) 56.dp else InfinitySpacing.RowTwoLineHeight,
         multiLineSubtitle = hasSubtitle && subtitleMaxLines > 1,
     )
+    val verticalPad = if (!hasSubtitle) 0.dp else if (isDesktop) 10.dp else InfinitySpacing.RowTwoLineVertical
     BoxWithConstraints(modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.38f)) {
         val trailingMaxWidth = maxWidth * trailingMaxWidthFraction
         Row(
             Modifier.fillMaxWidth()
                 .then(rowHeight)
-                .padding(horizontal = horizontalPadding, vertical = if (!hasSubtitle) 0.dp else InfinitySpacing.RowTwoLineVertical),
+                .padding(horizontal = horizontalPadding, vertical = verticalPad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null || leadingContent != null || leadingSpacer) {

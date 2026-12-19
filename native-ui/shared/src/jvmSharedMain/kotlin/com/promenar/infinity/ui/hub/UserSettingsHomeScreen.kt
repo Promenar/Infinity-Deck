@@ -5,9 +5,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountTree
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
@@ -68,7 +73,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -175,9 +182,9 @@ import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.chat.LedMorphWordmark
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
-import com.promenar.infinity.ui.common.InfinityOptionIconBadge
-import com.promenar.infinity.ui.common.InfinityOptionItem
 import com.promenar.infinity.ui.common.InfinityPopoverAlign
 import com.promenar.infinity.ui.common.InfinityPopoverAnchor
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
@@ -188,9 +195,11 @@ import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTextField
-import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.LocalSettingsMasterSidebarCompact
 import com.promenar.infinity.ui.common.dimOnPress
+import com.promenar.infinity.ui.common.infinityMenuHost
+import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
@@ -377,10 +386,8 @@ internal fun UserSettingsHomeScreenRoute(
 ) {
     var showNameEditor by remember { mutableStateOf(false) }
     var showProfileMenu by remember { mutableStateOf(false) }
-    val profileAnchor = rememberInfinityPopoverAnchor()
     var editingName by remember { mutableStateOf(state.userName) }
-    var showLanguageDialog by remember { mutableStateOf(false) }
-    val languageAnchor = rememberInfinityPopoverAnchor()
+    var showLanguageMenu by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     val aboutAnchor = rememberInfinityPopoverAnchor()
 
@@ -392,8 +399,7 @@ internal fun UserSettingsHomeScreenRoute(
             showNameEditor = true
         },
         onToggleProfileDisplay = onToggleProfileDisplay,
-        onOpenProfileMenu = { if (!profileAnchor.consumeRecentDismiss()) showProfileMenu = true },
-        onShowLanguageDialog = { if (!languageAnchor.consumeRecentDismiss()) showLanguageDialog = true },
+        onSelectLanguage = onSelectLanguage,
         onNavigateToSecondary = onNavigateToSecondary,
         onAboutClick = { if (!aboutAnchor.consumeRecentDismiss()) showAbout = true },
         onOpenGithub = { onOpenExternalUrl(repositoryUrl) },
@@ -401,16 +407,16 @@ internal fun UserSettingsHomeScreenRoute(
         onExportDiagnostics = onExportDiagnostics,
     )
 
-    val settingsOverlayOpen = showProfileMenu || showNameEditor || showLanguageDialog || showAbout
+    val settingsOverlayOpen = showProfileMenu || showNameEditor || showLanguageMenu || showAbout
     CompositionLocalProvider(
         LocalMotionPaused provides (settingsOverlayOpen || LocalMotionPaused.current),
     ) {
         UserSettingsHomeScreenContent(
             state = state,
             actions = actions,
-            languageAnchor = languageAnchor,
             aboutAnchor = aboutAnchor,
-            profileAnchor = profileAnchor,
+            onProfileMenuExpandedChange = { showProfileMenu = it },
+            onLanguageMenuExpandedChange = { showLanguageMenu = it },
             environmentSectionSlot = environmentSectionSlot,
         )
     }
@@ -447,27 +453,6 @@ internal fun UserSettingsHomeScreenRoute(
         )
     }
 
-    if (showProfileMenu) {
-        ProfileMenuSheet(
-            hasAvatar = state.userAvatar != null,
-            showsBrand = state.profileShowsBrand,
-            onToggleDisplay = {
-                showProfileMenu = false
-                actions.onToggleProfileDisplay()
-            },
-            onSetAvatar = {
-                showProfileMenu = false
-                actions.onChangeAvatar()
-            },
-            onEditName = {
-                showProfileMenu = false
-                actions.onEditName()
-            },
-            onDismiss = { showProfileMenu = false },
-            popover = InfinityPopoverSpec(profileAnchor, align = InfinityPopoverAlign.Auto),
-        )
-    }
-
     if (showNameEditor) {
         NameEditDialog(
             currentName = editingName,
@@ -476,18 +461,6 @@ internal fun UserSettingsHomeScreenRoute(
                 onSaveUserName(it)
                 showNameEditor = false
             },
-        )
-    }
-
-    if (showLanguageDialog) {
-        LanguageSelectorSheet(
-            currentLanguage = state.language,
-            onSelect = { lang ->
-                onSelectLanguage(lang)
-                showLanguageDialog = false
-            },
-            onDismiss = { showLanguageDialog = false },
-            popover = InfinityPopoverSpec(languageAnchor, align = InfinityPopoverAlign.Auto),
         )
     }
 }
@@ -520,6 +493,7 @@ internal data class UserSettingsHomeScreenActions(
     val onToggleProfileDisplay: () -> Unit = {},
     val onOpenProfileMenu: () -> Unit = {},
     val onShowLanguageDialog: () -> Unit = {},
+    val onSelectLanguage: (String) -> Unit = {},
     val onNavigateToSecondary: (String) -> Unit = {},
     val onAboutClick: () -> Unit = {},
     val onOpenGithub: () -> Unit = {},
@@ -540,16 +514,27 @@ internal expect fun ColumnScope.DefaultUserSettingsEnvironmentRows(
 internal fun UserSettingsHomeScreenContent(
     state: UserSettingsHomeScreenState,
     actions: UserSettingsHomeScreenActions,
-    /** 语言行的位置：宽窗口下语言选择贴着该行弹出。 */
-    languageAnchor: InfinityPopoverAnchor? = null,
     /** “关于”行的位置：宽窗口下关于面板贴着该行弹出。 */
     aboutAnchor: InfinityPopoverAnchor? = null,
-    /** 个人区的位置：宽窗口下个人资料菜单贴着顶部名片/字标弹出。 */
-    profileAnchor: InfinityPopoverAnchor? = null,
+    /** 个人资料快捷菜单展开状态回调，供外层在菜单开启时暂停背景动效。 */
+    onProfileMenuExpandedChange: (Boolean) -> Unit = {},
+    /** 界面语言下拉菜单展开状态回调，供外层在菜单开启时暂停背景动效。 */
+    onLanguageMenuExpandedChange: (Boolean) -> Unit = {},
     /** 执行环境与连接分组插槽：由平台宿主流入实时连接状态，未传入时回退至平台默认条目。 */
     environmentSectionSlot: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val capabilities = LocalPlatformCapabilities.current
+    val compactSidebar = LocalSettingsMasterSidebarCompact.current
+    var profileMenuOpen by remember { mutableStateOf(false) }
+    var languageMenuOpen by remember { mutableStateOf(false) }
+    fun setProfileMenuOpen(open: Boolean) {
+        profileMenuOpen = open
+        onProfileMenuExpandedChange(open)
+    }
+    fun setLanguageMenuOpen(open: Boolean) {
+        languageMenuOpen = open
+        onLanguageMenuExpandedChange(open)
+    }
     InfinitySettingsPageLayout(
         title = stringResource(Res.string.settings_title),
         modifier = Modifier.testTag(UiTags.SETTINGS_ROOT),
@@ -566,19 +551,46 @@ internal fun UserSettingsHomeScreenContent(
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(
                         start = InfinitySpacing.ScreenHorizontal,
-                        top = InfinitySpacing.Small,
+                        top = if (compactSidebar) 0.dp else InfinitySpacing.Small,
                         end = InfinitySpacing.ScreenHorizontal,
-                        bottom = InfinitySpacing.SectionGap,
+                        bottom = if (compactSidebar) InfinitySpacing.Small else InfinitySpacing.SectionGap,
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    UserProfileHeader(
-                        userName = state.userName,
-                        avatarUri = state.userAvatar,
-                        showsBrand = state.profileShowsBrand,
-                        onOpenMenu = actions.onOpenProfileMenu,
-                        modifier = if (profileAnchor != null) Modifier.infinityPopoverAnchor(profileAnchor) else Modifier,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .infinityMenuHost(active = profileMenuOpen),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        UserProfileHeader(
+                            userName = state.userName,
+                            avatarUri = state.userAvatar,
+                            showsBrand = state.profileShowsBrand,
+                            onOpenMenu = {
+                                setProfileMenuOpen(true)
+                                actions.onOpenProfileMenu()
+                            },
+                        )
+                        ProfileActionsDropdownMenu(
+                            expanded = profileMenuOpen,
+                            hasAvatar = state.userAvatar != null,
+                            showsBrand = state.profileShowsBrand,
+                            onToggleDisplay = {
+                                setProfileMenuOpen(false)
+                                actions.onToggleProfileDisplay()
+                            },
+                            onSetAvatar = {
+                                setProfileMenuOpen(false)
+                                actions.onChangeAvatar()
+                            },
+                            onEditName = {
+                                setProfileMenuOpen(false)
+                                actions.onEditName()
+                            },
+                            onDismissRequest = { setProfileMenuOpen(false) },
+                        )
+                    }
                     state.error?.let { error ->
                         Text(
                             text = stringResource(
@@ -603,12 +615,22 @@ internal fun UserSettingsHomeScreenContent(
                     title = stringResource(Res.string.settings_section_general),
                     headerStartPadding = InfinitySpacing.ScreenHorizontal,
                 ) {
-                    InfinityValueRow(
-                        icon = Icons.Rounded.Language,
-                        title = stringResource(Res.string.settings_language),
-                        value = stringResource(if (state.language == "en") Res.string.settings_language_en else Res.string.settings_language_zh),
-                        onClick = actions.onShowLanguageDialog,
-                        modifier = if (languageAnchor != null) Modifier.infinityPopoverAnchor(languageAnchor) else Modifier,
+                    val languageLabel = stringResource(
+                        if (state.language == "en") Res.string.settings_language_en else Res.string.settings_language_zh,
+                    )
+                    LanguageSettingDropdownRow(
+                        currentLanguage = state.language,
+                        valueLabel = languageLabel,
+                        expanded = languageMenuOpen,
+                        onOpen = {
+                            setLanguageMenuOpen(true)
+                            actions.onShowLanguageDialog()
+                        },
+                        onSelect = { lang ->
+                            setLanguageMenuOpen(false)
+                            actions.onSelectLanguage(lang)
+                        },
+                        onDismiss = { setLanguageMenuOpen(false) },
                     )
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Palette,
@@ -665,6 +687,15 @@ internal fun UserSettingsHomeScreenContent(
                                 subtitle = state.localInferenceSubtitle ?: stringResource(Res.string.settings_local_models_desc),
                                 onClick = { actions.onNavigateToSecondary(NavDestinations.LOCAL_MODELS) },
                                 selected = state.selectedRoute == NavDestinations.LOCAL_MODELS,
+                                compactTrailing = state.localInferenceSubtitle
+                                    ?.let { text ->
+                                        when {
+                                            "，" in text -> text.substringAfter("，").trim()
+                                            ", " in text -> text.substringAfter(", ").trim()
+                                            else -> text.trim()
+                                        }
+                                    }
+                                    ?.takeIf(String::isNotBlank),
                             )
                         }
                     }
@@ -706,6 +737,7 @@ internal fun UserSettingsHomeScreenContent(
                         },
                         onClick = { actions.onNavigateToSecondary(NavDestinations.MCP_SERVERS) },
                         selected = state.selectedRoute == NavDestinations.MCP_SERVERS,
+                        compactTrailing = state.mcpServerCount?.takeIf { it > 0 }?.toString(),
                     )
                 }
             }
@@ -792,6 +824,7 @@ internal fun UserSettingsHomeScreenContent(
                         onClick = { actions.onNavigateToSecondary(NavDestinations.KEYCHAIN) },
                         selected = state.selectedRoute == NavDestinations.KEYCHAIN,
                         modifier = Modifier.testTag("settings_keychain"),
+                        compactTrailing = state.keychainCount?.takeIf { it > 0 }?.toString(),
                     )
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Toll,
@@ -852,6 +885,7 @@ internal fun UserSettingsHomeScreenContent(
                         subtitle = appVersionLine(AppVersionInfo.current()),
                         onClick = actions.onAboutClick,
                         modifier = if (aboutAnchor != null) Modifier.infinityPopoverAnchor(aboutAnchor) else Modifier,
+                        compactTrailing = AppVersionInfo.current().versionName,
                     )
                 }
             }
@@ -872,7 +906,54 @@ internal fun UserSettingsNavigationItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    compactTrailing: String? = null,
 ) {
+    if (LocalSettingsMasterSidebarCompact.current) {
+        val scheme = MaterialTheme.colorScheme
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (selected) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                .semantics { if (selected) this.selected = true }
+                .infinityPointerHand(true)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (!compactTrailing.isNullOrBlank()) {
+                Text(
+                    text = compactTrailing,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (selected) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 88.dp),
+                )
+            }
+        }
+        return
+    }
     InfinitySettingsItem(
         icon = icon,
         title = title,
@@ -1214,86 +1295,247 @@ private fun NameEditDialog(
     )
 }
 
+/** 界面语言触发行：行尾紧贴展开 [LanguageDropdownMenu]，桌面紧凑侧栏保持 36dp 行高。 */
 @Composable
-internal fun LanguageSelectorSheet(
+private fun LanguageSettingDropdownRow(
     currentLanguage: String,
+    valueLabel: String,
+    expanded: Boolean,
+    onOpen: () -> Unit,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
-    popover: InfinityPopoverSpec? = null,
 ) {
-    InfinityBottomSheet(
-        show = true,
-        scrollContent = true,
-        onDismiss = onDismiss,
-        title = stringResource(Res.string.settings_language),
-        popover = popover,
+    val title = stringResource(Res.string.settings_language)
+    if (LocalSettingsMasterSidebarCompact.current) {
+        val scheme = MaterialTheme.colorScheme
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .infinityMenuHost(active = expanded)
+                .semantics { stateDescription = valueLabel }
+                .infinityPointerHand(true)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Language,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    InfinityScrollingLine(Modifier.widthIn(max = 88.dp)) {
+                        Text(
+                            text = valueLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                LanguageDropdownMenu(
+                    expanded = expanded,
+                    currentLanguage = currentLanguage,
+                    onSelect = onSelect,
+                    onDismissRequest = onDismiss,
+                )
+            }
+        }
+        return
+    }
+    InfinitySettingsItem(
+        icon = Icons.Rounded.Language,
+        title = title,
+        onClick = onOpen,
+        modifier = Modifier
+            .semantics { stateDescription = valueLabel }
+            .infinityMenuHost(active = expanded),
+        trailingContent = {
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                        Text(
+                            text = valueLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                LanguageDropdownMenu(
+                    expanded = expanded,
+                    currentLanguage = currentLanguage,
+                    onSelect = onSelect,
+                    onDismissRequest = onDismiss,
+                )
+            }
+        },
+    )
+}
+
+/** 界面语言轻量下拉选单（中文 / English），紧贴语言设置行尾展开。 */
+@Composable
+internal fun LanguageDropdownMenu(
+    expanded: Boolean,
+    currentLanguage: String,
+    onSelect: (String) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    InfinityDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        alignToAnchorEnd = true,
     ) {
-        LanguageOption(
-            label = stringResource(Res.string.settings_language_zh),
-            isSelected = currentLanguage == "zh",
-            onSelect = { onSelect("zh") },
+        InfinityMenuItem(
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(Res.string.settings_language_zh),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            },
+            selected = currentLanguage == "zh",
+            onClick = { onSelect("zh") },
+            modifier = Modifier.testTag("settings_language_zh"),
         )
-        LanguageOption(
-            label = stringResource(Res.string.settings_language_en),
-            isSelected = currentLanguage == "en",
-            onSelect = { onSelect("en") },
+        InfinityMenuItem(
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(Res.string.settings_language_en),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            },
+            selected = currentLanguage == "en",
+            onClick = { onSelect("en") },
+            modifier = Modifier.testTag("settings_language_en"),
         )
     }
 }
 
-/** 点个人区弹出：有头像时可在头像与品牌动画间切换，另可换头像、改名字。 */
+/** 点个人区展开的轻量快捷菜单：有头像时可在头像与品牌标识间切换，另可换头像、改名字。 */
 @Composable
-private fun ProfileMenuSheet(
+private fun ProfileActionsDropdownMenu(
+    expanded: Boolean,
     hasAvatar: Boolean,
     showsBrand: Boolean,
     onToggleDisplay: () -> Unit,
     onSetAvatar: () -> Unit,
     onEditName: () -> Unit,
-    onDismiss: () -> Unit,
-    popover: InfinityPopoverSpec? = null,
+    onDismissRequest: () -> Unit,
 ) {
-    InfinityBottomSheet(
-        show = true,
-        onDismiss = onDismiss,
-        title = stringResource(Res.string.settings_profile_menu),
-        popover = popover,
+    InfinityDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        alignToAnchorEnd = true,
     ) {
         if (hasAvatar) {
-            InfinitySettingsItem(
-                leadingContent = {
-                    InfinityOptionIconBadge(icon = if (showsBrand) Icons.Rounded.Person else Icons.Rounded.AllInclusive)
+            InfinityMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (showsBrand) Icons.Rounded.Person else Icons.Rounded.AllInclusive,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
                 },
-                title = stringResource(if (showsBrand) Res.string.settings_profile_show_avatar else Res.string.settings_profile_show_brand),
+                text = {
+                    Text(
+                        text = stringResource(
+                            if (showsBrand) Res.string.settings_profile_show_avatar
+                            else Res.string.settings_profile_show_brand,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
                 onClick = onToggleDisplay,
                 modifier = Modifier.testTag(UiTags.SETTINGS_PROFILE_DISPLAY_TOGGLE),
-                horizontalPadding = 0.dp,
             )
         }
-        InfinitySettingsItem(
-            leadingContent = { InfinityOptionIconBadge(icon = Icons.Rounded.PhotoCamera) },
-            title = stringResource(if (hasAvatar) Res.string.settings_profile_change_avatar else Res.string.settings_profile_set_avatar),
+        InfinityMenuItem(
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoCamera,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(
+                        if (hasAvatar) Res.string.settings_profile_change_avatar
+                        else Res.string.settings_profile_set_avatar,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            },
             onClick = onSetAvatar,
-            horizontalPadding = 0.dp,
         )
-        InfinitySettingsItem(
-            leadingContent = { InfinityOptionIconBadge(icon = Icons.Rounded.Edit) },
-            title = stringResource(Res.string.settings_edit_name),
+        InfinityMenuItem(
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(Res.string.settings_edit_name),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            },
             onClick = onEditName,
-            horizontalPadding = 0.dp,
         )
     }
-}
-
-@Composable
-internal fun LanguageOption(
-    label: String,
-    isSelected: Boolean,
-    onSelect: () -> Unit,
-) {
-    InfinityOptionItem(
-        title = label,
-        icon = Icons.Rounded.Language,
-        selected = isSelected,
-        onClick = onSelect,
-    )
 }

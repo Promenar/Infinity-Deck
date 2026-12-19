@@ -3,7 +3,7 @@
     <!-- 资料页级外部文件夹：入口与挂载面板 -->
     <string name="library_mounts_entry">Add external folder</string>
     <string name="library_mounts_title">External folders</string>
-    <string name="library_mounts_empty_hint">Kept when chats are deleted; any chat can use them.</string>
+    <string name="library_mounts_empty_hint">Kept across chats; reusable anywhere</string>
     <string name="library_mounts_attach_section">From Library</string>
     <string name="library_mounts_attach_hint">Uses existing access</string>
     <string name="library_mounts_attach_desc">Attach to this chat</string>

@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.common
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -11,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +34,45 @@ fun InfinityValueRow(
     leadingSpacer: Boolean = false,
     enabled: Boolean = true,
 ) {
+    if (LocalSettingsMasterSidebarCompact.current) {
+        val scheme = MaterialTheme.colorScheme
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .alpha(if (enabled) 1f else 0.38f)
+                .semantics { stateDescription = value }
+                .infinityPointerHand(enabled)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(18.dp), scheme.onSurfaceVariant)
+            }
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            InfinityScrollingLine(Modifier.widthIn(max = 96.dp)) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        return
+    }
     InfinitySettingsRowLayout(
         title = title, subtitle = subtitle, icon = icon, leadingSpacer = leadingSpacer, enabled = enabled,
         modifier = modifier.semantics { stateDescription = value }

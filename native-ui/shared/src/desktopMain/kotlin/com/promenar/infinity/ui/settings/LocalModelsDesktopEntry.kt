@@ -35,6 +35,7 @@ internal fun LocalModelsDesktopEntry(
     val modelsLoaded by viewModel.modelsLoaded.collectAsState()
     val engineEnabled by viewModel.isEngineEnabled.collectAsState()
     val autoLoadOnStartup by viewModel.autoLoadOnStartup.collectAsState()
+    val idleUnloadTimeout by viewModel.idleUnloadTimeout.collectAsState()
     val mainSlot by viewModel.mainSlot.collectAsState()
     val embeddingSlot by viewModel.embeddingSlot.collectAsState()
     val rerankSlot by viewModel.rerankSlot.collectAsState()
@@ -114,6 +115,8 @@ internal fun LocalModelsDesktopEntry(
             }
         },
         onRemoveProjector = viewModel::removeProjectorForModel,
+        idleUnloadTimeout = idleUnloadTimeout,
+        onIdleUnloadTimeoutChange = viewModel::setIdleUnloadTimeout,
     )
 }
 

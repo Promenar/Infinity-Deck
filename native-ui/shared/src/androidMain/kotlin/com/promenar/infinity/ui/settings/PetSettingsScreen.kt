@@ -211,7 +211,6 @@ fun PetSettingsScreen(onBack: () -> Unit) {
             }
             InfinitySettingsSection(
                 title = stringResource(R.string.pet_settings_perch_section),
-                footer = stringResource(R.string.pet_settings_perch_footer),
             ) {
                 InfinitySettingsItem(
                     title = stringResource(R.string.pet_settings_perch_cloud),
@@ -307,7 +306,6 @@ private fun PetPackagesSection(
 ) {
     InfinitySettingsSection(
         title = stringResource(R.string.pet_settings_packages_section),
-        footer = if (pets.isEmpty()) stringResource(R.string.pet_settings_packages_footer) else null,
     ) {
         pets.forEach { pet ->
             var menu by remember(pet.id) { mutableStateOf(false) }
@@ -379,7 +377,6 @@ private fun PetAssociationsSection(
 ) {
     InfinitySettingsSection(
         title = stringResource(R.string.pet_settings_association_section),
-        footer = stringResource(R.string.pet_settings_association_footer),
     ) {
         associations.entries.sortedBy { it.key }.forEach { (modelId, petId) ->
             var menu by remember(modelId) { mutableStateOf(false) }

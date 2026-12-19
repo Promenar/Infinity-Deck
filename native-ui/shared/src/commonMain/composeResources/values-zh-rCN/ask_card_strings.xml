@@ -6,8 +6,8 @@
         <item quantity="other">需要你回答 · %1$d 个问题</item>
     </plurals>
     <string name="ask_card_tab_done">已回答</string>
-    <string name="ask_card_single_hint">单选（可选择“其他”手写具体意见）</string>
-    <string name="ask_card_multi_hint">多选（可同时补充自定义说明）</string>
+    <string name="ask_card_single_hint">单选，可选“其他”补充</string>
+    <string name="ask_card_multi_hint">可多选</string>
     <string name="ask_card_custom_single_label">其他（自定义回答）</string>
     <string name="ask_card_custom_single_desc">手写本题要求，不影响其他题目</string>
     <string name="ask_card_custom_multi_label">其他（补充说明）</string>

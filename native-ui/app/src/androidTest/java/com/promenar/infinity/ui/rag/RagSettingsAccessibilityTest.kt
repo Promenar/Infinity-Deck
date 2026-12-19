@@ -319,10 +319,11 @@ class RagSettingsAccessibilityTest {
             .assertIsSelectable()
             .assertIsSelected()
             .assertHeightIsAtLeast(48.dp)
+        // 搜索深度选项已降级为轻量下拉菜单项（InfinityMenuItem 最小行高 44dp）。
         rule.onNodeWithTag("search_depth_advanced")
             .assertIsSelectable()
             .assertIsSelected()
-            .assertHeightIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(44.dp)
         rule.onNodeWithTag("search_engine_keenable")
             .assertIsSelectable()
             .assertIsSelected()

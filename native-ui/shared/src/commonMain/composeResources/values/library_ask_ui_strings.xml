@@ -11,7 +11,7 @@
         <item quantity="one">Based on %1$d source</item>
         <item quantity="other">Based on %1$d sources</item>
     </plurals>
-    <string name="library_ask_no_answer_tip">Try asking another way. The closest results are below.</string>
+    <string name="library_ask_no_answer_tip">No direct answer; closest matches below</string>
     <string name="library_ask_copy">Copy</string>
     <string name="library_ask_regenerate">Regenerate</string>
     <string name="library_ask_retry">Try again</string>

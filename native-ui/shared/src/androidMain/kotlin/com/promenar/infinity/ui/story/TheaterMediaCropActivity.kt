@@ -147,7 +147,6 @@ import com.promenar.infinity.resources.theater_media_crop_title_portrait
 import com.promenar.infinity.resources.theater_media_crop_title_video
 import com.promenar.infinity.resources.theater_media_crop_trim_selected
 import com.promenar.infinity.resources.theater_media_crop_trim_title
-import com.promenar.infinity.resources.theater_media_crop_video_hint
 import org.jetbrains.compose.resources.stringResource
 
 internal sealed interface TheaterMediaCropResult {
@@ -1024,12 +1023,6 @@ private fun VideoTrimCard(
                     drawLine(InfinityPureWhite, Offset(playX, 0f), Offset(playX, h), 2.dp.toPx())
                 }
             }
-
-            Text(
-                text = stringResource(Res.string.theater_media_crop_video_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-            )
         }
     }
 }

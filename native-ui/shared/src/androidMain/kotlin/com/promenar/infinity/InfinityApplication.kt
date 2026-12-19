@@ -32,8 +32,10 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.Room
 import java.io.File
+import com.promenar.infinity.data.local.inference.LocalIdleUnloadTimeout
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
 import com.promenar.infinity.data.local.inference.LocalInferenceRuntimeGate
+import com.promenar.infinity.data.local.inference.LocalModelSlotStore
 import com.promenar.infinity.data.local.inference.LocalModelStorage
 import com.promenar.infinity.data.local.inference.SlotType
 import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
@@ -741,6 +743,9 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val localInferenceEngine: LocalInferenceEngine by lazy {
         localInferenceRuntimeGate.requireAvailable()
         LocalInferenceEngine(this).also { engine ->
+            engine.setIdleUnloadTimeoutMillis(
+                LocalModelSlotStore(this).readIdleUnloadTimeout(LocalIdleUnloadTimeout.DEFAULT_ANDROID).timeoutMillis,
+            )
             engine.onDemandModelPathResolver = { modelName ->
                 localModelStorage.listModelsSnapshot()
                     .firstOrNull { it.fileName.equals(modelName, ignoreCase = true) }
