@@ -166,6 +166,7 @@ import com.promenar.infinity.resources.tool_card_run_duration
 import com.promenar.infinity.resources.tool_card_run_exit_code
 import com.promenar.infinity.resources.tool_step_image_edit_title
 import com.promenar.infinity.resources.turn_collapse_copy_all_process
+import com.promenar.infinity.resources.ux2_quote_action
 import com.promenar.infinity.resources.ux2_quote_remove_cd
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.promenar.infinity.ui.common.dimOnPress
@@ -287,8 +288,12 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.data.chat.queue.ComposerQuotes
+import com.promenar.infinity.ui.chat.quote.LocalMessageQuoteActions
 import com.promenar.infinity.ui.chat.quote.QuotableSelectionContainer
 import com.promenar.infinity.ui.chat.quote.UserMessageQuotes
+import com.promenar.infinity.ui.common.DesktopMessageContextMenuActions
+import com.promenar.infinity.ui.common.desktopMessageContextMenu
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -610,6 +615,51 @@ fun PipelineBubble(
         ?: allSteps.filterIsInstance<PipelineStep.Content>().lastOrNull { it.content.isNotBlank() }
     val replyCopyText = remember(allSteps, collapsePlan) { collapsePlan?.finalCopyText ?: pipelineReplyCopyText(allSteps) }
     val allProcessCopyText = remember(collapsePlan) { collapsePlan?.distinctProcessCopyText() }
+    val platformUiActions = LocalPlatformUiActions.current
+    val quoteActions = LocalMessageQuoteActions.current
+    val readAloudActionLabel = stringResource(
+        when (readAloudPhase) {
+            ReadAloudPhase.IDLE -> Res.string.chat_action_read_aloud
+            ReadAloudPhase.LOADING -> Res.string.chat_action_cancel_read_aloud
+            ReadAloudPhase.PLAYING -> Res.string.chat_action_stop_read_aloud
+        },
+    )
+    val footerOwnerForActions = footerContent?.let { pipelineContentOwner(group.messages, it) }
+    val branchTargetIdForActions = group.messages.lastOrNull()?.id ?: footerOwnerForActions?.id
+    val assistantDesktopMenuActions: DesktopMessageContextMenuActions? = if (isGenerating || footerOwnerForActions == null) {
+        null
+    } else {
+        val targetMsgId = footerOwnerForActions.id
+        DesktopMessageContextMenuActions(
+            onQuoteFullMessage = if (quoteActions != null && replyCopyText.isNotBlank()) {
+                {
+                    ComposerQuotes.draft(targetMsgId, replyCopyText)?.let { draft ->
+                        quoteActions.onQuote(targetMsgId, draft.text)
+                    }
+                }
+            } else {
+                null
+            },
+            onCopyFullText = if (replyCopyText.isNotBlank()) {
+                { onCopy?.invoke(replyCopyText) ?: platformUiActions.copyToClipboard(replyCopyText) }
+            } else {
+                null
+            },
+            onReadAloud = onReadAloud?.takeIf { replyCopyText.isNotBlank() }?.let { handler ->
+                { handler(targetMsgId, replyCopyText) }
+            },
+            readAloudLabel = readAloudActionLabel,
+            readAloudActive = readAloudPhase != ReadAloudPhase.IDLE,
+            onRegenerate = onRegenerate?.let { handler -> { handler(targetMsgId) } },
+            onBranch = onBranch?.let { handler ->
+                branchTargetIdForActions?.let { branchId -> { handler(branchId) } }
+            },
+            onCopyAllProcess = allProcessCopyText?.let { text ->
+                { onCopy?.invoke(text) ?: platformUiActions.copyToClipboard(text) }
+            },
+            onDelete = onDelete?.let { handler -> { handler(targetMsgId) } },
+        )
+    }
     val wallpaper = com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig.current
     val useReadingCard = wallpaper.effectiveAssistantCard &&
         (allSteps.isNotEmpty() || hasRagContent || collapsePlan != null || isGenerating)
@@ -733,6 +783,7 @@ fun PipelineBubble(
                                     onMessageContentChange?.let { handler -> { content: String -> handler(msg.id, content) } }
                                 } ?: onContentChange,
                                 sourceMessageId = sourceMessage?.id ?: group.messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id,
+                                desktopContextActions = assistantDesktopMenuActions,
                             ),
                         )
                     }
@@ -2880,6 +2931,7 @@ internal fun ContentSegment(
     onContentChange: ((String) -> Unit)?,
     /** 正文所属消息；引用时作为来源，为 null 时工具条不出现“引用”。 */
     sourceMessageId: String? = null,
+    desktopContextActions: DesktopMessageContextMenuActions? = null,
 ) {
     // 生成中与结束后正文分处两个父布局。可移动内容让正文换入选区容器时保留放出进度、解析结果与代码块横向滚动位置，
     // 收尾时积压文字继续渐显，不会因重建一次涌出、让条目高度跳变。
@@ -2897,7 +2949,16 @@ internal fun ContentSegment(
     }
     val args = AssistantBodyArgs(content, isStreaming, showStreamingCursor, fontSize, onContentChange)
     Box(modifier = Modifier.fillMaxWidth().testTag("CHAT_ASSISTANT_BODY")) {
-        if (isStreaming) body(args) else QuotableSelectionContainer(sourceMessageId) { body(args) }
+        if (isStreaming) {
+            body(args)
+        } else {
+            QuotableSelectionContainer(
+                sourceMessageId = sourceMessageId,
+                modifier = Modifier.desktopMessageContextMenu(desktopContextActions),
+            ) {
+                body(args)
+            }
+        }
     }
 }
 
@@ -2919,6 +2980,7 @@ private fun movableContentSegment(): @Composable (ContentSegmentArgs) -> Unit =
             fontSize = args.fontSize,
             onContentChange = args.onContentChange,
             sourceMessageId = args.sourceMessageId,
+            desktopContextActions = args.desktopContextActions,
         )
     }
 
@@ -2930,6 +2992,7 @@ private data class ContentSegmentArgs(
     val fontSize: Int,
     val onContentChange: ((String) -> Unit)?,
     val sourceMessageId: String?,
+    val desktopContextActions: DesktopMessageContextMenuActions? = null,
 )
 
 // ─────────────────────────────────────────────────────────────────
@@ -3148,11 +3211,21 @@ fun UserMessageBubble(
                             }
                         }
                     }
+                    val quoteActions = LocalMessageQuoteActions.current
                     MessageContextMenu(
                         expanded = showMenu,
                         onDismiss = { showMenu = false },
                         touch = menuTouch,
                         onCopy = { onCopy?.invoke() ?: platformUiActions.copyToClipboard(message.content); showMenu = false },
+                        onQuote = if (quoteActions != null && message.content.isNotBlank()) {
+                            {
+                                ComposerQuotes.draft(message.id, message.content)?.let { draft ->
+                                    quoteActions.onQuote(message.id, draft.text)
+                                }
+                            }
+                        } else {
+                            null
+                        },
                         onSelectText = if (message.content.isNotBlank()) ({ showSelection = true }) else null,
                         onEdit = if (onEditSubmit != null) ({ isEditing = true }) else null,
                         onRegenerate = onRegenerate,
@@ -3790,6 +3863,7 @@ fun MessageContextMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onCopy: () -> Unit,
+    onQuote: (() -> Unit)? = null,
     onSelectText: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onRegenerate: (() -> Unit)? = null,
@@ -3826,6 +3900,24 @@ fun MessageContextMenu(
                 onDismiss()
             }
         )
+        if (onQuote != null) {
+            InfinityMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.FormatQuote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                text = { Text(stringResource(Res.string.ux2_quote_action), style = InfinityTypography.labelLarge) },
+                haptic = InfinityHapticEvent.CONFIRM,
+                onClick = {
+                    onQuote()
+                    onDismiss()
+                },
+            )
+        }
         if (onSelectText != null) {
             InfinityMenuItem(
                 modifier = Modifier.testTag(UiTags.CHAT_MESSAGE_SELECT_TEXT),
@@ -3921,6 +4013,7 @@ fun MessageContextMenu(
         if (onDelete != null) {
             InfinityMenuDivider()
             InfinityMenuItem(
+                destructive = true,
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
@@ -3929,17 +4022,17 @@ fun MessageContextMenu(
                         modifier = Modifier.size(20.dp),
                     )
                 },
-                text = { 
+                text = {
                     Text(
                         text = stringResource(Res.string.chat_action_delete),
                         style = InfinityTypography.labelLarge,
-                        color = MaterialTheme.colorScheme.error
-                    ) 
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 },
                 onClick = {
                     onDelete()
                     onDismiss()
-                }
+                },
             )
         }
     }

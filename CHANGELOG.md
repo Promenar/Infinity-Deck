@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.138.1-beta] - 2026-12-20
+
+- **macOS 桌面端全站右键菜单主题化重构与划词引用等动作补齐（Android + macOS 共享增强）**：
+  - **激活新文本上下文菜单管线并彻底消除白菜单**：桌面端启动显式开启 `ComposeFoundationFlags.isNewContextMenuEnabled = true`，在 `ProvideDesktopAppEnvironment` 统一挂载 `ProvideDesktopTextContextMenu`（同时提供主题化 `LocalTextContextMenuDropdownProvider` 与旧版 `LocalContextMenuRepresentation` 零白框兜底）；全面沿用 `InfinityDropdownMenu` 黑曜石深色 / 标准深色 / 冷白浅色主题表面、14dp 同心圆角、34dp 桌面紧凑项高、鼠标悬停高亮、键盘 `↑↓/Enter/Esc` 导航、17dp 矢量图标、右侧快捷键标签（`⌘X / ⌘C / ⌘V / ⌘A`）及危险项错误色；同步为 `InfinityMenuItem` 增加桌面端悬停高亮、紧凑项高与可选快捷键槽位（Android 触屏保持 44dp 零改动）。
+  - **补齐桌面划词引用与全场景右键操作**：修复 `MessageQuoteUiDesktop` 无效反射与旧选区残留，在助手正文（`ContentSegment`）划词有选区右键时首位展示「引用」（直接加入输入框引用卡、不污染剪贴板）并分组衔接「复制 / 全选」与「复制全文 / 朗读 / 重新生成 / 从这里分支 / 复制全部过程 / 删除」，无选区直接右键隐藏无效选区项并直出「引用回复 / 复制全文 / 全选」与完整消息操作；为 `MessageContextMenu`（用户消息气泡）双端补齐「引用」与删除危险态；为剧场旁白与角色正文 `SelectionContainer` 接入完整桌面右键操作（复制全文、朗读、编辑、重新演绎、书签、世界状态结算、删除）；全站输入框与只读文本区自动接入多语言同步的主题化编辑/选区菜单。
+- **macOS 桌面端「对话」顶栏去伪输入框化与快速查找面板丝滑动效**：
+  - 重构 `DesktopDirectoryHeader`：常态恢复与「剧场 / 资料 / 设置」严格对齐的 64dp 标题「对话」，右侧改为纯动作图标按钮组（快速查找按钮带悬停柔亮与 `快速查找 ⌘K` 轻提示、筛选列表按钮、新建会话按钮），不再伪装为文本框；点击筛选按钮以平滑位移动效原地展开真正可输入的筛选框。
+  - 重构 `DesktopCommandPaletteHost` 与 `DesktopAppRoot`：将命令面板 Room 快照订阅上提保活消除打开瞬间首帧阻塞，稳帧 1 帧后分离驱动半透明遮罩淡入（190ms）与面板卡片顶部居中锚定入场（`scale 0.94 → 1.0`、`Y -16dp → 0dp`、`alpha 0 → 1`，220ms 强调减速曲线；关闭 130ms 轻收），并完整遵守系统减少动态效果开关。
+
 ## [0.138.0-beta] - 2026-12-20
 
 - **视觉与交互宪法提顶及全站双端容器克制与文案精简治理（Android + macOS）**：

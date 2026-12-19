@@ -5,6 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -500,6 +503,7 @@ fun InfinityMenuItem(
     modifier: Modifier = Modifier,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
+    shortcut: String? = null,
     enabled: Boolean = true,
     destructive: Boolean = false,
     selected: Boolean? = null,
@@ -508,6 +512,10 @@ fun InfinityMenuItem(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalInfinityHaptics.current
+    val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
+    val dark = scheme.surface.luminance() < 0.5f
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
     val textColor = when {
         !enabled -> scheme.onSurface.copy(alpha = 0.38f)
         destructive -> scheme.error
@@ -518,9 +526,8 @@ fun InfinityMenuItem(
         destructive -> scheme.error
         else -> scheme.onSurfaceVariant
     }
-    val trailing: (@Composable () -> Unit)? = when (selected) {
-        null -> trailingIcon
-        else -> {
+    val trailing: (@Composable () -> Unit)? = when {
+        selected != null -> {
             {
                 Box(Modifier.size(MenuCheckSize), contentAlignment = Alignment.Center) {
                     if (selected) {
@@ -534,17 +541,44 @@ fun InfinityMenuItem(
                 }
             }
         }
+        trailingIcon != null -> trailingIcon
+        !shortcut.isNullOrBlank() -> {
+            {
+                Text(
+                    text = shortcut,
+                    style = InfinityTypography.labelSmall.copy(fontSize = 11.5.sp),
+                    color = if (enabled) scheme.onSurfaceVariant.copy(alpha = 0.72f) else scheme.onSurface.copy(alpha = 0.28f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        else -> null
     }
     val menuColors = infinityMenuColors()
+    val effectiveMinHeight = if (isDesktop) DesktopMenuItemMinHeight else MenuItemMinHeight
+    val effectivePadding = if (isDesktop && contentPadding == MenuItemPadding) DesktopMenuItemPadding else contentPadding
+    val leadingGap = if (isDesktop) 10.dp else 14.dp
+    val hoverBackground = when {
+        !isDesktop || !enabled || !hovered -> Color.Transparent
+        destructive -> scheme.error.copy(alpha = if (dark) 0.14f else 0.10f)
+        else -> if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.onSurface.copy(alpha = 0.06f)
+    }
+    val itemBackground = when {
+        selected == true -> menuColors.selectedContainer
+        hoverBackground != Color.Transparent -> hoverBackground
+        else -> Color.Transparent
+    }
     // 按压反馈跟随当前内容色：危险项按下时用错误色高亮。
     CompositionLocalProvider(LocalContentColor provides textColor) {
         Row(
             modifier = modifier
                 .infinityMenuStaggerEnter()
                 .fillMaxWidth()
-                .sizeIn(minWidth = 112.dp, maxWidth = MenuMaxWidth, minHeight = MenuItemMinHeight)
+                .sizeIn(minWidth = 112.dp, maxWidth = MenuMaxWidth, minHeight = effectiveMinHeight)
                 .clip(MenuItemShape)
-                .then(if (selected == true) Modifier.background(menuColors.selectedContainer) else Modifier)
+                .then(if (itemBackground != Color.Transparent) Modifier.background(itemBackground) else Modifier)
+                .then(if (isDesktop) Modifier.hoverable(interactionSource = interactionSource, enabled = enabled) else Modifier)
                 .infinityPointerHand(enabled)
                 .then(
                     if (selected != null) {
@@ -559,16 +593,16 @@ fun InfinityMenuItem(
                         }
                     },
                 )
-                .padding(contentPadding),
+                .padding(effectivePadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leadingIcon != null) {
                 CompositionLocalProvider(LocalContentColor provides iconColor) {
-                    Box(Modifier.padding(end = 14.dp), contentAlignment = Alignment.Center) { leadingIcon() }
+                    Box(Modifier.padding(end = leadingGap), contentAlignment = Alignment.Center) { leadingIcon() }
                 }
             }
             Box(Modifier.weight(1f)) {
-                ProvideTextStyle(MenuItemTextStyle, text)
+                ProvideTextStyle(if (isDesktop) DesktopMenuItemTextStyle else MenuItemTextStyle, text)
             }
             if (trailing != null) {
                 CompositionLocalProvider(LocalContentColor provides iconColor) {
@@ -623,6 +657,9 @@ private val MenuInnerPadding = 6.dp
 private val MenuMaxWidth = 280.dp
 private val MenuItemMinHeight = 44.dp
 private val MenuItemPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
+private val DesktopMenuItemMinHeight = 34.dp
+private val DesktopMenuItemPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+private val DesktopMenuItemTextStyle = InfinityTypography.bodyMedium.copy(fontSize = 13.5.sp)
 private val MenuCheckSize = 18.dp
 private val MenuItemTextStyle = InfinityTypography.bodyLarge.copy(
     fontSize = 15.sp,

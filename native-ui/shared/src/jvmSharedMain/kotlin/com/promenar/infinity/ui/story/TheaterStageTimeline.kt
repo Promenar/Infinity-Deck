@@ -102,7 +102,13 @@ import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.ui.chat.AssistantActionRow
+import com.promenar.infinity.resources.chat_action_cancel_read_aloud
+import com.promenar.infinity.resources.chat_action_read_aloud
+import com.promenar.infinity.resources.chat_action_stop_read_aloud
 import com.promenar.infinity.ui.chat.MessageContextMenu
+import com.promenar.infinity.ui.common.DesktopExtraContextAction
+import com.promenar.infinity.ui.common.DesktopMessageContextMenuActions
+import com.promenar.infinity.ui.common.desktopMessageContextMenu
 import com.promenar.infinity.ui.chat.ReadAloudPhase
 import com.promenar.infinity.ui.chat.UserMessageBubble
 import com.promenar.infinity.ui.common.GenerationDots
@@ -362,6 +368,40 @@ internal fun TheaterStageVisibleRow(
         } else {
             null
         }
+    val bookmarkSaveLabel = stringResource(Res.string.theater_bookmarks_menu_save_action)
+    val settleWorldLabel = stringResource(Res.string.theater_private_settle_action)
+    val readAloudActionLabel = stringResource(
+        when (readAloudPhase) {
+            ReadAloudPhase.IDLE -> Res.string.chat_action_read_aloud
+            ReadAloudPhase.LOADING -> Res.string.chat_action_cancel_read_aloud
+            ReadAloudPhase.PLAYING -> Res.string.chat_action_stop_read_aloud
+        },
+    )
+    val desktopBookmarkExtra = if (onCreateBookmark != null && !busy) {
+        listOf(
+            DesktopExtraContextAction(
+                id = "theater_bookmark",
+                label = bookmarkSaveLabel,
+                icon = Icons.Rounded.BookmarkAdd,
+                onClick = onCreateBookmark,
+            ),
+        )
+    } else {
+        emptyList()
+    }
+    val desktopActorExtras = buildList {
+        addAll(desktopBookmarkExtra)
+        if (item.canSettleWorldEffects && !busy) {
+            add(
+                DesktopExtraContextAction(
+                    id = "theater_settle_world_effects",
+                    label = settleWorldLabel,
+                    icon = Icons.Rounded.AutoAwesome,
+                    onClick = onSettleWorldEffects,
+                ),
+            )
+        }
+    }
     val actorExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
         if (bookmarkMenuBlock != null || settleMenuBlock != null) {
             { dismiss ->
@@ -626,7 +666,22 @@ internal fun TheaterStageVisibleRow(
                                             softWrap = false,
                                         )
                                     }
-                                    SelectionContainer(modifier = Modifier.fillMaxWidth()) {
+                                    SelectionContainer(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .desktopMessageContextMenu(
+                                                DesktopMessageContextMenuActions(
+                                                    onCopyFullText = onCopy,
+                                                    onReadAloud = onReadAloud,
+                                                    readAloudLabel = readAloudActionLabel,
+                                                    readAloudActive = readAloudPhase != ReadAloudPhase.IDLE,
+                                                    onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                                    onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                                    extraActions = desktopBookmarkExtra,
+                                                    onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                                ),
+                                            ),
+                                    ) {
                                         MarkdownText(
                                             markdown = item.content,
                                             fontSize = (fontSize - 1).coerceAtLeast(13),
@@ -881,7 +936,22 @@ internal fun TheaterStageVisibleRow(
                                             onClick = { onOpenPortrait?.invoke() },
                                         )
                                     }
-                                    SelectionContainer(modifier = Modifier.weight(1f)) {
+                                    SelectionContainer(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .desktopMessageContextMenu(
+                                                DesktopMessageContextMenuActions(
+                                                    onCopyFullText = onCopy,
+                                                    onReadAloud = onReadAloud,
+                                                    readAloudLabel = readAloudActionLabel,
+                                                    readAloudActive = readAloudPhase != ReadAloudPhase.IDLE,
+                                                    onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                                    onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                                    extraActions = desktopActorExtras,
+                                                    onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                                ),
+                                            ),
+                                    ) {
                                         MarkdownText(
                                             markdown = item.content,
                                             fontSize = fontSize,

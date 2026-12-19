@@ -90,4 +90,14 @@
     <string name="desktop_recording_mic_open_settings">打开系统设置</string>
     <string name="desktop_recording_mic_recheck">已开启，重新检测</string>
     <string name="desktop_recording_mic_default_suffix">（默认）</string>
+    <string name="desktop_ctx_cut">剪切</string>
+    <string name="desktop_ctx_copy">复制</string>
+    <string name="desktop_ctx_paste">粘贴</string>
+    <string name="desktop_ctx_select_all">全选</string>
+    <string name="desktop_ctx_quote_reply">引用回复</string>
+    <string name="desktop_ctx_copy_full">复制全文</string>
+    <string name="desktop_quick_find_tooltip">快速查找</string>
+    <string name="desktop_filter_list_tooltip">筛选列表</string>
+    <string name="desktop_filter_list_placeholder">筛选当前列表</string>
+    <string name="desktop_filter_list_close">结束筛选</string>
 </resources>

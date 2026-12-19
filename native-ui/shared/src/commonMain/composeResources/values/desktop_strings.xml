@@ -90,4 +90,14 @@
     <string name="desktop_recording_mic_open_settings">Open System Settings</string>
     <string name="desktop_recording_mic_recheck">Re-check</string>
     <string name="desktop_recording_mic_default_suffix"> (Default)</string>
+    <string name="desktop_ctx_cut">Cut</string>
+    <string name="desktop_ctx_copy">Copy</string>
+    <string name="desktop_ctx_paste">Paste</string>
+    <string name="desktop_ctx_select_all">Select All</string>
+    <string name="desktop_ctx_quote_reply">Quote reply</string>
+    <string name="desktop_ctx_copy_full">Copy full text</string>
+    <string name="desktop_quick_find_tooltip">Quick open</string>
+    <string name="desktop_filter_list_tooltip">Filter list</string>
+    <string name="desktop_filter_list_placeholder">Filter list</string>
+    <string name="desktop_filter_list_close">Clear filter</string>
 </resources>

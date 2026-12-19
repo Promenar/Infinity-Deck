@@ -40,6 +40,7 @@ import com.promenar.infinity.desktop.ui.DesktopWorkspace
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.common.DesktopDropRegistry
 import com.promenar.infinity.ui.common.LocalDesktopDropRegistry
+import com.promenar.infinity.ui.common.enableDesktopNewTextContextMenu
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.awt.Color as AwtColor
@@ -201,6 +202,7 @@ fun main(args: Array<String>) {
         exitProcess(0)
     }
 
+    enableDesktopNewTextContextMenu()
     System.setProperty("apple.laf.useScreenMenuBar", "true")
     System.setProperty("apple.awt.application.name", "Infinity Deck")
     val appIconImage = loadDesktopAppIconImage()

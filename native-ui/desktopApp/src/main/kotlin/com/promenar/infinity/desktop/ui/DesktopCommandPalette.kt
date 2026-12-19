@@ -2,8 +2,15 @@ package com.promenar.infinity.desktop.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,7 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.desktop.shell.DesktopCommandPaletteSnapshot
 import com.promenar.infinity.desktop.shell.rememberDesktopCommandPaletteSnapshot
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_theater
 import com.promenar.infinity.resources.desktop_menu_new_chat
@@ -66,7 +75,162 @@ import com.promenar.infinity.ui.common.nextCommandIndex
 import com.promenar.infinity.ui.common.searchCommands
 import com.promenar.infinity.ui.common.selectedCommandIndex
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+
+/** 桌面端快速查找命令面板动效参数（顶部居中锚定，稳帧 1 帧后起播，杜绝首帧吞帧）。 */
+internal object DesktopCommandPaletteMotion {
+    const val ScrimEnterMillis = 190
+    const val ScrimExitMillis = 130
+    const val CardFadeEnterMillis = 180
+    const val CardEnterMillis = 220
+    const val CardExitMillis = 130
+    const val EnterInitialScale = 0.94f
+    const val ExitTargetScale = 0.965f
+    const val EnterOffsetYDp = -16f
+    const val ExitOffsetYDp = -8f
+}
+
+/**
+ * 带丝滑进出场动画的命令面板宿主：
+ * - 数据快照由外层保活传入，打开瞬间零 Room 冷查阻塞；
+ * - 首次挂载透明稳帧 1 帧完成测量与毛玻璃挂接，再以顶部居中锚定（scale 0.94→1.0 + Y -16dp→0）丝滑展开；
+ * - 关闭播完 130ms 轻收退场后再卸载；系统启用「减少动态效果」时瞬切零延迟。
+ */
+@Composable
+internal fun DesktopCommandPaletteHost(
+    open: Boolean,
+    graph: DesktopAppGraph,
+    snapshot: DesktopCommandPaletteSnapshot,
+    session: String?,
+    panels: List<DesktopPanelShortcut>,
+    onOpenPanel: (String) -> Unit,
+    glass: FrostedChromeMaterial,
+    backdrop: BackdropSource?,
+    onMountedChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    onSelectWorkspace: (DesktopWorkspace) -> Unit,
+    onCreateNewChat: () -> Unit,
+    onSelectChatSession: (String) -> Unit,
+    onSelectTheaterRoom: (String) -> Unit,
+    onToggleDark: () -> Unit,
+) {
+    val reduced = LocalDesktopReduceMotion.current
+    var mounted by remember { mutableStateOf(open) }
+    val scrimAlpha = remember { Animatable(if (open) 1f else 0f) }
+    val cardAlpha = remember { Animatable(if (open) 1f else 0f) }
+    val cardScale = remember { Animatable(if (open) 1f else DesktopCommandPaletteMotion.EnterInitialScale) }
+    val cardOffsetYDp = remember { Animatable(if (open) 0f else DesktopCommandPaletteMotion.EnterOffsetYDp) }
+
+    LaunchedEffect(open, reduced) {
+        if (open) {
+            val fresh = !mounted
+            mounted = true
+            onMountedChange(true)
+            if (reduced) {
+                scrimAlpha.snapTo(1f)
+                cardAlpha.snapTo(1f)
+                cardScale.snapTo(1f)
+                cardOffsetYDp.snapTo(0f)
+            } else {
+                if (fresh) {
+                    scrimAlpha.snapTo(0f)
+                    cardAlpha.snapTo(0f)
+                    cardScale.snapTo(DesktopCommandPaletteMotion.EnterInitialScale)
+                    cardOffsetYDp.snapTo(DesktopCommandPaletteMotion.EnterOffsetYDp)
+                    // 稳住 1 帧让毛玻璃与内容树完成首次布局，再全帧率播完弹性入场。
+                    withFrameNanos {}
+                }
+                coroutineScope {
+                    launch {
+                        scrimAlpha.animateTo(
+                            1f,
+                            tween(DesktopCommandPaletteMotion.ScrimEnterMillis, easing = LinearOutSlowInEasing),
+                        )
+                    }
+                    launch {
+                        cardAlpha.animateTo(
+                            1f,
+                            tween(DesktopCommandPaletteMotion.CardFadeEnterMillis, easing = LinearOutSlowInEasing),
+                        )
+                    }
+                    launch {
+                        cardScale.animateTo(
+                            1f,
+                            tween(DesktopCommandPaletteMotion.CardEnterMillis, easing = InfinityMotion.EmphasizedDecelerate),
+                        )
+                    }
+                    launch {
+                        cardOffsetYDp.animateTo(
+                            0f,
+                            tween(DesktopCommandPaletteMotion.CardEnterMillis, easing = InfinityMotion.EmphasizedDecelerate),
+                        )
+                    }
+                }
+            }
+        } else if (mounted) {
+            if (!reduced) {
+                coroutineScope {
+                    launch {
+                        scrimAlpha.animateTo(
+                            0f,
+                            tween(DesktopCommandPaletteMotion.ScrimExitMillis, easing = FastOutLinearInEasing),
+                        )
+                    }
+                    launch {
+                        cardAlpha.animateTo(
+                            0f,
+                            tween(DesktopCommandPaletteMotion.CardExitMillis, easing = FastOutLinearInEasing),
+                        )
+                    }
+                    launch {
+                        cardScale.animateTo(
+                            DesktopCommandPaletteMotion.ExitTargetScale,
+                            tween(DesktopCommandPaletteMotion.CardExitMillis, easing = FastOutLinearInEasing),
+                        )
+                    }
+                    launch {
+                        cardOffsetYDp.animateTo(
+                            DesktopCommandPaletteMotion.ExitOffsetYDp,
+                            tween(DesktopCommandPaletteMotion.CardExitMillis, easing = FastOutLinearInEasing),
+                        )
+                    }
+                }
+            }
+            mounted = false
+            onMountedChange(false)
+        }
+    }
+
+    if (!open && !mounted) return
+
+    val density = LocalDensity.current.density
+    DesktopCommandPaletteOverlay(
+        graph = graph,
+        snapshot = snapshot,
+        active = open,
+        session = session,
+        panels = panels,
+        onOpenPanel = onOpenPanel,
+        glass = glass,
+        backdrop = backdrop,
+        scrimAlpha = scrimAlpha.value,
+        modifier = Modifier.graphicsLayer {
+            alpha = cardAlpha.value
+            scaleX = cardScale.value
+            scaleY = cardScale.value
+            translationY = cardOffsetYDp.value * density
+            transformOrigin = TransformOrigin(0.5f, 0f)
+        },
+        onDismiss = onDismiss,
+        onSelectWorkspace = onSelectWorkspace,
+        onCreateNewChat = onCreateNewChat,
+        onSelectChatSession = onSelectChatSession,
+        onSelectTheaterRoom = onSelectTheaterRoom,
+        onToggleDark = onToggleDark,
+    )
+}
 
 @Composable
 internal fun DesktopCommandPaletteOverlay(
@@ -84,9 +248,10 @@ internal fun DesktopCommandPaletteOverlay(
     onSelectTheaterRoom: (String) -> Unit,
     onToggleDark: () -> Unit,
     modifier: Modifier = Modifier,
+    snapshot: DesktopCommandPaletteSnapshot = rememberDesktopCommandPaletteSnapshot(graph),
+    scrimAlpha: Float = 1f,
 ) {
     val cn = Locale.current.language == "zh"
-    val snapshot = rememberDesktopCommandPaletteSnapshot(graph)
     val roomsLabel = stringResource(Res.string.desktop_theater)
     val panelLabel = if (cn) "当前会话" else "Current chat"
     val newChat = stringResource(Res.string.desktop_menu_new_chat)
@@ -170,7 +335,7 @@ internal fun DesktopCommandPaletteOverlay(
     }
 
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(scheme.scrim.copy(alpha = .40f))
+        modifier = Modifier.fillMaxSize().background(scheme.scrim.copy(alpha = .44f * scrimAlpha.coerceIn(0f, 1f)))
             .clickable(interactionSource = null, indication = null, enabled = active, onClick = onDismiss)
             .onPreviewKeyEvent { event ->
                 if (!active || event.type != KeyEventType.KeyDown || query.composition != null) return@onPreviewKeyEvent false

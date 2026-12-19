@@ -3,11 +3,8 @@ package com.promenar.infinity.desktop.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.animateFloatAsState
 import com.promenar.infinity.ui.common.FrostedChromeRole
 import com.promenar.infinity.ui.common.backdropSource
@@ -107,6 +104,7 @@ import com.promenar.infinity.desktop.shell.ProvideDesktopAppEnvironment
 import com.promenar.infinity.desktop.shell.cycleDesktopThemeMode
 import com.promenar.infinity.desktop.shell.openDesktopLibraryMemoryRoot
 import com.promenar.infinity.desktop.shell.parseDesktopFullPaneRoute
+import com.promenar.infinity.desktop.shell.rememberDesktopCommandPaletteSnapshot
 import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
 import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
 import com.promenar.infinity.navigation.NavDestinations
@@ -520,11 +518,12 @@ internal fun DesktopAppRoot(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    val paletteState = remember { MutableTransitionState(false) }
-                    paletteState.targetState = uiState.commandPaletteOpen
+                    // 提前保活命令面板 Room 快照，点击快速查找或按 ⌘K 时首帧即有数据、零冷查阻塞。
+                    val commandPaletteSnapshot = rememberDesktopCommandPaletteSnapshot(graph)
+                    var paletteMounted by remember { mutableStateOf(uiState.commandPaletteOpen) }
                     val paletteGlass = rememberFrostedChromeMaterial(FrostedChromeRole.FLOATING_DRAWER)
                     val paletteSource = rememberBackdropSource(
-                        paletteGlass.isFrosted && (paletteState.currentState || paletteState.targetState || !paletteState.isIdle),
+                        paletteGlass.isFrosted && (uiState.commandPaletteOpen || paletteMounted),
                     )
                     Row(Modifier.fillMaxSize().backdropSource(paletteSource)) {
                         DesktopNavigationRail(
@@ -768,55 +767,47 @@ internal fun DesktopAppRoot(
                             .zIndex(30f),
                     )
 
-                    // 全局 ⌘K 命令面板（直读真实 Room 会话与剧场房间）
-                    AnimatedVisibility(
-                        visibleState = paletteState,
-                        enter = fadeIn(tween(if (reduce) 0 else 120)),
-                        exit = fadeOut(tween(if (reduce) 0 else 100)),
-                    ) {
-                        val session = mainTabsState.hubSessionId.takeIf {
-                            uiState.workspace == DesktopWorkspace.CHAT && fullPaneDestination == null &&
-                                mainTabsState.hubStack.size == 1
-                        }
-                        DesktopCommandPaletteOverlay(
-                            graph = graph,
-                            active = uiState.commandPaletteOpen,
-                            session = session,
-                            panels = panelShortcuts.panelsFor(session),
-                            onOpenPanel = { id ->
-                                if (panelShortcuts.open(session, id)) {
-                                    mainTabsState.hubDrawerOpen = false
-                                    onUiStateChange(uiState.copy(commandPaletteOpen = false))
-                                }
-                            },
-                            glass = paletteGlass,
-                            backdrop = paletteSource,
-                            modifier = Modifier.animateEnterExit(
-                                enter = scaleIn(tween(if (reduce) 0 else 150), initialScale = .978f),
-                                exit = scaleOut(tween(if (reduce) 0 else 95), targetScale = .99f),
-                            ),
-                            onDismiss = { onUiStateChange(uiState.copy(commandPaletteOpen = false)) },
-                            onSelectWorkspace = { ws ->
-                                fullPaneDestination = null
-                                if (ws == DesktopWorkspace.SYNC) {
-                                    openCrossDeviceSyncSettings()
-                                } else {
-                                    onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
-                                }
-                            },
-                            onCreateNewChat = {
-                                fullPaneDestination = null
-                                localNewChatSeq += 1
-                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.CHAT, commandPaletteOpen = false))
-                            },
-                            onSelectChatSession = openChatSession,
-                            onSelectTheaterRoom = openTheaterRoom,
-                            onToggleDark = {
-                                cycleDesktopThemeMode(themeStore)
-                                onUiStateChange(uiState.copy(commandPaletteOpen = false))
-                            },
-                        )
+                    // 全局 ⌘K 命令面板（外层保活 Room 快照 + 顶部居中锚定 220ms 丝滑进出场）
+                    val session = mainTabsState.hubSessionId.takeIf {
+                        uiState.workspace == DesktopWorkspace.CHAT && fullPaneDestination == null &&
+                            mainTabsState.hubStack.size == 1
                     }
+                    DesktopCommandPaletteHost(
+                        open = uiState.commandPaletteOpen,
+                        graph = graph,
+                        snapshot = commandPaletteSnapshot,
+                        session = session,
+                        panels = panelShortcuts.panelsFor(session),
+                        onOpenPanel = { id ->
+                            if (panelShortcuts.open(session, id)) {
+                                mainTabsState.hubDrawerOpen = false
+                                onUiStateChange(uiState.copy(commandPaletteOpen = false))
+                            }
+                        },
+                        glass = paletteGlass,
+                        backdrop = paletteSource,
+                        onMountedChange = { paletteMounted = it },
+                        onDismiss = { onUiStateChange(uiState.copy(commandPaletteOpen = false)) },
+                        onSelectWorkspace = { ws ->
+                            fullPaneDestination = null
+                            if (ws == DesktopWorkspace.SYNC) {
+                                openCrossDeviceSyncSettings()
+                            } else {
+                                onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
+                            }
+                        },
+                        onCreateNewChat = {
+                            fullPaneDestination = null
+                            localNewChatSeq += 1
+                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.CHAT, commandPaletteOpen = false))
+                        },
+                        onSelectChatSession = openChatSession,
+                        onSelectTheaterRoom = openTheaterRoom,
+                        onToggleDark = {
+                            cycleDesktopThemeMode(themeStore)
+                            onUiStateChange(uiState.copy(commandPaletteOpen = false))
+                        },
+                    )
 
                     if (showQuitDialog) {
                         val liveSnapshot = keepAliveSnapshot?.collectAsState()?.value ?: DesktopKeepAliveSnapshot()
