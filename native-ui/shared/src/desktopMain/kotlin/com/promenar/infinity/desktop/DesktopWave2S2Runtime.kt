@@ -324,7 +324,7 @@ class DesktopWave2S2Runtime internal constructor(
     private suspend fun mediaTarget(session: Session, stableId: String? = null): MediaViewTarget {
         val id = stableId ?: session.modelId.orEmpty()
         val route = (routes.resolve(id) as? ProviderResolution.Success)?.value ?: return MediaViewTarget()
-        return MediaViewTarget(MediaViewTarget.capabilities(graph.providerManager.providerModels.value.firstOrNull { it.id == id }),
+        return MediaViewTarget(MediaViewTarget.capabilities(graph.currentProviderModelsWithLocal().firstOrNull { it.id == id }),
             route.config.protocolType, route.remoteModelId)
     }
 
@@ -514,22 +514,22 @@ class DesktopWave2S2Runtime internal constructor(
                         effectiveKnowledgeFileAccess(config, current.options.toolsEnabled) == KnowledgeFileAccess.ON_REQUEST
                     },
                     subagentModelPolicy = { config?.subagentModels ?: AgentSubagentModelPolicy() },
-                    modelName = { modelId -> graph.providerManager.providerModels.value.firstOrNull { it.id == modelId }?.name },
+                    modelName = { modelId -> graph.currentProviderModelsWithLocal().firstOrNull { it.id == modelId }?.name },
                     mediaCapabilities = { current ->
-                        MediaViewTarget.capabilities(graph.providerManager.providerModels.value.firstOrNull { it.id == current.modelId })
+                        MediaViewTarget.capabilities(graph.currentProviderModelsWithLocal().firstOrNull { it.id == current.modelId })
                     },
                 ).resolveAsync(session)
             }
         }
     private val routeGate = ChatProviderRouteGate(routes)
     private val fallbackProvider = LlmProvider.resolving(ProtocolType.OpenAI_ChatCompletions) { error("请求缺少已配置的会话模型") }
-    private val summarizer = RoutedToolResultSummarizer(routeGate) { error("当前制品未启用本地 GGUF 推理") }
+    private val summarizer = RoutedToolResultSummarizer(routeGate, graph::createLocalLlmProvider)
 
     private suspend fun subagentPolicy(session: Session): AgentSubagentModelPolicy =
         graph.agentRepository.getById(session.agentId)?.subagentModelPolicy ?: AgentSubagentModelPolicy()
 
     private fun subagentModelSupportsTools(modelId: String): Boolean =
-        SubagentModelSelection.supportsToolCalling(modelId, graph.providerManager.providerModels.value)
+        SubagentModelSelection.supportsToolCalling(modelId, graph.currentProviderModelsWithLocal())
 
     private val subagentToolHost = object : SubagentToolHost {
         override suspend fun tools(session: Session): List<ProtocolTool> = sessionToolResolver.resolveForExecution(session)
@@ -579,7 +579,7 @@ class DesktopWave2S2Runtime internal constructor(
     internal val subagentLauncher: SubagentLauncher by lazy {
         SubagentLauncher(
             runner = SubagentRunner(
-                models = RoutedSubagentModelClient(routeGate) { error("当前制品未启用本地 GGUF 推理") },
+                models = RoutedSubagentModelClient(routeGate, graph::createLocalLlmProvider),
                 host = subagentToolHost,
                 approvals = subagentApprovals,
                 liveOutput = live,
@@ -597,7 +597,7 @@ class DesktopWave2S2Runtime internal constructor(
             taskTokenLimit = { settings.getInt("task_token_limit", 0).coerceAtLeast(0).toLong() },
             applicationScope = scope,
             dispatcher = { systemTurnDispatcher },
-            contextWindow = { id -> graph.providerManager.providerModels.value.firstOrNull { it.id == id }?.contextLength },
+            contextWindow = { id -> graph.currentProviderModelsWithLocal().firstOrNull { it.id == id }?.contextLength },
             writeResult = { session, run, content ->
                 gate.withNewSessionAdmission(session.id) {
                     systems.requireWritable()
@@ -709,7 +709,7 @@ class DesktopWave2S2Runtime internal constructor(
             preferences = settings, applicationScope = scope, store = store, agentRepository = graph.agentRepository,
             configResolver = configResolver, routeGate = routeGate,
             contextBuilder = contextBuilder, messageManager = messageManager,
-            localProviderFactory = { error("当前制品未启用本地 GGUF 推理") }, provider = fallbackProvider, toolLedger = ledger,
+            localProviderFactory = graph::createLocalLlmProvider, provider = fallbackProvider, toolLedger = ledger,
             toolExecutor = toolExecutor, postProcessor = postProcessor, memoryManager = DesktopGenerationMemory { rag.memoryManager },
             knowledge = knowledge,
             sessionGraph = { session, assistant, user -> rag.sessionGraphScheduler.schedule(session, assistant, user) },

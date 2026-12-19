@@ -1,5 +1,7 @@
 package com.promenar.infinity.platform
 
+import com.promenar.infinity.distribution.AppBuildInfo
+
 actual fun defaultPlatformCapabilities() = PlatformCapabilities(
     supportsCameraCapture = true,
     supportsNativeMacWindowChrome = true,
@@ -7,5 +9,6 @@ actual fun defaultPlatformCapabilities() = PlatformCapabilities(
     supportsBuiltInBrowser = false,
     supportsWkWebViewBrowser = false,
     supportsLocalStdioMcp = true,
+    supportsLocalGgufInference = AppBuildInfo.localInferenceAvailable,
     isDesktop = true,
 )
