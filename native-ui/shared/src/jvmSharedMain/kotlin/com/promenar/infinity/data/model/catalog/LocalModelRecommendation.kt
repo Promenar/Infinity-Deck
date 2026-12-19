@@ -18,6 +18,10 @@ enum class LocalModelPurpose { RECORDING_ORGANIZE, CHAT, EMBEDDING, RERANK }
 
 enum class LocalModelTier { BALANCED, LIGHT }
 
+enum class LocalModelPlatform { ANDROID, DESKTOP }
+
+enum class LocalModelBadge { RECOMMENDED, LIGHT, MOE, FLAGSHIP, UNCENSORED }
+
 data class LocalModelDefaults(
     val workload: ModelWorkload,
     val type: String,
@@ -47,6 +51,8 @@ data class LocalModelRecommendation(
     val url: String,
     val fallbackUrls: List<String>,
     val defaults: LocalModelDefaults,
+    val platforms: Set<LocalModelPlatform> = setOf(LocalModelPlatform.ANDROID, LocalModelPlatform.DESKTOP),
+    val badge: LocalModelBadge? = null,
 ) {
     companion object {
         private val filenamePattern = Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.gguf", RegexOption.IGNORE_CASE)
@@ -99,6 +105,23 @@ data class LocalModelRecommendation(
             val url = record.text("url").requireHttps()
             val fallbackUrls = record.strings("fallbackUrls").map { it.requireHttps() }
             require(url !in fallbackUrls) { "本地推荐模型 fallbackUrls 与主 URL 重复" }
+            val platforms = if ("platforms" in record && record["platforms"] !is JsonNull) {
+                val parsed = record.strings("platforms").map { raw ->
+                    LocalModelPlatform.entries.firstOrNull { it.name.lowercase() == raw }
+                        ?: throw IllegalArgumentException("本地推荐模型 platforms 非法")
+                }
+                require(parsed.isNotEmpty()) { "本地推荐模型 platforms 不能为空" }
+                Collections.unmodifiableSet(parsed.toSet())
+            } else {
+                Collections.unmodifiableSet(setOf(LocalModelPlatform.ANDROID, LocalModelPlatform.DESKTOP))
+            }
+            val badge = record["badge"]
+                ?.takeUnless { it is JsonNull }
+                ?.let { raw ->
+                    val name = (raw as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+                    // 未知 badge 值向前兼容忽略，不阻断整个热更新目录加载。
+                    LocalModelBadge.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                }
             return LocalModelRecommendation(
                 id = record.text("id"),
                 displayName = record.text("displayName"),
@@ -118,6 +141,8 @@ data class LocalModelRecommendation(
                 url = url,
                 fallbackUrls = Collections.unmodifiableList(fallbackUrls),
                 defaults = parseDefaults(record["defaults"].requireObject("defaults")),
+                platforms = platforms,
+                badge = badge,
             )
         }
 
@@ -174,16 +199,46 @@ data class LocalModelRecommendation(
     }
 }
 
-internal fun compatibleLocalRecommendations(recommendations: List<LocalModelRecommendation>): List<LocalModelRecommendation> =
-    Collections.unmodifiableList(recommendations.filter { it.minEngineBuild <= LOCAL_LLAMA_ENGINE_BUILD })
+internal fun compatibleLocalRecommendations(
+    recommendations: List<LocalModelRecommendation>,
+    platform: LocalModelPlatform? = null,
+): List<LocalModelRecommendation> =
+    Collections.unmodifiableList(
+        recommendations.filter { rec ->
+            rec.minEngineBuild <= LOCAL_LLAMA_ENGINE_BUILD &&
+                (platform == null || platform in rec.platforms)
+        },
+    )
 
-/** 优先按录音用途、引擎兼容性和设备内存档位选择，缺少目标档位时优先占用内存较小的模型。 */
+/** 按目标平台过滤并排序推荐清单：桌面端优先呈现桌面高阶推荐，移动端保持目录原序。 */
+fun orderedRecommendationsForPlatform(
+    recommendations: List<LocalModelRecommendation>,
+    platform: LocalModelPlatform,
+): List<LocalModelRecommendation> {
+    val compatible = compatibleLocalRecommendations(recommendations, platform)
+    if (platform != LocalModelPlatform.DESKTOP) return compatible
+    val (desktopFirst, general) = compatible.partition {
+        LocalModelPlatform.DESKTOP in it.platforms && LocalModelPlatform.ANDROID !in it.platforms
+    }
+    return Collections.unmodifiableList(desktopFirst + general)
+}
+
+/** 优先按平台、录音用途、引擎兼容性和设备内存档位选择，缺少目标档位时优先占用内存较小的模型。 */
 fun selectPreferredRecordingRecommendation(
     recommendations: List<LocalModelRecommendation>,
     totalRamBytes: Long,
+    platform: LocalModelPlatform = LocalModelPlatform.ANDROID,
 ): LocalModelRecommendation? {
-    val recording = compatibleLocalRecommendations(recommendations)
+    val recording = compatibleLocalRecommendations(recommendations, platform)
         .filter { LocalModelPurpose.RECORDING_ORGANIZE in it.purposes }
+    if (recording.isEmpty()) return null
+    if (platform == LocalModelPlatform.DESKTOP) {
+        val ramGb = (totalRamBytes / 1_000_000_000L).toInt()
+        val desktopPreferred = recording.firstOrNull {
+            LocalModelPlatform.ANDROID !in it.platforms && it.minRamGb <= ramGb
+        }
+        if (desktopPreferred != null) return desktopPreferred
+    }
     val preferredTier = if (totalRamBytes >= 7_000_000_000L) LocalModelTier.BALANCED else LocalModelTier.LIGHT
     return recording.firstOrNull { it.tier == preferredTier }
         ?: recording.minByOrNull { it.minRamGb }

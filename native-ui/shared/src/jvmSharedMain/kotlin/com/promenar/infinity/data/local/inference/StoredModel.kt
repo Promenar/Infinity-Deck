@@ -14,4 +14,6 @@ data class StoredModel(
     val parameterCount: String = "",
     val modelName: String = "",
     val poolingType: Int? = null,
+    val shardCount: Int = 1,
+    val shardPaths: List<String> = listOf(filePath),
 )

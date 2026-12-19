@@ -331,6 +331,13 @@ def _validate_local_recommendations(value: Any) -> list[dict[str, Any]]:
             raise CatalogError(f"{path}.purposes 包含非法用途")
         if record.get("tier") not in ("balanced", "light"):
             raise CatalogError(f"{path}.tier 非法")
+        badge = _optional_text(record, "badge", path)
+        if badge is not None and badge not in ("recommended", "light", "moe", "flagship", "uncensored"):
+            raise CatalogError(f"{path}.badge 非法")
+        if "platforms" in record and record["platforms"] is not None:
+            platforms = strings(record["platforms"], f"{path}.platforms")
+            if not platforms or set(platforms) - {"android", "desktop"}:
+                raise CatalogError(f"{path}.platforms 包含非法平台")
         if record.get("format") != "GGUF":
             raise CatalogError(f"{path}.format 必须为 GGUF")
         integer(record.get("minRamGb"), f"{path}.minRamGb")

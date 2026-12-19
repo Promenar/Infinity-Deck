@@ -27,12 +27,16 @@ class LocalModelRecommendationCatalogTest {
     private val recommendations = LocalModelRecommendation.fromJson(source)
 
     @Test fun bundledRecordsAndHardwareSelection() {
-        assertEquals(4, recommendations.size)
+        assertEquals(9, recommendations.size)
+        assertEquals(4, compatibleLocalRecommendations(recommendations, LocalModelPlatform.ANDROID).size)
+        assertEquals(9, compatibleLocalRecommendations(recommendations, LocalModelPlatform.DESKTOP).size)
         assertEquals(RecordingModelPackage.recommendation, recommendations[0])
         val balanced = recommendations[0]
         val light = recommendations[1]
         assertEquals(balanced, selectPreferredRecordingRecommendation(recommendations, 7_000_000_000L))
         assertEquals(light, selectPreferredRecordingRecommendation(recommendations, 6_999_999_999L))
+        assertEquals("qwen3.5-9b-q4_k_m", selectPreferredRecordingRecommendation(recommendations, 16_000_000_000L, LocalModelPlatform.DESKTOP)?.id)
+        assertEquals(balanced, selectPreferredRecordingRecommendation(recommendations, 8_000_000_000L, LocalModelPlatform.DESKTOP))
         assertEquals(light, selectPreferredRecordingRecommendation(recommendations.drop(1), 12_000_000_000L))
         assertEquals(light, selectPreferredRecordingRecommendation(
             listOf(balanced.copy(minEngineBuild = LOCAL_LLAMA_ENGINE_BUILD + 1), light), Long.MAX_VALUE,
@@ -45,6 +49,16 @@ class LocalModelRecommendationCatalogTest {
         assertEquals(ModelWorkload.RERANK, recommendations[3].defaults.workload)
         assertEquals(0, recommendations[2].defaults.outputTokens)
         assertNull(recommendations[2].defaults.recordingBatchCharBudget)
+
+        val desktopOrdered = orderedRecommendationsForPlatform(recommendations, LocalModelPlatform.DESKTOP)
+        assertEquals("qwen3.5-9b-q4_k_m", desktopOrdered.first().id)
+        assertTrue(desktopOrdered.any { it.id == "qwen4-35b-a3b-rp-uncensored-iq4_xs" && it.badge == LocalModelBadge.UNCENSORED })
+        assertTrue(desktopOrdered.any { it.id == "gemma-4-26b-a4b-zh-rp-uncensored-q4_k_m" && it.badge == LocalModelBadge.UNCENSORED })
+
+        // 未来新增的未知 badge 不应阻断热更新目录解析。
+        val unknownBadge = JsonObject(records[0].jsonObject + ("badge" to JsonPrimitive("future_tier")))
+        val parsedUnknown = LocalModelRecommendation.fromJson(standalone(JsonArray(listOf(unknownBadge))))
+        assertNull(parsedUnknown.single().badge)
     }
 
     @Test fun parsedCollectionsCannotBeMutated() {

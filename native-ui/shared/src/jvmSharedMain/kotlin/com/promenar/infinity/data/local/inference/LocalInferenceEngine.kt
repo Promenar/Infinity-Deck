@@ -51,6 +51,7 @@ class LocalInferenceEngine internal constructor(
     private val rerankBackend: InferenceBackend,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val defaultMainContextSize: Int = 8192,
+    private val defaultUseGpu: Boolean = false,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val operationMutex = Mutex()
@@ -74,6 +75,7 @@ class LocalInferenceEngine internal constructor(
 
     fun defaultLoadConfig(slot: SlotType): LoadConfig = LoadConfig(
         contextSize = if (slot == SlotType.MAIN) defaultMainContextSize else 2048,
+        useGpu = defaultUseGpu,
     )
 
     suspend fun ensureMainModelLoaded(

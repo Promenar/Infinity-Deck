@@ -21,6 +21,7 @@ interface InferenceBackend {
 
 enum class BackendType(val displayName: String) {
     LLAMA_CPU("llama.cpp CPU"),
+    LLAMA_METAL("llama.cpp Metal"),
     LLAMA_VULKAN("llama.cpp Vulkan"),
     LLAMA_HEXAGON("llama.cpp Hexagon NPU"),
     EXECUTORCH_QNN("ExecuTorch QNN NPU")

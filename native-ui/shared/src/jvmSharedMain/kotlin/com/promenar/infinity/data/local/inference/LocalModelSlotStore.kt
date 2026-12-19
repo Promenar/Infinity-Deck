@@ -1,25 +1,19 @@
 package com.promenar.infinity.data.local.inference
 
-import android.content.Context
-import android.content.SharedPreferences
+import com.promenar.infinity.platform.KeyValueStore
 
 /**
  * 持久化本地推理三个槽位（主生成器、嵌入、重排序）上次成功加载的模型路径。
  * 属于设备本机状态，自动恢复由独立的显式偏好控制。
  */
 internal class LocalModelSlotStore(
-    private val settingsPrefs: SharedPreferences,
-    private val legacyProviderPrefs: SharedPreferences? = null,
+    private val settingsStore: KeyValueStore,
+    private val legacyProviderStore: KeyValueStore? = null,
 ) {
-    constructor(context: Context) : this(
-        settingsPrefs = context.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE),
-        legacyProviderPrefs = context.getSharedPreferences("infinity_provider", Context.MODE_PRIVATE),
-    )
-
     fun readSlotPath(slot: SlotType): String? {
-        val current = settingsPrefs.getString(keyFor(slot), null)?.takeIf { it.isNotBlank() }
+        val current = settingsStore.getString(keyFor(slot), null)?.takeIf { it.isNotBlank() }
         if (current != null || slot != SlotType.MAIN) return current
-        return legacyProviderPrefs?.getString(KEY_MAIN_MODEL, null)?.takeIf { it.isNotBlank() }
+        return legacyProviderStore?.getString(KEY_MAIN_MODEL, null)?.takeIf { it.isNotBlank() }
     }
 
     fun readAllSlotPaths(): Map<SlotType, String> = buildMap {
@@ -28,10 +22,10 @@ internal class LocalModelSlotStore(
         }
     }
 
-    fun readAutoLoadOnStartup(): Boolean = settingsPrefs.getBoolean(KEY_LOCAL_AUTO_LOAD_ON_STARTUP, false)
+    fun readAutoLoadOnStartup(): Boolean = settingsStore.getBoolean(KEY_LOCAL_AUTO_LOAD_ON_STARTUP, false)
 
     fun writeAutoLoadOnStartup(enabled: Boolean) {
-        settingsPrefs.edit().putBoolean(KEY_LOCAL_AUTO_LOAD_ON_STARTUP, enabled).apply()
+        settingsStore.edit { putBoolean(KEY_LOCAL_AUTO_LOAD_ON_STARTUP, enabled) }
     }
 
     fun readRestorableSlotPaths(
@@ -58,20 +52,16 @@ internal class LocalModelSlotStore(
 
     fun saveSlotPath(slot: SlotType, modelPath: String) {
         if (modelPath.isBlank()) return
-        settingsPrefs.edit()
-            .putString(keyFor(slot), modelPath)
-            .apply()
+        settingsStore.edit { putString(keyFor(slot), modelPath) }
         if (slot == SlotType.MAIN) {
-            legacyProviderPrefs?.edit()?.putString(KEY_MAIN_MODEL, modelPath)?.apply()
+            legacyProviderStore?.edit { putString(KEY_MAIN_MODEL, modelPath) }
         }
     }
 
     fun clearSlot(slot: SlotType) {
-        settingsPrefs.edit()
-            .remove(keyFor(slot))
-            .apply()
+        settingsStore.edit { remove(keyFor(slot)) }
         if (slot == SlotType.MAIN) {
-            legacyProviderPrefs?.edit()?.remove(KEY_MAIN_MODEL)?.apply()
+            legacyProviderStore?.edit { remove(KEY_MAIN_MODEL) }
         }
     }
 
