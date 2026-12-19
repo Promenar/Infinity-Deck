@@ -42,6 +42,19 @@ internal object AdbTraceRedactor {
     fun intentPreview(text: String): String = preview(text, 600)
     fun errorPreview(text: String): String = preview(text, 300)
 
+    /** 仅投影已经过失败信封白名单校验的枚举和计数。 */
+    fun contextFailure(source: String?): JsonObject? {
+        val failure = com.promenar.infinity.domain.generation.GenerationFailureCodec.decode(source)
+            ?.takeIf { it.code == com.promenar.infinity.domain.generation.GenerationFailureCode.CONTEXT_LIMIT } ?: return null
+        return kotlinx.serialization.json.buildJsonObject {
+            put("code", JsonPrimitive(failure.code.name))
+            failure.formatArgs["contextLimitReason"]?.let { put("contextLimitReason", JsonPrimitive(it)) }
+            for (key in listOf("requiredTokens", "availableTokens", "contextSize", "imageCount")) {
+                failure.formatArgs[key]?.toLongOrNull()?.let { put(key, JsonPrimitive(it)) }
+            }
+        }
+    }
+
     fun arguments(source: String?): JsonElement {
         if (source == null) return JsonNull
         if (source.length > MAX_SOURCE_CHARS || !hasBoundedNesting(source)) return omitted

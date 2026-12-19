@@ -88,6 +88,8 @@ data class GenerationFailure(
         const val KEY_RAW_DIAGNOSTIC = "rawDiagnostic"
         const val KEY_REQUIRED_TOKENS = "requiredTokens"
         const val KEY_AVAILABLE_TOKENS = "availableTokens"
+        const val KEY_CONTEXT_SIZE = "contextSize"
+        const val KEY_IMAGE_COUNT = "imageCount"
         /** 上下文超限原因，供附件预警与失败提示选择入口。 */
         const val KEY_CONTEXT_LIMIT_REASON = "contextLimitReason"
         val CONTEXT_LIMIT_REASONS = setOf("CURRENT_TURN", "TOTAL_INPUT", "UNKNOWN_WINDOW", "UPSTREAM")

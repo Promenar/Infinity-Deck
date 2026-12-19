@@ -96,13 +96,24 @@ class LlamaContext private constructor(
             synchronized(nativeLock) { nativeDetokenize(nativePtr, tokens).decodeToString() }
         }
 
-    suspend fun ingestPrompt(tokens: IntArray) {
+    suspend fun ingestPrompt(tokens: IntArray, reserve: Int = 1) {
         withContext(LocalInferenceDispatcher.dispatcher) {
             synchronized(nativeLock) {
-                check(nativeIngestPrompt(nativePtr, tokens)) { "模型无法读取提示词" }
+                if (!nativeIngestPrompt(nativePtr, tokens, reserve)) throw LocalPromptException(promptResultLocked(), 0)
             }
         }
     }
+
+    private fun promptResultLocked(): LocalPromptResult {
+        val values = nativeGetPromptResult(nativePtr)
+        return LocalPromptResult(
+            NativePromptStatus.entries.getOrElse(values[0].toInt()) { NativePromptStatus.EVAL_ERROR },
+            values[1], values[2], values[3], values[4],
+        )
+    }
+
+    fun lastPromptResult(): LocalPromptResult = synchronized(nativeLock) { promptResultLocked() }
+
 
     suspend fun sample(): Int = withContext(LocalInferenceDispatcher.dispatcher) {
         synchronized(nativeLock) { nativeSample(nativePtr) }
@@ -137,34 +148,38 @@ class LlamaContext private constructor(
         prompt: String,
         config: GenerateConfig = GenerateConfig(),
         images: List<ByteArray> = emptyList(),
+        onUsage: ((LocalGenerationUsage) -> Unit)? = null,
     ): Flow<String> = flow {
         // Gemma 4 模板已写入 BOS，分词时直接使用模板中的标记。
         val addBos = !prompt.startsWith("<bos><|turn>")
+        val reserve = config.maxTokens.coerceAtLeast(1)
         val promptTokens = if (images.isEmpty()) {
             val tokens = tokenize(prompt, addBos = addBos)
-            if (tokens.isEmpty()) return@flow
-            ingestPrompt(tokens)
+            ingestPrompt(tokens, reserve)
             tokens.size
         } else {
             withContext(LocalInferenceDispatcher.dispatcher) {
                 synchronized(nativeLock) {
-                    check(supportsVision) { "当前本地模型未加载视觉编码器（mmproj），无法处理图片" }
                     val count = nativeIngestMultimodalPrompt(
-                        nativePtr, prompt.encodeToByteArray(), images.toTypedArray(), addBos = addBos,
+                        nativePtr, prompt.encodeToByteArray(), images.toTypedArray(), addBos = addBos, reserve = reserve,
                     )
-                    check(count > 0) { "本地视觉模型无法读取图文提示词" }
+                    if (count <= 0) throw LocalPromptException(promptResultLocked(), images.size)
                     count
                 }
             }
         }
 
+        val imageTokens = lastPromptResult().imageTokens.toInt()
         val utf8 = Utf8TokenBuffer()
         var currentToken = sample()
         val limit = minOf(config.maxTokens, contextSize - promptTokens)
         check(limit > 0 && currentToken >= 0) { "本地模型上下文不足或采样失败" }
+        var completionTokens = 0
         repeat(limit) { index ->
+            completionTokens++
             if (synchronized(nativeLock) { nativeIsEndToken(nativePtr, currentToken) }) {
                 utf8.finish().takeIf(String::isNotEmpty)?.let { emit(it) }
+                onUsage?.invoke(LocalGenerationUsage(promptTokens, completionTokens, imageTokens, images.size))
                 return@flow
             }
             val bytes = withContext(LocalInferenceDispatcher.dispatcher) {
@@ -177,15 +192,17 @@ class LlamaContext private constructor(
             }
         }
         utf8.finish().takeIf(String::isNotEmpty)?.let { emit(it) }
+        onUsage?.invoke(LocalGenerationUsage(promptTokens, completionTokens, imageTokens, images.size))
     }
 
     private external fun nativeTokenize(ptr: Long, text: ByteArray, addBos: Boolean): IntArray
     private external fun nativeDetokenize(ptr: Long, tokens: IntArray): ByteArray
-    private external fun nativeIngestPrompt(ptr: Long, tokens: IntArray): Boolean
+    private external fun nativeIngestPrompt(ptr: Long, tokens: IntArray, reserve: Int): Boolean
+    private external fun nativeGetPromptResult(ptr: Long): LongArray
     private external fun nativeLoadProjector(ptr: Long, mmprojPath: ByteArray, useGpu: Boolean): Boolean
     private external fun nativeUnloadProjector(ptr: Long)
     private external fun nativeSupportsVision(ptr: Long): Boolean
-    private external fun nativeIngestMultimodalPrompt(ptr: Long, promptText: ByteArray, imageBuffers: Array<ByteArray>, addBos: Boolean): Int
+    private external fun nativeIngestMultimodalPrompt(ptr: Long, promptText: ByteArray, imageBuffers: Array<ByteArray>, addBos: Boolean, reserve: Int): Int
     private external fun nativeSample(ptr: Long): Int
     private external fun nativeDecode(ptr: Long, token: Int): Int
     private external fun nativeEmbed(ptr: Long, text: ByteArray): FloatArray

@@ -206,6 +206,7 @@ object DiagnosticRedactor {
         "generation.presentation_first_text" to keys("sessionId traceId messageId elapsedMs monotonicMs chars"),
         "generation.runtime_handoff" to keys("fromPlatform toPlatform fromRunMode toRunMode deviceChanged"),
         "generation.send_accepted" to keys("sessionId traceId messageId monotonicMs"),
+        "generation.local_context_overflow" to keys("sessionId messageId promptTokens requiredTokens contextSize imageCount"),
         "generation.stream_retry" to keys("sessionId providerId code elapsedMs attempt retry_after_s"),
         "generation.tool_budget_exhausted" to keys("sessionId rounds calls"),
         "generation.user_attachment_save_failed" to keys("sessionId messageId"),
@@ -244,7 +245,8 @@ object DiagnosticRedactor {
     private val numericFields = keys(
         "httpStatus firstTokenMs elapsedMs retryAfterSec attempt exitCode maxRuntimeMinutes elapsed_ms duration_ms decode_ms headRevision " +
             "audio_ms monotonicMs chars index calls rounds lag_ms max_backlog_ms hotword_count points segments " +
-            "start_audio_ms segment_end_ms first_output_ms errno handle_errno path_errno component_count component_index peakMemoryMb",
+            "start_audio_ms segment_end_ms first_output_ms errno handle_errno path_errno component_count component_index peakMemoryMb " +
+            "promptTokens requiredTokens contextSize imageCount",
     )
     private val booleanFields = keys("sessionHeaderInjected timedOut retryable discarded delivered deleted path_attempted same_directory beam_search background stoppedByUser killedExternally memoryPressureCancelled forkEnosys")
     private val plainPathName = Regex("""[^/\\\s]{1,100}\.[A-Za-z0-9]{1,12}""")

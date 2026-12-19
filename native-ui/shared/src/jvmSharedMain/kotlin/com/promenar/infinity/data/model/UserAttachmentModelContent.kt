@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.model
 
 import com.promenar.infinity.data.remote.protocol.ImageInput
+import com.promenar.infinity.data.remote.protocol.HistoricalImage
 import com.promenar.infinity.domain.media.ImageAnnotation
 import com.promenar.infinity.domain.media.ImageAnnotationKind
 
@@ -8,7 +9,10 @@ import com.promenar.infinity.domain.media.ImageAnnotationKind
 object UserAttachmentModelContent {
     data class Result(val content: String, val imageUrls: List<ImageInput>?)
 
-    fun format(message: Message, session: Session?, isCurrentTurn: Boolean): Result {
+    fun format(
+        message: Message, session: Session?, isCurrentTurn: Boolean,
+        retainHistoricalImages: Boolean = false,
+    ): Result {
         val canUseWorkspaceTools = session?.options?.toolsEnabled != false
         val content = FullContextDocumentFormatter.appendToUserContent(
             MessageQuoteFormatter.formatUserContent(message.content, message.quotes),
@@ -17,13 +21,19 @@ object UserAttachmentModelContent {
         val notes = mutableListOf<String>()
         val images = message.userImages.orEmpty().mapIndexedNotNull { index, dataUrl ->
             val reference = message.userImageReferences?.getOrNull(index)
-            val image = if (isCurrentTurn || reference == null || !canUseWorkspaceTools) {
+            val image = if (isCurrentTurn || retainHistoricalImages || reference == null || !canUseWorkspaceTools) {
                 val base64Index = dataUrl.indexOf("base64,")
                 val mimeEnd = dataUrl.indexOf(';')
                 ImageInput(
                     url = dataUrl,
                     base64 = if (base64Index >= 0) dataUrl.substring(base64Index + 7) else "",
                     mimeType = if (mimeEnd > 5) dataUrl.substring(5, mimeEnd) else "image/jpeg",
+                    historicalImage = if (retainHistoricalImages && !isCurrentTurn) {
+                        val replacement = if (session?.options?.toolsEnabled == true && reference != null && reference.isBoundTo(session)) {
+                            imageReferenceLine(index, reference, session)
+                        } else "（历史图片 ${index + 1} 已移出视觉窗口。）"
+                        HistoricalImage(message.id, index, replacement)
+                    } else null,
                 )
             } else {
                 notes += imageReferenceLine(index, reference, session)

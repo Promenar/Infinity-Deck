@@ -35,6 +35,7 @@ data class ContextCompactionInput(
     val turnState: ContextCompactionTurnState = ContextCompactionTurnState(),
     val stableModelId: String? = null,
     val inputBudgetOverride: Int? = null,
+    val allowEstimatedFloorOverflow: Boolean = false,
 )
 
 data class ContextCompactionResult(
@@ -77,7 +78,7 @@ class ContextCompactionPipeline(private val folds: ContextFoldCache? = null) {
         val localFolds = mutableMapOf<FoldKey, String>()
         val original = buildPrompt(session)
         val floor = inputFloor(session, original, input.window, input.stableModelId)
-        if (floor.exceeded) {
+        if (floor.exceeded && !input.allowEstimatedFloorOverflow) {
             val tokens = PromptUsageCalibration.estimate(session, original, input.stableModelId)
             onProgress(ContextCompactionStage.COMPLETE)
             return ContextCompactionResult(

@@ -16,13 +16,28 @@ internal actual object LocalNativeLibraryLoader {
 }
 
 internal actual object LocalHardwareProfile {
-    actual fun current(): LocalHardwareSnapshot = LocalHardwareSnapshot(
-        supportsGpuOffload = GpuDetector.supportsVulkan(),
-        gpuLabel = if (GpuDetector.supportsVulkan()) "Vulkan GPU" else null,
-        recommendedThreads = GpuDetector.recommendedThreadCount(),
-        defaultContextSize = 8192,
-        isDesktop = false,
-    )
+    private val cached by lazy {
+        val bytes = runCatching {
+            java.io.File("/proc/meminfo").useLines { lines ->
+                lines.first { it.startsWith("MemTotal:") }.split(Regex("""\s+"""))[1].toLong() * 1024L
+            }
+        }.getOrDefault(0L)
+        val supportsVulkan = runCatching { GpuDetector.supportsVulkan() }.getOrDefault(false)
+        LocalHardwareSnapshot(
+            totalRamBytes = bytes,
+            supportsGpuOffload = supportsVulkan,
+            gpuLabel = if (supportsVulkan) "Vulkan GPU" else null,
+            recommendedThreads = GpuDetector.recommendedThreadCount(),
+            defaultContextSize = when {
+                bytes >= 12L * 1_073_741_824L -> 16_384
+                bytes >= 8L * 1_073_741_824L -> 8_192
+                else -> 4_096
+            },
+            isDesktop = false,
+        )
+    }
+
+    actual fun current(): LocalHardwareSnapshot = cached
 }
 
 internal fun LocalModelSlotStore(context: Context): LocalModelSlotStore {

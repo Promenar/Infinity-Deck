@@ -299,7 +299,7 @@ class ToolResultMediaEncodingTest {
         val engine = mockk<LocalInferenceEngine>()
         every { engine.mainSlot } returns MutableStateFlow(SlotState())
         coEvery { engine.ensureMainModelLoadedByName(any()) } returns Result.success(Unit)
-        every { engine.generate(capture(prompts), any()) } returns flowOf("完成")
+        every { engine.generateWithUsage(capture(prompts), any(), any(), any(), any()) } returns flowOf("完成")
         val protocol = LocalProtocol(engine, "qwen")
         val media = messages().toMutableList().apply { this[2] = mediaTool().copy(imageUrls = listOf(image)) }
         val request = PromptRequest(media, "local")

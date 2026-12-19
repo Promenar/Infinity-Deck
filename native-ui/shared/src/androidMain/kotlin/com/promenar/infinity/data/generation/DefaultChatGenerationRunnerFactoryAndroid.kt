@@ -83,6 +83,7 @@ internal fun DefaultChatGenerationRunnerFactory(
     comfyRepository: com.promenar.infinity.data.mediagen.comfy.ComfyRepository? = null,
     runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
     currentMemoryManager: (() -> MemoryManager)? = null,
+    prepareLocalContext: (suspend (String) -> Int)? = null,
 ): DefaultChatGenerationRunnerFactory = DefaultChatGenerationRunnerFactory(
     preferences = settings.asKeyValueStore("infinity_settings"),
     applicationScope = applicationScope,
@@ -143,4 +144,5 @@ internal fun DefaultChatGenerationRunnerFactory(
     cleanupDispatcher = cleanupDispatcher,
     comfyRepository = comfyRepository,
     runtimeHostIdentity = runtimeHostIdentity,
+    prepareLocalContext = prepareLocalContext,
 )

@@ -46,6 +46,37 @@ class ChatGenerationRunnerTest {
         assertThat(base.streamAttempts).isEqualTo(2)
         assertThat(base.terminals).containsExactly(GenerationTerminalStatus.ERROR)
     }
+    @Test fun `原生超限允许逐张回退后继续请求`() = runTest {
+        val error = com.promenar.infinity.data.local.inference.LocalPromptException(
+            com.promenar.infinity.data.local.inference.LocalPromptResult(
+                com.promenar.infinity.data.local.inference.NativePromptStatus.CONTEXT_OVERFLOW, 9000, 9500, 8192,
+            ), 3,
+        )
+        val failure = checkNotNull(com.promenar.infinity.data.remote.protocol.ProtocolContextLimit.localFailure(error))
+        var requests = 0
+        val base = FakeRuntime(listOf(flow {
+            requests++
+            if (requests <= 2) {
+                emit(GenerationChunk.Failure(failure))
+            } else {
+                emit(GenerationChunk.Text("完成"))
+                emit(GenerationChunk.Completed(CompletionReason.END_TURN))
+            }
+        }))
+        var recovered = 0
+        val runtime = object : ChatGenerationRuntime by base {
+            override suspend fun recoverContextLimit(request: GenerationRequest, failure: GenerationFailure, beforeRetry: suspend () -> Unit): Boolean {
+                beforeRetry()
+                recovered++
+                return recovered <= 2
+            }
+        }
+        ChatGenerationRunner(runtime).run(request()) {}
+        assertThat(recovered).isEqualTo(2)
+        assertThat(base.streamAttempts).isEqualTo(3)
+        assertThat(base.terminals).containsExactly(GenerationTerminalStatus.SUCCESS)
+    }
+
     @Test fun `上游超限先回退部分输出再唯一补救且重试正文不重复`() = runTest {
         var requests = 0
         val failure = GenerationFailure(GenerationFailureCode.CONTEXT_LIMIT,

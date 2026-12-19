@@ -25,6 +25,13 @@ interface InferenceBackend {
     fun generate(prompt: String, config: GenerateConfig, images: List<ByteArray>): Flow<String> =
         generate(prompt, config)
 
+    fun generateWithUsage(
+        prompt: String,
+        config: GenerateConfig,
+        images: List<ByteArray>,
+        onUsage: (LocalGenerationUsage) -> Unit,
+    ): Flow<String> = if (images.isEmpty()) generate(prompt, config) else generate(prompt, config, images)
+
     suspend fun embed(text: String): Result<FloatArray>
 
     fun release()

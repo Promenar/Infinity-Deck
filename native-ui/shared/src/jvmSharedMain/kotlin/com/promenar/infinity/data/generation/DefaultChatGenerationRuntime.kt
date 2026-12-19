@@ -241,11 +241,18 @@ internal class DefaultChatGenerationRuntime(
     private val builtinWorkspacePathProvider: (suspend (String) -> String?)? = null,
     private val builtinUserSkillsPathProvider: (() -> String?)? = null,
     private val runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
+    private val prepareLocalContext: (suspend (String) -> Int)? = null,
 ) : ChatGenerationRuntime {
     private var interactionMode = com.promenar.infinity.domain.generation.GenerationInteractionMode.INTERACTIVE
     private val compactionTurnState = ContextCompactionTurnState()
     private val attachmentPersistenceAttempts = mutableSetOf<String>()
     private val contextLimitRecovery = ContextLimitRecovery()
+    private var loadedLocalContext: Int? = null
+
+    private suspend fun prepareRouteContext(route: ChatProviderRoute) {
+        loadedLocalContext = if (route.useLocalProvider) route.remoteModelId?.let { prepareLocalContext?.invoke(it) } else null
+    }
+
     private var activeToolBudget: GenerationToolBudget? = null
     private var baselineTokens = 0L
     private var mainSpentTokens = 0L
@@ -409,6 +416,18 @@ internal class DefaultChatGenerationRuntime(
             stats = stats?.copy(contextUsageBaseline = null),
         ) else this
 
+    private fun fitLocalImages(session: Session, prompt: PromptRequest, modelId: String?): PromptRequest {
+        if (preparedRoute?.useLocalProvider != true) return prompt
+        val filtered = contextLimitRecovery.applyImageEvictions(prompt)
+        // 真实超限后的每次重试仅移出一张，后续是否继续由原生预检决定。
+        if (contextLimitRecovery.useExactImageRecovery) return filtered
+        val fitted = PreparedPromptBudgetGate.fitHistoricalImages(
+            session, filtered, PreparedPromptBudgetGate.resolveWindow(session, filtered, preferences, modelId, loadedLocalContext), modelId,
+        )
+        contextLimitRecovery.rememberImageEvictions(filtered, fitted)
+        return fitted
+    }
+
     private suspend fun compactContext(
         request: GenerationRequest,
         session: com.promenar.infinity.data.model.Session,
@@ -430,11 +449,12 @@ internal class DefaultChatGenerationRuntime(
                     currentTurnId = currentTurnId,
                     keepRecentTurns = if (recoveryBudget != null) 1 else session.inferenceParams.resolvedKeepRecentTurns,
                     threshold = session.inferenceParams?.autoSummaryThreshold ?: 0.8,
-                    window = PreparedPromptBudgetGate.resolveWindow(session, prompt, preferences, preparedRoute?.modelId),
+                    window = PreparedPromptBudgetGate.resolveWindow(session, prompt, preferences, preparedRoute?.modelId, loadedLocalContext),
                     manual = manual,
                     turnState = compactionTurnState,
                     stableModelId = preparedRoute?.modelId,
                     inputBudgetOverride = recoveryBudget,
+                    allowEstimatedFloorOverflow = recoveryBudget != null && preparedRoute?.useLocalProvider == true,
                 ),
                 buildPrompt = { updated ->
                     val previousSummary = if (summaryInvalidated) session.summary ?: preparedContextSummary else preparedContextSummary
@@ -444,12 +464,12 @@ internal class DefaultChatGenerationRuntime(
                         previousSummary,
                         includeRecallHint = canRecallHistorySummary(updated, prompt.tools?.mapTo(linkedSetOf()) { it.function.name }),
                     )
-                    prompt.copy(messages = offloadToolResults(
+                    fitLocalImages(updated, prompt.copy(messages = offloadToolResults(
                         request.sessionId,
                         buildMessagesWithMedia(
                             updated, updatedSystem, currentTurnId, request.messageIdsToReplace, preparedRoute?.modelId,
                         ),
-                    ))
+                    )), preparedRoute?.modelId)
                 },
                 summarizeTool = { text -> summarizeToolResult(request, prompt, text) },
                 summarizeHistory = history@{ previous, messages ->
@@ -553,6 +573,7 @@ internal class DefaultChatGenerationRuntime(
     /** 手动压缩只重建系统与现有历史，不触发新的联网或知识库检索。 */
     private suspend fun prepareStoredContext(sessionId: String): StoredContext {
         preparedSend = null
+        loadedLocalContext = null
         val session = requireNotNull(store.getSession(sessionId)) { "压缩会话不存在" }
         val agent = agentRepository.getById(session.agentId)
         val config = configResolver.resolve(agent)
@@ -605,7 +626,7 @@ internal class DefaultChatGenerationRuntime(
             cachedRetrieval = com.promenar.infinity.ui.chat.manager.ContextRetrieval("", emptyList(), "", emptyList(), null, "", emptyList()),
             workspace = workspace,
             mounts = visibleMounts(sessionId),
-            modelContextTokens = PreparedPromptBudgetGate.resolveWindow(session, prompt, preferences, preparedRoute?.modelId).modelContextTokens,
+            modelContextTokens = PreparedPromptBudgetGate.resolveWindow(session, prompt, preferences, preparedRoute?.modelId, loadedLocalContext).modelContextTokens,
             runtimeModelId = prompt.model,
             builtinWorkspacePath = builtinWorkspacePath,
             builtinPrivateWorkspacePath = builtinPrivateWorkspacePath,
@@ -719,6 +740,8 @@ internal class DefaultChatGenerationRuntime(
 
     override suspend fun prepare(request: GenerationRequest) {
         preparedSend = null
+        loadedLocalContext = null
+        contextLimitRecovery.reset()
         latencyPreparationStart = System.nanoTime() / 1_000_000
         toolProgressReminder.start()
         interactionMode = request.interactionMode
@@ -876,6 +899,7 @@ internal class DefaultChatGenerationRuntime(
         val initialSkillRevision = if (sendConfiguration == null) null else skillRevision()
         val preparation = try {
             routeGate.prepareWithRoute(model) { route ->
+                prepareRouteContext(route)
                 // Vertex 的多轮函数调用要求 thought signature 原样回传；夹具闭环前保持能力关闭。
                 routeTools = if (route.supportsToolCalls) buildToolsOffMain(toolSession, route.modelId) else emptyList()
                 val toolNames = routeTools.mapTo(linkedSetOf()) { it.function.name }
@@ -887,7 +911,7 @@ internal class DefaultChatGenerationRuntime(
                     requestedSkills = if (savedTurnContext == null) requestedSkills(session, request.userMessageId, request.userContent, skills) else emptyList(),
                     cachedTurnContext = savedTurnContext,
                     modelContextTokens = PreparedPromptBudgetGate.resolveWindow(
-                        session, PromptRequest(model = route.remoteModelId ?: model, messages = emptyList()), preferences, route.modelId,
+                        session, PromptRequest(model = route.remoteModelId ?: model, messages = emptyList()), preferences, route.modelId, loadedLocalContext,
                     ).modelContextTokens,
                     cachedRetrieval = reusedRetrieval,
                     currentRuntime = currentRuntime,
@@ -976,7 +1000,7 @@ internal class DefaultChatGenerationRuntime(
             preparedContextSummary,
             includeRecallHint = canRecallHistorySummary(session, tools.mapTo(linkedSetOf()) { it.function.name }),
         )
-        val prompt = PromptRequest(
+        val rawPrompt = PromptRequest(
             messages = buildMessagesWithMedia(
                 session,
                 systemPrompt,
@@ -998,11 +1022,13 @@ internal class DefaultChatGenerationRuntime(
             toolChoice = if (finalAnswerMode) ProtocolToolChoice.NONE else ProtocolToolChoice.AUTO,
             stream = true,
         )
+        val prompt = fitLocalImages(session, rawPrompt, route.modelId)
+        val exactLocalVision = route.useLocalProvider && (contextLimitRecovery.useExactImageRecovery || prompt.messages.any { !it.imageUrls.isNullOrEmpty() })
         val hasFullContextDocuments = session.messages.firstOrNull { it.id == request.userMessageId }
             ?.userDocuments.orEmpty().any { it.workspaceReference == null || it.inlineInCurrentTurn } || prompt.messages.any { !it.documentData.isNullOrEmpty() }
-        val window = PreparedPromptBudgetGate.resolveWindow(session, prompt, preferences, route.modelId)
+        val window = PreparedPromptBudgetGate.resolveWindow(session, prompt, preferences, route.modelId, loadedLocalContext)
         val floor = compactionPipeline.inputFloor(session, prompt, window, route.modelId)
-        if (floor.exceeded || (hasFullContextDocuments && window.inputBudgetTokens == null)) {
+        if ((floor.exceeded && !exactLocalVision) || (hasFullContextDocuments && window.inputBudgetTokens == null)) {
             val failure = if (floor.exceeded) floor.failure(hasFullContextDocuments) else GenerationFailure(
                 GenerationFailureCode.CONTEXT_LIMIT, mapOf(
                     GenerationFailure.KEY_CONTEXT_LIMIT_REASON to "UNKNOWN_WINDOW",
@@ -1016,7 +1042,7 @@ internal class DefaultChatGenerationRuntime(
         val compacted = if (refreshingForSend) {
             compactionPipeline.preview(session, prompt.copy(messages = offloadToolResults(request.sessionId, prompt.messages)), route.modelId)
         } else compactContext(request, storedSession, prompt, systemPrompt, anchorBeforeMessageId = request.userMessageId)
-        compacted.blockedFloor?.let { blocked ->
+        compacted.blockedFloor?.takeUnless { exactLocalVision }?.let { blocked ->
             val failure = blocked.failure(hasFullContextDocuments)
             handleDocumentBudgetFailure(request, failure)
             return GenerationPreparationOutcome.Handled(failure)
@@ -1028,8 +1054,9 @@ internal class DefaultChatGenerationRuntime(
             preferences,
             hasFullContextDocuments,
             route.modelId,
+            loadedLocalContext,
         )
-        if (budgetDecision is ContextBudgetDecision.Blocked) {
+        if (budgetDecision is ContextBudgetDecision.Blocked && !exactLocalVision) {
             val failure = GenerationFailure(
                 code = GenerationFailureCode.CONTEXT_LIMIT,
                 formatArgs = mapOf(
@@ -1099,21 +1126,32 @@ internal class DefaultChatGenerationRuntime(
     override suspend fun recoverContextLimit(request: GenerationRequest, failure: GenerationFailure,
         beforeRetry: suspend () -> Unit): Boolean {
         preparedSend = null
+        val prompt = preparedPrompt
+        if (ContextLimitRecovery.isNativeOverflow(failure)) {
+            loadedLocalContext = (failure.cause as com.promenar.infinity.data.local.inference.LocalPromptException)
+                .result.contextSize.toInt()
+        }
+        if (prompt != null && contextLimitRecovery.evictOldestImage(failure, prompt)) {
+            beforeRetry()
+            return true
+        }
         return contextLimitRecovery.attempt(failure, compactionTurnState.historySummaryAttempted) {
-            recoverContextLimit(request, beforeRetry)
+            recoverContextLimit(request, beforeRetry, ContextLimitRecovery.isNativeOverflow(failure))
         }
     }
 
-    private suspend fun recoverContextLimit(request: GenerationRequest, beforeRetry: suspend () -> Unit): Boolean {
+    private suspend fun recoverContextLimit(
+        request: GenerationRequest, beforeRetry: suspend () -> Unit, nativeOverflow: Boolean,
+    ): Boolean {
         val session = store.getSession(request.sessionId) ?: return false
         val prompt = preparedPrompt ?: return false
-        val window = PreparedPromptBudgetGate.resolveWindow(session, prompt, preferences, preparedRoute?.modelId)
+        val window = PreparedPromptBudgetGate.resolveWindow(session, prompt, preferences, preparedRoute?.modelId, loadedLocalContext)
         // 服务端已拒绝本地口径，补救前清除基线，避免沿用失配的实际输入。
         sessionManager.updateContextUsageBaseline(request.sessionId, null)
         val uncalibrated = store.getSession(request.sessionId) ?: return false
         val floor = compactionPipeline.inputFloor(uncalibrated, prompt, window, preparedRoute?.modelId)
         val available = window.inputBudgetTokens ?: return false
-        if (floor.exceeded || historyCompactionCandidates(uncalibrated.messages, request.userMessageId, 1).isEmpty()) return false
+        if ((!nativeOverflow && floor.exceeded) || historyCompactionCandidates(uncalibrated.messages, request.userMessageId, 1).isEmpty()) return false
         val failedTokens = PromptUsageCalibration.estimate(uncalibrated, prompt, preparedRoute?.modelId)
         val budget = maxOf(floor.tokens.toLong(), minOf(available * 4 / 5, failedTokens.toLong() * 3 / 4)).toInt()
         beforeRetry()
@@ -1122,7 +1160,8 @@ internal class DefaultChatGenerationRuntime(
             request, reset, prompt, preparedContext?.finalSystemPrompt.orEmpty(),
             anchorBeforeMessageId = request.userMessageId, manual = true, recoveryBudget = budget,
         )
-        return ContextLimitRecovery.meetsRecoveryBudget(result, budget)
+        return if (nativeOverflow) result.summarizedTurns > 0 && !result.summaryFailed
+        else ContextLimitRecovery.meetsRecoveryBudget(result, budget)
     }
 
     override suspend fun stream(request: GenerationRequest, attempt: Int): Flow<GenerationChunk> {
@@ -1139,6 +1178,7 @@ internal class DefaultChatGenerationRuntime(
                 return kotlinx.coroutines.flow.flowOf(GenerationChunk.Failure(refreshed.failure))
         }
         val route = requireNotNull(preparedRoute) { "生成路由尚未准备完成" }
+        prepareRouteContext(route)
         val prepared = requireNotNull(preparedPrompt) { "生成请求尚未准备完成" }
         // 每次真正发起请求前都要重新校验工作区媒体。
         val mediaPrompt = if (mediaContextLoader == null) prepared else {
@@ -1146,13 +1186,14 @@ internal class DefaultChatGenerationRuntime(
                 ?: com.promenar.infinity.data.model.Session(request.sessionId, "")
             prepared.copy(messages = mediaContextLoader.attach(currentSession, prepared.messages, route.modelId))
         }
-        val prompt = mediaPrompt
         val currentSession = store.getSession(request.sessionId) ?: error("生成会话不存在")
+        val prompt = fitLocalImages(currentSession, mediaPrompt, route.modelId)
+        val exactLocalVision = route.useLocalProvider && (contextLimitRecovery.useExactImageRecovery || prompt.messages.any { !it.imageUrls.isNullOrEmpty() })
         val finalHasDocuments = prompt.messages.any { !it.documentData.isNullOrEmpty() } ||
             currentSession.messages.firstOrNull { it.id == request.userMessageId }?.userDocuments.orEmpty().any { it.workspaceReference == null || it.inlineInCurrentTurn }
         val finalBudget = PreparedPromptBudgetGate.evaluate(currentSession, prompt, preferences,
-            finalHasDocuments, route.modelId)
-        if (finalBudget is ContextBudgetDecision.Blocked) {
+            finalHasDocuments, route.modelId, loadedLocalContext)
+        if (finalBudget is ContextBudgetDecision.Blocked && !exactLocalVision) {
             val failure = GenerationFailure(code = GenerationFailureCode.CONTEXT_LIMIT, formatArgs = mapOf(
                 GenerationFailure.KEY_CONTEXT_LIMIT_REASON to "TOTAL_INPUT",
                 GenerationFailure.KEY_REQUIRED_TOKENS to finalBudget.requiredTokens.toString(),
@@ -1219,13 +1260,13 @@ internal class DefaultChatGenerationRuntime(
                 streamJob.ensureActive()
                 recorder.start()
                 source.mapNotNull { chunk ->
-                    if (!route.useLocalProvider && chunk is StreamChunk.Usage) recorder.observe(chunk.usage)
+                    if (chunk is StreamChunk.Usage) recorder.observe(chunk.usage)
                     val mapped = toGenerationChunk(chunk)?.let { mapped ->
                         if (mapped !is GenerationChunk.Failure || mapped.failure.code != GenerationFailureCode.CONTEXT_LIMIT) mapped else
                             mapped.copy(failure = mapped.failure.copy(formatArgs = mapped.failure.formatArgs + mapOf(
                                 GenerationFailure.KEY_REQUIRED_TOKENS to PromptUsageCalibration.estimate(
                                     store.getSession(request.sessionId) ?: currentSession, prompt, route.modelId).toString(),
-                                GenerationFailure.KEY_AVAILABLE_TOKENS to (PreparedPromptBudgetGate.resolveWindow(currentSession, prompt, preferences, route.modelId).inputBudgetTokens ?: 0).toString(),
+                                GenerationFailure.KEY_AVAILABLE_TOKENS to (PreparedPromptBudgetGate.resolveWindow(currentSession, prompt, preferences, route.modelId, loadedLocalContext).inputBudgetTokens ?: 0).toString(),
                                 GenerationFailure.KEY_FULL_CONTEXT_DOCUMENTS to finalHasDocuments.toString(),
                             )))
                     }
@@ -1236,6 +1277,17 @@ internal class DefaultChatGenerationRuntime(
                         }
                     }
                 }.collect { send(it) }
+            } catch (failed: com.promenar.infinity.domain.generation.GenerationFailedException) {
+                if (!ContextLimitRecovery.isNativeOverflow(failed.failure)) throw failed
+                val failure = failed.failure.copy(formatArgs = failed.failure.formatArgs +
+                    (GenerationFailure.KEY_FULL_CONTEXT_DOCUMENTS to finalHasDocuments.toString()))
+                val native = failure.cause as com.promenar.infinity.data.local.inference.LocalPromptException
+                InfinityLogger.diagnostic("generation.local_context_overflow", mapOf(
+                    "sessionId" to request.sessionId, "messageId" to assistantMessageId(request),
+                    "promptTokens" to native.result.promptTokens, "requiredTokens" to native.result.requiredTokens,
+                    "contextSize" to native.result.contextSize, "imageCount" to native.imageCount,
+                ))
+                throw com.promenar.infinity.domain.generation.GenerationFailedException(failure)
             } finally {
                 activeProviderStream.compareAndSet(streamJob, null)
             }
@@ -1846,6 +1898,7 @@ internal class DefaultChatGenerationRuntime(
                 preparedContext = null
                 emptyReplyReminder = false
                 compactionTurnState.historySummaryAttempted = false
+                contextLimitRecovery.reset()
                 request.copy(userMessageId = userId, userContent = item.text, imageDataUrls = images,
                     rollbackUserOnPreparationFailure = false, messageIdsToReplace = emptySet())
             } catch (failure: Throwable) {

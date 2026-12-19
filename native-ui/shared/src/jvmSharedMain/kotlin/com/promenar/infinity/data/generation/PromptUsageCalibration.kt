@@ -12,15 +12,21 @@ import kotlinx.serialization.encodeToString
 
 /** 基线必须与当前请求前缀相同；已有媒体由上游输入数覆盖，只估算后续增量。 */
 object PromptUsageCalibration {
-    fun capture(session: Session, prompt: PromptRequest, inputTokens: Int, stableModelId: String? = null): PromptUsageBaseline? =
+    fun capture(
+        session: Session, prompt: PromptRequest, inputTokens: Int, stableModelId: String? = null,
+        imageTokensPerImage: Int? = null,
+    ): PromptUsageBaseline? =
         if (inputTokens < 0) null else PromptUsageBaseline(
             session.id, modelKey(session, prompt, stableModelId), hash(session.summary.orEmpty()), toolsHash(prompt), inputTokens,
-            prompt.messages.map(::snapshot),
+            prompt.messages.map(::snapshot), imageTokensPerImage = imageTokensPerImage,
         )
 
     fun estimate(session: Session, prompt: PromptRequest, stableModelId: String? = null): Int {
         val baseline = session.stats?.contextUsageBaseline
-        return calibrated(session, prompt, baseline, stableModelId) ?: ApproximateTokenEstimator.estimate(prompt)
+        return calibrated(session, prompt, baseline, stableModelId) ?: estimateWithImageCalibration(
+            prompt, baseline?.takeIf { it.sessionId == session.id && it.modelKey == modelKey(session, prompt, stableModelId) }
+                ?.imageTokensPerImage,
+        )
     }
 
     fun estimatePortion(session: Session, prompt: PromptRequest, portion: PromptRequest, stableModelId: String? = null): Int {
@@ -38,7 +44,7 @@ object PromptUsageCalibration {
         var tokens = baseline.inputTokens.toLong()
         prompt.messages.forEachIndexed { index, message ->
             val old = baseline.messages.getOrNull(index)
-            if (old == null) tokens += ApproximateTokenEstimator.estimate(message) else {
+            if (old == null) tokens += calibratedMessageEstimate(message, baseline.imageTokensPerImage) else {
                 val current = snapshot(message)
                 if (old.bodyHash != current.bodyHash) return null
                 for ((kind, hashes) in current.mediaHashes) {
@@ -46,7 +52,7 @@ object PromptUsageCalibration {
                     if (hashes.size < sent.size || hashes.take(sent.size) != sent) return null
                     val added = hashes.size - sent.size
                     tokens += when (kind) {
-                        "image" -> added.toLong() * ApproximateTokenEstimator.IMAGE_TOKENS
+                        "image" -> added.toLong() * imageEstimate(baseline.imageTokensPerImage)
                         "audio" -> added.toLong() * ApproximateTokenEstimator.AUDIO_TOKENS
                         "video" -> added.toLong() * ApproximateTokenEstimator.VIDEO_TOKENS
                         else -> message.documentData.orEmpty().drop(sent.size).sumOf { PdfInputTokenEstimator.estimate(it).toLong() }
@@ -55,6 +61,20 @@ object PromptUsageCalibration {
             }
         }
         return tokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    private fun imageEstimate(observed: Int?): Int =
+        observed?.takeIf { it > 0 } ?: ApproximateTokenEstimator.IMAGE_TOKENS
+
+    private fun calibratedMessageEstimate(message: ProtocolMessage, observed: Int?): Long =
+        ApproximateTokenEstimator.estimate(message.copy(imageUrls = null)).toLong() +
+            message.imageUrls.orEmpty().size.toLong() * imageEstimate(observed)
+
+    private fun estimateWithImageCalibration(prompt: PromptRequest, observed: Int?): Int {
+        if (observed == null || observed <= 0) return ApproximateTokenEstimator.estimate(prompt)
+        val images = prompt.messages.sumOf { it.imageUrls.orEmpty().size.toLong() }
+        val text = ApproximateTokenEstimator.estimate(prompt.copy(messages = prompt.messages.map { it.copy(imageUrls = null) }))
+        return (text.toLong() + images * observed).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
     private fun snapshot(message: ProtocolMessage) = PromptMessageBaseline(

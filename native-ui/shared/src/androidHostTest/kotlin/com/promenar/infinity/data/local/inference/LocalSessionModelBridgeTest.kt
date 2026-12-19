@@ -96,10 +96,10 @@ class LocalSessionModelBridgeTest {
             localModelsEnabled = true,
         )
         assertThat(visible.map { it.id }).containsExactly("local::first.gguf", "local::second.gguf").inOrder()
-        assertThat(visible.map { it.contextLength }).containsExactly(4096, 24_576).inOrder()
+        assertThat(visible.map { it.contextLength }).containsExactly(4096, LocalHardwareProfile.current().resolveContextSize(24_576, second.contextLength)).inOrder()
         assertThat(visible.last().name).isEqualTo("第二个模型")
         assertThat(LocalSessionModelBridge.visibleLocalModels(stored, overrides, null, true, true)
-            .map { it.contextLength }).containsExactly(8192, 24_576).inOrder()
+            .map { it.contextLength }).containsExactly(LocalHardwareProfile.current().resolveContextSize(null, first.contextLength), LocalHardwareProfile.current().resolveContextSize(24_576, second.contextLength)).inOrder()
         assertThat(LocalSessionModelBridge.visibleLocalModels(stored, overrides, slot, false, true)).isEmpty()
         assertThat(LocalSessionModelBridge.visibleLocalModels(stored, overrides, slot, true, false)).isEmpty()
         val reclassified = overrides + (embedding.fileName to LocalModelOverride(embedding.fileName, type = "chat"))
@@ -124,9 +124,9 @@ class LocalSessionModelBridgeTest {
         val firstId = "local::first.gguf"
         val secondId = "local::second.gguf"
         assertThat(LocalSessionModelBridge.runtimeContextTokens(firstId, true)).isEqualTo(4096)
-        assertThat(LocalSessionModelBridge.runtimeContextTokens(secondId, true)).isEqualTo(32_768)
+        assertThat(LocalSessionModelBridge.runtimeContextTokens(secondId, true)).isEqualTo(LocalHardwareProfile.current().resolveContextSize(null, second.contextLength))
         overrides = mapOf(second.fileName to LocalModelOverride(second.fileName, contextLength = 8192))
-        assertThat(LocalSessionModelBridge.runtimeContextTokens(secondId, true)).isEqualTo(8192)
+        assertThat(LocalSessionModelBridge.runtimeContextTokens(secondId, true)).isEqualTo(LocalHardwareProfile.current().resolveContextSize(8192, second.contextLength))
         overrides = mapOf(first.fileName to LocalModelOverride(first.fileName, enabled = false))
         assertThat(LocalSessionModelBridge.currentVisibleLocalModels(true).map { it.id }).containsExactly(secondId)
         assertThat(LocalSessionModelBridge.runtimeContextTokens(firstId, true)).isNull()

@@ -751,6 +751,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                     .firstOrNull { it.fileName.equals(modelName, ignoreCase = true) }
                     ?.filePath
             }
+            engine.onDemandContextOverrideResolver = { name -> localModelOverrideStore.get(name)?.contextLength }
             engine.onDemandProjectorPathResolver = { modelName ->
                 localModelStorage.listModelsSnapshot()
                     .firstOrNull { it.fileName.equals(modelName, ignoreCase = true) }
@@ -1794,6 +1795,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             contextBuilder = generationContextBuilder,
             messageManager = generationMessageManager,
             localProviderFactory = { modelId -> generationLocalProviders.create(modelId) },
+            prepareLocalContext = { name -> localInferenceEngine.ensureMainContextSize(name) },
             provider = provider,
             toolLedger = toolExecutionLedger,
             toolExecutor = generationToolExecutor,

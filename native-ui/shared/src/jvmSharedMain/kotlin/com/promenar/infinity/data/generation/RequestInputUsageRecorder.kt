@@ -17,7 +17,10 @@ class RequestInputUsageRecorder(
 
     suspend fun observe(usage: ProtocolUsage) {
         if (!usage.inputReported || usage.input < 0 || usage.input == lastInput) return
-        val baseline = PromptUsageCalibration.capture(session, prompt, usage.input, stableModelId)
+        val observed = usage.imageInputTokens?.takeIf { it > 0 }
+        val count = usage.imageInputCount?.takeIf { it > 0 }
+        val average = if (observed != null && count != null) ((observed.toLong() + count - 1) / count).toInt() else null
+        val baseline = PromptUsageCalibration.capture(session, prompt, usage.input, stableModelId, average)
         persist(baseline)
         lastInput = usage.input
     }

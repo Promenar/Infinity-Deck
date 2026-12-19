@@ -710,6 +710,7 @@ class DesktopWave2S2Runtime internal constructor(
             configResolver = configResolver, routeGate = routeGate,
             contextBuilder = contextBuilder, messageManager = messageManager,
             localProviderFactory = graph::createLocalLlmProvider, provider = fallbackProvider, toolLedger = ledger,
+            prepareLocalContext = { name -> graph.localInferenceEngine.ensureMainContextSize(name) },
             toolExecutor = toolExecutor, postProcessor = postProcessor, memoryManager = DesktopGenerationMemory { rag.memoryManager },
             knowledge = knowledge,
             sessionGraph = { session, assistant, user -> rag.sessionGraphScheduler.schedule(session, assistant, user) },

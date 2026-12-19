@@ -247,6 +247,7 @@ class DesktopAppGraph private constructor(
             engine.onDemandModelPathResolver = { name ->
                 localModelStorage.listModelsSnapshot().firstOrNull { it.fileName.equals(name, ignoreCase = true) }?.filePath
             }
+            engine.onDemandContextOverrideResolver = { name -> localModelOverrideStore.get(name)?.contextLength }
             engine.onDemandProjectorPathResolver = { name ->
                 localModelStorage.listModelsSnapshot().firstOrNull { it.fileName.equals(name, ignoreCase = true) }?.mmprojPath
             }

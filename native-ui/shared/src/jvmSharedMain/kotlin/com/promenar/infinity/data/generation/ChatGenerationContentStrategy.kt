@@ -174,7 +174,10 @@ class DefaultChatGenerationContentStrategy(
             }
             add(
                 when (message.role) {
-                    MessageRole.USER -> UserAttachmentModelContent.format(message, session, index == currentTurnStart).let { attachment ->
+                    MessageRole.USER -> UserAttachmentModelContent.format(
+                        message, session, index == currentTurnStart,
+                        retainHistoricalImages = com.promenar.infinity.data.local.inference.LocalSessionModelBridge.isRuntimeLocalModelId(replaySource),
+                    ).let { attachment ->
                         ProtocolMessage(
                             role = "user",
                             content = attachment.content,

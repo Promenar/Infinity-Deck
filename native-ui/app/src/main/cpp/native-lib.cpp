@@ -12,8 +12,10 @@
 #include <cstdlib>
 
 #include "llama.h"
+#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD
 #include "mtmd.h"
 #include "mtmd-helper.h"
+#endif
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -26,17 +28,50 @@
 #define LOGE(fmt, ...) fprintf(stderr, "[InfinityLlama] " fmt "\n", ##__VA_ARGS__)
 #endif
 
+// 状态码与 Kotlin NativePromptStatus 一一对应。
+enum class PromptStatus : jint {
+    OK = 0, CONTEXT_OVERFLOW = 1, IMAGE_DECODE_ERROR = 2,
+    TOKENIZE_ERROR = 3, EVAL_ERROR = 4, PROJECTOR_UNAVAILABLE = 5,
+};
+
 struct LlamaSession {
     llama_model   *model = nullptr;
     llama_context *ctx   = nullptr;
     const llama_vocab *vocab = nullptr;
+#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD
     mtmd_context *mtmd = nullptr;
+#endif
+    PromptStatus last_status = PromptStatus::OK;
+    int64_t last_prompt_tokens = 0;
+    int64_t last_image_tokens = 0;
+    int64_t last_required_tokens = 0;
+    int64_t last_context_size = 0;
     std::vector<llama_token> active_tokens;
     llama_pos n_past = 0;
     bool has_multimodal_prefix = false;
     int32_t n_threads = 4;
     bool use_gpu = false;
 };
+
+// 容量检查先于任何 KV 写入，失败时保留上次会话状态。
+static void begin_prompt_check(LlamaSession *session) {
+    session->last_status = PromptStatus::TOKENIZE_ERROR;
+    session->last_prompt_tokens = 0;
+    session->last_image_tokens = 0;
+    session->last_required_tokens = 0;
+    session->last_context_size = llama_n_ctx(session->ctx);
+}
+
+static bool check_prompt_capacity(LlamaSession *session, int64_t tokens, jint reserve) {
+    session->last_prompt_tokens = tokens;
+    session->last_required_tokens = tokens + std::max<jint>(1, reserve);
+    if (tokens <= 0) return false;
+    if (session->last_required_tokens > session->last_context_size) {
+        session->last_status = PromptStatus::CONTEXT_OVERFLOW;
+        return false;
+    }
+    return true;
+}
 
 constexpr uint32_t kGpuPrefillChunkTokens = 256u;
 constexpr auto kGpuChunkYield = std::chrono::milliseconds(2);
@@ -186,9 +221,23 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeGetContextSiz
     return static_cast<jint>(llama_n_ctx(session->ctx));
 }
 
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeGetPromptResult(
+        JNIEnv *env, jobject, jlong ptr) {
+    auto *session = reinterpret_cast<LlamaSession *>(ptr);
+    const jlong values[] = {
+        static_cast<jlong>(session->last_status), session->last_prompt_tokens,
+        session->last_required_tokens, session->last_context_size, session->last_image_tokens,
+    };
+    jlongArray result = env->NewLongArray(5);
+    if (result) env->SetLongArrayRegion(result, 0, 5, values);
+    return result;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeLoadProjector(
         JNIEnv *env, jobject, jlong ptr, jbyteArray mmprojPath, jboolean useGpu) {
+#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
     if (!session || !session->model || !session->ctx) return JNI_FALSE;
 
@@ -232,23 +281,34 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeLoadProjector
         LOGE("Exception during vision projector loading");
         return JNI_FALSE;
     }
+#else
+    return JNI_FALSE;
+#endif
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeUnloadProjector(
         JNIEnv *, jobject, jlong ptr) {
+#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
     if (session && session->mtmd) {
         mtmd_free(session->mtmd);
         session->mtmd = nullptr;
     }
+#else
+    (void)ptr;
+#endif
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeSupportsVision(
         JNIEnv *, jobject, jlong ptr) {
+#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
     return (session && session->mtmd && mtmd_support_vision(session->mtmd)) ? JNI_TRUE : JNI_FALSE;
+#else
+    return JNI_FALSE;
+#endif
 }
 
 // ═══════════════════════════════════════════════
@@ -337,9 +397,18 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeDetokenize(
 // ═══════════════════════════════════════════════
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestPrompt(
-        JNIEnv *env, jobject, jlong ptr, jintArray tokens) {
+        JNIEnv *env, jobject, jlong ptr, jintArray tokens, jint reserve) {
 
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
+    if (!session || !session->ctx) return JNI_FALSE;
+    begin_prompt_check(session);
+    if (!tokens) return JNI_FALSE;
+    const jsize len = env->GetArrayLength(tokens);
+    if (!check_prompt_capacity(session, len, reserve)) return JNI_FALSE;
+    jint *token_arr = env->GetIntArrayElements(tokens, nullptr);
+    if (!token_arr) return JNI_FALSE;
+
+    session->last_status = PromptStatus::EVAL_ERROR;
     llama_memory_t mem = llama_get_memory(session->ctx);
     if (session->has_multimodal_prefix) {
         llama_memory_clear(mem, true);
@@ -347,21 +416,6 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestPrompt(
         session->n_past = 0;
         session->has_multimodal_prefix = false;
     }
-    jsize len = env->GetArrayLength(tokens);
-    if (len <= 0) {
-        llama_memory_clear(mem, true);
-        session->active_tokens.clear();
-        session->n_past = 0;
-        return JNI_FALSE;
-    }
-    jint *token_arr = env->GetIntArrayElements(tokens, nullptr);
-    if (!token_arr) {
-        llama_memory_clear(mem, true);
-        session->active_tokens.clear();
-        session->n_past = 0;
-        return JNI_FALSE;
-    }
-
     // 复用连续轮次间最长公共前缀 KV 缓存，至少保留末尾 1 个 token 重算最新 logits。
     jsize max_prefix = std::min<jsize>(len - 1, static_cast<jsize>(session->active_tokens.size()));
     jsize common_prefix = 0;
@@ -415,36 +469,42 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestPrompt(
 
     env->ReleaseIntArrayElements(tokens, token_arr, JNI_ABORT);
     session->n_past = static_cast<llama_pos>(session->active_tokens.size());
+    if (succeeded) session->last_status = PromptStatus::OK;
     return succeeded;
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimodalPrompt(
         JNIEnv *env, jobject, jlong ptr, jbyteArray promptText, jobjectArray imageBuffers,
-        jboolean addBos) {
+        jboolean addBos, jint reserve) {
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
-    if (!session || !session->ctx || !session->mtmd) return -1;
+    if (!session || !session->ctx) return -1;
+    begin_prompt_check(session);
+#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD
+    if (!session->mtmd) {
+        session->last_status = PromptStatus::PROJECTOR_UNAVAILABLE;
+        return -1;
+    }
 
-    llama_memory_t mem = llama_get_memory(session->ctx);
-    llama_memory_clear(mem, true);
-    session->active_tokens.clear();
-    session->n_past = 0;
-    session->has_multimodal_prefix = true;
-
-    const auto fail = [&]() -> jint {
-        llama_memory_clear(mem, true);
-        session->n_past = 0;
-        session->has_multimodal_prefix = false;
+    bool eval_started = false;
+    const auto fail = [&](PromptStatus status) -> jint {
+        session->last_status = status;
+        if (eval_started) {
+            llama_memory_clear(llama_get_memory(session->ctx), true);
+            session->active_tokens.clear();
+            session->n_past = 0;
+            session->has_multimodal_prefix = false;
+        }
         return -1;
     };
 
     try {
-        if (!promptText || !imageBuffers) return fail();
+        if (!promptText || !imageBuffers) return fail(PromptStatus::TOKENIZE_ERROR);
         const auto prompt = utf8_bytes(env, promptText);
-        if (env->ExceptionCheck()) return fail();
+        if (env->ExceptionCheck()) return fail(PromptStatus::TOKENIZE_ERROR);
 
         const jsize image_count = env->GetArrayLength(imageBuffers);
-        if (image_count <= 0) return fail();
+        if (image_count <= 0) return fail(PromptStatus::IMAGE_DECODE_ERROR);
         // 上游 RAII 类型在析构时调用 mtmd_bitmap_free，覆盖中途解码失败的情况。
         std::vector<mtmd::bitmap_ptr> bitmaps;
         std::vector<const mtmd_bitmap *> bitmap_ptrs;
@@ -455,10 +515,10 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimo
             const auto delete_ref = [env](jbyteArray ref) { env->DeleteLocalRef(ref); };
             std::unique_ptr<_jbyteArray, decltype(delete_ref)> image(
                     static_cast<jbyteArray>(env->GetObjectArrayElement(imageBuffers, i)), delete_ref);
-            if (env->ExceptionCheck() || !image) return fail();
+            if (env->ExceptionCheck() || !image) return fail(PromptStatus::IMAGE_DECODE_ERROR);
             const auto buf = utf8_bytes(env, image.get());
             image.reset();
-            if (env->ExceptionCheck() || buf.empty()) return fail();
+            if (env->ExceptionCheck() || buf.empty()) return fail(PromptStatus::IMAGE_DECODE_ERROR);
 
             const auto decoded = mtmd_helper_bitmap_init_from_buf(
                     session->mtmd, reinterpret_cast<const unsigned char *>(buf.data()), buf.size(),
@@ -467,7 +527,7 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimo
             mtmd::bitmap_ptr bitmap(decoded.bitmap);
             if (!bitmap || video || mtmd_bitmap_is_audio(bitmap.get())) {
                 LOGE("Failed to decode image %d", static_cast<int>(i));
-                return fail();
+                return fail(PromptStatus::IMAGE_DECODE_ERROR);
             }
             bitmap_ptrs.push_back(bitmap.get());
             bitmaps.push_back(std::move(bitmap));
@@ -481,19 +541,38 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimo
         };
         // 上游 RAII 类型在离开作用域时调用 mtmd_input_chunks_free。
         mtmd::input_chunks_ptr chunks(mtmd_input_chunks_init());
-        if (!chunks) return fail();
+        if (!chunks) return fail(PromptStatus::TOKENIZE_ERROR);
         int32_t tok_res = mtmd_tokenize(
                 session->mtmd, chunks.get(), &input_text, bitmap_ptrs.data(), bitmap_ptrs.size());
         if (tok_res != 0) {
             LOGE("Multimodal tokenization failed: %d", tok_res);
-            return fail();
+            return fail(PromptStatus::TOKENIZE_ERROR);
         }
 
-        size_t total_tokens = mtmd_helper_get_n_tokens(chunks.get());
-        if (total_tokens == 0 || total_tokens >= llama_n_ctx(session->ctx)) return fail();
+        const size_t total_tokens = mtmd_helper_get_n_tokens(chunks.get());
+        const size_t n_chunks = mtmd_input_chunks_size(chunks.get());
+        for (size_t i = 0; i < n_chunks; ++i) {
+            const auto *chunk = mtmd_input_chunks_get(chunks.get(), i);
+            if (mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_IMAGE) {
+                session->last_image_tokens += mtmd_input_chunk_get_n_tokens(chunk);
+            }
+        }
+        if (!check_prompt_capacity(session, static_cast<int64_t>(total_tokens), reserve)) return -1;
+        // 某些模型的 M-RoPE 位置跨度与实际 token 数不同，两者均需留出续写位置。
+        const int64_t positions = mtmd_helper_get_n_pos(chunks.get());
+        if (positions + std::max<jint>(1, reserve) > session->last_context_size) {
+            session->last_required_tokens = positions + std::max<jint>(1, reserve);
+            session->last_status = PromptStatus::CONTEXT_OVERFLOW;
+            return -1;
+        }
+
+        eval_started = true;
+        llama_memory_clear(llama_get_memory(session->ctx), true);
+        session->active_tokens.clear();
+        session->n_past = 0;
+        session->has_multimodal_prefix = true;
 
         llama_pos new_n_past = 0;
-        const size_t n_chunks = mtmd_input_chunks_size(chunks.get());
         const int32_t n_batch = static_cast<int32_t>(llama_n_batch(session->ctx));
         for (size_t i = 0; i < n_chunks; ++i) {
             const auto *chunk = mtmd_input_chunks_get(chunks.get(), i);
@@ -507,7 +586,7 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimo
                     chunk_batch, logits_last, &new_n_past);
             if (eval_res != 0) {
                 LOGE("Multimodal prompt evaluation failed: %d", eval_res);
-                return fail();
+                return fail(PromptStatus::EVAL_ERROR);
             }
             if (session->use_gpu && i + 1 < n_chunks) {
                 llama_synchronize(session->ctx);
@@ -517,11 +596,16 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimo
 
         // M-RoPE 的位置跨度可能与实际评估的 token 数不同，续写使用评估返回的位置。
         session->n_past = new_n_past;
+        session->last_status = PromptStatus::OK;
         return static_cast<jint>(total_tokens);
     } catch (const std::exception &) {
         LOGE("Exception during multimodal prompt evaluation");
-        return fail();
+        return fail(eval_started ? PromptStatus::EVAL_ERROR : PromptStatus::TOKENIZE_ERROR);
     }
+#else
+    session->last_status = PromptStatus::PROJECTOR_UNAVAILABLE;
+    return -1;
+#endif
 }
 
 // ═══════════════════════════════════════════════
@@ -705,7 +789,9 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeFree(
         JNIEnv *, jobject, jlong ptr) {
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
+#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD
     if (session->mtmd)  mtmd_free(session->mtmd);
+#endif
     if (session->ctx)   llama_free(session->ctx);
     if (session->model) llama_model_free(session->model);
     LOGI("Session released");

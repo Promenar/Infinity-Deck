@@ -36,8 +36,10 @@ class LlamaContextMultimodalContractTest {
             "nativeLoadProjector" to ("jboolean" to "(ptr: Long, mmprojPath: ByteArray, useGpu: Boolean): Boolean"),
             "nativeUnloadProjector" to ("void" to "(ptr: Long)"),
             "nativeSupportsVision" to ("jboolean" to "(ptr: Long): Boolean"),
+            "nativeGetPromptResult" to ("jlongArray" to "(ptr: Long): LongArray"),
+            "nativeIngestPrompt" to ("jboolean" to "(ptr: Long, tokens: IntArray, reserve: Int): Boolean"),
             "nativeIngestMultimodalPrompt" to (
-                "jint" to "(ptr: Long, promptText: ByteArray, imageBuffers: Array<ByteArray>, addBos: Boolean): Int"
+                "jint" to "(ptr: Long, promptText: ByteArray, imageBuffers: Array<ByteArray>, addBos: Boolean, reserve: Int): Int"
             ),
         )
         for ((method, signature) in signatures) {
@@ -81,7 +83,14 @@ class LlamaContextMultimodalContractTest {
         assertTrue(ingest.contains("DeleteLocalRef"))
         assertTrue(ingest.contains("mtmd_tokenize("))
         assertTrue(ingest.contains("mtmd_helper_get_n_tokens("))
-        assertTrue(ingest.contains("total_tokens >= llama_n_ctx(session->ctx)"))
+        val capacity = ingest.indexOf("check_prompt_capacity(session, static_cast<int64_t>(total_tokens), reserve)")
+        val clear = ingest.indexOf("eval_started = true;")
+        assertTrue(capacity >= 0 && clear > capacity)
+        assertTrue(ingest.indexOf("mtmd_tokenize(") < capacity)
+        assertTrue(ingest.indexOf("mtmd_helper_get_n_tokens(") < capacity)
+        assertTrue(ingest.contains("mtmd_input_chunk_get_n_tokens(chunk)"))
+        assertTrue(ingest.contains("PromptStatus::PROJECTOR_UNAVAILABLE"))
+        assertTrue(ingest.contains("#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD"))
         assertTrue(ingest.contains("mtmd_helper_eval_chunk_single("))
         assertTrue(ingest.contains("session->n_past = new_n_past"))
 
@@ -99,6 +108,8 @@ class LlamaContextMultimodalContractTest {
     fun `图文缓存不会进入纯文本前缀复用且清除操作重置位置`() {
         val textIngest = nativeSource.substringAfter("LlamaContext_nativeIngestPrompt(")
             .substringBefore("LlamaContext_nativeIngestMultimodalPrompt(")
+        assertTrue(textIngest.indexOf("check_prompt_capacity(session, len, reserve)") in 0 until
+            textIngest.indexOf("llama_memory_clear"))
         val resetPrefix = textIngest.substringAfter("if (session->has_multimodal_prefix) {")
             .substringBefore("}")
         assertTrue(resetPrefix.contains("llama_memory_clear(mem, true)"))

@@ -20,8 +20,12 @@ import java.net.URI
 data class ImageInput(
     val url: String? = null,
     val base64: String? = null,
-    val mimeType: String = "image/png"
+    val mimeType: String = "image/png",
+    /** 仅本地请求组装使用，保留历史图片的原始轮次与下标。 */
+    @Transient val historicalImage: HistoricalImage? = null,
 )
+
+data class HistoricalImage(val messageId: String, val index: Int, val replacement: String)
 
 @Serializable
 data class AudioInput(
@@ -98,6 +102,9 @@ data class ProtocolUsage(
     val cacheWriteLongTtlInput: Int? = null,
     /** 服务商已报告可用于校准的完整输入计数；显式零值有效，缺失字段时为 false。 */
     val inputReported: Boolean = input > 0,
+    /** 本地视觉编码实际消耗的 token 及成功发送的图片数。 */
+    val imageInputTokens: Int? = null,
+    val imageInputCount: Int? = null,
 )
 
 /** 是否允许模型在本次回复中调用已声明的工具；NONE 时仍声明工具以保持历史中的调用可被解析。 */

@@ -18,6 +18,30 @@ import org.junit.Test
 
 class LocalProtocolStreamingTest {
 
+    @Test fun `文本流与同步接口报告真实原生用量`() = runBlocking {
+        val engine = object : LocalProtocol.LocalInferenceEngineProtocolAdapter {
+            override fun generate(prompt: String, config: com.promenar.infinity.data.local.inference.GenerateConfig) =
+                flowOf("完成")
+            override fun generateWithUsage(
+                prompt: String, config: com.promenar.infinity.data.local.inference.GenerateConfig,
+                images: List<ByteArray>, onUsage: (com.promenar.infinity.data.local.inference.LocalGenerationUsage) -> Unit,
+                modelName: String?,
+            ) = kotlinx.coroutines.flow.flow {
+                emit("完成")
+                onUsage(com.promenar.infinity.data.local.inference.LocalGenerationUsage(88, 4))
+            }
+        }
+        val protocol = LocalProtocol(engine, "qwen")
+        val request = PromptRequest(listOf(ProtocolMessage("user", "问题")), "qwen")
+        val chunks = protocol.sendPrompt(request).toList()
+        val usage = chunks.filterIsInstance<StreamChunk.Usage>().single().usage
+        assertThat(usage.input).isEqualTo(88)
+        assertThat(usage.output).isEqualTo(4)
+        assertThat(usage.total).isEqualTo(92)
+        assertThat(chunks.last()).isInstanceOf(StreamChunk.Completed::class.java)
+        assertThat(protocol.sendPromptSync(request).usage).isEqualTo(usage)
+    }
+
     private fun tool(): ProtocolTool = ProtocolTool(
         function = ProtocolToolFunction(
             name = "read_file",
@@ -35,7 +59,7 @@ class LocalProtocolStreamingTest {
         val engine = mockk<LocalInferenceEngine>()
         every { engine.mainSlot } returns MutableStateFlow(SlotState())
         coEvery { engine.ensureMainModelLoadedByName(any()) } returns Result.success(Unit)
-        every { engine.generate(capture(prompts), any()) } returns flowOf(*chunked)
+        every { engine.generateWithUsage(capture(prompts), any(), any(), any(), any()) } returns flowOf(*chunked)
 
         val protocol = LocalProtocol(engine, "qwen")
         val chunks = protocol.sendPrompt(
@@ -74,7 +98,7 @@ class LocalProtocolStreamingTest {
         val engine = mockk<LocalInferenceEngine>()
         every { engine.mainSlot } returns MutableStateFlow(SlotState())
         coEvery { engine.ensureMainModelLoadedByName(any()) } returns Result.success(Unit)
-        every { engine.generate(any(), any()) } returns flowOf(*toolOutput.chunked(5).toTypedArray())
+        every { engine.generateWithUsage(any(), any(), any(), any(), any()) } returns flowOf(*toolOutput.chunked(5).toTypedArray())
 
         val protocol = LocalProtocol(engine, "qwen")
         val firstChunks = protocol.sendPrompt(
@@ -89,7 +113,7 @@ class LocalProtocolStreamingTest {
         assertThat(argsObj["path"]?.jsonPrimitive?.content).isEqualTo("a.txt")
 
         val prompts2 = mutableListOf<String>()
-        every { engine.generate(capture(prompts2), any()) } returns flowOf(*answerOutput.chunked(4).toTypedArray())
+        every { engine.generateWithUsage(capture(prompts2), any(), any(), any(), any()) } returns flowOf(*answerOutput.chunked(4).toTypedArray())
         val secondChunks = protocol.sendPrompt(
             PromptRequest(
                 messages = listOf(
@@ -120,7 +144,7 @@ class LocalProtocolStreamingTest {
         val engine = mockk<LocalInferenceEngine>()
         every { engine.mainSlot } returns MutableStateFlow(SlotState())
         coEvery { engine.ensureMainModelLoadedByName(any()) } returns Result.success(Unit)
-        every { engine.generate(capture(capturedPrompt), any()) } returns flowOf("<tool_call>not-valid-json</tool_call>")
+        every { engine.generateWithUsage(capture(capturedPrompt), any(), any(), any(), any()) } returns flowOf("<tool_call>not-valid-json</tool_call>")
 
         val protocol = LocalProtocol(engine, "qwen")
         val chunks = protocol.sendPrompt(

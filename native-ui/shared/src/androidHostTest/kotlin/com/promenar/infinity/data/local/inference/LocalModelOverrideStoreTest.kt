@@ -137,8 +137,8 @@ class LocalModelOverrideStoreTest {
         assertEquals(stored.fileName, model.remoteModelId)
         assertEquals(stored.modelName, model.name)
         assertTrue(model.enabled)
-        assertEquals(32_768, model.contextLength)
-        assertEquals(4096, model.maxOutputTokens)
+        assertEquals(LocalHardwareProfile.current().resolveContextSize(null, stored.contextLength), model.contextLength)
+        assertEquals((model.contextLength / 4).coerceIn(1024, 4096).coerceAtMost(model.contextLength), model.maxOutputTokens)
         assertTrue(stored.quantization in model.description)
         assertEquals("reasoning", model.type)
         assertEquals(listOf("chat", "reasoning", "toolcalling"), model.capabilities)
@@ -149,7 +149,7 @@ class LocalModelOverrideStoreTest {
         val fallback = buildLocalModelInfo(unknown, null, null, true, true)
         assertEquals("alias", fallback.name)
         assertEquals("chat", fallback.type)
-        assertEquals(8192, fallback.contextLength)
+        assertEquals(LocalHardwareProfile.current().resolveContextSize(null, 0), fallback.contextLength)
     }
 
     @Test
@@ -202,14 +202,14 @@ class LocalModelOverrideStoreTest {
         assertEquals(detected, model.localReasoning)
         assertFalse(model.localReasoning!!.thinksByDefault)
         assertEquals(
-            32_768,
+            LocalHardwareProfile.current().resolveContextSize(null, stored.contextLength),
             buildLocalModelInfo(stored, null, slot.copy(modelPath = "/models/other.gguf"), true, true).contextLength,
         )
-        assertEquals(32_768, buildLocalModelInfo(stored, null, slot.copy(isLoaded = false), true, true).contextLength)
+        assertEquals(LocalHardwareProfile.current().resolveContextSize(null, stored.contextLength), buildLocalModelInfo(stored, null, slot.copy(isLoaded = false), true, true).contextLength)
     }
 
     @Test
-    fun `用户覆写优先于文件与槽位元数据`() {
+    fun `已加载容量优先且其余用户覆写生效`() {
         val entry = LocalModelOverride(
             fileName = stored.fileName,
             displayName = "自定义模型",
@@ -224,7 +224,7 @@ class LocalModelOverrideStoreTest {
         val model = buildLocalModelInfo(stored, entry, slot, true, true)
         assertEquals(entry.displayName, model.name)
         assertEquals(entry.type, model.type)
-        assertEquals(8192, model.contextLength)
+        assertEquals(4096, model.contextLength)
         assertEquals(512, model.maxOutputTokens)
         assertEquals(entry.capabilities, model.capabilities)
         assertEquals(reasoningConfig, model.reasoningConfig)

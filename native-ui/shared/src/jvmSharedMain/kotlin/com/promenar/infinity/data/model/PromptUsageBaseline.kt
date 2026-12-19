@@ -12,6 +12,7 @@ data class PromptUsageBaseline(
     val inputTokens: Int,
     val messages: List<PromptMessageBaseline>,
     val version: Int = 1,
+    val imageTokensPerImage: Int? = null,
 )
 
 @Serializable

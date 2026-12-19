@@ -105,6 +105,7 @@ fun buildLocalModelInfo(
     loadedSlot: SlotState?,
     localInferenceAvailable: Boolean,
     localModelsEnabled: Boolean,
+    hardware: LocalHardwareSnapshot = LocalHardwareProfile.current(),
 ): ModelInfo {
     val slot = loadedSlot?.takeIf {
         it.isLoaded && (it.modelPath?.let { path -> path == stored.filePath } ?: (it.modelName == stored.fileName))
@@ -145,10 +146,9 @@ fun buildLocalModelInfo(
         if (hasVision) listOf("vision") else emptyList()
     val displayName = override?.displayName?.takeIf(String::isNotBlank)
         ?: stored.modelName.ifBlank { stored.fileName.substringBeforeLast('.') }
-    val contextTokens = override?.contextLength?.takeIf { it > 0 }
-        ?: slot?.contextSize?.takeIf { it > 0 }
-        ?: stored.contextLength.takeIf { it > 0 }
-        ?: 8192
+    val contextTokens = slot?.contextSize?.takeIf { it > 0 }
+        ?: if (isChat) hardware.resolveContextSize(override?.contextLength, stored.contextLength)
+        else (override?.contextLength ?: stored.contextLength).takeIf { it > 0 } ?: 2048
     val maxOutput = override?.maxOutputTokens?.takeIf { it >= 0 }
         ?: if (isChat) (contextTokens / 4).coerceIn(1024, 4096).coerceAtMost(contextTokens) else 0
     val quantization = stored.quantization.takeIf { it.isNotBlank() && it != "Unknown" }

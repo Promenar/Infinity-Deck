@@ -80,6 +80,7 @@ internal class DefaultChatGenerationRunnerFactory(
     private val builtinWorkspacePathProvider: (suspend (String) -> String?)? = null,
     private val builtinUserSkillsPathProvider: (() -> String?)? = null,
     private val runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
+    private val prepareLocalContext: (suspend (String) -> Int)? = null,
 ) : GenerationRunnerFactory {
     override fun create(request: GenerationRequest, taskId: String): GenerationRunner =
         ChatGenerationRunner(createRuntime(request.sessionId, taskId),
@@ -135,6 +136,7 @@ internal class DefaultChatGenerationRunnerFactory(
             builtinWorkspacePathProvider = builtinWorkspacePathProvider,
             builtinUserSkillsPathProvider = builtinUserSkillsPathProvider,
             runtimeHostIdentity = runtimeHostIdentity,
+            prepareLocalContext = prepareLocalContext,
             askUserLedger = askUserLedger,
             secretInputLedger = secretInputLedger,
             subagentCompletions = subagentCompletions,

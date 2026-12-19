@@ -64,8 +64,8 @@ class DesktopLocalInferenceWiringTest {
                 if (AppBuildInfo.localInferenceAvailable) {
                     val info = checkNotNull(ProviderLocalRuntime.modelById(id, null, enabled))
                     assertThat(info.name).isEqualTo("本地对话")
-                    assertThat(info.contextLength).isEqualTo(16_384)
-                    assertThat(LocalSessionModelBridge.runtimeContextTokens(id)).isEqualTo(16_384)
+                    assertThat(info.contextLength).isEqualTo(LocalHardwareProfile.current().resolveContextSize(16_384, 32_768))
+                    assertThat(LocalSessionModelBridge.runtimeContextTokens(id)).isEqualTo(info.contextLength)
                     assertThat(ProviderLocalRuntime.provider(null, enabled)?.protocolType).isEqualTo(ProtocolType.Local)
                     assertThat(ProviderLocalRuntime.config(null, enabled)?.protocolType).isEqualTo(ProtocolType.Local)
                     val route = router.resolve(id) as ProviderResolution.Success
@@ -164,7 +164,7 @@ class DesktopLocalInferenceWiringTest {
                 if (AppBuildInfo.localInferenceAvailable) {
                     val route = graph.providerRouter.resolve(id) as ProviderResolution.Success
                     assertThat(route.value.config.protocolType).isEqualTo(ProtocolType.Local)
-                    assertThat(graph.currentProviderModelsWithLocal().single { it.id == id }.contextLength).isEqualTo(12_288)
+                    assertThat(graph.currentProviderModelsWithLocal().single { it.id == id }.contextLength).isEqualTo(LocalHardwareProfile.current().resolveContextSize(12_288, 32_768))
                     assertThat(graph.llmRouter.resolve(id).second.remoteId).isEqualTo(chat.name)
                     assertThat(graph.createLocalLlmProvider(id).protocol.protocolType).isEqualTo(ProtocolType.Local)
                     assertThat(graph.localInferenceEngine.onDemandModelPathResolver?.invoke(chat.name.uppercase()))
@@ -190,8 +190,15 @@ class DesktopLocalInferenceWiringTest {
 
     private fun writeGgufHeader(storage: LocalModelStorage, fileName: String): File {
         // 路由测试只读取 GGUF 元数据头，无需实际加载模型权重。
-        val header = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
-            .put("GGUF".encodeToByteArray()).putInt(3).putLong(0L).putLong(0L).array()
+        val architectureKey = "general.architecture".encodeToByteArray()
+        val architecture = "qwen2".encodeToByteArray()
+        val contextKey = "qwen2.context_length".encodeToByteArray()
+        val header = ByteBuffer.allocate(24 + 8 + architectureKey.size + 4 + 8 + architecture.size +
+            8 + contextKey.size + 4 + 4).order(ByteOrder.LITTLE_ENDIAN)
+            .put("GGUF".encodeToByteArray()).putInt(3).putLong(0L).putLong(2L)
+            .putLong(architectureKey.size.toLong()).put(architectureKey).putInt(8)
+            .putLong(architecture.size.toLong()).put(architecture)
+            .putLong(contextKey.size.toLong()).put(contextKey).putInt(4).putInt(32_768).array()
         return storage.ensureDirectory().resolve(fileName).apply { writeBytes(header) }
     }
 

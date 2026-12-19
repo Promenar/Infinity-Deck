@@ -13,6 +13,24 @@ import kotlinx.serialization.json.contentOrNull
  * 只读取错误对象的 message，不扫描请求内容、HTTP 页面或任意异常栈。
  */
 internal object ProtocolContextLimit {
+    fun localFailure(error: com.promenar.infinity.data.local.inference.LocalPromptException):
+        com.promenar.infinity.domain.generation.GenerationFailure? {
+        val result = error.result
+        if (result.status != com.promenar.infinity.data.local.inference.NativePromptStatus.CONTEXT_OVERFLOW) return null
+        return com.promenar.infinity.domain.generation.GenerationFailure(
+            GenerationFailureCode.CONTEXT_LIMIT,
+            mapOf(
+                com.promenar.infinity.domain.generation.GenerationFailure.KEY_CONTEXT_LIMIT_REASON to "UPSTREAM",
+                com.promenar.infinity.domain.generation.GenerationFailure.KEY_REQUIRED_TOKENS to result.requiredTokens.toString(),
+                com.promenar.infinity.domain.generation.GenerationFailure.KEY_AVAILABLE_TOKENS to result.contextSize.toString(),
+                com.promenar.infinity.domain.generation.GenerationFailure.KEY_CONTEXT_SIZE to result.contextSize.toString(),
+                com.promenar.infinity.domain.generation.GenerationFailure.KEY_IMAGE_COUNT to error.imageCount.toString(),
+            ),
+            technical = error.message,
+            cause = error,
+        )
+    }
+
     /** 同步接口沿用原错误合同，仅把已经确认的上下文超限转为既有结构化异常。 */
     fun throwIfPresent(error: StreamChunk.Error?) {
         if (error?.code == GenerationFailureCode.CONTEXT_LIMIT) {

@@ -167,7 +167,8 @@ object GenerationFailureCodec {
     private fun validContextArg(key: String, value: String): Boolean = when (key) {
         GenerationFailure.KEY_CONTEXT_LIMIT_REASON -> value in GenerationFailure.CONTEXT_LIMIT_REASONS
         GenerationFailure.KEY_FULL_CONTEXT_DOCUMENTS -> value == "true" || value == "false"
-        GenerationFailure.KEY_REQUIRED_TOKENS, GenerationFailure.KEY_AVAILABLE_TOKENS ->
+        GenerationFailure.KEY_REQUIRED_TOKENS, GenerationFailure.KEY_AVAILABLE_TOKENS,
+        GenerationFailure.KEY_CONTEXT_SIZE, GenerationFailure.KEY_IMAGE_COUNT ->
             value.toLongOrNull()?.let { it >= 0 && it.toString() == value } == true
         else -> false
     }

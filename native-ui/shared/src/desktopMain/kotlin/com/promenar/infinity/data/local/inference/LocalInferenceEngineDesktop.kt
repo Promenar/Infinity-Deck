@@ -9,5 +9,5 @@ fun createDesktopLocalInferenceEngine(): LocalInferenceEngine {
         rerankBackend = LlamaCppBackend(),
         defaultMainContextSize = hardware.defaultContextSize,
         defaultUseGpu = hardware.supportsGpuOffload,
-    )
+    ).also { it.mainHardwareProfile = hardware }
 }

@@ -468,7 +468,8 @@ class ChatGenerationRunner(
                             }
                         }
                         val recovered = try {
-                            if (failed.failure.code == GenerationFailureCode.CONTEXT_LIMIT && !contextRecoveryAttempted) {
+                            if (failed.failure.code == GenerationFailureCode.CONTEXT_LIMIT &&
+                                (!contextRecoveryAttempted || ContextLimitRecovery.isNativeOverflow(failed.failure))) {
                                 contextRecoveryAttempted = true
                                 runtime.recoverContextLimit(request, failed.failure) {
                                     rewound = true

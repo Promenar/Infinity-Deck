@@ -83,6 +83,44 @@ class LocalMultimodalProtocolTest {
     }
 
     @Test
+    fun `图文请求真实用量和原生超限保留结构化计数`() = runBlocking {
+        var overflow = false
+        val engine = object : LocalProtocol.LocalInferenceEngineProtocolAdapter {
+            override fun supportsVision(modelName: String) = true
+            override fun generate(prompt: String, config: GenerateConfig): Flow<String> = flowOf("完成")
+            override fun generateWithUsage(
+                prompt: String, config: GenerateConfig, images: List<ByteArray>,
+                onUsage: (com.promenar.infinity.data.local.inference.LocalGenerationUsage) -> Unit, modelName: String?,
+            ): Flow<String> = kotlinx.coroutines.flow.flow {
+                if (overflow) throw com.promenar.infinity.data.local.inference.LocalPromptException(
+                    com.promenar.infinity.data.local.inference.LocalPromptResult(
+                        com.promenar.infinity.data.local.inference.NativePromptStatus.CONTEXT_OVERFLOW, 8100, 8600, 8192, 7000,
+                    ), images.size,
+                )
+                emit("完成")
+                onUsage(com.promenar.infinity.data.local.inference.LocalGenerationUsage(1200, 3, 900, images.size))
+            }
+        }
+        val request = PromptRequest(listOf(ProtocolMessage("user", "描述图片", imageUrls = listOf(input(image(Color.RED))))), "Qwen4")
+        val protocol = LocalProtocol(engine)
+        val chunks = protocol.sendPrompt(request).toList()
+        val usage = chunks.filterIsInstance<StreamChunk.Usage>().single().usage
+        assertEquals(1200, usage.input)
+        assertEquals(3, usage.output)
+        assertEquals(1203, usage.total)
+        assertEquals(900, usage.imageInputTokens)
+        assertEquals(usage, protocol.sendPromptSync(request).usage)
+        overflow = true
+        val failed = runCatching { protocol.sendPrompt(request).toList() }.exceptionOrNull()
+            as com.promenar.infinity.domain.generation.GenerationFailedException
+        assertEquals(com.promenar.infinity.domain.generation.GenerationFailureCode.CONTEXT_LIMIT, failed.failure.code)
+        assertEquals("UPSTREAM", failed.failure.formatArgs["contextLimitReason"])
+        assertEquals("8600", failed.failure.formatArgs["requiredTokens"])
+        assertEquals("8192", failed.failure.formatArgs["contextSize"])
+        assertEquals("1", failed.failure.formatArgs["imageCount"])
+    }
+
+    @Test
     fun `视觉媒体折叠保留用户附件并在整个工具组结束后追加`() {
         val input = input(image(Color.RED))
         val messages = listOf(

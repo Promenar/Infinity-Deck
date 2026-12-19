@@ -344,6 +344,9 @@ internal class RichSessionTrace(
                 put("createdAt", row.createdAt)
                 put("modelId", row.modelId?.let(DiagnosticRedactor::safeLabel))
                 put("isError", row.isError != 0)
+                if (row.isError != 0 && omission == null) {
+                    AdbTraceRedactor.contextFailure(row.errorMessage)?.let { put("contextFailure", it) }
+                }
                 row.toolCallId?.let { put("callId", ref(it)) }
                 if (receiptRole && TraceInclude.RESULTS in include) {
                     put("resultAssociation", if (receiptCall == null) "unverified" else "matched")
@@ -677,6 +680,7 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
         val TEXT_FIELDS = mapOf(
             "content" to "正文", "sourceIntent" to "原始指令", "reasoning" to "思考", "arguments" to "入参", "result" to "回执",
             "steps" to "步骤", "errorSummary" to "错误", "errorCode" to "错误码",
+            "contextFailure" to "上下文超限",
             "resultAssociation" to "回执关联", "truncatedReason" to "截断原因",
             "reason" to "事由", "outcome" to "结论", "note" to "备注",
         )

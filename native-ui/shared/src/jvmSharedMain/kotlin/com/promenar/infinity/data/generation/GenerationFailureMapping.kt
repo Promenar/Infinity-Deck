@@ -15,5 +15,7 @@ internal fun Throwable.failureOrUnknown(): GenerationFailure =
     if (this is GenerationFailedException) {
         failure
     } else {
-        ErrorNormalizer.normalize(this).toFailure(cause = this)
+        (this as? com.promenar.infinity.data.local.inference.LocalPromptException)
+            ?.let(com.promenar.infinity.data.remote.protocol.ProtocolContextLimit::localFailure)
+            ?: ErrorNormalizer.normalize(this).toFailure(cause = this)
     }

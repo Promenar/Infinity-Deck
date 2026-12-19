@@ -32,7 +32,7 @@ object ProtocolParamAdapter {
 
     fun buildGenerateConfig(request: PromptRequest): GenerateConfig {
         return clampGenerateConfig(GenerateConfig(
-            maxTokens = request.maxTokens ?: 1536,
+            maxTokens = request.maxTokens?.takeIf { it > 0 } ?: com.promenar.infinity.data.local.inference.DEFAULT_LOCAL_OUTPUT_TOKENS,
             temperature = (request.temperature ?: 0.7).toFloat(),
             topP = (request.topP ?: 0.9).toFloat(),
             topK = request.topK ?: 40,

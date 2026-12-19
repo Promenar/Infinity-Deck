@@ -328,6 +328,7 @@ internal class SessionTraceExporter(
                 else -> receiptOmission
             }
             put("errorPreview", reason?.let(::traceOmitted) ?: AdbTraceRedactor.errorPreview(message.content))
+            if (reason == null) AdbTraceRedactor.contextFailure(message.errorMessage)?.let { put("contextFailure", it) }
         }
     }
 

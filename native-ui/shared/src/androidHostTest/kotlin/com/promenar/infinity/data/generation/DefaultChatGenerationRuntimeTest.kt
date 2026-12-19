@@ -258,6 +258,7 @@ class DefaultChatGenerationRuntimeTest {
                 val document = MessageDocumentAttachment("d", "queued.txt", "text/plain", "注入附件原文", 18, "hash", 6)
                 var saved: Session? = null
                 val (prompts, _, _) = runThreeRoundToolScenario(toolRoundCount = 1, contextTokens = 128000, composerQueue = queue,
+                    modelId = "cloud::model",
                     attachmentStore = attachmentStore(snapshots),
                     onToolsFinished = {
                         val item = queue.enqueue("s1", "带附件的注入消息", listOf("source-image"), listOf(document))
@@ -640,6 +641,69 @@ class DefaultChatGenerationRuntimeTest {
         assertThat(requests.last().maxTokens).isEqualTo(99)
     }
 
+    @Test fun `本地真实超限逐张重发且成功用量进入校准基线`() = runTest {
+        val images = listOf("data:image/png;base64,old1", "data:image/png;base64,old2", "data:image/png;base64,current")
+        val older = Message("older", MessageRole.USER, "历史图片", userImages = images.take(2))
+        val sent = mutableListOf<PromptRequest>()
+        val local = mockk<LlmProvider> {
+            coEvery { sendPrompt(any()) } answers {
+                val request = firstArg<PromptRequest>()
+                sent += request
+                kotlinx.coroutines.flow.flow {
+                    val count = request.messages.sumOf { it.imageUrls.orEmpty().size }
+                    if (count > 1) {
+                        val error = com.promenar.infinity.data.local.inference.LocalPromptException(
+                            com.promenar.infinity.data.local.inference.LocalPromptResult(
+                                com.promenar.infinity.data.local.inference.NativePromptStatus.CONTEXT_OVERFLOW, 8200, 8216, 8192,
+                            ), count,
+                        )
+                        throw com.promenar.infinity.domain.generation.GenerationFailedException(
+                            checkNotNull(com.promenar.infinity.data.remote.protocol.ProtocolContextLimit.localFailure(error)),
+                        )
+                    }
+                    emit(StreamChunk.Usage(com.promenar.infinity.data.remote.protocol.ProtocolUsage(
+                        input = 600, output = 4, total = 604, imageInputTokens = 480, imageInputCount = 1,
+                    )))
+                    emit(StreamChunk.Completed(com.promenar.infinity.domain.generation.CompletionReason.END_TURN))
+                }
+            }
+        }
+        val catalog = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        val fixture = skillsFixture(catalog, localProvider = local, contextTokens = 100_000,
+            protocolMessages = { session, _, _ ->
+                session.messages.filter { it.role == MessageRole.USER }.map { message ->
+                    val attachment = com.promenar.infinity.data.model.UserAttachmentModelContent.format(
+                        message, session, message.id == "user", retainHistoricalImages = true,
+                    )
+                    com.promenar.infinity.data.remote.protocol.ProtocolMessage("user", attachment.content, imageUrls = attachment.imageUrls)
+                }
+            })
+        fixture.store.updateSession("skills-session") { session ->
+            session.copy(messages = listOf(older) + session.messages.map {
+                if (it.id == "user") it.copy(userImages = images.takeLast(1)) else it
+            })
+        }
+        assertThat(fixture.runtime.buildContext(fixture.request)).isEqualTo(GenerationPreparationOutcome.Ready)
+        repeat(2) {
+            val failed = runCatching { fixture.runtime.stream(fixture.request, 0).toList() }.exceptionOrNull()
+                as com.promenar.infinity.domain.generation.GenerationFailedException
+            assertThat(failed.failure.formatArgs["contextLimitReason"]).isEqualTo("UPSTREAM")
+            assertThat(failed.failure.formatArgs["requiredTokens"]).isEqualTo("8216")
+            assertThat(fixture.runtime.recoverContextLimit(fixture.request, failed.failure) {}).isTrue()
+        }
+        fixture.runtime.stream(fixture.request, 0).toList()
+        assertThat(sent.map { request -> request.messages.flatMap { it.imageUrls.orEmpty() }.map { it.url } })
+            .containsExactly(images, images.drop(1), images.takeLast(1)).inOrder()
+        assertThat(fixture.store.getSession("skills-session")!!.messages.first().userImages).isEqualTo(images.take(2))
+        coVerify {
+            fixture.sessionManager.updateContextUsageBaseline("skills-session", match {
+                it != null && it.inputTokens == 600 && it.imageTokensPerImage == 480
+            })
+        }
+    }
+
     private data class SkillsFixture(
         val runtime: DefaultChatGenerationRuntime,
         val request: GenerationRequest,
@@ -648,6 +712,7 @@ class DefaultChatGenerationRuntimeTest {
         val executor: ToolExecutor,
         val store: ChatStore,
         val toolSessions: List<Session>,
+        val sessionManager: SessionManager,
     )
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -748,7 +813,7 @@ class DefaultChatGenerationRuntimeTest {
             agentConfigService = agentConfigService?.let { service -> { service } },
             runtimeHostIdentity = runtimeHostIdentity,
         )
-        return SkillsFixture(runtime, GenerationRequest("skills-session", "assistant", "user", content, emptyList(), GenerationRuntimePolicy.BACKGROUND_ALLOWED), prompts, toolThreads, executor, store, toolSessions)
+        return SkillsFixture(runtime, GenerationRequest("skills-session", "assistant", "user", content, emptyList(), GenerationRuntimePolicy.BACKGROUND_ALLOWED), prompts, toolThreads, executor, store, toolSessions, sessionManager)
     }
 
     @Test fun `主会话技能授权有效时直接执行且到期异类异会话仍审批`() = runTest {
@@ -3072,11 +3137,12 @@ class DefaultChatGenerationRuntimeTest {
         contextTokens: Int? = null,
         onToolBuildCountAtSend: (Int) -> Unit = {},
         toolsEnabled: Boolean = true,
+        modelId: String = "local::model",
     ): Triple<List<PromptRequest>, Int, List<List<ProtocolTool>>> {
         val settings = mockk<SharedPreferences>()
         every { settings.all } returns emptyMap()
         every { settings.getInt(any(), any()) } answers { secondArg() }
-        contextTokens?.let { every { settings.getInt("model_info_local::model_context", any()) } returns it }
+        contextTokens?.let { every { settings.getInt("model_info_${modelId}_context", any()) } returns it }
         loopLimit?.let { every { settings.getInt("loop_limit", any()) } returns it }
         every { settings.getStringSet(any(), any()) } returns setOf("search", "read_file")
         every { settings.getString(any(), any()) } returns ""
@@ -3091,7 +3157,7 @@ class DefaultChatGenerationRuntimeTest {
                         Session(
                             id = "s1",
                             agentId = "agent",
-                            modelId = "local::model",
+                            modelId = modelId,
                             executionMode = "auto",
                             options = SessionOptions(toolsEnabled = toolsEnabled, webSearch = true),
                             messages = listOf(user) + initialReplies + initialAssistant,

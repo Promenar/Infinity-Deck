@@ -40,6 +40,7 @@ data class SlotState(
     val modelSize: String = "",
     val quantization: String = "",
     val contextSize: Int = 0,
+    val requestedContextSize: Int = 0,
     val error: String? = null,
     val architecture: String = "",
     val chatTemplate: String? = null,
@@ -102,6 +103,16 @@ class LocalInferenceEngine internal constructor(
     var onStateChanged: (() -> Unit)? = null
     @Volatile var onDemandModelPathResolver: ((String) -> String?)? = null
     @Volatile var onDemandProjectorPathResolver: ((String) -> String?)? = null
+    @Volatile internal var mainHardwareProfile: LocalHardwareSnapshot? = null
+    @Volatile var onDemandContextOverrideResolver: ((String) -> Int?)? = null
+
+    private fun resolveMainConfig(modelPath: String, config: LoadConfig): LoadConfig {
+        val hardware = mainHardwareProfile ?: return config
+        val supported = runCatching { GgufParser.parse(modelPath).contextLength }.getOrDefault(0)
+        val requested = onDemandContextOverrideResolver?.invoke(java.io.File(modelPath).name)
+            ?.takeIf { it > 0 } ?: config.contextSize
+        return config.copy(contextSize = hardware.resolveContextSize(requested, supported))
+    }
 
     fun setIdleUnloadTimeoutMillis(timeoutMillis: Long?) {
         synchronized(lifecycleGuard) {
@@ -127,8 +138,12 @@ class LocalInferenceEngine internal constructor(
 
     private suspend fun ensureMainModelLoadedLocked(modelPath: String, config: LoadConfig): Result<Unit> {
         val current = _mainSlot.value
-        if (!current.isLoaded || current.modelPath != modelPath) {
-            return loadModelLocked(SlotType.MAIN, modelPath, config)
+        val effective = resolveMainConfig(modelPath, config)
+        if (!current.isLoaded || current.modelPath != modelPath ||
+            current.requestedContextSize != effective.contextSize) {
+            // 同一模型重新加载时释放旧 KV 与权重，避免两个大上下文同时驻留。
+            if (current.isLoaded && current.modelPath == modelPath) unloadSlotLocked(SlotType.MAIN)
+            return loadModelLocked(SlotType.MAIN, modelPath, effective, mainConfigResolved = true)
         }
         val resolver = onDemandProjectorPathResolver
         val expected = config.mmprojPath ?: if (resolver != null) {
@@ -138,21 +153,30 @@ class LocalInferenceEngine internal constructor(
     }
 
     suspend fun ensureMainModelLoadedByName(modelName: String): Result<Unit> = withContext(ioDispatcher) {
+        withEngineLock(SlotType.MAIN) { ensureMainModelLoadedByNameLocked(modelName) }
+    }
+
+    suspend fun ensureMainContextSize(modelName: String): Int = withContext(ioDispatcher) {
         withEngineLock(SlotType.MAIN) {
-            val targetName = modelName.substringAfter("::").trim()
-            val current = _mainSlot.value
-            val config = defaultLoadConfig(SlotType.MAIN)
-            if (current.isLoaded && (targetName.isBlank() || current.modelName.equals(targetName, ignoreCase = true))) {
-                val path = current.modelPath ?: return@withEngineLock Result.success(Unit)
-                return@withEngineLock ensureMainModelLoadedLocked(path, config)
-            }
-            val resolvedPath = targetName.takeIf(String::isNotBlank)?.let { onDemandModelPathResolver?.invoke(it) }
-            if (resolvedPath != null) {
-                return@withEngineLock ensureMainModelLoadedLocked(resolvedPath, config)
-            }
-            if (current.isLoaded) Result.success(Unit)
-            else Result.failure(IllegalStateException("未找到可加载的本地模型：$targetName"))
+            ensureMainModelLoadedByNameLocked(modelName).getOrThrow()
+            check(_mainSlot.value.contextSize > 0) { "主模型上下文容量不可用" }
+            _mainSlot.value.contextSize
         }
+    }
+
+    private suspend fun ensureMainModelLoadedByNameLocked(modelName: String): Result<Unit> {
+        val targetName = modelName.substringAfter("::").trim()
+        val current = _mainSlot.value
+        val config = defaultLoadConfig(SlotType.MAIN)
+        if (current.isLoaded && (targetName.isBlank() || current.modelName.equals(targetName, ignoreCase = true))) {
+            val path = current.modelPath ?: return Result.failure(IllegalStateException("主模型路径不可用"))
+            return ensureMainModelLoadedLocked(path, config)
+        }
+        val resolvedPath = targetName.takeIf(String::isNotBlank)?.let { onDemandModelPathResolver?.invoke(it) }
+        if (resolvedPath != null) {
+            return ensureMainModelLoadedLocked(resolvedPath, config)
+        }
+        return Result.failure(IllegalStateException("未找到可加载的本地模型：$targetName"))
     }
 
     suspend fun loadModel(
@@ -167,11 +191,13 @@ class LocalInferenceEngine internal constructor(
         slot: SlotType,
         modelPath: String,
         config: LoadConfig,
+        mainConfigResolved: Boolean = false,
     ): Result<Unit> {
+        val resolvedConfig = if (slot == SlotType.MAIN && !mainConfigResolved) resolveMainConfig(modelPath, config) else config
         val fileName = java.io.File(modelPath).name
-        val effectiveConfig = if (slot == SlotType.MAIN && config.mmprojPath == null) {
-            config.copy(mmprojPath = onDemandProjectorPathResolver?.invoke(fileName))
-        } else config
+        val effectiveConfig = if (slot == SlotType.MAIN && resolvedConfig.mmprojPath == null) {
+            resolvedConfig.copy(mmprojPath = onDemandProjectorPathResolver?.invoke(fileName))
+        } else resolvedConfig
         // native 模型分配与槽位接管必须成对完成，取消在资源交接后传播。
         return withContext(NonCancellable) {
             val (stateField, backend) = slotResources(slot)
@@ -204,6 +230,7 @@ class LocalInferenceEngine internal constructor(
                         modelSize = formatFileSize(sizeBytes),
                         quantization = detectQuantization(fileName),
                         contextSize = effectiveCtx,
+                        requestedContextSize = effectiveConfig.contextSize,
                         architecture = metadata?.architecture.orEmpty(),
                         chatTemplate = metadata?.chatTemplate,
                         localReasoning = localReasoning,
@@ -266,11 +293,30 @@ class LocalInferenceEngine internal constructor(
         prompt: String,
         config: GenerateConfig = GenerateConfig(),
         images: List<ByteArray> = emptyList(),
+    ): Flow<String> = generateInternal(prompt, config, images, null)
+
+    fun generateWithUsage(
+        prompt: String,
+        config: GenerateConfig,
+        images: List<ByteArray>,
+        onUsage: (LocalGenerationUsage) -> Unit,
+        modelName: String? = null,
+    ): Flow<String> = generateInternal(prompt, config, images, onUsage, modelName)
+
+    private fun generateInternal(
+        prompt: String,
+        config: GenerateConfig,
+        images: List<ByteArray>,
+        onUsage: ((LocalGenerationUsage) -> Unit)?,
+        modelName: String? = null,
     ): Flow<String> = flow {
         withEngineLock(SlotType.MAIN) {
+            if (modelName != null) ensureMainModelLoadedByNameLocked(modelName).getOrThrow()
             check(mainBackend.isLoaded) { "No model loaded in main slot" }
             // collect 返回前保留锁；结构化取消会等待正在执行的 JNI 调用及其收尾退出。
-            if (images.isEmpty()) {
+            if (onUsage != null) {
+                emitAll(mainBackend.generateWithUsage(prompt, config, images, onUsage))
+            } else if (images.isEmpty()) {
                 emitAll(mainBackend.generate(prompt, config))
             } else {
                 check(mainBackend.supportsVision) { "主模型视觉编码器尚未加载" }

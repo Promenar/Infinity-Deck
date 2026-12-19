@@ -235,7 +235,7 @@ def text_lines(rows):
         "content": "正文", "sourceIntent": "原始指令", "reasoning": "思考", "arguments": "入参",
         "result": "回执", "steps": "步骤", "errorSummary": "错误",
         "errorCode": "错误码", "resultAssociation": "回执关联",
-        "truncatedReason": "截断原因",
+        "truncatedReason": "截断原因", "contextFailure": "上下文超限",
     }
     for row in rows:
         event = row["event"]
