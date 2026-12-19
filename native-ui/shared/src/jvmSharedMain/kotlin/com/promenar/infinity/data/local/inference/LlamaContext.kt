@@ -10,36 +10,42 @@ class LlamaContext private constructor(
     nativePtr: Long,
     val modelPath: String,
     val contextSize: Int,
-    val gpuAccelerated: Boolean
+    val gpuAccelerated: Boolean,
 ) {
     private val handle = AtomicLong(nativePtr)
     private val nativePtr get() = handle.get().also { check(it != 0L) }
 
     companion object {
         init {
-            System.loadLibrary("infinity_llama")
+            LocalNativeLibraryLoader.load()
         }
+
+        fun supportsGpuOffload(): Boolean = runCatching { nativeSupportsGpuOffload() }.getOrDefault(false)
 
         suspend fun load(
             modelPath: String,
-            contextSize: Int = 8192,
-            nThreads: Int = GpuDetector.recommendedThreadCount(),
-            useGpu: Boolean = false
+            contextSize: Int = LocalHardwareProfile.current().defaultContextSize,
+            nThreads: Int = LocalHardwareProfile.current().recommendedThreads,
+            useGpu: Boolean = false,
         ): LlamaContext? = withContext(Dispatchers.IO) {
-            val ptr = nativeLoadModel(modelPath.encodeToByteArray(), contextSize, nThreads, useGpu)
+            val effectiveGpu = useGpu && supportsGpuOffload()
+            val ptr = nativeLoadModel(modelPath.encodeToByteArray(), contextSize, nThreads, effectiveGpu)
             if (ptr == 0L) null
             else {
                 val actualContext = nativeGetContextSize(ptr).takeIf { it > 0 } ?: contextSize
-                LlamaContext(ptr, modelPath, actualContext, useGpu)
+                LlamaContext(ptr, modelPath, actualContext, effectiveGpu)
             }
         }
 
         private external fun nativeLoadModel(
-            modelPath: ByteArray, nCtx: Int, nThreads: Int, useGpu: Boolean
+            modelPath: ByteArray, nCtx: Int, nThreads: Int, useGpu: Boolean,
         ): Long
 
         @JvmStatic
         private external fun nativeGetContextSize(ptr: Long): Int
+
+        @JvmStatic
+        private external fun nativeSupportsGpuOffload(): Boolean
     }
 
     suspend fun tokenize(text: String, addBos: Boolean = true): IntArray =

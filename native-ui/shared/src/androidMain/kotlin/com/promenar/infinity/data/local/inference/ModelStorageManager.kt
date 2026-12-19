@@ -3,24 +3,25 @@ package com.promenar.infinity.data.local.inference
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.nio.file.Files
 
 class ModelStorageManager(private val context: Context) {
     private companion object {
         val importCommit = Any()
-        private data class CacheKey(val path: String, val size: Long, val modified: Long)
-        private val parsedCache = java.util.concurrent.ConcurrentHashMap<CacheKey, StoredModel>()
     }
 
+    private val storage: LocalModelStorage
+        get() = LocalModelStorage(File(context.filesDir, "models"))
+
     val modelsDir: File
-        get() = File(context.filesDir, "models").also { it.mkdirs() }
+        get() = storage.ensureDirectory()
 
     suspend fun importModel(uri: Uri): Result<StoredModel> = withContext(Dispatchers.IO) {
         var staged: File? = null
@@ -39,16 +40,23 @@ class ModelStorageManager(private val context: Context) {
             val metadata = GgufParser.parse(temp.absolutePath)
             currentCoroutineContext().ensureActive()
             val file = synchronized(importCommit) {
-                val destination = resolveUniqueDestination(filename)
+                val destination = storage.resolveUniqueDestination(filename)
                 Files.move(temp.toPath(), destination.toPath()).toFile()
             }
             val model = StoredModel(
-                id = "model_${file.nameWithoutExtension}", fileName = file.name,
-                filePath = file.absolutePath, sizeBytes = file.length(), format = "GGUF", addedAt = file.lastModified(),
-                architecture = metadata.architecture, quantization = metadata.quantization,
-                contextLength = metadata.contextLength, embeddingLength = metadata.embeddingLength,
+                id = "model_${file.nameWithoutExtension}",
+                fileName = file.name,
+                filePath = file.absolutePath,
+                sizeBytes = file.length(),
+                format = "GGUF",
+                addedAt = file.lastModified(),
+                architecture = metadata.architecture,
+                quantization = metadata.quantization,
+                contextLength = metadata.contextLength,
+                embeddingLength = metadata.embeddingLength,
                 parameterCount = metadata.parameterCount,
-                modelName = metadata.modelName, poolingType = metadata.poolingType,
+                modelName = metadata.modelName,
+                poolingType = metadata.poolingType,
             )
             Result.success(model)
         } catch (cancelled: CancellationException) {
@@ -60,87 +68,18 @@ class ModelStorageManager(private val context: Context) {
         }
     }
 
-    suspend fun listModels(): List<StoredModel> = withContext(Dispatchers.IO) {
-        listModelsSnapshot()
-    }
+    suspend fun listModels(): List<StoredModel> = storage.listModels()
 
     /** 同步读取本机 GGUF 清单，按文件大小与修改时间缓存已解析的 GGUF 头避免重复解析。 */
-    internal fun listModelsSnapshot(): List<StoredModel> {
-        val dir = File(context.filesDir, "models")
-        if (!dir.isDirectory) return emptyList()
-        return dir.listFiles()
-            ?.filter { it.isFile && it.extension.equals("gguf", ignoreCase = true) }
-            ?.map { file ->
-                val size = file.length()
-                val modified = file.lastModified()
-                val key = CacheKey(file.absolutePath, size, modified)
-                parsedCache.getOrPut(key) {
-                    try {
-                        val meta = GgufParser.parse(file.absolutePath)
-                        StoredModel(
-                            id = "model_${file.nameWithoutExtension}",
-                            fileName = file.name,
-                            filePath = file.absolutePath,
-                            sizeBytes = size,
-                            format = "GGUF",
-                            addedAt = modified,
-                            architecture = meta.architecture,
-                            quantization = meta.quantization,
-                            contextLength = meta.contextLength,
-                            embeddingLength = meta.embeddingLength,
-                            parameterCount = meta.parameterCount,
-                            modelName = meta.modelName,
-                            poolingType = meta.poolingType,
-                        )
-                    } catch (_: Exception) {
-                        StoredModel(
-                            id = "model_${file.nameWithoutExtension}",
-                            fileName = file.name,
-                            filePath = file.absolutePath,
-                            sizeBytes = size,
-                            format = "Unknown",
-                            addedAt = modified,
-                        )
-                    }
-                }
-            }
-            ?.sortedByDescending { it.addedAt }
-            ?: emptyList()
-    }
+    internal fun listModelsSnapshot(): List<StoredModel> = storage.listModelsSnapshot()
 
-    suspend fun deleteModel(filePath: String): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val file = File(filePath)
-            if (file.exists() && file.delete()) {
-                Result.success(Unit)
-            } else {
-                Result.failure(IllegalStateException("Failed to delete: $filePath"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    suspend fun deleteModel(filePath: String): Result<Unit> = storage.deleteModel(filePath)
 
-    fun getModelSize(filePath: String): Long = File(filePath).length()
+    fun getModelSize(filePath: String): Long = storage.getModelSize(filePath)
 
-    fun isImporting(fileName: String): Boolean =
-        fileName.endsWith(".tmp") || fileName.endsWith(".part")
+    fun isImporting(fileName: String): Boolean = storage.isImporting(fileName)
 
-    fun getAvailableStorageBytes(): Long = modelsDir.usableSpace
-
-    private fun resolveUniqueDestination(fileName: String): File {
-        var candidate = File(modelsDir, fileName)
-        if (!candidate.exists()) return candidate
-
-        val baseName = fileName.substringBeforeLast(".")
-        val ext = fileName.substringAfterLast(".")
-        var counter = 1
-        while (candidate.exists()) {
-            candidate = File(modelsDir, "${baseName}_$counter.$ext")
-            counter++
-        }
-        return candidate
-    }
+    fun getAvailableStorageBytes(): Long = storage.getAvailableStorageBytes()
 
     private fun resolveFileName(uri: Uri): String? {
         var name: String? = null

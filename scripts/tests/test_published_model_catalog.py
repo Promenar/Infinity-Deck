@@ -104,6 +104,8 @@ class PublishedModelCatalogTest(unittest.TestCase):
         self.assertEqual([item["id"] for item in expected], [
             "qwen3.5-2b-q4_k_m", "qwen3.5-0.8b-q4_k_m",
             "bge-small-zh-v1.5-f16", "bge-reranker-v2-m3-q4_k_m",
+            "qwen3.5-9b-q4_k_m", "gemma-4-26b-a4b-ud-q4_k_m", "qwen3.6-35b-a3b-ud-q4_k_m",
+            "qwen4-35b-a3b-rp-uncensored-iq4_xs", "gemma-4-26b-a4b-zh-rp-uncensored-q4_k_m",
         ])
         with tempfile.TemporaryDirectory() as tmp:
             result = self.run_builder(Path(tmp))
