@@ -1,5 +1,8 @@
 package com.promenar.infinity.desktop.service
 
+import com.promenar.infinity.data.local.inference.LocalInferenceEngine
+import com.promenar.infinity.data.local.inference.LocalSessionModelBridge
+import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.remote.protocol.*
 import com.promenar.infinity.data.story.orchestration.*
 import com.promenar.infinity.domain.generation.CompletionReason
@@ -27,12 +30,33 @@ sealed interface DesktopCompletionEvent {
 class DesktopLlmRouter internal constructor(
     private val providers: DesktopProviderStore, private val usage: DesktopUsageStore,
     private val protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)? = null,
+    private val localEngine: (() -> LocalInferenceEngine?)? = null,
+    private val localModels: () -> List<ModelInfo> = { LocalSessionModelBridge.currentVisibleLocalModels() },
 ) {
     init { providers.connectionTester = ::testConnection }
 
     internal fun resolve(modelId: String?): Pair<DesktopProviderDraft, DesktopModelEntry> {
         val snapshot = providers.state.value
         val id = modelId ?: snapshot.defaultModelId
+        if (LocalSessionModelBridge.isRuntimeLocalModelId(id)) {
+            checkNotNull(localEngine?.invoke()) { "本地推理未启用" }
+            val local = localModels().firstOrNull { it.id == id && it.enabled }
+                ?: error("未找到可用本地聊天模型")
+            val model = DesktopModelEntry(
+                id = local.id,
+                remoteId = local.remoteModelId,
+                displayName = local.name,
+                type = local.type,
+                contextLength = local.contextLength,
+                customPricing = DesktopModelPricing(0.0, 0.0, 0.0),
+            )
+            return DesktopProviderDraft(
+                id = LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_ID,
+                name = LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_NAME,
+                baseUrl = "",
+                models = listOf(model),
+            ) to model
+        }
         return snapshot.providers.asSequence().filter { it.enabled }.flatMap { provider ->
             provider.models.asSequence().filter { it.enabled && it.type.lowercase() in setOf("chat", "reasoning") }
                 .map { provider to it }
@@ -40,6 +64,15 @@ class DesktopLlmRouter internal constructor(
     }
 
     private suspend fun protocol(provider: DesktopProviderDraft, model: DesktopModelEntry): LlmProtocol {
+        if (LocalSessionModelBridge.isRuntimeLocalModelId(model.id)) {
+            val engine = checkNotNull(localEngine?.invoke()) { "本地推理未启用" }
+            val local = localModels().firstOrNull { it.id == model.id && it.enabled }
+                ?: error("未找到可用本地聊天模型")
+            return LocalProtocol(
+                engine, local.remoteModelId,
+                localReasoning = local.localReasoning, modelReasoningConfig = local.reasoningConfig,
+            )
+        }
         val key = providers.readApiKey(provider.id).orEmpty()
         protocolFactory?.let { return it(provider, model, key) }
         return when (provider.protocolType) {

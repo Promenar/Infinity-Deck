@@ -1,5 +1,7 @@
 package com.promenar.infinity.platform
 
+import com.promenar.infinity.distribution.AppBuildInfo
+
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -14,6 +16,7 @@ class PlatformCapabilitiesTest {
             supportsWkWebViewBrowser = false,
             supportsLocalStdioMcp = true,
             supportsCameraCapture = true,
+            supportsLocalGgufInference = AppBuildInfo.localInferenceAvailable,
         ), capabilities)
         assertTrue(capabilities.isDesktop)
         assertTrue(capabilities.supportsNativeMacWindowChrome)
@@ -26,7 +29,7 @@ class PlatformCapabilitiesTest {
         assertFalse(capabilities.supportsBuiltInTailscale)
         assertFalse(capabilities.supportsBuiltInProxy)
         assertFalse(capabilities.supportsVideoEditingFfmpeg)
-        assertFalse(capabilities.supportsLocalGgufInference)
+        assertEquals(AppBuildInfo.localInferenceAvailable, capabilities.supportsLocalGgufInference)
         assertFalse(capabilities.supportsDesktopPet)
         assertFalse(capabilities.supportsComputerUse)
         assertFalse(capabilities.supportsAppleContainer)

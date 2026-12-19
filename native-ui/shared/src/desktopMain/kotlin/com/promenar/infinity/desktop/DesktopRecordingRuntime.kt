@@ -14,6 +14,7 @@ import com.promenar.infinity.recording.contracts.RecordingAudioArchiveLocator
 import com.promenar.infinity.recording.contracts.RecordingAudioFormat
 import com.promenar.infinity.recording.contracts.RecordingHotwordKnowledgeSource
 import com.promenar.infinity.recording.contracts.RecordingLibraryGateway
+import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.contracts.RecordingModelAssetGateway
 import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
 import com.promenar.infinity.recording.host.InfinityRecordingLogger
@@ -48,6 +49,10 @@ internal class DesktopRecordingRuntime(
     localProtocol: (String, String) -> LlmProtocol = { _, _ -> error("未配置本地录音整理协议") },
     hotwordKnowledgeSource: RecordingHotwordKnowledgeSource? = null,
     onLocalSessionChanged: (sessionId: String, deleted: Boolean) -> Unit = { _, _ -> },
+    listLocalModelOptions: () -> List<RecordingLocalModelOption> = { emptyList() },
+    readPreferredLocalModel: () -> String? = { null },
+    writePreferredLocalModel: (String?) -> Unit = {},
+    localTargetResolver: () -> RecordingLocalTarget? = { null },
 ) : AutoCloseable {
     private val libraryFiles = DesktopRecordingLibraryFiles(paths)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -65,6 +70,7 @@ internal class DesktopRecordingRuntime(
     )
     val textProcessingGateway: RecordingTextProcessingGateway = InfinityRecordingTextProcessingGateway(
         cloudRoute, localModel, cloudProtocol, localProtocol, InfinityRecordingLogger,
+        localTargetResolver = localTargetResolver,
     )
     val modelAssetGateway: RecordingModelAssetGateway = InfinityRecordingModelAssetGateway(
         asrInstaller, refineInstaller, speakerInstaller, modelInstaller, models, InfinityRecordingLogger,
@@ -134,6 +140,9 @@ internal class DesktopRecordingRuntime(
         hotwordDocumentReader = InfinityRecordingHotwordDocumentReader(),
         hotwordKnowledgeSource = hotwordKnowledgeSource,
         onLocalSessionChanged = onLocalSessionChanged,
+        listLocalModelOptions = listLocalModelOptions,
+        readPreferredLocalModel = readPreferredLocalModel,
+        writePreferredLocalModel = writePreferredLocalModel,
     )
 
     suspend fun shutdown() {

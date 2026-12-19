@@ -1,6 +1,7 @@
 package com.promenar.infinity.desktop
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.inference.LocalHardwareProfile
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.distribution.DistributionCapabilities
 import com.promenar.infinity.utils.AtomicFileOps
@@ -26,7 +27,7 @@ class DesktopFoundationTest {
         assertThat(AppBuildInfo.distribution).isEqualTo("desktop")
         assertThat(AppBuildInfo.allFilesAccessAvailable).isTrue()
         assertThat(AppBuildInfo.exactAlarmAvailable).isFalse()
-        assertThat(AppBuildInfo.localInferenceAvailable).isFalse()
+        assertThat(AppBuildInfo.localInferenceAvailable).isEqualTo(LocalHardwareProfile.isAppleSiliconMac())
 
         assertThat(DistributionCapabilities.channel).isEqualTo(AppBuildInfo.distribution)
         assertThat(DistributionCapabilities.allFilesAccessAvailable).isEqualTo(AppBuildInfo.allFilesAccessAvailable)

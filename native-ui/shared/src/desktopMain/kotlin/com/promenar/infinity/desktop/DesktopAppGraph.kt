@@ -27,7 +27,18 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.local.inference.LocalInferenceEngine
+import com.promenar.infinity.data.local.inference.LocalModelOverrideStore
+import com.promenar.infinity.data.local.inference.LocalModelRevisionStore
+import com.promenar.infinity.data.local.inference.LocalModelSlotStore
+import com.promenar.infinity.data.local.inference.LocalModelStorage
+import com.promenar.infinity.data.local.inference.LocalSessionModelBridge
+import com.promenar.infinity.data.local.inference.SlotState
+import com.promenar.infinity.data.local.inference.SlotType
+import com.promenar.infinity.data.local.inference.createDesktopLocalInferenceEngine
 import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.media.DesktopMediaMetadataReader
 import com.promenar.infinity.data.media.download.WorkspaceMediaDownloader
 import com.promenar.infinity.data.mediagen.ProductionMediaRuntime
@@ -49,6 +60,8 @@ import com.promenar.infinity.data.remote.ProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.mcp.DesktopChromeMcpPreset
 import com.promenar.infinity.data.remote.protocol.LlmProtocol
+import com.promenar.infinity.data.remote.protocol.LocalProtocol
+import com.promenar.infinity.data.remote.provider.LlmProvider
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
 import com.promenar.infinity.data.repository.FileOperationRepository
@@ -83,6 +96,7 @@ import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
 import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
 import com.promenar.infinity.desktop.service.*
+import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
 import com.promenar.infinity.domain.repository.WriteResult
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
@@ -105,6 +119,8 @@ import com.promenar.infinity.recording.RecordingMaintenanceGate
 import com.promenar.infinity.recording.RecordingMaintenanceLease
 import com.promenar.infinity.recording.RecordingStore
 import com.promenar.infinity.recording.host.InfinityRecordingHotwordKnowledgeSource
+import com.promenar.infinity.recording.listRecordingLocalModelOptions
+import com.promenar.infinity.recording.resolveRecordingLocalTarget
 import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
 import java.io.File
@@ -206,10 +222,56 @@ class DesktopAppGraph private constructor(
         }
     }
 
+    val localModelStorage = LocalModelStorage(platformPaths.filesDir.resolve("models"))
+    val localModelOverrideStore = LocalModelOverrideStore(preferences.open(LocalModelOverrideStore.PREFS_NAME))
+    internal val localModelSlotStore = LocalModelSlotStore(
+        preferences.open("infinity_settings"), preferences.open("infinity_provider"),
+    )
+    internal val localModelRevisionStore = LocalModelRevisionStore(
+        localModelStorage.modelsDir, preferences.open("local_model_revision"),
+    )
+    private val localInferenceEngineLazy = lazy {
+        createDesktopLocalInferenceEngine().also { engine ->
+            engine.onDemandModelPathResolver = { name ->
+                localModelStorage.listModelsSnapshot().firstOrNull { it.fileName.equals(name, ignoreCase = true) }?.filePath
+            }
+        }
+    }
+    val localInferenceEngine: LocalInferenceEngine get() = localInferenceEngineLazy.value
+
+    fun isLocalModelsEnabled(): Boolean = AppBuildInfo.localInferenceAvailable &&
+        preferences.open("infinity_settings").getBoolean("local_models_enabled", false)
+
+    fun createLocalLlmProvider(modelId: String): LlmProvider = LlmProvider.local(localInferenceEngine, modelId)
+
+    private fun currentLocalMainSlot(): SlotState? =
+        if (localInferenceEngineLazy.isInitialized()) localInferenceEngine.mainSlot.value else null
+
+    private fun currentVisibleLocalModels(): List<ModelInfo> {
+        if (!isLocalModelsEnabled()) return emptyList()
+        return LocalSessionModelBridge.visibleLocalModels(
+            storedModels = localModelStorage.listModelsSnapshot(),
+            overrides = localModelOverrideStore.overrides.value,
+            slot = currentLocalMainSlot(),
+        )
+    }
+
+    fun currentProviderModelsWithLocal(): List<ModelInfo> {
+        val persisted = providerManager.providerModels.value
+        val visibleLocal = currentVisibleLocalModels()
+        if (visibleLocal.isEmpty()) return persisted
+        val existingIds = persisted.mapTo(hashSetOf()) { it.id }
+        return persisted + visibleLocal.filterNot { it.id in existingIds }
+    }
+
     val settingsStore = DesktopSettingsStore(paths)
     val providerStore = DesktopProviderStore(paths, secretStore)
     val usageStore = DesktopUsageStore(paths, providerStore)
-    val llmRouter = DesktopLlmRouter(providerStore, usageStore, protocolFactory)
+    val llmRouter = DesktopLlmRouter(
+        providerStore, usageStore, protocolFactory,
+        localEngine = { if (isLocalModelsEnabled()) localInferenceEngine else null },
+        localModels = ::currentVisibleLocalModels,
+    )
     private val sessionExecutionGate = SessionExecutionGate()
     val chatService = DesktopChatService(
         database, paths, settingsStore, llmRouter, seatbeltExecutor, sessionExecutionGate, ::deleteSessionRecoverably,
@@ -486,8 +548,21 @@ class DesktopAppGraph private constructor(
             InfinityLogger.logError("桌面出厂助手头像升级失败", failure)
         }
         storyRunStore.recover()
+        if (installGlobalTimeouts) {
+            LocalSessionModelBridge.bindRuntimeWithOwner(
+                this,
+                slotReader = ::currentLocalMainSlot,
+                enabledReader = ::isLocalModelsEnabled,
+                storedModelsReader = localModelStorage::listModelsSnapshot,
+                overridesReader = { localModelOverrideStore.overrides.value },
+            )
+        }
         platformRuntime = DesktopPlatformServices(
             paths, database, secretStore, platformPaths, platformAssets, preferences, installGlobalTimeouts,
+            localRuntimeSlot = ::currentLocalMainSlot,
+            localRuntimeEnabled = ::isLocalModelsEnabled,
+            localRuntimeStoredModels = localModelStorage::listModelsSnapshot,
+            localRuntimeOverrides = { localModelOverrideStore.overrides.value },
         )
         runCatching {
             DesktopChromeMcpPreset.ensureSeeded(
@@ -502,6 +577,8 @@ class DesktopAppGraph private constructor(
             ensureLibraryRoot = ::ensureLibraryRoot,
             visibleMounts = { id -> wave2S2.visibleMounts(id) },
             liveSession = { id -> if (::generationRuntime.isInitialized) wave2S2.store.getSession(id) else null },
+            // 引擎构造只创建后端实例，首次加载模型时才调用 JNI。
+            localEngine = if (AppBuildInfo.localInferenceAvailable) localInferenceEngine else null,
             httpClient = embeddingHttp,
         )
         storyRecordingRuntime = DesktopWave4StoryAndRecordingRuntime.open(
@@ -515,6 +592,35 @@ class DesktopAppGraph private constructor(
                         }
                     },
                     cloudProtocol = { providerRouter.createProtocol(it, "recording") },
+                    localModel = {
+                        currentLocalMainSlot()?.takeIf { isLocalModelsEnabled() && it.isLoaded }
+                    },
+                    localProtocol = { name, prefix -> LocalProtocol(localInferenceEngine, name, assistantPrefix = prefix) },
+                    listLocalModelOptions = {
+                        if (AppBuildInfo.localInferenceAvailable) {
+                            listRecordingLocalModelOptions(
+                                localInferenceAvailable = true,
+                                storedModels = localModelStorage.listModelsSnapshot(),
+                                overrides = localModelOverrideStore.overrides.value,
+                                mainSlot = currentLocalMainSlot(),
+                                catalog = ModelCatalogRuntime.localRecommendations,
+                            )
+                        } else emptyList()
+                    },
+                    readPreferredLocalModel = { localModelOverrideStore.preferredRecordingModel.value },
+                    writePreferredLocalModel = localModelOverrideStore::setPreferredRecordingModel,
+                    localTargetResolver = {
+                        if (isLocalModelsEnabled()) {
+                            resolveRecordingLocalTarget(
+                                localInferenceAvailable = true,
+                                localModelsEnabled = true,
+                                storedModels = localModelStorage.listModelsSnapshot(),
+                                overrides = localModelOverrideStore.overrides.value,
+                                mainSlot = currentLocalMainSlot(),
+                                preferredName = localModelOverrideStore.preferredRecordingModel.value,
+                            )
+                        } else null
+                    },
                     hotwordKnowledgeSource = InfinityRecordingHotwordKnowledgeSource(
                         fileDao = { database.fileEntryDao() },
                         kgNodeDao = { database.kgNodeDao() },
@@ -532,6 +638,32 @@ class DesktopAppGraph private constructor(
                 )
             },
         )
+        if (installGlobalTimeouts && isLocalModelsEnabled() && localModelSlotStore.readAutoLoadOnStartup()) {
+            workspaceServicesScope.launch {
+                val slots = try {
+                    localModelSlotStore.readRestorableSlotPaths(
+                        localModelsEnabled = isLocalModelsEnabled(),
+                        fileExists = { File(it).isFile },
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    InfinityLogger.logError("桌面本地模型槽位读取失败", failure)
+                    return@launch
+                }
+                slots.forEach { (slot, path) ->
+                    try {
+                        if (isLocalModelsEnabled()) localInferenceEngine.loadModel(slot, path).getOrThrow()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        InfinityLogger.logError("桌面本地模型槽位恢复失败：$slot", failure)
+                    } catch (failure: LinkageError) {
+                        InfinityLogger.logError("桌面本地模型原生库加载失败：$slot", failure)
+                    }
+                }
+            }
+        }
         generationRuntime = DesktopWave2S2Runtime(this, sessionExecutionGate, providerRouter, workspaceHttp)
         generationRuntime.recoverAfterOpening()
         sessionDeletion.resumeAfterStartup()
@@ -755,6 +887,7 @@ class DesktopAppGraph private constructor(
     @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        LocalSessionModelBridge.unbindRuntime(this)
         runBlocking(Dispatchers.IO) {
             closeDesktopResources(
                 { wave4SysSync.stopWork() },
@@ -766,6 +899,18 @@ class DesktopAppGraph private constructor(
                 { workspaceServicesScope.coroutineContext[Job]?.cancelAndJoin() },
                 { if (::ragRuntime.isInitialized) ragRuntime.stopWork() },
                 { if (::storyRecordingRuntime.isInitialized) storyRecordingRuntime.shutdown() },
+                {
+                    if (localInferenceEngineLazy.isInitialized()) {
+                        val engine = localInferenceEngine
+                        try {
+                            closeDesktopResources(*SlotType.entries.map { slot ->
+                                suspend { engine.unloadModel(slot) }
+                            }.toTypedArray())
+                        } finally {
+                            engine.release()
+                        }
+                    }
+                },
                 {
                     backupRestoreLease.set(null)
                     syncRestoreLease.set(null)

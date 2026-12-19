@@ -3,6 +3,10 @@ package com.promenar.infinity.desktop
 import com.promenar.infinity.data.local.SessionHeaderIdentityStore
 import com.promenar.infinity.data.local.SessionHeaderPreferences
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.inference.LocalModelOverride
+import com.promenar.infinity.data.local.inference.LocalSessionModelBridge
+import com.promenar.infinity.data.local.inference.SlotState
+import com.promenar.infinity.data.local.inference.StoredModel
 import com.promenar.infinity.data.manager.ProviderConfigurationRevision
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.queue.MediaUsageRepository
@@ -17,6 +21,8 @@ import com.promenar.infinity.data.model.catalog.catalogPublicKeys
 import com.promenar.infinity.data.rag.PreferencesKgUsageStore
 import com.promenar.infinity.data.remote.DefaultProviderRequestRouter
 import com.promenar.infinity.data.remote.ModelRequestTimeouts
+import com.promenar.infinity.data.remote.ProviderRequestRouter
+import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.repository.ProviderRepository
 import com.promenar.infinity.data.repository.RolledBackSummaryUsageStore
 import com.promenar.infinity.data.repository.TokenStatsRepository
@@ -56,6 +62,10 @@ class DesktopPlatformServices internal constructor(
     catalogTransport: CatalogTransport = PagesCatalogTransport(),
     catalogVerifier: CatalogEnvelopeVerifier = CatalogEnvelopeVerifier(catalogPublicKeys()),
     catalogClock: () -> Long = System::currentTimeMillis,
+    localRuntimeSlot: (() -> SlotState?)? = null,
+    localRuntimeEnabled: () -> Boolean = { false },
+    localRuntimeStoredModels: (() -> List<StoredModel>)? = null,
+    localRuntimeOverrides: () -> Map<String, LocalModelOverride> = { emptyMap() },
 ) : AutoCloseable {
     private val settings = preferences.open(LocaleStore.PREFERENCES_NAME)
 
@@ -105,11 +115,30 @@ class DesktopPlatformServices internal constructor(
 
     val sessionHeaders = SessionHeaderPreferences(settings)
     private val sessionIdentities = SessionHeaderIdentityStore(paths.noBackupFilesDir.resolve("session_headers"))
-    val providerRequestRouter = DefaultProviderRequestRouter(
+    private val defaultProviderRequestRouter = DefaultProviderRequestRouter(
         providerManager,
         sessionIdentifier = sessionIdentities::identifier,
         sessionHeaderPreferences = sessionHeaders,
+        localRuntimeSlot = localRuntimeSlot,
+        localRuntimeEnabled = localRuntimeEnabled,
     )
+    val providerRequestRouter: ProviderRequestRouter = if (localRuntimeStoredModels == null) {
+        defaultProviderRequestRouter
+    } else {
+        object : ProviderRequestRouter by defaultProviderRequestRouter {
+            override fun resolve(modelId: String): ProviderResolution = resolve(modelId, false)
+
+            override fun resolve(modelId: String, allowDisabledModel: Boolean): ProviderResolution =
+                LocalSessionModelBridge.withRuntime(
+                    slotReader = { localRuntimeSlot?.invoke() },
+                    enabledReader = localRuntimeEnabled,
+                    storedModelsReader = localRuntimeStoredModels,
+                    overridesReader = localRuntimeOverrides,
+                ) {
+                    defaultProviderRequestRouter.resolve(modelId, allowDisabledModel)
+                }
+        }
+    }
 
     val knowledgeUsageStore = PreferencesKgUsageStore(preferences.open("kg_usage"))
     val tokenStatsRepository = TokenStatsRepository(
