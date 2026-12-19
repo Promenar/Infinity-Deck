@@ -1,4 +1,5 @@
 plugins {
+    // 插件版本由根项目的版本目录统一管理，夹具保留现有纯 Android 插件声明。
     id("com.android.application")
 }
 

@@ -20,10 +20,20 @@ import java.util.concurrent.TimeUnit
 
 class ModelDownloadIntegrityException(message: String) : IOException(message)
 
-class ModelDownloader internal constructor(
+class ModelDownloader(
     private val modelsDir: File,
-    private val client: OkHttpClient = createDefaultModelDownloadClient(),
+    private val clientProvider: () -> OkHttpClient = { createDefaultModelDownloadClient() },
 ) {
+    constructor(
+        modelsDir: File,
+        client: OkHttpClient,
+    ) : this(
+        modelsDir = modelsDir,
+        clientProvider = { client },
+    )
+
+    private val client: OkHttpClient by lazy(clientProvider)
+
     companion object {
         internal fun createDefaultModelDownloadClient(
             builtInProxy: (() -> BuiltInProxyRouting)? = if (defaultPlatformCapabilities().supportsBuiltInProxy) {

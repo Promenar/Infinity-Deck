@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.test")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.test)
+    alias(libs.plugins.kotlin.compose)
 }
 
 android {
@@ -48,13 +48,13 @@ androidComponents {
 
 dependencies {
     compileOnly(project(":shared"))
-    val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
+    val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
-    implementation("androidx.compose.ui:ui-test-junit4")
-    implementation("androidx.test:core:1.7.0")
-    implementation("androidx.test.ext:junit:1.3.0")
-    implementation("androidx.test:runner:1.7.0")
-    implementation("androidx.test.espresso:espresso-core:3.7.0")
-    implementation("com.google.truth:truth:1.2.0")
-    implementation("io.coil-kt.coil3:coil:3.0.0")
+    implementation(libs.androidx.compose.test.junit4)
+    implementation(libs.androidx.test.core)
+    implementation(libs.androidx.test.junit)
+    implementation(libs.androidx.test.runner)
+    implementation(libs.androidx.test.espresso)
+    implementation(libs.truth)
+    implementation(libs.coil.e2e)
 }

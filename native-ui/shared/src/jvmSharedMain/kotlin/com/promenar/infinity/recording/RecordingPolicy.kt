@@ -1,10 +1,9 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.recording.contracts.RecordingAudioMetadata
-import com.promenar.infinity.data.model.catalog.LOCAL_LLAMA_ENGINE_BUILD
-import com.promenar.infinity.data.model.catalog.LocalModelPurpose
 import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
-import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
+import com.promenar.infinity.recording.contracts.RecordingAudioMetadata
+import com.promenar.infinity.recording.contracts.RecordingRecommendedModelCatalog
+import com.promenar.infinity.recording.host.InfinityRecordingRecommendedModelCatalog
 import kotlinx.serialization.Serializable
 import java.util.Locale
 
@@ -149,15 +148,20 @@ internal data class LocalRecordingBudgets(
 internal fun resolveLocalRecordingBudgets(
     localModelName: String?,
     recommendations: List<LocalModelRecommendation>,
+): LocalRecordingBudgets = resolveLocalRecordingBudgets(
+    localModelName, InfinityRecordingRecommendedModelCatalog { recommendations },
+)
+
+internal fun resolveLocalRecordingBudgets(
+    localModelName: String?,
+    catalog: RecordingRecommendedModelCatalog,
 ): LocalRecordingBudgets {
     val model = localModelName?.substringAfterLast('/')?.substringAfterLast('\\')
-    val candidates = recommendations.filter {
-        it.minEngineBuild <= LOCAL_LLAMA_ENGINE_BUILD && LocalModelPurpose.RECORDING_ORGANIZE in it.purposes
-    }
+    val candidates = catalog.entries().filter { it.engineCompatible && it.supportsRecordingOrganization }
     val defaults = model?.let { name ->
-        findRecommendationByFilename(candidates, name)
+        candidates.firstOrNull { it.filename.equals(name, ignoreCase = true) }
             ?: candidates.singleOrNull { it.id.equals(name, ignoreCase = true) || it.displayName.equals(name, ignoreCase = true) }
-    }?.defaults
+    }
     return LocalRecordingBudgets(
         defaults?.recordingBatchCharBudget?.takeIf { it > 0 } ?: LOCAL_POINT_BATCH_CHAR_BUDGET,
         defaults?.recordingOverviewCharBudget?.takeIf { it > 0 } ?: LOCAL_OVERVIEW_CHAR_BUDGET,

@@ -1,4 +1,13 @@
 pluginManagement {
+    // Settings 插件先于项目版本目录访问器加载，直接读取同一 TOML 中的版本键。
+    val catalog = settings.providers.fileContents(settings.layout.settingsDirectory.file("gradle/libs.versions.toml")).asText.get()
+    val foojayVersion = Regex("""(?m)^foojay\s*=\s*"([^"]+)"\s*$""")
+        .find(catalog)?.groupValues?.get(1)
+        ?: error("版本目录缺少 foojay 版本")
+    plugins {
+        id("org.gradle.toolchains.foojay-resolver-convention") version foojayVersion
+    }
+
     repositories {
         google()
         mavenCentral()
@@ -7,7 +16,7 @@ pluginManagement {
     }
 }
 plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "0.10.0"
+    id("org.gradle.toolchains.foojay-resolver-convention")
 }
 
 dependencyResolutionManagement {

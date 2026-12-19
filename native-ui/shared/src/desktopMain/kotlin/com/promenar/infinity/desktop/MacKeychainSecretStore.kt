@@ -67,10 +67,17 @@ class MacKeychainSecretStore internal constructor(
     private val indexFile: File,
     private val keychainFile: File?,
     private val runner: SecurityCliRunner,
-    private val service: String = DEFAULT_SERVICE,
+    val service: String = DEFAULT_SERVICE,
 ) : SecretStore {
-    constructor(indexFile: File, keychainFile: File? = null) :
-        this(indexFile, keychainFile, ProcessSecurityCliRunner)
+    init {
+        require(service.isNotBlank() && service.none(Char::isISOControl)) { "钥匙串服务名称无效" }
+    }
+
+    constructor(
+        indexFile: File,
+        keychainFile: File? = null,
+        service: String = DEFAULT_SERVICE,
+    ) : this(indexFile, keychainFile, ProcessSecurityCliRunner, service)
 
     private val revision = MutableStateFlow(0L)
     private val listeners = CopyOnWriteArrayList<(SecretId) -> Unit>()
@@ -257,7 +264,7 @@ class MacKeychainSecretStore internal constructor(
     private data class CachedSecret(val value: ByteArray?, val readAt: Long)
 
     companion object {
-        private const val DEFAULT_SERVICE = "work.infinityware.infinity-deck.secrets"
+        const val DEFAULT_SERVICE = "work.infinityware.infinity-deck.secrets"
         private const val ITEM_NOT_FOUND = 44
         private const val HEX = "0123456789abcdef"
         private val FORMAT = "InfinityDeck:1:".encodeToByteArray()

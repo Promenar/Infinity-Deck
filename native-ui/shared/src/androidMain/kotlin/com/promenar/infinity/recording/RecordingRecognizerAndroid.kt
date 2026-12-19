@@ -13,7 +13,8 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
-import com.promenar.infinity.utils.InfinityLogger
+import com.promenar.infinity.recording.contracts.RecordingLogger
+import com.promenar.infinity.recording.host.InfinityRecordingLogger
 import java.io.File
 
 // 已校验的 X-ASR encoder 按 48 个 10 ms 特征帧推进一次。Sherpa JNI 没有暴露已处理帧数。
@@ -61,8 +62,12 @@ internal fun createSenseVoiceRefiner(
     }
 }
 
-internal fun createRecordingDecoder(request: RecordingDecoderRequest, assets: AssetManager): RecordingDecoder {
-    val directory = request.directory ?: return RecordingTimedDecoder(EmptyRecordingDecoder, false, 0)
+internal fun createRecordingDecoder(
+    request: RecordingDecoderRequest,
+    assets: AssetManager,
+    logger: RecordingLogger = InfinityRecordingLogger,
+): RecordingDecoder {
+    val directory = request.directory ?: return RecordingTimedDecoder(EmptyRecordingDecoder, false, 0, logger)
     val phrases = recordingRecognizerHotwords(request.hotwords, request.vocabulary)
     fun path(name: String) = File(directory, name).absolutePath
     val rate = RecordingCapturePolicy.SAMPLE_RATE
@@ -180,13 +185,14 @@ internal fun createRecordingDecoder(request: RecordingDecoderRequest, assets: As
             }
         }
     }
-    return RecordingReplacingDecoder(RecordingTimedDecoder(decoder, beamSearch, phrases.size), request.hotwords)
+    return RecordingReplacingDecoder(RecordingTimedDecoder(decoder, beamSearch, phrases.size, logger), request.hotwords)
 }
 
 private class RecordingTimedDecoder(
     private val delegate: RecordingDecoder,
     private val beamSearch: Boolean,
     private val hotwordCount: Int,
+    private val logger: RecordingLogger,
 ) : RecordingDecoder {
     private var nanos = 0L
     private var samples = 0L
@@ -208,7 +214,7 @@ private class RecordingTimedDecoder(
     override fun finish() = timed { delegate.finish() }
     override fun close() {
         try { delegate.close() } finally {
-            InfinityLogger.diagnostic("recording.decode", mapOf(
+            logger.diagnostic("recording.decode", mapOf(
                 "decode_ms" to nanos / 1_000_000,
                 "audio_ms" to samples * 1_000 / RecordingCapturePolicy.SAMPLE_RATE,
                 "beam_search" to beamSearch,

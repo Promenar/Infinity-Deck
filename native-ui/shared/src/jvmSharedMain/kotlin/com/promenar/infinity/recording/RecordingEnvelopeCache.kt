@@ -1,9 +1,10 @@
 package com.promenar.infinity.recording
 
 import com.promenar.infinity.recording.contracts.AudioFrameRange
+import com.promenar.infinity.recording.contracts.DefaultRecordingAtomicFiles
+import com.promenar.infinity.recording.contracts.RecordingAtomicFiles
 import com.promenar.infinity.recording.contracts.RecordingAudioRef
 import com.promenar.infinity.recording.contracts.RecordingAudioSourceProvider
-import com.promenar.infinity.utils.AtomicFileOps.writeBytesAtomically
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,7 +30,9 @@ internal data class RecordingEnvelopeCacheData(
     }
 }
 
-internal class RecordingEnvelopeRepository {
+internal class RecordingEnvelopeRepository(
+    private val atomicFiles: RecordingAtomicFiles = DefaultRecordingAtomicFiles,
+) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -69,7 +72,7 @@ internal class RecordingEnvelopeRepository {
             peakValues = peaks,
         )
         try {
-            writeBytesAtomically(file, json.encodeToString(data).encodeToByteArray())
+            atomicFiles.writeBytesAtomically(file, json.encodeToString(data).encodeToByteArray())
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             // 缓存写入失败时仍可使用本次计算的波形。

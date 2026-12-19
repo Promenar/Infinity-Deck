@@ -24,6 +24,7 @@ import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFormat
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.platform.PlatformFormatters
+import com.promenar.infinity.recording.contracts.RecordingBrandConfig
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_recording_mic_denied_desc
 import com.promenar.infinity.resources.desktop_recording_mic_denied_title
@@ -59,16 +60,24 @@ private val DesktopExportFormats = listOf(
 @Composable
 internal actual fun recordingPlatformMessageTextOverride(code: Int): String? {
     val isZh = rememberRecordingLocale().language.equals("zh", ignoreCase = true)
+    return recordingDesktopPermissionMessage(code, isZh)
+}
+
+internal fun recordingDesktopPermissionMessage(
+    code: Int,
+    isZh: Boolean,
+    brandConfig: RecordingBrandConfig = RecordingBrandConfig(),
+): String? {
     return when (code) {
         recordingUiMessageCode(RecordingUiMessage.PERMISSION_DENIED) -> if (isZh) {
-            "未获得麦克风权限，请前往「系统设置 → 隐私与安全性 → 麦克风」允许 Infinity Deck 访问麦克风后重试。"
+            "未获得麦克风权限，请前往「系统设置 → 隐私与安全性 → 麦克风」允许 ${brandConfig.displayName} 访问麦克风后重试。"
         } else {
-            "Microphone permission is required. Open System Settings → Privacy & Security → Microphone and allow Infinity Deck."
+            "Microphone permission is required. Open System Settings → Privacy & Security → Microphone and allow ${brandConfig.displayName}."
         }
         RecordingMessage.CAPTURE_FAILED.code -> if (isZh) {
-            "录音采集失败，请检查麦克风输入，并前往「系统设置 → 隐私与安全性 → 麦克风」确认已授权 Infinity Deck 访问麦克风。"
+            "录音采集失败，请检查麦克风输入，并前往「系统设置 → 隐私与安全性 → 麦克风」确认已授权 ${brandConfig.displayName} 访问麦克风。"
         } else {
-            "Couldn't start recording. Check your microphone and allow Infinity Deck in System Settings → Privacy & Security → Microphone."
+            "Couldn't start recording. Check your microphone and allow ${brandConfig.displayName} in System Settings → Privacy & Security → Microphone."
         }
         else -> null
     }

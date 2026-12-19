@@ -7,6 +7,10 @@ import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 
 internal object InfinityRecordingLogger : RecordingLogger {
+    override fun diagnostic(event: String, fields: Map<String, Any?>) {
+        InfinityLogger.diagnostic(event, fields)
+    }
+
     override fun info(event: String, fields: Map<String, String>) {
         InfinityLogger.diagnostic(event, fields + ("level" to "info"))
     }

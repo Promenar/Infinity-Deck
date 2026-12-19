@@ -6,15 +6,15 @@ import kotlinx.coroutines.flow.Flow
 
 // 文本处理接缝
 
-internal enum class RecordingTextTask { TRANSCRIPT_REFINEMENT, MEETING_SUMMARY, CONTENT_ORGANIZATION, HOTWORD_EXTRACTION }
+public enum class RecordingTextTask { TRANSCRIPT_REFINEMENT, MEETING_SUMMARY, CONTENT_ORGANIZATION, HOTWORD_EXTRACTION }
 
-internal enum class RecordingTextReasoningEffort { NONE, LOW }
+public enum class RecordingTextReasoningEffort { NONE, LOW }
 
-internal data class RecordingCloudTarget(val key: String, val label: String, val modelId: String = "")
+public data class RecordingCloudTarget(val key: String, val label: String, val modelId: String = "")
 
-internal data class RecordingLocalTarget(val modelName: String, val modelPath: String)
+public data class RecordingLocalTarget(val modelName: String, val modelPath: String)
 
-internal data class RecordingTextRequest(
+public data class RecordingTextRequest(
     val task: RecordingTextTask,
     val sessionId: String,
     val transcriptRevision: Long,
@@ -27,44 +27,44 @@ internal data class RecordingTextRequest(
     val assistantPrefix: String = "",
 )
 
-internal data class RecordingTextResult(
+public data class RecordingTextResult(
     val text: String,
     val modelId: String?,
     val transcriptRevision: Long = 0L,
 )
 
-internal class StaleRecordingTextResultException(
+public class StaleRecordingTextResultException(
     val expectedRevision: Long,
     val actualRevision: Long,
 ) : IllegalStateException("录音文本结果版本已过期（预期：$expectedRevision，实际：$actualRevision）")
 
-internal interface RecordingTextProcessingGateway {
+public interface RecordingTextProcessingGateway {
     fun currentCloudTarget(): RecordingCloudTarget?
     fun currentLocalTarget(): RecordingLocalTarget?
     suspend fun process(request: RecordingTextRequest, onFirstOutput: () -> Unit = {}): RecordingTextResult
-    fun stepTimeoutMs(live: Boolean): Long = if (live) 30_000L else 180_000L
+    fun stepTimeoutMs(live: Boolean): Long = if (live) 30_000L else 240_000L
 }
 
 // 第二阶段音频精修接缝
 
-internal data class RecordingAudioSegmentInput(val audio: RecordingAudioRef, val range: AudioFrameRange)
+public data class RecordingAudioSegmentInput(val audio: RecordingAudioRef, val range: AudioFrameRange)
 
-internal data class RecordingRefinementResult(val audioRevision: Long, val text: String, val modelId: String? = null)
+public data class RecordingRefinementResult(val audioRevision: Long, val text: String, val modelId: String? = null)
 
-internal interface RecordingAudioRefinementGateway {
+public interface RecordingAudioRefinementGateway {
     suspend fun refine(input: RecordingAudioSegmentInput): RecordingRefinementResult
 }
 
 // 模型资产接缝
 
-internal class RecordingModelIntegrityException(
+public class RecordingModelIntegrityException(
     message: String,
     cause: Throwable? = null,
 ) : IOException(message, cause)
 
-internal data class RecordingModelKey(val modelId: String, val version: String)
+public data class RecordingModelKey(val modelId: String, val version: String)
 
-internal object RecordingModelKeys {
+public object RecordingModelKeys {
     const val ASR_STREAMING_ID = "asr-streaming"
     const val REFINE_SENSEVOICE_ID = "refine-sensevoice"
     const val SPEAKER_DIARIZATION_ID = "speaker-diarization"
@@ -76,7 +76,7 @@ internal object RecordingModelKeys {
     fun recommendedLlmGguf(version: String): RecordingModelKey = RecordingModelKey(RECOMMENDED_LLM_GGUF_ID, version)
 }
 
-internal sealed interface RecordingModelAssetState {
+public sealed interface RecordingModelAssetState {
     data object Missing : RecordingModelAssetState
     data class Downloading(val downloadedBytes: Long, val totalBytes: Long) : RecordingModelAssetState
     data object Installing : RecordingModelAssetState
@@ -84,13 +84,13 @@ internal sealed interface RecordingModelAssetState {
     data class Failed(val messageCode: Int, val reason: String? = null) : RecordingModelAssetState
 }
 
-internal interface RecordingModelAssetLease : AutoCloseable {
+public interface RecordingModelAssetLease : AutoCloseable {
     val key: RecordingModelKey
     fun localPath(assetName: String): String
     override fun close()
 }
 
-internal interface RecordingBinaryDownloadGateway {
+public interface RecordingBinaryDownloadGateway {
     suspend fun downloadFile(
         url: String,
         fileName: String,
@@ -103,7 +103,7 @@ internal interface RecordingBinaryDownloadGateway {
     fun cancel()
 }
 
-internal interface RecordingModelAssetGateway {
+public interface RecordingModelAssetGateway {
     fun observe(key: RecordingModelKey): Flow<RecordingModelAssetState>
     suspend fun ensureAvailable(key: RecordingModelKey)
     suspend fun acquire(key: RecordingModelKey): RecordingModelAssetLease
@@ -113,7 +113,7 @@ internal interface RecordingModelAssetGateway {
 
 // 工作区资料库接缝
 
-internal data class RecordingLibraryEntry(
+public data class RecordingLibraryEntry(
     val sessionId: String,
     val title: String,
     val durationMs: Long,
@@ -123,7 +123,7 @@ internal data class RecordingLibraryEntry(
     val contentHash: String? = null,
 )
 
-internal interface RecordingLibraryGateway {
+public interface RecordingLibraryGateway {
     suspend fun upsert(
         entry: RecordingLibraryEntry,
         content: String,
@@ -136,15 +136,15 @@ internal interface RecordingLibraryGateway {
 
 // 流式导出接缝
 
-internal interface RecordingExportSink : AutoCloseable {
+public interface RecordingExportSink : AutoCloseable {
     suspend fun write(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size)
     override fun close()
 }
 
-internal interface RecordingAudioArchiveLocator {
+public interface RecordingAudioArchiveLocator {
     fun verifiedArchiveFile(sessionId: String, audioRevision: Long): File?
 }
 
-internal interface RecordingM4aStreamEncoder {
+public interface RecordingM4aStreamEncoder {
     suspend fun encode(reader: RecordingAudioSourceReader, sink: RecordingExportSink)
 }

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project("infinity_llama")
 
 option(INFINITY_ENABLE_LOCAL_INFERENCE "Build the local llama.cpp inference engine" OFF)
+option(INFINITY_ENABLE_MTMD "Enable libmtmd vision projector" ON)
 option(INFINITY_SIDELOAD "Sideload distribution" OFF)
 option(INFINITY_RELEASE "Signed release build type" OFF)
 if(INFINITY_RELEASE)
@@ -43,10 +44,11 @@ endif()
 #   app/src/main/jniLibs/arm64-v8a/libllama.so
 #   app/src/main/jniLibs/armeabi-v7a/libllama.so
 # And place llama.h header in: app/src/main/cpp/llama.h
-# 同一 ABI 下还需提供同版本、关闭 MTMD_VIDEO 的 libmtmd.a，
+# 启用 INFINITY_ENABLE_MTMD 时，同一 ABI 下还需提供同版本、关闭 MTMD_VIDEO 的 libmtmd.a，
 # 并在 app/src/main/cpp 放置对应的 mtmd、llama 与 ggml 头文件。
 # ──────────────────────────────────────────────────────────────
 option(INFINITY_LLAMA_PREBUILT "Use pre-built llama.cpp .so files" OFF)
+set(LLAMA_BUILD_MTMD ${INFINITY_ENABLE_MTMD} CACHE BOOL "" FORCE)
 
 if(NOT INFINITY_LLAMA_PREBUILT)
     # ── Build llama.cpp from source via FetchContent ──
@@ -62,7 +64,6 @@ if(NOT INFINITY_LLAMA_PREBUILT)
     set(BUILD_SHARED_LIBS      OFF CACHE BOOL "静态链接 llama/ggml 到 JNI 库" FORCE)
     set(GGML_NATIVE            OFF CACHE BOOL "不使用构建主机 CPU 特性" FORCE)
     set(LLAMA_BUILD_TOOLS      OFF CACHE BOOL "" FORCE)
-    set(LLAMA_BUILD_MTMD       ON CACHE BOOL "" FORCE)
     set(MTMD_VIDEO             OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_COMMON     OFF CACHE BOOL "" FORCE)
     set(GGML_VULKAN            OFF CACHE BOOL "Vulkan needs host shader cross-compilation; enable only with proper host build" FORCE)
@@ -85,6 +86,7 @@ endif()
 
 # ── JNI bridge library ──
 add_library(infinity_llama SHARED native-lib.cpp)
+target_compile_definitions(infinity_llama PRIVATE INFINITY_ENABLE_MTMD=$<BOOL:${INFINITY_ENABLE_MTMD}>)
 
 # Android log library
 find_library(log-lib log)
@@ -92,18 +94,18 @@ find_library(log-lib log)
 if(NOT INFINITY_LLAMA_PREBUILT)
     target_link_libraries(infinity_llama
         llama
-        mtmd
+        $<$<BOOL:${INFINITY_ENABLE_MTMD}>:mtmd>
         ${log-lib}
     )
     target_include_directories(infinity_llama PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${llama_cpp_SOURCE_DIR}/include
-        ${llama_cpp_SOURCE_DIR}/tools/mtmd
+        $<$<BOOL:${INFINITY_ENABLE_MTMD}>:${llama_cpp_SOURCE_DIR}/tools/mtmd>
     )
 else()
     set(INFINITY_LLAMA_PREBUILT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
     target_link_libraries(infinity_llama
-        "${INFINITY_LLAMA_PREBUILT_DIR}/libmtmd.a"
+        "$<$<BOOL:${INFINITY_ENABLE_MTMD}>:${INFINITY_LLAMA_PREBUILT_DIR}/libmtmd.a>"
         "${INFINITY_LLAMA_PREBUILT_DIR}/libllama.so"
         ${log-lib}
     )

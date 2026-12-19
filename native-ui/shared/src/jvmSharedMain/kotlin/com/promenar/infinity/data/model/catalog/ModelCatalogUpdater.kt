@@ -18,13 +18,23 @@ import io.ktor.client.statement.bodyAsChannel
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 enum class CatalogUpdatePhase { IDLE, UPDATING, CURRENT, FAILED, APPLY_FAILED }
 
@@ -40,13 +50,18 @@ internal fun interface CatalogTransport {
     suspend fun read(file: String, maxBytes: Int): ByteArray
 }
 
-/** 独立无凭据客户端，URL 只能是固定目录中的签名信封或内容摘要文件；开启内置代理时自动复用代理出站。 */
+/** 独立无凭据客户端，URL 只能是固定目录中的签名信封或内容摘要文件；默认在开启内置代理时复用代理出站，也支持注入外部客户端工厂。 */
 internal class PagesCatalogTransport(
     private val builtInProxy: () -> BuiltInProxyRouting = { InstalledBuiltInProxyRouting.routing },
     private val baseUrl: String = DEFAULT_CATALOG_BASE_URL,
+    private val clientProvider: (() -> OkHttpClient)? = null,
 ) : CatalogTransport {
     override suspend fun read(file: String, maxBytes: Int): ByteArray {
         require(file == "manifest.json" || file.matches(Regex("catalog-[a-f0-9]{64}\\.json")))
+        val providedOkHttp = clientProvider?.invoke()
+        if (providedOkHttp != null) {
+            return readWithProvidedOkHttp(providedOkHttp, "$baseUrl/$file", maxBytes)
+        }
         val client = HttpClient(OkHttp) {
             followRedirects = false
             engine {
@@ -80,6 +95,57 @@ internal class PagesCatalogTransport(
                 output.toByteArray()
             }
         } finally { client.close() }
+    }
+
+    private suspend fun readWithProvidedOkHttp(
+        baseClient: OkHttpClient,
+        url: String,
+        maxBytes: Int,
+    ): ByteArray {
+        val derived = baseClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
+            .build()
+        val call = derived.newCall(Request.Builder().url(url).get().build())
+        val response = suspendCancellableCoroutine<Response> { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (cont.isActive) {
+                        cont.resume(response)
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
+        return withContext(Dispatchers.IO) {
+            response.use { res ->
+                require(res.code == 200) { "目录服务返回非成功状态" }
+                res.header("Content-Length")?.toLongOrNull()?.let {
+                    require(it in 1..maxBytes.toLong()) { "目录响应过大" }
+                }
+                val body = requireNotNull(res.body) { "目录响应为空" }
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                body.byteStream().use { input ->
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count == -1) break
+                        require(output.size() + count <= maxBytes) { "目录响应过大" }
+                        output.write(buffer, 0, count)
+                    }
+                }
+                output.toByteArray()
+            }
+        }
     }
 
     companion object {
@@ -179,8 +245,31 @@ class ModelCatalogUpdater internal constructor(
             create(legacyPaths(application), legacyPreferences(application), onInstalled)
 
         fun create(
+            application: LegacyApplication,
+            clientProvider: () -> OkHttpClient,
+            onInstalled: (PublishedModelCatalog) -> Unit,
+        ): ModelCatalogUpdater =
+            create(legacyPaths(application), legacyPreferences(application), clientProvider, onInstalled)
+
+        fun create(
             paths: PlatformPaths,
             stores: KeyValueStoreFactory,
+            onInstalled: (PublishedModelCatalog) -> Unit,
+        ): ModelCatalogUpdater =
+            createInternal(paths, stores, clientProvider = null, onInstalled = onInstalled)
+
+        fun create(
+            paths: PlatformPaths,
+            stores: KeyValueStoreFactory,
+            clientProvider: () -> OkHttpClient,
+            onInstalled: (PublishedModelCatalog) -> Unit,
+        ): ModelCatalogUpdater =
+            createInternal(paths, stores, clientProvider = clientProvider, onInstalled = onInstalled)
+
+        private fun createInternal(
+            paths: PlatformPaths,
+            stores: KeyValueStoreFactory,
+            clientProvider: (() -> OkHttpClient)?,
             onInstalled: (PublishedModelCatalog) -> Unit,
         ): ModelCatalogUpdater {
             val verifier = CatalogEnvelopeVerifier(catalogPublicKeys())
@@ -188,7 +277,7 @@ class ModelCatalogUpdater internal constructor(
             return ModelCatalogUpdater(
                 ModelCatalogCache(paths.noBackupFilesDir.resolve("model-catalog"), verifier),
                 verifier,
-                PagesCatalogTransport(),
+                PagesCatalogTransport(clientProvider = clientProvider),
                 lastCheckedAt = { prefs.getLong("checkedAt", 0) },
                 markCheckedAt = { prefs.edit().putLong("checkedAt", it).apply() },
                 onInstalled = onInstalled,

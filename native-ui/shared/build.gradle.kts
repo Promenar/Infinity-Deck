@@ -37,12 +37,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
-    id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.kotlin.multiplatform.library")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
-    id("com.google.devtools.ksp")
-    id("org.jetbrains.compose")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.compose.multiplatform)
 }
 
 abstract class CompileMacNativeDylib : DefaultTask() {
@@ -643,7 +643,7 @@ val sherpaDesktopFiles = files(
     sherpaJvmJar.flatMap { it.outputFile },
     sherpaMacosArm64NativeJar.flatMap { it.outputFile },
 ).builtBy(sherpaJvmJar, sherpaMacosArm64NativeJar)
-val androidComposeBom = dependencies.platform("androidx.compose:compose-bom:2026.06.00")
+val androidComposeBom = dependencies.platform(libs.androidx.compose.bom)
 
 kotlin {
     compilerOptions {
@@ -680,48 +680,48 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             // 共享资源访问器及其基类均由 commonMain 提供，对上游 :app / :desktopApp 透出 StringResource 等公开类型。
-            api("org.jetbrains.compose.components:components-resources:1.12.2")
+            api(libs.cmp.resources)
         }
         val jvmSharedMain by getting
         jvmSharedMain.dependencies {
-            implementation("org.jetbrains.compose.ui:ui-backhandler:1.12.2")
-            implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-            implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-            implementation("org.jetbrains.androidx.navigation:navigation-compose:2.10.0")
-            implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-            implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
-            implementation("io.coil-kt.coil3:coil-svg:3.6.3")
-            implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
-            implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:0.46.0")
-            implementation("com.mikepenz:multiplatform-markdown-renderer-code:0.46.0")
-            implementation("com.materialkolor:material-color-utilities:6.1.0")
-            implementation("org.jetbrains.compose.runtime:runtime:1.12.2")
-            implementation("org.jetbrains.compose.foundation:foundation:1.12.2")
-            implementation("org.jetbrains.compose.ui:ui:1.12.2")
-            implementation("org.jetbrains.compose.animation:animation:1.12.2")
-            implementation("org.jetbrains.compose.material3:material3:1.9.0")
-            implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
-            implementation("org.apache.commons:commons-compress:1.28.0")
-            implementation("io.github.dokar3:quickjs-kt:1.0.17")
-            implementation("com.squareup.okhttp3:okhttp:4.12.0")
-            implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
-            implementation("io.ktor:ktor-client-okhttp:3.6.1")
-            implementation("io.ktor:ktor-client-content-negotiation:3.6.1")
-            implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.1")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-            implementation("com.google.zxing:core:3.5.4")
-            implementation("androidx.room:room-runtime:2.8.5")
-            implementation("androidx.sqlite:sqlite:2.7.1")
-            implementation("org.jetbrains:markdown:0.7.17")
-            implementation("org.jsoup:jsoup:1.17.2")
-            implementation("org.apache.poi:poi-ooxml:5.2.5")
-            implementation("org.apache.poi:poi-scratchpad:5.2.5")
-            implementation("com.github.mwiede:jsch:2.28.8")
-            implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
-            implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
-            implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
-            implementation("org.jmdns:jmdns:3.6.5")
+            implementation(libs.cmp.backhandler)
+            implementation(libs.cmp.lifecycle.viewmodel)
+            implementation(libs.cmp.lifecycle.runtime)
+            implementation(libs.cmp.navigation)
+            implementation(libs.coil.compose)
+            implementation(libs.coil.network.okhttp)
+            implementation(libs.coil.svg)
+            implementation(libs.markdown.renderer.m3)
+            implementation(libs.markdown.renderer.coil3)
+            implementation(libs.markdown.renderer.code)
+            implementation(libs.material.color.utilities)
+            implementation(libs.cmp.runtime)
+            implementation(libs.cmp.foundation)
+            implementation(libs.cmp.ui)
+            implementation(libs.cmp.animation)
+            implementation(libs.cmp.material3)
+            implementation(libs.cmp.icons)
+            implementation(libs.commons.compress)
+            implementation(libs.quickjs.core)
+            implementation(libs.okhttp.core)
+            implementation(libs.okhttp.sse)
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.ktor.client.content.negotiation)
+            implementation(libs.ktor.serialization.json)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.zxing)
+            implementation(libs.androidx.room.runtime)
+            implementation(libs.androidx.sqlite.core)
+            implementation(libs.markdown.parser)
+            implementation(libs.jsoup)
+            implementation(libs.poi.ooxml)
+            implementation(libs.poi.scratchpad)
+            implementation(libs.jsch)
+            implementation(libs.bouncycastle.provider)
+            implementation(libs.bouncycastle.pkix)
+            implementation(libs.bouncycastle.util)
+            implementation(libs.jmdns)
         }
 
         androidMain {
@@ -731,36 +731,36 @@ kotlin {
             dependencies {
                 implementation(sherpaAndroidFiles)
                 implementation(androidComposeBom)
-                implementation("androidx.compose.ui:ui")
-                implementation("androidx.compose.material3:material3")
-                implementation("com.google.android.material:material:1.13.0")
-                implementation("androidx.compose.ui:ui-tooling-preview")
-                implementation("androidx.compose.material:material-icons-extended")
-                implementation("androidx.activity:activity-compose:1.13.0")
-                implementation("androidx.navigationevent:navigationevent-compose:1.1.2")
-                implementation("androidx.lifecycle:lifecycle-process:2.11.0")
-                implementation("androidx.core:core-ktx:1.12.0")
-                implementation("androidx.appcompat:appcompat:1.6.1")
-                implementation("androidx.webkit:webkit:1.18.0")
-                implementation("androidx.profileinstaller:profileinstaller:1.4.1")
-                implementation("io.ktor:ktor-client-android:3.6.1")
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-                implementation("io.coil-kt.coil3:coil:3.6.3")
-                implementation("io.coil-kt.coil3:coil-video:3.6.3")
-                val cameraXVersion = "1.7.0"
-                implementation("androidx.camera:camera-core:$cameraXVersion")
-                implementation("androidx.camera:camera-camera2:$cameraXVersion")
-                implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
-                implementation("androidx.camera:camera-view:$cameraXVersion")
-                val media3Version = "1.11.1"
-                implementation("androidx.media3:media3-exoplayer:$media3Version")
-                implementation("androidx.media3:media3-transformer:$media3Version")
-                implementation("androidx.media3:media3-effect:$media3Version")
-                implementation("androidx.media3:media3-ui-compose-material3:$media3Version")
-                implementation("androidx.room:room-ktx:2.8.5")
-                implementation("com.tom-roush:pdfbox-android:2.0.27.0")
-                implementation("com.termux.termux-app:terminal-emulator:0.118.0")
-                implementation("com.termux.termux-app:terminal-view:0.118.0")
+                implementation(libs.androidx.compose.ui)
+                implementation(libs.androidx.compose.material3)
+                implementation(libs.google.material)
+                implementation(libs.androidx.compose.preview)
+                implementation(libs.androidx.compose.icons)
+                implementation(libs.androidx.activity.compose)
+                implementation(libs.androidx.navigationevent.compose)
+                implementation(libs.androidx.lifecycle.process)
+                implementation(libs.androidx.core.ktx)
+                implementation(libs.androidx.appcompat)
+                implementation(libs.androidx.webkit)
+                implementation(libs.androidx.profileinstaller)
+                implementation(libs.ktor.client.android)
+                implementation(libs.kotlinx.coroutines.android)
+                implementation(libs.coil.core)
+                implementation(libs.coil.video)
+
+                implementation(libs.androidx.camera.core)
+                implementation(libs.androidx.camera.camera2)
+                implementation(libs.androidx.camera.lifecycle)
+                implementation(libs.androidx.camera.view)
+
+                implementation(libs.androidx.media3.exoplayer)
+                implementation(libs.androidx.media3.transformer)
+                implementation(libs.androidx.media3.effect)
+                implementation(libs.androidx.media3.compose)
+                implementation(libs.androidx.room.ktx)
+                implementation(libs.pdfbox.android)
+                implementation(libs.termux.emulator)
+                implementation(libs.termux.view)
             }
         }
 
@@ -770,56 +770,56 @@ kotlin {
             resources.srcDir(desktopSharedAssetRoot)
         }
         desktopMain.dependencies {
-            implementation("org.apache.pdfbox:pdfbox:2.0.32")
+            implementation(libs.pdfbox.desktop)
             implementation(sherpaDesktopFiles)
             implementation(compose.desktop.currentOs)
-            implementation("androidx.sqlite:sqlite-bundled:2.7.1")
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+            implementation(libs.androidx.sqlite.bundled)
+            implementation(libs.kotlinx.coroutines.swing)
         }
 
         val desktopTest by getting {
             resources.srcDir(schemaDirectory)
         }
         desktopTest.dependencies {
-            implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
-            implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
-            implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
-            implementation("org.junit.jupiter:junit-jupiter:5.10.1")
-            implementation("org.junit.vintage:junit-vintage-engine:5.10.1")
-            runtimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-            implementation("io.ktor:ktor-client-mock:3.6.1")
-            implementation("com.google.truth:truth:1.2.0")
-            implementation("junit:junit:4.13.2")
+            implementation(libs.bouncycastle.provider)
+            implementation(libs.bouncycastle.pkix)
+            implementation(libs.bouncycastle.util)
+            implementation(libs.junit.jupiter)
+            implementation(libs.junit.vintage)
+            runtimeOnly(libs.junit.platform.launcher)
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.mock)
+            implementation(libs.truth)
+            implementation(libs.junit4)
         }
 
         getByName("androidHostTest").dependencies {
             // 让宿主测试先加载与产品一致的 Bouncy Castle，避免 Robolectric 的旧版抢占类路径。
-            implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
-            implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
-            implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
-            implementation("androidx.room:room-testing:2.8.5")
-            implementation("org.apache.sshd:sshd-core:2.16.0")
-            implementation("org.apache.sshd:sshd-sftp:2.16.0")
-            implementation("org.junit.jupiter:junit-jupiter:5.10.1")
-            implementation("org.junit.vintage:junit-vintage-engine:5.10.1")
-            runtimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-            implementation("io.ktor:ktor-client-mock:3.6.1")
-            implementation("com.google.truth:truth:1.2.0")
-            implementation("io.mockk:mockk:1.13.12")
-            implementation("app.cash.turbine:turbine:1.1.0")
-            implementation("org.robolectric:robolectric:4.11.1")
-            implementation("androidx.test.ext:junit:1.3.0")
-            implementation("androidx.test:core:1.7.0")
-            implementation("junit:junit:4.13.2")
+            implementation(libs.bouncycastle.provider)
+            implementation(libs.bouncycastle.pkix)
+            implementation(libs.bouncycastle.util)
+            implementation(libs.androidx.room.testing)
+            implementation(libs.sshd.core)
+            implementation(libs.sshd.sftp)
+            implementation(libs.junit.jupiter)
+            implementation(libs.junit.vintage)
+            runtimeOnly(libs.junit.platform.launcher)
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.mock)
+            implementation(libs.truth)
+            implementation(libs.mockk)
+            implementation(libs.turbine)
+            implementation(libs.robolectric)
+            implementation(libs.androidx.test.junit)
+            implementation(libs.androidx.test.core)
+            implementation(libs.junit4)
         }
     }
 }
 
 dependencies {
-    add("kspAndroid", "androidx.room:room-compiler:2.8.5")
-    add("kspDesktop", "androidx.room:room-compiler:2.8.5")
+    add("kspAndroid", libs.androidx.room.compiler)
+    add("kspDesktop", libs.androidx.room.compiler)
 }
 
 ksp {
@@ -832,9 +832,12 @@ tasks.matching { it.name == "extractAndroidMainAnnotations" }.configureEach {
 
 // 宿主 JVM 使用桌面 JNI，Android 应用继续使用 Android JNI。
 configurations.matching { it.name.contains("HostTest") && it.name.endsWith("RuntimeClasspath") }.configureEach {
+    val quickjsJvmCoordinate = libs.quickjs.jvm.get().let {
+        "${it.module.group}:${it.module.name}:${it.version}"
+    }
     resolutionStrategy.dependencySubstitution {
         substitute(module("io.github.dokar3:quickjs-kt-android"))
-            .using(module("io.github.dokar3:quickjs-kt-jvm:1.0.17"))
+            .using(module(quickjsJvmCoordinate))
     }
 }
 

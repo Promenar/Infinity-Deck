@@ -54,10 +54,40 @@ fun resolveServiceEndpoints(path: LanPath, numericHosts: Iterable<String>, port:
         endpoint.takeIf { LanAddressPolicy.isPeerOnLink(path, it) }
     }.distinct()
 
-class JmDnsPeerDiscovery(
+class JmDnsPeerDiscovery internal constructor(
     private val paths: StateFlow<List<LanPath>>,
-    private val acquireMulticastLock: ((String) -> AutoCloseable)? = null,
+    val serviceType: String,
+    private val acquireMulticastLock: ((String) -> AutoCloseable)?,
+    private val createJmDns: (InetAddress, String) -> JmDNS,
 ) : PeerDiscovery, AutoCloseable {
+    constructor(
+        paths: StateFlow<List<LanPath>>,
+        serviceType: String,
+        acquireMulticastLock: ((String) -> AutoCloseable)? = null,
+    ) : this(
+        paths = paths,
+        serviceType = serviceType,
+        acquireMulticastLock = acquireMulticastLock,
+        createJmDns = JmDNS::create,
+    )
+
+    constructor(
+        paths: StateFlow<List<LanPath>>,
+        acquireMulticastLock: ((String) -> AutoCloseable)? = null,
+    ) : this(
+        paths = paths,
+        serviceType = REALTIME_SYNC_SERVICE_TYPE,
+        acquireMulticastLock = acquireMulticastLock,
+        createJmDns = JmDNS::create,
+    )
+
+    init {
+        require(serviceType.isNotBlank()) { "发现服务类型不能为空" }
+    }
+
+    private val normalizedServiceType = normalizeServiceType(serviceType)
+    private val instancePrefix = serviceType.substringBefore('.').trimStart('_').substringBefore('-').ifBlank { "infd" }
+    private val multicastLockTag = serviceType.substringBefore('.').trimStart('_').ifBlank { "infd-sync" }
     private val scope = CoroutineScope(Dispatchers.IO)
     private val lock = Any()
     private val random = SecureRandom()
@@ -89,7 +119,7 @@ class JmDnsPeerDiscovery(
             return withContext(Dispatchers.IO) {
                 synchronized(lock) {
                     val info = ServiceInfo.create(
-                        REALTIME_SYNC_SERVICE_TYPE, "infd-${randomLabel()}", endpoint.port, 0, 0,
+                        serviceType, "$instancePrefix-${randomLabel()}", endpoint.port, 0, 0,
                         properties,
                     )
                     val instance = acquire(path)
@@ -135,13 +165,16 @@ class JmDnsPeerDiscovery(
         val seen = mutableMapOf<String, DiscoveryEvent.Discovered>()
         val listener = object : ServiceListener {
             override fun serviceAdded(event: ServiceEvent) {
+                if (!matchesServiceType(event.type)) return
                 val key = event.name.lowercase(Locale.ROOT)
                 if (key in ownServices || path !in paths.value) return
-                event.dns.requestServiceInfo(event.type, event.name, false)
+                event.dns.requestServiceInfo(serviceType, event.name, false)
             }
 
             override fun serviceResolved(event: ServiceEvent) {
+                if (!matchesServiceType(event.type)) return
                 val info = event.info ?: return
+                if (info.type.isNotBlank() && !matchesServiceType(info.type)) return
                 val key = event.name.lowercase(Locale.ROOT)
                 if (key in ownServices || path !in paths.value) return
                 val version = info.getPropertyString("pv")?.toIntOrNull()?.takeIf { it > 0 }
@@ -157,6 +190,7 @@ class JmDnsPeerDiscovery(
             }
 
             override fun serviceRemoved(event: ServiceEvent) {
+                if (!matchesServiceType(event.type)) return
                 synchronized(seen) {
                     if (seen.remove(event.name.lowercase(Locale.ROOT)) != null) emitEvent(DiscoveryEvent.Lost(event.name, path))
                 }
@@ -173,7 +207,7 @@ class JmDnsPeerDiscovery(
                     val instance = acquire(path)
                     attached = instance
                     instance.listeners[listener] = { channel.close() }
-                    instance.dns.addServiceListener(REALTIME_SYNC_SERVICE_TYPE, listener)
+                    instance.dns.addServiceListener(serviceType, listener)
                 }
             }
             awaitClose()
@@ -183,7 +217,7 @@ class JmDnsPeerDiscovery(
                     attached?.let { instance ->
                         if (instance.listeners.remove(listener) != null) {
                             try {
-                                instance.dns.removeServiceListener(REALTIME_SYNC_SERVICE_TYPE, listener)
+                                instance.dns.removeServiceListener(serviceType, listener)
                             } finally {
                                 releaseIfUnused(path, instance)
                             }
@@ -197,14 +231,14 @@ class JmDnsPeerDiscovery(
     private fun acquire(path: LanPath): Instance {
         if (closed || path !in paths.value) throw IOException("发现所用物理网卡代次已失效")
         return instances.getOrPut(path) {
-            val multicast = if (path.isWifi) acquireMulticastLock?.invoke("infd-sync") else null
+            val multicast = if (path.isWifi) acquireMulticastLock?.invoke(multicastLockTag) else null
             try {
                 val address = path.localAddress
                 // JmDNS 查询绑定地址标签时直接使用占位名，避免反向 DNS 查询。
                 val namedAddress = if (address is Inet6Address) {
-                    Inet6Address.getByAddress("infd-local", address.address, path.interfaceIndex)
-                } else InetAddress.getByAddress("infd-local", address.address)
-                val dns = JmDNS.create(namedAddress, "infd-host-${randomLabel()}")
+                    Inet6Address.getByAddress("$instancePrefix-local", address.address, path.interfaceIndex)
+                } else InetAddress.getByAddress("$instancePrefix-local", address.address)
+                val dns = createJmDns(namedAddress, "$instancePrefix-host-${randomLabel()}")
                 if (dns.inetAddress != path.localAddress) {
                     dns.closeQuietly()
                     throw IOException("组播发现未绑定到指定物理网卡地址")
@@ -225,10 +259,13 @@ class JmDnsPeerDiscovery(
         }
     }
 
+    private fun matchesServiceType(candidate: String?): Boolean =
+        candidate != null && normalizeServiceType(candidate) == normalizedServiceType
+
     private fun dispose(instance: Instance) {
         instance.listeners.values.forEach { it() }
         instance.listeners.keys.forEach { listener ->
-            runCatching { instance.dns.removeServiceListener(REALTIME_SYNC_SERVICE_TYPE, listener) }
+            runCatching { instance.dns.removeServiceListener(serviceType, listener) }
         }
         instance.listeners.clear()
         val serviceNames = instance.services.map { it.name.lowercase(Locale.ROOT) }
@@ -248,3 +285,6 @@ class JmDnsPeerDiscovery(
         }
     }
 }
+
+private fun normalizeServiceType(type: String): String =
+    type.trim().trimEnd('.').lowercase(Locale.ROOT)

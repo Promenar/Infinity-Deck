@@ -1,6 +1,7 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.utils.AtomicFileOps.writeBytesAtomically
+import com.promenar.infinity.recording.contracts.DefaultRecordingAtomicFiles
+import com.promenar.infinity.recording.contracts.RecordingAtomicFiles
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -31,7 +32,10 @@ internal data class RecordingVoicePerson(
     val samples: List<RecordingVoiceSample> = emptyList(),
 )
 
-internal class RecordingVoiceStore(private val file: File) {
+internal class RecordingVoiceStore(
+    private val file: File,
+    private val atomicFiles: RecordingAtomicFiles = DefaultRecordingAtomicFiles,
+) {
 
     fun read(): List<RecordingVoicePerson> = synchronized(lock) {
         val source = recoverLegacyRecordingFile(file)
@@ -52,7 +56,7 @@ internal class RecordingVoiceStore(private val file: File) {
         val payload = encode(people).encodeToByteArray()
         try {
             require(payload.size <= MAX_BYTES)
-            writeBytesAtomically(recoverLegacyRecordingFile(file), payload)
+            atomicFiles.writeBytesAtomically(recoverLegacyRecordingFile(file), payload)
         } finally {
             payload.fill(0)
         }

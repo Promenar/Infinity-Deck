@@ -21,6 +21,7 @@ import androidx.activity.ComponentActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.promenar.infinity.R
+import com.promenar.infinity.recording.contracts.RecordingBrandConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,8 +29,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-internal const val RECORDING_LINK_ACTION = "com.promenar.infinity.action.OPEN_RECORDING"
-internal const val RECORDING_LINK_URI = "infinitydeck://recording/open"
+public const val RECORDING_LINK_ACTION = RecordingBrandConfig.DEFAULT_OPEN_ACTION
+public const val RECORDING_LINK_URI = RecordingBrandConfig.DEFAULT_OPEN_URI
+
+internal fun matchesRecordingLink(
+    action: String?,
+    data: String?,
+    brandConfig: RecordingBrandConfig = RecordingBrandConfig(),
+): Boolean = action == brandConfig.openAction ||
+    (action == Intent.ACTION_VIEW && data == brandConfig.openUri)
 
 internal fun recordingIntent(context: Context, autoStart: Boolean = false) =
     Intent(context, RecordingActivity::class.java).apply {
@@ -73,9 +81,7 @@ internal fun requestRecordingTileUpdate(context: Context) {
 class RecordingLinkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent.action == RECORDING_LINK_ACTION ||
-            (intent.action == Intent.ACTION_VIEW && intent.dataString == RECORDING_LINK_URI)
-        ) startActivity(recordingIntent(this))
+        if (matchesRecordingLink(intent.action, intent.dataString)) startActivity(recordingIntent(this))
         finish()
     }
 }

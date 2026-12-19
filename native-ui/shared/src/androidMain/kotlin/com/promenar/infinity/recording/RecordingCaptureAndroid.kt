@@ -8,7 +8,8 @@ import android.media.MediaRecorder
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
-import com.promenar.infinity.utils.InfinityLogger
+import com.promenar.infinity.recording.contracts.RecordingLogger
+import com.promenar.infinity.recording.host.InfinityRecordingLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -54,6 +55,22 @@ internal suspend fun captureRecording(
     onFrame = onFrame,
 )
 
+internal suspend fun captureRecordingWithRuntime(
+    context: Context,
+    store: RecordingStore,
+    session: RecordingSession,
+    command: () -> CaptureCommand,
+    withDecoder: WithRecordingDecoder,
+    onCaptureStarted: suspend () -> Unit,
+    waveform: RecordingWaveformSampler,
+    runtime: AndroidRecordingCaptureRuntime = AndroidRecordingCaptureRegistry.forContext(context),
+    preferredDeviceId: String? = null,
+    onFrame: suspend (CaptureFrame) -> Unit,
+): CaptureCommand = captureRecordingWithRuntime(
+    context, store, session, command, withDecoder, onCaptureStarted, waveform,
+    runtime, preferredDeviceId, InfinityRecordingLogger, onFrame,
+)
+
 @SuppressLint("MissingPermission", "WakelockTimeout")
 internal suspend fun captureRecordingWithRuntime(
     context: Context,
@@ -65,6 +82,7 @@ internal suspend fun captureRecordingWithRuntime(
     waveform: RecordingWaveformSampler,
     runtime: AndroidRecordingCaptureRuntime = AndroidRecordingCaptureRegistry.forContext(context),
     preferredDeviceId: String? = null,
+    logger: RecordingLogger,
     onFrame: suspend (CaptureFrame) -> Unit,
 ): CaptureCommand = withContext(Dispatchers.IO) {
     val stateMachine = runtime.stateMachine
@@ -194,7 +212,7 @@ internal suspend fun captureRecordingWithRuntime(
                         // 提升优先级失败不影响录音。
                         onReaderStart = { runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) } },
                         onBacklog = { backlog ->
-                            InfinityLogger.diagnostic("recording.capture_backlog", mapOf(
+                            logger.diagnostic("recording.capture_backlog", mapOf(
                                 "max_backlog_ms" to backlog.maxQueuedMs,
                                 "duration_ms" to backlog.durationMs,
                             ))
@@ -203,7 +221,7 @@ internal suspend fun captureRecordingWithRuntime(
                         onAudioBlock = { block, count ->
                             stateMachine.addCapturedFrames(count.toLong())
                             if (healthMonitor.onAudioBlock(block, count) is CaptureHealthEvent.AllZeroDetected) {
-                                InfinityLogger.diagnostic("recording.capture_all_zero", mapOf(
+                                logger.diagnostic("recording.capture_all_zero", mapOf(
                                     "zero_frames" to healthMonitor.snapshot.value.consecutiveZeroFrames,
                                     "zero_ms" to healthMonitor.snapshot.value.zeroStreakDurationMs,
                                 ))

@@ -3,6 +3,8 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "目标架构" FORCE)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "最低 macOS 版本" FORCE)
 project("infinity_llama_mac" LANGUAGES C CXX OBJC OBJCXX)
 
+option(INFINITY_ENABLE_MTMD "Enable libmtmd vision projector" ON)
+
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
@@ -16,7 +18,7 @@ set(GGML_CUDA OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_MTMD ${INFINITY_ENABLE_MTMD} CACHE BOOL "" FORCE)
 set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -51,9 +53,10 @@ else()
 endif()
 
 add_library(infinity_llama SHARED "${INFINITY_NATIVE_LIB_CPP}")
+target_compile_definitions(infinity_llama PRIVATE INFINITY_ENABLE_MTMD=$<BOOL:${INFINITY_ENABLE_MTMD}>)
 target_link_libraries(infinity_llama PRIVATE
     llama
-    mtmd
+    $<$<BOOL:${INFINITY_ENABLE_MTMD}>:mtmd>
     "-framework Foundation"
     "-framework Metal"
     "-framework MetalKit"
@@ -64,7 +67,7 @@ target_include_directories(infinity_llama PRIVATE
     "${JAVA_INCLUDE_DIR2}"
     "${LLAMA_SRC_DIR}/include"
     "${LLAMA_SRC_DIR}/ggml/include"
-    "${LLAMA_SRC_DIR}/tools/mtmd"
+    "$<$<BOOL:${INFINITY_ENABLE_MTMD}>:${LLAMA_SRC_DIR}/tools/mtmd>"
 )
 set_target_properties(infinity_llama PROPERTIES
     CXX_STANDARD 17

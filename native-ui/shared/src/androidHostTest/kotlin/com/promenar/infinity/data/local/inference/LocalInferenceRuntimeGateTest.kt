@@ -1,10 +1,19 @@
 package com.promenar.infinity.data.local.inference
 
+import android.os.Process
 import com.google.common.truth.Truth.assertThat
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class LocalInferenceRuntimeGateTest {
+    @After
+    fun tearDown() {
+        LocalInferenceRuntimeGate.resetDefault()
+    }
     @Test
     fun `能力不可用时可选依赖不会被求值`() {
         var factoryCalls = 0
@@ -99,5 +108,57 @@ class LocalInferenceRuntimeGateTest {
 
         assertThat(factoryEvaluations).isEqualTo(1)
         assertThat(cleanupExecutions).isEqualTo(1)
+    }
+
+    @Test
+    fun `可注入动态开关函数按实时返回值控制门禁`() {
+        var runtimeEnabled = false
+        val gate = LocalInferenceRuntimeGate { runtimeEnabled }
+
+        assertThat(gate.isAvailable).isFalse()
+        assertThat(gate.createIfAvailable { "engine" }).isNull()
+        assertThat(gate.startupModelPath(true, true, "/models/qwen.gguf")).isNull()
+        assertThrows(IllegalStateException::class.java) {
+            gate.requireAvailable()
+        }
+
+        runtimeEnabled = true
+        assertThat(gate.isAvailable).isTrue()
+        assertThat(gate.createIfAvailable { "engine" }).isEqualTo("engine")
+        assertThat(gate.startupModelPath(true, true, "/models/qwen.gguf")).isEqualTo("/models/qwen.gguf")
+        gate.requireAvailable()
+    }
+
+    @Test
+    fun `configureDefault 可覆写 fromBuildConfig 默认门控且 resetDefault 恢复平台默认`() {
+        mockkStatic(Process::class)
+        try {
+            every { Process.is64Bit() } returns true
+            val platformDefault = LocalInferenceRuntimePlatform.defaultAvailable()
+            assertThat(LocalInferenceRuntimeGate.fromBuildConfig().isAvailable).isEqualTo(platformDefault)
+
+            LocalInferenceRuntimeGate.configureDefault(false)
+            val overriddenGate = LocalInferenceRuntimeGate.fromBuildConfig()
+            assertThat(overriddenGate.isAvailable).isFalse()
+            assertThat(LocalInferenceRuntimeGate().isAvailable).isFalse()
+            assertThat(overriddenGate.createIfAvailable { "engine" }).isNull()
+
+            var dynamicFlag = true
+            LocalInferenceRuntimeGate.configureDefault { dynamicFlag }
+            assertThat(overriddenGate.isAvailable).isTrue()
+            dynamicFlag = false
+            assertThat(overriddenGate.isAvailable).isFalse()
+
+            LocalInferenceRuntimeGate.resetDefault()
+            assertThat(overriddenGate.isAvailable).isEqualTo(platformDefault)
+            assertThat(LocalInferenceRuntimeGate.fromBuildConfig(buildConfigAvailable = true, supportedAbi = false).isAvailable)
+                .isFalse()
+            assertThat(LocalInferenceRuntimeGate.fromBuildConfig(buildConfigAvailable = true, supportedAbi = true).isAvailable)
+                .isTrue()
+            assertThat(LocalInferenceRuntimeGate.enabled().isAvailable).isTrue()
+            assertThat(LocalInferenceRuntimeGate.disabled().isAvailable).isFalse()
+        } finally {
+            unmockkStatic(Process::class)
+        }
     }
 }

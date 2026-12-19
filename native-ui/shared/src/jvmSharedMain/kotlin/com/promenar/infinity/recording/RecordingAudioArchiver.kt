@@ -1,7 +1,7 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.recording.contracts.RecordingAudioFormatSpec
+import com.promenar.infinity.recording.contracts.RecordingDigest
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.abs
@@ -82,7 +82,7 @@ internal object UnsupportedRecordingAudioArchiver : RecordingAudioArchiver {
     ): Long = throw UnsupportedOperationException("当前平台不支持 M4A 音频归档")
 }
 
-internal fun computeRecordingArchiveSha256(file: File): String = Sha256Utils.hashFile(file)
+internal fun computeRecordingArchiveSha256(file: File): String = RecordingDigest.sha256Hex(file)
 
 internal fun verifyArchiveFrameTolerance(
     expectedFrames: Long,

@@ -12,8 +12,10 @@
 #include <cstdlib>
 
 #include "llama.h"
+#if INFINITY_ENABLE_MTMD
 #include "mtmd.h"
 #include "mtmd-helper.h"
+#endif
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -30,7 +32,9 @@ struct LlamaSession {
     llama_model   *model = nullptr;
     llama_context *ctx   = nullptr;
     const llama_vocab *vocab = nullptr;
+#if INFINITY_ENABLE_MTMD
     mtmd_context *mtmd = nullptr;
+#endif
     std::vector<llama_token> active_tokens;
     llama_pos n_past = 0;
     bool has_multimodal_prefix = false;
@@ -189,6 +193,7 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeGetContextSiz
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeLoadProjector(
         JNIEnv *env, jobject, jlong ptr, jbyteArray mmprojPath, jboolean useGpu) {
+#if INFINITY_ENABLE_MTMD
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
     if (!session || !session->model || !session->ctx) return JNI_FALSE;
 
@@ -232,23 +237,32 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeLoadProjector
         LOGE("Exception during vision projector loading");
         return JNI_FALSE;
     }
+#else
+    return JNI_FALSE;
+#endif
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeUnloadProjector(
         JNIEnv *, jobject, jlong ptr) {
+#if INFINITY_ENABLE_MTMD
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
     if (session && session->mtmd) {
         mtmd_free(session->mtmd);
         session->mtmd = nullptr;
     }
+#endif
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeSupportsVision(
         JNIEnv *, jobject, jlong ptr) {
+#if INFINITY_ENABLE_MTMD
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
     return (session && session->mtmd && mtmd_support_vision(session->mtmd)) ? JNI_TRUE : JNI_FALSE;
+#else
+    return JNI_FALSE;
+#endif
 }
 
 // ═══════════════════════════════════════════════
@@ -422,6 +436,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimodalPrompt(
         JNIEnv *env, jobject, jlong ptr, jbyteArray promptText, jobjectArray imageBuffers,
         jboolean addBos) {
+#if INFINITY_ENABLE_MTMD
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
     if (!session || !session->ctx || !session->mtmd) return -1;
 
@@ -522,6 +537,9 @@ Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeIngestMultimo
         LOGE("Exception during multimodal prompt evaluation");
         return fail();
     }
+#else
+    return -1;
+#endif
 }
 
 // ═══════════════════════════════════════════════
@@ -705,7 +723,9 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_promenar_infinity_data_local_inference_LlamaContext_nativeFree(
         JNIEnv *, jobject, jlong ptr) {
     auto *session = reinterpret_cast<LlamaSession *>(ptr);
+#if INFINITY_ENABLE_MTMD
     if (session->mtmd)  mtmd_free(session->mtmd);
+#endif
     if (session->ctx)   llama_free(session->ctx);
     if (session->model) llama_model_free(session->model);
     LOGI("Session released");

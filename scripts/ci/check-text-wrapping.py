@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """全站文本换行与列表等高静态门禁。
 
+扫描 :shared 原有生产源集及资源目录，以及 core-* / feature-* / voice-* 模块的生产源集。
+
 规则：
 1. 主题目录外不得直接新建 `TextStyle(...)`，除非紧跟 `.forInput()` 或 `.forReading()`；
    界面样式必须来自 typography 角色以继承换行策略。
@@ -29,6 +31,7 @@ from pathlib import Path
 ALLOW_MARKER = "wrap-check: allow"
 SHARED_SOURCE_ROOT = "native-ui/shared/src"
 SHARED_SOURCE_SETS = ("commonMain", "jvmSharedMain", "androidMain", "desktopMain")
+MODULE_SOURCE_PATTERNS = ("core-*/src", "feature-*/src", "voice-*/src")
 RATCHET_REL_PATH = Path("scripts/ci/baselines/text-wrapping-ratchet.json")
 ZH_LIST_SLOT_MAX_NET_CHARS = 16
 
@@ -272,31 +275,76 @@ def scan_strings(path: Path, relative: str) -> tuple[list[tuple[str, int, str]],
     return dot_hits, budget_hits
 
 
-def collect_all(root: Path) -> tuple[list[str], list[tuple[str, int, str]], dict[str, list[tuple[int, str]]], list[tuple[str, int, str, int]]]:
-    source_root = root / SHARED_SOURCE_ROOT
+def resolve_source_roots(
+    root: Path, source_roots: list[Path] | None = None, extra_source_roots: tuple[Path, ...] = (),
+) -> list[Path]:
+    if source_roots is None:
+        source_roots = [root / SHARED_SOURCE_ROOT]
+        source_roots.extend(sorted(
+            path for pattern in MODULE_SOURCE_PATTERNS
+            for path in (root / "native-ui").glob(pattern) if path.is_dir()
+        ))
+    else:
+        for path in source_roots:
+            if not (root / path).is_dir():
+                raise ValueError(f"源根目录不存在：{path}")
+    for path in extra_source_roots:
+        if not (root / path).is_dir():
+            raise ValueError(f"源根目录不存在：{path}")
+
+    resolved = dict.fromkeys((root / path).resolve() for path in (*source_roots, *extra_source_roots))
+    for path in resolved:
+        if not path.is_relative_to(root):
+            raise ValueError(f"源根必须位于仓库内：{path}")
+    return list(resolved)
+
+
+def scan_directories(root: Path, source_root: Path) -> tuple[list[Path], list[Path]]:
+    if source_root == root / SHARED_SOURCE_ROOT:
+        # 保留 shared 的 Kotlin 与资源扫描范围、顺序及棘轮键。
+        return (
+            [source_root / source_set / "kotlin" for source_set in SHARED_SOURCE_SETS],
+            [source_root / "androidMain/res", source_root / "commonMain/composeResources"],
+        )
+    source_sets = [
+        path for path in sorted(source_root.iterdir())
+        if path.is_dir() and (path.name == "main" or path.name.endswith("Main"))
+    ]
+    return (
+        [source_set / directory for source_set in source_sets for directory in ("kotlin", "java")],
+        [source_set / directory for source_set in source_sets for directory in ("res", "composeResources")],
+    )
+
+
+def collect_all(
+    root: Path, source_roots: list[Path] | None = None, extra_source_roots: tuple[Path, ...] = (),
+) -> tuple[list[str], list[tuple[str, int, str]], dict[str, list[tuple[int, str]]], list[tuple[str, int, str, int]]]:
+    root = root.resolve()
     hard_problems: list[str] = []
     multiline_by_file: dict[str, list[tuple[int, str]]] = {}
     dot_hits: list[tuple[str, int, str]] = []
     budget_hits: list[tuple[str, int, str, int]] = []
 
-    for source_set in SHARED_SOURCE_SETS:
-        for path in sorted((source_root / source_set / "kotlin").rglob("*.kt")):
-            if ".mimosa" in path.parts:
-                continue
-            relative = path.relative_to(root).as_posix()
-            problems, ml_hits = check_kotlin(path, relative)
-            hard_problems.extend(problems)
-            if ml_hits:
-                multiline_by_file[relative] = ml_hits
+    for source_root in resolve_source_roots(root, source_roots, extra_source_roots):
+        kotlin_roots, resource_roots = scan_directories(root, source_root)
+        for kotlin_root in kotlin_roots:
+            for path in sorted(kotlin_root.rglob("*.kt")):
+                if ".mimosa" in path.parts:
+                    continue
+                relative = path.relative_to(root).as_posix()
+                problems, ml_hits = check_kotlin(path, relative)
+                hard_problems.extend(problems)
+                if ml_hits:
+                    multiline_by_file[relative] = ml_hits
 
-    for res_root in (source_root / "androidMain/res", source_root / "commonMain/composeResources"):
-        if not res_root.is_dir():
-            continue
-        for path in sorted(res_root.glob("values*/*.xml")):
-            relative = path.relative_to(root).as_posix()
-            d_hits, b_hits = scan_strings(path, relative)
-            dot_hits.extend(d_hits)
-            budget_hits.extend(b_hits)
+        for res_root in resource_roots:
+            if not res_root.is_dir():
+                continue
+            for path in sorted(res_root.glob("values*/*.xml")):
+                relative = path.relative_to(root).as_posix()
+                d_hits, b_hits = scan_strings(path, relative)
+                dot_hits.extend(d_hits)
+                budget_hits.extend(b_hits)
 
     return hard_problems, dot_hits, multiline_by_file, budget_hits
 
@@ -335,13 +383,15 @@ def multiline_limit(relative: str, limits: dict[str, int]) -> int:
     return 0
 
 
-def run(root: Path) -> list[str]:
+def run(
+    root: Path, source_roots: list[Path] | None = None, extra_source_roots: tuple[Path, ...] = (),
+) -> list[str]:
     ratchet = load_ratchet(root)
     allowed_dot = set(ratchet["dot_format_strings"])
     allowed_ml = ratchet["multiline_row_args"]
     allowed_budget = set(ratchet["zh_list_slot_budget"])
 
-    problems, dot_hits, multiline_by_file, budget_hits = collect_all(root)
+    problems, dot_hits, multiline_by_file, budget_hits = collect_all(root, source_roots, extra_source_roots)
 
     for key, line, name in dot_hits:
         if key not in allowed_dot and not is_registered_resource_mirror(root, key, allowed_dot):
@@ -368,8 +418,10 @@ def run(root: Path) -> list[str]:
     return problems
 
 
-def write_ratchet(root: Path) -> Path:
-    _, dot_hits, multiline_by_file, budget_hits = collect_all(root)
+def write_ratchet(
+    root: Path, source_roots: list[Path] | None = None, extra_source_roots: tuple[Path, ...] = (),
+) -> Path:
+    _, dot_hits, multiline_by_file, budget_hits = collect_all(root, source_roots, extra_source_roots)
     payload = {
         "schema_version": 1,
         "policy": "只减不增存量棘轮基线：修复存量后可重新执行 --write-ratchet 收紧，严禁借机新增违例。",
@@ -386,10 +438,15 @@ def write_ratchet(root: Path) -> Path:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=Path(__file__).resolve().parents[2], type=Path)
+    parser.add_argument("--source-root", type=Path, action="append", help="覆盖默认扫描源根，可重复指定，路径相对于仓库根目录")
+    parser.add_argument("--extra-source-root", type=Path, action="append", default=[], help="追加扫描源根，可重复指定，路径相对于仓库根目录")
     parser.add_argument("--write-ratchet", action="store_true", help="刷新存量棘轮基线文件")
     args = parser.parse_args()
     if args.write_ratchet:
-        out = write_ratchet(args.root)
+        try:
+            out = write_ratchet(args.root, args.source_root, tuple(args.extra_source_root))
+        except ValueError as exc:
+            parser.error(str(exc))
         data = json.loads(out.read_text(encoding="utf-8"))
         print(
             f"已写入棘轮基线 {out.relative_to(args.root)}: "
@@ -399,7 +456,10 @@ def main() -> int:
         )
         return 0
 
-    problems = run(args.root)
+    try:
+        problems = run(args.root, args.source_root, tuple(args.extra_source_root))
+    except ValueError as exc:
+        parser.error(str(exc))
     for problem in problems:
         print(problem)
     if problems:

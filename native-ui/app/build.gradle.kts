@@ -110,10 +110,10 @@ fun releaseArtifactTask(taskName: String): Boolean {
 }
 
 plugins {
-    id("com.android.application")
-    id("com.android.compose.screenshot")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.android.screenshot)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // 编译器读取 QuickJS 的 2.4 元数据，应用源码保持既有 2.2 语言规则。
@@ -688,63 +688,66 @@ dependencies {
     implementation(project(":shared"))
 
     // 调试预览、设备测试辅助组件和截图引用的编译依赖。
-    val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
+    val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.navigation:navigation-compose:2.10.2")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("androidx.core:core-ktx:1.12.0")
-    implementation("androidx.appcompat:appcompat:1.6.1")
-    implementation("com.google.android.material:material:1.13.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-    implementation("org.jetbrains:markdown:0.7.17")
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.preview)
+    implementation(libs.androidx.compose.icons)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.lifecycle.viewmodel)
+    implementation(libs.androidx.lifecycle.runtime)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.google.material)
+    implementation(libs.okhttp.core)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.coil.compose)
+    implementation(libs.markdown.parser)
 
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-    "deviceTestImplementation"("androidx.compose.ui:ui-test-manifest")
-    screenshotTestImplementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha15")
-    screenshotTestImplementation("androidx.compose.ui:ui-tooling")
-    screenshotTestImplementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
+    debugImplementation(libs.androidx.compose.tooling)
+    debugImplementation(libs.androidx.compose.test.manifest)
+    "deviceTestImplementation"(libs.androidx.compose.test.manifest)
+    screenshotTestImplementation(libs.screenshot.validation.api)
+    screenshotTestImplementation(libs.androidx.compose.tooling)
+    screenshotTestImplementation(libs.markdown.renderer.m3)
 
-    testImplementation("org.junit.vintage:junit-vintage-engine:5.10.1")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
-    testImplementation("org.robolectric:robolectric:4.11.1")
-    testImplementation("androidx.test:core:1.7.0")
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit.vintage)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.junit4)
 
     androidTestImplementation(composeBom)
     // LinuxTerminalDeviceTest 直接访问 TerminalSession，版本与 shared 的 Android 运行时一致。
-    androidTestImplementation("com.termux.termux-app:terminal-emulator:0.118.0")
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    androidTestImplementation("androidx.room:room-testing:2.8.5")
-    androidTestImplementation("androidx.room:room-ktx:2.8.5")
-    androidTestImplementation("androidx.test:core:1.7.0")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
-    androidTestImplementation("com.google.truth:truth:1.2.0")
+    androidTestImplementation(libs.termux.emulator)
+    androidTestImplementation(libs.androidx.compose.test.junit4)
+    androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.room.ktx)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.espresso)
+    androidTestImplementation(libs.truth)
 }
 
 // JVM 测试加载桌面 JNI，设备和产品变体保持 Android JNI。
 configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    val quickjsJvmCoordinate = libs.quickjs.jvm.get().let {
+        "${it.module.group}:${it.module.name}:${it.version}"
+    }
     resolutionStrategy.dependencySubstitution {
         substitute(module("io.github.dokar3:quickjs-kt-android"))
-            .using(module("io.github.dokar3:quickjs-kt-jvm:1.0.17"))
+            .using(module(quickjsJvmCoordinate))
     }
 }
 
 // 多进程并行截图测试启动器（仅编译期依赖 JUnit Platform Launcher，运行时复用截图任务自带类路径）。
 val screenshotParallelRunnerCompile by configurations.creating
 dependencies {
-    add(screenshotParallelRunnerCompile.name, "org.junit.platform:junit-platform-launcher:1.12.0")
+    add(screenshotParallelRunnerCompile.name, libs.junit.platform.screenshot)
 }
 val compileScreenshotParallelRunner by tasks.registering(JavaCompile::class) {
     source(fileTree("src/screenshotParallelRunner/java") { include("**/*.java") })
@@ -758,9 +761,9 @@ val compileScreenshotParallelRunner by tasks.registering(JavaCompile::class) {
 // 宿主夹具使用独立 Java 类路径，MINA 不进入应用或 instrumentation APK。
 val sshTestServerRuntime by configurations.creating
 dependencies {
-    add(sshTestServerRuntime.name, "org.apache.sshd:sshd-core:2.16.0")
-    add(sshTestServerRuntime.name, "org.apache.sshd:sshd-sftp:2.16.0")
-    add(sshTestServerRuntime.name, "org.slf4j:slf4j-nop:2.0.17")
+    add(sshTestServerRuntime.name, libs.sshd.core)
+    add(sshTestServerRuntime.name, libs.sshd.sftp)
+    add(sshTestServerRuntime.name, libs.slf4j.nop)
 }
 val compileSshTestServer by tasks.registering(JavaCompile::class) {
     source(fileTree("src/sshTestServer/java") { include("**/*.java") })

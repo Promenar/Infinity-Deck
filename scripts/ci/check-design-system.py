@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Infinity Deck 设计系统静态护栏门禁。
 
-规则（扫描 :shared 生产源集中的 com/promenar/infinity/{ui,recording}）：
+规则（扫描 :shared 原有界面目录，以及 core-* / feature-* / voice-* 模块的生产 Kotlin 源码）：
 1. 主题目录（ui/theme/）之外禁止硬编码 `Color(0x...)`。
 2. 除登记的底座实现文件外，禁止直接调用已由 Infinity* 原语接管的原生 Material 3 控件：
    - 按钮：Button / OutlinedButton / TextButton / FilledTonalButton / ElevatedButton /
@@ -28,7 +28,9 @@ import sys
 from pathlib import Path
 
 ALLOW_MARKER = "design-system-check: allow"
+SHARED_SOURCE_ROOT = "native-ui/shared/src"
 SHARED_SOURCE_SETS = ("commonMain", "jvmSharedMain", "androidMain", "desktopMain")
+MODULE_SOURCE_PATTERNS = ("core-*/src", "feature-*/src", "voice-*/src")
 
 RAW_COLOR_RE = re.compile(r"(?<![A-Za-z_])Color\s*\(\s*0x[0-9A-Fa-f_]+")
 
@@ -273,17 +275,57 @@ def check_design_system_docs(root: Path) -> list[str]:
     return problems
 
 
-def run(root: Path) -> list[str]:
+def resolve_source_roots(
+    root: Path, source_roots: list[Path] | None = None, extra_source_roots: tuple[Path, ...] = (),
+) -> list[Path]:
+    if source_roots is None:
+        source_roots = [root / SHARED_SOURCE_ROOT]
+        source_roots.extend(sorted(
+            path for pattern in MODULE_SOURCE_PATTERNS
+            for path in (root / "native-ui").glob(pattern) if path.is_dir()
+        ))
+    else:
+        for path in source_roots:
+            if not (root / path).is_dir():
+                raise ValueError(f"源根目录不存在：{path}")
+    for path in extra_source_roots:
+        if not (root / path).is_dir():
+            raise ValueError(f"源根目录不存在：{path}")
+
+    resolved = dict.fromkeys((root / path).resolve() for path in (*source_roots, *extra_source_roots))
+    for path in resolved:
+        if not path.is_relative_to(root):
+            raise ValueError(f"源根必须位于仓库内：{path}")
+    return list(resolved)
+
+
+def kotlin_files(root: Path, source_root: Path):
+    if source_root == root / SHARED_SOURCE_ROOT:
+        # 保留 shared 的扫描范围、顺序及白名单语义。
+        for source_set in SHARED_SOURCE_SETS:
+            package_root = source_root / source_set / "kotlin/com/promenar/infinity"
+            for directory in ("ui", "recording"):
+                yield from sorted((package_root / directory).rglob("*.kt"))
+        return
+
+    # 新模块支持 KMP 和 Android 原生源集，覆盖不同包名及 Java 目录中的 Kotlin 文件。
+    for source_set in sorted(source_root.iterdir()):
+        if source_set.is_dir() and (source_set.name == "main" or source_set.name.endswith("Main")):
+            for directory in ("kotlin", "java"):
+                yield from sorted((source_set / directory).rglob("*.kt"))
+
+
+def run(
+    root: Path, source_roots: list[Path] | None = None, extra_source_roots: tuple[Path, ...] = (),
+) -> list[str]:
+    root = root.resolve()
     problems: list[str] = []
-    source_root = root / "native-ui/shared/src"
-    for source_set in SHARED_SOURCE_SETS:
-        package_root = source_root / source_set / "kotlin/com/promenar/infinity"
-        for directory in ("ui", "recording"):
-            for path in sorted((package_root / directory).rglob("*.kt")):
-                if ".mimosa" in path.parts:
-                    continue
-                relative = path.relative_to(root).as_posix()
-                problems.extend(check_kotlin_file(path, relative))
+    for source_root in resolve_source_roots(root, source_roots, extra_source_roots):
+        for path in kotlin_files(root, source_root):
+            if ".mimosa" in path.parts:
+                continue
+            relative = path.relative_to(root).as_posix()
+            problems.extend(check_kotlin_file(path, relative))
 
     problems.extend(check_design_system_docs(root))
     return problems
@@ -292,8 +334,13 @@ def run(root: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="检查 Infinity Deck 设计系统静态规范")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--source-root", type=Path, action="append", help="覆盖默认扫描源根，可重复指定，路径相对于仓库根目录")
+    parser.add_argument("--extra-source-root", type=Path, action="append", default=[], help="追加扫描源根，可重复指定，路径相对于仓库根目录")
     args = parser.parse_args()
-    problems = run(args.root)
+    try:
+        problems = run(args.root, args.source_root, tuple(args.extra_source_root))
+    except ValueError as exc:
+        parser.error(str(exc))
     if problems:
         for item in problems:
             print(item, file=sys.stderr)

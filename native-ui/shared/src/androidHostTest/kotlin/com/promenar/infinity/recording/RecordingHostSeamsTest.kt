@@ -1,7 +1,10 @@
 package com.promenar.infinity.recording
 
+import android.content.Intent
 import com.promenar.infinity.data.local.inference.ModelDownloadIntegrityException
 import com.promenar.infinity.data.local.inference.ModelDownloader
+import com.promenar.infinity.data.local.inference.RecordingModelInstaller
+import com.promenar.infinity.data.local.inference.RecordingModelPackage
 import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.remote.ResolvedProviderModel
@@ -13,8 +16,10 @@ import com.promenar.infinity.data.remote.protocol.StreamChunk
 import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.recording.contracts.AudioFrameRange
+import com.promenar.infinity.recording.contracts.DefaultRecordingAtomicFiles
 import com.promenar.infinity.recording.contracts.NoOpRecordingLogger
 import com.promenar.infinity.recording.contracts.RecordingArchiveInfo
+import com.promenar.infinity.recording.contracts.RecordingAtomicFiles
 import com.promenar.infinity.recording.contracts.RecordingAudioArchiveLocator
 import com.promenar.infinity.recording.contracts.RecordingAudioAvailability
 import com.promenar.infinity.recording.contracts.RecordingAudioDescriptor
@@ -24,6 +29,8 @@ import com.promenar.infinity.recording.contracts.RecordingAudioMetadata
 import com.promenar.infinity.recording.contracts.RecordingAudioRef
 import com.promenar.infinity.recording.contracts.RecordingAudioSourceProvider
 import com.promenar.infinity.recording.contracts.RecordingAudioSourceReader
+import com.promenar.infinity.recording.contracts.RecordingBinaryDownloadGateway
+import com.promenar.infinity.recording.contracts.RecordingBrandConfig
 import com.promenar.infinity.recording.contracts.RecordingCloudTarget
 import com.promenar.infinity.recording.contracts.RecordingDigest
 import com.promenar.infinity.recording.contracts.RecordingExportSink
@@ -32,8 +39,11 @@ import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.contracts.RecordingLogger
 import com.promenar.infinity.recording.contracts.RecordingModelAssetLease
 import com.promenar.infinity.recording.contracts.RecordingModelAssetState
+import com.promenar.infinity.recording.contracts.RecordingModelDownloadPort
 import com.promenar.infinity.recording.contracts.RecordingModelIntegrityException
 import com.promenar.infinity.recording.contracts.RecordingModelKeys
+import com.promenar.infinity.recording.contracts.RecordingRecommendedModelCatalog
+import com.promenar.infinity.recording.contracts.RecordingRecommendedModelEntry
 import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
 import com.promenar.infinity.recording.contracts.RecordingTextRequest
 import com.promenar.infinity.recording.contracts.RecordingTextResult
@@ -41,12 +51,25 @@ import com.promenar.infinity.recording.contracts.RecordingTextTask
 import com.promenar.infinity.recording.contracts.StaleRecordingTextResultException
 import com.promenar.infinity.recording.host.InfinityRecordingBinaryDownloadGateway
 import com.promenar.infinity.recording.host.InfinityRecordingModelAssetGateway
+import com.promenar.infinity.recording.host.InfinityRecordingModelDownloadPort
 import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
+import com.promenar.infinity.recording.host.RecordingAsrHttpDownload
+import com.promenar.infinity.recording.host.RecordingRefineHttpDownload
+import com.promenar.infinity.recording.host.RecordingSpeakerHttpDownload
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +77,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -71,18 +95,229 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.security.MessageDigest
-import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicInteger
 
 class RecordingHostSeamsTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+
+    @Test
+    fun brandConfigPreservesLegacyLinkAndSupportsCustomBrand() {
+        val defaults = RecordingBrandConfig()
+        assertEquals("Infinity Deck", defaults.displayName)
+        assertEquals("infinitydeck", defaults.deepLinkScheme)
+        assertEquals("com.promenar.infinity.action.OPEN_RECORDING", defaults.openAction)
+        assertEquals("infinitydeck://recording/open", defaults.openUri)
+        assertEquals(RECORDING_LINK_ACTION, defaults.openAction)
+        assertEquals(RECORDING_LINK_URI, defaults.openUri)
+        assertTrue(matchesRecordingLink(defaults.openAction, null))
+        assertTrue(matchesRecordingLink(Intent.ACTION_VIEW, defaults.openUri))
+
+        val custom = RecordingBrandConfig("录音应用", "example", "example.action.OPEN_RECORDING")
+        assertEquals("录音应用", custom.displayName)
+        assertEquals("example://recording/open", custom.openUri)
+        assertTrue(matchesRecordingLink(custom.openAction, null, custom))
+        assertTrue(matchesRecordingLink(Intent.ACTION_VIEW, custom.openUri, custom))
+        assertFalse(matchesRecordingLink(defaults.openAction, null, custom))
+        assertFalse(matchesRecordingLink(Intent.ACTION_VIEW, defaults.openUri, custom))
+        assertFalse(matchesRecordingLink(Intent.ACTION_VIEW, "example://recording/other", custom))
+        assertFalse(matchesRecordingLink(null, custom.openUri, custom))
+    }
+
+    @Test
+    fun atomicFilesReplaceExistingContentAndCleanTemporaryFilesOnFailure() {
+        val root = temporaryFolder.newFolder("atomic-files")
+        val target = File(root, "nested/data.txt")
+        val files: RecordingAtomicFiles = DefaultRecordingAtomicFiles
+        files.writeTextAtomically(target, "初始内容")
+        assertEquals("初始内容", target.readText())
+        val bytes = byteArrayOf(0, 1, 2, -1)
+        files.writeBytesAtomically(target, bytes)
+        assertArrayEquals(bytes, target.readBytes())
+        assertEquals(listOf(target.name), target.parentFile!!.list()!!.toList())
+
+        val directoryTarget = File(root, "occupied").apply { mkdirs() }
+        val child = File(directoryTarget, "keep.txt").apply { writeText("保留") }
+        expectFailure<IOException> { files.writeTextAtomically(directoryTarget, "替换失败") }
+        assertEquals("保留", child.readText())
+        assertEquals(setOf("nested", "occupied"), root.list()!!.toSet())
+    }
+
+    @Test
+    fun storeVoiceStoreAndEnvelopeUseInjectedAtomicFiles() = runBlocking {
+        val root = temporaryFolder.newFolder("injected-files")
+        val names = mutableListOf<String>()
+        val files = object : RecordingAtomicFiles {
+            override fun writeBytesAtomically(target: File, bytes: ByteArray) {
+                names.add(target.name)
+                DefaultRecordingAtomicFiles.writeBytesAtomically(target, bytes)
+            }
+
+            override fun writeTextAtomically(target: File, text: String) {
+                writeBytesAtomically(target, text.encodeToByteArray())
+            }
+        }
+        val store = RecordingStore(root, atomicFiles = files)
+        val session = store.newSession("录音")
+        store.write(session)
+        assertEquals(session, store.readSession(session.id))
+        val voiceFile = File(root, "voice.json")
+        val voiceStore = RecordingVoiceStore(voiceFile, files)
+        voiceStore.write(emptyList())
+        assertTrue(voiceStore.read().isEmpty())
+        val ref = RecordingAudioRef(session.id)
+        assertTrue(store.envelopeRepository.loadOrBuild(
+            store.envelopeFile(session.id), ref, 0L, FakeAudioSourceProvider(ShortArray(0)),
+        ).isEmpty())
+        assertEquals(listOf("transcript.json", voiceFile.name, "envelope.json"), names)
+    }
+
+    @Test
+    fun loggerDiagnosticSupportsExistingStringLoggerAndNoOp() {
+        val events = mutableListOf<Pair<String, Map<String, String>>>()
+        val logger = object : RecordingLogger {
+            override fun info(event: String, fields: Map<String, String>) {
+                events.add(event to fields)
+            }
+
+            override fun warn(event: String, fields: Map<String, String>) = Unit
+            override fun error(event: String, cause: Throwable?, fields: Map<String, String>) = Unit
+        }
+        val fields = mapOf("audio_ms" to 120L, "beam_search" to true, "label" to "测试")
+        logger.diagnostic("recording.decode", fields)
+        assertEquals(listOf("recording.decode" to mapOf(
+            "audio_ms" to "120", "beam_search" to "true", "label" to "测试",
+        )), events)
+        NoOpRecordingLogger.diagnostic("recording.decode", fields)
+        val decoderLogger = object : RecordingLogger by logger {
+            override fun diagnostic(event: String, fields: Map<String, Any?>) {
+                assertEquals("recording.decode", event)
+                assertEquals(100L, fields["audio_ms"])
+                assertEquals(false, fields["beam_search"])
+                assertEquals(0, fields["hotword_count"])
+                logger.diagnostic(event, fields)
+            }
+        }
+        val decoder = createRecordingDecoder(
+            RecordingDecoderRequest(null, emptyList(), emptySet()), mockk(), decoderLogger,
+        )
+        decoder.accept(ShortArray(1_600))
+        decoder.close()
+        assertEquals(2, events.size)
+    }
+
+    @Test
+    fun binaryDownloadAdaptersForwardFilesProgressIntegrityFailureAndCancellation() = runBlocking {
+        val directory = temporaryFolder.newFolder("binary-adapters")
+        val gateway = mockk<RecordingBinaryDownloadGateway>(relaxed = true)
+        val spec = RecordingAsrPackage.CURRENT
+        val asrFile = File(directory, spec.archiveName)
+        val progress = mockk<(Long, Long) -> Unit>(relaxed = true)
+        coEvery {
+            gateway.downloadFile(spec.url, spec.archiveName, directory, spec.sha256, spec.bytes, progress)
+        } coAnswers {
+            progress(spec.bytes, spec.bytes)
+            asrFile
+        }
+        val asr = RecordingAsrHttpDownload(gateway)
+        assertSame(asrFile, asr.download(spec, directory, progress))
+        verify(exactly = 1) { progress(spec.bytes, spec.bytes) }
+        asr.cancel()
+
+        val url = "https://example.invalid/model"
+        val hash = "0".repeat(64)
+        val failure = RecordingModelIntegrityException("校验失败")
+        val refineFile = File(directory, "refine.onnx")
+        coEvery {
+            gateway.downloadFile(url, refineFile.name, directory, hash, 3L, progress)
+        } returns refineFile
+        coEvery {
+            gateway.downloadFile(url, "speaker.onnx", directory, hash, 4L, progress)
+        } throws failure
+        val refine = RecordingRefineHttpDownload(gateway)
+        val speaker = RecordingSpeakerHttpDownload(gateway)
+        assertSame(refineFile, refine.downloadFile(url, refineFile.name, directory, hash, 3L, progress))
+        assertSame(failure, expectFailure<RecordingModelIntegrityException> {
+            speaker.downloadFile(url, "speaker.onnx", directory, hash, 4L, progress)
+        })
+        refine.cancel()
+        speaker.cancel()
+        verify(exactly = 3) { gateway.cancel() }
+    }
+
+    @Test
+    fun recommendedCatalogControlsBudgetsAndModelTimeoutThroughContracts() {
+        val entry = RecordingRecommendedModelEntry(
+            id = "test", displayName = "测试模型", filename = "test.gguf",
+            recordingBatchCharBudget = 800, recordingOverviewCharBudget = 1200, recordingMaxOutputTokens = 300,
+        )
+        val catalog = RecordingRecommendedModelCatalog { listOf(entry) }
+        val expected = LocalRecordingBudgets(800, 1200, 300)
+        assertEquals(expected, resolveLocalRecordingBudgets("models/TEST.GGUF", catalog))
+        assertEquals(expected, resolveLocalRecordingBudgets(entry.displayName, catalog))
+        val fallback = LocalRecordingBudgets(
+            LOCAL_POINT_BATCH_CHAR_BUDGET, LOCAL_OVERVIEW_CHAR_BUDGET, LOCAL_RECORDING_MAX_OUTPUT_TOKENS,
+        )
+        assertEquals(fallback, resolveLocalRecordingBudgets(entry.id, RecordingRecommendedModelCatalog {
+            listOf(entry.copy(engineCompatible = false))
+        }))
+        val gateway = FakeTextGateway(RecordingCloudTarget("key", "模型"))
+        val model = RecordingModel(gateway, { "说话人 $it" }, catalog = catalog)
+        assertEquals(30_000L, model.stepTimeoutMs(true))
+        assertEquals(240_000L, model.stepTimeoutMs(false))
+        val customTimeoutGateway = object : RecordingTextProcessingGateway by gateway {
+            override fun stepTimeoutMs(live: Boolean): Long = if (live) 12_000L else 360_000L
+        }
+        val customModel = RecordingModel(customTimeoutGateway, { "说话人 $it" }, catalog = catalog)
+        assertEquals(12_000L, customModel.stepTimeoutMs(true))
+        assertEquals(360_000L, customModel.stepTimeoutMs(false))
+    }
+
+    @Test
+    fun recommendedModelDownloadPortDelegatesInstallerStateAndCommands() = runBlocking {
+        val installer = mockk<RecordingModelInstaller>(relaxed = true)
+        val manifest = RecordingModelPackage.recommendation
+        val state = MutableStateFlow<ModelDownloader.DownloadState?>(null)
+        every { installer.manifest } returns manifest
+        every { installer.state } returns state
+        every { installer.installed() } returns false
+        val port: RecordingModelDownloadPort = InfinityRecordingModelDownloadPort(installer)
+        assertEquals(manifest.id, port.manifest.id)
+        assertEquals(manifest.filename, port.manifest.filename)
+        assertFalse(port.installed())
+        assertEquals(RecordingModelAssetState.Missing, port.state.first())
+        state.value = ModelDownloader.DownloadState(manifest.url, manifest.filename, 10L, 3L, isDownloading = true)
+        assertEquals(RecordingModelAssetState.Downloading(3L, 10L), port.state.first())
+        port.start()
+        port.pause()
+        verify(exactly = 1) { installer.start() }
+        verify(exactly = 1) { installer.pause(null) }
+        every { installer.installed() } returns true
+        assertTrue(port.installed())
+        assertEquals(RecordingModelAssetState.Installed, port.state.first())
+    }
+
+    @Test
+    fun recordingCoreDoesNotImportHostPrimitivesDirectly() {
+        val relative = "src/jvmSharedMain/kotlin/com/promenar/infinity/recording"
+        val module = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .flatMap { sequenceOf(it, it.resolve("shared"), it.resolve("native-ui/shared")) }
+            .first { it.resolve(relative).isDirectory }
+        val files = listOf(
+            "jvmSharedMain" to "RecordingController.kt",
+            "jvmSharedMain" to "RecordingAudioArchiver.kt",
+            "jvmSharedMain" to "RecordingStore.kt",
+            "jvmSharedMain" to "RecordingSpeakers.kt",
+            "jvmSharedMain" to "RecordingEnvelopeCache.kt",
+            "androidMain" to "RecordingCaptureAndroid.kt",
+            "androidMain" to "RecordingRecognizerAndroid.kt",
+        )
+        val forbidden = Regex("""(?m)^\s*import\s+.*\.(InfinityLogger|Sha256Utils|AtomicFileOps)(?:[.\s]|$)""")
+        for ((sourceSet, filename) in files) {
+            val source = module.resolve("src/$sourceSet/kotlin/com/promenar/infinity/recording/$filename")
+            assertTrue("缺少录音核心源码 $filename", source.isFile)
+            assertFalse("$filename 仍直接导入宿主原语", forbidden.containsMatchIn(source.readText()))
+        }
+    }
 
     @Test
     fun staleTranscriptRevisionThrowsStaleException() = runBlocking {
@@ -554,6 +789,7 @@ class RecordingHostSeamsTest {
         val file = temporaryFolder.newFile("digest.txt").apply { writeBytes(bytes) }
         assertTrue(file.length() > 128L * 1024L)
         val expected = sha256(bytes)
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", RecordingDigest.sha256Hex("abc"))
         assertEquals(expected, RecordingDigest.sha256Hex(file))
         assertEquals(expected, RecordingDigest.sha256Hex(bytes))
         assertEquals(expected, RecordingDigest.sha256Hex(content))

@@ -5,12 +5,16 @@ import com.promenar.infinity.platform.LegacyImageUri
 import com.promenar.infinity.recording.contracts.RecordingArchivePolicy
 import com.promenar.infinity.recording.contracts.RecordingAudioAvailability
 import com.promenar.infinity.recording.contracts.RecordingAudioFormat
+import com.promenar.infinity.recording.contracts.RecordingDigest
 import com.promenar.infinity.recording.contracts.RecordingHotwordCandidate
 import com.promenar.infinity.recording.contracts.RecordingHotwordDocumentReader
 import com.promenar.infinity.recording.contracts.RecordingHotwordExtractionResult
 import com.promenar.infinity.recording.contracts.RecordingHotwordKnowledgeSource
 import com.promenar.infinity.recording.contracts.RecordingKnowledgeDocumentSummary
-import com.promenar.infinity.utils.InfinityLogger
+import com.promenar.infinity.recording.contracts.RecordingLogger
+import com.promenar.infinity.recording.contracts.RecordingModelDownloadPort
+import com.promenar.infinity.recording.host.InfinityRecordingLogger
+import com.promenar.infinity.recording.host.InfinityRecordingModelDownloadPort
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
@@ -21,7 +25,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.async
@@ -163,6 +166,8 @@ internal class RecordingController(
     private val listLocalModelOptions: () -> List<RecordingLocalModelOption> = { emptyList() },
     private val readPreferredLocalModel: () -> String? = { null },
     private val writePreferredLocalModel: (String?) -> Unit = {},
+    private val logger: RecordingLogger = InfinityRecordingLogger,
+    val recommendedModelDownload: RecordingModelDownloadPort = InfinityRecordingModelDownloadPort(recommendedModel),
 ) {
     val captureState: StateFlow<RecordingCaptureState> =
         captureResilience?.captureState ?: MutableStateFlow<RecordingCaptureState>(RecordingCaptureState.Idle).asStateFlow()
@@ -229,7 +234,7 @@ internal class RecordingController(
                     }
                 } catch (failure: Exception) {
                     if (failure is CancellationException) throw failure
-                    InfinityLogger.diagnostic("recording.scheduler_failed", mapOf("cause" to failure.javaClass.simpleName))
+                    logger.diagnostic("recording.scheduler_failed", mapOf("cause" to failure.javaClass.simpleName))
                 }
             }
         }
@@ -279,7 +284,7 @@ internal class RecordingController(
                     }
                 } catch (failure: Exception) {
                     if (failure is CancellationException) throw failure
-                    InfinityLogger.diagnostic("recording.scheduler_failed", mapOf("cause" to failure.javaClass.simpleName))
+                    logger.diagnostic("recording.scheduler_failed", mapOf("cause" to failure.javaClass.simpleName))
                 }
                 delay(3_000)
             }
@@ -970,9 +975,9 @@ internal class RecordingController(
                 store.readSession(id)?.let { mergeAudioRepresentation(it) }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                InfinityLogger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
+                logger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
             } catch (failure: LinkageError) {
-                InfinityLogger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
+                logger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
             }
         }
     }
@@ -998,9 +1003,9 @@ internal class RecordingController(
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                InfinityLogger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
+                logger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
             } catch (failure: LinkageError) {
-                InfinityLogger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
+                logger.diagnostic("recording.archive_failed", mapOf("cause" to failure.javaClass.simpleName))
             }
         }
         archiveJobs[id] = job
@@ -1784,7 +1789,7 @@ internal class RecordingController(
     }
 
     private fun RecordingSession.documentContentHash() =
-        com.promenar.infinity.infra.util.Sha256Utils.hash(recordingMarkdown(this).toByteArray())
+        RecordingDigest.sha256Hex(recordingMarkdown(this))
 
     private fun RecordingSession.needsDocumentPublication() = !captureRollbackPending &&
         (pendingDocumentHash != null || (phase == RecordingPhase.Finished ||
@@ -1796,7 +1801,8 @@ internal class RecordingController(
     internal fun exportLegacyRaw(id: String, destination: LegacyImageUri) =
         exportRaw(id) { requireNotNull(openLegacyOutput).invoke(destination) }
 
-    private fun exportRaw(id: String, openOutput: () -> OutputStream) {
+    /** 导出原始转写文本，由调用方提供目标流，写入结束后关闭流。 */
+    fun exportRaw(id: String, openOutput: () -> OutputStream) {
         io.launch {
             val item = lock.withLock { session(id)?.takeUnless { it.captureRollbackPending } } ?: return@launch
             try {
@@ -1926,7 +1932,7 @@ internal class RecordingController(
             var continueNextStep = false
             try {
                 if (range?.first == 0) {
-                    InfinityLogger.diagnostic("recording.draft_start", mapOf(
+                    logger.diagnostic("recording.draft_start", mapOf(
                         "start_audio_ms" to audioAtStart, "segment_end_ms" to item.segments[range.last].endMs,
                         "remote" to useCloud, "segments" to (range.last + 1),
                     ))
@@ -1934,12 +1940,7 @@ internal class RecordingController(
                 var batch: RecordingSummaryProgress? = null
                 var firstOutput = 0L
                 val inferenceStarted = platform.elapsedRealtime()
-                val stepTimeoutMs = if (live) 30_000L else maxOf(
-                    180_000L,
-                    com.promenar.infinity.data.remote.ModelRequestTimeouts.socketMillis(
-                        com.promenar.infinity.data.remote.ModelTimeoutKind.LLM,
-                    ) * 2L,
-                )
+                val stepTimeoutMs = model.stepTimeoutMs(live)
                 val result = withTimeoutOrNull(stepTimeoutMs) {
                     if (range != null) model.organize(item, range, selectedCloud, local?.modelName, glossary) {
                         firstOutput = platform.elapsedRealtime() - inferenceStarted
@@ -1965,7 +1966,7 @@ internal class RecordingController(
                             current.draftCursor != range.first || current.segments.size <= range.last ||
                             range.any { current.segments[it] != item.segments[it] }) return@withLock
                         save(current.copy(draftBatches = current.draftBatches + RecordingDraftBatch(range.first, range.last + 1, result)))
-                        InfinityLogger.diagnostic("recording.draft_batch", mapOf(
+                        logger.diagnostic("recording.draft_batch", mapOf(
                             "latency_ms" to (platform.elapsedRealtime() - started),
                             "lag_ms" to (_state.value.durationMs - item.segments[range.last].endMs).coerceAtLeast(0),
                             "start_audio_ms" to audioAtStart,
@@ -1999,7 +2000,7 @@ internal class RecordingController(
                                 if (_state.value.organizeUpdatedId == current.id) _state.value = _state.value.copy(organizeUpdatedId = null)
                             }
                         }
-                        InfinityLogger.diagnostic("recording.summary_ready", mapOf("segments" to current.segments.size,
+                        logger.diagnostic("recording.summary_ready", mapOf("segments" to current.segments.size,
                             "points" to requireNotNull(progress).points.size, "language" to item.outputLanguage.name))
                         publish(current.id)
                     }
@@ -2007,7 +2008,7 @@ internal class RecordingController(
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                InfinityLogger.diagnostic("recording.organization_failed", mapOf(
+                logger.diagnostic("recording.organization_failed", mapOf(
                     "stage" to stage, "cause" to failure.javaClass.simpleName, "remote" to useCloud,
                     "elapsed_ms" to (platform.elapsedRealtime() - started),
                 ))
@@ -2070,7 +2071,7 @@ internal class RecordingController(
         try {
             onLocalSessionChanged(id, deleted)
         } catch (failure: Exception) {
-            InfinityLogger.diagnostic("recording.sync_notification_failed", mapOf("cause" to failure.javaClass.simpleName))
+            logger.diagnostic("recording.sync_notification_failed", mapOf("cause" to failure.javaClass.simpleName))
         }
     }
 

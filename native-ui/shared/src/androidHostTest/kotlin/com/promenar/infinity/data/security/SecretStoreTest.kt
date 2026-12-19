@@ -3,6 +3,7 @@ package com.promenar.infinity.data.security
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.RobolectricTestRunner
@@ -10,6 +11,7 @@ import org.robolectric.annotation.Config
 import org.junit.runner.RunWith
 import java.security.MessageDigest
 import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -24,6 +26,65 @@ class SecretStoreTest {
     @Test
     fun `生产 Keystore alias 固定为绑定规格值`() {
         assertThat(AndroidKeystoreSecretStore.KEY_ALIAS).isEqualTo("infinity.secrets.v1")
+        assertThat(AndroidKeystoreSecretStore.DEFAULT_PREFERENCES_NAME).isEqualTo("infinity_encrypted_secrets")
+    }
+
+    @Test
+    fun `默认与自定义 keyAlias 及 preferencesName 各自独立加密且互不串读`() {
+        val requestedAliases = mutableListOf<String>()
+        val keysByAlias = mutableMapOf<String, SecretKey>()
+        val resolver: (String) -> SecretKey = { alias ->
+            requestedAliases += alias
+            keysByAlias.getOrPut(alias) { newKey() }
+        }
+
+        val deckStore = AndroidKeystoreSecretStore(
+            context = context,
+            keyResolver = resolver,
+        )
+        val voicePrefsName = "infinity_voice_encrypted_secrets_${System.nanoTime()}"
+        val voiceAlias = "infinity.voice.secrets.v1"
+        val voiceStore = AndroidKeystoreSecretStore(
+            context = context,
+            preferencesName = voicePrefsName,
+            keyAlias = voiceAlias,
+            keyResolver = resolver,
+        )
+
+        assertThat(deckStore.keyAlias).isEqualTo("infinity.secrets.v1")
+        assertThat(deckStore.preferencesName).isEqualTo("infinity_encrypted_secrets")
+        assertThat(voiceStore.keyAlias).isEqualTo(voiceAlias)
+        assertThat(voiceStore.preferencesName).isEqualTo(voicePrefsName)
+        assertThat(requestedAliases).containsExactly("infinity.secrets.v1", voiceAlias).inOrder()
+
+        val sharedId = SecretCatalog.providerApiKey("openai")
+        deckStore.put(sharedId, "deck-key".toByteArray())
+        voiceStore.put(sharedId, "voice-key".toByteArray())
+
+        assertThat(deckStore.get(sharedId)?.decodeToString()).isEqualTo("deck-key")
+        assertThat(voiceStore.get(sharedId)?.decodeToString()).isEqualTo("voice-key")
+
+        // 即使拿到另一命名空间的密文信封，也无法用不同 keyAlias 的密钥解开。
+        val voicePrefs = context.getSharedPreferences(voicePrefsName, Context.MODE_PRIVATE)
+        val voiceEnvelope = checkNotNull(voicePrefs.getString(sharedId.value, null))
+        assertThrows(Exception::class.java) {
+            AesGcmSecretCodec().decode(voiceEnvelope, keysByAlias.getValue("infinity.secrets.v1"))
+        }
+
+        voiceStore.remove(sharedId)
+        assertThat(voiceStore.contains(sharedId)).isFalse()
+        assertThat(deckStore.get(sharedId)?.decodeToString()).isEqualTo("deck-key")
+        deckStore.remove(sharedId)
+    }
+
+    @Test
+    fun `空白 keyAlias 或 preferencesName 构造立即拒绝`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AndroidKeystoreSecretStore(context = context, keyAlias = " ", keyResolver = { newKey() })
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AndroidKeystoreSecretStore(context = context, preferencesName = " ", keyResolver = { newKey() })
+        }
     }
 
     @Test

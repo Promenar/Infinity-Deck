@@ -16,20 +16,42 @@ class AndroidKeystoreSecretStore internal constructor(
     private val preferences: SharedPreferences,
     private val key: SecretKey,
     private val codec: AesGcmSecretCodec = AesGcmSecretCodec(),
+    val keyAlias: String = KEY_ALIAS,
+    val preferencesName: String = DEFAULT_PREFERENCES_NAME,
 ) : SecretStore {
     private val revision = MutableStateFlow(0L)
     private val listeners = CopyOnWriteArrayList<(SecretId) -> Unit>()
     override val changes = revision.asStateFlow()
+
+    init {
+        require(keyAlias.isNotBlank()) { "Keystore 密钥别名不能为空" }
+        require(preferencesName.isNotBlank()) { "加密密钥偏好命名空间不能为空" }
+    }
+
+    internal constructor(
+        context: Context,
+        preferencesName: String = DEFAULT_PREFERENCES_NAME,
+        keyAlias: String = KEY_ALIAS,
+        keyResolver: (String) -> SecretKey,
+    ) : this(
+        preferences = context.applicationContext.getSharedPreferences(
+            requireNonBlankNamespace(preferencesName, "加密密钥偏好命名空间不能为空"),
+            Context.MODE_PRIVATE,
+        ),
+        key = keyResolver(requireNonBlankNamespace(keyAlias, "Keystore 密钥别名不能为空")),
+        keyAlias = keyAlias,
+        preferencesName = preferencesName,
+    )
+
     constructor(
         context: Context,
         preferencesName: String = DEFAULT_PREFERENCES_NAME,
         keyAlias: String = KEY_ALIAS,
     ) : this(
-        preferences = context.applicationContext.getSharedPreferences(
-            preferencesName,
-            Context.MODE_PRIVATE,
-        ),
-        key = getOrCreateKey(keyAlias),
+        context = context,
+        preferencesName = preferencesName,
+        keyAlias = keyAlias,
+        keyResolver = ::getOrCreateKey,
     )
 
     override fun put(id: SecretId, value: ByteArray) = SecretMutationRevision.blocking {
@@ -62,10 +84,15 @@ class AndroidKeystoreSecretStore internal constructor(
     }
 
     companion object {
-        internal const val KEY_ALIAS = "infinity.secrets.v1"
+        const val KEY_ALIAS = "infinity.secrets.v1"
+        const val DEFAULT_PREFERENCES_NAME = "infinity_encrypted_secrets"
 
-        private const val DEFAULT_PREFERENCES_NAME = "infinity_encrypted_secrets"
         private const val ANDROID_KEY_STORE = "AndroidKeyStore"
+
+        private fun requireNonBlankNamespace(value: String, message: String): String {
+            require(value.isNotBlank()) { message }
+            return value
+        }
 
         @Synchronized
         private fun getOrCreateKey(alias: String): SecretKey {

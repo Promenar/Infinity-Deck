@@ -18,6 +18,7 @@ import com.promenar.infinity.recording.contracts.RecordingLogger
 import com.promenar.infinity.recording.contracts.RecordingModelAssetGateway
 import com.promenar.infinity.recording.contracts.RecordingModelAssetLease
 import com.promenar.infinity.recording.contracts.RecordingModelAssetState
+import com.promenar.infinity.recording.contracts.RecordingModelDownloadPort
 import com.promenar.infinity.recording.contracts.RecordingModelIntegrityException
 import com.promenar.infinity.recording.contracts.RecordingModelKey
 import com.promenar.infinity.recording.contracts.RecordingModelKeys
@@ -61,8 +62,10 @@ internal class InfinityRecordingBinaryDownloadGateway(
     override fun cancel() = downloader.cancel()
 }
 
-internal class RecordingAsrHttpDownload(downloader: ModelDownloader) : RecordingAsrDownload {
-    private val gateway = InfinityRecordingBinaryDownloadGateway(downloader)
+internal class RecordingAsrHttpDownload(
+    private val gateway: RecordingBinaryDownloadGateway,
+) : RecordingAsrDownload {
+    constructor(downloader: ModelDownloader) : this(InfinityRecordingBinaryDownloadGateway(downloader))
 
     override suspend fun download(spec: RecordingAsrPackage, directory: File, progress: (Long, Long) -> Unit): File =
         gateway.downloadFile(spec.url, spec.archiveName, directory, spec.sha256, spec.bytes, progress)
@@ -70,8 +73,10 @@ internal class RecordingAsrHttpDownload(downloader: ModelDownloader) : Recording
     override fun cancel() = gateway.cancel()
 }
 
-internal class RecordingRefineHttpDownload(downloader: ModelDownloader) : RecordingRefineDownload {
-    private val gateway = InfinityRecordingBinaryDownloadGateway(downloader)
+internal class RecordingRefineHttpDownload(
+    private val gateway: RecordingBinaryDownloadGateway,
+) : RecordingRefineDownload {
+    constructor(downloader: ModelDownloader) : this(InfinityRecordingBinaryDownloadGateway(downloader))
 
     override suspend fun downloadFile(
         url: String,
@@ -85,8 +90,10 @@ internal class RecordingRefineHttpDownload(downloader: ModelDownloader) : Record
     override fun cancel() = gateway.cancel()
 }
 
-internal class RecordingSpeakerHttpDownload(downloader: ModelDownloader) : RecordingSpeakerDownload {
-    private val gateway = InfinityRecordingBinaryDownloadGateway(downloader)
+internal class RecordingSpeakerHttpDownload(
+    private val gateway: RecordingBinaryDownloadGateway,
+) : RecordingSpeakerDownload {
+    constructor(downloader: ModelDownloader) : this(InfinityRecordingBinaryDownloadGateway(downloader))
 
     override suspend fun downloadFile(
         url: String,
@@ -98,6 +105,18 @@ internal class RecordingSpeakerHttpDownload(downloader: ModelDownloader) : Recor
     ): File = gateway.downloadFile(url, fileName, directory, expectedSha256, expectedBytes, progress)
 
     override fun cancel() = gateway.cancel()
+}
+
+internal class InfinityRecordingModelDownloadPort(
+    private val installer: RecordingModelInstaller,
+) : RecordingModelDownloadPort {
+    override val manifest get() = installer.manifest.toRecordingRecommendedModelEntry()
+    override val state: Flow<RecordingModelAssetState>
+        get() = installer.state.map { it.toAssetState(installer.installed()) }.flowOn(Dispatchers.IO)
+
+    override fun installed(): Boolean = installer.installed()
+    override fun start() = installer.start()
+    override fun pause() = installer.pause()
 }
 
 internal class InfinityRecordingModelAssetGateway(
@@ -118,11 +137,9 @@ internal class InfinityRecordingModelAssetGateway(
             RecordingModelKeys.ASR_STREAMING_ID -> asr.state.map { it.toAssetState() }
             RecordingModelKeys.REFINE_SENSEVOICE_ID -> refine.state.map { it.toAssetState() }
             RecordingModelKeys.SPEAKER_DIARIZATION_ID -> speaker.state.map { it.toAssetState() }
-            RecordingModelKeys.RECOMMENDED_LLM_GGUF_ID -> recommendedLlm?.let { installer ->
-                installer.state.map { state ->
-                    state.toAssetState(installer.installed())
-                }.flowOn(Dispatchers.IO)
-            } ?: flowOf(RecordingModelAssetState.Missing)
+            RecordingModelKeys.RECOMMENDED_LLM_GGUF_ID ->
+                recommendedLlm?.let { InfinityRecordingModelDownloadPort(it).state }
+                    ?: flowOf(RecordingModelAssetState.Missing)
             else -> throw IllegalArgumentException("未知录音模型：$key")
         }
     }
@@ -263,20 +280,20 @@ internal class InfinityRecordingModelAssetGateway(
         RecordingAsrModelState.Installed -> RecordingModelAssetState.Installed
         is RecordingAsrModelState.Failed -> RecordingModelAssetState.Failed(message)
     }
+}
 
-    private fun ModelDownloader.DownloadState?.toAssetState(installed: Boolean): RecordingModelAssetState = when {
-        installed -> RecordingModelAssetState.Installed
-        this?.error != null -> {
-            val message = error
-            // 推荐模型安装器只保留异常消息，按下载器的完整性错误原文恢复失败类型。
-            val code = when (message) {
-                "模型文件长度不符", "模型文件摘要不符", "模型文件格式无效", "模型文件超出预期大小" ->
-                    RecordingMessage.ASR_INTEGRITY.code
-                else -> RecordingMessage.ASR_OTHER.code
-            }
-            RecordingModelAssetState.Failed(code, message)
+private fun ModelDownloader.DownloadState?.toAssetState(installed: Boolean): RecordingModelAssetState = when {
+    installed -> RecordingModelAssetState.Installed
+    this?.error != null -> {
+        val message = error
+        // 推荐模型安装器只保留异常消息，按下载器的完整性错误原文恢复失败类型。
+        val code = when (message) {
+            "模型文件长度不符", "模型文件摘要不符", "模型文件格式无效", "模型文件超出预期大小" ->
+                RecordingMessage.ASR_INTEGRITY.code
+            else -> RecordingMessage.ASR_OTHER.code
         }
-        this?.isDownloading == true -> RecordingModelAssetState.Downloading(downloadedBytes, totalBytes)
-        else -> RecordingModelAssetState.Missing
+        RecordingModelAssetState.Failed(code, message)
     }
+    this?.isDownloading == true -> RecordingModelAssetState.Downloading(downloadedBytes, totalBytes)
+    else -> RecordingModelAssetState.Missing
 }

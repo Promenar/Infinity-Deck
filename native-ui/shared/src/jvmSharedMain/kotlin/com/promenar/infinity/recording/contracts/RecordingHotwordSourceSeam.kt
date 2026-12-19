@@ -2,11 +2,11 @@ package com.promenar.infinity.recording.contracts
 
 import java.io.File
 
-internal enum class RecordingHotwordCandidateCategory { PLACE_PROJECT, PERSON_ORG, TERM_ACRONYM, GENERAL }
+public enum class RecordingHotwordCandidateCategory { PLACE_PROJECT, PERSON_ORG, TERM_ACRONYM, GENERAL }
 
-internal enum class RecordingHotwordCandidateSource { DIRECT_GLOSSARY, DOCUMENT_HEURISTIC, KNOWLEDGE_GRAPH, AI_EXTRACTED }
+public enum class RecordingHotwordCandidateSource { DIRECT_GLOSSARY, DOCUMENT_HEURISTIC, KNOWLEDGE_GRAPH, AI_EXTRACTED }
 
-internal data class RecordingHotwordCandidate(
+public data class RecordingHotwordCandidate(
     val text: String,
     val spoken: String = "",
     val category: RecordingHotwordCandidateCategory = RecordingHotwordCandidateCategory.GENERAL,
@@ -15,7 +15,7 @@ internal data class RecordingHotwordCandidate(
     val selected: Boolean = !alreadyExists,
 )
 
-internal data class RecordingHotwordExtractionResult(
+public data class RecordingHotwordExtractionResult(
     val candidates: List<RecordingHotwordCandidate>,
     val detectedStructuredList: Boolean,
     val detectedLinksOnly: Boolean = false,
@@ -24,7 +24,7 @@ internal data class RecordingHotwordExtractionResult(
     val truncatedInput: Boolean = false,
 )
 
-internal data class RecordingKnowledgeDocumentSummary(
+public data class RecordingKnowledgeDocumentSummary(
     val id: String,
     val title: String,
     val subtitle: String,
@@ -32,11 +32,11 @@ internal data class RecordingKnowledgeDocumentSummary(
     val kgEntityCount: Int = 0,
 )
 
-internal interface RecordingHotwordDocumentReader {
+public interface RecordingHotwordDocumentReader {
     suspend fun readText(file: File, maxChars: Int = 80_000): String
 }
 
-internal interface RecordingHotwordKnowledgeSource {
+public interface RecordingHotwordKnowledgeSource {
     suspend fun listDocuments(): List<RecordingKnowledgeDocumentSummary>
     suspend fun loadGraphEntities(documentIds: List<String>? = null): List<RecordingHotwordCandidate>
     suspend fun readDocumentsText(documentIds: List<String>, maxChars: Int = 80_000): String

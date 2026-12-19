@@ -5,13 +5,12 @@ import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.data.local.inference.SlotType
 import com.promenar.infinity.data.local.inference.StoredModel
 import com.promenar.infinity.data.local.inference.buildLocalModelInfo
-import com.promenar.infinity.data.model.catalog.LocalModelPurpose
 import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
-import com.promenar.infinity.data.model.catalog.LocalModelTier
 import com.promenar.infinity.data.model.catalog.ModelWorkload
-import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
 import com.promenar.infinity.platform.PlatformFormatters
 import com.promenar.infinity.recording.contracts.RecordingLocalTarget
+import com.promenar.infinity.recording.contracts.RecordingRecommendedModelCatalog
+import com.promenar.infinity.recording.host.InfinityRecordingRecommendedModelCatalog
 
 internal fun listRecordingLocalModelOptions(
     localInferenceAvailable: Boolean,
@@ -19,8 +18,20 @@ internal fun listRecordingLocalModelOptions(
     overrides: Map<String, LocalModelOverride>,
     mainSlot: SlotState?,
     catalog: List<LocalModelRecommendation>,
+): List<RecordingLocalModelOption> = listRecordingLocalModelOptions(
+    localInferenceAvailable, storedModels, overrides, mainSlot,
+    InfinityRecordingRecommendedModelCatalog { catalog },
+)
+
+internal fun listRecordingLocalModelOptions(
+    localInferenceAvailable: Boolean,
+    storedModels: List<StoredModel>,
+    overrides: Map<String, LocalModelOverride>,
+    mainSlot: SlotState?,
+    catalog: RecordingRecommendedModelCatalog,
 ): List<RecordingLocalModelOption> {
     if (!localInferenceAvailable) return emptyList()
+    val recommendations = catalog.entries()
     return storedModels.mapNotNull { model ->
         val ov = overrides[model.fileName]
         if (!model.supportsAssignment(SlotType.MAIN, ov)) return@mapNotNull null
@@ -32,10 +43,10 @@ internal fun listRecordingLocalModelOptions(
             localModelsEnabled = true,
         )
         if (info.providerMetadata?.workload != ModelWorkload.GENERATIVE_TEXT) return@mapNotNull null
-        val rec = findRecommendationByFilename(catalog, model.fileName)
+        val rec = recommendations.firstOrNull { it.filename.equals(model.fileName, ignoreCase = true) }
         val badge = when {
-            rec != null && (LocalModelPurpose.CHAT in rec.purposes || LocalModelPurpose.RECORDING_ORGANIZE in rec.purposes) ->
-                if (rec.tier == LocalModelTier.BALANCED) RecordingLocalModelBadge.RECOMMENDED else RecordingLocalModelBadge.LIGHT
+            rec != null && (rec.supportsChat || rec.supportsRecordingOrganization) ->
+                if (rec.balanced) RecordingLocalModelBadge.RECOMMENDED else RecordingLocalModelBadge.LIGHT
             else -> RecordingLocalModelBadge.IMPORTED
         }
         val subtitleSegments = buildList {

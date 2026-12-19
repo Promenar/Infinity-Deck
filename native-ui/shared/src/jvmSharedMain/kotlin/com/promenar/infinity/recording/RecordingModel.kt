@@ -7,11 +7,13 @@ import com.promenar.infinity.recording.contracts.RecordingCloudTarget
 import com.promenar.infinity.recording.contracts.RecordingHotwordExtractionResult
 import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.contracts.RecordingLogger
+import com.promenar.infinity.recording.contracts.RecordingRecommendedModelCatalog
 import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
 import com.promenar.infinity.recording.contracts.RecordingTextReasoningEffort
 import com.promenar.infinity.recording.contracts.RecordingTextRequest
 import com.promenar.infinity.recording.contracts.RecordingTextTask
 import com.promenar.infinity.recording.contracts.StaleRecordingTextResultException
+import com.promenar.infinity.recording.host.InfinityRecordingRecommendedModelCatalog
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,8 +26,17 @@ internal class RecordingModel(
     private val gateway: RecordingTextProcessingGateway,
     private val defaultSpeakerName: (Int) -> String,
     private val logger: RecordingLogger = NoOpRecordingLogger,
-    private val recommendations: () -> List<LocalModelRecommendation> = { ModelCatalogRuntime.localRecommendations },
+    private val catalog: RecordingRecommendedModelCatalog,
 ) {
+    constructor(
+        gateway: RecordingTextProcessingGateway,
+        defaultSpeakerName: (Int) -> String,
+        logger: RecordingLogger = NoOpRecordingLogger,
+        recommendations: () -> List<LocalModelRecommendation> = { ModelCatalogRuntime.localRecommendations },
+    ) : this(gateway, defaultSpeakerName, logger, InfinityRecordingRecommendedModelCatalog(recommendations))
+
+    fun stepTimeoutMs(live: Boolean): Long = gateway.stepTimeoutMs(live)
+
     fun cloud(): RecordingCloudTarget? = gateway.currentCloudTarget()
 
     fun local(): RecordingLocalTarget? = gateway.currentLocalTarget()
@@ -87,7 +98,7 @@ internal class RecordingModel(
         session: RecordingSession, progress: RecordingSummaryProgress, cloud: RecordingCloudTarget?, localName: String?, glossary: String,
     ): RecordingSummaryProgress {
         val language = session.outputLanguage.instruction
-        val localBudgets = if (cloud == null) resolveLocalRecordingBudgets(localName, recommendations()) else null
+        val localBudgets = if (cloud == null) resolveLocalRecordingBudgets(localName, catalog) else null
         val range = requireNotNull(
             nextRecordingBatch(
                 session.segments,
@@ -134,7 +145,7 @@ internal class RecordingModel(
         session: RecordingSession, progress: RecordingSummaryProgress, cloud: RecordingCloudTarget?, localName: String?,
     ): RecordingSummaryProgress {
         val language = session.outputLanguage.instruction
-        val localBudgets = if (cloud == null) resolveLocalRecordingBudgets(localName, recommendations()) else null
+        val localBudgets = if (cloud == null) resolveLocalRecordingBudgets(localName, catalog) else null
         val budget = localBudgets?.overviewCharBudget ?: CLOUD_OVERVIEW_CHAR_BUDGET
         val input = StringBuilder()
         var index = progress.overviewCursor

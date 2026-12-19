@@ -1,12 +1,13 @@
 package com.promenar.infinity.recording
 
 import com.promenar.infinity.recording.contracts.AudioFrameRange
+import com.promenar.infinity.recording.contracts.DefaultRecordingAtomicFiles
 import com.promenar.infinity.recording.contracts.RecordingArchivePolicy
+import com.promenar.infinity.recording.contracts.RecordingAtomicFiles
 import com.promenar.infinity.recording.contracts.RecordingAudioLeaseManager
 import com.promenar.infinity.recording.contracts.RecordingAudioRef
 import com.promenar.infinity.recording.contracts.RecordingAudioSourceProvider
 import com.promenar.infinity.recording.contracts.RecordingAudioSourceReader
-import com.promenar.infinity.utils.AtomicFileOps.writeBytesAtomically
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,12 +43,13 @@ internal class RecordingStore(
     private val rootDir: File,
     private val beforeWrite: () -> Unit = {},
     private val prefs: RecordingDefaults = InMemoryRecordingDefaults(),
+    private val atomicFiles: RecordingAtomicFiles = DefaultRecordingAtomicFiles,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val captureMutation = Mutex()
 
     val audioLeases = RecordingAudioLeaseManager()
-    val envelopeRepository = RecordingEnvelopeRepository()
+    val envelopeRepository = RecordingEnvelopeRepository(atomicFiles)
 
     var archivePolicy: RecordingArchivePolicy
         get() = RecordingArchivePolicy.entries.firstOrNull { it.name == prefs.getString("archive_policy") }
@@ -210,7 +212,7 @@ internal class RecordingStore(
     }
 
     private fun writeAtomic(file: File, value: String) {
-        writeBytesAtomically(recoverLegacyRecordingFile(file), value.encodeToByteArray())
+        atomicFiles.writeBytesAtomically(recoverLegacyRecordingFile(file), value.encodeToByteArray())
     }
 
     suspend fun restore(): List<RecordingSession> = withContext(Dispatchers.IO) {
