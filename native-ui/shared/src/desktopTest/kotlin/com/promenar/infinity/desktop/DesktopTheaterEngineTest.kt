@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.utils.init
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.DesktopDatabaseFactory
 import com.promenar.infinity.data.local.db.InfinityDatabase

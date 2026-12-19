@@ -13,6 +13,3 @@ internal class SessionExportPlatform(
 )
 
 internal expect fun platformSessionExport(context: LegacyContext): SessionExportPlatform
-
-internal expect class LegacyExportBitmap
-internal expect fun readLegacyExportBand(bitmap: LegacyExportBitmap, width: Int, rows: Int, pixels: IntArray)

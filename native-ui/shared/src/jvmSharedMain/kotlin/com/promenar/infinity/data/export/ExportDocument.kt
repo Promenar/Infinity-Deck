@@ -187,15 +187,7 @@ internal fun exportArchiveAttachments(doc: ExportDocument, format: SessionExport
     }
 }
 
-internal fun dataUriMime(uri: String): String? = Regex("^data:([A-Za-z0-9.+/-]+);base64,", RegexOption.IGNORE_CASE).find(uri)?.groupValues?.get(1)?.lowercase()
-internal fun isExportImageDataUri(uri: String): Boolean =
-    dataUriMime(uri) in setOf("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp") &&
-        uri.substringAfter(',').all { it.isLetterOrDigit() && it.code < 128 || it in "+/=\r\n" }
 internal fun imageExtension(mime: String): String = when (mime) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; "image/bmp" -> "bmp"; else -> "bin" }
-internal fun exportTimestamp(time: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(time))
-internal fun exportBaseName(title: String, time: Long): String =
-    exportUtf8Prefix(title.replace(Regex("[^a-zA-Z0-9\\u4e00-\\u9fff_.\\-]"), "_"), 180).ifBlank { "session" } + "_" +
-        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(time))
 internal fun exportHeading(message: ExportMessage): String = "${message.role} · ${exportTimestamp(message.timestamp)}" +
     (message.model?.takeIf { it.isNotBlank() }?.let { " · Model: $it" } ?: "")
 /** 展示格式的消息头：角色用“你/智能体名”，模型用显示名，找不到时去掉提供商前缀。 */
@@ -209,22 +201,6 @@ internal fun exportPresentationHeading(message: ExportMessage, doc: ExportDocume
     return listOfNotNull(who, exportTimestamp(message.timestamp), model).joinToString(" · ")
 }
 internal fun exportModelName(modelId: String, doc: ExportDocument): String = doc.modelNames[modelId] ?: modelId.substringAfter("::")
-internal fun escapeExportHtml(text: String): String = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    .replace("\"", "&quot;").replace("'", "&#39;")
-
-/** 预留时间戳、扩展名与切片序号，避免中文标题越过文件系统的单项字节上限。 */
-internal fun exportUtf8Prefix(text: String, maxBytes: Int): String {
-    var end = 0
-    var bytes = 0
-    while (end < text.length) {
-        val point = text.codePointAt(end)
-        val count = when { point <= 0x7f -> 1; point <= 0x7ff -> 2; point <= 0xffff -> 3; else -> 4 }
-        if (bytes + count > maxBytes) break
-        bytes += count
-        end += Character.charCount(point)
-    }
-    return text.substring(0, end)
-}
 
 internal fun isExportTextMime(mime: String): Boolean = mime.substringBefore(';').lowercase().let {
     it.startsWith("text/") || it in setOf("application/json", "application/xml", "application/javascript", "application/x-yaml")

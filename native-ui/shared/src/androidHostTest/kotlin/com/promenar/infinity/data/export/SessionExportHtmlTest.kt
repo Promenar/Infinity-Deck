@@ -6,7 +6,11 @@ import org.junit.jupiter.api.Test
 import java.io.File
 
 class SessionExportHtmlTest {
-    private val assets = ExportAssets { path -> File("shared/src/androidMain/assets", path).readBytes() }
+    private val assets = ExportAssets { path ->
+        (listOf(File("core-export-html/src/androidMain/assets", path), File("shared/src/androidMain/assets", path))
+            .firstOrNull { it.isFile } ?: throw java.io.FileNotFoundException(path))
+            .readBytes()
+    }
     private fun doc(body: String, attachments: List<ExportAttachment> = emptyList()) = ExportDocument("标题", "model", 1, 2,
         listOf(ExportMessage("ASSISTANT", 1, "actual-model", body, attachments = attachments)))
 

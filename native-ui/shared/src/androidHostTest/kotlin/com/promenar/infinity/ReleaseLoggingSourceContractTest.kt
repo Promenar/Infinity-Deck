@@ -8,10 +8,12 @@ import org.junit.jupiter.api.Test
 
 class ReleaseLoggingSourceContractTest {
     private val projectRoot = findNativeUiRoot()
-    private val androidLoggerSource = "shared/src/androidMain/kotlin/com/promenar/infinity/utils/InfinityLogger.kt"
+    private val androidLoggerSource = "shared/src/androidMain/kotlin/com/promenar/infinity/utils/DeckInfinityLogBackendAndroid.kt"
     private val platformLoggerSources = setOf(
         androidLoggerSource,
-        "shared/src/desktopMain/kotlin/com/promenar/infinity/utils/InfinityLogger.kt",
+        "shared/src/desktopMain/kotlin/com/promenar/infinity/utils/DeckInfinityLogBackendDesktop.kt",
+        "core-platform/src/androidMain/kotlin/com/promenar/infinity/utils/PlatformDefaultLogBackend.kt",
+        "core-platform/src/desktopMain/kotlin/com/promenar/infinity/utils/PlatformDefaultLogBackend.kt",
     )
 
     @Test

@@ -32,6 +32,8 @@ rootProject.name = "InfinityDeck"
 include(":app")
 include(":shared")
 include(":desktopApp")
+include(":core-platform")
+include(":core-export-html")
 include(":core-llm-lite")
 include(":core-doc-text-extract")
 include(":core-backup-crypto")

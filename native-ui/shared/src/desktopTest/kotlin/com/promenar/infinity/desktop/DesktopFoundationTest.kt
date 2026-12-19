@@ -6,6 +6,8 @@ import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.distribution.DistributionCapabilities
 import com.promenar.infinity.utils.AtomicFileOps
 import com.promenar.infinity.utils.InfinityLogger
+import com.promenar.infinity.utils.diagnosticSnapshot
+import com.promenar.infinity.utils.init
 import com.promenar.infinity.utils.PlatformMonotonicClock
 import com.promenar.infinity.utils.SensitiveDataRedactor
 import com.promenar.infinity.utils.SynchronizedResettableResource

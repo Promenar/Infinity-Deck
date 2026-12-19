@@ -18,8 +18,8 @@ fun findRepositoryRoot(startDir: File = currentWorkingDirectory()): File =
         .firstOrNull { it.resolve("native-ui/$androidPackagePath").isDirectory }
         ?: error("从 ${startDir.absolutePath} 向上未找到 Infinity Deck 仓库根目录。")
 
-fun sharedKotlinRoots(nativeUiRoot: File): List<File> = sharedSourceSetNames
-    .map { nativeUiRoot.resolve("shared/src/$it/kotlin") }
+fun sharedKotlinRoots(nativeUiRoot: File): List<File> = listOf("shared", "core-platform")
+    .flatMap { module -> sharedSourceSetNames.map { nativeUiRoot.resolve("$module/src/$it/kotlin") } }
     .filter(File::isDirectory)
 
 fun sharedPackageRoots(nativeUiRoot: File, subPath: String = ""): List<File> = sharedKotlinRoots(nativeUiRoot)

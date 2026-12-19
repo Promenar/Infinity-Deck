@@ -1,23 +1,11 @@
 package com.promenar.infinity.data.export
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.net.Uri
 import com.promenar.infinity.R
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
-
-internal actual typealias LegacyExportBitmap = Bitmap
-
-internal actual fun readLegacyExportBand(bitmap: LegacyExportBitmap, width: Int, rows: Int, pixels: IntArray) {
-    try {
-        require(bitmap.width == width && bitmap.height == rows) { "PNG 条带尺寸不匹配" }
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, rows)
-    } finally {
-        bitmap.recycle()
-    }
-}
 
 internal actual fun platformSessionExport(context: Context): SessionExportPlatform {
     val app = context.applicationContext

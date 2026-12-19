@@ -1,5 +1,8 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.platform.installDeckPlatformCapabilities
+import com.promenar.infinity.utils.DeckDesktopLogBackend
+import com.promenar.infinity.utils.init
 import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.agent.upgradePresetAgentAvatars
 import com.promenar.infinity.data.artifact.FileSessionArtifacts
@@ -1001,6 +1004,8 @@ class DesktopAppGraph private constructor(
             var graph: DesktopAppGraph? = null
             var systems: DesktopWave4SysSyncRuntime? = null
             try {
+                DeckDesktopLogBackend.ensureInstalled()
+                installDeckPlatformCapabilities()
                 if (!ephemeral) InfinityLogger.init(paths.logsDir)
                 val platformPaths = DesktopPlatformPaths(paths)
                 val preferences = DesktopKeyValueStoreFactory(platformPaths.prefsDir)

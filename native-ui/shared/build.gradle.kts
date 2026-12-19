@@ -250,13 +250,6 @@ val buildMacChromeDylib = tasks.register<CompileMacNativeDylib>("buildMacChromeD
     extraFlags.set(listOf("-fobjc-arc"))
     outputFile.set(macNativeDirectory.map { it.file("libmacchrome.dylib") })
 }
-val buildWkBridgeDylib = tasks.register<CompileMacNativeDylib>("buildWkBridgeDylib") {
-    sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/wkbridge/WkBridge.m"))
-    libraryName.set("wkbridge")
-    frameworks.set(listOf("Cocoa", "WebKit", "QuartzCore", "PDFKit"))
-    extraFlags.set(listOf("-fobjc-arc"))
-    outputFile.set(macNativeDirectory.map { it.file("libwkbridge.dylib") })
-}
 val buildMacPtyDylib = tasks.register<CompileMacNativeDylib>("buildMacPtyDylib") {
     sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/macpty/MacPty.c"))
     libraryName.set("macpty")
@@ -316,7 +309,7 @@ val buildMacLlamaDylib = tasks.register<BuildMacLlamaDylib>("buildMacLlamaDylib"
 
 val buildMacNativeDylibs = tasks.register("buildMacNativeDylibs") {
     group = "build"
-    dependsOn(buildMacChromeDylib, buildWkBridgeDylib, buildMacPtyDylib, buildMacCameraDylib, buildMacAudioDylib, buildMacLlamaDylib)
+    dependsOn(buildMacChromeDylib, buildMacPtyDylib, buildMacCameraDylib, buildMacAudioDylib, buildMacLlamaDylib)
 }
 tasks.matching { it.name == "desktopProcessResources" || it.name == "desktopJar" }.configureEach {
     dependsOn(buildMacNativeDylibs)
@@ -684,6 +677,8 @@ kotlin {
         }
         val jvmSharedMain by getting
         jvmSharedMain.dependencies {
+            api(project(":core-platform"))
+            api(project(":core-export-html"))
             api(project(":core-backup-crypto"))
             implementation(libs.cmp.backhandler)
             implementation(libs.cmp.lifecycle.viewmodel)

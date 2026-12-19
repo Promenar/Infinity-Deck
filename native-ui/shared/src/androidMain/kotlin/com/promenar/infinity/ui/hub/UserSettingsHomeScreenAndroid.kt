@@ -28,6 +28,7 @@ import com.promenar.infinity.resources.ux2_settings_version_copied
 import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.developer.DeveloperModeStore
 import com.promenar.infinity.ui.keychain.rememberKeychainCount
+import com.promenar.infinity.utils.prepareDiagnosticExport
 import com.promenar.infinity.ui.settings.EnvironmentConnectionRows
 import com.promenar.infinity.ui.settings.EnvironmentConnectionState
 import com.promenar.infinity.ui.settings.SettingsAsyncErrorCode

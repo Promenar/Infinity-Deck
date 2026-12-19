@@ -1,5 +1,8 @@
 package com.promenar.infinity
 
+import com.promenar.infinity.platform.installDeckPlatformCapabilities
+import com.promenar.infinity.utils.DeckAndroidLogBackend
+import com.promenar.infinity.utils.init
 import com.promenar.infinity.data.generation.ResolvedRemoteMount
 import com.promenar.infinity.data.generation.remoteMountTargetResolver
 import com.promenar.infinity.data.ssh.RemoteSha256Receipt
@@ -3175,6 +3178,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     override fun onCreate() {
         super.onCreate()
         if (android.os.Process.isIsolated()) return
+        installDeckPlatformCapabilities()
+        com.promenar.infinity.utils.InfinityLogger.install(DeckAndroidLogBackend)
         if (com.promenar.infinity.distribution.DistributionCapabilities.linuxRuntimeAvailable) {
             startupScope.launch(Dispatchers.IO) {
                 com.promenar.infinity.data.linux.LinuxResourceGovernor.initialize()

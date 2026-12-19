@@ -1,5 +1,6 @@
 package com.promenar.infinity.startup.diagnostics
 
+import com.promenar.infinity.utils.installDeckLogBackend
 import com.promenar.infinity.utils.sanitizeDiagnosticFields
 import java.io.File
 import java.io.OutputStream
@@ -39,6 +40,7 @@ object AppDiagnostics {
 
     @Synchronized
     fun initialize(filesDir: File) {
+        installDeckLogBackend()
         val directory = File(filesDir, "diagnostics").absoluteFile
         if (session?.directory == directory) return
         val previous = session

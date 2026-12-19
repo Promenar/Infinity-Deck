@@ -26,6 +26,8 @@ import com.promenar.infinity.resources.devmode_trace_export_failed
 import com.promenar.infinity.startup.diagnostics.SessionTraceExporter
 import com.promenar.infinity.startup.diagnostics.TraceSessionSummary
 import com.promenar.infinity.utils.InfinityLogger
+import com.promenar.infinity.utils.prepareDiagnosticExport
+import com.promenar.infinity.utils.prepareSessionTraceExport
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

@@ -108,7 +108,12 @@ class RecordingRichSummaryTest {
 
     @Test fun 导出范围和格式估算保持单文件() {
         val assets = mockk<AssetManager>()
-        every { assets.open(any()) } answers { File("shared/src/androidMain/assets", firstArg<String>()).inputStream() }
+        every { assets.open(any()) } answers {
+            val rel = firstArg<String>()
+            (listOf(File("core-export-html/src/androidMain/assets", rel), File("shared/src/androidMain/assets", rel))
+                .firstOrNull { it.isFile } ?: throw java.io.FileNotFoundException(rel))
+                .inputStream()
+        }
         val context = mockk<Context>()
         every { context.applicationContext } returns context
         every { context.assets } returns assets

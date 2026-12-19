@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.utils.diagnosticSnapshot
 import com.promenar.infinity.data.document.DocumentWorkspaceBytesSaveResult
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
