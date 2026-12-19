@@ -107,6 +107,14 @@ class PublishedModelCatalogTest(unittest.TestCase):
             "qwen3.5-9b-q4_k_m", "gemma-4-26b-a4b-ud-q4_k_m", "qwen3.6-35b-a3b-ud-q4_k_m",
             "qwen4-35b-a3b-rp-uncensored-iq4_xs", "gemma-4-26b-a4b-zh-rp-uncensored-q4_k_m",
         ])
+        projectors = [item["mmproj"] for item in expected if "mmproj" in item]
+        self.assertEqual(len(projectors), 7)
+        self.assertEqual(len({item["filename"] for item in projectors}), 6)
+        self.assertEqual(expected[5]["mmproj"], expected[8]["mmproj"])
+        self.assertNotIn("mmproj", expected[2])
+        self.assertNotIn("mmproj", expected[3])
+        for item in expected:
+            self.assertNotIn("vision", item["defaults"]["capabilities"])
         with tempfile.TemporaryDirectory() as tmp:
             result = self.run_builder(Path(tmp))
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -168,6 +176,85 @@ class PublishedModelCatalogTest(unittest.TestCase):
             catalog = json.loads(catalog_path.read_bytes())
             self.assertEqual(catalog["schemaVersion"], 3)
             self.assertNotIn("localRecommendations", catalog)
+
+    def test_projector_optional_and_shared_case_insensitive_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "recommendations.json"
+            document = json.loads(LOCAL_RECOMMENDATIONS.read_bytes())
+            records = document["recommendations"]
+            records[0].pop("mmproj")
+            records[1]["mmproj"] = None
+            records[8]["mmproj"]["filename"] = records[5]["mmproj"]["filename"].lower()
+            source.write_text(json.dumps(document), encoding="utf-8")
+            result = self.run_builder(root / "public", local_recommendations=source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            catalog_path, = (root / "public/model-catalog/v1").glob("catalog-*.json")
+            self.assertEqual(json.loads(catalog_path.read_bytes())["localRecommendations"], records)
+
+    def test_rejects_invalid_projector_contract(self) -> None:
+        cases = [
+            ("filename", "../projector.gguf"),
+            ("filename", "dir\\projector.gguf"),
+            ("filename", "projector.GGUF"),
+            ("quantization", " "),
+            ("quantization", 16),
+            ("bytes", 0),
+            ("bytes", True),
+            ("bytes", 1.5),
+            ("bytes", "100"),
+            ("bytes", 2**63 - 1),
+            ("sha256", "A" * 64),
+            ("sha256", "a" * 63),
+            ("url", "http://example.invalid/projector"),
+            ("url", "https:///projector"),
+            ("url", "https://bad_host.invalid/projector"),
+            ("url", "https://example.invalid/%ZZ"),
+            ("url", "https://user@example.invalid/projector"),
+            ("url", "https://example.invalid:65536/projector"),
+            ("fallbackUrls", ["file:///projector"]),
+            ("fallbackUrls", ["https://example.invalid/p", "https://example.invalid/p"]),
+            ("fallbackUrls", "https://example.invalid/p"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "recommendations.json"
+            output = root / "public"
+            original = LOCAL_RECOMMENDATIONS.read_bytes()
+
+            def assert_rejected(document, field):
+                source.write_text(json.dumps(document), encoding="utf-8")
+                result = self.run_builder(output, local_recommendations=source)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("mmproj", result.stderr)
+                self.assertIn(field, result.stderr)
+                self.assertFalse((output / "model-catalog/v1/manifest.json").exists())
+
+            for field, value in cases:
+                with self.subTest(field=field, value=value):
+                    document = json.loads(original)
+                    document["recommendations"][0]["mmproj"][field] = value
+                    assert_rejected(document, field)
+            for value in ([], False, "projector.gguf"):
+                with self.subTest(mmproj=value):
+                    document = json.loads(original)
+                    document["recommendations"][0]["mmproj"] = value
+                    assert_rejected(document, "mmproj")
+            for field in ("sha256", "bytes"):
+                with self.subTest(shared_conflict=field):
+                    document = json.loads(original)
+                    projector = document["recommendations"][8]["mmproj"]
+                    projector["filename"] = projector["filename"].lower()
+                    projector[field] = "0" * 64 if field == "sha256" else projector["bytes"] + 1
+                    assert_rejected(document, field)
+            document = json.loads(original)
+            records = document["recommendations"]
+            records[0]["mmproj"]["filename"] = records[-1]["filename"].lower()
+            assert_rejected(document, "filename")
+            document = json.loads(original)
+            projector = document["recommendations"][0]["mmproj"]
+            projector["fallbackUrls"] = [projector["url"]]
+            assert_rejected(document, "fallbackUrls")
 
     def test_pricing_keeps_offerings_and_prefers_first_party_for_canonical(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

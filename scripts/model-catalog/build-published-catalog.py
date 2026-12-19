@@ -296,7 +296,7 @@ def _validate_local_recommendations(value: Any) -> list[dict[str, Any]]:
             raise CatalogError(f"{path} 包含重复值")
         return items
 
-    def https_url(value: Any, path: str) -> str:
+    def https_url(value: Any, path: str, *, projector: bool = False) -> str:
         url = _required_text(value, path)
         try:
             parsed = urllib.parse.urlsplit(url)
@@ -304,6 +304,22 @@ def _validate_local_recommendations(value: Any) -> list[dict[str, Any]]:
             valid = valid and not any(char.isspace() or ord(char) < 32 for char in url)
             valid = valid and "\\" not in url
             parsed.port
+            if projector and valid:
+                # 与 JVM URI 的主机名及转义校验对齐。
+                host = parsed.hostname
+                if ":" in host:
+                    valid = bool(re.fullmatch(r"\[[0-9A-Fa-f:.]+\](?::[0-9]*)?", parsed.netloc))
+                else:
+                    label = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+                    valid = bool(re.fullmatch(rf"{label}(?:\.{label})*\.?(?::[0-9]*)?", parsed.netloc))
+                    labels = host.rstrip(".").split(".")
+                    if len(labels) > 1 and labels[-1][0].isdigit():
+                        valid = valid and len(labels) == 4 and all(
+                            part.isascii() and part.isdecimal() and int(part) <= 255 for part in labels
+                        )
+                valid = valid and not re.search(r'[\x7f-\x9f<>"{}|^`]', url)
+                valid = valid and not re.search(r"%(?![0-9A-Fa-f]{2})", url)
+                valid = valid and "[" not in parsed.path and "]" not in parsed.path and url.count("#") <= 1
         except ValueError:
             valid = False
         if not valid:
@@ -312,6 +328,7 @@ def _validate_local_recommendations(value: Any) -> list[dict[str, Any]]:
 
     ids: set[str] = set()
     filenames: set[str] = set()
+    projectors: dict[str, tuple[str, int]] = {}
     for index, element in enumerate(recommendations):
         path = f"recommendations[{index}]"
         record = _require_object(element, path)
@@ -350,6 +367,25 @@ def _validate_local_recommendations(value: Any) -> list[dict[str, Any]]:
         for fallback in strings(record.get("fallbackUrls"), f"{path}.fallbackUrls"):
             if https_url(fallback, f"{path}.fallbackUrls") == url:
                 raise CatalogError(f"{path}.fallbackUrls 与主 URL 重复")
+        if record.get("mmproj") is not None:
+            projector_path = f"{path}.mmproj"
+            projector = _require_object(record["mmproj"], projector_path)
+            projector_filename = _required_text(projector.get("filename"), f"{projector_path}.filename")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.gguf", projector_filename):
+                raise CatalogError(f"{projector_path}.filename 必须为安全的 GGUF 文件名")
+            _required_text(projector.get("quantization"), f"{projector_path}.quantization")
+            integer(projector.get("bytes"), f"{projector_path}.bytes", maximum=2**63 - 1 - record["bytes"])
+            projector_digest = _required_text(projector.get("sha256"), f"{projector_path}.sha256")
+            if not re.fullmatch(r"[0-9a-f]{64}", projector_digest):
+                raise CatalogError(f"{projector_path}.sha256 必须为 64 位小写十六进制")
+            projector_url = https_url(projector.get("url"), f"{projector_path}.url", projector=True)
+            for fallback in strings(projector.get("fallbackUrls"), f"{projector_path}.fallbackUrls"):
+                if https_url(fallback, f"{projector_path}.fallbackUrls", projector=True) == projector_url:
+                    raise CatalogError(f"{projector_path}.fallbackUrls 与主 URL 重复")
+            identity = (projector_digest, projector["bytes"])
+            key = projector_filename.lower()
+            if projectors.setdefault(key, identity) != identity:
+                raise CatalogError(f"{projector_path}.filename 对应的 sha256 或 bytes 不一致")
         defaults = _require_object(record.get("defaults"), f"{path}.defaults")
         if defaults.get("workload") not in ("GENERATIVE_TEXT", "EMBEDDING", "RERANK"):
             raise CatalogError(f"{path}.defaults.workload 非法")
@@ -360,6 +396,8 @@ def _validate_local_recommendations(value: Any) -> list[dict[str, Any]]:
         for field in ("recordingBatchCharBudget", "recordingOverviewCharBudget", "recordingMaxOutputTokens"):
             if field in defaults:
                 integer(defaults[field], f"{path}.defaults.{field}")
+    if filenames.intersection(projectors):
+        raise CatalogError("mmproj.filename 与主模型 filename 冲突")
     return recommendations
 
 
