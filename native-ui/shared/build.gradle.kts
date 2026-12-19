@@ -684,6 +684,7 @@ kotlin {
         }
         val jvmSharedMain by getting
         jvmSharedMain.dependencies {
+            api(project(":core-backup-crypto"))
             implementation(libs.cmp.backhandler)
             implementation(libs.cmp.lifecycle.viewmodel)
             implementation(libs.cmp.lifecycle.runtime)

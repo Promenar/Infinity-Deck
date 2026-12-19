@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.backup
 
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
@@ -11,15 +13,24 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
-class BackupCrypto private constructor(
+/**
+ * 备份加密底座：PBKDF2-HMAC-SHA256（60 万轮）派生 AES-256-GCM 密钥。
+ *
+ * - `NXBS`：1 MiB 分块流式信封，每块独立认证并绑定信封头、块序号、末块标记与长度，拒绝截断、重排与拼接；
+ * - `NXBK`：旧版整包信封，用于兼容读取与小体积导出。
+ */
+public class BackupCrypto private constructor(
     private val secureRandom: SecureRandom,
 ) {
-    constructor() : this(SecureRandom())
+    public constructor() : this(SecureRandom())
 
-    fun isStreamEncrypted(prefix: ByteArray): Boolean = prefix.size >= 4 && prefix.take(4).toByteArray().contentEquals(STREAM_MAGIC)
+    public fun isStreamEncrypted(prefix: ByteArray): Boolean =
+        prefix.size >= 4 && prefix.copyOfRange(0, 4).contentEquals(STREAM_MAGIC)
 
-    fun encryptStream(
-        input: java.io.InputStream, output: java.io.OutputStream, password: CharArray,
+    public fun encryptStream(
+        input: InputStream,
+        output: OutputStream,
+        password: CharArray,
         onKdf: (BackupKdfMetadata) -> Unit = {},
     ) {
         encryptStream(output, password) { plain, kdf ->
@@ -28,18 +39,32 @@ class BackupCrypto private constructor(
         }
     }
 
-    fun encryptStream(
-        output: java.io.OutputStream, password: CharArray,
-        writer: (java.io.OutputStream, BackupKdfMetadata) -> Unit,
+    public fun encryptStream(
+        output: OutputStream,
+        password: CharArray,
+        writer: (OutputStream, BackupKdfMetadata) -> Unit,
     ) {
-        encryptStreamWithTiming(output, password, writer)
+        encryptStreamBounded(output, password, BackupStreams.MAX_WIRE_BYTES, writer)
     }
 
     /** 返回密钥派生耗时，单位为纳秒。 */
-    internal fun encryptStreamWithTiming(
-        output: java.io.OutputStream, password: CharArray,
-        writer: (java.io.OutputStream, BackupKdfMetadata) -> Unit,
+    public fun encryptStreamWithTiming(
+        output: OutputStream,
+        password: CharArray,
+        writer: (OutputStream, BackupKdfMetadata) -> Unit,
+    ): Long = encryptStreamBounded(output, password, BackupStreams.MAX_WIRE_BYTES, writer)
+
+    /**
+     * 以 [maxPlaintextBytes] 作为明文总量上限的分块加密，返回密钥派生耗时（纳秒）。
+     * 超限时抛出 [BackupFailureReason.CAPACITY_EXCEEDED]。
+     */
+    public fun encryptStreamBounded(
+        output: OutputStream,
+        password: CharArray,
+        maxPlaintextBytes: Long,
+        writer: (OutputStream, BackupKdfMetadata) -> Unit,
     ): Long {
+        require(maxPlaintextBytes > 0) { "明文上限必须为正数" }
         val salt = ByteArray(SALT_SIZE_BYTES).also(secureRandom::nextBytes)
         val nonce = ByteArray(IV_SIZE_BYTES).also(secureRandom::nextBytes)
         val owned = password.copyOf()
@@ -51,19 +76,36 @@ class BackupCrypto private constructor(
             key = deriveKey(owned, salt)
             val kdfNanos = System.nanoTime() - kdfStart
             output.write(header)
-            val sink = ChunkOutput(output, SecretKeySpec(key, "AES"), nonce, header)
+            val sink = ChunkOutput(output, SecretKeySpec(key, "AES"), nonce, header, maxPlaintextBytes)
             try {
                 writer(sink, BackupKdfMetadata(KDF_ALGORITHM, Base64.getEncoder().encodeToString(salt), PBKDF2_ITERATIONS, KEY_SIZE_BITS))
                 sink.finish()
-            } finally { sink.wipe() }
+            } finally {
+                sink.wipe()
+            }
             return kdfNanos
         } finally {
-            key.fill(0); owned.fill('\u0000'); salt.fill(0); nonce.fill(0); header.fill(0)
+            key.fill(0)
+            owned.fill('\u0000')
+            salt.fill(0)
+            nonce.fill(0)
+            header.fill(0)
         }
     }
 
     @Throws(GeneralSecurityException::class)
-    fun decryptStream(input: java.io.InputStream, output: java.io.OutputStream, password: CharArray): BackupKdfMetadata {
+    public fun decryptStream(input: InputStream, output: OutputStream, password: CharArray): BackupKdfMetadata =
+        decryptStreamBounded(input, output, password, BackupStreams.MAX_WIRE_BYTES)
+
+    /** 以 [maxPlaintextBytes] 作为明文总量上限解密分块信封；口令错误、篡改、截断与超限均失败关闭。 */
+    @Throws(GeneralSecurityException::class)
+    public fun decryptStreamBounded(
+        input: InputStream,
+        output: OutputStream,
+        password: CharArray,
+        maxPlaintextBytes: Long,
+    ): BackupKdfMetadata {
+        require(maxPlaintextBytes > 0) { "明文上限必须为正数" }
         val header = ByteArray(STREAM_HEADER_BYTES)
         val owned = password.copyOf()
         var key = ByteArray(0)
@@ -76,7 +118,9 @@ class BackupCrypto private constructor(
             val magic = ByteArray(4).also(metadata::get)
             if (!magic.contentEquals(STREAM_MAGIC) || metadata.get().toInt() != 1 || metadata.get().toInt() != 1 ||
                 metadata.int != PBKDF2_ITERATIONS || metadata.int != KEY_SIZE_BITS
-            ) throw GeneralSecurityException("分块加密信封参数无效")
+            ) {
+                throw GeneralSecurityException("分块加密信封参数无效")
+            }
             salt = ByteArray(SALT_SIZE_BYTES).also(metadata::get)
             nonce = ByteArray(IV_SIZE_BYTES).also(metadata::get)
             key = deriveKey(owned, salt)
@@ -86,15 +130,21 @@ class BackupCrypto private constructor(
                 val length = source.readInt()
                 val last = source.readUnsignedByte()
                 if (length !in 0..CHUNK_BYTES || last !in 0..1 || last == 0 && length != CHUNK_BYTES ||
-                    last == 1 && length == CHUNK_BYTES || length > BackupStreams.MAX_WIRE_BYTES - total
-                ) throw GeneralSecurityException("分块长度或末块标记无效")
+                    last == 1 && length == CHUNK_BYTES || length > maxPlaintextBytes - total
+                ) {
+                    throw GeneralSecurityException("分块长度或末块标记无效")
+                }
                 val encrypted = ByteArray(length + TAG_SIZE_BYTES)
                 var plain = ByteArray(0)
                 try {
                     source.readFully(encrypted)
-                    plain = chunkCipher(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), nonce, header, index, last == 1, length).doFinal(encrypted)
+                    plain = chunkCipher(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), nonce, header, index, last == 1, length)
+                        .doFinal(encrypted)
                     output.write(plain)
-                } finally { encrypted.fill(0); plain.fill(0) }
+                } finally {
+                    encrypted.fill(0)
+                    plain.fill(0)
+                }
                 total += length
                 index++
                 if (last == 1) {
@@ -108,49 +158,76 @@ class BackupCrypto private constructor(
         } catch (error: java.io.EOFException) {
             throw GeneralSecurityException("加密备份被截断", error)
         } finally {
-            owned.fill('\u0000'); key.fill(0); nonce.fill(0); salt.fill(0); header.fill(0)
+            owned.fill('\u0000')
+            key.fill(0)
+            nonce.fill(0)
+            salt.fill(0)
+            header.fill(0)
         }
     }
 
     private class ChunkOutput(
-        private val target: java.io.OutputStream, private val key: SecretKeySpec,
-        private val nonce: ByteArray, private val header: ByteArray,
-    ) : java.io.OutputStream() {
+        private val target: OutputStream,
+        private val key: SecretKeySpec,
+        private val nonce: ByteArray,
+        private val header: ByteArray,
+        private val limit: Long,
+    ) : OutputStream() {
         private val buffer = ByteArray(CHUNK_BYTES)
         private var used = 0
         private var index = 0L
         private var total = 0L
+
         override fun write(value: Int) {
             buffer[used++] = value.toByte()
             if (used == CHUNK_BYTES) emit(false)
         }
+
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
             var position = offset
             var remaining = length
             while (remaining > 0) {
                 val count = minOf(CHUNK_BYTES - used, remaining)
                 bytes.copyInto(buffer, used, position, position + count)
-                used += count; position += count; remaining -= count
+                used += count
+                position += count
+                remaining -= count
                 if (used == CHUNK_BYTES) emit(false)
             }
         }
-        fun finish() { emit(true) }
-        fun wipe() { buffer.fill(0) }
+
+        fun finish() {
+            emit(true)
+        }
+
+        fun wipe() {
+            buffer.fill(0)
+        }
+
         private fun emit(last: Boolean) {
-            if (used > BackupStreams.MAX_WIRE_BYTES - total) throw BackupValidationException("加密内容超过容量上限", reason = BackupFailureReason.CAPACITY_EXCEEDED)
+            if (used > limit - total) {
+                throw BackupValidationException("加密内容超过容量上限", reason = BackupFailureReason.CAPACITY_EXCEEDED)
+            }
             val encrypted = chunkCipher(Cipher.ENCRYPT_MODE, key, nonce, header, index, last, used).doFinal(buffer, 0, used)
             try {
                 val frame = java.io.DataOutputStream(target)
-                frame.writeInt(used); frame.writeByte(if (last) 1 else 0); frame.write(encrypted)
-                total += used; index++; used = 0; buffer.fill(0)
-            } finally { encrypted.fill(0) }
+                frame.writeInt(used)
+                frame.writeByte(if (last) 1 else 0)
+                frame.write(encrypted)
+                total += used
+                index++
+                used = 0
+                buffer.fill(0)
+            } finally {
+                encrypted.fill(0)
+            }
         }
     }
 
-    fun encrypt(plaintext: ByteArray, password: CharArray): ByteArray =
+    public fun encrypt(plaintext: ByteArray, password: CharArray): ByteArray =
         encryptInternal(plaintext, password, Parameters.random(secureRandom))
 
-    fun encryptPackage(
+    public fun encryptPackage(
         password: CharArray,
         plaintextFactory: (BackupKdfMetadata) -> ByteArray,
     ): ByteArray {
@@ -166,7 +243,7 @@ class BackupCrypto private constructor(
     }
 
     @Throws(GeneralSecurityException::class)
-    fun decrypt(envelope: ByteArray, password: CharArray): ByteArray {
+    public fun decrypt(envelope: ByteArray, password: CharArray): ByteArray {
         val metadata = parseEnvelope(envelope)
         val ownedPassword = password.copyOf()
         var keyBytes: ByteArray? = null
@@ -189,7 +266,7 @@ class BackupCrypto private constructor(
         }
     }
 
-    fun isEncrypted(bytes: ByteArray): Boolean =
+    public fun isEncrypted(bytes: ByteArray): Boolean =
         bytes.size >= MAGIC.size && bytes.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)
 
     private fun encryptInternal(plaintext: ByteArray, password: CharArray, parameters: Parameters): ByteArray {
@@ -259,7 +336,9 @@ class BackupCrypto private constructor(
             val headerSize = buffer.position()
             if (algorithm != KDF_ALGORITHM || iterations != PBKDF2_ITERATIONS || keySizeBits != KEY_SIZE_BITS ||
                 envelope.size - headerSize < TAG_SIZE_BYTES
-            ) throw GeneralSecurityException("不支持的加密备份包 header")
+            ) {
+                throw GeneralSecurityException("不支持的加密备份包 header")
+            }
             return EnvelopeMetadata(salt, iv, headerSize)
         } catch (error: GeneralSecurityException) {
             throw error
@@ -309,11 +388,20 @@ class BackupCrypto private constructor(
         }
     }
 
-    companion object {
-        const val CHUNK_BYTES = 1024 * 1024
-        const val STREAM_HEADER_BYTES = 42
+    public companion object {
+        public const val CHUNK_BYTES: Int = 1024 * 1024
+        public const val STREAM_HEADER_BYTES: Int = 42
         private val STREAM_MAGIC = byteArrayOf(78, 88, 66, 83)
-        private fun chunkCipher(mode: Int, key: SecretKeySpec, base: ByteArray, header: ByteArray, index: Long, last: Boolean, length: Int): Cipher {
+
+        private fun chunkCipher(
+            mode: Int,
+            key: SecretKeySpec,
+            base: ByteArray,
+            header: ByteArray,
+            index: Long,
+            last: Boolean,
+            length: Int,
+        ): Cipher {
             val nonce = base.copyOf()
             val counter = ByteBuffer.allocate(8).putLong(index).array()
             for (position in counter.indices) nonce[4 + position] = (nonce[4 + position].toInt() xor counter[position].toInt()).toByte()
@@ -323,13 +411,17 @@ class BackupCrypto private constructor(
                     updateAAD(header)
                     updateAAD(ByteBuffer.allocate(13).putLong(index).put(if (last) 1.toByte() else 0.toByte()).putInt(length).array())
                 }
-            } finally { nonce.fill(0); counter.fill(0) }
+            } finally {
+                nonce.fill(0)
+                counter.fill(0)
+            }
         }
-        const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
-        const val PBKDF2_ITERATIONS = 600_000
-        const val KEY_SIZE_BITS = 256
-        const val SALT_SIZE_BYTES = 16
-        const val IV_SIZE_BYTES = 12
+
+        public const val KDF_ALGORITHM: String = "PBKDF2WithHmacSHA256"
+        public const val PBKDF2_ITERATIONS: Int = 600_000
+        public const val KEY_SIZE_BITS: Int = 256
+        public const val SALT_SIZE_BYTES: Int = 16
+        public const val IV_SIZE_BYTES: Int = 12
         private const val ENVELOPE_VERSION = 1
         private const val MAX_ALGORITHM_BYTES = 64
         private const val TAG_SIZE_BITS = 128

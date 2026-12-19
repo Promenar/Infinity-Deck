@@ -12,27 +12,28 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 
 /** 录音分区按会话 UUID 保存已完成的文件，排除捕获日志与暂存文件。 */
-internal object RecordingBackupFiles {
-    const val PREFIX = "recordings/"
+public object RecordingBackupFiles {
+    public const val PREFIX: String = "recordings/"
     private val allowedFiles = setOf("transcript.json", "envelope.json", "audio.m4a", "audio.wav")
 
-    data class ExportEntry(val relativePath: String, val file: File, val sizeBytes: Long)
+    public data class ExportEntry(val relativePath: String, val file: File, val sizeBytes: Long)
 
     private fun isSessionId(id: String): Boolean =
         runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 
-    fun requireRelativePath(relativePath: String) {
+    /** 只接受 `<小写规范 UUID>/<白名单文件名>` 两段式相对路径。 */
+    public fun requireRelativePath(relativePath: String) {
         val parts = relativePath.split('/')
         if (parts.size != 2 || !isSessionId(parts[0]) || parts[1] !in allowedFiles) {
             throw BackupValidationException("录音备份相对路径无效")
         }
     }
 
-    fun scanForExport(recordingsDir: File?): List<ExportEntry> {
+    public fun scanForExport(recordingsDir: File?): List<ExportEntry> {
         val root = recordingsDir?.toPath()?.toAbsolutePath()?.normalize() ?: return emptyList()
         if (!Files.isDirectory(root, NOFOLLOW_LINKS)) return emptyList()
         try {
-            FileRestoreJournal.rejectSymlinkAncestors(root)
+            BackupPathGuards.rejectSymlinkAncestors(root)
         } catch (_: BackupValidationException) {
             return emptyList()
         }
@@ -41,7 +42,9 @@ internal object RecordingBackupFiles {
                 val directory = session.toPath()
                 if (!isSessionId(session.name) || !Files.isDirectory(directory, NOFOLLOW_LINKS) ||
                     !Files.notExists(directory.resolve("capture.json"), NOFOLLOW_LINKS)
-                ) return@forEach
+                ) {
+                    return@forEach
+                }
 
                 exportEntry(session, "transcript.json")?.let(::add)
                 exportEntry(session, "envelope.json")?.let(::add)
@@ -66,12 +69,13 @@ internal object RecordingBackupFiles {
         return ExportEntry("${session.name}/$name", file, attributes.size())
     }
 
-    fun estimate(recordingsDir: File?): BackupLayerStats {
+    public fun estimate(recordingsDir: File?): BackupLayerStats {
         val entries = scanForExport(recordingsDir)
         return BackupLayerStats(entries.size, entries.sumOf { it.sizeBytes })
     }
 
-    fun restore(recordingsDir: File, blobs: Map<String, BackupBlob>) {
+    /** 全部相对路径与目标校验通过后，才逐个以同目录临时文件原子替换。 */
+    public fun restore(recordingsDir: File, blobs: Map<String, BackupBlob>) {
         if (blobs.isEmpty()) return
         blobs.keys.forEach(::requireRelativePath)
         val root = recordingsDir.toPath().toAbsolutePath().normalize()
@@ -99,7 +103,7 @@ internal object RecordingBackupFiles {
     }
 
     private fun requireSafeTarget(root: Path, target: Path) {
-        FileRestoreJournal.rejectSymlinkAncestors(target)
+        BackupPathGuards.rejectSymlinkAncestors(target)
         for (directory in listOf(root, target.parent)) {
             if (!Files.notExists(directory, NOFOLLOW_LINKS) && !Files.isDirectory(directory, NOFOLLOW_LINKS)) {
                 throw BackupValidationException("录音恢复目录无效")
