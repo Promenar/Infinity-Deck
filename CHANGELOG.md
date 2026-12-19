@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.134.0-beta] - 2026-12-19
+
+- **离线录音切句调优、整理稿去时间戳与顶部波形交互式逐字稿预览（Android + macOS 双端共享）**：
+  - **自适应 VAD 静默切段与无损自然段合并**：将 `RecordingSpeechBoundary` 固定 `0.9s` 静音切段升级为按语段长度自适应阈值（`< 4s` 需 `~2.0s` 静音防止两三秒微切段，`4–15s` 为 `~1.4s`，`≥ 15s` 收紧至 `~1.1s` 保障实时上屏与 SenseVoice 二阶段精修效率）；新增 `RecordingTranscriptGrouping.kt` 对相邻同说话人短句按停顿、时长与字数上限无损归并为舒适自然段落，兼容老录音并支持按合并段落原子改派说话人（`moveSpeakerSegments`）。
+  - **整理稿彻底去除尾部时间戳徽章墙**：`RecordingSummary` 停止在要点末尾注入 `recording://seek/` 链接；新增 `stripStandaloneRecordingSeekLines` 在 `RecordingRichSummaryBody` 渲染、整理稿编辑、资料库文档同步与全格式导出（Markdown / TXT / HTML / PDF）入口自动净化历史整理稿残留的纯时间戳行，同时保护代码围栏内容不受影响。
+  - **顶部波形发言人色段与悬浮逐字稿预览**：单人录音常态保持纯净单色波形，不堆砌无语义时间戳刻度；多人录音（≥ 2 位有效发言人）以与逐字稿一致的说话人色板为波形柱着色并内嵌 `2.5dp` 发言人时间色带（`ΔH = 0dp`）；双端支持移动端按住拖动、桌面端鼠标悬停/拖动时在波形卡片下方以非聚焦 `Popup` 浮出「逐字稿实时预览卡」（展示精确时间、发言人色标与该时刻 1–2 行原话摘录，松手或点击直达原声并联动滚入对应逐字稿段落）；同步补齐 18 项新后端单测并更新 6 张录音截图基线与 1 条 Linux 覆盖清单。
+
 ## [0.133.5-beta] - 2026-12-19
 
 - **重构未识别模型分类展示、启用门禁与全站选择器故障规避口径（Android + macOS 双端共享）**：

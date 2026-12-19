@@ -69,7 +69,8 @@ class DesktopRecordingAndSherpaTest {
         val restoredHotwords = RecordingHotwordStore(hotwordFile).read()
         assertEquals(hotwords, restoredHotwords)
 
-        val pcm = ShortArray(19_200) { index ->
+        // 短语段（< 4s）需超过约 2.0s 静音才触发自适应端点切段：0.2s 语音 + 2.3s 静音 = 40,000 样本。
+        val pcm = ShortArray(40_000) { index ->
             if (index >= 3_200) 0 else (2_048 * sin(2 * PI * 440 * index / 16_000)).toInt().toShort()
         }
         val source = SyntheticSource(pcm)
@@ -95,7 +96,7 @@ class DesktopRecordingAndSherpaTest {
         assertTrue(source.stopped)
         assertTrue(decoder.sawOnset && decoder.sawEndpoint)
         assertEquals(pcm.size * 2L, audioBytes)
-        assertEquals(12L, waveform.sequence)
+        assertEquals(25L, waveform.sequence)
         assertTrue(waveform.levels.first() > 0 && waveform.levels.last() == 0f)
         assertEquals(listOf("Infinity Deck"), segments.map { it.text })
         assertWav(wav.readBytes(), pcm.size * 2)

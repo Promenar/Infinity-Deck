@@ -18,4 +18,8 @@
     <string name="recording_ui_delete_detail">The audio, transcript, and cleaned-up text will be deleted from this device.</string>
     <string name="recording_ui_delete_detail_document">The audio, transcript, and cleaned-up text will be deleted from this device. The library document is kept.</string>
     <string name="recording_rich_diagram_preview">Diagram preview</string>
+    <string name="recording_waveform_scrub_status">Previewing</string>
+    <string name="recording_waveform_scrub_release">Release to play</string>
+    <string name="recording_waveform_scrub_click">Click to jump</string>
+    <string name="recording_waveform_scrub_pause_gap">Pause</string>
 </resources>

@@ -18,4 +18,8 @@
     <string name="recording_ui_delete_detail">音频、逐字稿和整理稿将从本机删除。</string>
     <string name="recording_ui_delete_detail_document">音频、逐字稿和整理稿将从本机删除，资料文档保留。</string>
     <string name="recording_rich_diagram_preview">结构图预览</string>
+    <string name="recording_waveform_scrub_status">预览定位</string>
+    <string name="recording_waveform_scrub_release">松手播放</string>
+    <string name="recording_waveform_scrub_click">点击跳转</string>
+    <string name="recording_waveform_scrub_pause_gap">停顿间隙</string>
 </resources>

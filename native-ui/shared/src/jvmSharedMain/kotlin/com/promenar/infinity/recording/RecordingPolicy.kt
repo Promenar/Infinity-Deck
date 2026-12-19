@@ -340,7 +340,8 @@ internal fun RecordingSession.exportSpeaker(segment: RecordingSegment): String? 
 
 internal fun recordingMarkdown(session: RecordingSession): String = buildString {
     append("# ").append(session.title.trim().replace(Regex("[\\r\\n]+"), " "))
-    if (session.organized.isNotBlank()) append("\n\n## 整理稿\n\n").append(session.organized)
+    val organized = stripStandaloneRecordingSeekLines(session.organized)
+    if (organized.isNotBlank()) append("\n\n## 整理稿\n\n").append(organized)
     if (session.segments.isNotEmpty()) {
         append("\n\n## 原始转写\n")
         session.segments.forEach { segment ->

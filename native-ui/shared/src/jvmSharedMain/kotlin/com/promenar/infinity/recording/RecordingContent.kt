@@ -28,6 +28,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -92,6 +94,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -107,6 +111,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -117,7 +122,12 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -128,6 +138,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.Placeholder
@@ -139,13 +150,21 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.navigation.InfinityPageStack
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.recording_actions
 import com.promenar.infinity.resources.recording_active_card
@@ -285,6 +304,7 @@ import com.promenar.infinity.resources.recording_selection_keep_documents
 import com.promenar.infinity.resources.recording_selection_results
 import com.promenar.infinity.resources.recording_settings
 import com.promenar.infinity.resources.recording_setup_title
+import com.promenar.infinity.resources.recording_speaker_default
 import com.promenar.infinity.resources.recording_speaker_distinguish
 import com.promenar.infinity.resources.recording_speaker_library
 import com.promenar.infinity.resources.recording_start
@@ -303,6 +323,10 @@ import com.promenar.infinity.resources.recording_ui_no_raw
 import com.promenar.infinity.resources.recording_ui_opening
 import com.promenar.infinity.resources.recording_ui_position
 import com.promenar.infinity.resources.recording_ui_reprocess
+import com.promenar.infinity.resources.recording_waveform_scrub_click
+import com.promenar.infinity.resources.recording_waveform_scrub_pause_gap
+import com.promenar.infinity.resources.recording_waveform_scrub_release
+import com.promenar.infinity.resources.recording_waveform_scrub_status
 import com.promenar.infinity.resources.recording_yesterday
 import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.ui.common.motion.indicatorDesignSize
@@ -323,6 +347,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -376,6 +401,7 @@ internal fun RecordingContent(
     var showModelSettings by rememberSaveable { mutableStateOf(false) }
     var speakerId by rememberSaveable { mutableStateOf<Int?>(null) }
     var speakerSegment by rememberSaveable { mutableStateOf<Long?>(null) }
+    var speakerSegments by rememberSaveable { mutableStateOf(arrayListOf<Long>()) }
     var selected by rememberSaveable(incomingDocument, incomingRevision) { mutableStateOf(incomingDocument) }
     var historyParent by rememberSaveable(incomingDocument, incomingRevision) { mutableStateOf(incomingDocument == null) }
     var organized by rememberSaveable(incomingRevision) { mutableStateOf(false) }
@@ -383,6 +409,7 @@ internal fun RecordingContent(
     var defaultMode by remember { mutableStateOf(controller.store.mode) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var editorText by rememberSaveable { mutableStateOf("") }
+    var editorBaseline by rememberSaveable { mutableStateOf("") }
     var pendingLanguage by rememberSaveable(selected, incomingRevision) { mutableStateOf<RecordingLanguage?>(null) }
     var leaveToHistory by rememberSaveable { mutableStateOf(false) }
     val current = state.sessions.firstOrNull { it.id == selected }
@@ -461,7 +488,7 @@ internal fun RecordingContent(
     }
     val backToHistory = current != null && (active || historyParent)
     val backAction: () -> Unit = {
-        if (editing && current != null && editorText != current.organized) {
+        if (editing && current != null && editorText != editorBaseline) {
             leaveToHistory = true
             dialog = "unsaved"
         } else {
@@ -553,7 +580,9 @@ internal fun RecordingContent(
                 onOrganizedChange = { if (!editing) organized = it },
                 onEdit = {
                     current?.let {
-                        editorText = it.organized
+                        val sanitized = stripStandaloneRecordingSeekLines(it.organized)
+                        editorBaseline = sanitized
+                        editorText = sanitized
                         editing = true
                         organized = true
                     }
@@ -568,13 +597,13 @@ internal fun RecordingContent(
                     editorText,
                     { editorText = it },
                     onSave = {
-                        if (editorText != current.organized) {
+                        if (editorText != editorBaseline || editorText != current.organized) {
                             controller.updateDraft(current.id, current.title, current.hotwords, current.useHotwordLibrary, editorText)
                         }
                         editing = false
                     },
                     onCancel = {
-                        if (editorText == current.organized) editing = false
+                        if (editorText == editorBaseline) editing = false
                         else {
                             leaveToHistory = false
                             dialog = "unsaved"
@@ -616,6 +645,7 @@ internal fun RecordingContent(
                 onSpeakerSelect = {
                     speakerId = it.id
                     speakerSegment = it.segmentStartMs
+                    speakerSegments = ArrayList(it.segmentStartMsList)
                     dialog = "speaker"
                 },
                 batchOperation = batchOperation,
@@ -683,7 +713,11 @@ internal fun RecordingContent(
         "speaker" -> if (current != null) {
             val targetSpeakerId = speakerId
             if (targetSpeakerId != null) {
-                RecordingSpeakerSheet(current, RecordingSpeakerSelection(targetSpeakerId, speakerSegment), controller) {
+                RecordingSpeakerSheet(
+                    current,
+                    RecordingSpeakerSelection(targetSpeakerId, speakerSegment, speakerSegments),
+                    controller,
+                ) {
                     dialog = null
                 }
             }
@@ -1527,6 +1561,17 @@ private fun RecordingNarrowBody(
     onSpeakerSelect: (RecordingSpeakerSelection) -> Unit,
 ) {
     val current = requireNotNull(view.current)
+    val paragraphs = remember(current.segments, current.distinguishSpeakers) {
+        groupRecordingTranscriptParagraphs(current.segments, current.distinguishSpeakers)
+    }
+    var seekJumpSeq by remember(current.id) { mutableIntStateOf(0) }
+    var seekJumpMs by remember(current.id) { mutableLongStateOf(0L) }
+    val handleSeekCommit: (Long) -> Unit = { targetMs ->
+        onSeek(targetMs.toFloat())
+        onSeekFinished()
+        seekJumpMs = targetMs
+        seekJumpSeq++
+    }
     val edge = 16.dp
     val narrowTabs = listOf(false, true)
     val pagerState = rememberPanelTabPagerState(
@@ -1583,12 +1628,13 @@ private fun RecordingNarrowBody(
                 WorkspaceRecorder(
                     view = view,
                     wide = false,
+                    paragraphs = paragraphs,
                     onPlay = onTogglePlayback,
                     onPlaybackSpeedChange = onPlaybackSpeedChange,
                     onResumeCapture = onResumeCapture,
                     onSwitchInputDevice = onSwitchInputDevice,
                     onSeek = onSeek,
-                    onSeekFinished = onSeekFinished,
+                    onSeekCommit = handleSeekCommit,
                 )
                 paneTabs()
             }
@@ -1607,12 +1653,13 @@ private fun RecordingNarrowBody(
                         WorkspaceRecorder(
                             view = view,
                             wide = false,
+                            paragraphs = paragraphs,
                             onPlay = onTogglePlayback,
                             onPlaybackSpeedChange = onPlaybackSpeedChange,
                             onResumeCapture = onResumeCapture,
                             onSwitchInputDevice = onSwitchInputDevice,
                             onSeek = onSeek,
-                            onSeekFinished = onSeekFinished,
+                            onSeekCommit = handleSeekCommit,
                         )
                         paneTabs()
                         paneSubHeader(pageOrganized)
@@ -1632,7 +1679,18 @@ private fun RecordingNarrowBody(
                         onRetryOrganize, onCancelOrganize, onConsent, onSwitchToLocal, onPlay, editor,
                     )
                 } else {
-                    RecordingTranscriptList(view, leading, pinHeader, padding, onPlay, pane, onSpeakerSelect)
+                    RecordingTranscriptList(
+                        view = view,
+                        paragraphs = paragraphs,
+                        leading = leading,
+                        fill = pinHeader,
+                        contentPadding = padding,
+                        onPlay = onPlay,
+                        seekJumpSeq = seekJumpSeq,
+                        seekJumpMs = seekJumpMs,
+                        modifier = pane,
+                        onSpeakerSelect = onSpeakerSelect,
+                    )
                 }
             }
         }
@@ -1663,24 +1721,48 @@ private fun RecordingWideBody(
     speakerTools: @Composable () -> Unit,
     onSpeakerSelect: (RecordingSpeakerSelection) -> Unit,
 ) {
+    val current = requireNotNull(view.current)
+    val paragraphs = remember(current.segments, current.distinguishSpeakers) {
+        groupRecordingTranscriptParagraphs(current.segments, current.distinguishSpeakers)
+    }
+    var seekJumpSeq by remember(current.id) { mutableIntStateOf(0) }
+    var seekJumpMs by remember(current.id) { mutableLongStateOf(0L) }
+    val handleSeekCommit: (Long) -> Unit = { targetMs ->
+        onSeek(targetMs.toFloat())
+        onSeekFinished()
+        seekJumpMs = targetMs
+        seekJumpSeq++
+    }
     val padding = PaddingValues(top = 12.dp, bottom = 16.dp)
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         WorkspaceRecorder(
             view = view,
             wide = true,
+            paragraphs = paragraphs,
             onPlay = onTogglePlayback,
             onPlaybackSpeedChange = onPlaybackSpeedChange,
             onResumeCapture = onResumeCapture,
             onSwitchInputDevice = onSwitchInputDevice,
             onSeek = onSeek,
-            onSeekFinished = onSeekFinished,
+            onSeekCommit = handleSeekCommit,
         )
         Spacer(Modifier.height(12.dp))
         Row(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.weight(1f).fillMaxHeight().padding(end = 16.dp)) {
                 transcriptTools(true)
                 speakerTools()
-                RecordingTranscriptList(view, null, true, padding, onPlay, Modifier.weight(1f).fillMaxWidth(), onSpeakerSelect)
+                RecordingTranscriptList(
+                    view = view,
+                    paragraphs = paragraphs,
+                    leading = null,
+                    fill = true,
+                    contentPadding = padding,
+                    onPlay = onPlay,
+                    seekJumpSeq = seekJumpSeq,
+                    seekJumpMs = seekJumpMs,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    onSpeakerSelect = onSpeakerSelect,
+                )
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 16.dp)) {
@@ -1698,19 +1780,47 @@ private fun RecordingWideBody(
 private fun WorkspaceRecorder(
     view: RecordingView,
     wide: Boolean,
+    paragraphs: List<RecordingTranscriptParagraph>,
     onPlay: () -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
     onResumeCapture: () -> Unit,
     onSwitchInputDevice: () -> Unit,
     onSeek: (Float) -> Unit,
-    onSeekFinished: () -> Unit,
+    onSeekCommit: (Long) -> Unit,
 ) {
     val current = requireNotNull(view.current)
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     val haptics = LocalInfinityHaptics.current
     val animationsEnabled = rememberAnimationsEnabled()
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val elapsed = if (view.active) view.state.durationMs else if (view.playing || view.positionMs > 0) view.positionMs.toLong() else current.durationMs
+    val speakerSpans = remember(current.segments, current.durationMs, current.distinguishSpeakers) {
+        buildRecordingWaveformSpeakerSpans(current.segments, current.durationMs, current.distinguishSpeakers)
+    }
+    var draggingMs by remember(current.id) { mutableStateOf<Long?>(null) }
+    var hoveringMs by remember(current.id) { mutableStateOf<Long?>(null) }
+    var cardWidthPx by remember { mutableIntStateOf(0) }
+    var waveLeftInCardPx by remember { mutableIntStateOf(0) }
+    var waveWidthPx by remember { mutableIntStateOf(0) }
+    val activeScrubMs = if (view.active) null else (draggingMs ?: hoveringMs)
+    val activeScrubPreview = remember(
+        activeScrubMs,
+        current.segments,
+        paragraphs,
+        current.durationMs,
+        current.distinguishSpeakers,
+    ) {
+        activeScrubMs?.let { ms ->
+            resolveRecordingWaveformScrubPreview(
+                segments = current.segments,
+                paragraphs = paragraphs,
+                durationMs = current.durationMs,
+                positionMs = ms,
+                distinguishSpeakers = current.distinguishSpeakers,
+            )
+        }
+    }
 
     val interruptionReason: CapturePauseReason? = if (view.active && !view.state.opening) {
         when (val cs = view.captureState) {
@@ -1744,12 +1854,15 @@ private fun WorkspaceRecorder(
         label = "recording_card_border",
     )
 
-    Surface(
-        shape = RoundedCornerShape(19.dp),
-        color = cardColor,
-        border = BorderStroke(0.75.dp, cardBorderColor),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    Box(Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(19.dp),
+            color = cardColor,
+            border = BorderStroke(0.75.dp, cardBorderColor),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { cardWidthPx = it.width },
+        ) {
         if (view.active) {
             val statusRes: StringResource = when {
                 view.state.opening -> Res.string.recording_ui_opening
@@ -1975,6 +2088,24 @@ private fun WorkspaceRecorder(
             }
         } else {
             val canPlay = current.audioBytes > 0 && !current.captureRollbackPending
+            val hasMultiSpeakers = speakerSpans.isNotEmpty()
+            val speakerTints = (0 until 6).map { recordingSpeakerTint(it) }
+            val currentPosition = view.positionMs.coerceIn(0f, current.durationMs.toFloat())
+            val duration = current.durationMs.coerceAtLeast(1).toFloat()
+            val displayElapsed = activeScrubMs ?: elapsed
+            val activePosition = activeScrubMs?.toFloat() ?: currentPosition
+            val activeFraction = (activePosition / duration).coerceIn(0f, 1f)
+            val seekLabel = stringResource(Res.string.recording_ui_position)
+            val elapsedColor = scheme.primary
+            val pendingColor = scheme.outline
+            val latestPosition by rememberUpdatedState(currentPosition)
+            val latestOnSeek by rememberUpdatedState(onSeek)
+            val latestOnSeekCommit by rememberUpdatedState(onSeekCommit)
+            val latestParagraphs by rememberUpdatedState(paragraphs)
+            val latestSegments by rememberUpdatedState(current.segments)
+            val latestDistinguishSpeakers by rememberUpdatedState(current.distinguishSpeakers)
+            val latestDurationMs by rememberUpdatedState(current.durationMs)
+
             Row(
                 Modifier
                     .padding(horizontal = if (wide) 14.dp else 12.dp, vertical = 10.dp)
@@ -1987,16 +2118,18 @@ private fun WorkspaceRecorder(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
-                        recordingTimestamp(elapsed),
+                        recordingTimestamp(displayElapsed),
                         style = (if (wide) InfinityTypography.headlineSmall else InfinityTypography.titleLarge).copy(
                             fontFamily = InfinityMonospace,
                             fontFeatureSettings = "tnum",
                             fontWeight = FontWeight.SemiBold,
                         ),
+                        color = if (activeScrubMs != null) scheme.primary else scheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
                     )
                     val status: StringResource = when {
+                        activeScrubMs != null -> Res.string.recording_waveform_scrub_status
                         view.playing -> Res.string.recording_playing_source
                         current.phase == RecordingPhase.Interrupted -> Res.string.recording_ui_interrupted
                         else -> Res.string.recording_original_audio
@@ -2004,43 +2137,210 @@ private fun WorkspaceRecorder(
                     Text(
                         stringResource(status),
                         style = InfinityTypography.labelSmall,
-                        color = scheme.onSurfaceVariant,
+                        color = if (activeScrubMs != null) scheme.primary.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                val position = view.positionMs.coerceIn(0f, current.durationMs.toFloat())
-                val seekLabel = stringResource(Res.string.recording_ui_position)
-                val duration = current.durationMs.coerceAtLeast(1).toFloat()
-                val elapsedColor = scheme.primary
-                val pendingColor = scheme.outline
-                Box(Modifier.weight(1f).widthIn(min = 64.dp).height(48.dp), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxWidth().height(32.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .widthIn(min = 64.dp)
+                        .height(48.dp)
+                        .onGloballyPositioned { coords ->
+                            waveLeftInCardPx = coords.positionInParent().x.roundToInt()
+                            waveWidthPx = coords.size.width
+                        }
+                        .infinityPointerHand(canPlay)
+                        .semantics {
+                            contentDescription = seekLabel
+                            if (canPlay && current.durationMs > 0L) {
+                                setProgress { targetFraction ->
+                                    val ms = (targetFraction.coerceIn(0f, 1f) * current.durationMs).toLong()
+                                    latestOnSeekCommit(ms)
+                                    true
+                                }
+                            }
+                        }
+                        .pointerInput(current.id, canPlay, current.durationMs) {
+                            if (!canPlay || current.durationMs <= 0L) return@pointerInput
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val preDragPosition = latestPosition
+                                fun xToMs(x: Float): Long {
+                                    val width = size.width.coerceAtLeast(1).toFloat()
+                                    return ((x / width).coerceIn(0f, 1f) * latestDurationMs).toLong()
+                                }
+                                var currentMs = xToMs(down.position.x)
+                                var lastParagraphIdx = resolveRecordingWaveformScrubPreview(
+                                    latestSegments,
+                                    latestParagraphs,
+                                    latestDurationMs,
+                                    currentMs,
+                                    latestDistinguishSpeakers,
+                                ).paragraphIndex
+                                draggingMs = currentMs
+                                latestOnSeek(currentMs.toFloat())
+                                haptics.perform(InfinityHapticEvent.SELECTION)
+                                down.consume()
+                                var committed = false
+                                var cancelled = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                    if (change == null) {
+                                        cancelled = true
+                                        break
+                                    }
+                                    if (!change.pressed) {
+                                        currentMs = xToMs(change.position.x)
+                                        change.consume()
+                                        committed = true
+                                        break
+                                    }
+                                    if (change.isConsumed) {
+                                        cancelled = true
+                                        break
+                                    }
+                                    val nextMs = xToMs(change.position.x)
+                                    if (nextMs != currentMs) {
+                                        currentMs = nextMs
+                                        draggingMs = currentMs
+                                        latestOnSeek(currentMs.toFloat())
+                                        val nextIdx = resolveRecordingWaveformScrubPreview(
+                                            latestSegments,
+                                            latestParagraphs,
+                                            latestDurationMs,
+                                            currentMs,
+                                            latestDistinguishSpeakers,
+                                        ).paragraphIndex
+                                        if (nextIdx != lastParagraphIdx && nextIdx >= 0) {
+                                            lastParagraphIdx = nextIdx
+                                            haptics.perform(InfinityHapticEvent.SELECTION)
+                                        }
+                                    }
+                                    change.consume()
+                                }
+                                draggingMs = null
+                                if (committed) {
+                                    latestOnSeekCommit(currentMs)
+                                } else if (cancelled) {
+                                    latestOnSeek(preDragPosition)
+                                }
+                            }
+                        }
+                        .then(
+                            if (isDesktop && canPlay && current.durationMs > 0L) {
+                                Modifier.pointerInput(current.id, current.durationMs) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Main)
+                                            when (event.type) {
+                                                PointerEventType.Enter, PointerEventType.Move -> {
+                                                    if (draggingMs == null) {
+                                                        val pos = event.changes.firstOrNull()?.position
+                                                        if (pos != null) {
+                                                            val width = size.width.coerceAtLeast(1).toFloat()
+                                                            hoveringMs = ((pos.x / width).coerceIn(0f, 1f) * latestDurationMs).toLong()
+                                                        }
+                                                    }
+                                                }
+                                                PointerEventType.Exit -> hoveringMs = null
+                                            }
+                                        }
+                                    }
+                                }
+                            } else Modifier,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.fillMaxWidth().height(if (hasMultiSpeakers) 38.dp else 32.dp)) {
+                        val ribbonHeight = if (hasMultiSpeakers) 2.5.dp.toPx() else 0f
+                        val ribbonGap = if (hasMultiSpeakers) 4.dp.toPx() else 0f
+                        val waveHeight = size.height - ribbonHeight - ribbonGap
+                        val waveCenterY = waveHeight / 2f
                         val columns = (size.width / 5.dp.toPx()).toInt().coerceIn(1, 96)
                         val step = size.width / columns
+                        val strokeW = 2.dp.toPx()
+                        val showProgressContrast = view.playing || activeScrubMs != null || activeFraction > 0.001f
                         repeat(columns) { index ->
                             val x = (index + 0.5f) * step
                             val progress = index.toFloat() / columns
                             val level = view.playbackEnvelope.getOrNull((progress * view.playbackEnvelope.size).toInt()) ?: 0f
-                            val half = 1.dp.toPx() + level * size.height * 0.43f
+                            val half = 1.dp.toPx() + level * waveHeight * 0.43f
+                            val played = progress <= activeFraction
+                            val barColor = if (hasMultiSpeakers) {
+                                val sp = speakerSpans.firstOrNull { progress >= it.startFraction && progress <= it.endFraction }
+                                if (sp != null) {
+                                    val tint = speakerTints[Math.floorMod(sp.speakerId, speakerTints.size)]
+                                    when {
+                                        !showProgressContrast -> tint.copy(alpha = 0.82f)
+                                        played -> tint
+                                        else -> tint.copy(alpha = 0.36f)
+                                    }
+                                } else {
+                                    if (showProgressContrast && played) elapsedColor.copy(alpha = 0.55f) else pendingColor.copy(alpha = 0.55f)
+                                }
+                            } else {
+                                if (played) elapsedColor else pendingColor
+                            }
                             drawLine(
-                                if (progress <= position / duration) elapsedColor else pendingColor,
-                                Offset(x, center.y - half),
-                                Offset(x, center.y + half),
-                                2.dp.toPx(),
+                                barColor,
+                                Offset(x, waveCenterY - half),
+                                Offset(x, waveCenterY + half),
+                                strokeW,
                                 StrokeCap.Round,
                             )
                         }
+                        if (hasMultiSpeakers) {
+                            val ribbonY = waveHeight + ribbonGap
+                            val gapPx = 1.5.dp.toPx()
+                            val corner = CornerRadius(ribbonHeight / 2f, ribbonHeight / 2f)
+                            speakerSpans.forEach { span ->
+                                val left = (span.startFraction * size.width + gapPx * 0.5f).coerceIn(0f, size.width)
+                                val right = (span.endFraction * size.width - gapPx * 0.5f).coerceIn(left, size.width)
+                                if (right - left >= 2f) {
+                                    val tint = speakerTints[Math.floorMod(span.speakerId, speakerTints.size)]
+                                    val activeSpan = span.startFraction <= activeFraction
+                                    drawRoundRect(
+                                        color = when {
+                                            !showProgressContrast -> tint.copy(alpha = 0.85f)
+                                            activeSpan -> tint
+                                            else -> tint.copy(alpha = 0.42f)
+                                        },
+                                        topLeft = Offset(left, ribbonY),
+                                        size = Size(right - left, ribbonHeight),
+                                        cornerRadius = corner,
+                                    )
+                                }
+                            }
+                        }
+                        if (activeScrubMs != null || view.playing) {
+                            val headX = (activeFraction * size.width).coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
+                            val headSpeakerId = activeScrubPreview?.speakerId
+                            val headColor = if (headSpeakerId != null && hasMultiSpeakers) {
+                                speakerTints[Math.floorMod(headSpeakerId, speakerTints.size)]
+                            } else {
+                                elapsedColor
+                            }
+                            drawLine(
+                                color = headColor,
+                                start = Offset(headX, 1.dp.toPx()),
+                                end = Offset(headX, waveHeight - 1.dp.toPx()),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                            if (activeScrubMs != null) {
+                                drawCircle(
+                                    color = headColor,
+                                    radius = 3.5.dp.toPx(),
+                                    center = Offset(headX, 2.dp.toPx()),
+                                )
+                            }
+                        }
                     }
-                    InfinitySlider(
-                        value = position,
-                        onValueChange = onSeek,
-                        onValueChangeFinished = onSeekFinished,
-                        valueRange = 0f..duration,
-                        thumbSize = 12.dp,
-                        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0f }.semantics { contentDescription = seekLabel },
-                    )
                 }
                 RecordingPlaybackSpeedButton(
                     speed = view.playbackSpeed,
@@ -2060,6 +2360,210 @@ private fun WorkspaceRecorder(
                     variant = InfinityIconButtonVariant.Surface,
                     enabled = canPlay,
                 )
+            }
+        }
+    }
+    if (activeScrubPreview != null && !view.active) {
+        val speakerName = activeScrubPreview.speakerId?.let { id ->
+            val defaultSpeaker = stringResource(Res.string.recording_speaker_default, id + 1)
+            current.speakers.firstOrNull { it.id == id }?.name?.takeIf(String::isNotBlank) ?: defaultSpeaker
+        }
+        RecordingWaveformScrubPopup(
+            preview = activeScrubPreview,
+            totalDurationMs = current.durationMs,
+            speakerName = speakerName,
+            isDragging = draggingMs != null,
+            wide = wide,
+            cardWidthPx = cardWidthPx,
+            waveLeftInCardPx = waveLeftInCardPx,
+            waveWidthPx = waveWidthPx,
+        )
+    }
+    }
+}
+
+/**
+ * 波形交互式逐字稿悬浮预览浮层：
+ * 使用非聚焦 `Popup` 渲染在波形卡片正下方（ΔH = 0dp，绝不挤压正文与页签高度，且不中断拖动与鼠标事件），
+ * 窄屏贴合卡片等宽，桌面宽屏按游标位置水平追踪并限宽 340dp。
+ */
+@Composable
+private fun RecordingWaveformScrubPopup(
+    preview: RecordingWaveformScrubPreview,
+    totalDurationMs: Long,
+    speakerName: String?,
+    isDragging: Boolean,
+    wide: Boolean,
+    cardWidthPx: Int,
+    waveLeftInCardPx: Int,
+    waveWidthPx: Int,
+) {
+    val density = LocalDensity.current
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.red + scheme.background.green + scheme.background.blue < 1.5f
+    val obsidian = dark && scheme.background.red < 0.02f && scheme.background.green < 0.02f && scheme.background.blue < 0.02f
+    val shape = RoundedCornerShape(14.dp)
+    val latestFraction by rememberUpdatedState(preview.fraction)
+    val latestWaveLeft by rememberUpdatedState(waveLeftInCardPx)
+    val latestWaveWidth by rememberUpdatedState(waveWidthPx)
+
+    val positionProvider = remember(density, wide) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                val halo = InfinityPopupHaloPx.from(density)
+                val gapPx = with(density) { 8.dp.roundToPx() }
+                val visibleWidth = (popupContentSize.width - halo.horizontal).coerceAtLeast(1)
+                val visibleHeight = (popupContentSize.height - halo.vertical).coerceAtLeast(1)
+                val visibleLeft = if (!wide) {
+                    anchorBounds.left
+                } else {
+                    val span = latestWaveWidth.coerceAtLeast(1)
+                    val centerX = anchorBounds.left + latestWaveLeft + (span * latestFraction).roundToInt()
+                    val minLeft = anchorBounds.left
+                    val maxLeft = (anchorBounds.right - visibleWidth).coerceAtLeast(minLeft)
+                    (centerX - visibleWidth / 2).coerceIn(minLeft, maxLeft)
+                }
+                val belowTop = anchorBounds.bottom + gapPx
+                val visibleTop = if (belowTop + visibleHeight <= windowSize.height - gapPx) {
+                    belowTop
+                } else {
+                    (anchorBounds.top - gapPx - visibleHeight).coerceAtLeast(gapPx)
+                }
+                return IntOffset(visibleLeft - halo.start, visibleTop - halo.top)
+            }
+        }
+    }
+
+    val cardWidthDp = with(density) {
+        val measured = cardWidthPx.toDp()
+        if (wide) minOf(340.dp, measured.takeIf { it > 0.dp } ?: 340.dp)
+        else measured.takeIf { it > 0.dp } ?: 340.dp
+    }
+    val speakerTint = preview.speakerId?.let { recordingSpeakerTint(it) }
+    val actionHint = stringResource(
+        if (isDragging) Res.string.recording_waveform_scrub_release else Res.string.recording_waveform_scrub_click,
+    )
+    val pauseGapPrefix = stringResource(Res.string.recording_waveform_scrub_pause_gap)
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        properties = PopupProperties(
+            focusable = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            clippingEnabled = false,
+        ),
+    ) {
+        Box(Modifier.padding(InfinityPopupHaloPadding)) {
+            Surface(
+                shape = shape,
+                color = scheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, scheme.outlineVariant),
+                modifier = Modifier
+                    .width(cardWidthDp)
+                    .infinityPopupDropShadow(shape = shape, dark = dark, obsidian = obsidian),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = recordingTimestamp(preview.positionMs),
+                                    style = InfinityTypography.labelMedium.copy(
+                                        fontFamily = InfinityMonospace,
+                                        fontFeatureSettings = "tnum",
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = speakerTint ?: scheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                Text(
+                                    text = "/ ${recordingTimestamp(totalDurationMs)}",
+                                    style = InfinityTypography.labelSmall.copy(
+                                        fontFamily = InfinityMonospace,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            if (speakerName != null && speakerTint != null) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = speakerTint.copy(alpha = 0.16f),
+                                    modifier = Modifier.weight(1f, fill = false),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Box(Modifier.size(6.dp).background(speakerTint, CircleShape))
+                                        Text(
+                                            text = speakerName,
+                                            style = InfinityTypography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = actionHint,
+                            style = InfinityTypography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    if (preview.text.isNotBlank()) {
+                        val snippet = remember(preview.text, preview.isPauseGap, pauseGapPrefix, scheme.onSurfaceVariant) {
+                            if (!preview.isPauseGap) {
+                                buildAnnotatedString { append(preview.text) }
+                            } else {
+                                buildAnnotatedString {
+                                    pushStyle(SpanStyle(color = scheme.onSurfaceVariant))
+                                    append(pauseGapPrefix)
+                                    append(" · ")
+                                    pop()
+                                    append(preview.text)
+                                }
+                            }
+                        }
+                        Text(
+                            text = snippet,
+                            style = InfinityTypography.bodyMedium.copy(lineHeight = 20.sp),
+                            color = scheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
@@ -2401,35 +2905,45 @@ private fun LazyListState.followsEnd(): Boolean {
     return last.index >= info.totalItemsCount - 2
 }
 
-/** 逐字稿：各段时间戳与文字；录音中末尾是正在录入的片段，结束后时间戳可点按播放，播放到的一段高亮。 */
+/** 逐字稿：合并同说话人相邻短句为自然段落；录音中末尾是正在录入的片段，结束后时间戳可点按播放，播放到的一段高亮。 */
 @Composable
 private fun RecordingTranscriptList(
     view: RecordingView,
+    paragraphs: List<RecordingTranscriptParagraph>,
     leading: (@Composable () -> Unit)?,
     fill: Boolean,
     contentPadding: PaddingValues,
     onPlay: (Long) -> Unit,
+    seekJumpSeq: Int = 0,
+    seekJumpMs: Long = 0L,
     modifier: Modifier = Modifier,
     onSpeakerSelect: (RecordingSpeakerSelection) -> Unit = {},
 ) {
     val current = view.current ?: return
     val list = key(current.id) { rememberLazyListState() }
     val live = view.active && !view.paused
-    val lastIndex = (if (leading != null) 1 else 0) + current.segments.size + (if (live) 1 else 0) - 1
+    val leadingCount = if (leading != null) 1 else 0
+    val lastIndex = leadingCount + paragraphs.size + (if (live) 1 else 0) - 1
     val inspecting = LocalInspectionMode.current
-    LaunchedEffect(current.id, current.segments.size, live, view.state.partial.length / PartialFollowStep) {
+    LaunchedEffect(current.id, paragraphs.size, live, view.state.partial.length / PartialFollowStep) {
         if (!inspecting && view.active && lastIndex >= 0 && !list.isScrollInProgress && list.followsEnd()) {
             list.scrollToItem(lastIndex)
         }
     }
-    val playingIndex = if (view.playing) recordingSegmentAt(current.segments, view.positionMs.toLong()) else -1
+    LaunchedEffect(current.id, seekJumpSeq) {
+        if (!inspecting && !view.active && seekJumpSeq > 0 && paragraphs.isNotEmpty()) {
+            val targetIdx = recordingParagraphAt(paragraphs, seekJumpMs).coerceAtLeast(0)
+            list.animateScrollToItem(leadingCount + targetIdx)
+        }
+    }
+    val playingIndex = if (view.playing) recordingParagraphAt(paragraphs, view.positionMs.toLong()) else -1
     val stamp = InfinityTypography.labelMedium.copy(fontFamily = InfinityMonospace)
     val reading = InfinityTypography.bodyLarge.forReading()
     val hotwordPattern = remember(view.effectiveHotwords) { recordingHotwordPattern(view.effectiveHotwords) }
     val speakers = remember(current.speakers) { current.speakers.associateBy { it.id } }
     LazyColumn(state = list, modifier = modifier, contentPadding = contentPadding) {
         if (leading != null) item(key = "recording_header") { RecordingLeading(leading) }
-        itemsIndexed(current.segments, key = { _, segment -> segment.startMs }) { index, segment ->
+        itemsIndexed(paragraphs, key = { _, paragraph -> paragraph.startMs }) { index, paragraph ->
             Column(
                 Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Large),
                 verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
@@ -2440,7 +2954,7 @@ private fun RecordingTranscriptList(
                 ) {
                     if (view.active) {
                         InfinityPillButton(
-                            text = recordingTimestamp(segment.startMs),
+                            text = recordingTimestamp(paragraph.startMs),
                             onClick = {},
                             enabled = false,
                             tone = InfinityPillTone.NEUTRAL,
@@ -2449,8 +2963,8 @@ private fun RecordingTranscriptList(
                         )
                     } else {
                         InfinityPillButton(
-                            text = recordingTimestamp(segment.startMs),
-                            onClick = { onPlay(segment.startMs) },
+                            text = recordingTimestamp(paragraph.startMs),
+                            onClick = { onPlay(paragraph.startMs) },
                             tone = if (index == playingIndex) InfinityPillTone.PRIMARY else InfinityPillTone.NEUTRAL,
                             icon = Icons.Rounded.PlayArrow,
                             compact = true,
@@ -2460,17 +2974,25 @@ private fun RecordingTranscriptList(
                         if (view.state.speakerAnalysisId == current.id) {
                             RecordingSpeakerPendingChip()
                         } else {
-                            val speaker = speakers[segment.speakerId]
+                            val speaker = speakers[paragraph.speakerId]
                             if (speaker != null) {
-                                RecordingSpeakerChip(speaker) { onSpeakerSelect(RecordingSpeakerSelection(speaker.id, segment.startMs)) }
+                                RecordingSpeakerChip(speaker) {
+                                    onSpeakerSelect(
+                                        RecordingSpeakerSelection(
+                                            id = speaker.id,
+                                            segmentStartMs = paragraph.startMs,
+                                            segmentStartMsList = paragraph.segmentStartMsList,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                val text = remember(segment.text, hotwordPattern) {
+                val text = remember(paragraph.text, hotwordPattern) {
                     buildAnnotatedString {
-                        append(segment.text)
-                        hotwordPattern?.findAll(segment.text)?.forEach { match ->
+                        append(paragraph.text)
+                        hotwordPattern?.findAll(paragraph.text)?.forEach { match ->
                             addStyle(SpanStyle(textDecoration = TextDecoration.Underline), match.range.first, match.range.last + 1)
                         }
                     }

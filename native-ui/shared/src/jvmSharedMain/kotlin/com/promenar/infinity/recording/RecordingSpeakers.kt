@@ -117,11 +117,17 @@ internal fun RecordingSession.withSpeakerChange(
     from: Int,
     to: Int,
     segmentStartMs: Long? = null,
+): RecordingSession = withSpeakerChange(from, to, segmentStartMs?.let(::setOf))
+
+internal fun RecordingSession.withSpeakerChange(
+    from: Int,
+    to: Int,
+    segmentStartMsSet: Set<Long>?,
 ): RecordingSession = copy(
     segments = segments.map {
-        if (it.speakerId == from && (segmentStartMs == null || segmentStartMs == it.startMs)) it.copy(speakerId = to) else it
+        if (it.speakerId == from && (segmentStartMsSet == null || it.startMs in segmentStartMsSet)) it.copy(speakerId = to) else it
     },
-    speakers = if (segmentStartMs == null && from != to) speakers.filterNot { it.id == from } else speakers,
+    speakers = if (segmentStartMsSet == null && from != to) speakers.filterNot { it.id == from } else speakers,
     speakerAssignmentsEdited = true,
 )
 

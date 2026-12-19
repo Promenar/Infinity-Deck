@@ -64,17 +64,16 @@ internal fun renderRecordingSummary(
     val labels = item.outputLanguage.labels()
     append("### ").append(labels.summary).append("\n\n").append(overview.trim())
     val groups = points.filter { it.text.isNotBlank() }.groupBy { it.speakerId.takeIf { item.distinguishSpeakers } }
-    val sources = item.segments.associateBy { it.startMs }
     for ((speaker, entries) in groups.filterKeys { it != null }.entries.withIndex()) {
         if (speaker == 0) append("\n\n### ").append(labels.speakers)
         val id = requireNotNull(entries.key)
         val name = item.speakerName(id) { "${labels.unnamed} $it" }
         append("\n\n**").append(name.replace("*", "＊").replace('\n', ' ')).append("**")
-        for (entry in entries.value) appendRecordingPoint(entry, sources, id)
+        for (entry in entries.value) appendRecordingPoint(entry)
     }
     groups[null]?.let { entries ->
         append("\n\n### ").append(labels.discussion)
-        for (entry in entries) appendRecordingPoint(entry, sources, null, checkSpeaker = item.distinguishSpeakers)
+        for (entry in entries) appendRecordingPoint(entry)
     }
     if (actions.isNotEmpty()) {
         append("\n\n### ").append(labels.actions)
@@ -82,20 +81,41 @@ internal fun renderRecordingSummary(
     }
 }
 
-private fun StringBuilder.appendRecordingPoint(
-    point: RecordingSummaryPoint,
-    sources: Map<Long, RecordingSegment>,
-    speaker: Int?,
-    checkSpeaker: Boolean = true,
-) {
+private fun StringBuilder.appendRecordingPoint(point: RecordingSummaryPoint) {
     append("\n\n").append(point.text.trim())
-    val links = point.sources.distinct().filter { time ->
-        val segment = sources[time]
-        segment != null && (!checkSpeaker || segment.speakerId == speaker)
+}
+
+private const val RECORDING_SEEK_LINK_PATTERN = """\[[^\]\n]+\]\(recording://seek/\d+\)"""
+private val standaloneRecordingSeekLine = Regex("""\s*$RECORDING_SEEK_LINK_PATTERN(?:\s+$RECORDING_SEEK_LINK_PATTERN)*\s*""")
+
+internal fun stripStandaloneRecordingSeekLines(markdown: String): String {
+    val lines = markdown.lines()
+    val fences = recordingMarkdownFences(lines).iterator()
+    var fence = if (fences.hasNext()) fences.next() else null
+    val kept = mutableListOf<String>()
+    val pendingBlanks = mutableListOf<String>()
+    var removedSeekLine = false
+    for ((index, line) in lines.withIndex()) {
+        while (fence?.end?.let { it < index } == true) fence = if (fences.hasNext()) fences.next() else null
+        val insideFence = fence?.let { index >= it.start } == true
+        if (!insideFence && standaloneRecordingSeekLine.matches(line)) {
+            removedSeekLine = true
+            continue
+        }
+        if (!insideFence && line.isBlank()) {
+            pendingBlanks += line
+            continue
+        }
+        // 只压缩删除时间戳行所影响的空行，保留正文和代码围栏原有的排版。
+        if (kept.isNotEmpty()) {
+            if (removedSeekLine && pendingBlanks.isNotEmpty()) kept += ""
+            else kept.addAll(pendingBlanks)
+        }
+        pendingBlanks.clear()
+        removedSeekLine = false
+        kept += line
     }
-    if (links.isNotEmpty()) append("\n\n").append(links.joinToString(" ") {
-        "[${recordingTimestamp(it)}](recording://seek/$it)"
-    })
+    return kept.joinToString("\n")
 }
 
 internal fun recordingLanguageMatches(language: RecordingLanguage, text: String): Boolean {

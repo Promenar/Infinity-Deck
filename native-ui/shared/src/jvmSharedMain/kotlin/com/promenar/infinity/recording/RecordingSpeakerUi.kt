@@ -66,7 +66,11 @@ import org.jetbrains.compose.resources.stringResource
 private val SpeakerLightColors = listOf(0xFF3B5BD9, 0xFF9A6200, 0xFF00796B, 0xFFB0306A, 0xFF4A7C1A, 0xFF7046C8)
 private val SpeakerDarkColors = listOf(0xFF9DB7FF, 0xFFF5C26B, 0xFF6FD6C2, 0xFFF2A0C4, 0xFFB9D98A, 0xFFC9A8FF)
 
-internal data class RecordingSpeakerSelection(val id: Int, val segmentStartMs: Long? = null)
+internal data class RecordingSpeakerSelection(
+    val id: Int,
+    val segmentStartMs: Long? = null,
+    val segmentStartMsList: List<Long> = emptyList(),
+)
 
 @Composable
 internal fun RecordingSpeakerChip(speaker: RecordingSpeaker, modifier: Modifier = Modifier, touchTarget: Boolean = false, onClick: (() -> Unit)? = null) {
@@ -87,7 +91,7 @@ internal fun RecordingSpeakerChip(speaker: RecordingSpeaker, modifier: Modifier 
 }
 
 @Composable
-private fun recordingSpeakerTint(id: Int): Color {
+internal fun recordingSpeakerTint(id: Int): Color {
     val background = MaterialTheme.colorScheme.background
     val dark = background.red + background.green + background.blue < 1.5f
     val palette = if (dark) SpeakerDarkColors else SpeakerLightColors
@@ -386,12 +390,26 @@ internal fun RecordingSpeakerSheet(
                 Text(stringResource(Res.string.recording_dialog_voice_update_detail, person.name), style = InfinityTypography.bodyMedium)
             }
             else -> {
-                val segmentStart = selection.segmentStartMs
-                if (segmentStart != null) {
+                val targetStarts = remember(selection.segmentStartMs, selection.segmentStartMsList) {
+                    selection.segmentStartMsList.ifEmpty { listOfNotNull(selection.segmentStartMs) }.toSet()
+                }
+                val segmentStart = selection.segmentStartMs ?: selection.segmentStartMsList.minOrNull()
+                if (segmentStart != null && targetStarts.isNotEmpty()) {
                     RecordingDialogGroup(stringResource(Res.string.recording_speaker_this_segment, recordingTimestamp(segmentStart))) {
-                        val segment = session.segments.firstOrNull { it.startMs == segmentStart }
-                        if (segment != null) {
-                            RecordingDialogNote(segment.text)
+                        val matchedSegments = session.segments.filter { it.startMs in targetStarts }.sortedBy { it.startMs }
+                        val noteText = when {
+                            matchedSegments.size > 1 -> groupRecordingTranscriptParagraphs(
+                                matchedSegments,
+                                distinguishSpeakers = false,
+                                maxGapMs = Long.MAX_VALUE,
+                                maxDurationMs = Long.MAX_VALUE,
+                                maxChars = Int.MAX_VALUE,
+                            ).joinToString(" ") { it.text }
+                            matchedSegments.size == 1 -> matchedSegments.single().text
+                            else -> null
+                        }
+                        if (!noteText.isNullOrBlank()) {
+                            RecordingDialogNote(noteText)
                         }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
@@ -399,14 +417,14 @@ internal fun RecordingSpeakerSheet(
                         ) {
                             others.forEach { target ->
                                 RecordingSpeakerChip(target, Modifier.align(Alignment.CenterVertically), touchTarget = true) {
-                                    controller.moveSpeaker(session.id, speaker.id, target.id, segmentStart)
+                                    controller.moveSpeakerSegments(session.id, speaker.id, target.id, targetStarts)
                                     onClose()
                                 }
                             }
                             InfinityPillButton(
                                 stringResource(Res.string.recording_speaker_new),
                                 {
-                                    controller.moveSpeaker(session.id, speaker.id, null, segmentStart)
+                                    controller.moveSpeakerSegments(session.id, speaker.id, null, targetStarts)
                                     onClose()
                                 },
                                 modifier = Modifier.align(Alignment.CenterVertically),

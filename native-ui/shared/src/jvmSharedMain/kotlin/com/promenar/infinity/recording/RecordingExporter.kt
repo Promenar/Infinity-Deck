@@ -122,7 +122,8 @@ internal class RecordingExporter(
         scope: RecordingExportScope,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): RecordingExportContent {
-        val organized = session.organized.takeIf { scope != RecordingExportScope.RAW_ONLY && it.isNotBlank() }
+        val organized = session.organized.takeIf { scope != RecordingExportScope.RAW_ONLY }
+            ?.let(::stripStandaloneRecordingSeekLines)?.takeIf(String::isNotBlank)
         val source = session.organizedSource?.takeIf { organized != null }
         val speakers = session.segments.mapNotNull { it.speakerId }.toSet()
         val speakerCount = when {

@@ -693,11 +693,19 @@ internal class RecordingController(
     }
 
     fun moveSpeaker(id: String, from: Int, to: Int?, segmentStartMs: Long? = null) {
+        moveSpeakerAssignments(id, from, to, segmentStartMs?.let(::setOf))
+    }
+
+    fun moveSpeakerSegments(id: String, from: Int, to: Int?, segmentStartMsSet: Set<Long>) {
+        moveSpeakerAssignments(id, from, to, segmentStartMsSet.toSet())
+    }
+
+    private fun moveSpeakerAssignments(id: String, from: Int, to: Int?, segmentStartMsSet: Set<Long>?) {
         editSpeaker(id) { item ->
-            if (to != null) item.withSpeakerChange(from, to, segmentStartMs)
+            if (to != null) item.withSpeakerChange(from, to, segmentStartMsSet)
             else {
                 val next = (item.speakers.maxOfOrNull { it.id } ?: -1) + 1
-                item.copy(speakers = item.speakers + RecordingSpeaker(next)).withSpeakerChange(from, next, segmentStartMs)
+                item.copy(speakers = item.speakers + RecordingSpeaker(next)).withSpeakerChange(from, next, segmentStartMsSet)
             }
         }
     }

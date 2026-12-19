@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schema
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
@@ -143,10 +142,6 @@ import kotlin.math.max
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-private val StandaloneSeekLineRegex = Regex("""^\s*(?:\[([^\]\n]+)\]\(recording://seek/(\d+)\)\s*)+$""")
-private val SingleSeekLinkRegex = Regex("""\[([^\]\n]+)\]\(recording://seek/(\d+)\)""")
-private val FenceStartRegex = Regex("""^\s*(```|~~~).*""")
-
 private val DefaultRecordingExportFormats = listOf(
     SessionExportFormat.PNG,
     SessionExportFormat.PDF,
@@ -157,53 +152,15 @@ private val DefaultRecordingExportFormats = listOf(
 
 internal sealed interface RecordingBodyBlock {
     data class MarkdownChunk(val markdown: String) : RecordingBodyBlock
-    data class SeekRow(val links: List<Pair<String, Long>>) : RecordingBodyBlock
 }
 
 /**
- * 将整理稿拆分为普通富格式 Markdown 段与纯时间戳胶囊行，保证代码围栏内部不会被拆断。
+ * 净化整理稿中历史残留的孤立时间戳链接行并返回富格式 Markdown 正文段，保证代码围栏内部不被改动。
  */
 internal fun splitRecordingBodyBlocks(markdown: String): List<RecordingBodyBlock> {
-    if (markdown.isBlank()) return emptyList()
-    val result = mutableListOf<RecordingBodyBlock>()
-    val mdBuffer = StringBuilder()
-    var fenceMarker: String? = null
-
-    fun flushMarkdown() {
-        val text = mdBuffer.toString().trim('\n', '\r')
-        if (text.isNotBlank()) {
-            result += RecordingBodyBlock.MarkdownChunk(text)
-        }
-        mdBuffer.clear()
-    }
-
-    markdown.lineSequence().forEach { line ->
-        val trimmed = line.trimStart()
-        if (fenceMarker == null) {
-            val fence = FenceStartRegex.matchEntire(trimmed)?.groupValues?.get(1)
-            if (fence != null) {
-                fenceMarker = fence
-                mdBuffer.appendLine(line)
-                return@forEach
-            }
-            if (StandaloneSeekLineRegex.matches(line)) {
-                val links = SingleSeekLinkRegex.findAll(line).mapNotNull { m ->
-                    val ms = m.groupValues[2].toLongOrNull() ?: return@mapNotNull null
-                    m.groupValues[1] to ms
-                }.toList()
-                if (links.isNotEmpty()) {
-                    flushMarkdown()
-                    result += RecordingBodyBlock.SeekRow(links)
-                    return@forEach
-                }
-            }
-        } else if (trimmed.startsWith(fenceMarker!!)) {
-            fenceMarker = null
-        }
-        mdBuffer.appendLine(line)
-    }
-    flushMarkdown()
-    return result
+    val sanitized = stripStandaloneRecordingSeekLines(markdown)
+    if (sanitized.isBlank()) return emptyList()
+    return listOf(RecordingBodyBlock.MarkdownChunk(sanitized))
 }
 
 private fun parseRecordingSeekMs(uri: String): Long? {
@@ -254,24 +211,6 @@ internal fun RecordingRichSummaryBody(
         ) {
             blocks.forEach { block ->
                 when (block) {
-                    is RecordingBodyBlock.SeekRow -> {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
-                        ) {
-                            block.links.forEach { (label, ms) ->
-                                val clickable = validSegmentStarts.isEmpty() || ms in validSegmentStarts
-                                InfinityPillButton(
-                                    text = label,
-                                    onClick = { onPlayAtMs(ms) },
-                                    tone = InfinityPillTone.NEUTRAL,
-                                    enabled = clickable,
-                                    icon = Icons.Rounded.PlayArrow,
-                                    compact = true,
-                                )
-                            }
-                        }
-                    }
                     is RecordingBodyBlock.MarkdownChunk -> {
                         if (!inspecting) {
                             MarkdownText(
