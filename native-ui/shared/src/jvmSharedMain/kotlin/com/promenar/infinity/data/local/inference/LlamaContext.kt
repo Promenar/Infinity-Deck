@@ -44,7 +44,6 @@ class LlamaContext private constructor(
         @JvmStatic
         private external fun nativeGetContextSize(ptr: Long): Int
 
-        @JvmStatic
         private external fun nativeSupportsGpuOffload(): Boolean
     }
 
