@@ -1,0 +1,127 @@
+package com.promenar.infinity.data.model.catalog
+
+import com.promenar.infinity.data.local.inference.RecordingModelPackage
+import com.promenar.infinity.platform.PlatformAssets
+import io.mockk.every
+import io.mockk.mockk
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.*
+import org.junit.Test
+
+internal fun localRecommendationFixture(): File = listOf(
+    File("shared/src/androidMain/assets/model-catalog/local-model-recommendations.json"),
+    File("src/androidMain/assets/model-catalog/local-model-recommendations.json"),
+    File("native-ui/shared/src/androidMain/assets/model-catalog/local-model-recommendations.json"),
+).firstOrNull(File::isFile) ?: error("找不到内置本地推荐模型目录")
+
+class LocalModelRecommendationCatalogTest {
+    private val source = localRecommendationFixture().readText()
+    private val root = Json.parseToJsonElement(source).jsonObject
+    private val records = root.getValue("recommendations").jsonArray
+    private val recommendations = LocalModelRecommendation.fromJson(source)
+
+    @Test fun bundledRecordsAndHardwareSelection() {
+        assertEquals(4, recommendations.size)
+        assertEquals(RecordingModelPackage.recommendation, recommendations[0])
+        val balanced = recommendations[0]
+        val light = recommendations[1]
+        assertEquals(balanced, selectPreferredRecordingRecommendation(recommendations, 7_000_000_000L))
+        assertEquals(light, selectPreferredRecordingRecommendation(recommendations, 6_999_999_999L))
+        assertEquals(light, selectPreferredRecordingRecommendation(recommendations.drop(1), 12_000_000_000L))
+        assertEquals(light, selectPreferredRecordingRecommendation(
+            listOf(balanced.copy(minEngineBuild = LOCAL_LLAMA_ENGINE_BUILD + 1), light), Long.MAX_VALUE,
+        ))
+        assertNull(selectPreferredRecordingRecommendation(recommendations.drop(2), Long.MAX_VALUE))
+        assertNull(selectPreferredRecordingRecommendation(emptyList(), 0))
+        assertEquals(balanced, findRecommendationByFilename(recommendations, balanced.filename))
+        assertNull(findRecommendationByFilename(recommendations, "unknown.gguf"))
+        assertEquals(ModelWorkload.EMBEDDING, recommendations[2].defaults.workload)
+        assertEquals(ModelWorkload.RERANK, recommendations[3].defaults.workload)
+        assertEquals(0, recommendations[2].defaults.outputTokens)
+        assertNull(recommendations[2].defaults.recordingBatchCharBudget)
+    }
+
+    @Test fun parsedCollectionsCannotBeMutated() {
+        assertThrows(UnsupportedOperationException::class.java) {
+            (recommendations as MutableList<LocalModelRecommendation>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (recommendations.first().fallbackUrls as MutableList<String>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (recommendations.first().purposes as MutableList<LocalModelPurpose>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (recommendations.first().defaults.capabilities as MutableList<String>).clear()
+        }
+    }
+
+    @Test fun malformedRecordsAreRejectedBeforePublishingToRuntime() {
+        val invalid = listOf(
+            "url" to JsonPrimitive("http://example.invalid/model"),
+            "fallbackUrls" to JsonArray(listOf(JsonPrimitive("file:///model"))),
+            "bytes" to JsonPrimitive(0),
+            "bytes" to JsonPrimitive("100"),
+            "sha256" to JsonPrimitive("A".repeat(64)),
+            "filename" to JsonPrimitive("../model.gguf"),
+            "filename" to JsonPrimitive("dir\\model.gguf"),
+            "minEngineBuild" to JsonPrimitive(-1),
+            "tier" to JsonPrimitive("unknown"),
+            "purposes" to JsonArray(listOf(JsonPrimitive("unknown"))),
+        )
+        for ((key, value) in invalid) {
+            val changed = JsonObject(records.first().jsonObject + (key to value))
+            assertThrows(key, IllegalArgumentException::class.java) {
+                LocalModelRecommendation.fromJson(standalone(JsonArray(listOf(changed))))
+            }
+        }
+        for (key in listOf("id", "filename")) {
+            val duplicate = JsonObject(records[1].jsonObject + (key to records[0].jsonObject.getValue(key)))
+            assertThrows(key, IllegalArgumentException::class.java) {
+                LocalModelRecommendation.fromJson(standalone(JsonArray(listOf(records[0], duplicate))))
+            }
+        }
+    }
+
+    @Test fun publishedCatalogHotUpdateAndBundledFallbackRestoreTestState() {
+        val assets = mockk<PlatformAssets>()
+        every { assets.readText("model-catalog/models-dev.normalized.json") } returns
+            """[{"canonicalModelId":"fixture/model","displayName":"Fixture"}]"""
+        every { assets.readText("model-catalog/local-model-recommendations.json") } returns source
+        val before = ModelCatalogRuntime.localRecommendations
+        ModelCatalogRuntime.withUninitializedTestRuntime {
+            ModelCatalogRuntime.initialize(assets)
+            assertEquals(recommendations, ModelCatalogRuntime.localRecommendationsFlow.value)
+            val future = JsonObject(records[0].jsonObject + ("minEngineBuild" to JsonPrimitive(LOCAL_LLAMA_ENGINE_BUILD + 1)))
+            val updated = PublishedModelCatalog.fromJson(published(JsonArray(listOf(future, records[1]))))
+            assertEquals(2, updated.localRecommendations.size)
+            ModelCatalogRuntime.installPublished(updated)
+            assertEquals(listOf(recommendations[1]), ModelCatalogRuntime.localRecommendations)
+            assertEquals(ModelCatalogRuntime.localRecommendations, ModelCatalogRuntime.localRecommendationsFlow.value)
+            ModelCatalogRuntime.installPublished(PublishedModelCatalog.fromJson(published(JsonArray(listOf(future)))))
+            assertEquals(recommendations, ModelCatalogRuntime.localRecommendations)
+            ModelCatalogRuntime.installPublished(PublishedModelCatalog.fromJson(published(JsonArray(emptyList()))))
+            assertEquals(recommendations, ModelCatalogRuntime.localRecommendations)
+            val oldCatalog = PublishedModelCatalog.fromJson(published(null))
+            assertTrue(oldCatalog.localRecommendations.isEmpty())
+            ModelCatalogRuntime.installPublished(oldCatalog)
+            assertEquals(recommendations, ModelCatalogRuntime.localRecommendations)
+        }
+        assertEquals(before, ModelCatalogRuntime.localRecommendations)
+    }
+
+    private fun standalone(array: JsonArray): String =
+        JsonObject(root + ("recommendations" to array)).toString()
+
+    private fun published(array: JsonArray?): String {
+        val optionalField = array?.let { ",\"localRecommendations\":$it" }.orEmpty()
+        return """{"schemaVersion":3,"generatedAt":"2026-12-19","sources":[],
+            "records":[{"canonicalModelId":"fixture/model","displayName":"Fixture","source":"MODELS_DEV"}]$optionalField}"""
+    }
+}

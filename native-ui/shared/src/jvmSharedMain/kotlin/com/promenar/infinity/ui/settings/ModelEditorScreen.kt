@@ -111,6 +111,7 @@ import com.promenar.infinity.resources.media_preset_seedance_2_0
 import com.promenar.infinity.resources.media_preset_seedance_2_0_fast
 import com.promenar.infinity.resources.media_preset_seedance_2_5
 import com.promenar.infinity.resources.media_settings_title
+import com.promenar.infinity.resources.local_model_editor_delete_file
 import com.promenar.infinity.resources.model_editor_capabilities_none
 import com.promenar.infinity.resources.model_editor_capabilities_tap_hint
 import com.promenar.infinity.resources.model_editor_classified_enabled
@@ -218,6 +219,9 @@ internal fun ModelEditorScreen(
     onSetCustomPricing: ((ModelPricing?) -> Unit)? = null,
     providerProtocolType: ProtocolType = ProtocolType.Generic_OpenAI_Compat,
     providerBaseUrl: String? = null,
+    localSectionContent: (@Composable () -> Unit)? = null,
+    deleteButtonLabel: String? = null,
+    testStatusOverride: String? = null,
 ) {
     val platformUiActions = LocalPlatformUiActions.current
     @Suppress("DEPRECATION")
@@ -289,9 +293,18 @@ internal fun ModelEditorScreen(
         else -> null
     }
     val matchedCloudPreset = remember(effectiveMedia) { matchCloudMediaPreset(effectiveMedia) }
-    val isMediaModel = selectedType.lowercase() in setOf("video", "audio", "speech", "music", "realtime", "image") || effectiveMedia != null
+    val isLocalProtocol = providerProtocolType is ProtocolType.Local
+    val visibleTypeSpecs = remember(isLocalProtocol) {
+        if (isLocalProtocol) {
+            ModelTypeSpecs.filter { it.key in setOf("chat", "reasoning", "embedding", "rerank") }
+        } else {
+            ModelTypeSpecs
+        }
+    }
+    val isMediaModel = !isLocalProtocol &&
+        (selectedType.lowercase() in setOf("video", "audio", "speech", "music", "realtime", "image") || effectiveMedia != null)
     val isTesting = testState == ModelTestState.Testing
-    val statusText = modelTestStatus(testState, isMediaModel)
+    val statusText = testStatusOverride ?: modelTestStatus(testState, isMediaModel)
     val latestStatusText by rememberUpdatedState(statusText)
     var lastObservedTestState by remember(model.id) { mutableStateOf(testState) }
     LaunchedEffect(model.id, testState, noticeHost) {
@@ -485,14 +498,16 @@ internal fun ModelEditorScreen(
                         onValueChange = { editName = it },
                         fieldModifier = Modifier.testTag(UiTags.providerModelsNameField(model.id)),
                     )
-                    InfinityGroupDivider(startInset = 16.dp)
-                    InfinityFieldRow(
-                        label = stringResource(Res.string.provider_models_field_model_id),
-                        value = editRemoteModelId,
-                        onValueChange = { editRemoteModelId = it },
-                        placeholder = stringResource(Res.string.provider_models_placeholder_model_id),
-                        monospace = true,
-                    )
+                    if (!isLocalProtocol) {
+                        InfinityGroupDivider(startInset = 16.dp)
+                        InfinityFieldRow(
+                            label = stringResource(Res.string.provider_models_field_model_id),
+                            value = editRemoteModelId,
+                            onValueChange = { editRemoteModelId = it },
+                            placeholder = stringResource(Res.string.provider_models_placeholder_model_id),
+                            monospace = true,
+                        )
+                    }
                 }
             }
             item("unknown-notice") {
@@ -532,7 +547,7 @@ internal fun ModelEditorScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        ModelTypeSpecs.forEach { spec ->
+                        visibleTypeSpecs.forEach { spec ->
                             val isSelected = normalizedModelFilterType(selectedType) == spec.key
                             val label = stringResource(spec.labelRes)
                             val classifiedEnabledText = stringResource(Res.string.model_editor_classified_enabled, label)
@@ -605,7 +620,12 @@ internal fun ModelEditorScreen(
                     }
                 }
             }
-            item("cloud-media") {
+            if (localSectionContent != null) {
+                item("local-section") {
+                    localSectionContent()
+                }
+            }
+            if (!isLocalProtocol) item("cloud-media") {
                 val showCloudMediaSection = mediaPresetGroup != null || (onOpenMediaSettings != null && effectiveMedia != null)
                 AnimatedVisibility(
                     visible = showCloudMediaSection,
@@ -711,12 +731,14 @@ internal fun ModelEditorScreen(
                     typographicFooter = true,
                 ) {
                     ModelSpecGrid(primaryCells)
-                    InfinityGroupDivider(startInset = 0.dp)
-                    ModelSpecTimelineRow(
-                        knowledgeCutoff = model.knowledgeCutoff,
-                        releaseDate = model.releaseDate,
-                        cutoffTag = UiTags.providerModelsSpecCell(model.id, ModelSpecField.KnowledgeCutoff.name),
-                    )
+                    if (!isLocalProtocol || !model.knowledgeCutoff.isNullOrBlank() || !model.releaseDate.isNullOrBlank()) {
+                        InfinityGroupDivider(startInset = 0.dp)
+                        ModelSpecTimelineRow(
+                            knowledgeCutoff = model.knowledgeCutoff,
+                            releaseDate = model.releaseDate,
+                            cutoffTag = UiTags.providerModelsSpecCell(model.id, ModelSpecField.KnowledgeCutoff.name),
+                        )
+                    }
                 }
             }
             if (onSetCustomPricing != null) {
@@ -898,12 +920,17 @@ internal fun ModelEditorScreen(
                     )
                 }
             }
-            item("session-headers") {
-                ModelSessionHeaderSetting(mode = sessionHeaderMode, onMode = { sessionHeaderMode = it })
+            if (!isLocalProtocol) {
+                item("session-headers") {
+                    ModelSessionHeaderSetting(mode = sessionHeaderMode, onMode = { sessionHeaderMode = it })
+                }
             }
             item("delete") {
+                val resolvedDeleteLabel = deleteButtonLabel ?: stringResource(
+                    if (isLocalProtocol) Res.string.local_model_editor_delete_file else Res.string.model_editor_delete,
+                )
                 InfinityButton(
-                    text = stringResource(Res.string.model_editor_delete),
+                    text = resolvedDeleteLabel,
                     onClick = { showDeleteConfirmation = true },
                     variant = InfinityButtonVariant.DestructiveSurface,
                     size = InfinityButtonSize.Large,
@@ -1005,10 +1032,13 @@ internal fun ModelEditorScreen(
     }
 
     if (showDeleteConfirmation) {
+        val confirmTitle = deleteButtonLabel ?: stringResource(
+            if (isLocalProtocol) Res.string.local_model_editor_delete_file else Res.string.model_editor_delete,
+        )
         InfinityConfirmDialog(
             onDismissRequest = { showDeleteConfirmation = false },
             modifier = Modifier.testTag(UiTags.providerModelsEditorDeleteConfirmDialog(model.id)),
-            title = stringResource(Res.string.model_editor_delete),
+            title = confirmTitle,
             message = model.name,
             confirmText = stringResource(Res.string.shared_btn_delete),
             confirmButtonModifier = Modifier.testTag(

@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.chat.rememberMergedProviderModels
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -443,7 +445,8 @@ internal fun TheaterInspectorTabContent(
 ) {
     val palette = rememberTheaterObsidianPalette()
     val host = rememberPlatformTheaterHost()
-    val providerModels by host.providerManager.providerModels.collectAsState()
+    val persistedProviderModels by host.providerManager.providerModels.collectAsState()
+    val providerModels = rememberMergedProviderModels(persistedProviderModels)
     val activeCast = remember(snapshot.participants) {
         snapshot.participants.filterNot { it.profile().retired }
     }
@@ -645,7 +648,8 @@ internal fun TheaterInspectorPanel(
 ) {
     val palette = rememberTheaterObsidianPalette()
     val host = rememberPlatformTheaterHost()
-    val providerModels by host.providerManager.providerModels.collectAsState()
+    val persistedProviderModels by host.providerManager.providerModels.collectAsState()
+    val providerModels = rememberMergedProviderModels(persistedProviderModels)
     val activeCast = remember(snapshot.participants) {
         snapshot.participants.filterNot { it.profile().retired }
     }

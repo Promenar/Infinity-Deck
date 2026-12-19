@@ -1,6 +1,8 @@
 package com.promenar.infinity.recording
 
 import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
+import com.promenar.infinity.data.model.catalog.localRecommendationFixture
 import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.ResolvedProviderModel
@@ -12,6 +14,10 @@ import com.promenar.infinity.data.remote.protocol.StreamChunk
 import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.recording.contracts.RecordingCloudTarget
+import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
+import com.promenar.infinity.recording.contracts.RecordingTextReasoningEffort
+import com.promenar.infinity.recording.contracts.RecordingTextRequest
+import com.promenar.infinity.recording.contracts.RecordingTextResult
 import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
 import io.ktor.http.HttpStatusCode
 import io.mockk.*
@@ -68,6 +74,43 @@ class RecordingModelOutputTest {
         assertEquals(listOf("明天完成检查"), progress.actions)
     }
 
+    @Test fun localSummaryAndOverviewUseSelectedCatalogBudgets() = runBlocking {
+        val recommendations = LocalModelRecommendation.fromJson(localRecommendationFixture().readText())
+        val requests = mutableListOf<RecordingTextRequest>()
+        val gateway = object : RecordingTextProcessingGateway {
+            override fun currentCloudTarget() = null
+            override fun currentLocalTarget() = null
+            override suspend fun process(request: RecordingTextRequest, onFirstOutput: () -> Unit): RecordingTextResult {
+                requests.add(request)
+                return RecordingTextResult("<think>思考</think>会议<think>补充思考</think>摘要", request.localModelName, request.transcriptRevision)
+            }
+        }
+        val model = RecordingModel(gateway, defaultSpeakerName = { "说话人 $it" }, recommendations = { recommendations })
+        val longSession = session.copy(segments = List(5) {
+            RecordingSegment(it * 1000L, (it + 1) * 1000L, "字".repeat(300))
+        })
+        val progress = RecordingSummaryProgress(fingerprint = "test")
+        val overview = progress.copy(points = List(3) { RecordingSummaryPoint(null, "字".repeat(450), listOf(it * 1000L)) })
+        for ((index, recommendation) in recommendations.take(2).withIndex()) {
+            val points = model.summarizeBatch(longSession, progress, null, recommendation.filename, "")
+            val updated = model.advanceOverview(longSession, overview, null, recommendation.filename)
+            assertEquals(3 - index, points.cursor)
+            assertEquals(3 - index, updated.overviewCursor)
+            assertEquals("会议摘要", points.points.single().text)
+            assertEquals("会议摘要", updated.overview)
+            val limit = recommendation.defaults.recordingMaxOutputTokens
+            assertEquals(listOf(limit, limit), requests.takeLast(2).map { it.maxTokens })
+        }
+        assertTrue(requests.all { it.reasoningEffort == RecordingTextReasoningEffort.NONE && it.assistantPrefix.isEmpty() })
+    }
+
+    @Test fun residualThinkingBlocksAreRemovedAndIncompleteThinkingIsRejected() {
+        assertEquals("正文", cleanRecordingModelOutput("残留推理</think>正文"))
+        assertEquals("甲乙", cleanRecordingModelOutput("<think>推理</think>甲<THINK>另一段</THINK>乙"))
+        assertEquals("正文", cleanRecordingModelOutput("<think>外层<think>内层</think>外层</think>正文"))
+        assertEquals("", cleanRecordingModelOutput("部分正文<think>未完成"))
+    }
+
     @Test fun cloudOrganizeUsesUnboundedTokensAndLowReasoningWhileLocalKeeps208() = runBlocking {
         val localPrompts = mutableListOf<PromptRequest>()
         coEvery { anyConstructed<LocalProtocol>().sendPrompt(capture(localPrompts)) } returns flowOf(
@@ -84,7 +127,7 @@ class RecordingModelOutputTest {
             "local",
         )
         assertEquals(listOf(208, 208), localPrompts.map { it.maxTokens })
-        assertEquals(listOf(null, null), localPrompts.map { it.reasoningEffort })
+        assertEquals(listOf(ReasoningEffort.NONE, ReasoningEffort.NONE), localPrompts.map { it.reasoningEffort })
 
         val cloudPrompts = mutableListOf<PromptRequest>()
         val cloudProtocol = mockk<LlmProtocol>()

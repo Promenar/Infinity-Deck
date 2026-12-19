@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
 import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.domain.generation.CompletionReason
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,7 @@ class LocalProtocolStreamingTest {
 
         val engine = mockk<LocalInferenceEngine>()
         every { engine.mainSlot } returns MutableStateFlow(SlotState())
+        coEvery { engine.ensureMainModelLoadedByName(any()) } returns Result.success(Unit)
         every { engine.generate(capture(prompts), any()) } returns flowOf(*chunked)
 
         val protocol = LocalProtocol(engine, "qwen")
@@ -71,6 +73,7 @@ class LocalProtocolStreamingTest {
 
         val engine = mockk<LocalInferenceEngine>()
         every { engine.mainSlot } returns MutableStateFlow(SlotState())
+        coEvery { engine.ensureMainModelLoadedByName(any()) } returns Result.success(Unit)
         every { engine.generate(any(), any()) } returns flowOf(*toolOutput.chunked(5).toTypedArray())
 
         val protocol = LocalProtocol(engine, "qwen")
@@ -116,6 +119,7 @@ class LocalProtocolStreamingTest {
         val capturedPrompt = mutableListOf<String>()
         val engine = mockk<LocalInferenceEngine>()
         every { engine.mainSlot } returns MutableStateFlow(SlotState())
+        coEvery { engine.ensureMainModelLoadedByName(any()) } returns Result.success(Unit)
         every { engine.generate(capture(capturedPrompt), any()) } returns flowOf("<tool_call>not-valid-json</tool_call>")
 
         val protocol = LocalProtocol(engine, "qwen")

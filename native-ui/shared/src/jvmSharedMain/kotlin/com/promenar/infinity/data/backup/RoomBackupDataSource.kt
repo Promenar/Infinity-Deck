@@ -95,6 +95,7 @@ class RoomBackupDataSource(
     private val embeddingSpaceKey: () -> String? = { null },
     private val portraitRoot: Path? = null,
     private val validateProxySnapshot: ((ByteArray) -> Unit)? = platformProxyBackupValidator(),
+    private val recordingsRoot: Path? = null,
 ) : BackupDataSource {
     private val trustedSourceBases = trustedSourceBases.map(FileRestoreJournal::requireTrustedDirectory)
     private val restoreParent = FileRestoreJournal.requireTrustedDirectory(trustedRestoreBase)
@@ -230,6 +231,11 @@ class RoomBackupDataSource(
         portraits.forEach { path ->
             bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + Files.size(path)
             counts[BackupLayer.CORE] = counts.getValue(BackupLayer.CORE) + 1
+        }
+        if (recordingsRoot != null) {
+            val stats = RecordingBackupFiles.estimate(recordingsRoot.toFile())
+            counts[BackupLayer.RECORDINGS] = stats.entryCount
+            bytes[BackupLayer.RECORDINGS] = stats.sizeBytes
         }
         val secretValues = snapshotSecrets(pref.providerIds, BackupPackageLimits.MAX_ENTRY_BYTES)
         try {
@@ -490,6 +496,28 @@ class RoomBackupDataSource(
                 }
             }
             payload = payload.copy(tables = payload.tables + (FILE_TABLE to fileRows))
+            if (BackupLayer.RECORDINGS in layers && recordingsRoot != null) {
+                RecordingBackupFiles.scanForExport(recordingsRoot.toFile()).forEach { entry ->
+                    job.ensureActive()
+                    val newTotal = addSnapshotBytes(totalBytes, entry.sizeBytes)
+                    val target = Files.createTempFile(root, "recording-", ".bin")
+                    try {
+                        val (blob, sha256) = BackupStreams.stableCopyWithDigest(
+                            entry.file.toPath(), target, entry.sizeBytes, snapshotReadHook,
+                        )
+                        entries += BackupSourceEntry(
+                            "${RecordingBackupFiles.PREFIX}${entry.relativePath}", BackupLayer.RECORDINGS,
+                            blob, expectedSha256 = sha256,
+                        )
+                        totalBytes = newTotal
+                    } catch (error: java.util.concurrent.CancellationException) { throw error }
+                    catch (error: Exception) {
+                        if (error.backupFailureReason() == BackupFailureReason.CAPACITY_EXCEEDED) throw error
+                        Files.deleteIfExists(target)
+                        skipped += BackupSkippedItem(BackupLayer.RECORDINGS, entry.relativePath, BackupSkippedItem.REASON_FILE_UNAVAILABLE)
+                    }
+                }
+            }
             val filesMs = NANOSECONDS.toMillis(System.nanoTime() - filesStart)
             val avatarStart = System.nanoTime()
             val avatar = AvatarBackupFiles.snapshotTo(
@@ -763,6 +791,11 @@ class RoomBackupDataSource(
         if (journal.read() != null) throw BackupValidationException("存在未恢复的 restore journal，请先执行 recoverInterruptedRestore")
         validateAvatarPartition(validated)
         validatePortraitPartition(validated)
+        validateRecordingPartition(validated)
+        val recordingBlobs = validated.recordingBlobs()
+        if (recordingBlobs.isNotEmpty() && recordingsRoot == null) {
+            throw BackupValidationException("录音恢复根目录未配置")
+        }
         val imported = parseValidatedDatabase(validated)
         if (imported.tables.keys != backupTables().toSet()) throw BackupValidationException("数据库 payload 表清单不完整或包含未知表")
         validateRowsAgainstRoomSchema(imported)
@@ -931,6 +964,9 @@ class RoomBackupDataSource(
                 record.skills?.let { skillRestore!!.commit(restoreId, it) }
                 record.avatars?.let { requireAvatarRestore().commit(restoreId, it) }
                 record.portraits?.let { requirePortraitRestore().commit(restoreId, it) }
+                if (recordingBlobs.isNotEmpty()) {
+                    RecordingBackupFiles.restore(checkNotNull(recordingsRoot).toFile(), recordingBlobs)
+                }
                 preferences.commitPrepared(restoreId)
                 if (record.secretsIncluded) secrets.commitPrepared(restoreId)
                 crashHook.hit(RestoreCrashPoint.EXTERNAL_COMMITTED)
@@ -1283,6 +1319,7 @@ class RoomBackupDataSource(
         val payload = parseValidatedDatabase(validated)
         validateAvatarPartition(validated)
         validatePortraitPartition(validated)
+        validateRecordingPartition(validated)
         val layered = validated.manifest.layers != null
         // 分层合并会保留历史会话并报告不可用的助手或目录登记，其中也包括全选备份。
         validatePayload(
@@ -2632,6 +2669,28 @@ class RoomBackupDataSource(
             }
         } catch (error: java.io.IOException) {
             throw BackupValidationException("暂存立绘无法读取", error)
+        }
+    }
+
+    private fun validateRecordingPartition(validated: ValidatedBackup) {
+        val files = validated.recordingBlobs()
+        val entries = validated.manifest.entries.filter {
+            it.path.startsWith(RecordingBackupFiles.PREFIX) || it.layer == BackupLayer.RECORDINGS
+        }
+        if (entries.size != files.size ||
+            entries.map { it.path.removePrefix(RecordingBackupFiles.PREFIX) }.toSet() != files.keys ||
+            entries.isNotEmpty() && (validated.manifest.formatVersion != 3 ||
+                BackupLayer.RECORDINGS !in validated.manifest.layers.orEmpty())
+        ) throw BackupValidationException("录音分区与清单不一致")
+        entries.forEach { entry ->
+            if (entry.layer != BackupLayer.RECORDINGS || !entry.path.startsWith(RecordingBackupFiles.PREFIX)) {
+                throw BackupValidationException("录音条目层归属无效")
+            }
+            val relativePath = entry.path.removePrefix(RecordingBackupFiles.PREFIX)
+            RecordingBackupFiles.requireRelativePath(relativePath)
+            if (entry.sizeBytes != files.getValue(relativePath).size) {
+                throw BackupValidationException("录音文件大小与清单不一致")
+            }
         }
     }
 

@@ -524,6 +524,11 @@ class DesktopAppGraph private constructor(
                         },
                         cacheDirectory = { platformPaths.cacheDir },
                     ),
+                    onLocalSessionChanged = { sessionId, deleted ->
+                        workspaceServicesScope.launch(Dispatchers.IO) {
+                            runCatching { realtimeSyncCoordinator.publishLocalRecording(sessionId, deleted) }
+                        }
+                    },
                 )
             },
         )
@@ -534,6 +539,25 @@ class DesktopAppGraph private constructor(
         generationRuntime.recoverSubagents()
         wave4SysSync.startSchedules()
         realtimeSyncCoordinator.registry.attachSettingsRemoteSyncBridge(settingsRemoteSyncBridge)
+        realtimeSyncCoordinator.attachRecordingSync(
+            store = recordingRuntime.recordingStore,
+            onProjected = { states ->
+                recordingRuntime.controller.reloadFromDisk()
+                recordingRuntime.controller.updateAudioSyncStates(states)
+            },
+            ensureM4aForSync = { session ->
+                runCatching {
+                    recordingRuntime.archiveCoordinator.archiveSession(
+                        session,
+                        com.promenar.infinity.recording.contracts.RecordingArchivePolicy.KEEP_PCM,
+                    )
+                }
+                recordingRuntime.recordingStore.archiveAudio(session.id).takeIf { it.isFile && it.length() > 0L }
+            },
+            onSyncModeChanged = { mode ->
+                recordingRuntime.controller.setSyncMode(mode)
+            },
+        )
         workspaceServicesScope.launch {
             launch {
                 settingsRemoteSyncBridge.changes("settings/language").collect {

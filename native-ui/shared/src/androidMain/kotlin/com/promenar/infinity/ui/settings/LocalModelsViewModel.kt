@@ -7,9 +7,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.local.inference.*
+import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
+import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
+import com.promenar.infinity.data.model.params.ReasoningEffort
+import com.promenar.infinity.data.remote.protocol.LocalProtocol
+import com.promenar.infinity.data.remote.protocol.PromptRequest
+import com.promenar.infinity.data.remote.protocol.ProtocolMessage
+import com.promenar.infinity.data.remote.protocol.StreamChunk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -17,6 +26,14 @@ import kotlinx.coroutines.sync.withLock
 import com.promenar.infinity.R
 import kotlinx.coroutines.launch
 import java.io.File
+
+internal data class LocalModelTestState(
+    val fileName: String,
+    val running: Boolean = false,
+    val success: Boolean = false,
+    val latencyMs: Long? = null,
+    val message: String = "",
+)
 
 class LocalModelsViewModel internal constructor(
     application: Application,
@@ -33,13 +50,24 @@ class LocalModelsViewModel internal constructor(
     private val installer = app.recordings.recommendedModel
     private val revisions = LocalModelRevisionStore(appContext)
     private val slotStore = LocalModelSlotStore(appContext)
+    private val overrideStore = app.localModelOverrideStore
     private val edits = Mutex()
+    private var testJob: Job? = null
     private val _pinnedRevision = MutableStateFlow(revisions.read())
     internal val pinnedRevision = _pinnedRevision.asStateFlow()
     private val _savedSlotPaths = MutableStateFlow(slotStore.readAllSlotPaths())
     internal val savedSlotPaths = _savedSlotPaths.asStateFlow()
     private val _modelError = MutableStateFlow<Int?>(null)
     internal val modelError = _modelError.asStateFlow()
+
+    val overrides: StateFlow<Map<String, LocalModelOverride>> = overrideStore.overrides
+    val preferredRecordingModel: StateFlow<String?> = overrideStore.preferredRecordingModel
+    val recommendations: StateFlow<List<LocalModelRecommendation>> = ModelCatalogRuntime.localRecommendationsFlow
+    val downloadsState: StateFlow<Map<String, ModelDownloader.DownloadState>> = installer.downloadsState
+    private val _isRefreshingCatalog = MutableStateFlow(false)
+    val isRefreshingCatalog: StateFlow<Boolean> = _isRefreshingCatalog.asStateFlow()
+    private val _testState = MutableStateFlow<LocalModelTestState?>(null)
+    internal val testState: StateFlow<LocalModelTestState?> = _testState.asStateFlow()
 
 
     val mainSlot: StateFlow<SlotState> = engine.mainSlot
@@ -77,6 +105,34 @@ class LocalModelsViewModel internal constructor(
                 if (download?.error != null) _modelError.value = R.string.local_models_download_failed
             }
         }
+        viewModelScope.launch {
+            installer.downloadsState.collect { downloads ->
+                if (downloads.values.any { it.isComplete }) {
+                    val catalog = recommendations.value
+                    downloads.values.filter { it.isComplete }.forEach { done ->
+                        findRecommendationByFilename(catalog, done.fileName)?.let { rec ->
+                            overrideStore.seedIfAbsent(
+                                rec.filename,
+                                LocalModelOverride(
+                                    fileName = rec.filename,
+                                    displayName = rec.displayName,
+                                    type = rec.defaults.type,
+                                    contextLength = rec.defaults.contextTokens,
+                                    maxOutputTokens = rec.defaults.outputTokens,
+                                    capabilities = rec.defaults.capabilities,
+                                    enabled = true,
+                                    catalogId = rec.id,
+                                ),
+                            )
+                        }
+                    }
+                    refreshModelList()
+                }
+                if (downloads.values.any { it.error != null }) {
+                    _modelError.value = R.string.local_models_download_failed
+                }
+            }
+        }
     }
 
     fun refreshModelList() {
@@ -109,6 +165,7 @@ class LocalModelsViewModel internal constructor(
                     .filter { it.second.value.modelPath == filePath }
                     .forEach { engine.unloadModel(it.first) }
                 storageManager.deleteModel(filePath).onSuccess {
+                    overrideStore.remove(File(filePath).name)
                     slotStore.clearModelPath(filePath)
                     _savedSlotPaths.value = slotStore.readAllSlotPaths()
                     refreshModelList()
@@ -156,6 +213,137 @@ class LocalModelsViewModel internal constructor(
     internal fun installRecordingModel() {
         _modelError.value = null
         installer.start()
+    }
+
+    internal fun downloadRecommendation(recommendation: LocalModelRecommendation) {
+        _modelError.value = null
+        installer.start(recommendation)
+    }
+
+    internal fun cancelRecommendationDownload(recommendationId: String) {
+        installer.pause(recommendationId)
+    }
+
+    internal fun isRecommendationInstalled(recommendation: LocalModelRecommendation): Boolean =
+        installer.installed(recommendation)
+
+    fun refreshCatalog() {
+        if (_isRefreshingCatalog.value) return
+        viewModelScope.launch(ioDispatcher) {
+            _isRefreshingCatalog.value = true
+            try {
+                runCatching { app.modelCatalogUpdater.refresh(force = true) }
+            } finally {
+                _isRefreshingCatalog.value = false
+            }
+        }
+    }
+
+    fun setModelEnabled(fileName: String, enabled: Boolean) {
+        overrideStore.setEnabled(fileName, enabled)
+    }
+
+    fun updateModelOverride(override: LocalModelOverride) {
+        overrideStore.upsert(override)
+    }
+
+    fun setPreferredRecordingModel(fileName: String?) {
+        overrideStore.setPreferredRecordingModel(fileName)
+    }
+
+    internal fun testLocalModel(stored: StoredModel) {
+        testJob?.cancel()
+        val fileName = stored.fileName
+        testJob = viewModelScope.launch(ioDispatcher) {
+            _testState.value = LocalModelTestState(fileName = fileName, running = true)
+            val startedAt = System.currentTimeMillis()
+            try {
+                val ov = overrideStore.get(fileName)
+                val info = buildLocalModelInfo(
+                    stored = stored,
+                    override = ov,
+                    loadedSlot = mainSlot.value,
+                    localInferenceAvailable = true,
+                    localModelsEnabled = true,
+                )
+                when (info.type) {
+                    "embedding" -> {
+                        engine.loadModel(SlotType.EMBEDDING, stored.filePath).getOrThrow()
+                        val vec = engine.embed("hello").getOrThrow()
+                        val elapsed = System.currentTimeMillis() - startedAt
+                        _testState.value = LocalModelTestState(
+                            fileName = fileName,
+                            running = false,
+                            success = true,
+                            latencyMs = elapsed,
+                            message = "${vec.size}D (${elapsed}ms)",
+                        )
+                    }
+                    "rerank" -> {
+                        engine.loadModel(SlotType.RERANK, stored.filePath).getOrThrow()
+                        val scores = engine.rerank("hello", listOf("hello world", "unrelated")).getOrThrow()
+                        val elapsed = System.currentTimeMillis() - startedAt
+                        _testState.value = LocalModelTestState(
+                            fileName = fileName,
+                            running = false,
+                            success = true,
+                            latencyMs = elapsed,
+                            message = "${scores.size} 条 (${elapsed}ms)",
+                        )
+                    }
+                    else -> {
+                        engine.ensureMainModelLoaded(stored.filePath).getOrThrow()
+                        val protocol = LocalProtocol(
+                            engine = engine,
+                            modelName = fileName,
+                            localReasoning = mainSlot.value.localReasoning,
+                            modelReasoningConfig = ov?.reasoningConfig,
+                        )
+                        val reply = StringBuilder()
+                        protocol.sendPrompt(
+                            PromptRequest(
+                                model = fileName,
+                                messages = listOf(ProtocolMessage("user", "Reply with OK.")),
+                                stream = true,
+                                maxTokens = 16,
+                                reasoningEffort = ReasoningEffort.NONE,
+                            ),
+                        ).collect { chunk ->
+                            if (chunk is StreamChunk.TextDelta) reply.append(chunk.content)
+                        }
+                        val elapsed = System.currentTimeMillis() - startedAt
+                        val preview = reply.toString().trim().take(48)
+                        _testState.value = LocalModelTestState(
+                            fileName = fileName,
+                            running = false,
+                            success = true,
+                            latencyMs = elapsed,
+                            message = if (preview.isNotEmpty()) "$preview (${elapsed}ms)" else "${elapsed}ms",
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                _testState.value = null
+                throw cancelled
+            } catch (error: Exception) {
+                _testState.value = LocalModelTestState(
+                    fileName = fileName,
+                    running = false,
+                    success = false,
+                    message = error.message ?: "测试失败",
+                )
+            }
+        }
+    }
+
+    fun cancelTestLocalModel() {
+        testJob?.cancel()
+        testJob = null
+        _testState.value = null
+    }
+
+    fun clearTestState() {
+        _testState.value = null
     }
 
     internal fun toggleRevision(path: String) {

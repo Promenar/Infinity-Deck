@@ -8,14 +8,25 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.backup.BackupStartupState
+import com.promenar.infinity.data.local.inference.ModelStorageManager
 import com.promenar.infinity.data.local.inference.RecordingModelInstaller
+import com.promenar.infinity.data.local.inference.SlotType
+import com.promenar.infinity.data.local.inference.buildLocalModelInfo
 import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.catalog.LocalModelPurpose
+import com.promenar.infinity.data.model.catalog.LocalModelTier
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
+import com.promenar.infinity.data.model.catalog.ModelWorkload
+import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
+import com.promenar.infinity.platform.PlatformFormatters
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.protocol.LocalProtocol
+import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.host.InfinityRecordingHotwordDocumentReader
 import com.promenar.infinity.recording.host.InfinityRecordingHotwordKnowledgeSource
 import com.promenar.infinity.recording.host.InfinityRecordingLogger
 import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
+import com.promenar.infinity.ui.settings.supportsAssignment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -80,8 +91,8 @@ internal fun RecordingController(
     },
     archiveCoordinator: RecordingAudioArchiveCoordinator? = null,
     captureResilience: RecordingCaptureResilienceBridge? = null,
+    store: RecordingStore = RecordingStore(app),
 ): RecordingController {
-    val store = RecordingStore(app)
     val captureRuntime = runCatching { AndroidRecordingCaptureRegistry.forContext(app) }.getOrNull()
     val resolvedResilience = captureResilience ?: captureRuntime?.let { AndroidRecordingCaptureResilienceBridge(it, io) }
     return RecordingController(
@@ -139,7 +150,76 @@ internal fun RecordingController(
             },
             cacheDirectory = { app.cacheDir },
         ),
+        onLocalSessionChanged = { sessionId, deleted -> app.publishLocalRecordingChange(sessionId, deleted) },
+        listLocalModelOptions = { listAndroidRecordingLocalModelOptions(app) },
+        readPreferredLocalModel = { runCatching { app.localModelOverrideStore.preferredRecordingModel.value }.getOrNull() },
+        writePreferredLocalModel = { fileName ->
+            runCatching { app.localModelOverrideStore.setPreferredRecordingModel(fileName) }
+        },
     )
+}
+
+internal fun listAndroidRecordingLocalModelOptions(app: InfinityApplication): List<RecordingLocalModelOption> {
+    if (!runCatching { app.localInferenceRuntimeGate.isAvailable }.getOrDefault(false)) return emptyList()
+    val overrides = runCatching { app.localModelOverrideStore.overrides.value }.getOrDefault(emptyMap())
+    val mainSlot = runCatching { app.localInferenceEngine.mainSlot.value }.getOrNull()
+    val catalog = ModelCatalogRuntime.localRecommendations
+    val stored = runCatching { ModelStorageManager(app).listModelsSnapshot() }.getOrDefault(emptyList())
+    return stored.mapNotNull { model ->
+        val ov = overrides[model.fileName]
+        if (!model.supportsAssignment(SlotType.MAIN, ov)) return@mapNotNull null
+        val info = buildLocalModelInfo(
+            stored = model,
+            override = ov,
+            loadedSlot = mainSlot,
+            localInferenceAvailable = true,
+            localModelsEnabled = true,
+        )
+        if (info.providerMetadata?.workload != ModelWorkload.GENERATIVE_TEXT) return@mapNotNull null
+        val rec = findRecommendationByFilename(catalog, model.fileName)
+        val badge = when {
+            rec != null && (LocalModelPurpose.CHAT in rec.purposes || LocalModelPurpose.RECORDING_ORGANIZE in rec.purposes) ->
+                if (rec.tier == LocalModelTier.BALANCED) RecordingLocalModelBadge.RECOMMENDED else RecordingLocalModelBadge.LIGHT
+            else -> RecordingLocalModelBadge.IMPORTED
+        }
+        val subtitleSegments = buildList {
+            add(PlatformFormatters.formatFileSize(model.sizeBytes))
+            model.quantization.takeIf { it.isNotBlank() && it != "Unknown" }?.let(::add)
+            add(if (info.type == "reasoning") "对话 / 推理" else "对话")
+        }
+        RecordingLocalModelOption(
+            fileName = model.fileName,
+            displayName = info.name,
+            subtitleSegments = subtitleSegments,
+            badge = badge,
+        )
+    }
+}
+
+internal fun resolveAndroidRecordingLocalTarget(app: InfinityApplication): RecordingLocalTarget? {
+    if (!app.localInferenceRuntimeGate.isAvailable) return null
+    val enabled = app.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)
+        .getBoolean("local_models_enabled", false)
+    if (!enabled) return null
+    val mainSlot = app.localInferenceEngine.mainSlot.value
+    val overrides = app.localModelOverrideStore.overrides.value
+    val stored = runCatching { ModelStorageManager(app).listModelsSnapshot() }.getOrDefault(emptyList())
+    val chatCandidates = stored.filter { model ->
+        val ov = overrides[model.fileName]
+        model.supportsAssignment(SlotType.MAIN, ov) && (ov?.enabled ?: true) &&
+            buildLocalModelInfo(model, ov, mainSlot, localInferenceAvailable = true, localModelsEnabled = true)
+                .providerMetadata?.workload == ModelWorkload.GENERATIVE_TEXT
+    }
+    val preferredName = app.localModelOverrideStore.preferredRecordingModel.value
+    if (!preferredName.isNullOrBlank()) {
+        chatCandidates.firstOrNull { it.fileName.equals(preferredName, ignoreCase = true) }?.let {
+            return RecordingLocalTarget(it.fileName, it.filePath)
+        }
+    }
+    if (mainSlot.isLoaded && mainSlot.modelName.isNotBlank()) {
+        return RecordingLocalTarget(mainSlot.modelName, mainSlot.modelPath.orEmpty())
+    }
+    return chatCandidates.firstOrNull()?.let { RecordingLocalTarget(it.fileName, it.filePath) }
 }
 
 internal fun RecordingModel(app: InfinityApplication): RecordingModel = RecordingModel(
@@ -157,6 +237,7 @@ internal fun RecordingModel(app: InfinityApplication): RecordingModel = Recordin
         cloudProtocol = { app.createRoutedModelProtocol(it) },
         localProtocol = { name, prefix -> LocalProtocol(app.localInferenceEngine, name, assistantPrefix = prefix) },
         logger = InfinityRecordingLogger,
+        localTargetResolver = { resolveAndroidRecordingLocalTarget(app) },
     ),
     defaultSpeakerName = { app.getString(R.string.recording_speaker_default, it) },
     logger = InfinityRecordingLogger,

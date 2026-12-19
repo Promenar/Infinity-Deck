@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -264,6 +265,8 @@ import com.promenar.infinity.resources.recording_no_organized
 import com.promenar.infinity.resources.recording_organize_history_failed
 import com.promenar.infinity.resources.recording_organize_history_running
 import com.promenar.infinity.resources.recording_organized
+import com.promenar.infinity.resources.recording_audio_syncing
+import com.promenar.infinity.resources.recording_audio_text_only
 import com.promenar.infinity.resources.recording_original_audio
 import com.promenar.infinity.resources.recording_output_language
 import com.promenar.infinity.resources.recording_pause
@@ -2087,7 +2090,10 @@ private fun WorkspaceRecorder(
                 }
             }
         } else {
-            val canPlay = current.audioBytes > 0 && !current.captureRollbackPending
+            val audioSyncState = view.state.audioSyncStates[current.id]
+            val isAudioSyncing = audioSyncState == RecordingAudioSyncState.SYNCING
+            val isAudioTextOnly = audioSyncState == RecordingAudioSyncState.TEXT_ONLY
+            val canPlay = current.audioBytes > 0 && !current.captureRollbackPending && !isAudioSyncing && !isAudioTextOnly
             val hasMultiSpeakers = speakerSpans.isNotEmpty()
             val speakerTints = (0 until 6).map { recordingSpeakerTint(it) }
             val currentPosition = view.positionMs.coerceIn(0f, current.durationMs.toFloat())
@@ -2130,6 +2136,8 @@ private fun WorkspaceRecorder(
                     )
                     val status: StringResource = when {
                         activeScrubMs != null -> Res.string.recording_waveform_scrub_status
+                        isAudioSyncing -> Res.string.recording_audio_syncing
+                        isAudioTextOnly -> Res.string.recording_audio_text_only
                         view.playing -> Res.string.recording_playing_source
                         current.phase == RecordingPhase.Interrupted -> Res.string.recording_ui_interrupted
                         else -> Res.string.recording_original_audio
@@ -2137,7 +2145,11 @@ private fun WorkspaceRecorder(
                     Text(
                         stringResource(status),
                         style = InfinityTypography.labelSmall,
-                        color = if (activeScrubMs != null) scheme.primary.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
+                        color = when {
+                            activeScrubMs != null -> scheme.primary.copy(alpha = 0.85f)
+                            isAudioSyncing -> scheme.primary
+                            else -> scheme.onSurfaceVariant
+                        },
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -2271,11 +2283,14 @@ private fun WorkspaceRecorder(
                             val level = view.playbackEnvelope.getOrNull((progress * view.playbackEnvelope.size).toInt()) ?: 0f
                             val half = 1.dp.toPx() + level * waveHeight * 0.43f
                             val played = progress <= activeFraction
-                            val barColor = if (hasMultiSpeakers) {
+                            val barColor = if (isAudioTextOnly) {
+                                scheme.onSurfaceVariant.copy(alpha = 0.32f)
+                            } else if (hasMultiSpeakers) {
                                 val sp = speakerSpans.firstOrNull { progress >= it.startFraction && progress <= it.endFraction }
                                 if (sp != null) {
                                     val tint = speakerTints[Math.floorMod(sp.speakerId, speakerTints.size)]
                                     when {
+                                        isAudioSyncing -> tint.copy(alpha = 0.58f)
                                         !showProgressContrast -> tint.copy(alpha = 0.82f)
                                         played -> tint
                                         else -> tint.copy(alpha = 0.36f)
@@ -2284,7 +2299,11 @@ private fun WorkspaceRecorder(
                                     if (showProgressContrast && played) elapsedColor.copy(alpha = 0.55f) else pendingColor.copy(alpha = 0.55f)
                                 }
                             } else {
-                                if (played) elapsedColor else pendingColor
+                                when {
+                                    isAudioSyncing -> pendingColor.copy(alpha = 0.6f)
+                                    played -> elapsedColor
+                                    else -> pendingColor
+                                }
                             }
                             drawLine(
                                 barColor,
@@ -2350,16 +2369,44 @@ private fun WorkspaceRecorder(
                         onPlaybackSpeedChange(nextRecordingPlaybackSpeed(view.playbackSpeed))
                     },
                 )
-                InfinityIconButton(
-                    icon = if (view.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = stringResource(if (view.playing) Res.string.recording_pause else Res.string.recording_play),
-                    onClick = {
-                        haptics.perform(if (view.playing) InfinityHapticEvent.TOGGLE_OFF else InfinityHapticEvent.TOGGLE_ON)
-                        onPlay()
-                    },
-                    variant = InfinityIconButtonVariant.Surface,
-                    enabled = canPlay,
-                )
+                when {
+                    isAudioSyncing -> {
+                        val syncingLabel = stringResource(Res.string.recording_audio_syncing)
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.surfaceContainerHighest.copy(alpha = 0.95f),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .semantics { contentDescription = syncingLabel },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                InfinityCircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = scheme.primary,
+                                    trackColor = scheme.primary.copy(alpha = 0.22f),
+                                )
+                            }
+                        }
+                    }
+                    isAudioTextOnly -> InfinityIconButton(
+                        icon = Icons.Rounded.CloudOff,
+                        contentDescription = stringResource(Res.string.recording_audio_text_only),
+                        onClick = {},
+                        variant = InfinityIconButtonVariant.Surface,
+                        enabled = false,
+                    )
+                    else -> InfinityIconButton(
+                        icon = if (view.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(if (view.playing) Res.string.recording_pause else Res.string.recording_play),
+                        onClick = {
+                            haptics.perform(if (view.playing) InfinityHapticEvent.TOGGLE_OFF else InfinityHapticEvent.TOGGLE_ON)
+                            onPlay()
+                        },
+                        variant = InfinityIconButtonVariant.Surface,
+                        enabled = canPlay,
+                    )
+                }
             }
         }
     }
@@ -3351,10 +3398,16 @@ private fun RecordingWorkspaceHistory(
                         RecordingOrganizeHistoryBadge.Failed -> stringResource(Res.string.recording_organize_history_failed)
                         null -> null
                     }
+                    val audioSyncLabel = when (state.audioSyncStates[item.id]) {
+                        RecordingAudioSyncState.SYNCING -> stringResource(Res.string.recording_audio_syncing)
+                        RecordingAudioSyncState.TEXT_ONLY -> stringResource(Res.string.recording_audio_text_only)
+                        else -> null
+                    }
                     val subtitleSegments = buildList {
                         add(timeFormat.format(Date(item.createdAt)))
                         add(conditionLabel)
                         if (organizeBadgeLabel != null) add(organizeBadgeLabel)
+                        if (audioSyncLabel != null) add(audioSyncLabel)
                     }
                     val canSelect = item.id in matching
                     val marked = item.id in selected

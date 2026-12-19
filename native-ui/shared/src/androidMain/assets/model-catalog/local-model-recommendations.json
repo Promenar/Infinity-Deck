@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-19",
+  "recommendations": [
+    {
+      "id": "qwen3.5-2b-q4_k_m",
+      "displayName": "Qwen3.5-2B",
+      "family": "qwen",
+      "purposes": ["recording_organize", "chat"],
+      "tier": "balanced",
+      "minRamGb": 8,
+      "minEngineBuild": 12076,
+      "quantization": "Q4_K_M",
+      "format": "GGUF",
+      "filename": "Qwen3.5-2B-Q4_K_M-f6d5376.gguf",
+      "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+      "bytes": 1280835840,
+      "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+      "license": "Apache-2.0",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
+      "fallbackUrls": ["https://hf-mirror.com/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf"],
+      "defaults": {
+        "workload": "GENERATIVE_TEXT",
+        "type": "reasoning",
+        "contextTokens": 32768,
+        "outputTokens": 4096,
+        "capabilities": ["chat", "reasoning", "toolcalling"],
+        "recordingBatchCharBudget": 1050,
+        "recordingOverviewCharBudget": 1400,
+        "recordingMaxOutputTokens": 384
+      }
+    },
+    {
+      "id": "qwen3.5-0.8b-q4_k_m",
+      "displayName": "Qwen3.5-0.8B",
+      "family": "qwen",
+      "purposes": ["recording_organize", "chat"],
+      "tier": "light",
+      "minRamGb": 6,
+      "minEngineBuild": 12076,
+      "quantization": "Q4_K_M",
+      "format": "GGUF",
+      "filename": "Qwen3.5-0.8B-Q4_K_M-6ab4614.gguf",
+      "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+      "bytes": 532517120,
+      "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+      "license": "Apache-2.0",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf",
+      "fallbackUrls": ["https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf"],
+      "defaults": {
+        "workload": "GENERATIVE_TEXT",
+        "type": "reasoning",
+        "contextTokens": 32768,
+        "outputTokens": 4096,
+        "capabilities": ["chat", "reasoning", "toolcalling"],
+        "recordingBatchCharBudget": 640,
+        "recordingOverviewCharBudget": 960,
+        "recordingMaxOutputTokens": 256
+      }
+    },
+    {
+      "id": "bge-small-zh-v1.5-f16",
+      "displayName": "bge-small-zh-v1.5",
+      "family": null,
+      "purposes": ["embedding"],
+      "tier": "light",
+      "minRamGb": 4,
+      "minEngineBuild": 12076,
+      "quantization": "F16",
+      "format": "GGUF",
+      "filename": "bge-small-zh-v1.5-f16-5bf683e.gguf",
+      "revision": "5bf683e6a1bd454bbb60ba051088c50731d63fcb",
+      "bytes": 47886240,
+      "sha256": "ab9b81d9cd329c712eee379cf0068eabe6a5e2a01d0def61535eba9384085e2c",
+      "license": "MIT",
+      "url": "https://huggingface.co/CompendiumLabs/bge-small-zh-v1.5-gguf/resolve/5bf683e6a1bd454bbb60ba051088c50731d63fcb/bge-small-zh-v1.5-f16.gguf",
+      "fallbackUrls": ["https://hf-mirror.com/CompendiumLabs/bge-small-zh-v1.5-gguf/resolve/5bf683e6a1bd454bbb60ba051088c50731d63fcb/bge-small-zh-v1.5-f16.gguf"],
+      "defaults": {
+        "workload": "EMBEDDING",
+        "type": "embedding",
+        "contextTokens": 512,
+        "outputTokens": 0,
+        "capabilities": ["embedding"]
+      }
+    },
+    {
+      "id": "bge-reranker-v2-m3-q4_k_m",
+      "displayName": "bge-reranker-v2-m3",
+      "family": null,
+      "purposes": ["rerank"],
+      "tier": "balanced",
+      "minRamGb": 6,
+      "minEngineBuild": 12076,
+      "quantization": "Q4_K_M",
+      "format": "GGUF",
+      "filename": "bge-reranker-v2-m3-Q4_K_M-3093af0.gguf",
+      "revision": "3093af03b1a635e67b084b1d8c03c5f5e020fd05",
+      "bytes": 438376864,
+      "sha256": "e186a244ed455b4ab66ec64339ce7427a6ae13f5c0b5e544de96e50f0f8b3673",
+      "license": "Apache-2.0",
+      "url": "https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q4_K_M.gguf",
+      "fallbackUrls": ["https://hf-mirror.com/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q4_K_M.gguf"],
+      "defaults": {
+        "workload": "RERANK",
+        "type": "rerank",
+        "contextTokens": 8192,
+        "outputTokens": 0,
+        "capabilities": ["rerank"]
+      }
+    }
+  ]
+}

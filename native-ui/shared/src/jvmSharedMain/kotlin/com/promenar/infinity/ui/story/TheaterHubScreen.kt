@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.chat.rememberMergedProviderModels
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -270,7 +272,8 @@ internal fun TheaterHubScreen(
     val host = rememberPlatformTheaterHost()
     val vm: TheaterHubViewModel = viewModel(factory = TheaterHubViewModel.factory(host))
     val state by vm.uiState.collectAsState()
-    val providerModels by host.providerManager.providerModels.collectAsState()
+    val persistedProviderModels by host.providerManager.providerModels.collectAsState()
+    val providerModels = rememberMergedProviderModels(persistedProviderModels)
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
 

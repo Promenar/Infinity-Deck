@@ -17,10 +17,10 @@ enum class BackupContent {
 
 @Serializable
 enum class BackupLayer {
-    CORE, KNOWLEDGE, SESSIONS, WORKSPACE_FILES, SECRETS;
+    CORE, KNOWLEDGE, SESSIONS, WORKSPACE_FILES, SECRETS, RECORDINGS;
     companion object {
-        val DEFAULT = setOf(CORE, KNOWLEDGE, SESSIONS)
-        val OPTIONAL = setOf(KNOWLEDGE, SESSIONS, WORKSPACE_FILES, SECRETS)
+        val DEFAULT = setOf(CORE, KNOWLEDGE, SESSIONS, RECORDINGS)
+        val OPTIONAL = setOf(KNOWLEDGE, SESSIONS, WORKSPACE_FILES, SECRETS, RECORDINGS)
     }
 }
 
@@ -127,6 +127,9 @@ class ValidatedBackup(
 
     internal fun portraitBlobs() = portraits.mapValues { BackupBlob.Bytes(it.value) } +
         blobs.filterKeys { it.startsWith(PortraitBackupFiles.PREFIX) }.mapKeys { it.key.removePrefix(PortraitBackupFiles.PREFIX) }
+
+    internal fun recordingBlobs() =
+        blobs.filterKeys { it.startsWith(RecordingBackupFiles.PREFIX) }.mapKeys { it.key.removePrefix(RecordingBackupFiles.PREFIX) }
 
     internal fun beginConsumption() {
         if (!consumed.compareAndSet(false, true)) throw BackupValidationException("ValidatedBackup 已被消费")

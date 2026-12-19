@@ -54,18 +54,45 @@ class ModelDownloader internal constructor(
         call?.cancel()
     }
 
+    /** 每个安装任务独立持有取消状态，同时复用连接池与客户端配置。 */
+    internal fun forIndependentDownload(): ModelDownloader = ModelDownloader(modelsDir, client)
+
     suspend fun download(
         url: String,
         fileName: String,
         expectedSha256: String? = null,
         expectedBytes: Long? = null,
         onProgress: (Float) -> Unit = {},
+    ): Result<StoredModel> = downloadWithFallback(listOf(url), fileName, expectedSha256, expectedBytes, onProgress)
+
+    suspend fun downloadWithFallback(
+        urls: List<String>,
+        fileName: String,
+        expectedSha256: String? = null,
+        expectedBytes: Long? = null,
+        onProgress: (Float) -> Unit = {},
     ): Result<StoredModel> = withContext(Dispatchers.IO) {
         if (!fileName.endsWith(".gguf", ignoreCase = true)) return@withContext Result.failure(IllegalArgumentException("模型须为 GGUF 文件"))
-        downloadFile(url, fileName, modelsDir, expectedSha256, expectedBytes,
-            validate = { GgufParser.parse(it.absolutePath) },
-            onProgress = { done, total -> if (total > 0) onProgress(done.toFloat() / total) },
-        ).map(::buildStoredModel)
+        if (urls.isEmpty()) return@withContext Result.failure(IllegalArgumentException("模型下载地址为空"))
+        cancelled = false
+        var failure: Throwable = IOException("模型下载失败")
+        for (url in urls.distinct()) {
+            currentCoroutineContext().ensureActive()
+            if (cancelled) return@withContext Result.failure(CancellationException("下载已取消"))
+            val result = downloadFileInternal(url, fileName, modelsDir, expectedSha256, expectedBytes,
+                validate = { GgufParser.parse(it.absolutePath) },
+                onProgress = { done, total -> if (total > 0) onProgress(done.toFloat() / total) },
+            )
+            val error = result.exceptionOrNull()
+            if (error == null) return@withContext result.map(::buildStoredModel)
+            if (cancelled) return@withContext Result.failure(CancellationException("下载已取消"))
+            if (error !is IOException) return@withContext Result.failure(error)
+            if (error is ModelDownloadIntegrityException && File(modelsDir, "$fileName.part").exists()) {
+                return@withContext Result.failure(error)
+            }
+            failure = error
+        }
+        Result.failure(failure)
     }
 
     /** 普通文件下载与 GGUF 共用断点续传；取消和网络中断保留 part。 */
@@ -79,10 +106,24 @@ class ModelDownloader internal constructor(
         onProgress: (Long, Long) -> Unit = { _, _ -> },
     ): Result<File> = withContext(Dispatchers.IO) {
         cancelled = false
+        downloadFileInternal(url, fileName, directory, expectedSha256, expectedBytes, validate, onProgress)
+    }
+
+    private suspend fun downloadFileInternal(
+        url: String,
+        fileName: String,
+        directory: File,
+        expectedSha256: String?,
+        expectedBytes: Long?,
+        validate: (File) -> Unit,
+        onProgress: (Long, Long) -> Unit,
+    ): Result<File> {
         var tempFile: File? = null
-        try {
-            require(fileName.isNotBlank() && fileName == File(fileName).name && fileName !in setOf(".", ".."))
-            check(directory.isDirectory || directory.mkdirs())
+        return try {
+            require(fileName.isNotBlank() && fileName == File(fileName).name &&
+                fileName !in setOf(".", "..") && '\\' !in fileName && '\u0000' !in fileName)
+            if (!directory.isDirectory) directory.mkdirs()
+            check(directory.isDirectory) { "无法创建模型下载目录" }
             val destination = File(directory, fileName)
             val partial = File(directory, "$fileName.part")
             tempFile = partial
@@ -121,9 +162,11 @@ class ModelDownloader internal constructor(
                     if (!destination.delete()) throw e
                     false
                 }
-                if (valid) return@withContext Result.success(destination)
+                if (valid) return Result.success(destination)
             }
-            if (expectedBytes != null && partial.length() > expectedBytes) partial.delete()
+            if (expectedBytes != null && partial.length() > expectedBytes && !partial.delete()) {
+                throw ModelDownloadIntegrityException("无法清除超出预期大小的模型文件")
+            }
             var start = partial.length()
             if (expectedBytes == null || start != expectedBytes) {
                 checkActive()

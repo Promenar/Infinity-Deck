@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.135.0-beta] - 2026-12-19
+
+- **热更新本地推荐模型目录、统一本地模型管理与全站按需调用（Android 侧载版）**：
+  - **ECDSA P-256 签名目录热更新与 Qwen3.5 双档升级**：新增 `scripts/model-catalog/local-model-recommendations.json` 与 `build-published-catalog.py` 扩展（`schemaVersion = 3` 可选顶层 `localRecommendations` + 离线内置资产兜底），预置 4 款经实测 SHA-256 校验的 GGUF 推荐模型（`Qwen3.5-2B-Q4_K_M` 均衡推荐 / `Qwen3.5-0.8B-Q4_K_M` 轻量 / `bge-small-zh-v1.5-f16` 向量 / `bge-reranker-v2-m3-Q4_K_M` 重排），支持 HuggingFace 主源 + `hf-mirror.com` 自动回退与断点续传；同步将本地模型分类去耦合为通用 `全部 / 对话 / 向量 / 重排`，并放开 `录音设置 → 端侧整理模型` 选择本机全部已下载或用户导入的对话/推理 GGUF 模型。
+  - **本地模型统一编辑页与全站按需自动载入**：重建 `LocalModelsScreen`（本地推理引擎 / 本机模型 / 推荐下载 / 运行槽位）并通过 `InfinityPageStack` 直接复用 `ModelEditorScreen(ProtocolType.Local)` 支持自定义显示名称、模型分类、上下文/输出上限、能力标签、思考控制、本地文件信息、`设为录音整理默认模型` 开关与一键端侧测速；新增设备本地 `LocalModelOverrideStore` 与 `LocalInferenceEngine.ensureMainModelLoadedByName`，已启用的本地对话/推理模型同步出现在对话、智能体、剧场与默认模型选择器中并在首次生成时按需自动载入；在 `提供商管理` 顶部新增不可删除的内置「本地推理」入口，修复 `ChatReasoningControl` 对内置 `local::*` 思考胶囊的解析。
+- **录音记录跨设备局域网实时同步与常规加密备份（Android + macOS 双端共享）**：
+  - **实时文本秒同步与 128 MiB 流式 M4A CAS 传输**：新增 `SyncDomain.RECORDING(11)`、`RecordingDomainApplier` 与 `RecordingRemoteSyncBridge`，完成或暂停的录音（`transcript.json`、`envelope.json` 与墓碑删除）经局域网实时同步即时投影至双端 `RecordingController` 无需重启；在既有 mTLS CAS 通道按 `recording:<uuid>/audio.m4a` 扩展 128 MiB 专属上限与严格文件名白名单，无损惰性压制并按需流式拉取 `48kbps` AAC-LC M4A 压缩音频（不改本机原音）。
+  - **同步模式控制、零跳变音频态与加密备份录音层**：跨设备同步设置卡新增单行「同步录音记录」（`文本与 M4A` 默认 / `仅同步文本` / `关闭`），录音详情页以 `ΔH = 0dp` 原地呈现「音频同步中 / 仅同步文本」态；新增 `BackupLayer.RECORDINGS`（默认勾选）并打通 Android / macOS 加密备份导出、预览估算、整机扫码迁移与恢复闭环；全量通过 L2 侧载回归门禁（目录单测 17/17、全量静态检查、`:shared:testAndroidHostTest` 12,834 项、`:app:testSideloadDebugUnitTest`、`:shared:desktopTest` + `:desktopApp:test`、91 类 997 项并行截图与 `:app:lintSideloadDebug`）。
+
 ## [0.134.0-beta] - 2026-12-19
 
 - **离线录音切句调优、整理稿去时间戳与顶部波形交互式逐字稿预览（Android + macOS 双端共享）**：

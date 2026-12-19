@@ -99,7 +99,7 @@ class LanAddressPolicyTest {
         assertTrue(LamportVersion(1, second, Long.MAX_VALUE) < LamportVersion(2, first, 0))
         assertTrue(LamportVersion(2, first, Long.MAX_VALUE) < LamportVersion(2, second, 0))
         assertTrue(LamportVersion(2, second, 0) < LamportVersion(2, second, 1))
-        assertEquals((1..10).toList(), SyncDomain.entries.map { it.code })
+        assertEquals((1..11).toList(), SyncDomain.entries.map { it.code })
         assertEquals((0..6).toList(), PeerTrustState.entries.map { it.code })
         assertEquals(listOf(1, 2), SyncLane.entries.map { it.code })
     }

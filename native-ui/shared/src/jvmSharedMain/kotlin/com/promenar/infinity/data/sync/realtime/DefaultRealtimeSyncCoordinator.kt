@@ -4,8 +4,13 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.sync.realtime.cas.CasPathPolicy
+import com.promenar.infinity.data.sync.realtime.cas.RECORDING_AUDIO_RELATIVE_PATH
 import com.promenar.infinity.data.sync.realtime.cas.SmallObjectStore
+import com.promenar.infinity.data.sync.realtime.domain.ProjectionDeletions
+import com.promenar.infinity.data.sync.realtime.domain.RECORDING_SNAPSHOT_KEY
 import com.promenar.infinity.data.sync.realtime.domain.RealtimeSyncDomainRegistry
+import com.promenar.infinity.data.sync.realtime.domain.RecordingSyncSnapshotPayload
+import com.promenar.infinity.data.sync.realtime.domain.newRecordingSnapshotMutation
 import com.promenar.infinity.data.sync.realtime.protocol.*
 import com.promenar.infinity.data.sync.realtime.store.RoomPeerTrustStore
 import com.promenar.infinity.data.sync.realtime.trust.PairingProtocol
@@ -13,6 +18,13 @@ import com.promenar.infinity.data.sync.realtime.trust.PairingQrTokenRegistry
 import com.promenar.infinity.data.sync.realtime.trust.RealtimePairingQrPayload
 import com.promenar.infinity.data.sync.realtime.transport.*
 import com.promenar.infinity.platform.KeyValueStoreFactory
+import com.promenar.infinity.recording.RecordingAudioSyncState
+import com.promenar.infinity.recording.RecordingSession
+import com.promenar.infinity.recording.RecordingStore
+import com.promenar.infinity.recording.parseRecordingCasSessionId
+import com.promenar.infinity.recording.recordingCasOwnerId
+import com.promenar.infinity.recording.validSessionId
+import java.io.File
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
@@ -50,10 +62,22 @@ class DefaultRealtimeSyncCoordinator(
 ) : RealtimeSyncCoordinator {
     private val deviceLabel = deviceName.trim().take(128).trimEnd { Character.isHighSurrogate(it) }.ifBlank { "Infinity Deck" }
     private val platformLabel = platform.trim().take(48).trimEnd { Character.isHighSurrogate(it) }.ifBlank { "未知平台" }
+    private val preferenceFactory = preferences
     private val localPreferences = preferences.open("realtime_sync")
     private val identityManager = RealtimeIdentityManager(secretStore)
     internal val registry = RealtimeSyncDomainRegistry(database, preferences, secretStore, onRemoteSessionDeleted = onRemoteSessionDeleted)
-    private val smallObjectStore = SmallObjectStore(database, casRoot, ownerRootResolver)
+    @Volatile private var recordingBridge: RecordingRemoteSyncBridge? = null
+    private val smallObjectStore = SmallObjectStore(
+        database = database,
+        casRoot = casRoot,
+        ownerRootResolver = { ownerId ->
+            parseRecordingCasSessionId(ownerId)?.let { sessionId ->
+                recordingBridge?.sessionDirectory(sessionId)
+            } ?: ownerRootResolver(ownerId)
+        },
+        allowRecordingAudioPull = { recordingBridge?.allowAudioPull() ?: true },
+        onRecordingMaterialized = { _ -> recordingBridge?.notifyAudioMaterialized() },
+    )
     private val incomingDirectory = casRoot.resolve("incoming")
     private val random = SecureRandom()
     private val lifecycle = Mutex()
@@ -97,6 +121,8 @@ class DefaultRealtimeSyncCoordinator(
                 registry.seeder(active.rawStore, active.identity.deviceId).seedExistingRecords()
                 registry.projectAllPending()
                 smallObjectStore.materializeInstalledRefs()
+                seedExistingRecordingsWithRuntime(active)
+                recordingBridge?.notifyProjected()
                 val peers = active.trust.peers.first()
                 if (!canStart()) {
                     withContext(NonCancellable) { active.shutdown() }
@@ -311,6 +337,167 @@ class DefaultRealtimeSyncCoordinator(
             val message = "手动同步失败"
             _status.update { it.copy(lastErrorByPeer = it.lastErrorByPeer + (deviceId to message)) }
             SyncPeerNowResult.Failed(message)
+        }
+    }
+
+    private var recordingSyncModeListener: ((com.promenar.infinity.recording.RecordingSyncMode) -> Unit)? = null
+
+    /** 挂载本机录音存储与跨端投影回调，在 Android 与 Desktop 共用同一同步管线。 */
+    internal fun attachRecordingSync(
+        store: RecordingStore,
+        onProjected: suspend (Map<String, RecordingAudioSyncState>) -> Unit,
+        ensureM4aForSync: (suspend (RecordingSession) -> File?)? = null,
+        onSyncModeChanged: ((com.promenar.infinity.recording.RecordingSyncMode) -> Unit)? = null,
+    ) {
+        val bridge = RecordingRemoteSyncBridge(
+            database = database,
+            store = store,
+            smallObjectStore = smallObjectStore,
+            onProjected = onProjected,
+            ensureM4aForSync = ensureM4aForSync,
+        )
+        recordingBridge = bridge
+        recordingSyncModeListener = onSyncModeChanged
+        registry.attachRecordingRemoteSyncBridge(bridge)
+        _status.update { it.copy(recordingSyncMode = store.syncMode) }
+    }
+
+    override suspend fun setRecordingSyncMode(mode: com.promenar.infinity.recording.RecordingSyncMode) = onIo {
+        val bridge = recordingBridge
+        bridge?.setSyncMode(mode)
+        _status.update { it.copy(recordingSyncMode = mode) }
+        recordingSyncModeListener?.invoke(mode)
+        refreshRecordingSync()
+    }
+
+    /** 将单条本机录音新增、编辑或删除发布到实时同步日志，并在开启音频同步时同步压制后的 M4A。 */
+    internal suspend fun publishLocalRecording(sessionId: String, deleted: Boolean) = onIo {
+        val bridge = recordingBridge ?: return@onIo
+        if (!validSessionId(sessionId) || !bridge.isProjectionEnabled()) return@onIo
+        val active = running ?: return@onIo
+        publishLocalRecordingWithRuntime(active, bridge, sessionId, deleted)
+        bridge.notifyProjected()
+    }
+
+    /** 切换录音同步模式后立即重算投影、补种本机录音并唤醒在线对端拉取或停止拉取 M4A。 */
+    internal suspend fun refreshRecordingSync() = onIo {
+        val bridge = recordingBridge ?: return@onIo
+        registry.projectAllPending()
+        if (bridge.allowAudioPull()) {
+            smallObjectStore.materializeInstalledRefs()
+        }
+        val active = running
+        if (active != null) {
+            seedExistingRecordingsWithRuntime(active)
+            active.gate.withLock { active.links.values.forEach { it.signal() } }
+        }
+        bridge.notifyProjected()
+    }
+
+    private suspend fun seedExistingRecordingsWithRuntime(active: Runtime) {
+        val bridge = recordingBridge ?: return
+        if (!bridge.isProjectionEnabled()) return
+        for (sessionId in bridge.listSeedableSessionIds()) {
+            runCatching { publishLocalRecordingWithRuntime(active, bridge, sessionId, deleted = false) }
+        }
+    }
+
+    private suspend fun publishLocalRecordingWithRuntime(
+        active: Runtime,
+        bridge: RecordingRemoteSyncBridge,
+        sessionId: String,
+        deleted: Boolean,
+    ) {
+        val ownerId = recordingCasOwnerId(sessionId)
+        if (deleted) {
+            val whenDeleted = clockMillis()
+            val tombstoneMutation = Mutation(
+                SyncLane.DATA,
+                SyncDomain.RECORDING,
+                sessionId,
+                RECORDING_SNAPSHOT_KEY,
+                LamportVersion(0, active.identity.deviceId, 0),
+                null,
+                whenDeleted,
+            )
+            val casDeleteMutation = Mutation(
+                SyncLane.DATA,
+                SyncDomain.CAS_MANIFEST,
+                ownerId,
+                RECORDING_AUDIO_RELATIVE_PATH,
+                LamportVersion(0, active.identity.deviceId, 0),
+                null,
+                whenDeleted,
+            )
+            active.gate.withLock {
+                val dao = database.realtimeSyncDao()
+                val hadRecord = dao.record(SyncLane.DATA.code, SyncDomain.RECORDING.code, sessionId, RECORDING_SNAPSHOT_KEY) != null
+                val hadCasRef = dao.casRefs(SyncDomain.CAS_MANIFEST.code, ownerId)
+                    .any { it.relativePath == RECORDING_AUDIO_RELATIVE_PATH }
+                if (hadRecord) {
+                    active.rawStore.commitLocal(LocalMutationBatch(SyncLane.DATA, SyncDomain.RECORDING, listOf(tombstoneMutation)))
+                    dao.unshadowedTombstones(SyncLane.DATA.code, SyncDomain.RECORDING.code)
+                        .firstOrNull { it.entityId == sessionId && it.recordKey == RECORDING_SNAPSHOT_KEY }
+                        ?.let { ProjectionDeletions(database, preferenceFactory).mark(it) }
+                }
+                if (hadCasRef) {
+                    active.rawStore.commitLocal(LocalMutationBatch(SyncLane.DATA, SyncDomain.CAS_MANIFEST, listOf(casDeleteMutation)))
+                }
+                if (hadRecord || hadCasRef) active.links.values.forEach { it.signal() }
+            }
+            return
+        }
+
+        val prepared = bridge.prepareLocalPublish(sessionId) ?: return
+        var changed = false
+        val m4aFile = prepared.m4aFile
+        val expectedSha = prepared.payload.audioSha256
+        if (m4aFile != null && expectedSha != null) {
+            val currentRef = smallObjectStore.queryRefObjectStatus(ownerId, RECORDING_AUDIO_RELATIVE_PATH)
+            if (currentRef == null || currentRef.sha256 != expectedSha) {
+                active.gate.withLock {
+                    database.runInDatabaseTransaction {
+                        val manifest = smallObjectStore.ingestLocalFile(
+                            ownerId,
+                            RECORDING_AUDIO_RELATIVE_PATH,
+                            m4aFile.toPath(),
+                            "audio/mp4",
+                        )
+                        active.rawStore.commitLocal(LocalMutationBatch(SyncLane.DATA, SyncDomain.CAS_MANIFEST, listOf(manifest)))
+                    }
+                }
+                changed = true
+            }
+        }
+        val existingRecord = database.realtimeSyncDao()
+            .record(SyncLane.DATA.code, SyncDomain.RECORDING.code, sessionId, RECORDING_SNAPSHOT_KEY)
+        val samePayload = existingRecord?.let { record ->
+            runCatching {
+                val previous = RecordingSyncSnapshotPayload.parse(
+                    Mutation(
+                        SyncLane.DATA,
+                        SyncDomain.RECORDING,
+                        sessionId,
+                        RECORDING_SNAPSHOT_KEY,
+                        LamportVersion(record.lamport, DeviceId(record.writerId), record.writerSeq),
+                        record.payload,
+                    ),
+                )
+                previous.transcriptJson == prepared.payload.transcriptJson &&
+                    previous.envelopeJson == prepared.payload.envelopeJson &&
+                    previous.audioSha256 == prepared.payload.audioSha256 &&
+                    previous.audioByteSize == prepared.payload.audioByteSize
+            }.getOrDefault(false)
+        } ?: false
+        if (!samePayload) {
+            val mutation = newRecordingSnapshotMutation(active.identity.deviceId, sessionId, prepared.payload)
+            active.gate.withLock {
+                active.rawStore.commitLocal(LocalMutationBatch(SyncLane.DATA, SyncDomain.RECORDING, listOf(mutation)))
+            }
+            changed = true
+        }
+        if (changed) {
+            active.gate.withLock { active.links.values.forEach { it.signal() } }
         }
     }
 

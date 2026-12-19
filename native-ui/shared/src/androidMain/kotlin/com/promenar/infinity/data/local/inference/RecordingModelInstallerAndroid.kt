@@ -2,6 +2,7 @@ package com.promenar.infinity.data.local.inference
 
 import android.content.Context
 import com.promenar.infinity.platform.asKeyValueStore
+import com.promenar.infinity.recording.RecordingHardwareAdvisor
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 
@@ -15,6 +16,9 @@ internal fun RecordingModelInstaller(context: Context, scope: CoroutineScope): R
     RecordingModelInstaller(
         File(context.filesDir, "models"), revisionPreferences(context),
         ModelDownloader(context), scope,
+        totalRamBytes = {
+            runCatching { RecordingHardwareAdvisor.readMetrics(context).totalRamBytes }.getOrDefault(7_000_000_000L)
+        },
     )
 
 

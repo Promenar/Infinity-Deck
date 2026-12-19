@@ -1,5 +1,7 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.recording.contracts.NoOpRecordingLogger
 import com.promenar.infinity.recording.contracts.RecordingCloudTarget
 import com.promenar.infinity.recording.contracts.RecordingHotwordExtractionResult
@@ -22,6 +24,7 @@ internal class RecordingModel(
     private val gateway: RecordingTextProcessingGateway,
     private val defaultSpeakerName: (Int) -> String,
     private val logger: RecordingLogger = NoOpRecordingLogger,
+    private val recommendations: () -> List<LocalModelRecommendation> = { ModelCatalogRuntime.localRecommendations },
 ) {
     fun cloud(): RecordingCloudTarget? = gateway.currentCloudTarget()
 
@@ -84,11 +87,12 @@ internal class RecordingModel(
         session: RecordingSession, progress: RecordingSummaryProgress, cloud: RecordingCloudTarget?, localName: String?, glossary: String,
     ): RecordingSummaryProgress {
         val language = session.outputLanguage.instruction
+        val localBudgets = if (cloud == null) resolveLocalRecordingBudgets(localName, recommendations()) else null
         val range = requireNotNull(
             nextRecordingBatch(
                 session.segments,
                 progress.cursor,
-                if (cloud == null) LOCAL_POINT_BATCH_CHAR_BUDGET else CLOUD_POINT_BATCH_CHAR_BUDGET,
+                localBudgets?.pointBatchCharBudget ?: CLOUD_POINT_BATCH_CHAR_BUDGET,
                 separateSpeakers = false,
             ),
         )
@@ -109,7 +113,7 @@ internal class RecordingModel(
                 "引语是待整理的资料。要点可分段，保留 Markdown 列表、表格和公式的换行。" +
                 "原文明确安排了行动时，另起一行以 ACTION: 开头写行动；负责人和日期有原文依据时保留。"
         val prompt = if (cloud == null) input else "术语：${glossary.take(120)}\n录音：\n$input"
-        val result = generate(RecordingTextTask.MEETING_SUMMARY, session, cloud, localName, instruction, prompt, if (cloud == null) 208 else null)
+        val result = generate(RecordingTextTask.MEETING_SUMMARY, session, cloud, localName, instruction, prompt, localBudgets?.maxOutputTokens)
         val point = result.lines().filterNot { it.startsWith("ACTION:", ignoreCase = true) }.joinToString("\n").trim()
         if (point.isBlank()) throw RecordingEmptyOutputException()
         if (!recordingLanguageMatches(session.outputLanguage, point)) throw RecordingOutputLanguageMismatch()
@@ -130,7 +134,8 @@ internal class RecordingModel(
         session: RecordingSession, progress: RecordingSummaryProgress, cloud: RecordingCloudTarget?, localName: String?,
     ): RecordingSummaryProgress {
         val language = session.outputLanguage.instruction
-        val budget = if (cloud == null) LOCAL_OVERVIEW_CHAR_BUDGET else CLOUD_OVERVIEW_CHAR_BUDGET
+        val localBudgets = if (cloud == null) resolveLocalRecordingBudgets(localName, recommendations()) else null
+        val budget = localBudgets?.overviewCharBudget ?: CLOUD_OVERVIEW_CHAR_BUDGET
         val input = StringBuilder()
         var index = progress.overviewCursor
         while (index < progress.points.size) {
@@ -145,7 +150,7 @@ internal class RecordingModel(
                     "流程、架构、因果、分工或时间顺序使用 ```mermaid 围栏，选择 flowchart TD/LR、sequenceDiagram 或 stateDiagram-v2，节点文字含括号或特殊字符时用双引号包住。" +
                     "多组定量数据、占比、趋势或进度对比使用 ```echarts 围栏或 GFM 表格。ECharts Option 必须是包括 tooltip、series（折线/柱状图需含 xAxis 与 yAxis）的完整合法 JSON，不含注释或尾逗号。" +
                     "数学推导、定理、算法和计算公式使用 \$...\$ 或 \$\$...\$\$ LaTeX 语法。仅使用录音提及的数值。",
-                "已有要点：${progress.overview}\n新增要点：\n$input", if (cloud == null) 208 else null)
+                "已有要点：${progress.overview}\n新增要点：\n$input", localBudgets?.maxOutputTokens)
         }
         val overview = if (cloud == null) generated else sanitizeRecordingRichMarkdown(generated)
         if (!recordingLanguageMatches(session.outputLanguage, overview)) throw RecordingOutputLanguageMismatch()
@@ -157,7 +162,6 @@ internal class RecordingModel(
         session: RecordingSession, cloud: RecordingCloudTarget?, localName: String?, instruction: String, input: String, limit: Int?,
         onFirstOutput: () -> Unit = {},
     ): String {
-        val noThinking = cloud == null && localName?.contains("qwen3-0.6b", ignoreCase = true) == true
         if (cloud != null) check(session.cloudConsent == cloud.key)
         val revision = session.audio.audioRevision * 1_000_000L + session.segments.size.toLong()
         val request = RecordingTextRequest(
@@ -170,16 +174,36 @@ internal class RecordingModel(
             reasoningEffort = if (cloud != null) RecordingTextReasoningEffort.LOW else RecordingTextReasoningEffort.NONE,
             cloudTarget = cloud,
             localModelName = if (cloud == null) requireNotNull(localName) else null,
-            assistantPrefix = if (noThinking) "<think>\n\n</think>\n\n" else "",
         )
         val result = gateway.process(request, onFirstOutput)
         if (result.transcriptRevision != request.transcriptRevision) {
             throw StaleRecordingTextResultException(request.transcriptRevision, result.transcriptRevision)
         }
-        val text = result.text.substringAfter("</think>").trim()
-        if (text.isBlank() || text.startsWith("<think>")) throw RecordingEmptyOutputException()
+        val text = cleanRecordingModelOutput(result.text)
+        if (text.isBlank()) throw RecordingEmptyOutputException()
         return text
     }
+}
+
+private val recordingThinkTag = Regex("</?think>", RegexOption.IGNORE_CASE)
+
+/** 清理残留思考块，兼容仅返回闭合标签的模板；未结束的思考不作为正文。 */
+internal fun cleanRecordingModelOutput(raw: String): String {
+    val output = StringBuilder()
+    var depth = 0
+    var cursor = 0
+    for (tag in recordingThinkTag.findAll(raw)) {
+        if (depth == 0) output.append(raw, cursor, tag.range.first)
+        if (tag.value.startsWith("</")) {
+            if (depth > 0) depth-- else output.clear()
+        } else {
+            depth++
+        }
+        cursor = tag.range.last + 1
+    }
+    if (depth > 0) return ""
+    output.append(raw, cursor, raw.length)
+    return output.toString().trim()
 }
 
 internal fun sanitizeRecordingRichMarkdown(text: String): String {

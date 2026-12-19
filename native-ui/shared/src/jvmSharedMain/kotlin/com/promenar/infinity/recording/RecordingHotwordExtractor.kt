@@ -327,10 +327,8 @@ internal object RecordingHotwordExtractor {
             reasoningEffort = if (cloud != null) RecordingTextReasoningEffort.LOW else RecordingTextReasoningEffort.NONE,
             cloudTarget = cloud,
             localModelName = local?.modelName,
-            assistantPrefix = if (local?.modelName?.contains("qwen3-0.6b", ignoreCase = true) == true)
-                "<think>\n\n</think>\n\n" else "",
         )
-        val rawResponse = gateway.process(request).text.substringAfter("</think>").trim().removePrefix("\uFEFF")
+        val rawResponse = cleanRecordingModelOutput(gateway.process(request).text).removePrefix("\uFEFF")
         val fenced = jsonFence.find(rawResponse)?.groupValues?.get(1)?.trim() ?: rawResponse
         val array = checkNotNull(
             runCatching { Json.parseToJsonElement(fenced) as? JsonArray }.getOrNull()

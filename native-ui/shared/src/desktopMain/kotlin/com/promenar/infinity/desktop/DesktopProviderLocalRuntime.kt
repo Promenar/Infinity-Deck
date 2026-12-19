@@ -9,6 +9,7 @@ import com.promenar.infinity.data.model.ProviderListItem
 internal actual object ProviderLocalRuntime {
     actual fun matchesProvider(id: String): Boolean = false
     actual fun model(slot: SlotState?, enabled: Boolean): ModelInfo? = null
+    actual fun modelById(id: String, slot: SlotState?, enabled: Boolean): ModelInfo? = null
     actual fun provider(slot: SlotState?, enabled: Boolean): ProviderListItem? = null
     actual fun config(slot: SlotState?, enabled: Boolean): ProviderConfig? = null
 }

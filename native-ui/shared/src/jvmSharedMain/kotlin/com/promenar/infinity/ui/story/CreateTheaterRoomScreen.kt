@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.chat.rememberMergedProviderModels
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -195,7 +197,8 @@ internal fun CreateTheaterRoomScreen(
     val personas by host.catalog.observePersonas().collectAsState(initial = emptyList())
     val lorebooks by host.catalog.observeLorebooks().collectAsState(initial = emptyList())
     val theaterDefaults by host.defaultModelStore.state.collectAsState()
-    val providerModels by host.providerManager.providerModels.collectAsState()
+    val persistedProviderModels by host.providerManager.providerModels.collectAsState()
+    val providerModels = rememberMergedProviderModels(persistedProviderModels)
     val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     var dailyAgents by remember { mutableStateOf<List<AgentEntity>>(emptyList()) }
 

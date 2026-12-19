@@ -14,6 +14,7 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.distribution.DistributionCapabilities
 import com.promenar.infinity.startup.StartupIssue
+import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 import com.promenar.infinity.ui.settings.SettingsViewModel
 import com.promenar.infinity.ui.startup.StartupIssuesSheet
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
@@ -38,7 +39,8 @@ fun AgentHubScreen(
     val sessionListViewModel: SessionListViewModel = viewModel(factory = SessionListViewModel.factory(application))
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(application))
 
-    val allModels by settingsViewModel.providerModels.collectAsState()
+    val persistedModels by settingsViewModel.providerModels.collectAsState()
+    val allModels = rememberMergedProviderModels(persistedModels)
     val defaultModelId by ProviderManager.getInstance().summaryModelId.collectAsState()
     val activeGeneration = app?.generationCoordinator?.sessions?.collectAsState()?.value.orEmpty()
     val startupIssues = app?.startupIssues?.collectAsState()?.value.orEmpty()

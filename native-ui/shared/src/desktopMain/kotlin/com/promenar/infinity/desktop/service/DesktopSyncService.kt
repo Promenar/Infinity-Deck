@@ -375,7 +375,13 @@ class DesktopSyncService internal constructor(
     private fun eligibleSecrets(): Set<SecretId> = secrets.ids().filterTo(linkedSetOf()) { id ->
         id.value.startsWith("desktop_provider_key_") || SecretCatalog.isBackupEligible(id, providers.state.value.providers.map { it.id }) && id != SecretCatalog.builtInProxyBackupSnapshot && !id.value.startsWith("tailnet_")
     }
-    private fun desktopLayer(layer: BackupLayer): DesktopSyncLayer = when (layer) { BackupLayer.CORE -> DesktopSyncLayer.CORE_SETTINGS; BackupLayer.SESSIONS -> DesktopSyncLayer.SESSIONS_AND_THEATER; BackupLayer.SECRETS -> DesktopSyncLayer.KEYCHAIN_SECRETS; else -> DesktopSyncLayer.LIBRARY_AND_KG }
+    private fun desktopLayer(layer: BackupLayer): DesktopSyncLayer = when (layer) {
+        BackupLayer.CORE -> DesktopSyncLayer.CORE_SETTINGS
+        BackupLayer.SESSIONS -> DesktopSyncLayer.SESSIONS_AND_THEATER
+        BackupLayer.SECRETS -> DesktopSyncLayer.KEYCHAIN_SECRETS
+        BackupLayer.RECORDINGS -> DesktopSyncLayer.RECORDINGS
+        else -> DesktopSyncLayer.LIBRARY_AND_KG
+    }
     private fun safeFiles(root: File): List<File> = if (!root.isDirectory) emptyList() else root.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }.filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && it.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()) }.toList()
     private fun progress(value: SyncProgress) { mutable.update { it.copy(transferProgress = DesktopSyncTransferProgress(value.confirmedBytes, value.totalBytes, value.bytesPerSecond, value.phase.name), statusMessage = "正在传输") } }
     private suspend fun sessionOperation(action: suspend () -> Unit) {

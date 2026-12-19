@@ -30,6 +30,7 @@ internal class InfinityRecordingTextProcessingGateway(
     private val cloudProtocol: (ResolvedProviderModel) -> LlmProtocol,
     private val localProtocol: (model: String, assistantPrefix: String) -> LlmProtocol,
     private val logger: RecordingLogger = InfinityRecordingLogger,
+    private val localTargetResolver: (() -> RecordingLocalTarget?)? = null,
 ) : RecordingTextProcessingGateway {
     private val cloudRoutes = ConcurrentHashMap<String, ResolvedProviderModel>()
 
@@ -55,7 +56,8 @@ internal class InfinityRecordingTextProcessingGateway(
     }
 
     override fun currentLocalTarget(): RecordingLocalTarget? =
-        localModel()?.let { RecordingLocalTarget(it.modelName, it.modelPath.orEmpty()) }
+        localTargetResolver?.invoke()
+            ?: localModel()?.let { RecordingLocalTarget(it.modelName, it.modelPath.orEmpty()) }
 
     override fun stepTimeoutMs(live: Boolean): Long = if (live) 30_000L else maxOf(
         180_000L,
@@ -88,7 +90,7 @@ internal class InfinityRecordingTextProcessingGateway(
             ),
             stream = true,
             maxTokens = request.maxTokens,
-            reasoningEffort = if (route != null) ReasoningEffort.LOW else null,
+            reasoningEffort = if (route != null) ReasoningEffort.LOW else ReasoningEffort.NONE,
             sessionId = request.sessionId,
         )
         val result = StringBuilder()

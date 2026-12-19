@@ -18,11 +18,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -64,6 +67,15 @@ import com.promenar.infinity.resources.recording_archive_section_meta
 import com.promenar.infinity.resources.recording_asr_section
 import com.promenar.infinity.resources.recording_hotword_count
 import com.promenar.infinity.resources.recording_hotword_library
+import com.promenar.infinity.resources.recording_local_model_auto
+import com.promenar.infinity.resources.recording_local_model_auto_desc
+import com.promenar.infinity.resources.recording_local_model_badge_imported
+import com.promenar.infinity.resources.recording_local_model_badge_light
+import com.promenar.infinity.resources.recording_local_model_badge_recommended
+import com.promenar.infinity.resources.recording_local_model_manage
+import com.promenar.infinity.resources.recording_local_model_manage_desc
+import com.promenar.infinity.resources.recording_local_model_selector_footer
+import com.promenar.infinity.resources.recording_local_model_selector_title
 import com.promenar.infinity.resources.recording_local_unavailable
 import com.promenar.infinity.resources.recording_mode_auto
 import com.promenar.infinity.resources.recording_mode_local
@@ -81,6 +93,7 @@ import com.promenar.infinity.resources.recording_ui_revoke_cloud
 import com.promenar.infinity.resources.settings_local_models
 import com.promenar.infinity.resources.settings_model_summary
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
@@ -182,19 +195,24 @@ internal fun RecordingSettingsScreen(
     shortcutsSection: (@Composable () -> Unit)? = null,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
+    LaunchedEffect(controller, localInferenceAvailable) {
+        if (localInferenceAvailable) controller.refreshLocalModelOptions()
+    }
     var showHotwords by rememberSaveable { mutableStateOf(false) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
+    var showLocalModelPicker by rememberSaveable { mutableStateOf(false) }
     val subpage = when {
         showSetup -> "setup"
         showVoice -> "voice"
         showHotwords -> "hotwords"
+        showLocalModelPicker -> "local_model"
         else -> null
     }
     InfinityPageStack(
         pages = listOfNotNull(subpage),
         popped = subpage?.let { emptyList() },
-        onPop = { showSetup = false; showVoice = false; showHotwords = false },
+        onPop = { showSetup = false; showVoice = false; showHotwords = false; showLocalModelPicker = false },
         modifier = Modifier.fillMaxSize(),
     ) { stack ->
         when (stack.lastOrNull()) {
@@ -209,6 +227,15 @@ internal fun RecordingSettingsScreen(
             }
             "hotwords" -> CompositionLocalProvider(LocalInfinitySettingsPaneRoot provides false) {
                 RecordingHotwordLibrary(controller, onBack = { showHotwords = false })
+            }
+            "local_model" -> CompositionLocalProvider(LocalInfinitySettingsPaneRoot provides false) {
+                RecordingLocalModelPickerScreen(
+                    options = state.localModelOptions,
+                    selectedFileName = state.preferredLocalModelFileName,
+                    onSelect = { fileName -> controller.setPreferredLocalModel(fileName) },
+                    onOpenLocalModels = onLocalModels,
+                    onBack = { showLocalModelPicker = false },
+                )
             }
             else -> InfinitySettingsPageLayout(title = stringResource(Res.string.recording_settings), onBack = onBack) { padding ->
                 LazyColumn(contentPadding = padding) {
@@ -238,17 +265,34 @@ internal fun RecordingSettingsScreen(
                         }
                     }
                     item {
+                        val selectedOption = remember(state.localModelOptions, state.preferredLocalModelFileName) {
+                            state.preferredLocalModelFileName?.let { preferred ->
+                                state.localModelOptions.firstOrNull { it.fileName.equals(preferred, ignoreCase = true) }
+                            }
+                        }
+                        val localSubtitle = when {
+                            !localInferenceAvailable -> stringResource(Res.string.recording_local_unavailable)
+                            selectedOption != null -> selectedOption.displayName
+                            state.localLabel != null -> stringResource(Res.string.recording_local_model_auto)
+                            state.localModelOptions.isNotEmpty() -> stringResource(Res.string.recording_local_model_auto)
+                            else -> stringResource(Res.string.recording_not_configured)
+                        }
                         InfinitySettingsSection(title = stringResource(Res.string.recording_models)) {
                             InfinitySettingsItem(
                                 title = stringResource(Res.string.settings_model_summary),
                                 subtitle = state.cloudLabel ?: stringResource(Res.string.recording_not_configured),
+                                showChevron = true,
                                 onClick = onQuickModels,
                             )
+                            InfinityGroupDivider()
                             InfinitySettingsItem(
-                                title = stringResource(Res.string.settings_local_models),
-                                subtitle = if (!localInferenceAvailable) stringResource(Res.string.recording_local_unavailable)
-                                    else state.localLabel ?: stringResource(Res.string.recording_not_configured),
-                                onClick = onLocalModels,
+                                title = stringResource(Res.string.recording_local_model_selector_title),
+                                subtitle = localSubtitle,
+                                showChevron = localInferenceAvailable,
+                                onClick = {
+                                    controller.refreshLocalModelOptions()
+                                    showLocalModelPicker = true
+                                },
                                 enabled = localInferenceAvailable,
                             )
                         }
@@ -496,12 +540,131 @@ private fun RecordingArchiveRadioMark(selected: Boolean) {
             ),
         contentAlignment = Alignment.Center,
     ) {
+    }
+}
+
+/** 端侧录音整理模型开放选择页：自动列出本机全部已下载与已导入的对话/推理模型，支持自由选用或跳转本地模型库。 */
+@Composable
+private fun RecordingLocalModelPickerScreen(
+    options: List<RecordingLocalModelOption>,
+    selectedFileName: String?,
+    onSelect: (String?) -> Unit,
+    onOpenLocalModels: () -> Unit,
+    onBack: () -> Unit,
+) {
+    InfinitySettingsPageLayout(
+        title = stringResource(Res.string.recording_local_model_selector_title),
+        onBack = onBack,
+    ) { padding ->
+        LazyColumn(contentPadding = padding) {
+            item(key = "local_model_options") {
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.recording_local_model_selector_title),
+                    footer = stringResource(Res.string.recording_local_model_selector_footer),
+                    typographicFooter = true,
+                ) {
+                    Column(Modifier.selectableGroup()) {
+                        RecordingLocalModelChoiceRow(
+                            title = stringResource(Res.string.recording_local_model_auto),
+                            subtitleSegments = listOf(stringResource(Res.string.recording_local_model_auto_desc)),
+                            badge = null,
+                            selected = selectedFileName == null,
+                            onClick = { onSelect(null) },
+                        )
+                        options.forEach { option ->
+                            InfinityGroupDivider()
+                            val selected = selectedFileName != null &&
+                                option.fileName.equals(selectedFileName, ignoreCase = true)
+                            val badgeText = when (option.badge) {
+                                RecordingLocalModelBadge.RECOMMENDED -> stringResource(Res.string.recording_local_model_badge_recommended)
+                                RecordingLocalModelBadge.LIGHT -> stringResource(Res.string.recording_local_model_badge_light)
+                                RecordingLocalModelBadge.IMPORTED -> stringResource(Res.string.recording_local_model_badge_imported)
+                                null -> null
+                            }
+                            RecordingLocalModelChoiceRow(
+                                title = option.displayName,
+                                subtitleSegments = option.subtitleSegments,
+                                badge = badgeText,
+                                selected = selected,
+                                onClick = { onSelect(option.fileName) },
+                            )
+                        }
+                        InfinityGroupDivider()
+                        InfinitySettingsItem(
+                            title = stringResource(Res.string.recording_local_model_manage),
+                            subtitle = stringResource(Res.string.recording_local_model_manage_desc),
+                            showChevron = true,
+                            onClick = onOpenLocalModels,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingLocalModelChoiceRow(
+    title: String,
+    subtitleSegments: List<String>,
+    badge: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (badge != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) scheme.primaryContainer.copy(alpha = 0.72f) else scheme.surfaceContainerHighest,
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+            InfinityMetaLine(
+                segments = subtitleSegments,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
         if (selected) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = scheme.onPrimary,
-                modifier = Modifier.size(13.dp),
+                tint = scheme.primary,
+                modifier = Modifier.size(20.dp),
             )
         }
     }

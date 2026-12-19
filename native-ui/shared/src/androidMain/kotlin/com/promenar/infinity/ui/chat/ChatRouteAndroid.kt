@@ -137,6 +137,7 @@ fun ChatRoute(
             themePreferencesFlow = application.themePreferenceStore.state,
             providerManager = ProviderManager.getInstance(),
             rememberActiveLocalModel = { LocalSessionModelBridge.rememberActiveLocalModelInfo() },
+            rememberVisibleLocalModels = { LocalSessionModelBridge.rememberVisibleLocalModels() },
             localRuntimeProviderDisplayName =
                 LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_ID to LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_NAME,
             readAloudBackend = { application.productionMediaRuntime.geminiAudioBackend },

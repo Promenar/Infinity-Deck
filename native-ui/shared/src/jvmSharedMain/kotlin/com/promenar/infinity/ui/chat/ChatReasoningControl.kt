@@ -45,6 +45,7 @@ import com.promenar.infinity.data.model.params.ModelParameterProfile
 import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.model.params.ReasoningSupport
 import com.promenar.infinity.data.model.params.resolveModelParameterProfile
+import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_state_selected
 import com.promenar.infinity.resources.reasoning_effort_deepest
@@ -132,12 +133,16 @@ internal fun sessionModelParameterProfile(
     val stableId = modelId?.takeIf(String::isNotBlank) ?: return null
     val model = providerModels.firstOrNull { it.id == stableId }
     val providerId = stableId.substringBefore("::", "").ifEmpty { model?.providerId.orEmpty() }
-    val provider = providers.firstOrNull { it.id == providerId } ?: return null
+    val provider = providers.firstOrNull { it.id == providerId }
+    val protocolType = provider?.protocolType ?: when {
+        providerId == "local" && model != null -> ProtocolType.Local
+        else -> return null
+    }
     val remoteId = model?.remoteModelId ?: stableId.substringAfter("::")
     return resolveModelParameterProfile(
-        provider.protocolType,
+        protocolType,
         remoteId,
-        provider.baseUrl,
+        provider?.baseUrl,
         modelReasoningConfig = model?.reasoningConfig,
         providerReasoning = model?.providerMetadata?.reasoningMetadata,
         localReasoning = model?.localReasoning,

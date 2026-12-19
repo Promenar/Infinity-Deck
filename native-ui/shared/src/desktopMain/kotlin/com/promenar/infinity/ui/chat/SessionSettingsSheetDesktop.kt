@@ -37,6 +37,9 @@ internal actual fun rememberVisibleProviderModels(): List<ModelInfo> {
 }
 
 @Composable
+internal actual fun rememberVisibleLocalModels(): List<ModelInfo> = emptyList()
+
+@Composable
 internal actual fun rememberSessionActiveLocalModel(): SessionSettingsActiveLocalModel? = null
 
 @Composable

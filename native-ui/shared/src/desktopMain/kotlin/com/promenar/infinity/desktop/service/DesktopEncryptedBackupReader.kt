@@ -93,6 +93,7 @@ internal object DesktopEncryptedBackupReader {
                 require(observed[entry.path] == (entry.sizeBytes to entry.sha256) && entry.layer in layers) { "归档完整性校验失败" }
                 val expected = when {
                     entry.path == "secrets.json" -> BackupLayer.SECRETS
+                    entry.path.startsWith(RecordingBackupFiles.PREFIX) -> BackupLayer.RECORDINGS
                     entry.path.startsWith("database/") -> BackupLayerPolicy.tableLayer(entry.path.split('/')[1], entry.layer)
                     entry.path.startsWith("files/") -> entry.layer?.takeIf { it in setOf(BackupLayer.KNOWLEDGE, BackupLayer.WORKSPACE_FILES) }
                     else -> BackupLayer.CORE

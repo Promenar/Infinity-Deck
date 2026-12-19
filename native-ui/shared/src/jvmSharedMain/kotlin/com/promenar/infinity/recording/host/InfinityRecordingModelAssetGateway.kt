@@ -219,7 +219,7 @@ internal class InfinityRecordingModelAssetGateway(
             RecordingModelKeys.ASR_STREAMING_ID -> asr.spec.version
             RecordingModelKeys.REFINE_SENSEVOICE_ID -> refine.spec.version
             RecordingModelKeys.SPEAKER_DIARIZATION_ID -> "v1"
-            RecordingModelKeys.RECOMMENDED_LLM_GGUF_ID -> RecordingModelPackage.revision
+            RecordingModelKeys.RECOMMENDED_LLM_GGUF_ID -> recommendedLlm?.manifest?.revision ?: RecordingModelPackage.revision
             else -> throw IllegalArgumentException("未知录音模型：$key")
         }
         require(key.version == version) { "录音模型版本不匹配：$key（当前版本 $version）" }
@@ -235,8 +235,9 @@ internal class InfinityRecordingModelAssetGateway(
         RecordingModelKeys.REFINE_SENSEVOICE_ID -> refine.installedDirectory()
         RecordingModelKeys.SPEAKER_DIARIZATION_ID -> speaker.installed()?.segmentation?.absoluteFile?.parentFile
         RecordingModelKeys.RECOMMENDED_LLM_GGUF_ID -> recommendedLlmDir?.takeIf { directory ->
-            recommendedLlm?.installed() == true && File(directory, RecordingModelPackage.filename).let {
-                it.isFile && it.length() == RecordingModelPackage.bytes
+            val manifest = recommendedLlm?.manifest
+            recommendedLlm?.installed() == true && File(directory, manifest?.filename ?: RecordingModelPackage.filename).let {
+                it.isFile && it.length() == (manifest?.bytes ?: RecordingModelPackage.bytes)
             }
         }
         else -> throw IllegalArgumentException("未知录音模型：$key")

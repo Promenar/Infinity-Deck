@@ -16,6 +16,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/model-catalog/build-published-catalog.py"
 OFFICIAL_OVERRIDES = ROOT / "scripts/model-catalog/official-model-overrides.json"
+LOCAL_RECOMMENDATIONS = ROOT / "scripts/model-catalog/local-model-recommendations.json"
+BUNDLED_LOCAL_RECOMMENDATIONS = (
+    ROOT / "native-ui/shared/src/androidMain/assets/model-catalog/local-model-recommendations.json"
+)
 THIRD_PARTY_NOTICES = ROOT / "scripts/model-catalog/third-party-notices.txt"
 FIXTURES = Path(__file__).resolve().parent / "fixtures/published-model-catalog"
 GENERATED_AT = "2026-09-22T05:00:00Z"
@@ -52,6 +56,7 @@ class PublishedModelCatalogTest(unittest.TestCase):
         signing_env: bool = False,
         include_default_overrides: bool = False,
         official_overrides: Path | None = None,
+        local_recommendations: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
         selected = sources or {
             "models-dev-models": FIXTURES / "models-dev-models.json",
@@ -89,7 +94,78 @@ class PublishedModelCatalogTest(unittest.TestCase):
             command.extend(["--official-overrides", str(official_overrides)])
         elif not include_default_overrides:
             command.append("--no-official-overrides")
+        if local_recommendations is not None:
+            command.extend(["--local-recommendations", str(local_recommendations)])
         return subprocess.run(command, text=True, capture_output=True, env=environment)
+
+    def test_local_recommendations_are_bundled_and_published_unchanged(self) -> None:
+        self.assertEqual(LOCAL_RECOMMENDATIONS.read_bytes(), BUNDLED_LOCAL_RECOMMENDATIONS.read_bytes())
+        expected = json.loads(LOCAL_RECOMMENDATIONS.read_bytes())["recommendations"]
+        self.assertEqual([item["id"] for item in expected], [
+            "qwen3.5-2b-q4_k_m", "qwen3.5-0.8b-q4_k_m",
+            "bge-small-zh-v1.5-f16", "bge-reranker-v2-m3-q4_k_m",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.run_builder(Path(tmp))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            catalog_path, = (Path(tmp) / "model-catalog/v1").glob("catalog-*.json")
+            catalog = json.loads(catalog_path.read_bytes())
+            self.assertEqual(catalog["schemaVersion"], 3)
+            self.assertEqual(catalog["localRecommendations"], expected)
+
+    def test_rejects_invalid_local_recommendation_contract(self) -> None:
+        cases = [
+            ("url", "http://example.invalid/model"),
+            ("url", "https:///model"),
+            ("fallbackUrls", ["http://example.invalid/model"]),
+            ("sha256", "A" * 64),
+            ("sha256", "a" * 63),
+            ("bytes", 0),
+            ("bytes", True),
+            ("minEngineBuild", 0),
+            ("minEngineBuild", "12076"),
+            ("purposes", ["invalid"]),
+            ("purposes", []),
+            ("tier", "heavy"),
+            ("filename", "../model.gguf"),
+            ("filename", "dir\\model.gguf"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "recommendations.json"
+            output = root / "public"
+            for field, value in cases:
+                with self.subTest(field=field, value=value):
+                    document = json.loads(LOCAL_RECOMMENDATIONS.read_bytes())
+                    document["recommendations"][0][field] = value
+                    source.write_text(json.dumps(document), encoding="utf-8")
+                    result = self.run_builder(output, local_recommendations=source)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(field, result.stderr)
+                    self.assertFalse((output / "model-catalog/v1/manifest.json").exists())
+            for field in ("id", "filename"):
+                with self.subTest(duplicate=field):
+                    document = json.loads(LOCAL_RECOMMENDATIONS.read_bytes())
+                    document["recommendations"][1][field] = document["recommendations"][0][field]
+                    source.write_text(json.dumps(document), encoding="utf-8")
+                    result = self.run_builder(output, local_recommendations=source)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("重复", result.stderr)
+                    self.assertFalse((output / "model-catalog/v1/manifest.json").exists())
+
+    def test_empty_local_recommendations_preserve_schema3_compatibility(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "recommendations.json"
+            source.write_text(json.dumps({
+                "schemaVersion": 1, "updatedAt": "2026-12-19", "recommendations": [],
+            }), encoding="utf-8")
+            result = self.run_builder(root / "public", local_recommendations=source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            catalog_path, = (root / "public/model-catalog/v1").glob("catalog-*.json")
+            catalog = json.loads(catalog_path.read_bytes())
+            self.assertEqual(catalog["schemaVersion"], 3)
+            self.assertNotIn("localRecommendations", catalog)
 
     def test_pricing_keeps_offerings_and_prefers_first_party_for_canonical(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

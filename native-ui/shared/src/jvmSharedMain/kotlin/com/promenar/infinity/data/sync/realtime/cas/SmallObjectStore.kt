@@ -8,6 +8,8 @@ import com.promenar.infinity.data.sync.realtime.domain.*
 import com.promenar.infinity.data.sync.realtime.store.SyncCasObjectEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncCasRefEntity
 import com.promenar.infinity.domain.workspace.WorkspaceInternalPaths
+import com.promenar.infinity.recording.RECORDING_MAX_OBJECT_BYTES
+import com.promenar.infinity.recording.parseRecordingCasSessionId
 import java.io.IOException
 import java.io.InputStream
 import java.nio.channels.Channels
@@ -33,6 +35,25 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 const val DEFAULT_MAX_OBJECT_BYTES = 8L * 1024L * 1024L
+internal const val RECORDING_AUDIO_RELATIVE_PATH = "audio.m4a"
+
+internal fun maxObjectBytesForOwner(
+    ownerId: String,
+    defaultMaxObjectBytes: Long = DEFAULT_MAX_OBJECT_BYTES,
+    recordingMaxObjectBytes: Long = RECORDING_MAX_OBJECT_BYTES,
+): Long = if (parseRecordingCasSessionId(ownerId) != null) {
+    maxOf(defaultMaxObjectBytes, recordingMaxObjectBytes)
+} else {
+    defaultMaxObjectBytes
+}
+
+internal fun validateOwnerRelativePath(ownerId: String, relativePath: String) {
+    CasPathPolicy.validateOwner(ownerId)
+    CasPathPolicy.validateRelativePath(relativePath)
+    if (parseRecordingCasSessionId(ownerId) != null) {
+        require(relativePath == RECORDING_AUDIO_RELATIVE_PATH) { "录音同步小对象仅允许 audio.m4a" }
+    }
+}
 
 enum class CasObjectState(val code: Int) { MISSING(0), TRANSFERRING(1), INSTALLED(2), OVERSIZED(3) }
 
@@ -78,15 +99,19 @@ private fun Mutation.manifest(): Manifest {
     return Manifest(sha256, bytes, obj["mimeType"].textValue(), obj["modifiedAtMs"].integerValue())
 }
 
-class CasManifestDomainApplier(private val maxObjectBytes: Long = DEFAULT_MAX_OBJECT_BYTES) : DomainApplier {
+class CasManifestDomainApplier(
+    private val maxObjectBytes: Long = DEFAULT_MAX_OBJECT_BYTES,
+    private val recordingMaxObjectBytes: Long = RECORDING_MAX_OBJECT_BYTES,
+) : DomainApplier {
     override val domain = SyncDomain.CAS_MANIFEST
 
-    init { require(maxObjectBytes >= 0) { "小对象体积上限无效" } }
+    init {
+        require(maxObjectBytes >= 0 && recordingMaxObjectBytes >= 0) { "小对象体积上限无效" }
+    }
 
     override fun validate(mutation: Mutation) {
         mutation.requireDomain(domain)
-        CasPathPolicy.validateOwner(mutation.entityId)
-        CasPathPolicy.validateRelativePath(mutation.recordKey)
+        validateOwnerRelativePath(mutation.entityId, mutation.recordKey)
         if (mutation.deletedAtMs == null) mutation.manifest()
     }
 
@@ -99,8 +124,9 @@ class CasManifestDomainApplier(private val maxObjectBytes: Long = DEFAULT_MAX_OB
             val manifest = mutation.manifest()
             val previous = dao.casObject(manifest.sha256)
             checkSize(previous, manifest.byteSize)
+            val limit = maxObjectBytesForOwner(mutation.entityId, maxObjectBytes, recordingMaxObjectBytes)
             when {
-                manifest.byteSize > maxObjectBytes -> dao.putCasObject(
+                manifest.byteSize > limit -> dao.putCasObject(
                     SyncCasObjectEntity(manifest.sha256, manifest.byteSize, CasObjectState.OVERSIZED.code),
                 )
                 previous == null || previous.state == CasObjectState.OVERSIZED.code -> dao.putCasObject(
@@ -122,11 +148,19 @@ class SmallObjectStore(
     private val casRoot: Path,
     private val ownerRootResolver: (ownerId: String) -> Path?,
     val maxObjectBytes: Long = DEFAULT_MAX_OBJECT_BYTES,
+    val recordingMaxObjectBytes: Long = RECORDING_MAX_OBJECT_BYTES,
+    private val allowRecordingAudioPull: () -> Boolean = { true },
+    private val onRecordingMaterialized: (suspend (sessionId: String) -> Unit)? = null,
 ) {
     private val mutex = Mutex()
     private val dao = database.realtimeSyncDao()
 
-    init { require(maxObjectBytes >= 0) { "小对象体积上限无效" } }
+    val maxTransferObjectBytes: Long
+        get() = maxOf(maxObjectBytes, recordingMaxObjectBytes)
+
+    init {
+        require(maxObjectBytes >= 0 && recordingMaxObjectBytes >= 0) { "小对象体积上限无效" }
+    }
 
     fun resolveSafeTarget(ownerRoot: Path, relativePath: String): Path {
         CasPathPolicy.validateRelativePath(relativePath)
@@ -152,8 +186,7 @@ class SmallObjectStore(
 
     suspend fun ingestLocalFile(ownerId: String, relativePath: String, sourceFile: Path, mimeType: String? = null): Mutation =
         withContext(Dispatchers.IO) {
-            CasPathPolicy.validateOwner(ownerId)
-            CasPathPolicy.validateRelativePath(relativePath)
+            validateOwnerRelativePath(ownerId, relativePath)
             ownerRootResolver(ownerId)?.let { root ->
                 resolveSafeTarget(root, relativePath)
                 val supplied = sourceFile.toAbsolutePath().normalize()
@@ -165,11 +198,12 @@ class SmallObjectStore(
             }
             val source = sourceFile.toRealPath()
             val size = Files.size(source)
-            validateSize(size)
+            val ownerLimit = maxObjectBytesForOwner(ownerId, maxObjectBytes, recordingMaxObjectBytes)
+            validateSize(size, ownerLimit)
             val modified = Files.getLastModifiedTime(source, NOFOLLOW_LINKS).toMillis()
             mutex.withLock {
                 withTemporaryFile { tmp ->
-                    val actual = Files.newInputStream(source, NOFOLLOW_LINKS).use { copyAndHash(it, tmp, size) }
+                    val actual = Files.newInputStream(source, NOFOLLOW_LINKS).use { copyAndHash(it, tmp, size, ownerLimit) }
                     if (Files.size(source) != size || Files.getLastModifiedTime(source, NOFOLLOW_LINKS).toMillis() != modified) {
                         throw IOException("小对象源文件在读取期间发生变化")
                     }
@@ -183,45 +217,69 @@ class SmallObjectStore(
 
     suspend fun installIncomingObject(sha256: String, expectedByteSize: Long, source: InputStream) = withContext(Dispatchers.IO) {
         requireHash(sha256)
-        validateSize(expectedByteSize)
+        val limit = effectiveLimitForObject(sha256)
+        validateSize(expectedByteSize, limit)
+        val materializedRecordings = mutableSetOf<String>()
         mutex.withLock {
             withTemporaryFile { tmp ->
-                if (copyAndHash(source, tmp, expectedByteSize) != sha256) throw IOException("小对象 SHA-256 校验失败")
+                if (copyAndHash(source, tmp, expectedByteSize, limit) != sha256) throw IOException("小对象 SHA-256 校验失败")
                 installVerified(tmp, sha256, expectedByteSize)
             }
-            materializeObject(sha256)
+            materializedRecordings += materializeObject(sha256)
+        }
+        for (sessionId in materializedRecordings) {
+            onRecordingMaterialized?.invoke(sessionId)
         }
     }
 
     /** 内容先于清单到达时也能补齐工作区文件。 */
     suspend fun materializeInstalledRefs() = withContext(Dispatchers.IO) {
+        val materializedRecordings = mutableSetOf<String>()
         mutex.withLock {
             val installed = database.withReadSql(
                 """SELECT DISTINCT o.sha256 FROM sync_cas_objects o JOIN sync_cas_refs r ON r.sha256 = o.sha256
-                   WHERE o.state = ? AND o.byte_size <= ? ORDER BY o.sha256""", arrayOf(CasObjectState.INSTALLED.code, maxObjectBytes),
+                   WHERE o.state = ? AND o.byte_size <= ? ORDER BY o.sha256""",
+                arrayOf(CasObjectState.INSTALLED.code, maxTransferObjectBytes),
             ) { rows -> buildList { while (rows.step()) add(rows.getString(0)) } }
-            for (sha in installed) materializeObject(sha)
+            for (sha in installed) materializedRecordings += materializeObject(sha)
+        }
+        for (sessionId in materializedRecordings) {
+            onRecordingMaterialized?.invoke(sessionId)
         }
     }
 
     suspend fun openObject(sha256: String): InputStream? = withContext(Dispatchers.IO) {
         requireHash(sha256)
         val row = dao.casObject(sha256)
-        if (row == null || row.state != CasObjectState.INSTALLED.code || row.byteSize > maxObjectBytes) return@withContext null
+        val limit = effectiveLimitForObject(sha256)
+        if (row == null || row.state != CasObjectState.INSTALLED.code || row.byteSize > limit) return@withContext null
         val path = objectPath(sha256)
         if (!Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.size(path) != row.byteSize) return@withContext null
         Files.newInputStream(path, NOFOLLOW_LINKS)
     }
 
-    suspend fun listMissingObjects(): List<SyncCasObjectEntity> =
-        dao.missingCasObjects().filter { it.byteSize <= maxObjectBytes }
+    suspend fun listMissingObjects(): List<SyncCasObjectEntity> {
+        val pullRecordingAudio = allowRecordingAudioPull()
+        return dao.missingCasObjects().filter { obj ->
+            val refs = dao.casRefsForObject(obj.sha256)
+            if (refs.isEmpty()) {
+                obj.byteSize <= maxObjectBytes
+            } else {
+                refs.any { ref ->
+                    val isRecording = parseRecordingCasSessionId(ref.ownerId) != null
+                    if (isRecording && !pullRecordingAudio) return@any false
+                    obj.byteSize <= maxObjectBytesForOwner(ref.ownerId, maxObjectBytes, recordingMaxObjectBytes)
+                }
+            }
+        }
+    }
 
     suspend fun queryRefStatus(ownerId: String, relativePath: String): CasObjectState? =
         queryRefObjectStatus(ownerId, relativePath)?.state
 
     suspend fun queryRefObjectStatus(ownerId: String, relativePath: String): CasObjectStatus? {
-        CasPathPolicy.validateOwner(ownerId)
-        CasPathPolicy.validateRelativePath(relativePath)
+        validateOwnerRelativePath(ownerId, relativePath)
+        val limit = maxObjectBytesForOwner(ownerId, maxObjectBytes, recordingMaxObjectBytes)
         return database.withReadSql(
             """SELECT r.sha256, r.byte_size, o.state FROM sync_cas_refs r LEFT JOIN sync_cas_objects o ON o.sha256 = r.sha256
                WHERE r.domain = ? AND r.owner_id = ? AND r.relative_path = ?""",
@@ -229,16 +287,21 @@ class SmallObjectStore(
         ) { rows ->
             if (!rows.step()) null else {
                 val size = rows.getLong(1)
-                val state = if (size > maxObjectBytes) CasObjectState.OVERSIZED
+                val state = if (size > limit) CasObjectState.OVERSIZED
                     else CasObjectState.entries.firstOrNull { it.code == rows.getInt(2) } ?: CasObjectState.MISSING
                 CasObjectStatus(rows.getString(0), size, state)
             }
         }
     }
 
-    private fun validateSize(size: Long) {
+    private suspend fun effectiveLimitForObject(sha256: String): Long =
+        dao.casRefsForObject(sha256)
+            .maxOfOrNull { maxObjectBytesForOwner(it.ownerId, maxObjectBytes, recordingMaxObjectBytes) }
+            ?: maxObjectBytes
+
+    private fun validateSize(size: Long, limit: Long = maxObjectBytes) {
         if (size < 0) throw IOException("小对象的体积不能为负数")
-        if (size > maxObjectBytes) throw CasObjectTooLargeException(maxObjectBytes)
+        if (size > limit) throw CasObjectTooLargeException(limit)
     }
 
     private suspend fun <T> withTemporaryFile(block: suspend (Path) -> T): T {
@@ -251,7 +314,7 @@ class SmallObjectStore(
         }
     }
 
-    private suspend fun copyAndHash(source: InputStream, temp: Path, expected: Long): String {
+    private suspend fun copyAndHash(source: InputStream, temp: Path, expected: Long, limit: Long = maxObjectBytes): String {
         val digest = MessageDigest.getInstance("SHA-256")
         var count = 0L
         Files.newOutputStream(temp, WRITE, NOFOLLOW_LINKS).use { output ->
@@ -265,7 +328,7 @@ class SmallObjectStore(
                 if (read < 0) break
                 if (read == 0) throw IOException("小对象输入流未返回有效数据")
                 if (read.toLong() > expected - count) {
-                    if (expected == maxObjectBytes) throw CasObjectTooLargeException(maxObjectBytes)
+                    if (expected == limit) throw CasObjectTooLargeException(limit)
                     throw IOException("小对象读取体积超过声明值")
                 }
                 count += read
@@ -287,16 +350,22 @@ class SmallObjectStore(
             if (ref != null) dao.putCasRef(ref)
         }
 
-    private suspend fun materializeObject(sha: String) {
+    private suspend fun materializeObject(sha: String): Set<String> {
         val source = objectPath(sha)
         if (!Files.isRegularFile(source, NOFOLLOW_LINKS)) throw IOException("小对象库缺少已安装文件")
+        val materializedRecordings = mutableSetOf<String>()
         for (ref in dao.casRefsForObject(sha)) {
             if (ref.domain != SyncDomain.CAS_MANIFEST.code) continue
-            CasPathPolicy.validateOwner(ref.ownerId)
+            val recordingSessionId = parseRecordingCasSessionId(ref.ownerId)
+            if (recordingSessionId != null && !allowRecordingAudioPull()) continue
+            val limit = maxObjectBytesForOwner(ref.ownerId, maxObjectBytes, recordingMaxObjectBytes)
+            if (ref.byteSize > limit) continue
+            validateOwnerRelativePath(ref.ownerId, ref.relativePath)
             val root = ownerRootResolver(ref.ownerId) ?: continue
             val target = resolveSafeTarget(root, ref.relativePath)
             val canonicalRoot = root.toRealPath()
             createSafeDirectories(canonicalRoot, target.parent)
+            var wrote = false
             database.runInDatabaseTransaction {
                 // 避免旧对象在清单更新后覆盖当前引用。
                 if (ref !in dao.casRefs(ref.domain, ref.ownerId)) return@runInDatabaseTransaction
@@ -305,8 +374,11 @@ class SmallObjectStore(
                 if (Files.isRegularFile(target, NOFOLLOW_LINKS) && Files.size(target) == ref.byteSize &&
                     Files.isSameFile(source, target)) return@runInDatabaseTransaction
                 materializeFile(canonicalRoot, root, ref.relativePath, source, target)
+                wrote = true
             }
+            if (wrote && recordingSessionId != null) materializedRecordings += recordingSessionId
         }
+        return materializedRecordings
     }
 
     private fun materializeFile(realRoot: Path, root: Path, relative: String, source: Path, target: Path) {

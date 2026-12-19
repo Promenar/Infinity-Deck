@@ -3,6 +3,7 @@ package com.promenar.infinity.data.remote.protocol
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
 import com.promenar.infinity.data.local.inference.SlotState
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -297,6 +298,7 @@ class ToolResultMediaEncodingTest {
         val prompts = mutableListOf<String>()
         val engine = mockk<LocalInferenceEngine>()
         every { engine.mainSlot } returns MutableStateFlow(SlotState())
+        coEvery { engine.ensureMainModelLoadedByName(any()) } returns Result.success(Unit)
         every { engine.generate(capture(prompts), any()) } returns flowOf("完成")
         val protocol = LocalProtocol(engine, "qwen")
         val media = messages().toMutableList().apply { this[2] = mediaTool().copy(imageUrls = listOf(image)) }

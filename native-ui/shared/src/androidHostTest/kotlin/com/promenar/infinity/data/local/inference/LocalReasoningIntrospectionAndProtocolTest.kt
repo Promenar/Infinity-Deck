@@ -116,6 +116,24 @@ class LocalReasoningIntrospectionAndProtocolTest {
     }
 
     @Test
+    fun `Qwen3_5 显式启用思考的模板默认关闭`() {
+        val template = """
+            {%- if add_generation_prompt -%}
+                {{ '<|im_start|>assistant\n' }}
+                {%- if enable_thinking is defined and enable_thinking is true -%}
+                    {{ '<think>\n' }}
+                {%- endif -%}
+            {%- endif -%}
+        """.trimIndent()
+        val profile = LocalChatTemplateReasoningDetector.detect(template, "qwen3_5", "Qwen3.5")
+        assertEquals(LocalReasoningTemplateKind.THINK_TAG, profile.templateKind)
+        assertFalse(profile.thinksByDefault)
+        val support = requireNotNull(profile.support)
+        assertTrue(support.canDisable)
+        assertEquals(ReasoningEffort.NONE, support.defaultEffort)
+    }
+
+    @Test
     fun `Gemma 使用系统思考开关并把分片思考单独返回`() = runTest {
         val seen = mutableListOf<String>()
         val protocol = protocol("renamed", seen, "<|channel>thought\n先分析<channel|>\n正文", "gemma4")

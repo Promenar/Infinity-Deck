@@ -19,7 +19,10 @@ object LocalChatTemplateReasoningDetector {
             """\benable_thinking\s+if\s+enable_thinking\s+is\s+defined\s+else\s+true\b|""" +
             """\benable_thinking\s+is\s+defined\s+and\s+enable_thinking\s+(?:is\s+false|==\s*false)\b""",
     )
-    private val ifEnabled = Regex("""\bif\s+enable_thinking\s*(?:-?%\}|\band\b|==\s*true\b|is\s+true\b)""")
+    private val ifEnabled = Regex(
+        """\bif\s+enable_thinking\s*(?:-?%\}|\band\b|==\s*true\b|is\s+true\b|""" +
+            """is\s+defined\s+and\s+enable_thinking\s+(?:is\s+true|==\s*true)\b)""",
+    )
     private val generationGuard = Regex("""(?s)if\s+add_generation_prompt\b(?:\s+and\b.*)?""")
     private val emittedThinkTag = Regex("""(?:^|\+)\s*['"][^'"]*<think>""")
     private val gemma4 = Regex("""gemma[-_]?4""")

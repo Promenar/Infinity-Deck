@@ -70,10 +70,37 @@ class LocalInferenceEngine internal constructor(
     val rerankSlot: StateFlow<SlotState> = _rerankSlot.asStateFlow()
 
     var onStateChanged: (() -> Unit)? = null
+    @Volatile var onDemandModelPathResolver: ((String) -> String?)? = null
 
     fun defaultLoadConfig(slot: SlotType): LoadConfig = LoadConfig(
         contextSize = if (slot == SlotType.MAIN) defaultMainContextSize else 2048,
     )
+
+    suspend fun ensureMainModelLoaded(
+        modelPath: String,
+        config: LoadConfig = defaultLoadConfig(SlotType.MAIN),
+    ): Result<Unit> {
+        val current = _mainSlot.value
+        return if (current.isLoaded && current.modelPath == modelPath) {
+            Result.success(Unit)
+        } else {
+            loadModel(SlotType.MAIN, modelPath, config)
+        }
+    }
+
+    suspend fun ensureMainModelLoadedByName(modelName: String): Result<Unit> {
+        val targetName = modelName.substringAfter("::").trim()
+        val current = _mainSlot.value
+        if (current.isLoaded && (targetName.isBlank() || current.modelName.equals(targetName, ignoreCase = true))) {
+            return Result.success(Unit)
+        }
+        val resolvedPath = targetName.takeIf(String::isNotBlank)?.let { onDemandModelPathResolver?.invoke(it) }
+        if (resolvedPath != null) {
+            return ensureMainModelLoaded(resolvedPath)
+        }
+        return if (current.isLoaded) Result.success(Unit)
+        else Result.failure(IllegalStateException("未找到可加载的本地模型：$targetName"))
+    }
 
     suspend fun loadModel(
         slot: SlotType,

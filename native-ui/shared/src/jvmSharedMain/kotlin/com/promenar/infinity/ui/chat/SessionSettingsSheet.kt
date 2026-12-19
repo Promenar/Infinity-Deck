@@ -285,9 +285,27 @@ internal data class SessionToolsHostState(
     val mcpConnectionSettings: McpConnectionSettings?,
 )
 
-/** 会话可切换的服务商模型；未加载到内存的本地模型不在列表展示。 */
+/** 会话可切换的服务商模型（含当前已启用的本机对话/推理模型）。 */
 @Composable
 internal expect fun rememberVisibleProviderModels(): List<ModelInfo>
+
+/** 当前设备上所有已启用、可直接用于对话/剧场的本机 GGUF 模型（仅支持本地推理端返回，桌面端暂为空）。 */
+@Composable
+internal expect fun rememberVisibleLocalModels(): List<ModelInfo>
+
+/** 将云端已持久化模型与本机已启用的本地对话/推理模型合并去重，供对话、智能体、剧场与默认模型选择器复用。 */
+@Composable
+internal fun rememberMergedProviderModels(persisted: List<ModelInfo>): List<ModelInfo> {
+    val localModels = rememberVisibleLocalModels()
+    return remember(persisted, localModels) {
+        if (localModels.isEmpty()) {
+            persisted
+        } else {
+            val existingIds = persisted.mapTo(mutableSetOf()) { it.id }
+            persisted + localModels.filterNot { it.id in existingIds }
+        }
+    }
+}
 
 /** 当前加载到内存的本机 GGUF 模型（仅 Android 启用本地推理时非空，桌面端为 null）。 */
 @Composable

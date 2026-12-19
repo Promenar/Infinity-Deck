@@ -6,7 +6,9 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
 import com.promenar.infinity.data.local.inference.LoadConfig
+import com.promenar.infinity.data.local.inference.LocalModelOverrideStore
 import com.promenar.infinity.data.local.inference.LocalModelSlotStore
+import com.promenar.infinity.platform.AndroidKeyValueStoreFactory
 import com.promenar.infinity.data.local.inference.ModelDownloader
 import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.data.local.inference.SlotType
@@ -50,9 +52,13 @@ class LocalModelsViewModelTest {
             val app = mockk<InfinityApplication> {
                 every { applicationContext } returns context
                 every { localInferenceEngine } returns engine
+                every { localModelOverrideStore } returns LocalModelOverrideStore(
+                    AndroidKeyValueStoreFactory(context).open(LocalModelOverrideStore.PREFS_NAME),
+                )
                 every { recordings } returns mockk {
                     every { recommendedModel } returns mockk {
                         every { state } returns MutableStateFlow<ModelDownloader.DownloadState?>(null)
+                        every { downloadsState } returns MutableStateFlow(emptyMap())
                     }
                 }
             }

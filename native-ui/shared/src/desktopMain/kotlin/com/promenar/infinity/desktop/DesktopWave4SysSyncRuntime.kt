@@ -230,6 +230,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
         avatarRoot = avatarRoot.toPath(),
         embeddingSpaceKey = embeddingSpaceKey,
         portraitRoot = portraitRoot.toPath(),
+        recordingsRoot = paths.recordingsDir.toPath(),
     )
     val backupRuntime = BackupRuntime(dataSource, pending, codec, spool, syncTemp, beforeOpeningWriters = {
         LegacyRealtimeSessionRootRepair(

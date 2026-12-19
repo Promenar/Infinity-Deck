@@ -13,6 +13,7 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.rag.KgCollectionSummary
 import com.promenar.infinity.data.rag.loadLibraryCollections
 import com.promenar.infinity.data.remote.mcp.McpEndpointPolicy
+import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 import com.promenar.infinity.ui.chat.sessionSkillsSummary
 import com.promenar.infinity.ui.settings.SettingsViewModel
 import com.promenar.infinity.ui.skills.SkillCatalogViewModel
@@ -31,7 +32,8 @@ fun AgentEditScreen(
     val viewModel: AgentEditViewModel = viewModel(factory = AgentEditViewModel.factory(application))
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(application))
     val providers by settingsViewModel.providers.collectAsState()
-    val allModels by settingsViewModel.providerModels.collectAsState()
+    val persistedModels by settingsViewModel.providerModels.collectAsState()
+    val allModels = rememberMergedProviderModels(persistedModels)
 
     val libraryCollections by produceState(emptyList<KgCollectionSummary>(), app) {
         if (app == null) return@produceState

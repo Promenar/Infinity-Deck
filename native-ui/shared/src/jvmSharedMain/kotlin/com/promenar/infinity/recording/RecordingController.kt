@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +44,19 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
+
+internal enum class RecordingLocalModelBadge {
+    RECOMMENDED,
+    LIGHT,
+    IMPORTED,
+}
+
+internal data class RecordingLocalModelOption(
+    val fileName: String,
+    val displayName: String,
+    val subtitleSegments: List<String>,
+    val badge: RecordingLocalModelBadge? = null,
+)
 
 internal data class RecordingScreenState(
     val sessions: List<RecordingSession> = emptyList(),
@@ -64,6 +78,8 @@ internal data class RecordingScreenState(
     val cloudKey: String? = null,
     val cloudLabel: String? = null,
     val localLabel: String? = null,
+    val localModelOptions: List<RecordingLocalModelOption> = emptyList(),
+    val preferredLocalModelFileName: String? = null,
     val refineMode: RecordingRefineMode = RecordingRefineMode.AUTO,
     val refineCapability: RecordingRefineCapability = RecordingRefineCapability.STREAMING_ONLY,
     val refineRuntimeDegraded: Boolean = false,
@@ -71,6 +87,8 @@ internal data class RecordingScreenState(
     val organizeUpdatedId: String? = null,
     val organizeCanceledIds: Set<String> = emptySet(),
     val archivePolicy: RecordingArchivePolicy = RecordingArchivePolicy.KEEP_PCM,
+    val audioSyncStates: Map<String, RecordingAudioSyncState> = emptyMap(),
+    val syncMode: RecordingSyncMode = RecordingSyncMode.TEXT_AND_M4A,
 ) {
     val localReady get() = localLabel != null
 }
@@ -141,6 +159,10 @@ internal class RecordingController(
     private val captureResilience: RecordingCaptureResilienceBridge? = null,
     private val hotwordDocumentReader: RecordingHotwordDocumentReader? = null,
     private val hotwordKnowledgeSource: RecordingHotwordKnowledgeSource? = null,
+    private val onLocalSessionChanged: (sessionId: String, deleted: Boolean) -> Unit = { _, _ -> },
+    private val listLocalModelOptions: () -> List<RecordingLocalModelOption> = { emptyList() },
+    private val readPreferredLocalModel: () -> String? = { null },
+    private val writePreferredLocalModel: (String?) -> Unit = {},
 ) {
     val captureState: StateFlow<RecordingCaptureState> =
         captureResilience?.captureState ?: MutableStateFlow<RecordingCaptureState>(RecordingCaptureState.Idle).asStateFlow()
@@ -226,14 +248,17 @@ internal class RecordingController(
                 }
                 voicePeopleValue.value = runCatching { voiceStore.read() }.getOrDefault(emptyList())
                 unfinishedRollbacks.addAll(rollbacks)
-                _state.value = RecordingScreenState(
-                    sessions = restored,
-                    ready = true,
-                    failure = hotwordFailure,
-                    refineMode = savedRefineMode,
-                    refineCapability = hardware?.capability ?: RecordingRefineCapability.STREAMING_ONLY,
-                    archivePolicy = runCatching { store.archivePolicy }.getOrDefault(RecordingArchivePolicy.KEEP_PCM),
-                )
+                _state.update {
+                    it.copy(
+                        sessions = restored,
+                        ready = true,
+                        failure = hotwordFailure,
+                        refineMode = savedRefineMode,
+                        refineCapability = hardware?.capability ?: RecordingRefineCapability.STREAMING_ONLY,
+                        archivePolicy = runCatching { store.archivePolicy }.getOrDefault(RecordingArchivePolicy.KEEP_PCM),
+                        syncMode = runCatching { store.syncMode }.getOrDefault(RecordingSyncMode.TEXT_AND_M4A),
+                    )
+                }
             }
             restored.filter {
                 it.needsDocumentPublication()
@@ -392,9 +417,9 @@ internal class RecordingController(
                         // 说话一旦恢复，立即中止正在进行的本地 LLM 整理任务，将全部算力归还给实时语音识别。
                         if (quiet && !frame.quiet && !organizingCloud) cancelOrganizationFor(item.id)
                         quiet = frame.quiet
-                        _state.value = _state.value.copy(
-                            partial = frame.partial, durationMs = frame.bytes / 32 / 1000 * 1000,
-                        )
+                        _state.update {
+                            it.copy(partial = frame.partial, durationMs = frame.bytes / 32 / 1000 * 1000)
+                        }
                         if (organizationEnabled && current.liveOrganization && (frame.segment != null || quietChanged)) {
                             liveDraftSignals.trySend(Unit)
                         }
@@ -445,6 +470,7 @@ internal class RecordingController(
             if (outcome != RecordingPhase.Paused) {
                 cancelOrganizationFor(item.id)
                 store.clearCapture(item.id)
+                if (saved) notifySavedSession(final)
             }
             val needsDeferredRefine = hasPendingRefinement(final) && outcome in setOf(RecordingPhase.Finished, RecordingPhase.Paused)
             if (needsDeferredRefine) {
@@ -482,6 +508,7 @@ internal class RecordingController(
                     store.clearCapture(current.id)
                     nextAttempt.remove(current.id)
                     _state.value = _state.value.copy(activeId = null)
+                    notifySavedSession(finished)
                     captureResilience?.onCaptureEnded()
                     if (_state.value.refiningId != current.id) {
                         if (hasPendingRefinement(finished)) {
@@ -542,6 +569,7 @@ internal class RecordingController(
         quiet = true
         command.set(CaptureCommand.Finish)
         captureResilience?.onCaptureEnded()
+        if (restored != null) notifySavedSession(restored)
         if (restored?.needsDocumentPublication() == true) publish(id)
         onIdle()
     }
@@ -559,6 +587,7 @@ internal class RecordingController(
             iterator.remove()
             if (original != null) {
                 replace(original)
+                notifySavedSession(original)
                 if (original.needsDocumentPublication()) publish(id)
             }
             else _state.value = _state.value.copy(sessions = _state.value.sessions.filterNot { it.id == id })
@@ -872,6 +901,65 @@ internal class RecordingController(
         _state.value = _state.value.copy(archivePolicy = policy)
     }
 
+    fun setSyncMode(mode: RecordingSyncMode) {
+        store.syncMode = mode
+        _state.update { it.copy(syncMode = mode) }
+    }
+
+    /** 刷新本机全部可用于录音整理的本地对话/推理模型列表与当前首选绑定。 */
+    fun refreshLocalModelOptions() {
+        io.launch {
+            val options = runCatching { listLocalModelOptions() }.getOrDefault(emptyList())
+            val preferred = runCatching { readPreferredLocalModel() }.getOrNull()
+            val local = runCatching { model.local() }.getOrNull()
+            _state.update {
+                it.copy(
+                    localModelOptions = options,
+                    preferredLocalModelFileName = preferred,
+                    localLabel = local?.modelName ?: it.localLabel,
+                )
+            }
+        }
+    }
+
+    /** 设定端侧录音整理首选模型（传 null 表示自动跟随当前本地对话模型）。 */
+    fun setPreferredLocalModel(fileName: String?) {
+        runCatching { writePreferredLocalModel(fileName) }
+        val local = runCatching { model.local() }.getOrNull()
+        _state.update {
+            it.copy(
+                preferredLocalModelFileName = fileName,
+                localLabel = local?.modelName,
+            )
+        }
+        refreshLocalModelOptions()
+    }
+
+    /** 同步后刷新磁盘快照，保留当前采集及待回滚会话的内存状态。 */
+    suspend fun reloadFromDisk() {
+        state.first { it.ready }
+        lock.withLock {
+            val diskSessions = withContext(Dispatchers.IO) { store.listSessions() }
+            _state.update { current ->
+                val preserved = current.sessions.filter {
+                    it.id == current.activeId || it.captureRollbackPending
+                }
+                val preservedIds = preserved.mapTo(mutableSetOf()) { it.id }
+                val refreshed = (diskSessions.filterNot { it.id in preservedIds } + preserved)
+                    .sortedByDescending { it.createdAt }
+                val refreshedIds = refreshed.mapTo(mutableSetOf()) { it.id }
+                current.copy(
+                    sessions = refreshed,
+                    audioSyncStates = current.audioSyncStates.filterKeys { it in refreshedIds },
+                )
+            }
+        }
+    }
+
+    fun updateAudioSyncStates(states: Map<String, RecordingAudioSyncState>) {
+        _state.update { it.copy(audioSyncStates = states.toMap()) }
+    }
+
     // 调用方持有 lock；归档任务等待合并时可响应取消，避免持锁等待形成死锁。
     private suspend fun cancelArchive(id: String, refreshAudio: Boolean = true) {
         val job = archiveJobs.remove(id) ?: return
@@ -957,6 +1045,7 @@ internal class RecordingController(
         if (merged != current) {
             store.write(merged)
             replace(merged)
+            notifySavedSession(merged)
         }
     }
 
@@ -1607,7 +1696,13 @@ internal class RecordingController(
             nextAttempt.remove(id)
             refinedKeys.remove(id)
             speakerAnalysisFailures.remove(id)
-            _state.value = _state.value.copy(sessions = _state.value.sessions.filterNot { it.id == id })
+            _state.update {
+                it.copy(
+                    sessions = it.sessions.filterNot { item -> item.id == id },
+                    audioSyncStates = it.audioSyncStates - id,
+                )
+            }
+            notifyLocalSessionChanged(id, deleted = true)
             true
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
@@ -1957,17 +2052,35 @@ internal class RecordingController(
     private suspend fun save(item: RecordingSession) {
         store.write(item)
         replace(item)
+        notifySavedSession(item)
         if (item.mode == RecordingMode.Auto && item.cloudConsent != null &&
             item.needsFinalSummary()) {
             runCatching { platform.scheduleCloudRetry() }
         }
     }
 
+    private fun notifySavedSession(item: RecordingSession) {
+        if (item.id != _state.value.activeId && !item.captureRollbackPending &&
+            item.phase in setOf(RecordingPhase.Finished, RecordingPhase.Interrupted)) {
+            notifyLocalSessionChanged(item.id, deleted = false)
+        }
+    }
+
+    private fun notifyLocalSessionChanged(id: String, deleted: Boolean) {
+        try {
+            onLocalSessionChanged(id, deleted)
+        } catch (failure: Exception) {
+            InfinityLogger.diagnostic("recording.sync_notification_failed", mapOf("cause" to failure.javaClass.simpleName))
+        }
+    }
+
     private fun replace(item: RecordingSession) {
-        val items = _state.value.sessions
-        val updated = if (items.any { it.id == item.id }) items.map { if (it.id == item.id) item else it }
-        else listOf(item) + items
-        _state.value = _state.value.copy(sessions = updated)
+        _state.update { current ->
+            val items = current.sessions
+            val updated = if (items.any { it.id == item.id }) items.map { if (it.id == item.id) item else it }
+            else listOf(item) + items
+            current.copy(sessions = updated)
+        }
     }
 
     private fun session(id: String) = _state.value.sessions.firstOrNull { it.id == id }

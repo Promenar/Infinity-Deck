@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 
 /** Android NavGraph 入口薄壳：装配 [SettingsViewModel] 后委托跨端 [DefaultModelsScreenHost]。 */
 @Composable
@@ -18,7 +19,8 @@ fun DefaultModelsScreen(
         factory = SettingsViewModel.factory(context.applicationContext as Application),
     )
 
-    val allModels by viewModel.providerModels.collectAsState()
+    val persistedModels by viewModel.providerModels.collectAsState()
+    val allModels = rememberMergedProviderModels(persistedModels)
     val summaryModelId by viewModel.summaryModelId.collectAsState()
     val embeddingModelId by viewModel.embeddingModelId.collectAsState()
     val rerankModelId by viewModel.rerankModelId.collectAsState()

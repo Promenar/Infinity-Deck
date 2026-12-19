@@ -46,15 +46,20 @@ class RealtimeSyncDomainRegistry(
     val appliers: Map<SyncDomain, DomainApplier> = listOf(
         SettingsDomainApplier(), CredentialDomainApplier(), ConfigurationDomainApplier(), SessionDomainApplier(),
         MessageDomainApplier(), ToolLedgerDomainApplier(), StoryCatalogDomainApplier(), StoryTurnDomainApplier(),
-        WorkspaceDomainApplier(), CasManifestDomainApplier(maxObjectBytes),
+        WorkspaceDomainApplier(), CasManifestDomainApplier(maxObjectBytes), RecordingDomainApplier(),
     ).associateBy { it.domain }
 
     val settingsProjector = SettingsProjector(database, preferences)
     val credentialProjector = CredentialProjector(database, secrets, aead, preferences)
+    internal val recordingProjector = RecordingProjector(database, preferences)
 
     internal fun attachSettingsRemoteSyncBridge(bridge: SettingsRemoteSyncBridge) {
         settingsProjector.liveReload = bridge
         credentialProjector.liveReload = bridge
+    }
+
+    internal fun attachRecordingRemoteSyncBridge(bridge: RecordingRemoteSyncBridge) {
+        recordingProjector.liveReload = bridge
     }
 
     fun createOpLogStore(
@@ -110,6 +115,7 @@ class RealtimeSyncDomainRegistry(
 
     internal suspend fun projectInScope() {
         settingsProjector.projectInScope()
+        recordingProjector.projectInScope()
         onRemoteSessionDeleted?.let { cleanup ->
             com.promenar.infinity.data.session.RemoteSessionDeletionCleanup(database).resume(cleanup)
         }
@@ -1037,7 +1043,7 @@ class RealtimeSyncLocalBridge internal constructor(
                     }
                     missing.key
                 }
-                SyncDomain.STORY_TURN, SyncDomain.CAS_MANIFEST -> return@mapNotNull null
+                SyncDomain.STORY_TURN, SyncDomain.CAS_MANIFEST, SyncDomain.RECORDING -> return@mapNotNull null
                 else -> missing.key
             }
             Mutation(missing.lane, missing.domain, missing.entity, key, LamportVersion(0, localDeviceId, 0), null, whenDeleted)

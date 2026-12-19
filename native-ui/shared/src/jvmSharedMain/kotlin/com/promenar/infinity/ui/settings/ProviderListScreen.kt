@@ -68,7 +68,13 @@ import com.promenar.infinity.data.model.UnsupportedProviderListItem
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_cd_edit
+import com.promenar.infinity.resources.provider_cloud_section_title
 import com.promenar.infinity.resources.provider_list_add_short
+import com.promenar.infinity.resources.provider_local_enabled_count
+import com.promenar.infinity.resources.provider_local_entry_title
+import com.promenar.infinity.resources.provider_local_installed_count
+import com.promenar.infinity.resources.provider_local_section_footer
+import com.promenar.infinity.resources.provider_local_section_title
 import com.promenar.infinity.resources.provider_list_empty_title
 import com.promenar.infinity.resources.provider_list_enabled_models_count
 import com.promenar.infinity.resources.provider_list_missing_key_tag
@@ -105,9 +111,12 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelBrandResolver
+import com.promenar.infinity.ui.common.ModelBrandTile
+import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.common.brandAccentColor
 import com.promenar.infinity.ui.common.providerDisplayName
 import com.promenar.infinity.ui.testing.UiTags
@@ -159,27 +168,31 @@ internal fun ProviderListScreenHost(
     onEditProvider: (String) -> Unit,
     onProviderModels: (String) -> Unit,
     onDeleteProvider: (String) -> Unit,
+    localEntry: ProviderLocalEntryState? = null,
+    onOpenLocalModels: () -> Unit = {},
 ) {
     var showDeleteDialog by remember { mutableStateOf<String?>(null) }
 
     val modelCounts = remember(models) { providerModelCounts(models) }
-    val state = remember(providers, unsupportedProviders, modelCounts, statuses, tailnetProviderIds) {
+    val state = remember(providers, unsupportedProviders, modelCounts, statuses, tailnetProviderIds, localEntry) {
         ProviderListScreenState(
             providers = providers,
             unsupportedProviders = unsupportedProviders,
             modelCounts = modelCounts,
             statuses = statuses,
             tailnetProviderIds = tailnetProviderIds,
+            localEntry = localEntry,
         )
     }
 
-    val actions = remember(onNavigateBack, onAddProvider, onEditProvider, onProviderModels) {
+    val actions = remember(onNavigateBack, onAddProvider, onEditProvider, onProviderModels, onOpenLocalModels) {
         ProviderListScreenActions(
             onNavigateBack = onNavigateBack,
             onAddProvider = onAddProvider,
             onEditProvider = onEditProvider,
             onProviderModels = onProviderModels,
             onRequestDeleteProvider = { id -> showDeleteDialog = id },
+            onOpenLocalModels = onOpenLocalModels,
         )
     }
 
@@ -204,6 +217,11 @@ internal fun ProviderListScreenHost(
     }
 }
 
+internal data class ProviderLocalEntryState(
+    val installedCount: Int = 0,
+    val enabledCount: Int = 0,
+)
+
 internal data class ProviderListScreenState(
     val providers: List<ProviderListItem> = emptyList(),
     val unsupportedProviders: List<UnsupportedProviderListItem> = emptyList(),
@@ -213,6 +231,8 @@ internal data class ProviderListScreenState(
     val statuses: Map<String, ProviderStatus> = emptyMap(),
     /** 地址指向 Tailscale 内网的提供商。 */
     val tailnetProviderIds: Set<String> = emptySet(),
+    /** 本机支持并开启端侧推理时展示的内置不可删除入口；关闭或不支持时为 null。 */
+    val localEntry: ProviderLocalEntryState? = null,
 )
 
 internal data class ProviderListScreenActions(
@@ -221,6 +241,7 @@ internal data class ProviderListScreenActions(
     val onEditProvider: (String) -> Unit = {},
     val onProviderModels: (String) -> Unit = {},
     val onRequestDeleteProvider: (String) -> Unit = {},
+    val onOpenLocalModels: () -> Unit = {},
 )
 
 @Composable
@@ -256,6 +277,29 @@ internal fun ProviderListScreenContent(
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
+                state.localEntry?.let { local ->
+                    item("provider-local-section") {
+                        Column(
+                            modifier = Modifier
+                                .animateItem()
+                                .padding(horizontal = 16.dp),
+                        ) {
+                            SettingsSectionHeader(
+                                title = stringResource(Res.string.provider_local_section_title),
+                                modifier = Modifier.padding(bottom = InfinitySpacing.SectionHeaderBottom),
+                            )
+                            InfinitySettingsGroup(
+                                footer = stringResource(Res.string.provider_local_section_footer),
+                                typographicFooter = true,
+                            ) {
+                                LocalInferenceProviderCard(
+                                    entry = local,
+                                    onClick = actions.onOpenLocalModels,
+                                )
+                            }
+                        }
+                    }
+                }
                 if (state.providers.isEmpty() && state.unsupportedProviders.isEmpty()) {
                     item("provider-empty") {
                         Box(Modifier.animateItem()) {
@@ -268,19 +312,44 @@ internal fun ProviderListScreenContent(
                         val enabledModelTotal = remember(state.modelCounts) {
                             state.modelCounts.values.sumOf { it.enabled }
                         }
-                        InfinityMetaLine(
-                            segments = listOf(
-                                stringResource(Res.string.provider_list_providers_count, summary.total),
-                                stringResource(Res.string.provider_list_enabled_models_count, enabledModelTotal),
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .animateItem()
-                                .padding(horizontal = 20.dp)
-                                .padding(bottom = InfinitySpacing.SectionHeaderBottom)
-                                .testTag(UiTags.PROVIDER_LIST_SUMMARY),
-                        )
+                        if (state.localEntry != null) {
+                            Row(
+                                modifier = Modifier
+                                    .animateItem()
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .padding(bottom = InfinitySpacing.SectionHeaderBottom),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                SettingsSectionHeader(
+                                    title = stringResource(Res.string.provider_cloud_section_title),
+                                )
+                                InfinityMetaLine(
+                                    segments = listOf(
+                                        stringResource(Res.string.provider_list_providers_count, summary.total),
+                                        stringResource(Res.string.provider_list_enabled_models_count, enabledModelTotal),
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY),
+                                )
+                            }
+                        } else {
+                            InfinityMetaLine(
+                                segments = listOf(
+                                    stringResource(Res.string.provider_list_providers_count, summary.total),
+                                    stringResource(Res.string.provider_list_enabled_models_count, enabledModelTotal),
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .animateItem()
+                                    .padding(horizontal = 20.dp)
+                                    .padding(bottom = InfinitySpacing.SectionHeaderBottom)
+                                    .testTag(UiTags.PROVIDER_LIST_SUMMARY),
+                            )
+                        }
                     }
                     if (state.providers.isNotEmpty() || state.unsupportedProviders.isNotEmpty()) item("provider-group") {
                         // 全部提供商在一张连续分组卡片里；新增或删除时卡片高度平滑过渡，空态与分组之间淡入淡出。
@@ -326,6 +395,79 @@ internal fun ProviderListScreenContent(
 
 private val ProviderAvatarSize = 42.dp
 private val ProviderDividerInset = 14.dp + ProviderAvatarSize + 12.dp
+
+/** 内置端侧本地推理入口（不可删除），点击直达本地模型库。 */
+@Composable
+private fun LocalInferenceProviderCard(
+    entry: ProviderLocalEntryState,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val title = stringResource(Res.string.provider_local_entry_title)
+    ProviderRowFrame(
+        modifier = Modifier.testTag("settings_provider_local_entry"),
+        onClick = onClick,
+        onClickLabel = title,
+        leading = {
+            ModelBrandTile(
+                modelId = "local",
+                brandOverride = "local",
+                size = ProviderAvatarSize,
+                shape = RoundedCornerShape(12.dp),
+                withHairlineBorder = true,
+            )
+        },
+        trailing = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (entry.enabledCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = scheme.surfaceContainerHighest,
+                    ) {
+                        Text(
+                            text = entry.enabledCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        },
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        InfinityMetaLine(
+            segments = listOf(
+                "llama.cpp",
+                stringResource(Res.string.provider_local_installed_count, entry.installedCount),
+                stringResource(Res.string.provider_local_enabled_count, entry.enabledCount),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
 
 /** 协议不受支持：整行减淡，标签提示，点按进入编辑选择受支持的协议；⋮ 只有删除。 */
 @Composable

@@ -375,6 +375,7 @@ class ChatRouteHost(
     val themePreferencesFlow: StateFlow<InfinityThemePreferences> = MutableStateFlow(InfinityThemePreferences()),
     val providerManager: ProviderManager,
     val rememberActiveLocalModel: @Composable () -> ModelInfo? = { null },
+    val rememberVisibleLocalModels: @Composable () -> List<ModelInfo> = { listOfNotNull(rememberActiveLocalModel()) },
     val localRuntimeProviderDisplayName: Pair<String, String>? = null,
     val readAloudBackend: () -> GeminiMediaGenerationBackend,
     val chatInspectorPreferenceStore: ChatInspectorPreferenceStore,
@@ -642,11 +643,14 @@ private fun SharedChatRouteBody(
         }
     }
     val persistedProviderModels by host.providerManager.providerModels.collectAsStateWithLifecycle()
-    val activeLocalModel = host.rememberActiveLocalModel()
-    val providerModels = remember(persistedProviderModels, activeLocalModel) {
-        if (activeLocalModel != null && persistedProviderModels.none { it.id == activeLocalModel.id }) {
-            persistedProviderModels + activeLocalModel
-        } else persistedProviderModels
+    val visibleLocalModels = host.rememberVisibleLocalModels()
+    val providerModels = remember(persistedProviderModels, visibleLocalModels) {
+        if (visibleLocalModels.isEmpty()) {
+            persistedProviderModels
+        } else {
+            val existingIds = persistedProviderModels.mapTo(mutableSetOf()) { it.id }
+            persistedProviderModels + visibleLocalModels.filterNot { it.id in existingIds }
+        }
     }
     val modelDisplayNames = remember(providerModels, uiState.session?.modelId, uiState.messages) {
         resolveModelDisplayNames(
@@ -656,10 +660,10 @@ private fun SharedChatRouteBody(
         )
     }
     val providers by host.providerManager.providers.collectAsStateWithLifecycle()
-    val providerDisplayNames = remember(providers, activeLocalModel, host.localRuntimeProviderDisplayName) {
+    val providerDisplayNames = remember(providers, visibleLocalModels, host.localRuntimeProviderDisplayName) {
         val localPair = host.localRuntimeProviderDisplayName
         providers.filter { it.name.isNotBlank() }.associate { it.id to it.name } +
-            (if (activeLocalModel != null && localPair != null) mapOf(localPair) else emptyMap())
+            (if (visibleLocalModels.isNotEmpty() && localPair != null) mapOf(localPair) else emptyMap())
     }
     val agentReasoningEffort by chatViewModel.agentReasoningEffort.collectAsStateWithLifecycle()
     val sessionReasoningEffort = uiState.session?.inferenceParams?.reasoningEffort

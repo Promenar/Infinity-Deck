@@ -21,31 +21,44 @@ import com.promenar.infinity.data.model.catalog.ModelWorkload
 import com.promenar.infinity.data.model.catalog.SupportState
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.stableModelId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 
 /**
- * 将内存中已加载的本地推理主模型（SlotType.MAIN）动态桥接到会话模型选择器与请求路由；
- * 未加载或总开关关闭时不返回模型条目，从而在会话模型选择列表中隐藏。
+ * 将已注册的本地生成模型及当前主槽位元数据桥接到会话模型选择器。
+ * 保留仅绑定运行时主槽位的调用方式。
  */
 internal object LocalSessionModelBridge {
     const val LOCAL_RUNTIME_PROVIDER_ID = "local"
     const val LOCAL_RUNTIME_PROVIDER_NAME = "本地推理"
     private const val PREF_LOCAL_MODELS_ENABLED = "local_models_enabled"
 
-    @Volatile
-    private var boundSlotReader: (() -> SlotState?)? = null
+    private data class RuntimeBinding(
+        val slotReader: () -> SlotState?,
+        val enabledReader: () -> Boolean,
+        val storedModelsReader: (() -> List<StoredModel>)?,
+        val overridesReader: (() -> Map<String, LocalModelOverride>)?,
+    )
 
     @Volatile
-    private var boundEnabledReader: (() -> Boolean)? = null
+    private var runtimeBinding: RuntimeBinding? = null
 
-    internal fun bindRuntime(slotReader: () -> SlotState?, enabledReader: () -> Boolean) {
-        boundSlotReader = slotReader
-        boundEnabledReader = enabledReader
+    internal fun bindRuntime(
+        slotReader: () -> SlotState?,
+        enabledReader: () -> Boolean,
+        storedModelsReader: (() -> List<StoredModel>)? = null,
+        overridesReader: (() -> Map<String, LocalModelOverride>)? = null,
+    ) {
+        runtimeBinding = RuntimeBinding(slotReader, enabledReader, storedModelsReader, overridesReader)
     }
 
     internal fun clearBindingForTest() {
-        boundSlotReader = null
-        boundEnabledReader = null
+        runtimeBinding = null
     }
 
     fun localModelId(modelName: String): String =
@@ -138,10 +151,11 @@ internal object LocalSessionModelBridge {
         localInferenceAvailable: Boolean = BuildConfig.LOCAL_INFERENCE_AVAILABLE,
     ): ModelInfo? {
         if (!localInferenceAvailable) return null
+        val binding = runtimeBinding ?: return null
         return activeLocalModelInfo(
-            slot = boundSlotReader?.invoke(),
+            slot = binding.slotReader(),
             localInferenceAvailable = localInferenceAvailable,
-            localModelsEnabled = boundEnabledReader?.invoke() ?: false,
+            localModelsEnabled = binding.enabledReader(),
         )
     }
 
@@ -149,10 +163,45 @@ internal object LocalSessionModelBridge {
         localInferenceAvailable: Boolean = BuildConfig.LOCAL_INFERENCE_AVAILABLE,
     ): ProviderListItem? {
         if (!localInferenceAvailable) return null
+        val binding = runtimeBinding ?: return null
         return activeLocalProviderItem(
-            slot = boundSlotReader?.invoke(),
+            slot = binding.slotReader(),
             localInferenceAvailable = localInferenceAvailable,
-            localModelsEnabled = boundEnabledReader?.invoke() ?: false,
+            localModelsEnabled = binding.enabledReader(),
+        )
+    }
+
+    fun visibleLocalModels(
+        storedModels: List<StoredModel>,
+        overrides: Map<String, LocalModelOverride> = emptyMap(),
+        slot: SlotState? = null,
+        localInferenceAvailable: Boolean = BuildConfig.LOCAL_INFERENCE_AVAILABLE,
+        localModelsEnabled: Boolean = true,
+    ): List<ModelInfo> {
+        if (!localInferenceAvailable || !localModelsEnabled) return emptyList()
+        return storedModels
+            .filter { it.format == "GGUF" }
+            .map { stored ->
+                buildLocalModelInfo(stored, overrides[stored.fileName], slot, localInferenceAvailable, localModelsEnabled)
+            }
+            .filter { it.enabled && it.providerMetadata?.workload == ModelWorkload.GENERATIVE_TEXT }
+            .distinctBy { it.id }
+    }
+
+    fun currentVisibleLocalModels(
+        localInferenceAvailable: Boolean = BuildConfig.LOCAL_INFERENCE_AVAILABLE,
+    ): List<ModelInfo> {
+        if (!localInferenceAvailable) return emptyList()
+        val binding = runtimeBinding ?: return emptyList()
+        if (!binding.enabledReader()) return emptyList()
+        val slot = binding.slotReader()
+        val storedModels = binding.storedModelsReader?.invoke()
+            ?: return listOfNotNull(activeLocalModelInfo(slot, localInferenceAvailable))
+        return visibleLocalModels(
+            storedModels = storedModels,
+            overrides = binding.overridesReader?.invoke().orEmpty(),
+            slot = slot,
+            localInferenceAvailable = localInferenceAvailable,
         )
     }
 
@@ -161,38 +210,90 @@ internal object LocalSessionModelBridge {
         localInferenceAvailable: Boolean = BuildConfig.LOCAL_INFERENCE_AVAILABLE,
     ): Int? {
         if (!isRuntimeLocalModelId(modelId)) return null
-        val active = currentActiveModelInfo(localInferenceAvailable) ?: return null
-        return active.contextLength.takeIf { active.id == modelId && it > 0 }
+        return currentVisibleLocalModels(localInferenceAvailable)
+            .firstOrNull { it.id == modelId }
+            ?.contextLength?.takeIf { it > 0 }
     }
 
-    /**
-     * 合并会话可用模型列表：
-     * - 当运行期已有已加载的本地主模型时，仅保留该已加载模型并注入实时条目；
-     * - 未加载到本地内存的任意 ProtocolType.Local 模型一律从列表隐藏。
-     */
+    /** 兼容只提供当前已加载模型的调用方。 */
     fun mergeVisibleModels(
         persistedModels: List<ModelInfo>,
         loadedLocalModel: ModelInfo?,
         localProviderIds: Set<String>,
         localInferenceAvailable: Boolean = BuildConfig.LOCAL_INFERENCE_AVAILABLE,
+    ): List<ModelInfo> = mergeVisibleModels(
+        persistedModels,
+        listOfNotNull(loadedLocalModel),
+        localProviderIds,
+        localInferenceAvailable,
+    )
+
+    /** 使用当前本地注册条目更新会话模型列表，保留远程模型。 */
+    fun mergeVisibleModels(
+        persistedModels: List<ModelInfo>,
+        visibleLocalModels: List<ModelInfo>,
+        localProviderIds: Set<String>,
+        localInferenceAvailable: Boolean = BuildConfig.LOCAL_INFERENCE_AVAILABLE,
     ): List<ModelInfo> {
         val allLocalProviders = localProviderIds + LOCAL_RUNTIME_PROVIDER_ID
-        val filtered = persistedModels.filterNot { model ->
+        val remoteModels = persistedModels.filterNot { model ->
             val pid = model.providerId ?: model.id.substringBefore("::").takeIf { "::" in model.id }
-            pid in allLocalProviders &&
-                (!localInferenceAvailable || loadedLocalModel == null || model.remoteModelId != loadedLocalModel.remoteModelId)
-        }.map { model ->
-            if (loadedLocalModel?.localReasoning != null && model.remoteModelId == loadedLocalModel.remoteModelId &&
-                (model.providerId ?: model.id.substringBefore("::", "")) in allLocalProviders
-            ) {
-                model.copy(localReasoning = loadedLocalModel.localReasoning)
-            } else model
+            pid in allLocalProviders
         }
-        return if (localInferenceAvailable && loadedLocalModel != null && filtered.none { it.id == loadedLocalModel.id }) {
-            filtered + loadedLocalModel
-        } else {
-            filtered
+        if (!localInferenceAvailable) return remoteModels
+        val remoteIds = remoteModels.mapTo(mutableSetOf()) { it.id }
+        return remoteModels + visibleLocalModels.distinctBy { it.id }.filterNot { it.id in remoteIds }
+    }
+
+    @Composable
+    fun rememberLocalInferenceEnabled(): Boolean {
+        if (!BuildConfig.LOCAL_INFERENCE_AVAILABLE) return false
+        val context = LocalContext.current
+        var localEnabled by remember(context) {
+            mutableStateOf(
+                context.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)
+                    .getBoolean(PREF_LOCAL_MODELS_ENABLED, false),
+            )
         }
+        DisposableEffect(context) {
+            val prefs = context.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)
+            localEnabled = prefs.getBoolean(PREF_LOCAL_MODELS_ENABLED, false)
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+                if (key == PREF_LOCAL_MODELS_ENABLED) {
+                    localEnabled = shared.getBoolean(PREF_LOCAL_MODELS_ENABLED, false)
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        return localEnabled
+    }
+
+    @Composable
+    fun rememberVisibleLocalModels(): List<ModelInfo> {
+        if (!BuildConfig.LOCAL_INFERENCE_AVAILABLE) return emptyList()
+        if (runtimeBinding?.storedModelsReader == null) return listOfNotNull(rememberActiveLocalModelInfo())
+        val app = LocalContext.current.applicationContext as? InfinityApplication
+        if (app?.localInferenceRuntimeGate?.isAvailable != true) return emptyList()
+        val overrides by app.localModelOverrideStore.overrides.collectAsStateWithLifecycle()
+        val mainSlot by app.localInferenceEngine.mainSlot.collectAsStateWithLifecycle()
+        val localEnabled = rememberLocalInferenceEnabled()
+        val initial = remember(app, overrides, mainSlot, localEnabled) {
+            if (!localEnabled) emptyList() else currentVisibleLocalModels()
+        }
+        val models by remember(app, overrides, mainSlot, localEnabled) {
+            flow {
+                if (!localEnabled) {
+                    emit(emptyList())
+                    return@flow
+                }
+                while (currentCoroutineContext().isActive) {
+                    emit(currentVisibleLocalModels())
+                    delay(1_500)
+                }
+            }.flowOn(Dispatchers.IO)
+        }.collectAsStateWithLifecycle(initialValue = initial)
+        return models
     }
 
     @Composable

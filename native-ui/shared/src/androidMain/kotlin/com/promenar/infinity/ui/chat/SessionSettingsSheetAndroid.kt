@@ -30,8 +30,8 @@ internal actual fun rememberVisibleProviderModels(): List<ModelInfo> {
     )
     val providerModels by settingsViewModel.providerModels.collectAsStateWithLifecycle()
     val providers by settingsViewModel.providers.collectAsStateWithLifecycle()
-    val loadedLocalModel = LocalSessionModelBridge.rememberActiveLocalModelInfo()
-    return remember(providerModels, providers, loadedLocalModel) {
+    val visibleLocalModels = LocalSessionModelBridge.rememberVisibleLocalModels()
+    return remember(providerModels, providers, visibleLocalModels) {
         val localProviderIds = providers.filter { it.protocolType is ProtocolType.Local }.mapTo(mutableSetOf()) { it.id }
         val filtered = filterLocalInferenceModels(
             models = providerModels,
@@ -40,12 +40,16 @@ internal actual fun rememberVisibleProviderModels(): List<ModelInfo> {
         )
         LocalSessionModelBridge.mergeVisibleModels(
             persistedModels = filtered,
-            loadedLocalModel = loadedLocalModel,
+            visibleLocalModels = visibleLocalModels,
             localProviderIds = localProviderIds,
             localInferenceAvailable = BuildConfig.LOCAL_INFERENCE_AVAILABLE,
         )
     }
 }
+
+@Composable
+internal actual fun rememberVisibleLocalModels(): List<ModelInfo> =
+    LocalSessionModelBridge.rememberVisibleLocalModels()
 
 @Composable
 internal actual fun rememberSessionActiveLocalModel(): SessionSettingsActiveLocalModel? {

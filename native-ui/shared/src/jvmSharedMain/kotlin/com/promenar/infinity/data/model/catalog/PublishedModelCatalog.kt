@@ -11,7 +11,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
-class PublishedModelCatalog private constructor(records: List<ModelMetadataRecord>) {
+class PublishedModelCatalog private constructor(
+    records: List<ModelMetadataRecord>,
+    val localRecommendations: List<LocalModelRecommendation>,
+) {
     val records: List<ModelMetadataRecord> = Collections.unmodifiableList(
         records.map { record ->
             record.copy(
@@ -40,7 +43,7 @@ class PublishedModelCatalog private constructor(records: List<ModelMetadataRecor
             require(recordsJson.size <= MAX_RECORDS) { "模型目录记录数超过上限" }
             val records = recordsJson.mapIndexed { index, element -> parseRecord(index, element) }
             validateIdentity(records)
-            return PublishedModelCatalog(records)
+            return PublishedModelCatalog(records, LocalModelRecommendation.fromPublished(root))
         }
 
         private fun validateSources(sources: JsonArray) {

@@ -1,6 +1,10 @@
 package com.promenar.infinity.recording
 
 import com.promenar.infinity.recording.contracts.RecordingAudioMetadata
+import com.promenar.infinity.data.model.catalog.LOCAL_LLAMA_ENGINE_BUILD
+import com.promenar.infinity.data.model.catalog.LocalModelPurpose
+import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
+import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
 import kotlinx.serialization.Serializable
 import java.util.Locale
 
@@ -134,9 +138,40 @@ internal const val CLOUD_POINT_BATCH_CHAR_BUDGET = 2800
 internal const val LOCAL_POINT_BATCH_CHAR_BUDGET = 420
 internal const val CLOUD_OVERVIEW_CHAR_BUDGET = 28_000
 internal const val LOCAL_OVERVIEW_CHAR_BUDGET = 640
+internal const val LOCAL_RECORDING_MAX_OUTPUT_TOKENS = 208
 
-internal fun countRecordingPointBatches(segments: List<RecordingSegment>, cloud: Boolean, separateSpeakers: Boolean): Int {
-    val budget = if (cloud) CLOUD_POINT_BATCH_CHAR_BUDGET else LOCAL_POINT_BATCH_CHAR_BUDGET
+internal data class LocalRecordingBudgets(
+    val pointBatchCharBudget: Int,
+    val overviewCharBudget: Int,
+    val maxOutputTokens: Int,
+)
+
+internal fun resolveLocalRecordingBudgets(
+    localModelName: String?,
+    recommendations: List<LocalModelRecommendation>,
+): LocalRecordingBudgets {
+    val model = localModelName?.substringAfterLast('/')?.substringAfterLast('\\')
+    val candidates = recommendations.filter {
+        it.minEngineBuild <= LOCAL_LLAMA_ENGINE_BUILD && LocalModelPurpose.RECORDING_ORGANIZE in it.purposes
+    }
+    val defaults = model?.let { name ->
+        findRecommendationByFilename(candidates, name)
+            ?: candidates.singleOrNull { it.id.equals(name, ignoreCase = true) || it.displayName.equals(name, ignoreCase = true) }
+    }?.defaults
+    return LocalRecordingBudgets(
+        defaults?.recordingBatchCharBudget?.takeIf { it > 0 } ?: LOCAL_POINT_BATCH_CHAR_BUDGET,
+        defaults?.recordingOverviewCharBudget?.takeIf { it > 0 } ?: LOCAL_OVERVIEW_CHAR_BUDGET,
+        defaults?.recordingMaxOutputTokens?.takeIf { it > 0 } ?: LOCAL_RECORDING_MAX_OUTPUT_TOKENS,
+    )
+}
+
+internal fun countRecordingPointBatches(
+    segments: List<RecordingSegment>,
+    cloud: Boolean,
+    separateSpeakers: Boolean,
+    localBudget: Int = LOCAL_POINT_BATCH_CHAR_BUDGET,
+): Int {
+    val budget = if (cloud) CLOUD_POINT_BATCH_CHAR_BUDGET else localBudget
     var cursor = 0
     var count = 0
     while (true) {
@@ -153,12 +188,13 @@ internal fun countRecordingOverviewBatches(
     points: List<RecordingSummaryPoint>,
     overviewCursor: Int = 0,
     cloud: Boolean,
+    localBudget: Int = LOCAL_OVERVIEW_CHAR_BUDGET,
 ): Pair<Int, Int> {
     if (!cloud && points.size <= 1) {
         return 1 to (if (overviewCursor > 0) 1 else 0)
     }
     if (points.isEmpty()) return 1 to 0
-    val budget = if (cloud) CLOUD_OVERVIEW_CHAR_BUDGET else LOCAL_OVERVIEW_CHAR_BUDGET
+    val budget = if (cloud) CLOUD_OVERVIEW_CHAR_BUDGET else localBudget
     var index = 0
     var batches = 0
     var completed = 0

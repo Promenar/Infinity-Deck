@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.sync.realtime
 
+import com.promenar.infinity.recording.RecordingSyncMode
+
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -31,6 +33,7 @@ enum class SyncLane(val code: Int) { DATA(1), SECRET(2) }
 enum class SyncDomain(val code: Int) {
     SETTINGS(1), CREDENTIALS(2), CONFIGURATION(3), SESSION(4), MESSAGE(5),
     TOOL_LEDGER(6), STORY_CATALOG(7), STORY_TURN(8), WORKSPACE(9), CAS_MANIFEST(10),
+    RECORDING(11),
 }
 
 enum class PeerTrustState(val code: Int) {
@@ -306,6 +309,7 @@ data class RealtimeSyncStatus(
     val lastSyncedAtByPeer: Map<DeviceId, Long> = emptyMap(),
     val lastErrorByPeer: Map<DeviceId, String> = emptyMap(),
     val lastGlobalError: String? = null,
+    val recordingSyncMode: RecordingSyncMode = RecordingSyncMode.TEXT_AND_M4A,
 )
 
 interface TransportProvider {
@@ -369,4 +373,5 @@ interface RealtimeSyncCoordinator : AutoCloseable {
     suspend fun syncPeerNow(deviceId: DeviceId): SyncPeerNowResult
     suspend fun generatePairingQr(): GeneratedPairingQr
     suspend fun refreshNetworkPaths(force: Boolean = false)
+    suspend fun setRecordingSyncMode(mode: RecordingSyncMode) = Unit
 }

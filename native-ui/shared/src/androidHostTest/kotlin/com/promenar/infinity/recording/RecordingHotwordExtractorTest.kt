@@ -5,6 +5,7 @@ import com.promenar.infinity.recording.contracts.RecordingHotwordCandidateCatego
 import com.promenar.infinity.recording.contracts.RecordingHotwordCandidateSource
 import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.contracts.RecordingTextProcessingGateway
+import com.promenar.infinity.recording.contracts.RecordingTextReasoningEffort
 import com.promenar.infinity.recording.contracts.RecordingTextRequest
 import com.promenar.infinity.recording.contracts.RecordingTextResult
 import com.promenar.infinity.recording.contracts.RecordingTextTask
@@ -197,10 +198,12 @@ class RecordingHotwordExtractorTest {
 
     @Test
     fun aiFallsBackToLocalAndAcceptsBareArray() = runBlocking {
-        val gateway = FakeTextGateway("""[{"text":"K8s","category":"term_acronym"}]""", null, local)
+        val gateway = FakeTextGateway("""<think>推理</think><think>更多推理</think>[{"text":"K8s","category":"term_acronym"}]""", null, local)
         val result = RecordingHotwordExtractor.extractWithAi("正文", emptyList(), gateway)
         assertEquals(local.modelName, gateway.requests.single().localModelName)
         assertNull(gateway.requests.single().cloudTarget)
+        assertEquals(RecordingTextReasoningEffort.NONE, gateway.requests.single().reasoningEffort)
+        assertEquals("", gateway.requests.single().assistantPrefix)
         assertFalse(result.truncatedInput)
         assertTrue(result.usedAi)
         assertEquals("K8s", result.candidates.single().text)

@@ -7,6 +7,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -23,11 +25,17 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.data.local.inference.RecordingModelPackage
+import com.promenar.infinity.data.model.catalog.LocalModelPurpose
+import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
+import com.promenar.infinity.data.model.catalog.LocalModelTier
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.distribution.AppBuildInfo
+import com.promenar.infinity.platform.PlatformFormatters
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.recording_setup_asr
 import com.promenar.infinity.resources.recording_setup_asr_detail
@@ -39,6 +47,9 @@ import com.promenar.infinity.resources.recording_setup_heading
 import com.promenar.infinity.resources.recording_setup_intro
 import com.promenar.infinity.resources.recording_setup_local
 import com.promenar.infinity.resources.recording_setup_local_detail
+import com.promenar.infinity.resources.recording_setup_local_ready_with_model
+import com.promenar.infinity.resources.recording_setup_local_recommended_detail
+import com.promenar.infinity.resources.recording_setup_local_recommended_title
 import com.promenar.infinity.resources.recording_setup_mb
 import com.promenar.infinity.resources.recording_setup_pause
 import com.promenar.infinity.resources.recording_setup_paused
@@ -52,6 +63,8 @@ import com.promenar.infinity.resources.recording_setup_retry
 import com.promenar.infinity.resources.recording_setup_skip
 import com.promenar.infinity.resources.recording_setup_speakers
 import com.promenar.infinity.resources.recording_setup_speakers_detail
+import com.promenar.infinity.resources.recording_setup_tier_balanced
+import com.promenar.infinity.resources.recording_setup_tier_light
 import com.promenar.infinity.resources.recording_setup_title
 import com.promenar.infinity.resources.recording_setup_total_ready
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
@@ -78,6 +91,7 @@ private data class SetupModel(
     val id: SetupModelId,
     val title: StringResource,
     val detail: StringResource,
+    val detailTextOverride: String? = null,
     val bytes: Long,
     val installed: Boolean,
     val downloaded: Long,
@@ -98,7 +112,22 @@ internal fun RecordingSetupPage(
     val refine by controller.refineModel.collectAsStateWithLifecycle()
     val speaker by controller.speakerModel.collectAsStateWithLifecycle()
     val gguf by controller.recommendedModel.state.collectAsStateWithLifecycle()
+    val catalogRecommendations by ModelCatalogRuntime.localRecommendationsFlow.collectAsStateWithLifecycle()
     val supportsLocal = supportsLocalInference
+    LaunchedEffect(controller, supportsLocal) {
+        if (supportsLocal) controller.refreshLocalModelOptions()
+    }
+    val starterTiers = remember(catalogRecommendations) {
+        val candidates = catalogRecommendations.filter { LocalModelPurpose.RECORDING_ORGANIZE in it.purposes }
+        if (candidates.isEmpty()) listOf(RecordingModelPackage.recommendation)
+        else candidates.sortedBy { if (it.tier == LocalModelTier.LIGHT) 0 else 1 }
+    }
+    val defaultRecId = remember(starterTiers) {
+        val manifestId = runCatching { controller.recommendedModel.manifest.id }.getOrNull()
+        starterTiers.firstOrNull { it.id == manifestId }?.id ?: starterTiers.last().id
+    }
+    var selectedRecId by rememberSaveable(defaultRecId) { mutableStateOf(defaultRecId) }
+    val selectedRec: LocalModelRecommendation = starterTiers.firstOrNull { it.id == selectedRecId } ?: starterTiers.last()
     val recommendRefine = screenState.refineCapability != RecordingRefineCapability.STREAMING_ONLY
     var useAsr by rememberSaveable { mutableStateOf(true) }
     var useRefineOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -107,7 +136,18 @@ internal fun RecordingSetupPage(
     var useLocal by rememberSaveable { mutableStateOf(false) }
     var started by rememberSaveable { mutableStateOf(false) }
     var paused by rememberSaveable { mutableStateOf(false) }
-    val localInstalled = remember(gguf, supportsLocal) { supportsLocal && controller.recommendedModel.installed() }
+    val installedLocalChatName = remember(screenState.localModelOptions, screenState.preferredLocalModelFileName, screenState.localLabel) {
+        val preferred = screenState.preferredLocalModelFileName
+        screenState.localModelOptions.firstOrNull { preferred != null && it.fileName.equals(preferred, ignoreCase = true) }?.displayName
+            ?: screenState.localModelOptions.firstOrNull()?.displayName
+            ?: screenState.localLabel
+    }
+    val localInstalled = remember(gguf, supportsLocal, installedLocalChatName) {
+        supportsLocal && (installedLocalChatName != null || controller.recommendedModel.installed())
+    }
+    val readyLocalDetail = installedLocalChatName?.let {
+        stringResource(Res.string.recording_setup_local_ready_with_model, it)
+    }
     val running = asr.busy() || refine.busy() || speaker.busy() || gguf?.isDownloading == true
     val failed = asr is RecordingAsrModelState.Failed ||
         refine is RecordingAsrModelState.Failed ||
@@ -152,11 +192,12 @@ internal fun RecordingSetupPage(
             add(
                 SetupModel(
                     id = SetupModelId.LOCAL,
-                    title = Res.string.recording_setup_local,
-                    detail = Res.string.recording_setup_local_detail,
-                    bytes = RecordingModelPackage.bytes,
+                    title = if (localInstalled) Res.string.recording_setup_local else Res.string.recording_setup_local_recommended_title,
+                    detail = if (localInstalled) Res.string.recording_setup_local_detail else Res.string.recording_setup_local_recommended_detail,
+                    detailTextOverride = if (localInstalled) readyLocalDetail else null,
+                    bytes = selectedRec.bytes,
                     installed = localInstalled,
-                    downloaded = if (localInstalled) RecordingModelPackage.bytes else gguf?.downloadedBytes ?: 0,
+                    downloaded = if (localInstalled) selectedRec.bytes else gguf?.downloadedBytes ?: 0,
                     selected = useLocal,
                 ) { useLocal = it },
             )
@@ -256,12 +297,57 @@ internal fun RecordingSetupPage(
                                         }
                                         InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                             Text(
-                                                text = stringResource(model.detail),
+                                                text = model.detailTextOverride ?: stringResource(model.detail),
                                                 style = InfinityTypography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )
+                                        }
+                                        if (model.id == SetupModelId.LOCAL && !model.installed && starterTiers.size > 1) {
+                                            Row(
+                                                modifier = Modifier.padding(top = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                starterTiers.forEach { tierRec ->
+                                                    val isSelected = tierRec.id == selectedRec.id
+                                                    val shortParam = tierRec.displayName.substringAfterLast('-', tierRec.displayName)
+                                                    val pillText = if (tierRec.tier == LocalModelTier.LIGHT) {
+                                                        stringResource(
+                                                            Res.string.recording_setup_tier_light,
+                                                            shortParam,
+                                                            PlatformFormatters.formatFileSize(tierRec.bytes),
+                                                        )
+                                                    } else {
+                                                        stringResource(Res.string.recording_setup_tier_balanced, shortParam)
+                                                    }
+                                                    val scheme = MaterialTheme.colorScheme
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                                                        border = BorderStroke(
+                                                            1.dp,
+                                                            if (isSelected) scheme.primary.copy(alpha = 0.45f)
+                                                            else scheme.outlineVariant.copy(alpha = 0.4f),
+                                                        ),
+                                                        modifier = Modifier.clickable(enabled = !running && !paused, role = Role.RadioButton) {
+                                                            selectedRecId = tierRec.id
+                                                            useLocal = true
+                                                        },
+                                                    ) {
+                                                        Text(
+                                                            text = pillText,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                            ),
+                                                            color = if (isSelected) scheme.primary else scheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                     Text(
@@ -367,7 +453,9 @@ internal fun RecordingSetupPage(
                                     if (useAsr && asr != RecordingAsrModelState.Installed) controller.downloadAsrModel()
                                     if (useRefine && refine != RecordingAsrModelState.Installed) controller.downloadRefineModel()
                                     if (useSpeaker && speaker != RecordingAsrModelState.Installed) controller.downloadSpeakerModel()
-                                    if (supportsLocal && useLocal && !localInstalled) controller.recommendedModel.start()
+                                    if (supportsLocal && useLocal && !localInstalled) {
+                                        controller.recommendedModel.start(selectedRec)
+                                    }
                                 },
                                 enabled = pendingBytes > 0,
                                 tone = InfinityPillTone.PRIMARY,

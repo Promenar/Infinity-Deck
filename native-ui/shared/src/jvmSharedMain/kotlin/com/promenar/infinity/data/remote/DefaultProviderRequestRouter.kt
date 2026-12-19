@@ -39,10 +39,14 @@ class DefaultProviderRequestRouter(
     ) : this(
         modelResolver = { id ->
             val persisted = providerManager.providerModels.value.firstOrNull { it.id == id }
-            val activeLocal = ProviderLocalRuntime.model(localRuntimeSlot?.invoke(), localRuntimeEnabled())
-            activeLocal?.takeIf { it.id == id }
-                ?.copy(reasoningConfig = persisted?.reasoningConfig)
-                ?: persisted?.let { model ->
+            val runtimeEnabled = localRuntimeEnabled()
+            val slot = localRuntimeSlot?.invoke()
+            val runtimeLocal = ProviderLocalRuntime.modelById(id, slot, runtimeEnabled)
+            if (runtimeLocal != null) {
+                runtimeLocal.copy(reasoningConfig = runtimeLocal.reasoningConfig ?: persisted?.reasoningConfig)
+            } else {
+                val activeLocal = ProviderLocalRuntime.model(slot, runtimeEnabled)
+                persisted?.let { model ->
                     val metadata = sessionHeaderPreferences?.let { model.copy(sessionHeaderMode = it.model(id)) } ?: model
                     val localProfile = activeLocal?.takeIf { it.remoteModelId == model.remoteModelId }?.localReasoning
                     if (localProfile != null && providerManager.providers.value.any {
@@ -51,6 +55,7 @@ class DefaultProviderRequestRouter(
                         metadata.copy(localReasoning = localProfile)
                     } else metadata
                 }
+            }
         },
         providerResolver = { id ->
             if (ProviderLocalRuntime.matchesProvider(id)) {
@@ -209,6 +214,7 @@ class DefaultProviderRequestRouter(
 internal expect object ProviderLocalRuntime {
     fun matchesProvider(id: String): Boolean
     fun model(slot: SlotState?, enabled: Boolean): ModelInfo?
+    fun modelById(id: String, slot: SlotState?, enabled: Boolean): ModelInfo?
     fun provider(slot: SlotState?, enabled: Boolean): ProviderListItem?
     fun config(slot: SlotState?, enabled: Boolean): ProviderConfig?
 }

@@ -70,7 +70,12 @@ class BackupViewModelTest {
         assertThat(vm.setLayerSelected(BackupLayer.CORE, false)).isFalse()
         assertThat(vm.setLayerSelected(BackupLayer.WORKSPACE_FILES, true)).isTrue()
         assertThat(vm.setLayerSelected(BackupLayer.KNOWLEDGE, false)).isTrue()
-        assertThat(vm.uiState.value.selectedLayers).containsExactly(BackupLayer.CORE, BackupLayer.SESSIONS, BackupLayer.WORKSPACE_FILES)
+        assertThat(vm.uiState.value.selectedLayers).containsExactly(
+            BackupLayer.CORE,
+            BackupLayer.SESSIONS,
+            BackupLayer.RECORDINGS,
+            BackupLayer.WORKSPACE_FILES,
+        )
     }
 
     @Test

@@ -324,7 +324,26 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val wallpaperAssetStore: com.promenar.infinity.data.wallpaper.WallpaperAssetStore by lazy {
         com.promenar.infinity.data.wallpaper.WallpaperAssetStore(this)
     }
-    internal val recordings by lazy { com.promenar.infinity.recording.RecordingController(this) }
+    internal val recordingStore by lazy { com.promenar.infinity.recording.RecordingStore(this) }
+    private val recordingsInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal val recordings by lazy {
+        recordingsInitialized.set(true)
+        com.promenar.infinity.recording.RecordingController(this, store = recordingStore)
+    }
+
+    internal fun publishLocalRecordingChange(sessionId: String, deleted: Boolean) {
+        if (!realtimeSyncOwner.isInitialized()) return
+        startupScope.launch(Dispatchers.IO) {
+            runCatching { realtimeSyncCoordinator.publishLocalRecording(sessionId, deleted) }
+        }
+    }
+
+    internal fun refreshRecordingRealtimeSync() {
+        if (!realtimeSyncOwner.isInitialized()) return
+        startupScope.launch(Dispatchers.IO) {
+            runCatching { realtimeSyncCoordinator.refreshRecordingSync() }
+        }
+    }
     val petMemoryStore: com.promenar.infinity.data.pet.PetMemoryStore by lazy { com.promenar.infinity.data.pet.PetMemoryStore(this) }
 
     val petPreferenceStore: com.promenar.infinity.data.pet.PetPreferenceStore by lazy {
@@ -374,7 +393,36 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 onDiagnosticEvent = AppDiagnostics::record,
                 canStart = { startupState.value == BackupStartupState.Ready && !realtimeRestoreRequested.get() },
                 onRemoteSessionDeleted = ::finishRemoteSessionDeletion,
-            ).also { it.registry.attachSettingsRemoteSyncBridge(settingsRemoteSyncBridge) }
+            ).also { coordinator ->
+                coordinator.registry.attachSettingsRemoteSyncBridge(settingsRemoteSyncBridge)
+                val syncArchiveCoordinator = com.promenar.infinity.recording.RecordingAudioArchiveCoordinator(
+                    recordingStore,
+                    com.promenar.infinity.recording.AndroidRecordingAudioArchiver(),
+                )
+                coordinator.attachRecordingSync(
+                    store = recordingStore,
+                    onProjected = { states ->
+                        if (recordingsInitialized.get()) {
+                            recordings.reloadFromDisk()
+                            recordings.updateAudioSyncStates(states)
+                        }
+                    },
+                    ensureM4aForSync = { session ->
+                        runCatching {
+                            syncArchiveCoordinator.archiveSession(
+                                session,
+                                com.promenar.infinity.recording.contracts.RecordingArchivePolicy.KEEP_PCM,
+                            )
+                        }
+                        recordingStore.archiveAudio(session.id).takeIf { it.isFile && it.length() > 0L }
+                    },
+                    onSyncModeChanged = { mode ->
+                        if (recordingsInitialized.get()) {
+                            recordings.setSyncMode(mode)
+                        }
+                    },
+                )
+            }
         } catch (failure: Throwable) {
             runCatching { discovery.close() }
             runCatching { transport.close() }
@@ -669,9 +717,24 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         LocalInferenceRuntimeGate.fromBuildConfig()
     }
 
+    val localModelOverrideStore: com.promenar.infinity.data.local.inference.LocalModelOverrideStore by lazy {
+        com.promenar.infinity.data.local.inference.LocalModelOverrideStore(
+            AndroidKeyValueStoreFactory(this).open(
+                com.promenar.infinity.data.local.inference.LocalModelOverrideStore.PREFS_NAME,
+            ),
+        )
+    }
+
     val localInferenceEngine: LocalInferenceEngine by lazy {
         localInferenceRuntimeGate.requireAvailable()
-        LocalInferenceEngine(this)
+        LocalInferenceEngine(this).also { engine ->
+            engine.onDemandModelPathResolver = { modelName ->
+                com.promenar.infinity.data.local.inference.ModelStorageManager(this)
+                    .listModelsSnapshot()
+                    .firstOrNull { it.fileName.equals(modelName, ignoreCase = true) }
+                    ?.filePath
+            }
+        }
     }
 
     val agentRepository: com.promenar.infinity.data.repository.AgentRepository by lazy {
@@ -1416,7 +1479,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 val fileSkills = skillCatalog.scan(directory?.let { com.promenar.infinity.data.skills.SkillWorkspace(it.workspace.id, it.root) }).skills
                 com.promenar.infinity.data.agentconfig.AgentConfigCatalog(
                     models = providers.providerModels.value.filter { it.providerId in configured }.associate { it.id to it.name } +
-                        listOfNotNull(com.promenar.infinity.data.local.inference.LocalSessionModelBridge.currentActiveModelInfo()).associate { it.id to it.name },
+                        com.promenar.infinity.data.local.inference.LocalSessionModelBridge.currentVisibleLocalModels().associate { it.id to it.name },
                     skills = skillRepository.getAllCustomSkills().first().associate { it.id to it.name } + fileSkills.associate { it.id to (it.displayName ?: it.name) },
                     mcpServers = skillRepository.getAllMcpServers().first().associate { it.id to it.name },
                 )
@@ -3056,9 +3119,10 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
 
     private fun currentProviderModelsWithLocal(): List<com.promenar.infinity.data.model.ModelInfo> {
         val persisted = ProviderManager.getInstance().providerModels.value
-        val activeLocal = com.promenar.infinity.data.local.inference.LocalSessionModelBridge.currentActiveModelInfo()
-            ?: return persisted
-        return if (persisted.any { it.id == activeLocal.id }) persisted else persisted + activeLocal
+        val visibleLocal = com.promenar.infinity.data.local.inference.LocalSessionModelBridge.currentVisibleLocalModels()
+        if (visibleLocal.isEmpty()) return persisted
+        val existingIds = persisted.mapTo(hashSetOf()) { it.id }
+        return persisted + visibleLocal.filterNot { it.id in existingIds }
     }
 
     var hapticEnabled: Boolean = true
@@ -3102,6 +3166,12 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         com.promenar.infinity.data.local.inference.LocalSessionModelBridge.bindRuntime(
             slotReader = { localInferenceRuntimeGate.createIfAvailable { localInferenceEngine }?.mainSlot?.value },
             enabledReader = { getSharedPreferences("infinity_settings", MODE_PRIVATE).getBoolean("local_models_enabled", false) },
+            storedModelsReader = {
+                if (localInferenceRuntimeGate.isAvailable) {
+                    com.promenar.infinity.data.local.inference.ModelStorageManager(this).listModelsSnapshot()
+                } else emptyList()
+            },
+            overridesReader = { localModelOverrideStore.overrides.value },
         )
         com.promenar.infinity.startup.diagnostics.AppDiagnostics.initialize(filesDir)
         com.promenar.infinity.utils.InfinityLogger.init(this)

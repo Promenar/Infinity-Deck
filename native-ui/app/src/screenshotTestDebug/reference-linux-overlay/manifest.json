@@ -741,12 +741,12 @@
       "linux_sha256": "d43fb52ffdf97c323e46e8d457b83e76cf1716e34e4395ccfbd502b35cb13fae"
     },
     "com/promenar/infinity/ui/settings/BackupLayersScreenshotTestKt/backupLayersDarkPreview_备份分层 深色中文 411_39a4bf7f_0.png": {
-      "base_sha256": "c90bae13219dec17421c59eeb7aa7927a7af08fde06e7499fd25a21e979f6941",
-      "linux_sha256": "c90bae13219dec17421c59eeb7aa7927a7af08fde06e7499fd25a21e979f6941"
+      "base_sha256": "1f03c995b1e598f8a5fcc832702ed918d4c731217f2571eea75bca510cbd5838",
+      "linux_sha256": "1f03c995b1e598f8a5fcc832702ed918d4c731217f2571eea75bca510cbd5838"
     },
     "com/promenar/infinity/ui/settings/BackupLayersScreenshotTestKt/backupLayersLightPreview_备份分层 浅色英文 360 字号130_0a97c3b8_0.png": {
-      "base_sha256": "8f92b8e75d1f01d89d363c73f2100fb4c49f7aa1da1624c42e772b164b319281",
-      "linux_sha256": "8f92b8e75d1f01d89d363c73f2100fb4c49f7aa1da1624c42e772b164b319281"
+      "base_sha256": "53f00542eb526b7d69affc9f9a7d073764986c2b2a33072cb1d0b34c620bb8b3",
+      "linux_sha256": "53f00542eb526b7d69affc9f9a7d073764986c2b2a33072cb1d0b34c620bb8b3"
     },
     "com/promenar/infinity/ui/settings/ComposerSurfaceScreenshotTestKt/composerSurfaceAmbientLightPreview_浮岛材质 环境光 浅中360_ad95d509_0.png": {
       "base_sha256": "80029879b2f990418314279ced0f7eb3db350058bc90f8b1d08bb29cb9ed932a",
@@ -797,12 +797,12 @@
       "linux_sha256": "0121e26a457d8b1061c81836aeadc71455b9d9de22beacff708196ea03013e10"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/localModelsBatch1_本地模型 深色中文 360_3a2422fa_0.png": {
-      "base_sha256": "88599069d9ada3d397c473039233a020b328a9d526658fdf9920faf1d4c3f3d0",
-      "linux_sha256": "88599069d9ada3d397c473039233a020b328a9d526658fdf9920faf1d4c3f3d0"
+      "base_sha256": "c68862690b1a7b1dae2a12a2420b584b12a610694e2d20f0ef3a88dcd1cb5f37",
+      "linux_sha256": "c68862690b1a7b1dae2a12a2420b584b12a610694e2d20f0ef3a88dcd1cb5f37"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/localModelsBatch1_本地模型 深色中文 411_8dddc05d_0.png": {
-      "base_sha256": "0d1509facf4afa0124b423761806c8ba86adc2e134d2832b300b6f897836c906",
-      "linux_sha256": "0d1509facf4afa0124b423761806c8ba86adc2e134d2832b300b6f897836c906"
+      "base_sha256": "220cf5579da7facbf30433911ba77dcdbb0885555287bec5f7ead53b58bc9eb6",
+      "linux_sha256": "220cf5579da7facbf30433911ba77dcdbb0885555287bec5f7ead53b58bc9eb6"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/settingsHomeBatch1AvatarBrand_设置首页 已设头像 品牌 浅色英文 360_65654fd7_0.png": {
       "base_sha256": "41ff5463cfb6cd9bdbf5243184e0011e6105b5f9ba1d6fe9ef6867c31c4555d0",

@@ -34,12 +34,18 @@ class LocalProtocol(
     ) : this(EngineProtocolAdapter(engine), modelName, assistantPrefix, localReasoning, modelReasoningConfig)
 
     interface LocalInferenceEngineProtocolAdapter {
+        suspend fun prepareModel(modelName: String) = Unit
         fun generate(prompt: String, config: GenerateConfig): Flow<String>
     }
 
     private class EngineProtocolAdapter(
         private val engine: LocalInferenceEngine,
     ) : LocalInferenceEngineProtocolAdapter {
+        override suspend fun prepareModel(modelName: String) {
+            if (modelName.isBlank()) return
+            engine.ensureMainModelLoadedByName(modelName).getOrThrow()
+        }
+
         override fun generate(prompt: String, config: GenerateConfig): Flow<String> =
             engine.generate(prompt, config)
 
@@ -90,6 +96,7 @@ class LocalProtocol(
     private data class LocalPrompt(val text: String, val config: GenerateConfig, val allowToolCalls: Boolean)
 
     override suspend fun sendPrompt(request: PromptRequest): Flow<StreamChunk> = flow {
+        engine.prepareModel(modelName.ifBlank { request.model })
         val prompt = formatPrompt(request)
         val parser = LocalStreamTagParser(allowToolCalls = prompt.allowToolCalls)
 
@@ -107,6 +114,7 @@ class LocalProtocol(
     }
 
     override suspend fun sendPromptSync(request: PromptRequest): PromptResponse {
+        engine.prepareModel(modelName.ifBlank { request.model })
         val prompt = formatPrompt(request)
         val parser = LocalStreamTagParser(allowToolCalls = prompt.allowToolCalls)
         val content = StringBuilder()

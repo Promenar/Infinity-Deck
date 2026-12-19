@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +22,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LaptopMac
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -61,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -78,11 +84,21 @@ import com.promenar.infinity.data.sync.realtime.PeerTrustState
 import com.promenar.infinity.data.sync.realtime.RealtimeSyncCoordinator
 import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
 import com.promenar.infinity.data.sync.realtime.SyncPeerNowResult
+import com.promenar.infinity.recording.RecordingSyncMode
 import com.promenar.infinity.data.sync.realtime.transport.unscopedAddress
 import com.promenar.infinity.data.sync.realtime.trust.RealtimePairingQrPayload
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.sync_action_refresh
+import com.promenar.infinity.resources.sync_recording_mode_banner_desc
+import com.promenar.infinity.resources.sync_recording_mode_off
+import com.promenar.infinity.resources.sync_recording_mode_off_desc
+import com.promenar.infinity.resources.sync_recording_mode_sheet_title
+import com.promenar.infinity.resources.sync_recording_mode_text_and_m4a
+import com.promenar.infinity.resources.sync_recording_mode_text_and_m4a_desc
+import com.promenar.infinity.resources.sync_recording_mode_text_only
+import com.promenar.infinity.resources.sync_recording_mode_text_only_desc
+import com.promenar.infinity.resources.sync_recording_mode_title
 import com.promenar.infinity.resources.sync_qr_content_desc
 import com.promenar.infinity.resources.sync_qr_expires_in
 import com.promenar.infinity.resources.sync_rt_action_qr_pair
@@ -153,6 +169,7 @@ import com.promenar.infinity.resources.sync_rt_unpair_desc
 import com.promenar.infinity.resources.sync_rt_unpair_title
 import com.promenar.infinity.resources.sync_rt_workspace_note_desc
 import com.promenar.infinity.resources.sync_rt_workspace_note_title
+import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -160,8 +177,11 @@ import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityOptionItem
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -302,6 +322,7 @@ internal fun RealtimeLanSyncContent(
     var pairingInstance by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var pendingUnpairPeer by remember { mutableStateOf<PeerTrust?>(null) }
+    var showRecordingSyncModeSheet by remember { mutableStateOf(false) }
     var manualFeedbackByPeer by remember { mutableStateOf<Map<DeviceId, RealtimePeerManualFeedback>>(emptyMap()) }
     val syncJobs = remember { mutableMapOf<DeviceId, kotlinx.coroutines.Job>() }
 
@@ -345,6 +366,7 @@ internal fun RealtimeLanSyncContent(
                         .onFailure { actionError = it.message }
                 }
             },
+            onOpenRecordingSyncMode = { showRecordingSyncModeSheet = true },
         )
 
         val bannerError = actionError ?: status.lastGlobalError
@@ -476,6 +498,48 @@ internal fun RealtimeLanSyncContent(
             onDismiss = { pendingUnpairPeer = null },
         )
     }
+
+    InfinityBottomSheet(
+        show = showRecordingSyncModeSheet,
+        onDismiss = { showRecordingSyncModeSheet = false },
+        title = stringResource(Res.string.sync_recording_mode_sheet_title),
+        height = InfinitySheetHeight.Content,
+        scrollContent = true,
+    ) {
+        val options = listOf(
+            Triple(
+                RecordingSyncMode.TEXT_AND_M4A,
+                Icons.Rounded.Mic,
+                Res.string.sync_recording_mode_text_and_m4a to Res.string.sync_recording_mode_text_and_m4a_desc,
+            ),
+            Triple(
+                RecordingSyncMode.TEXT_ONLY,
+                Icons.Rounded.Description,
+                Res.string.sync_recording_mode_text_only to Res.string.sync_recording_mode_text_only_desc,
+            ),
+            Triple(
+                RecordingSyncMode.OFF,
+                Icons.Rounded.Block,
+                Res.string.sync_recording_mode_off to Res.string.sync_recording_mode_off_desc,
+            ),
+        )
+        options.forEach { (mode, icon, labels) ->
+            InfinityOptionItem(
+                icon = icon,
+                title = stringResource(labels.first),
+                subtitle = stringResource(labels.second),
+                selected = status.recordingSyncMode == mode,
+                onClick = {
+                    showRecordingSyncModeSheet = false
+                    actionError = null
+                    scope.launch {
+                        runCatching { coordinator.setRecordingSyncMode(mode) }
+                            .onFailure { actionError = it.message }
+                    }
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -483,6 +547,7 @@ private fun RealtimeStatusBannerCard(
     status: RealtimeSyncStatus,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleGlobalSecrets: (Boolean) -> Unit,
+    onOpenRecordingSyncMode: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -623,6 +688,74 @@ private fun RealtimeStatusBannerCard(
                         .semantics { contentDescription = globalSecretsTitle }
                         .testTag("sync_rt_global_secrets_switch"),
                 )
+            }
+
+            InfinityGroupDivider(startInset = 0.dp)
+
+            val recordingModeLabel = when (status.recordingSyncMode) {
+                RecordingSyncMode.TEXT_AND_M4A -> stringResource(Res.string.sync_recording_mode_text_and_m4a)
+                RecordingSyncMode.TEXT_ONLY -> stringResource(Res.string.sync_recording_mode_text_only)
+                RecordingSyncMode.OFF -> stringResource(Res.string.sync_recording_mode_off)
+            }
+            val recordingModeTitle = stringResource(Res.string.sync_recording_mode_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = status.enabled, role = Role.Button, onClick = onOpenRecordingSyncMode)
+                    .infinityPointerHand(status.enabled)
+                    .padding(vertical = 2.dp)
+                    .testTag("sync_rt_recording_mode_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = null,
+                    tint = if (status.enabled) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = recordingModeTitle,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = if (status.enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.45f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(Res.string.sync_recording_mode_banner_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant.copy(alpha = if (status.enabled) 1f else 0.45f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = recordingModeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (status.enabled && status.recordingSyncMode != RecordingSyncMode.OFF) {
+                            scheme.primary
+                        } else {
+                            scheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant.copy(alpha = if (status.enabled) 1f else 0.45f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

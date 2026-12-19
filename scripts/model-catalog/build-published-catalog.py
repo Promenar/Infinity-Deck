@@ -30,6 +30,7 @@ DEFAULT_SOURCES = {
     "openrouter": "https://openrouter.ai/api/v1/models?output_modalities=all",
 }
 DEFAULT_OFFICIAL_OVERRIDES = Path(__file__).resolve().with_name("official-model-overrides.json")
+DEFAULT_LOCAL_RECOMMENDATIONS = Path(__file__).resolve().with_name("local-model-recommendations.json")
 THIRD_PARTY_NOTICES = Path(__file__).resolve().with_name("third-party-notices.txt")
 SOURCE_LICENSES = {
     "models-dev-models": "MIT: https://github.com/anomalyco/models.dev/blob/dev/LICENSE",
@@ -268,6 +269,91 @@ def _required_text(value: Any, path: str) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > MAX_ID_LENGTH:
         raise CatalogError(f"{path} 必须是长度 1..{MAX_ID_LENGTH} 的字符串")
     return value
+
+
+def _validate_local_recommendations(value: Any) -> list[dict[str, Any]]:
+    """校验本地模型安装与录音预算契约。"""
+    root = _require_object(value, "localRecommendations")
+    if type(root.get("schemaVersion")) is not int or root["schemaVersion"] != 1:
+        raise CatalogError("本地推荐模型 schemaVersion 必须为 1")
+    try:
+        datetime.strptime(_required_text(root.get("updatedAt"), "updatedAt"), "%Y-%m-%d")
+    except ValueError as exc:
+        raise CatalogError("本地推荐模型 updatedAt 必须为有效日期") from exc
+    recommendations = root.get("recommendations")
+    if not isinstance(recommendations, list):
+        raise CatalogError("recommendations 必须为数组")
+
+    def integer(value: Any, path: str, minimum: int = 1, maximum: int = MAX_TOKEN_COUNT) -> None:
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise CatalogError(f"{path} 必须为范围 {minimum}..{maximum} 内的整数")
+
+    def strings(value: Any, path: str) -> list[str]:
+        if not isinstance(value, list):
+            raise CatalogError(f"{path} 必须为字符串数组")
+        items = [_required_text(item, path) for item in value]
+        if len(items) != len(set(items)):
+            raise CatalogError(f"{path} 包含重复值")
+        return items
+
+    def https_url(value: Any, path: str) -> str:
+        url = _required_text(value, path)
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            valid = parsed.scheme == "https" and parsed.hostname and parsed.username is None
+            valid = valid and not any(char.isspace() or ord(char) < 32 for char in url)
+            valid = valid and "\\" not in url
+            parsed.port
+        except ValueError:
+            valid = False
+        if not valid:
+            raise CatalogError(f"{path} 必须为有效 HTTPS URL")
+        return url
+
+    ids: set[str] = set()
+    filenames: set[str] = set()
+    for index, element in enumerate(recommendations):
+        path = f"recommendations[{index}]"
+        record = _require_object(element, path)
+        model_id = _required_text(record.get("id"), f"{path}.id")
+        filename = _required_text(record.get("filename"), f"{path}.filename")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.gguf", filename, re.IGNORECASE):
+            raise CatalogError(f"{path}.filename 必须为安全的 GGUF 文件名")
+        if model_id.lower() in ids or filename.lower() in filenames:
+            raise CatalogError(f"{path} 存在重复 id 或 filename")
+        ids.add(model_id.lower())
+        filenames.add(filename.lower())
+        for field in ("displayName", "quantization", "revision", "license"):
+            _required_text(record.get(field), f"{path}.{field}")
+        _optional_text(record, "family", path)
+        purposes = strings(record.get("purposes"), f"{path}.purposes")
+        if not purposes or set(purposes) - {"recording_organize", "chat", "embedding", "rerank"}:
+            raise CatalogError(f"{path}.purposes 包含非法用途")
+        if record.get("tier") not in ("balanced", "light"):
+            raise CatalogError(f"{path}.tier 非法")
+        if record.get("format") != "GGUF":
+            raise CatalogError(f"{path}.format 必须为 GGUF")
+        integer(record.get("minRamGb"), f"{path}.minRamGb")
+        integer(record.get("minEngineBuild"), f"{path}.minEngineBuild")
+        integer(record.get("bytes"), f"{path}.bytes", maximum=2**63 - 1)
+        digest = _required_text(record.get("sha256"), f"{path}.sha256")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise CatalogError(f"{path}.sha256 必须为 64 位小写十六进制")
+        url = https_url(record.get("url"), f"{path}.url")
+        for fallback in strings(record.get("fallbackUrls"), f"{path}.fallbackUrls"):
+            if https_url(fallback, f"{path}.fallbackUrls") == url:
+                raise CatalogError(f"{path}.fallbackUrls 与主 URL 重复")
+        defaults = _require_object(record.get("defaults"), f"{path}.defaults")
+        if defaults.get("workload") not in ("GENERATIVE_TEXT", "EMBEDDING", "RERANK"):
+            raise CatalogError(f"{path}.defaults.workload 非法")
+        _required_text(defaults.get("type"), f"{path}.defaults.type")
+        integer(defaults.get("contextTokens"), f"{path}.defaults.contextTokens")
+        integer(defaults.get("outputTokens"), f"{path}.defaults.outputTokens", minimum=0)
+        strings(defaults.get("capabilities"), f"{path}.defaults.capabilities")
+        for field in ("recordingBatchCharBudget", "recordingOverviewCharBudget", "recordingMaxOutputTokens"):
+            if field in defaults:
+                integer(defaults[field], f"{path}.defaults.{field}")
+    return recommendations
 
 
 def _optional_text(record: dict[str, Any], field: str, path: str) -> str | None:
@@ -1251,6 +1337,7 @@ def build_catalog(
     signing_key: str | None,
     signing_key_env: str | None,
     official_overrides: str | None = str(DEFAULT_OFFICIAL_OVERRIDES),
+    local_recommendations: str = str(DEFAULT_LOCAL_RECOMMENDATIONS),
 ) -> Path:
     if set(source_locations) != set(DEFAULT_SOURCES):
         raise CatalogError("必须完整提供四个必需源")
@@ -1258,6 +1345,8 @@ def build_catalog(
     if catalog_version <= 0:
         raise CatalogError("catalogVersion 必须是正整数")
     generated_at = _parse_generated_at(generated_at)
+    _, _, local_value = read_source(local_recommendations)
+    recommendations = _validate_local_recommendations(local_value)
 
     documents: list[SourceDocument] = []
     for source_id in DEFAULT_SOURCES:
@@ -1324,6 +1413,8 @@ def build_catalog(
             }
         )
     catalog = {"schemaVersion": 3, "generatedAt": generated_at, "sources": sources, "records": records}
+    if recommendations:
+        catalog["localRecommendations"] = recommendations
     catalog_bytes = _canonical_json(catalog)
     if len(catalog_bytes) > CATALOG_MAX_BYTES:
         raise CatalogError(f"目录超过大小上限 {CATALOG_MAX_BYTES} 字节")
@@ -1395,6 +1486,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--models-dev-api", default=DEFAULT_SOURCES["models-dev-api"])
     parser.add_argument("--litellm", default=DEFAULT_SOURCES["litellm"])
     parser.add_argument("--openrouter", default=DEFAULT_SOURCES["openrouter"])
+    parser.add_argument("--local-recommendations", default=str(DEFAULT_LOCAL_RECOMMENDATIONS))
     parser.add_argument("--output-root", type=Path, default=Path("public"))
     parser.add_argument("--key-id", required=True)
     parser.add_argument("--catalog-version", type=int, default=default_version)
@@ -1434,6 +1526,7 @@ def main(argv: list[str] | None = None) -> int:
             signing_key=args.signing_key,
             signing_key_env=args.signing_key_env,
             official_overrides=None if args.no_official_overrides else args.official_overrides,
+            local_recommendations=args.local_recommendations,
         )
     except CatalogError as exc:
         print(f"目录构建失败: {exc}", file=sys.stderr)

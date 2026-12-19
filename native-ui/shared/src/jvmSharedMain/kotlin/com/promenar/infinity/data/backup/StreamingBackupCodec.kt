@@ -59,6 +59,9 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                             if (!paths.add(source.path) || source.layer !in layers ||
                                 paths.size + (snapshot.skills?.metadata?.directories?.size ?: 0) > BackupPackageLimits.MAX_ENTRIES
                             ) throw BackupValidationException("备份内容路径或层归属无效")
+                            if (source.path.startsWith(RecordingBackupFiles.PREFIX) != (source.layer == BackupLayer.RECORDINGS)) {
+                                throw BackupValidationException("录音条目层归属无效")
+                            }
                             val size = source.blob.size
                             if (source.path.startsWith(PortraitBackupFiles.PREFIX)) {
                                 if (source.layer != BackupLayer.CORE) throw BackupValidationException("立绘条目须属于核心层")
@@ -277,6 +280,7 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
             total += entry.sizeBytes
             val expected = when {
                 entry.path == "secrets.json" -> BackupLayer.SECRETS
+                entry.path.startsWith(RecordingBackupFiles.PREFIX) -> BackupLayer.RECORDINGS
                 entry.path.startsWith("files/") -> entry.layer.takeIf { it == BackupLayer.KNOWLEDGE || it == BackupLayer.WORKSPACE_FILES }
                 entry.path.startsWith("database/") -> BackupLayerPolicy.tableLayer(entry.path.split('/')[1], entry.layer)
                 else -> BackupLayer.CORE
@@ -300,6 +304,7 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
             path == "preferences.json" || path == "secrets.json" || path == BackupPreferencePolicy.VOICE_ENTRY -> Unit
             path.startsWith("skills/") -> SkillBackupPaths.parts(path.removePrefix("skills/"))
             path.startsWith(PortraitBackupFiles.PREFIX) -> PortraitBackupFiles.requireName(path.removePrefix(PortraitBackupFiles.PREFIX))
+            path.startsWith(RecordingBackupFiles.PREFIX) -> RecordingBackupFiles.requireRelativePath(path.removePrefix(RecordingBackupFiles.PREFIX))
             path.startsWith("avatars/") -> AvatarBackupFiles.requireId(path.removePrefix("avatars/"))
             path.startsWith("files/") -> if (!Regex("files/[A-Za-z0-9._-]{1,128}").matches(path)) throw BackupValidationException("文件标识无效")
             Regex("database/[a-z_]+/[0-9]{6}\\.jsonl").matches(path) -> Unit

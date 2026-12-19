@@ -15,6 +15,8 @@ import java.nio.file.Files
 class ModelStorageManager(private val context: Context) {
     private companion object {
         val importCommit = Any()
+        private data class CacheKey(val path: String, val size: Long, val modified: Long)
+        private val parsedCache = java.util.concurrent.ConcurrentHashMap<CacheKey, StoredModel>()
     }
 
     val modelsDir: File
@@ -59,35 +61,47 @@ class ModelStorageManager(private val context: Context) {
     }
 
     suspend fun listModels(): List<StoredModel> = withContext(Dispatchers.IO) {
-        modelsDir.listFiles()
-            ?.filter { it.extension.equals("gguf", ignoreCase = true) }
+        listModelsSnapshot()
+    }
+
+    /** 同步读取本机 GGUF 清单，按文件大小与修改时间缓存已解析的 GGUF 头避免重复解析。 */
+    internal fun listModelsSnapshot(): List<StoredModel> {
+        val dir = File(context.filesDir, "models")
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles()
+            ?.filter { it.isFile && it.extension.equals("gguf", ignoreCase = true) }
             ?.map { file ->
-                try {
-                    val meta = GgufParser.parse(file.absolutePath)
-                    StoredModel(
-                        id = "model_${file.nameWithoutExtension}",
-                        fileName = file.name,
-                        filePath = file.absolutePath,
-                        sizeBytes = file.length(),
-                        format = "GGUF",
-                        addedAt = file.lastModified(),
-                        architecture = meta.architecture,
-                        quantization = meta.quantization,
-                        contextLength = meta.contextLength,
-                        embeddingLength = meta.embeddingLength,
-                        parameterCount = meta.parameterCount,
-                        modelName = meta.modelName,
-                        poolingType = meta.poolingType,
-                    )
-                } catch (_: Exception) {
-                    StoredModel(
-                        id = "model_${file.nameWithoutExtension}",
-                        fileName = file.name,
-                        filePath = file.absolutePath,
-                        sizeBytes = file.length(),
-                        format = "Unknown",
-                        addedAt = file.lastModified()
-                    )
+                val size = file.length()
+                val modified = file.lastModified()
+                val key = CacheKey(file.absolutePath, size, modified)
+                parsedCache.getOrPut(key) {
+                    try {
+                        val meta = GgufParser.parse(file.absolutePath)
+                        StoredModel(
+                            id = "model_${file.nameWithoutExtension}",
+                            fileName = file.name,
+                            filePath = file.absolutePath,
+                            sizeBytes = size,
+                            format = "GGUF",
+                            addedAt = modified,
+                            architecture = meta.architecture,
+                            quantization = meta.quantization,
+                            contextLength = meta.contextLength,
+                            embeddingLength = meta.embeddingLength,
+                            parameterCount = meta.parameterCount,
+                            modelName = meta.modelName,
+                            poolingType = meta.poolingType,
+                        )
+                    } catch (_: Exception) {
+                        StoredModel(
+                            id = "model_${file.nameWithoutExtension}",
+                            fileName = file.name,
+                            filePath = file.absolutePath,
+                            sizeBytes = size,
+                            format = "Unknown",
+                            addedAt = modified,
+                        )
+                    }
                 }
             }
             ?.sortedByDescending { it.addedAt }

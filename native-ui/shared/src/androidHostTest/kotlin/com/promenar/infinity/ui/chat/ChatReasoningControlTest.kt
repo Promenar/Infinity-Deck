@@ -3,7 +3,10 @@ package com.promenar.infinity.ui.chat
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ProviderListItem
+import com.promenar.infinity.data.model.params.LocalReasoningProfile
+import com.promenar.infinity.data.model.params.ReasoningDialect
 import com.promenar.infinity.data.model.params.ReasoningEffort
+import com.promenar.infinity.data.model.params.ReasoningSupport
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import org.junit.Test
 
@@ -60,5 +63,31 @@ class ChatReasoningControlTest {
         val toggled = haiku.copy(stored = next)
         assertThat(toggled.isThinking).isNotEqualTo(haiku.isThinking)
         assertThat(toggled.toggled()).isNull()
+    }
+
+    @Test
+    fun `内置本地推理模型无云端服务商条目时仍按本地协议解析思考胶囊`() {
+        val localQwen = ModelInfo(
+            name = "Qwen3.5-2B",
+            id = "local::Qwen3.5-2B-Q4_K_M.gguf",
+            description = "1.28 GB · Q4_K_M",
+            enabled = true,
+            type = "reasoning",
+            providerId = "local",
+            remoteModelId = "Qwen3.5-2B-Q4_K_M.gguf",
+            localReasoning = LocalReasoningProfile(
+                support = ReasoningSupport(
+                    dialect = ReasoningDialect.LOCAL_TEMPLATE,
+                    levels = emptyList(),
+                    canDisable = true,
+                    defaultEffort = ReasoningEffort.NONE,
+                ),
+                thinksByDefault = false,
+            ),
+        )
+        val control = chatReasoningControl(localQwen.id, providers, models + localQwen, null, null)!!
+        assertThat(control.support.isToggleOnly).isTrue()
+        assertThat(control.isThinking).isFalse()
+        assertThat(control.toggled()).isEqualTo(ReasoningEffort.HIGH)
     }
 }

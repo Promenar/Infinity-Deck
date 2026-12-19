@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.chat.rememberMergedProviderModels
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -231,7 +233,8 @@ internal fun TheaterCharacterEditorScreen(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     val avatarReplaceFailedMsg = stringResource(Res.string.avatar_editor_replace_failed)
-    val providerModels by host.providerManager.providerModels.collectAsState()
+    val persistedProviderModels by host.providerManager.providerModels.collectAsState()
+    val providerModels = rememberMergedProviderModels(persistedProviderModels)
 
     var loaded by remember(cardId) { mutableStateOf<CharacterCardEntity?>(null) }
     var name by remember(cardId) { mutableStateOf("") }

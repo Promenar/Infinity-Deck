@@ -8,6 +8,8 @@ import com.promenar.infinity.recording.contracts.RecordingAudioSourceProvider
 import com.promenar.infinity.recording.contracts.RecordingAudioSourceReader
 import com.promenar.infinity.utils.AtomicFileOps.writeBytesAtomically
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -42,6 +44,7 @@ internal class RecordingStore(
     private val prefs: RecordingDefaults = InMemoryRecordingDefaults(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val captureMutation = Mutex()
 
     val audioLeases = RecordingAudioLeaseManager()
     val envelopeRepository = RecordingEnvelopeRepository()
@@ -50,6 +53,11 @@ internal class RecordingStore(
         get() = RecordingArchivePolicy.entries.firstOrNull { it.name == prefs.getString("archive_policy") }
             ?: RecordingArchivePolicy.KEEP_PCM
         set(value) { prefs.putString("archive_policy", value.name) }
+
+    var syncMode: RecordingSyncMode
+        get() = RecordingSyncMode.entries.firstOrNull { it.name == prefs.getString("recording_sync_mode") }
+            ?: RecordingSyncMode.TEXT_AND_M4A
+        set(value) { prefs.putString("recording_sync_mode", value.name) }
 
     var mode: RecordingMode
         get() = RecordingMode.entries.firstOrNull { it.name == prefs.getString("mode") } ?: RecordingMode.Auto
@@ -93,6 +101,11 @@ internal class RecordingStore(
 
     private fun journal(id: String) = File(File(rootDir, id), "capture.json")
 
+    private fun hasCaptureJournal(id: String): Boolean {
+        val file = journal(id)
+        return File(file.path + ".bak").exists() || file.exists()
+    }
+
     private fun readJournal(id: String): CaptureJournal? {
         val file = recoverLegacyRecordingFile(journal(id))
         if (!file.exists()) return null
@@ -102,9 +115,11 @@ internal class RecordingStore(
 
     suspend fun beginCapture(original: RecordingSession?, active: RecordingSession) = withContext(Dispatchers.IO) {
         require(validSessionId(active.id) && (original == null || original.id == active.id))
-        check(readJournal(active.id)?.discarding != true)
-        writeAtomic(journal(active.id), json.encodeToString(CaptureJournal(original)))
-        write(active)
+        captureMutation.withLock {
+            check(readJournal(active.id)?.discarding != true)
+            writeAtomic(journal(active.id), json.encodeToString(CaptureJournal(original)))
+            write(active)
+        }
     }
 
     suspend fun markDiscard(id: String) = withContext(Dispatchers.IO) {
@@ -157,6 +172,35 @@ internal class RecordingStore(
         val file = recoverLegacyRecordingFile(metadata(id))
         if (!file.exists()) return null
         return decodeRecordingSession(file.readText()).also { check(it.id == id) }
+    }
+
+    /** 读取已提交的会话元数据，不执行启动时的录音恢复。 */
+    fun listSessions(): List<RecordingSession> =
+        rootDir.listFiles().orEmpty().asSequence()
+            .filter { it.isDirectory && validSessionId(it.name) }
+            .mapNotNull { runCatching { readSession(it.name) }.getOrNull() }
+            .sortedByDescending { it.createdAt }
+            .toList()
+
+    suspend fun upsertSessionSnapshot(session: RecordingSession, envelopeJson: String?) = withContext(Dispatchers.IO) {
+        require(validSessionId(session.id))
+        captureMutation.withLock {
+            if (hasCaptureJournal(session.id)) return@withLock
+            val transcriptJson = json.encodeToString(session)
+            beforeWrite()
+            val envelope = envelopeFile(session.id)
+            if (envelopeJson != null) writeAtomic(envelope, envelopeJson)
+            else deleteRecordingAtomicFile(envelope)
+            writeAtomic(metadata(session.id), transcriptJson)
+        }
+    }
+
+    suspend fun removeSessionIfIdle(sessionId: String) = withContext(Dispatchers.IO) {
+        require(validSessionId(sessionId))
+        captureMutation.withLock {
+            if (hasCaptureJournal(sessionId)) return@withLock
+            delete(sessionId)
+        }
     }
 
     suspend fun write(session: RecordingSession) = withContext(Dispatchers.IO) {
@@ -236,8 +280,6 @@ internal class RecordingStore(
         Unit
     }
 
-    private fun validSessionId(value: String) = runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
-
     fun recover(session: RecordingSession): RecordingSession {
         val wav = audio(session.id)
         val bytes = if (wav.exists()) {
@@ -253,6 +295,21 @@ internal class RecordingStore(
     fun audio(id: String) = File(File(rootDir, id), "audio.wav")
 
     fun archiveAudio(id: String) = File(File(rootDir, id), "audio.m4a")
+
+    fun sessionDirectoryForSync(id: String): java.nio.file.Path {
+        require(validSessionId(id))
+        return File(rootDir, id).also { it.mkdirs() }.toPath()
+    }
+
+    fun hasPlayableAudio(id: String): Boolean {
+        if (!validSessionId(id)) return false
+        val wav = audio(id)
+        if (wav.isFile && wav.length() > WAV_HEADER_BYTES) return true
+        val m4a = archiveAudio(id)
+        return m4a.isFile && m4a.length() > 0L
+    }
+
+    fun isCapturing(id: String): Boolean = validSessionId(id) && hasCaptureJournal(id)
 
     fun archiveJournal(id: String) = File(File(rootDir, id), "archive.json")
 

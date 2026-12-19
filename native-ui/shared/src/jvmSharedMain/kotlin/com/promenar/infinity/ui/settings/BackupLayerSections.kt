@@ -56,6 +56,8 @@ import com.promenar.infinity.resources.backup_layer_files
 import com.promenar.infinity.resources.backup_layer_files_desc
 import com.promenar.infinity.resources.backup_layer_keys_desc
 import com.promenar.infinity.resources.backup_layer_knowledge_desc
+import com.promenar.infinity.resources.backup_layer_recordings
+import com.promenar.infinity.resources.backup_layer_recordings_desc
 import com.promenar.infinity.resources.backup_layer_separator
 import com.promenar.infinity.resources.backup_layer_sessions_desc
 import com.promenar.infinity.resources.backup_layer_size
@@ -94,6 +96,7 @@ internal fun backupLayerName(layer: BackupLayer): String = stringResource(
         BackupLayer.SESSIONS -> Res.string.backup_content_sessions
         BackupLayer.WORKSPACE_FILES -> Res.string.backup_layer_files
         BackupLayer.SECRETS -> Res.string.backup_content_keys
+        BackupLayer.RECORDINGS -> Res.string.backup_layer_recordings
     },
 )
 
@@ -150,6 +153,7 @@ internal fun ColumnScope.BackupLayerToggles(
         BackupLayer.CORE to Res.string.backup_layer_core_desc,
         BackupLayer.KNOWLEDGE to Res.string.backup_layer_knowledge_desc,
         BackupLayer.SESSIONS to Res.string.backup_layer_sessions_desc,
+        BackupLayer.RECORDINGS to Res.string.backup_layer_recordings_desc,
         BackupLayer.WORKSPACE_FILES to Res.string.backup_layer_files_desc,
     )
     val haptics = LocalInfinityHaptics.current

@@ -4,11 +4,17 @@ import com.promenar.infinity.platform.PlatformAssets
 import com.promenar.infinity.utils.InfinityLogger
 import java.util.Collections
 import java.util.concurrent.locks.ReentrantLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
-class BundledModelCatalog private constructor(records: Collection<ModelMetadataRecord>) {
+class BundledModelCatalog private constructor(
+    records: Collection<ModelMetadataRecord>,
+    val localRecommendations: List<LocalModelRecommendation> = emptyList(),
+) {
     val records: List<ModelMetadataRecord> = Collections.unmodifiableList(
         records.map(ModelMetadataRecord::immutableCopy),
     )
@@ -42,11 +48,27 @@ class BundledModelCatalog private constructor(records: Collection<ModelMetadataR
             explicitNulls = false
         }
 
-        fun load(assets: PlatformAssets): BundledModelCatalog =
-            fromJson(assets.readText("model-catalog/models-dev.normalized.json"))
+        fun load(assets: PlatformAssets): BundledModelCatalog {
+            val recommendations = runCatching {
+                LocalModelRecommendation.fromJson(assets.readText("model-catalog/local-model-recommendations.json"))
+            }.getOrElse { error ->
+                InfinityLogger.logError("local_model_catalog_load_failed", error)
+                emptyList()
+            }
+            return runCatching {
+                fromJson(assets.readText("model-catalog/models-dev.normalized.json"), recommendations)
+            }.getOrElse { error ->
+                InfinityLogger.logError("model_catalog_load_failed", error)
+                BundledModelCatalog(emptyList(), recommendations)
+            }
+        }
 
-        internal fun fromJson(source: String): BundledModelCatalog = BundledModelCatalog(
+        internal fun fromJson(
+            source: String,
+            localRecommendations: List<LocalModelRecommendation> = emptyList(),
+        ): BundledModelCatalog = BundledModelCatalog(
             json.decodeFromString<List<BundledCatalogRecord>>(source).map(BundledCatalogRecord::toRecord),
+            Collections.unmodifiableList(localRecommendations.toList()),
         )
 
         internal fun fromRecords(records: Collection<ModelMetadataRecord>): BundledModelCatalog =
@@ -65,6 +87,12 @@ object ModelCatalogRuntime {
     var resolver: ModelMetadataResolver = ModelMetadataResolver()
         private set
 
+    private var bundledRecommendations: List<LocalModelRecommendation> = emptyList()
+    private var publishedRecommendations: List<LocalModelRecommendation> = emptyList()
+    private val localRecommendationsValue = MutableStateFlow<List<LocalModelRecommendation>>(emptyList())
+    val localRecommendationsFlow: StateFlow<List<LocalModelRecommendation>> = localRecommendationsValue.asStateFlow()
+    val localRecommendations: List<LocalModelRecommendation> get() = localRecommendationsValue.value
+
     fun initialize(assets: PlatformAssets) = initialize { BundledModelCatalog.load(assets) }
 
     internal fun initialize(load: () -> BundledModelCatalog) {
@@ -72,11 +100,15 @@ object ModelCatalogRuntime {
         synchronized(initializationLock) {
             if (initialized) return
             resolver = runCatching {
-                resolverFor(load())
+                val catalog = load()
+                val replacement = resolverFor(catalog)
+                bundledRecommendations = catalog.localRecommendations
+                replacement
             }.getOrElse { error ->
                 InfinityLogger.logError("model_catalog_load_failed", error)
                 resolverFor(null)
             }
+            refreshLocalRecommendations()
             initialized = true
         }
     }
@@ -90,7 +122,16 @@ object ModelCatalogRuntime {
 
     internal fun installPublished(catalog: PublishedModelCatalog) {
         val replacement = resolverForPublished(catalog)
-        synchronized(initializationLock) { resolver = replacement }
+        synchronized(initializationLock) {
+            resolver = replacement
+            publishedRecommendations = catalog.localRecommendations
+            refreshLocalRecommendations()
+        }
+    }
+
+    private fun refreshLocalRecommendations() {
+        val published = compatibleLocalRecommendations(publishedRecommendations)
+        localRecommendationsValue.value = published.ifEmpty { compatibleLocalRecommendations(bundledRecommendations) }
     }
 
     internal fun <T> withTestResolver(
@@ -111,9 +152,12 @@ object ModelCatalogRuntime {
     ): T {
         testStateLock.lock()
         val previous = synchronized(initializationLock) {
-            RuntimeState(resolver = resolver, initialized = this.initialized).also {
+            RuntimeState(resolver, this.initialized, bundledRecommendations, publishedRecommendations).also {
                 resolver = replacement
                 this.initialized = initialized
+                bundledRecommendations = emptyList()
+                publishedRecommendations = emptyList()
+                refreshLocalRecommendations()
             }
         }
         return try {
@@ -122,6 +166,9 @@ object ModelCatalogRuntime {
             synchronized(initializationLock) {
                 resolver = previous.resolver
                 this.initialized = previous.initialized
+                bundledRecommendations = previous.bundledRecommendations
+                publishedRecommendations = previous.publishedRecommendations
+                refreshLocalRecommendations()
             }
             testStateLock.unlock()
         }
@@ -130,6 +177,8 @@ object ModelCatalogRuntime {
     private data class RuntimeState(
         val resolver: ModelMetadataResolver,
         val initialized: Boolean,
+        val bundledRecommendations: List<LocalModelRecommendation>,
+        val publishedRecommendations: List<LocalModelRecommendation>,
     )
 }
 

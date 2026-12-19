@@ -27,6 +27,12 @@ class BundledModelCatalogTest {
     }
 
     @Test
+    fun `本地推荐目录随内置资产加载`() {
+        assertThat(catalog.localRecommendations)
+            .isEqualTo(LocalModelRecommendation.fromJson(localRecommendationFixture().readText()))
+    }
+
+    @Test
     fun `内置快照解析可选价格并拒绝无效数字`() {
         val source = """[{"canonicalModelId":"vendor/demo","displayName":"Demo",
             "pricing":{"inputPerMillion":0,"outputPerMillion":1,"cacheReadPerMillion":0.02}}]"""
@@ -270,6 +276,9 @@ class BundledModelCatalogTest {
             openCount.incrementAndGet()
             bundledCatalogFile().inputStream()
         }
+        every { assets.open("model-catalog/local-model-recommendations.json") } answers {
+            localRecommendationFixture().inputStream()
+        }
         val application = mockk<Application>().also { app ->
             every { app.assets } returns assets
         }
@@ -315,6 +324,9 @@ class BundledModelCatalogTest {
         val assets = mockk<AssetManager>()
         every { assets.open("model-catalog/models-dev.normalized.json") } answers {
             if (malformedJson) "{not-valid-json".byteInputStream() else bundledCatalogFile().inputStream()
+        }
+        every { assets.open("model-catalog/local-model-recommendations.json") } answers {
+            localRecommendationFixture().inputStream()
         }
         return mockk<Application>().also { application ->
             every { application.assets } returns assets

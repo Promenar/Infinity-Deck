@@ -72,6 +72,7 @@ import com.promenar.infinity.resources.backup_error_restore
 import com.promenar.infinity.resources.backup_error_stale_selection
 import com.promenar.infinity.resources.backup_layer_core
 import com.promenar.infinity.resources.backup_layer_files
+import com.promenar.infinity.resources.backup_layer_recordings
 import com.promenar.infinity.resources.backup_password_hint
 import com.promenar.infinity.resources.backup_password_label
 import com.promenar.infinity.resources.backup_password_mismatch
@@ -663,6 +664,7 @@ private fun onboardingBackupLayerName(layer: BackupLayer): String = stringResour
         BackupLayer.SESSIONS -> Res.string.backup_content_sessions
         BackupLayer.WORKSPACE_FILES -> Res.string.backup_layer_files
         BackupLayer.SECRETS -> Res.string.backup_content_keys
+        BackupLayer.RECORDINGS -> Res.string.backup_layer_recordings
     },
 )
 

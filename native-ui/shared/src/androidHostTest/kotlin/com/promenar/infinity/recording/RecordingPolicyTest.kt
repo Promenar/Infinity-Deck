@@ -4,9 +4,29 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import com.promenar.infinity.data.rag.DocumentReferenceExtractor
+import com.promenar.infinity.data.local.inference.RecordingModelPackage
+import com.promenar.infinity.data.model.catalog.LOCAL_LLAMA_ENGINE_BUILD
+import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
+import com.promenar.infinity.data.model.catalog.localRecommendationFixture
 import org.junit.Test
 
 class RecordingPolicyTest {
+    @Test fun localRecordingBudgetsFollowCatalogAndPreserveLegacyFallback() {
+        val recommendations = LocalModelRecommendation.fromJson(localRecommendationFixture().readText())
+        val balanced = recommendations[0]
+        val light = recommendations[1]
+        assertEquals(LocalRecordingBudgets(1050, 1400, 384), resolveLocalRecordingBudgets(balanced.filename, recommendations))
+        assertEquals(LocalRecordingBudgets(640, 960, 256), resolveLocalRecordingBudgets(light.displayName, recommendations))
+        val fallback = LocalRecordingBudgets(420, 640, 208)
+        for (name in listOf(null, "tiny-model.gguf", RecordingModelPackage.LEGACY_QWEN3_06B_FILENAME, recommendations[2].filename)) {
+            assertEquals(fallback, resolveLocalRecordingBudgets(name, recommendations))
+        }
+        assertEquals(fallback, resolveLocalRecordingBudgets(balanced.filename,
+            listOf(balanced.copy(minEngineBuild = LOCAL_LLAMA_ENGINE_BUILD + 1))))
+        assertEquals(LocalRecordingBudgets(900, 1400, 384), resolveLocalRecordingBudgets(balanced.id,
+            listOf(balanced.copy(defaults = balanced.defaults.copy(recordingBatchCharBudget = 900)))))
+    }
+
     @Test fun cloudRequiresConsentForTheCurrentRoute() {
         assertEquals(RecordingRoute.Consent, chooseRecordingRoute(RecordingMode.Auto, "provider:a", null, true))
         assertEquals(RecordingRoute.Consent, chooseRecordingRoute(RecordingMode.Auto, "provider:b", "provider:a", true))

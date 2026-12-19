@@ -47,6 +47,7 @@ internal class DesktopRecordingRuntime(
     localModel: () -> SlotState? = { null },
     localProtocol: (String, String) -> LlmProtocol = { _, _ -> error("未配置本地录音整理协议") },
     hotwordKnowledgeSource: RecordingHotwordKnowledgeSource? = null,
+    onLocalSessionChanged: (sessionId: String, deleted: Boolean) -> Unit = { _, _ -> },
 ) : AutoCloseable {
     private val libraryFiles = DesktopRecordingLibraryFiles(paths)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -70,7 +71,7 @@ internal class DesktopRecordingRuntime(
     )
     val libraryGateway: RecordingLibraryGateway = BackendRecordingLibraryGateway { libraryBackend }
     val library = RecordingLibrary { libraryBackend }
-    private val recordingStore = RecordingStore(paths, preferences.open("recording_defaults"))
+    internal val recordingStore = RecordingStore(paths, preferences.open("recording_defaults"))
     val archiveCoordinator = RecordingAudioArchiveCoordinator(recordingStore, DesktopRecordingAudioArchiver())
     val exporter = RecordingExporter(
         cacheDir = { paths.cacheDir },
@@ -132,6 +133,7 @@ internal class DesktopRecordingRuntime(
         archiveCoordinator = archiveCoordinator,
         hotwordDocumentReader = InfinityRecordingHotwordDocumentReader(),
         hotwordKnowledgeSource = hotwordKnowledgeSource,
+        onLocalSessionChanged = onLocalSessionChanged,
     )
 
     suspend fun shutdown() {

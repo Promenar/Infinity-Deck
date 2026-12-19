@@ -123,6 +123,8 @@ import com.promenar.infinity.resources.sync_layer_files_desc
 import com.promenar.infinity.resources.sync_layer_files_title
 import com.promenar.infinity.resources.sync_layer_knowledge_desc
 import com.promenar.infinity.resources.sync_layer_knowledge_title
+import com.promenar.infinity.resources.sync_layer_recordings_desc
+import com.promenar.infinity.resources.sync_layer_recordings_title
 import com.promenar.infinity.resources.sync_layer_secrets_desc
 import com.promenar.infinity.resources.sync_layer_secrets_title
 import com.promenar.infinity.resources.sync_layer_sessions_desc
@@ -634,6 +636,7 @@ private fun SyncIdleContent(
                 Triple(BackupLayer.CORE, Res.string.sync_layer_core_title, Res.string.sync_layer_core_desc),
                 Triple(BackupLayer.KNOWLEDGE, Res.string.sync_layer_knowledge_title, Res.string.sync_layer_knowledge_desc),
                 Triple(BackupLayer.SESSIONS, Res.string.sync_layer_sessions_title, Res.string.sync_layer_sessions_desc),
+                Triple(BackupLayer.RECORDINGS, Res.string.sync_layer_recordings_title, Res.string.sync_layer_recordings_desc),
                 Triple(BackupLayer.WORKSPACE_FILES, Res.string.sync_layer_files_title, Res.string.sync_layer_files_desc),
                 Triple(
                     BackupLayer.SECRETS,
@@ -1509,6 +1512,7 @@ private fun syncLayerShortName(layer: BackupLayer): String = stringResource(
         BackupLayer.SESSIONS -> Res.string.backup_content_sessions
         BackupLayer.WORKSPACE_FILES -> Res.string.backup_layer_files
         BackupLayer.SECRETS -> Res.string.sync_layer_secrets_title
+        BackupLayer.RECORDINGS -> Res.string.sync_layer_recordings_title
     },
 )
 

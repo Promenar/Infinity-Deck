@@ -61,6 +61,7 @@ internal object BackupZipEntryTypes {
             val mode = (u32(offset + 38) ushr 16).toInt() and 0xf000
             if (mode != 0 && mode != 0x8000) throw BackupValidationException("备份包包含符号链接或非普通文件条目")
             val name = bytes.copyOfRange(offset + 46, offset + 46 + nameSize).toString(Charsets.UTF_8)
+            validateRecordingPath(name)
             if (!seen.add(name)) throw BackupValidationException("备份包包含重复路径")
             val local = u32(offset + 42)
             if (local + 30 > start || !localOffsets.add(local) || u32(local.toInt()) != 0x04034b50L) {
@@ -128,6 +129,7 @@ internal object BackupZipEntryTypes {
             val mode = (u32(offset + 38) ushr 16).toInt() and 0xf000
             if (mode != 0 && mode != 0x8000) throw BackupValidationException("备份包包含符号链接或非普通文件条目")
             val name = range(offset + 46, offset + 46 + nameSize).toString(Charsets.UTF_8)
+            validateRecordingPath(name)
             if (!seen.add(name)) throw BackupValidationException("备份包包含重复路径")
             val local = u32(offset + 42)
             if (local + 30 > start || !localOffsets.add(local) || u32(local.toInt()) != 0x04034b50L) {
@@ -147,5 +149,11 @@ internal object BackupZipEntryTypes {
         }
         if (offset != end) throw BackupValidationException("ZIP 中央目录长度不一致")
         seen
+    }
+
+    private fun validateRecordingPath(name: String) {
+        if (name.startsWith(RecordingBackupFiles.PREFIX)) {
+            RecordingBackupFiles.requireRelativePath(name.removePrefix(RecordingBackupFiles.PREFIX))
+        }
     }
 }

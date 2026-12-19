@@ -14,6 +14,7 @@ import com.promenar.infinity.data.manager.ProviderConfigurationRevision
 import com.promenar.infinity.data.remote.webdav.KtorWebDavBackupClient
 import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import com.promenar.infinity.platform.LegacyContext
+import com.promenar.infinity.recording.recordingSessionsDirectory
 
 internal actual fun legacyBackupRepositoryDependencies(context: LegacyContext): LegacyBackupRepositoryDependencies =
     LegacyBackupRepositoryDependencies(
@@ -45,5 +46,6 @@ private fun createDataSource(context: LegacyContext): BackupDataSource {
         avatarRoot = app.filesDir.resolve("avatars").toPath(),
         portraitRoot = StoryPortraitStore.directoryIn(app.filesDir).toPath(),
         embeddingSpaceKey = { app.embeddingClient.vectorSpaceKey() },
+        recordingsRoot = app.recordingSessionsDirectory().toPath(),
     )
 }

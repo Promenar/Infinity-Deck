@@ -46,6 +46,12 @@ import java.net.URI
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
+private val KNOWN_BRAND_SVG_KEYS = setOf(
+    "ai21", "anthropic", "cohere", "deepseek", "google", "grok", "groq", "kimi", "meta",
+    "minimax", "mistral", "moonshot", "nvidia", "ollama", "openai", "openrouter", "perplexity",
+    "qwen", "sensenova", "volcengine", "xai", "zhipu",
+)
+
 /**
  * 模型 ID / family / 提供商名 → 品牌资产键映射。
  * 常见品牌优先同步渲染内置矢量 Drawable，其余通过 composeResources/files/model_brands/ 下的 Lobe Icons SVG 渲染。
@@ -213,7 +219,7 @@ fun ModelBrandIcon(
         )
         return
     }
-    if (brand == null) {
+    if (brand == null || brand !in KNOWN_BRAND_SVG_KEYS) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Icon(
                 fallbackIcon,

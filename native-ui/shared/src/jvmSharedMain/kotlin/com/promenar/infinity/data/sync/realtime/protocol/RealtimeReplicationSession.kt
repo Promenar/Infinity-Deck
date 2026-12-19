@@ -319,7 +319,7 @@ internal class RealtimeReplicationSession(
                 }
             }
             is WireFrame.CasGet -> {
-                checkSyncWire(frame.size <= objects.maxObjectBytes, "小对象请求长度超限")
+                checkSyncWire(frame.size <= objects.maxTransferObjectBytes, "小对象请求长度超限")
                 checkSyncWire(casRequests.trySend(frame).isSuccess, "待处理小对象请求过多")
             }
             is WireFrame.CasDataBegin, is WireFrame.CasDataChunk, is WireFrame.CasDataEnd, is WireFrame.CasNotFound ->

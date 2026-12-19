@@ -6,6 +6,7 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import com.promenar.infinity.platform.LegacyContext
+import com.promenar.infinity.recording.recordingSessionsDirectory
 
 internal actual fun createLegacyBackupRuntime(
     context: LegacyContext,
@@ -32,6 +33,7 @@ internal actual fun createLegacyBackupRuntime(
         avatarRoot = appContext.filesDir.resolve("avatars").toPath(),
         portraitRoot = StoryPortraitStore.directoryIn(appContext.filesDir).toPath(),
         embeddingSpaceKey = { (appContext as? com.promenar.infinity.InfinityApplication)?.embeddingClient?.vectorSpaceKey() },
+        recordingsRoot = appContext.recordingSessionsDirectory().toPath(),
     )
     return BackupRuntime(
         dataSource = dataSource,
