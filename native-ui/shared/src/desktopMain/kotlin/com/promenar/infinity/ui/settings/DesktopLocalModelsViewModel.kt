@@ -120,7 +120,10 @@ internal class DesktopLocalModelsViewModel(
         }
         viewModelScope.launch {
             installer.state.collect { download ->
-                if (download?.isComplete == true) refreshModelList()
+                if (download?.isComplete == true) {
+                    storage.notifyChanged()
+                    refreshModelList()
+                }
                 if (download?.error != null) _modelError.value = Res.string.local_models_download_failed
             }
         }
@@ -145,6 +148,7 @@ internal class DesktopLocalModelsViewModel(
                             )
                         }
                     }
+                    storage.notifyChanged()
                     refreshModelList()
                 }
                 if (downloads.values.any { it.error != null }) {

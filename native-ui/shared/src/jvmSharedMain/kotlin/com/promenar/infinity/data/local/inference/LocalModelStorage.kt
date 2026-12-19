@@ -10,6 +10,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -17,6 +21,14 @@ import kotlinx.coroutines.withContext
  * 原子导入、元数据头缓存与整组连带删除。
  */
 class LocalModelStorage(val modelsDir: File) {
+    private val _changeVersion = MutableStateFlow(0L)
+    /** 本机模型目录发生导入、删除或下载落盘后的递增版本，供导航侧栏与提供商列表实时刷新统计。 */
+    val changeVersion: StateFlow<Long> = _changeVersion.asStateFlow()
+
+    fun notifyChanged() {
+        _changeVersion.update { it + 1L }
+    }
+
     private companion object {
         val importCommit = Any()
         val shardPattern = Regex("^(.+)-(\\d{5})-of-(\\d{5})\\.gguf$", RegexOption.IGNORE_CASE)
@@ -134,6 +146,7 @@ class LocalModelStorage(val modelsDir: File) {
                 }
             }
             stagedPairs.clear()
+            notifyChanged()
             Result.success(buildStoredModel(primaryFile = committedFiles.first(), shards = committedFiles))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -162,6 +175,7 @@ class LocalModelStorage(val modelsDir: File) {
             if (failedPath != null) {
                 Result.failure(IllegalStateException("无法删除模型文件：$failedPath"))
             } else if (deletedAny) {
+                notifyChanged()
                 Result.success(Unit)
             } else {
                 Result.failure(IllegalStateException("模型文件不存在：$filePath"))

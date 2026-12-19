@@ -68,12 +68,19 @@ class LocalModelStorageShardTest {
             writeMinimalGguf(s2, extraBytes = 128)
 
             val storage = LocalModelStorage(dstDir)
+            assertEquals(0L, storage.changeVersion.value)
             val imported = storage.importFiles(listOf(s2, s1)).getOrThrow()
+            assertEquals(1L, storage.changeVersion.value)
             assertEquals("Demo-00001-of-00002.gguf", imported.fileName)
             assertEquals(2, imported.shardCount)
             assertEquals(s1.length() + s2.length(), imported.sizeBytes)
             assertTrue(File(dstDir, "Demo-00001-of-00002.gguf").isFile)
             assertTrue(File(dstDir, "Demo-00002-of-00002.gguf").isFile)
+
+            assertTrue(storage.deleteModel(imported.filePath).isSuccess)
+            assertEquals(2L, storage.changeVersion.value)
+            storage.notifyChanged()
+            assertEquals(3L, storage.changeVersion.value)
         } finally {
             srcDir.deleteRecursively()
             dstDir.deleteRecursively()

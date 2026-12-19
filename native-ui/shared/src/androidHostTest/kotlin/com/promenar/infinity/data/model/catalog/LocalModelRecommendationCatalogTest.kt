@@ -113,11 +113,23 @@ class LocalModelRecommendationCatalogTest {
             ModelCatalogRuntime.initialize(assets)
             assertEquals(recommendations, ModelCatalogRuntime.localRecommendationsFlow.value)
             val future = JsonObject(records[0].jsonObject + ("minEngineBuild" to JsonPrimitive(LOCAL_LLAMA_ENGINE_BUILD + 1)))
-            val updated = PublishedModelCatalog.fromJson(published(JsonArray(listOf(future, records[1]))))
-            assertEquals(2, updated.localRecommendations.size)
-            ModelCatalogRuntime.installPublished(updated)
-            assertEquals(listOf(recommendations[1]), ModelCatalogRuntime.localRecommendations)
+            val updatedUniversalOnly = PublishedModelCatalog.fromJson(published(JsonArray(listOf(future, records[1]))))
+            assertEquals(2, updatedUniversalOnly.localRecommendations.size)
+            ModelCatalogRuntime.installPublished(updatedUniversalOnly)
+            // 不含桌面专属条目的远端目录：Android 仅保留兼容远端条目，同时保留内置桌面专属高阶条目。
+            assertEquals(
+                listOf(recommendations[1]),
+                compatibleLocalRecommendations(ModelCatalogRuntime.localRecommendations, LocalModelPlatform.ANDROID),
+            )
+            assertEquals(
+                listOf(recommendations[1]) + recommendations.filter { LocalModelPlatform.DESKTOP in it.platforms && LocalModelPlatform.ANDROID !in it.platforms },
+                ModelCatalogRuntime.localRecommendations,
+            )
             assertEquals(ModelCatalogRuntime.localRecommendations, ModelCatalogRuntime.localRecommendationsFlow.value)
+            // 含桌面专属条目的远端目录：全量接管双端推荐清单。
+            val updatedWithDesktop = PublishedModelCatalog.fromJson(published(JsonArray(listOf(future, records[1], records[4]))))
+            ModelCatalogRuntime.installPublished(updatedWithDesktop)
+            assertEquals(listOf(recommendations[1], recommendations[4]), ModelCatalogRuntime.localRecommendations)
             ModelCatalogRuntime.installPublished(PublishedModelCatalog.fromJson(published(JsonArray(listOf(future)))))
             assertEquals(recommendations, ModelCatalogRuntime.localRecommendations)
             ModelCatalogRuntime.installPublished(PublishedModelCatalog.fromJson(published(JsonArray(emptyList()))))

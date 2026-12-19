@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -370,6 +371,7 @@ fun DesktopSettingsHost(
     }.collectAsState(initial = null)
     val localEngineEnabled = rememberDesktopLocalInferenceEnabled(graph)
     val localOverrides by graph.localModelOverrideStore.overrides.collectAsStateWithLifecycle()
+    val localStorageVersion by graph.localModelStorage.changeVersion.collectAsStateWithLifecycle()
     val initialLocalEntry = remember(localEngineEnabled) {
         if (AppBuildInfo.localInferenceAvailable && localEngineEnabled) {
             ProviderLocalEntryState(engineLabel = "llama.cpp Metal")
@@ -377,7 +379,14 @@ fun DesktopSettingsHost(
             null
         }
     }
-    val localProviderEntry by produceState(initialValue = initialLocalEntry, graph, localEngineEnabled, localOverrides) {
+    // 保留为 State 引用再传入 NavGraph，避免二级路由闭包捕获初始快照导致开关或模型数变化后提供商管理不更新。
+    val localProviderEntryState = produceState(
+        initialValue = initialLocalEntry,
+        graph,
+        localEngineEnabled,
+        localOverrides,
+        localStorageVersion,
+    ) {
         if (!AppBuildInfo.localInferenceAvailable || !localEngineEnabled) {
             value = null
             return@produceState
@@ -392,6 +401,7 @@ fun DesktopSettingsHost(
             engineLabel = "llama.cpp Metal",
         )
     }
+    val localProviderEntry = localProviderEntryState.value
     val localInferenceSubtitle = when {
         !AppBuildInfo.localInferenceAvailable -> null
         !localEngineEnabled -> stringResource(Res.string.local_models_desktop_settings_off)
@@ -524,7 +534,7 @@ fun DesktopSettingsHost(
             skillCatalogViewModel = skillCatalogViewModel,
             skillStoreViewModel = skillStoreViewModel,
             searchConfigViewModel = searchConfigViewModel,
-            localProviderEntry = localProviderEntry,
+            localProviderEntryState = localProviderEntryState,
             onOpenLibraryMemory = onOpenLibraryMemory,
             onOpenSession = onOpenSession,
             onNotify = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message) },
@@ -650,7 +660,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
     skillCatalogViewModel: SkillCatalogViewModel,
     skillStoreViewModel: SkillStoreViewModel,
     searchConfigViewModel: SearchConfigViewModel,
-    localProviderEntry: ProviderLocalEntryState?,
+    localProviderEntryState: State<ProviderLocalEntryState?>,
     onOpenLibraryMemory: () -> Unit,
     onOpenSession: (String) -> Unit,
     onNotify: (String) -> Unit,
@@ -685,7 +695,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
                 onAddProvider = { navigator.open(NavDestinations.providerForm()) },
                 onEditProvider = { providerId -> navigator.open(NavDestinations.providerForm(providerId)) },
                 onProviderModels = { providerId -> navigator.open(NavDestinations.providerModels(providerId)) },
-                localEntry = localProviderEntry,
+                localEntry = localProviderEntryState.value,
                 onOpenLocalModels = { navigator.open(NavDestinations.LOCAL_MODELS) },
             )
         }

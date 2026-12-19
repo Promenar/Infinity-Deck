@@ -339,21 +339,21 @@ internal fun LocalModelsScreenContent(
             }
             val isChatOrReasoning = modelInfo.type in setOf("chat", "reasoning")
             val isPreferredRecording = preferredRecordingModel == activeEditModel.fileName
-            val isPinnedRevision = pinned?.path == activeEditModel.filePath
+            val pinnedSha = pinned?.takeIf { it.path == activeEditModel.filePath }?.sha256
+            val isPinnedRevision = pinnedSha != null
             val shardLabel = if (activeEditModel.shardCount > 1) {
                 stringResource(Res.string.local_models_shard_count, activeEditModel.shardCount)
             } else {
                 null
             }
-            val fileInfoSegments = remember(activeEditModel, pinned, formatFileSize, shardLabel) {
+            val fileInfoSegments = remember(activeEditModel, pinnedSha, formatFileSize, shardLabel) {
                 buildList {
                     activeEditModel.architecture.takeIf { it.isNotBlank() }?.let(::add)
                     activeEditModel.quantization.takeIf { it.isNotBlank() && it != "Unknown" }?.let(::add)
                     add(formatFileSize(activeEditModel.sizeBytes))
                     shardLabel?.let(::add)
-                    if (isPinnedRevision && pinned != null) {
-                        val sha = pinned.sha256
-                        if (sha.length > 10) add("SHA-256 ${sha.take(4)}…${sha.takeLast(4)}")
+                    if (pinnedSha != null && pinnedSha.length > 10) {
+                        add("SHA-256 ${pinnedSha.take(4)}…${pinnedSha.takeLast(4)}")
                     }
                 }
             }

@@ -130,9 +130,39 @@ object ModelCatalogRuntime {
     }
 
     private fun refreshLocalRecommendations() {
-        val published = compatibleLocalRecommendations(publishedRecommendations)
-        localRecommendationsValue.value = published.ifEmpty { compatibleLocalRecommendations(bundledRecommendations) }
+        localRecommendationsValue.value = mergeLocalRecommendations(
+            published = publishedRecommendations,
+            bundled = bundledRecommendations,
+        )
     }
+
+    /**
+     * 合并远端热更新与内置本地推荐目录：
+     * - 远端目录为空时回退内置目录；
+     * - 远端目录已含桌面专属条目时由远端热更新完整接管；
+     * - 若本机缓存的远端目录仍是桌面端上线前的旧快照（不含桌面专属条目），保留远端通用条目并补齐内置桌面专属高阶条目。
+     */
+    internal fun mergeLocalRecommendations(
+        published: List<LocalModelRecommendation>,
+        bundled: List<LocalModelRecommendation>,
+    ): List<LocalModelRecommendation> {
+        val compatiblePublished = compatibleLocalRecommendations(published)
+        val compatibleBundled = compatibleLocalRecommendations(bundled)
+        if (compatiblePublished.isEmpty()) return compatibleBundled
+        if (compatiblePublished.any { it.isDesktopExclusive() }) return compatiblePublished
+        val publishedIds = compatiblePublished.mapTo(mutableSetOf()) { it.id.lowercase() }
+        val supplementalDesktop = compatibleBundled.filter {
+            it.isDesktopExclusive() && it.id.lowercase() !in publishedIds
+        }
+        return if (supplementalDesktop.isEmpty()) {
+            compatiblePublished
+        } else {
+            compatiblePublished + supplementalDesktop
+        }
+    }
+
+    private fun LocalModelRecommendation.isDesktopExclusive(): Boolean =
+        LocalModelPlatform.DESKTOP in platforms && LocalModelPlatform.ANDROID !in platforms
 
     internal fun <T> withTestResolver(
         replacement: ModelMetadataResolver,

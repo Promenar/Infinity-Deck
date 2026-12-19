@@ -303,6 +303,131 @@ class BundledModelCatalogTest {
         }
     }
 
+    @Test
+    fun `旧版远端推荐目录不含桌面专属条目时保留内置桌面高阶推荐`() {
+        val stalePublished = PublishedModelCatalog.fromJson(
+            publishedCatalogJson(
+                localRecommendationsJson = """[
+                    {
+                        "id": "qwen3.5-2b-q4km",
+                        "displayName": "Qwen3.5-2B",
+                        "family": "Qwen3.5",
+                        "purposes": ["recording_organize", "chat"],
+                        "tier": "balanced",
+                        "minRamGb": 8,
+                        "minEngineBuild": 12076,
+                        "quantization": "Q4_K_M",
+                        "format": "GGUF",
+                        "filename": "Qwen3.5-2B-Q4_K_M-remote.gguf",
+                        "revision": "rev-remote",
+                        "bytes": 1280000000,
+                        "sha256": "${"a".repeat(64)}",
+                        "license": "Apache-2.0",
+                        "url": "https://huggingface.co/example/qwen3.5-2b.gguf",
+                        "fallbackUrls": [],
+                        "defaults": {
+                            "workload": "GENERATIVE_TEXT",
+                            "type": "reasoning",
+                            "contextTokens": 32768,
+                            "outputTokens": 4096,
+                            "capabilities": ["tool_calling"]
+                        }
+                    }
+                ]""",
+            ),
+        )
+
+        ModelCatalogRuntime.withUninitializedTestRuntime {
+            ModelCatalogRuntime.initialize(applicationWithBundledCatalog())
+            ModelCatalogRuntime.installPublished(stalePublished)
+
+            val merged = ModelCatalogRuntime.localRecommendations
+            val ids = merged.map { it.id }
+            assertThat(ids).contains("qwen3.5-2b-q4km")
+            assertThat(ids).containsAtLeast(
+                "qwen3.5-9b-q4_k_m",
+                "gemma-4-26b-a4b-ud-q4_k_m",
+                "qwen3.6-35b-a3b-ud-q4_k_m",
+                "qwen4-35b-a3b-rp-uncensored-iq4_xs",
+                "gemma-4-26b-a4b-zh-rp-uncensored-q4_k_m",
+            )
+            // 远端版本优先保留，不得被内置同 ID 覆盖
+            assertThat(merged.first { it.id == "qwen3.5-2b-q4km" }.filename)
+                .isEqualTo("Qwen3.5-2B-Q4_K_M-remote.gguf")
+        }
+    }
+
+    @Test
+    fun `新版远端推荐目录包含桌面专属条目时由远端热更新完全接管`() {
+        val desktopAwarePublished = PublishedModelCatalog.fromJson(
+            publishedCatalogJson(
+                localRecommendationsJson = """[
+                    {
+                        "id": "remote-desktop-flagship",
+                        "displayName": "Remote Desktop Flagship",
+                        "family": "Qwen4",
+                        "platforms": ["desktop"],
+                        "badge": "flagship",
+                        "purposes": ["chat"],
+                        "tier": "balanced",
+                        "minRamGb": 32,
+                        "minEngineBuild": 12076,
+                        "quantization": "Q4_K_M",
+                        "format": "GGUF",
+                        "filename": "Remote-Desktop-Flagship.gguf",
+                        "revision": "rev-desktop",
+                        "bytes": 18000000000,
+                        "sha256": "${"b".repeat(64)}",
+                        "license": "Apache-2.0",
+                        "url": "https://huggingface.co/example/remote-desktop.gguf",
+                        "fallbackUrls": [],
+                        "defaults": {
+                            "workload": "GENERATIVE_TEXT",
+                            "type": "reasoning",
+                            "contextTokens": 65536,
+                            "outputTokens": 8192,
+                            "capabilities": ["tool_calling"]
+                        }
+                    }
+                ]""",
+            ),
+        )
+
+        ModelCatalogRuntime.withUninitializedTestRuntime {
+            ModelCatalogRuntime.initialize(applicationWithBundledCatalog())
+            ModelCatalogRuntime.installPublished(desktopAwarePublished)
+
+            assertThat(ModelCatalogRuntime.localRecommendations.map { it.id })
+                .containsExactly("remote-desktop-flagship")
+        }
+    }
+
+    private fun publishedCatalogJson(localRecommendationsJson: String): String = """
+        {
+            "schemaVersion": 3,
+            "generatedAt": "2026-12-19T05:24:53Z",
+            "sources": [
+                {
+                    "id": "models.dev",
+                    "url": "https://models.dev/models.json",
+                    "fetchedAt": "2026-12-19T05:24:53Z",
+                    "sha256": "${"0".repeat(64)}",
+                    "license": "MIT"
+                }
+            ],
+            "records": [
+                {
+                    "canonicalModelId": "vendor/demo",
+                    "exactAliases": ["vendor/demo", "demo"],
+                    "displayName": "Demo",
+                    "source": "MODELS_DEV",
+                    "workload": "GENERATIVE_TEXT"
+                }
+            ],
+            "localRecommendations": $localRecommendationsJson
+        }
+    """.trimIndent()
+
     private fun record(
         canonicalModelId: String,
         aliases: Set<String>,
