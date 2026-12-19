@@ -90,8 +90,11 @@ internal fun chatMessagesWithToolMedia(messages: List<ProtocolMessage>): List<Pr
     )
 }
 
-/** 本地引擎仅接收字符串，不能把媒体标记当作已传入媒体字节。 */
-internal fun localMessagesWithToolMedia(messages: List<ProtocolMessage>): List<ProtocolMessage> {
+/** 本地视觉引擎接收图片，音频和视频仍以文本说明降级。 */
+internal fun localMessagesWithToolMedia(
+    messages: List<ProtocolMessage>,
+    supportsVision: Boolean = false,
+): List<ProtocolMessage> {
     val grouped = appendToolGroupMedia(
         messages,
         transformTool = { message -> message.copy(imageUrls = null, audioData = null, videoData = null) },
@@ -102,25 +105,27 @@ internal fun localMessagesWithToolMedia(messages: List<ProtocolMessage>): List<P
                 role = "user",
                 content = media.joinToString("\n") { message ->
                     message.copy(content = message.mediaSourceText(), mediaPaths = null).mediaResultText(
-                        "本地文本推理引擎",
-                        unsupportedImages = message.imageUrls.orEmpty(),
+                        if (supportsVision) "本地推理引擎" else "本地文本推理引擎",
+                        unsupportedImages = if (supportsVision) emptyList() else message.imageUrls.orEmpty(),
                         unsupportedAudio = message.audioData.orEmpty(),
                         unsupportedVideo = message.videoData.orEmpty(),
                     )
                 },
+                imageUrls = if (supportsVision) media.flatMap { it.imageUrls.orEmpty() }.ifEmpty { null } else null,
             )
         },
     )
     return grouped.map { message ->
-        if (!message.hasMediaPayload()) message
+        val unsupportedImages = if (supportsVision) emptyList() else message.imageUrls.orEmpty()
+        if (unsupportedImages.isEmpty() && message.audioData.isNullOrEmpty() && message.videoData.isNullOrEmpty()) message
         else message.copy(
             content = message.mediaResultText(
-                "本地文本推理引擎",
-                unsupportedImages = message.imageUrls.orEmpty(),
+                if (supportsVision) "本地推理引擎" else "本地文本推理引擎",
+                unsupportedImages = unsupportedImages,
                 unsupportedAudio = message.audioData.orEmpty(),
                 unsupportedVideo = message.videoData.orEmpty(),
             ),
-            imageUrls = null,
+            imageUrls = if (supportsVision) message.imageUrls else null,
             audioData = null,
             videoData = null,
         )

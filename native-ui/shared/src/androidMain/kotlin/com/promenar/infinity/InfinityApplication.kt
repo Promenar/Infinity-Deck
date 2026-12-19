@@ -34,6 +34,7 @@ import androidx.room.Room
 import java.io.File
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
 import com.promenar.infinity.data.local.inference.LocalInferenceRuntimeGate
+import com.promenar.infinity.data.local.inference.LocalModelStorage
 import com.promenar.infinity.data.local.inference.SlotType
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.ApprovalRequest
@@ -725,14 +726,28 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
 
+    // 推荐目录接入点：由目录模块提供主模型文件名对应的视觉编码器文件名。
+    private val recommendedProjectorNameForModel: (String) -> String? = { null }
+    val localModelStorage: LocalModelStorage by lazy {
+        LocalModelStorage(
+            filesDir.resolve("models"),
+            overridesReader = { localModelOverrideStore.overrides.value },
+            mmprojFileNameProvider = recommendedProjectorNameForModel,
+        )
+    }
+
     val localInferenceEngine: LocalInferenceEngine by lazy {
         localInferenceRuntimeGate.requireAvailable()
         LocalInferenceEngine(this).also { engine ->
             engine.onDemandModelPathResolver = { modelName ->
-                com.promenar.infinity.data.local.inference.ModelStorageManager(this)
-                    .listModelsSnapshot()
+                localModelStorage.listModelsSnapshot()
                     .firstOrNull { it.fileName.equals(modelName, ignoreCase = true) }
                     ?.filePath
+            }
+            engine.onDemandProjectorPathResolver = { modelName ->
+                localModelStorage.listModelsSnapshot()
+                    .firstOrNull { it.fileName.equals(modelName, ignoreCase = true) }
+                    ?.mmprojPath
             }
         }
     }
@@ -3168,7 +3183,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             enabledReader = { getSharedPreferences("infinity_settings", MODE_PRIVATE).getBoolean("local_models_enabled", false) },
             storedModelsReader = {
                 if (localInferenceRuntimeGate.isAvailable) {
-                    com.promenar.infinity.data.local.inference.ModelStorageManager(this).listModelsSnapshot()
+                    localModelStorage.listModelsSnapshot()
                 } else emptyList()
             },
             overridesReader = { localModelOverrideStore.overrides.value },

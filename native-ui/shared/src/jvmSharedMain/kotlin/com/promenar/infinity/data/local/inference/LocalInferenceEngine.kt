@@ -43,6 +43,8 @@ data class SlotState(
     val architecture: String = "",
     val chatTemplate: String? = null,
     val localReasoning: LocalReasoningProfile? = null,
+    val mmprojPath: String? = null,
+    val supportsVision: Boolean = false,
 )
 
 class LocalInferenceEngine internal constructor(
@@ -72,6 +74,7 @@ class LocalInferenceEngine internal constructor(
 
     var onStateChanged: (() -> Unit)? = null
     @Volatile var onDemandModelPathResolver: ((String) -> String?)? = null
+    @Volatile var onDemandProjectorPathResolver: ((String) -> String?)? = null
 
     fun defaultLoadConfig(slot: SlotType): LoadConfig = LoadConfig(
         contextSize = if (slot == SlotType.MAIN) defaultMainContextSize else 2048,
@@ -81,27 +84,38 @@ class LocalInferenceEngine internal constructor(
     suspend fun ensureMainModelLoaded(
         modelPath: String,
         config: LoadConfig = defaultLoadConfig(SlotType.MAIN),
-    ): Result<Unit> {
-        val current = _mainSlot.value
-        return if (current.isLoaded && current.modelPath == modelPath) {
-            Result.success(Unit)
-        } else {
-            loadModel(SlotType.MAIN, modelPath, config)
-        }
+    ): Result<Unit> = withContext(ioDispatcher) {
+        withEngineLock { ensureMainModelLoadedLocked(modelPath, config) }
     }
 
-    suspend fun ensureMainModelLoadedByName(modelName: String): Result<Unit> {
-        val targetName = modelName.substringAfter("::").trim()
+    private suspend fun ensureMainModelLoadedLocked(modelPath: String, config: LoadConfig): Result<Unit> {
         val current = _mainSlot.value
-        if (current.isLoaded && (targetName.isBlank() || current.modelName.equals(targetName, ignoreCase = true))) {
-            return Result.success(Unit)
+        if (!current.isLoaded || current.modelPath != modelPath) {
+            return loadModelLocked(SlotType.MAIN, modelPath, config)
         }
-        val resolvedPath = targetName.takeIf(String::isNotBlank)?.let { onDemandModelPathResolver?.invoke(it) }
-        if (resolvedPath != null) {
-            return ensureMainModelLoaded(resolvedPath)
+        val resolver = onDemandProjectorPathResolver
+        val expected = config.mmprojPath ?: if (resolver != null) {
+            resolver(java.io.File(modelPath).name)
+        } else current.mmprojPath
+        return syncMainProjectorLocked(expected).map { Unit }
+    }
+
+    suspend fun ensureMainModelLoadedByName(modelName: String): Result<Unit> = withContext(ioDispatcher) {
+        withEngineLock {
+            val targetName = modelName.substringAfter("::").trim()
+            val current = _mainSlot.value
+            val config = defaultLoadConfig(SlotType.MAIN)
+            if (current.isLoaded && (targetName.isBlank() || current.modelName.equals(targetName, ignoreCase = true))) {
+                val path = current.modelPath ?: return@withEngineLock Result.success(Unit)
+                return@withEngineLock ensureMainModelLoadedLocked(path, config)
+            }
+            val resolvedPath = targetName.takeIf(String::isNotBlank)?.let { onDemandModelPathResolver?.invoke(it) }
+            if (resolvedPath != null) {
+                return@withEngineLock ensureMainModelLoadedLocked(resolvedPath, config)
+            }
+            if (current.isLoaded) Result.success(Unit)
+            else Result.failure(IllegalStateException("未找到可加载的本地模型：$targetName"))
         }
-        return if (current.isLoaded) Result.success(Unit)
-        else Result.failure(IllegalStateException("未找到可加载的本地模型：$targetName"))
     }
 
     suspend fun loadModel(
@@ -109,55 +123,99 @@ class LocalInferenceEngine internal constructor(
         modelPath: String,
         config: LoadConfig = defaultLoadConfig(slot),
     ): Result<Unit> = withContext(ioDispatcher) {
-        withEngineLock {
-            // native 模型分配与槽位接管必须成对完成，取消在资源交接后传播。
-            withContext(NonCancellable) {
-                val (stateField, backend) = slotResources(slot)
-                if (slot == SlotType.EMBEDDING) embeddingGeneration.incrementAndGet()
+        withEngineLock { loadModelLocked(slot, modelPath, config) }
+    }
 
-                stateField.value = stateField.value.copy(
-                    isLoading = true,
-                    loadProgress = 0f,
-                    error = null
-                )
+    private suspend fun loadModelLocked(
+        slot: SlotType,
+        modelPath: String,
+        config: LoadConfig,
+    ): Result<Unit> {
+        val fileName = java.io.File(modelPath).name
+        val effectiveConfig = if (slot == SlotType.MAIN && config.mmprojPath == null) {
+            config.copy(mmprojPath = onDemandProjectorPathResolver?.invoke(fileName))
+        } else config
+        // native 模型分配与槽位接管必须成对完成，取消在资源交接后传播。
+        return withContext(NonCancellable) {
+            val (stateField, backend) = slotResources(slot)
+            if (slot == SlotType.EMBEDDING) embeddingGeneration.incrementAndGet()
 
-                val fileName = java.io.File(modelPath).name
-                val sizeBytes = java.io.File(modelPath).length()
-                stateField.value = stateField.value.copy(loadProgress = 0.3f)
+            stateField.value = stateField.value.copy(
+                isLoading = true,
+                loadProgress = 0f,
+                error = null,
+            )
 
-                backend.loadModel(modelPath, config).also { result ->
-                    result.onSuccess {
-                        val effectiveCtx = backend.contextSize.takeIf { it > 0 } ?: config.contextSize
-                        val metadata = runCatching { GgufParser.parse(modelPath) }.getOrNull()
-                        val localReasoning = LocalChatTemplateReasoningDetector.detect(
-                            metadata?.chatTemplate, metadata?.architecture.orEmpty(),
-                            listOfNotNull(metadata?.modelName, fileName).joinToString(" "),
-                        )
-                        stateField.value = SlotState(
-                            modelPath = modelPath,
-                            isLoaded = true,
-                            isLoading = false,
-                            loadProgress = 1f,
-                            backendType = backend.backendType,
-                            modelName = fileName,
-                            modelSize = formatFileSize(sizeBytes),
-                            quantization = detectQuantization(fileName),
-                            contextSize = effectiveCtx,
-                            architecture = metadata?.architecture.orEmpty(),
-                            chatTemplate = metadata?.chatTemplate,
-                            localReasoning = localReasoning,
-                        )
-                        onStateChanged?.invoke()
-                    }.onFailure { e ->
-                        stateField.value = stateField.value.copy(
-                            isLoading = false,
-                            isLoaded = backend.isLoaded,
-                            error = e.message
-                        )
-                    }
+            val sizeBytes = java.io.File(modelPath).length()
+            stateField.value = stateField.value.copy(loadProgress = 0.3f)
+
+            backend.loadModel(modelPath, effectiveConfig).also { result ->
+                result.onSuccess {
+                    val effectiveCtx = backend.contextSize.takeIf { it > 0 } ?: effectiveConfig.contextSize
+                    val metadata = runCatching { GgufParser.parse(modelPath) }.getOrNull()
+                    val localReasoning = LocalChatTemplateReasoningDetector.detect(
+                        metadata?.chatTemplate, metadata?.architecture.orEmpty(),
+                        listOfNotNull(metadata?.modelName, fileName).joinToString(" "),
+                    )
+                    stateField.value = SlotState(
+                        modelPath = modelPath,
+                        isLoaded = true,
+                        isLoading = false,
+                        loadProgress = 1f,
+                        backendType = backend.backendType,
+                        modelName = fileName,
+                        modelSize = formatFileSize(sizeBytes),
+                        quantization = detectQuantization(fileName),
+                        contextSize = effectiveCtx,
+                        architecture = metadata?.architecture.orEmpty(),
+                        chatTemplate = metadata?.chatTemplate,
+                        localReasoning = localReasoning,
+                        mmprojPath = backend.mmprojPath,
+                        supportsVision = backend.supportsVision,
+                    )
+                    onStateChanged?.invoke()
+                }.onFailure { e ->
+                    stateField.value = stateField.value.copy(
+                        isLoading = false,
+                        isLoaded = backend.isLoaded,
+                        error = e.message,
+                        mmprojPath = backend.mmprojPath,
+                        supportsVision = backend.supportsVision,
+                    )
                 }
             }
         }
+    }
+
+    /** 同步已加载主模型的投影器，成功时返回当前视觉能力状态。 */
+    suspend fun syncMainProjector(mmprojPath: String?): Result<Boolean> = withContext(ioDispatcher) {
+        withEngineLock { syncMainProjectorLocked(mmprojPath) }
+    }
+
+    private suspend fun syncMainProjectorLocked(mmprojPath: String?): Result<Boolean> = withContext(NonCancellable) {
+        val current = _mainSlot.value
+        if (!current.isLoaded || !mainBackend.isLoaded) {
+            return@withContext Result.failure(IllegalStateException("主模型尚未加载"))
+        }
+        val expected = mmprojPath?.takeIf(String::isNotBlank)
+        if (current.mmprojPath == expected && current.supportsVision == (expected != null)) {
+            return@withContext Result.success(current.supportsVision)
+        }
+        // 切换失败时也同步真实后端状态，避免旧投影器继续冒充新配对。
+        val unload = if (mainBackend.mmprojPath != null || mainBackend.supportsVision) {
+            mainBackend.unloadProjector()
+        } else Result.success(Unit)
+        val result = unload.fold(
+            onSuccess = { if (expected == null) Result.success(false) else mainBackend.loadProjector(expected) },
+            onFailure = { Result.failure(it) },
+        )
+        _mainSlot.value = current.copy(
+            mmprojPath = mainBackend.mmprojPath,
+            supportsVision = mainBackend.supportsVision,
+            error = result.exceptionOrNull()?.message,
+        )
+        onStateChanged?.invoke()
+        result.map { mainBackend.supportsVision }
     }
 
     suspend fun unloadModel(slot: SlotType): Unit = withContext(ioDispatcher) {
@@ -170,11 +228,20 @@ class LocalInferenceEngine internal constructor(
         }
     }
 
-    fun generate(prompt: String, config: GenerateConfig = GenerateConfig()): Flow<String> = flow {
+    fun generate(
+        prompt: String,
+        config: GenerateConfig = GenerateConfig(),
+        images: List<ByteArray> = emptyList(),
+    ): Flow<String> = flow {
         withEngineLock {
             check(mainBackend.isLoaded) { "No model loaded in main slot" }
             // collect 返回前保留锁；结构化取消会等待正在执行的 JNI 调用及其收尾退出。
-            emitAll(mainBackend.generate(prompt, config))
+            if (images.isEmpty()) {
+                emitAll(mainBackend.generate(prompt, config))
+            } else {
+                check(mainBackend.supportsVision) { "主模型视觉编码器尚未加载" }
+                emitAll(mainBackend.generate(prompt, config, images))
+            }
         }
     }.flowOn(ioDispatcher)
 

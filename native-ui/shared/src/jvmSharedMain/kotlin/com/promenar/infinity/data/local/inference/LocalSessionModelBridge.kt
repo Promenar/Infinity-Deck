@@ -111,6 +111,8 @@ internal object LocalSessionModelBridge {
         val maxOutput = (contextTokens / 4).coerceIn(1024, 4096)
         val displayName = slot.modelName.removeSuffix(".gguf")
         val supportsThinking = slot.localReasoning?.let { it.support != null || it.thinksByDefault } ?: true
+        val hasVision = slot.supportsVision && LocalModelStorage.isValidProjectorPath(slot.mmprojPath)
+        val capabilities = if (supportsThinking) listOf("chat", "reasoning", "toolcalling") else listOf("chat", "toolcalling")
         return ModelInfo(
             name = displayName,
             id = localModelId(slot.modelName),
@@ -121,7 +123,7 @@ internal object LocalSessionModelBridge {
             enabled = true,
             type = if (supportsThinking) "reasoning" else "chat",
             contextLength = contextTokens,
-            capabilities = if (supportsThinking) listOf("chat", "reasoning", "toolcalling") else listOf("chat", "toolcalling"),
+            capabilities = capabilities + if (hasVision) listOf("vision") else emptyList(),
             providerName = LOCAL_RUNTIME_PROVIDER_NAME,
             providerId = LOCAL_RUNTIME_PROVIDER_ID,
             remoteModelId = slot.modelName,
@@ -133,6 +135,7 @@ internal object LocalSessionModelBridge {
                 workload = ModelWorkload.GENERATIVE_TEXT,
                 capabilities = mapOf(
                     ModelCapability.CHAT_ENDPOINT to SupportState.SUPPORTED,
+                    ModelCapability.VISION_INPUT to if (hasVision) SupportState.SUPPORTED else SupportState.UNSUPPORTED,
                     ModelCapability.REASONING to if (supportsThinking) SupportState.SUPPORTED else SupportState.UNSUPPORTED,
                     ModelCapability.TOOL_CALLING to SupportState.SUPPORTED,
                 ),
@@ -184,8 +187,12 @@ internal object LocalSessionModelBridge {
     ): ModelInfo? {
         if (!localInferenceAvailable) return null
         val binding = runtimeBinding ?: return null
+        val slot = binding.slotReader()
+        val override = slot?.let { binding.overridesReader?.invoke()?.get(it.modelName) }
         return activeLocalModelInfo(
-            slot = binding.slotReader(),
+            slot = if (override?.mmprojFileName == LocalModelOverride.MMPROJ_DISABLED) {
+                slot?.copy(supportsVision = false)
+            } else slot,
             localInferenceAvailable = localInferenceAvailable,
             localModelsEnabled = binding.enabledReader(),
         )

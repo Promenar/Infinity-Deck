@@ -3,11 +3,16 @@ package com.promenar.infinity.data.remote.protocol
 import com.promenar.infinity.data.local.inference.GenerateConfig
 import com.promenar.infinity.data.local.inference.LocalChatTemplateReasoningDetector
 import com.promenar.infinity.data.local.inference.LocalInferenceEngine
+import com.promenar.infinity.data.local.inference.LocalMultimodalImageCodec
+import com.promenar.infinity.data.local.inference.decodeImageInputBytes
 import com.promenar.infinity.data.model.params.LocalReasoningProfile
 import com.promenar.infinity.data.model.params.LocalReasoningTemplateKind
 import com.promenar.infinity.data.model.params.ModelReasoningConfig
 import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.domain.generation.CompletionReason
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
@@ -16,6 +21,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+
+const val LOCAL_MTMD_MEDIA_MARKER = "<__media__>"
 
 class LocalProtocol(
     private val engine: LocalInferenceEngineProtocolAdapter,
@@ -36,18 +43,29 @@ class LocalProtocol(
     interface LocalInferenceEngineProtocolAdapter {
         suspend fun prepareModel(modelName: String) = Unit
         fun generate(prompt: String, config: GenerateConfig): Flow<String>
+        fun supportsVision(modelName: String): Boolean = false
+        fun generate(prompt: String, config: GenerateConfig, images: List<ByteArray>): Flow<String> =
+            generate(prompt, config)
     }
 
     private class EngineProtocolAdapter(
         private val engine: LocalInferenceEngine,
     ) : LocalInferenceEngineProtocolAdapter {
         override suspend fun prepareModel(modelName: String) {
-            if (modelName.isBlank()) return
             engine.ensureMainModelLoadedByName(modelName).getOrThrow()
         }
 
         override fun generate(prompt: String, config: GenerateConfig): Flow<String> =
             engine.generate(prompt, config)
+
+        override fun supportsVision(modelName: String): Boolean =
+            engine.mainSlot.value.let {
+                it.isLoaded && it.supportsVision &&
+                    (modelName.isBlank() || it.modelName.equals(modelName.substringAfter("::").trim(), ignoreCase = true))
+            }
+
+        override fun generate(prompt: String, config: GenerateConfig, images: List<ByteArray>): Flow<String> =
+            engine.generate(prompt, config, images)
 
         fun reasoningFor(model: String): LocalReasoningProfile? = engine.mainSlot.value
             .takeIf { it.isLoaded && (model.isBlank() || it.modelName.equals(model.substringAfter("::"), ignoreCase = true)) }
@@ -56,7 +74,7 @@ class LocalProtocol(
 
     override val protocolType: ProtocolType = ProtocolType.Local
 
-    private fun formatPrompt(rawRequest: PromptRequest): LocalPrompt {
+    private suspend fun formatPrompt(rawRequest: PromptRequest): LocalPrompt = withContext(Dispatchers.IO) {
         val model = modelName.ifBlank { rawRequest.model }
         val detected = rawRequest.localReasoning ?: localReasoning ?: (engine as? EngineProtocolAdapter)?.reasoningFor(model)
         val adapted = rawRequest.adaptedTo(
@@ -81,26 +99,66 @@ class LocalProtocol(
             adapted.reasoning != null -> adapted.thinksByDefault
             else -> null
         }
-        val messages = localMessagesWithToolMedia(request.messages).map { it.withLocalReasoningHistory(thinkingKind) }
+        val supportsVision = engine.supportsVision(model)
+        val imageBytes = mutableListOf<ByteArray>()
+        // 临时占位符在模板完成后才转换为 mtmd 标记，避免正文、工具参数或前缀中的字面标记混入。
+        val markerPrefix = "__mtmd_${UUID.randomUUID()}_"
+        val messages = localMessagesWithToolMedia(request.messages, supportsVision).map { message ->
+            val prepared = message.withLocalReasoningHistory(thinkingKind)
+            if (!supportsVision || prepared.imageUrls.isNullOrEmpty()) prepared
+            else {
+                val placeholders = StringBuilder()
+                var failed = 0
+                for (image in prepared.imageUrls) {
+                    val bytes = decodeImageInputBytes(image)?.let {
+                        LocalMultimodalImageCodec.normalizeForMtmd(it, image.mimeType)
+                    }
+                    if (bytes == null) {
+                        failed++
+                    } else {
+                        placeholders.append(markerPrefix).append(imageBytes.size).append("__\n")
+                        imageBytes += bytes
+                    }
+                }
+                val content = placeholders.append(prepared.content).apply {
+                    if (failed > 0) append("\n（有 ").append(failed).append(" 张图片无法解码，未发送图片数据。）")
+                }.toString()
+                prepared.copy(content = content)
+            }
+        }
         val prompt = if (template == null) {
             formatGemma4(messages, activeTools, thinkingEnabled ?: adapted.thinksByDefault)
         } else {
-            val text = template.format(messages, activeTools)
+            val text = if (template is MistralTemplate && supportsVision && messages.any { !it.imageUrls.isNullOrEmpty() }) {
+                template.formatMultimodal(messages, activeTools)
+            } else template.format(messages, activeTools)
             if (thinkingKind == LocalReasoningTemplateKind.THINK_TAG && template is ChatMLTemplate && thinkingEnabled == false) {
                 text + "<think>\n</think>\n"
             } else text
         }
-        return LocalPrompt(prompt + assistantPrefix, ProtocolParamAdapter.buildGenerateConfig(request), activeTools != null)
+        val images = mutableListOf<ByteArray>()
+        val text = (prompt + assistantPrefix).replace(LOCAL_MTMD_MEDIA_MARKER, "&lt;__media__&gt;")
+        val markedPrompt = Regex(Regex.escape(markerPrefix) + "(\\d+)__").replace(text) { match ->
+            images += imageBytes[match.groupValues[1].toInt()]
+            LOCAL_MTMD_MEDIA_MARKER
+        }
+        check(images.size == imageBytes.size) { "本地聊天模板丢失了图片标记" }
+        LocalPrompt(markedPrompt, ProtocolParamAdapter.buildGenerateConfig(request), activeTools != null, images)
     }
 
-    private data class LocalPrompt(val text: String, val config: GenerateConfig, val allowToolCalls: Boolean)
+    private data class LocalPrompt(
+        val text: String,
+        val config: GenerateConfig,
+        val allowToolCalls: Boolean,
+        val images: List<ByteArray>,
+    )
 
     override suspend fun sendPrompt(request: PromptRequest): Flow<StreamChunk> = flow {
         engine.prepareModel(modelName.ifBlank { request.model })
         val prompt = formatPrompt(request)
         val parser = LocalStreamTagParser(allowToolCalls = prompt.allowToolCalls)
 
-        engine.generate(prompt.text, prompt.config).collect { tokenText ->
+        engine.generate(prompt.text, prompt.config, prompt.images).collect { tokenText ->
             parser.feed(tokenText).forEach { emit(it) }
         }
         parser.finish().forEach { emit(it) }
@@ -130,7 +188,7 @@ class LocalProtocol(
             }
         }
 
-        engine.generate(prompt.text, prompt.config).collect { tokenText ->
+        engine.generate(prompt.text, prompt.config, prompt.images).collect { tokenText ->
             parser.feed(tokenText).forEach(::consume)
         }
         parser.finish().forEach(::consume)
@@ -534,6 +592,25 @@ class Llama3Template : PromptTemplate() {
 }
 
 class MistralTemplate : PromptTemplate() {
+    /** 多模态请求完整保留带图片的历史轮次及其关联工具结果。 */
+    internal fun formatMultimodal(messages: List<ProtocolMessage>, tools: List<ProtocolTool>?): String = buildString {
+        append("<s>")
+        var inInstruction = false
+        for (message in appendToolInstructionToMessages(messages, tools)) {
+            if (message.role == "assistant") {
+                if (inInstruction) append(" [/INST]")
+                append(' ').append(message.renderLocalAssistantBody()).append("</s>")
+                inInstruction = false
+            } else {
+                if (!inInstruction) append("[INST] ") else append("\n\n")
+                val body = if (message.role == "tool") renderLocalToolResponseBody(message) else message.textWithTurnContext()
+                append(body)
+                inInstruction = true
+            }
+        }
+        if (inInstruction) append(" [/INST]")
+    }
+
     override fun format(messages: List<ProtocolMessage>, tools: List<ProtocolTool>?): String {
         val prepared = appendToolInstructionToMessages(messages, tools)
         val sb = StringBuilder("<s>")

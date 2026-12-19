@@ -3,9 +3,9 @@ package com.promenar.infinity.data.local.inference
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.promenar.infinity.InfinityApplication
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,12 +13,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 class ModelStorageManager(private val context: Context) {
-    private companion object {
-        val importCommit = Any()
-    }
-
-    private val storage: LocalModelStorage
-        get() = LocalModelStorage(File(context.filesDir, "models"))
+    private val storage: LocalModelStorage =
+        (context.applicationContext as? InfinityApplication)?.localModelStorage
+            ?: LocalModelStorage(File(context.filesDir, "models"))
 
     val modelsDir: File
         get() = storage.ensureDirectory()
@@ -38,11 +35,12 @@ class ModelStorageManager(private val context: Context) {
                 }
             }
             val metadata = GgufParser.parse(temp.absolutePath)
-            currentCoroutineContext().ensureActive()
-            val file = synchronized(importCommit) {
-                val destination = storage.resolveUniqueDestination(filename)
-                Files.move(temp.toPath(), destination.toPath()).toFile()
+            require(!metadata.isProjector && !GgufParser.isProjectorFileName(filename)) {
+                "视觉编码器（mmproj）请通过专用导入入口添加"
             }
+            currentCoroutineContext().ensureActive()
+            val file = storage.commitImportedFile(temp, filename)
+            storage.notifyChanged()
             val model = StoredModel(
                 id = "model_${file.nameWithoutExtension}",
                 fileName = file.name,
@@ -67,6 +65,31 @@ class ModelStorageManager(private val context: Context) {
             staged?.delete()
         }
     }
+
+    suspend fun importProjector(uri: Uri): Result<StoredProjector> = withContext(Dispatchers.IO) {
+        try {
+            val filename = resolveFileName(uri) ?: "encoder.gguf"
+            storage.importProjectorStream(filename) {
+                requireNotNull(context.contentResolver.openInputStream(uri)) { "无法打开视觉编码器" }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+
+    fun listProjectorsSnapshot(): List<StoredProjector> = storage.listProjectorsSnapshot()
+
+    suspend fun listProjectors(): List<StoredProjector> = storage.listProjectors()
+
+    suspend fun deleteProjector(filePath: String): Result<Unit> = storage.deleteProjector(filePath)
+
+    fun resolveProjectorForModel(
+        modelFileName: String,
+        explicitFileName: String?,
+        recommendedFileName: String? = null,
+    ): StoredProjector? = storage.resolveProjectorForModel(modelFileName, explicitFileName, recommendedFileName)
 
     suspend fun listModels(): List<StoredModel> = storage.listModels()
 

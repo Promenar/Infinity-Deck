@@ -244,4 +244,39 @@ class LocalModelOverrideStoreTest {
         assertFalse(buildLocalModelInfo(stored, entry.copy(enabled = false), null, true, true).enabled)
         assertTrue(buildLocalModelInfo(stored, entry, null, true, true).enabled)
     }
+
+    @Test
+    fun `视觉能力随真实投影器与解绑状态变化并持久化`() {
+        val directory = java.nio.file.Files.createTempDirectory("vision-override").toFile()
+        try {
+            val encoder = writeVisionTestGguf(directory.resolve("encoder.gguf"), "clip")
+            val store = LocalModelOverrideStore(prefs)
+            store.upsert(LocalModelOverride(stored.fileName, capabilities = listOf("chat", "vision", "vision")))
+            fun info(model: StoredModel, slot: SlotState? = null) =
+                buildLocalModelInfo(model, store.get(stored.fileName), slot, true, true)
+            fun assertVision(model: com.promenar.infinity.data.model.ModelInfo, supported: Boolean) {
+                assertEquals(if (supported) 1 else 0, model.capabilities.count { it == "vision" })
+                assertEquals(
+                    if (supported) SupportState.SUPPORTED else SupportState.UNSUPPORTED,
+                    model.providerMetadata?.capabilities?.get(ModelCapability.VISION_INPUT),
+                )
+            }
+            assertVision(info(stored), false)
+            store.setMmprojFileName(stored.fileName, encoder.name)
+            assertEquals(encoder.name, LocalModelOverrideStore(prefs).get(stored.fileName)?.mmprojFileName)
+            assertEquals(listOf("chat", "vision", "vision"), store.get(stored.fileName)?.capabilities)
+            val paired = stored.copy(mmprojPath = encoder.absolutePath, mmprojFileName = encoder.name)
+            val slot = SlotState(modelName = stored.fileName, isLoaded = true, supportsVision = true, mmprojPath = encoder.path)
+            assertVision(info(paired), true)
+            assertVision(info(stored, slot), true)
+            assertVision(info(paired.copy(poolingType = 1)), false)
+            store.setMmprojFileName(stored.fileName, LocalModelOverride.MMPROJ_DISABLED)
+            assertVision(info(paired, slot), false)
+            store.setMmprojFileName(stored.fileName, null)
+            assertTrue(encoder.delete())
+            assertVision(info(paired, slot), false)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 }
