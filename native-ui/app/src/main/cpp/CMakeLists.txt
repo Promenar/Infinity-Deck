@@ -43,6 +43,8 @@ endif()
 #   app/src/main/jniLibs/arm64-v8a/libllama.so
 #   app/src/main/jniLibs/armeabi-v7a/libllama.so
 # And place llama.h header in: app/src/main/cpp/llama.h
+# 同一 ABI 下还需提供同版本、关闭 MTMD_VIDEO 的 libmtmd.a，
+# 并在 app/src/main/cpp 放置对应的 mtmd、llama 与 ggml 头文件。
 # ──────────────────────────────────────────────────────────────
 option(INFINITY_LLAMA_PREBUILT "Use pre-built llama.cpp .so files" OFF)
 
@@ -60,6 +62,8 @@ if(NOT INFINITY_LLAMA_PREBUILT)
     set(BUILD_SHARED_LIBS      OFF CACHE BOOL "静态链接 llama/ggml 到 JNI 库" FORCE)
     set(GGML_NATIVE            OFF CACHE BOOL "不使用构建主机 CPU 特性" FORCE)
     set(LLAMA_BUILD_TOOLS      OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_MTMD       ON CACHE BOOL "" FORCE)
+    set(MTMD_VIDEO             OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_COMMON     OFF CACHE BOOL "" FORCE)
     set(GGML_VULKAN            OFF CACHE BOOL "Vulkan needs host shader cross-compilation; enable only with proper host build" FORCE)
     set(GGML_CUDA              OFF CACHE BOOL "Disable CUDA (not on Android)" FORCE)
@@ -88,14 +92,21 @@ find_library(log-lib log)
 if(NOT INFINITY_LLAMA_PREBUILT)
     target_link_libraries(infinity_llama
         llama
+        mtmd
         ${log-lib}
     )
     target_include_directories(infinity_llama PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${llama_cpp_SOURCE_DIR}/include
+        ${llama_cpp_SOURCE_DIR}/tools/mtmd
     )
 else()
-    target_link_libraries(infinity_llama ${log-lib})
+    set(INFINITY_LLAMA_PREBUILT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
+    target_link_libraries(infinity_llama
+        "${INFINITY_LLAMA_PREBUILT_DIR}/libmtmd.a"
+        "${INFINITY_LLAMA_PREBUILT_DIR}/libllama.so"
+        ${log-lib}
+    )
     target_include_directories(infinity_llama PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
     )

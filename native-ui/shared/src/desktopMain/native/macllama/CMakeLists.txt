@@ -16,6 +16,8 @@ set(GGML_CUDA OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
+set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -34,8 +36,8 @@ if(NOT EXISTS "${INFINITY_NATIVE_LIB_CPP}" OR
 endif()
 
 if(INFINITY_LLAMA_SOURCE_DIR)
-    set(llama_cpp_SOURCE_DIR "${INFINITY_LLAMA_SOURCE_DIR}")
-    add_subdirectory("${llama_cpp_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/llama-cpp-build")
+    set(LLAMA_SRC_DIR "${INFINITY_LLAMA_SOURCE_DIR}")
+    add_subdirectory("${LLAMA_SRC_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/llama-cpp-build")
 else()
     include(FetchContent)
     FetchContent_Declare(
@@ -45,11 +47,13 @@ else()
         URL_HASH SHA256=f10eaf455fff10745f702a78760ea42c00a482db1ad6be16136de9b744653deb
     )
     FetchContent_MakeAvailable(llama_cpp)
+    set(LLAMA_SRC_DIR "${llama_cpp_SOURCE_DIR}")
 endif()
 
 add_library(infinity_llama SHARED "${INFINITY_NATIVE_LIB_CPP}")
 target_link_libraries(infinity_llama PRIVATE
     llama
+    mtmd
     "-framework Foundation"
     "-framework Metal"
     "-framework MetalKit"
@@ -58,8 +62,9 @@ target_link_libraries(infinity_llama PRIVATE
 target_include_directories(infinity_llama PRIVATE
     "${JAVA_INCLUDE_DIR}"
     "${JAVA_INCLUDE_DIR2}"
-    "${llama_cpp_SOURCE_DIR}/include"
-    "${llama_cpp_SOURCE_DIR}/ggml/include"
+    "${LLAMA_SRC_DIR}/include"
+    "${LLAMA_SRC_DIR}/ggml/include"
+    "${LLAMA_SRC_DIR}/tools/mtmd"
 )
 set_target_properties(infinity_llama PROPERTIES
     CXX_STANDARD 17

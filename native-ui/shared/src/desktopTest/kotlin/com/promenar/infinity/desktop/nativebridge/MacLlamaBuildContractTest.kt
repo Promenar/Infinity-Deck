@@ -3,6 +3,7 @@ package com.promenar.infinity.desktop.nativebridge
 import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 
 class MacLlamaBuildContractTest {
@@ -32,6 +33,9 @@ class MacLlamaBuildContractTest {
         for (option in listOf("GGML_METAL", "GGML_METAL_EMBED_LIBRARY")) {
             assertTrue(Regex("""set\(\s*$option\s+ON\b""").containsMatchIn(macCmake), "$option 必须启用")
         }
+        assertTrue(Regex("""set\(\s*LLAMA_BUILD_MTMD\s+ON\b""").containsMatchIn(macCmake))
+        assertTrue(Regex("""set\(\s*MTMD_VIDEO\s+OFF\b""").containsMatchIn(macCmake))
+        assertTrue(Regex("""target_link_libraries\(infinity_llama\b[^)]*\bmtmd\b""").containsMatchIn(macCmake))
 
         val sourcePatterns = listOf(
             Regex("""(?m)^\s*URL\s+(https://\S+)\s*$"""),
@@ -41,6 +45,24 @@ class MacLlamaBuildContractTest {
             val androidValue = requireNotNull(pattern.find(androidCmake)) { "Android 缺少固定源码配置：$pattern" }
             val macValue = requireNotNull(pattern.find(macCmake)) { "macOS 缺少固定源码配置：$pattern" }
             assertEquals(androidValue.groupValues[1], macValue.groupValues[1])
+        }
+    }
+
+    @Test
+    fun `macOS 原生库存在时导出多模态实例 JNI 符号`() {
+        val nativeDirectory = System.getProperty("infinity.macos.nativeDir")?.let(::File)
+            ?: nativeUiRoot.resolve("shared/build/generated/macosNative/native/macos-arm64")
+        val library = nativeDirectory.resolve("libinfinity_llama.dylib")
+        assumeTrue(library.isFile, "尚未生成 macOS 原生库")
+
+        val process = ProcessBuilder("/usr/bin/nm", "-gU", library.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+        val symbols = process.inputStream.bufferedReader().use { it.readText() }
+        assertEquals(0, process.waitFor(), symbols)
+        for (method in listOf("nativeLoadProjector", "nativeUnloadProjector", "nativeSupportsVision", "nativeIngestMultimodalPrompt")) {
+            val symbol = "_Java_com_promenar_infinity_data_local_inference_LlamaContext_$method"
+            assertTrue(symbols.lineSequence().any { it.trimEnd().endsWith(" $symbol") }, "缺少导出符号 $symbol")
         }
     }
 }

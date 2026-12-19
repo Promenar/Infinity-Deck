@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.local.inference
 
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -13,7 +14,19 @@ class LlamaContext private constructor(
     val gpuAccelerated: Boolean,
 ) {
     private val handle = AtomicLong(nativePtr)
+    // 热挂卸载、推理及释放共享同一原生会话，避免 JNI 调用期间释放指针。
+    private val nativeLock = Any()
     private val nativePtr get() = handle.get().also { check(it != 0L) }
+
+    @Volatile
+    var mmprojPath: String? = null
+        private set
+
+    val supportsVision: Boolean
+        get() = synchronized(nativeLock) {
+            val ptr = handle.get()
+            ptr != 0L && nativeSupportsVision(ptr)
+        }
 
     companion object {
         init {
@@ -27,13 +40,23 @@ class LlamaContext private constructor(
             contextSize: Int = LocalHardwareProfile.current().defaultContextSize,
             nThreads: Int = LocalHardwareProfile.current().recommendedThreads,
             useGpu: Boolean = false,
+            mmprojPath: String? = null,
         ): LlamaContext? = withContext(Dispatchers.IO) {
             val effectiveGpu = useGpu && supportsGpuOffload()
             val ptr = nativeLoadModel(modelPath.encodeToByteArray(), contextSize, nThreads, effectiveGpu)
             if (ptr == 0L) null
             else {
                 val actualContext = nativeGetContextSize(ptr).takeIf { it > 0 } ?: contextSize
-                LlamaContext(ptr, modelPath, actualContext, effectiveGpu)
+                val context = LlamaContext(ptr, modelPath, actualContext, effectiveGpu)
+                try {
+                    if (!mmprojPath.isNullOrBlank()) {
+                        context.loadProjector(mmprojPath)
+                    }
+                    context
+                } catch (e: CancellationException) {
+                    context.release()
+                    throw e
+                }
             }
         }
 
@@ -47,64 +70,107 @@ class LlamaContext private constructor(
         private external fun nativeSupportsGpuOffload(): Boolean
     }
 
+    suspend fun loadProjector(path: String): Boolean = withContext(Dispatchers.IO) {
+        synchronized(nativeLock) {
+            mmprojPath = null
+            val loaded = nativeLoadProjector(nativePtr, path.encodeToByteArray(), gpuAccelerated)
+            if (loaded) mmprojPath = path
+            loaded
+        }
+    }
+
+    suspend fun unloadProjector() = withContext(Dispatchers.IO) {
+        synchronized(nativeLock) {
+            val ptr = handle.get()
+            if (ptr != 0L) nativeUnloadProjector(ptr)
+            mmprojPath = null
+        }
+    }
+
     suspend fun tokenize(text: String, addBos: Boolean = true): IntArray =
         withContext(Dispatchers.IO) {
-            nativeTokenize(nativePtr, text.encodeToByteArray(), addBos)
+            synchronized(nativeLock) { nativeTokenize(nativePtr, text.encodeToByteArray(), addBos) }
         }
 
     suspend fun detokenize(tokens: IntArray): String =
         withContext(Dispatchers.IO) {
-            nativeDetokenize(nativePtr, tokens).decodeToString()
+            synchronized(nativeLock) { nativeDetokenize(nativePtr, tokens).decodeToString() }
         }
 
     suspend fun ingestPrompt(tokens: IntArray) {
         withContext(Dispatchers.IO) {
-            check(nativeIngestPrompt(nativePtr, tokens)) { "模型无法读取提示词" }
+            synchronized(nativeLock) {
+                check(nativeIngestPrompt(nativePtr, tokens)) { "模型无法读取提示词" }
+            }
         }
     }
 
     suspend fun sample(): Int = withContext(Dispatchers.IO) {
-        nativeSample(nativePtr)
+        synchronized(nativeLock) { nativeSample(nativePtr) }
     }
 
     suspend fun decode(token: Int): Int = withContext(Dispatchers.IO) {
-        nativeDecode(nativePtr, token)
+        synchronized(nativeLock) { nativeDecode(nativePtr, token) }
     }
 
     suspend fun embed(text: String): FloatArray = withContext(Dispatchers.IO) {
-        nativeEmbed(nativePtr, text.encodeToByteArray())
+        synchronized(nativeLock) { nativeEmbed(nativePtr, text.encodeToByteArray()) }
     }
 
     fun clear() {
-        nativeClear(nativePtr)
+        synchronized(nativeLock) { nativeClear(nativePtr) }
     }
 
     fun release() {
-        val pointer = handle.getAndSet(0L)
-        if (pointer != 0L) nativeFree(pointer)
+        synchronized(nativeLock) {
+            val pointer = handle.getAndSet(0L)
+            if (pointer != 0L) nativeFree(pointer)
+            mmprojPath = null
+        }
     }
 
     protected fun finalize() {
         release()
     }
 
-    fun generate(prompt: String, config: GenerateConfig = GenerateConfig()): Flow<String> = flow {
+    // 图文提示词中的 <__media__> 标记须与图片数量及顺序对应。
+    fun generate(
+        prompt: String,
+        config: GenerateConfig = GenerateConfig(),
+        images: List<ByteArray> = emptyList(),
+    ): Flow<String> = flow {
         // Gemma 4 模板已写入 BOS，分词时直接使用模板中的标记。
-        val promptTokens = tokenize(prompt, addBos = !prompt.startsWith("<bos><|turn>"))
-        if (promptTokens.isEmpty()) return@flow
-
-        ingestPrompt(promptTokens)
+        val addBos = !prompt.startsWith("<bos><|turn>")
+        val promptTokens = if (images.isEmpty()) {
+            val tokens = tokenize(prompt, addBos = addBos)
+            if (tokens.isEmpty()) return@flow
+            ingestPrompt(tokens)
+            tokens.size
+        } else {
+            withContext(Dispatchers.IO) {
+                synchronized(nativeLock) {
+                    check(supportsVision) { "当前本地模型未加载视觉编码器（mmproj），无法处理图片" }
+                    val count = nativeIngestMultimodalPrompt(
+                        nativePtr, prompt.encodeToByteArray(), images.toTypedArray(), addBos = addBos,
+                    )
+                    check(count > 0) { "本地视觉模型无法读取图文提示词" }
+                    count
+                }
+            }
+        }
 
         val utf8 = Utf8TokenBuffer()
         var currentToken = sample()
-        val limit = minOf(config.maxTokens, contextSize - promptTokens.size)
+        val limit = minOf(config.maxTokens, contextSize - promptTokens)
         check(limit > 0 && currentToken >= 0) { "本地模型上下文不足或采样失败" }
         repeat(limit) { index ->
-            if (nativeIsEndToken(nativePtr, currentToken)) {
+            if (synchronized(nativeLock) { nativeIsEndToken(nativePtr, currentToken) }) {
                 utf8.finish().takeIf(String::isNotEmpty)?.let { emit(it) }
                 return@flow
             }
-            val bytes = withContext(Dispatchers.IO) { nativeDetokenize(nativePtr, intArrayOf(currentToken)) }
+            val bytes = withContext(Dispatchers.IO) {
+                synchronized(nativeLock) { nativeDetokenize(nativePtr, intArrayOf(currentToken)) }
+            }
             utf8.append(bytes).takeIf(String::isNotEmpty)?.let { emit(it) }
             if (index + 1 < limit) {
                 currentToken = decode(currentToken)
@@ -117,6 +183,10 @@ class LlamaContext private constructor(
     private external fun nativeTokenize(ptr: Long, text: ByteArray, addBos: Boolean): IntArray
     private external fun nativeDetokenize(ptr: Long, tokens: IntArray): ByteArray
     private external fun nativeIngestPrompt(ptr: Long, tokens: IntArray): Boolean
+    private external fun nativeLoadProjector(ptr: Long, mmprojPath: ByteArray, useGpu: Boolean): Boolean
+    private external fun nativeUnloadProjector(ptr: Long)
+    private external fun nativeSupportsVision(ptr: Long): Boolean
+    private external fun nativeIngestMultimodalPrompt(ptr: Long, promptText: ByteArray, imageBuffers: Array<ByteArray>, addBos: Boolean): Int
     private external fun nativeSample(ptr: Long): Int
     private external fun nativeDecode(ptr: Long, token: Int): Int
     private external fun nativeEmbed(ptr: Long, text: ByteArray): FloatArray
