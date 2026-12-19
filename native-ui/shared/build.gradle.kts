@@ -4,6 +4,15 @@ import com.promenar.infinity.buildlogic.LinuxRuntimeInputs
 import com.promenar.infinity.buildlogic.PackagedPythonRelease
 import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.time.Duration
+import java.util.HexFormat
 import java.util.Properties
 import javax.inject.Inject
 import org.gradle.api.file.ConfigurableFileCollection
@@ -15,6 +24,7 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.LocalState
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
@@ -73,6 +83,147 @@ abstract class CompileMacNativeDylib : DefaultTask() {
         execOperations.exec { commandLine("codesign", "-s", "-", "-f", staging.absolutePath) }
         output.parentFile.mkdirs()
         staging.copyTo(output, overwrite = true)
+    }
+}
+
+abstract class BuildMacLlamaDylib : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val cmakeListsFile: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val nativeCppFile: RegularFileProperty
+
+    @get:Input abstract val jdkHome: Property<String>
+    @get:Input abstract val macOsHost: Property<Boolean>
+    @get:Input abstract val pathEnvironment: Property<String>
+    @get:Input
+    @get:Optional
+    abstract val androidSdkDir: Property<String>
+
+    @get:Input abstract val llamaSourceUrl: Property<String>
+    @get:Input abstract val llamaSourceSha256: Property<String>
+    @get:LocalState abstract val workDir: DirectoryProperty
+    @get:OutputFile abstract val outputFile: RegularFileProperty
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun build() {
+        val headers = File(jdkHome.get(), "include")
+        check(headers.resolve("jni.h").isFile && headers.resolve("darwin/jni_md.h").isFile) {
+            "构建 libinfinity_llama.dylib 需要包含 Darwin JNI 头文件的 JDK"
+        }
+        val cmake = findCmake()
+        val directory = workDir.get().asFile
+        Files.createDirectories(directory.toPath())
+        val archive = directory.resolve("llama.cpp.tar.gz")
+        val expectedHash = llamaSourceSha256.get().lowercase()
+        ensureVerifiedArchive(archive, expectedHash)
+
+        val source = directory.resolve("src")
+        val cmakeBuild = directory.resolve("cmake-build")
+        val marker = source.resolve(".infinity-llama-source-sha256")
+        if (!marker.isFile || marker.readText().trim() != expectedHash || !source.resolve("CMakeLists.txt").isFile) {
+            // 源码版本变化或上次解压未完成时，重新建立对应的增量构建状态。
+            check(!source.exists() || source.deleteRecursively()) { "无法清理失效的 llama.cpp 源码缓存" }
+            check(!cmakeBuild.exists() || cmakeBuild.deleteRecursively()) { "无法清理失效的 llama.cpp 构建缓存" }
+            Files.createDirectories(source.toPath())
+            execOperations.exec {
+                commandLine("/usr/bin/tar", "-xzf", archive.absolutePath, "--strip-components=1", "-C", source.absolutePath)
+            }
+            check(source.resolve("CMakeLists.txt").isFile) { "解压后的 llama.cpp 缺少 CMakeLists.txt" }
+            marker.writeText(expectedHash)
+        }
+
+        execOperations.exec {
+            commandLine(
+                cmake.absolutePath,
+                "-S", cmakeListsFile.get().asFile.parentFile.absolutePath,
+                "-B", cmakeBuild.absolutePath,
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DINFINITY_LLAMA_SOURCE_DIR=${source.absolutePath}",
+                "-DINFINITY_NATIVE_LIB_CPP=${nativeCppFile.get().asFile.absolutePath}",
+                "-DJAVA_INCLUDE_DIR=${headers.absolutePath}",
+                "-DJAVA_INCLUDE_DIR2=${headers.resolve("darwin").absolutePath}",
+            )
+        }
+        execOperations.exec {
+            commandLine(
+                cmake.absolutePath, "--build", cmakeBuild.absolutePath,
+                "--target", "infinity_llama", "--parallel", Runtime.getRuntime().availableProcessors().toString(),
+            )
+        }
+
+        val library = cmakeBuild.resolve("libinfinity_llama.dylib")
+        check(library.isFile) { "CMake 未生成 libinfinity_llama.dylib" }
+        val output = outputFile.get().asFile.toPath()
+        Files.createDirectories(output.parent)
+        // 临时文件和最终库位于同一目录，签名成功后原子发布。
+        val staging = Files.createTempFile(output.parent, ".libinfinity_llama-", ".dylib")
+        try {
+            Files.copy(library.toPath(), staging, StandardCopyOption.REPLACE_EXISTING)
+            execOperations.exec { commandLine("codesign", "-s", "-", "-f", staging.toString()) }
+            Files.move(staging, output, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            Files.deleteIfExists(staging)
+        }
+    }
+
+    private fun findCmake(): File {
+        val pathCandidates = pathEnvironment.get().split(File.pathSeparatorChar)
+            .filter { it.isNotBlank() }
+            .map { File(it, "cmake") }
+        val hostCandidates = pathCandidates + listOf(File("/opt/homebrew/bin/cmake"), File("/usr/local/bin/cmake"))
+        hostCandidates.firstOrNull { it.isFile && it.canExecute() }?.let { return it }
+
+        val sdkCandidates = androidSdkDir.orNull?.let { sdk ->
+            File(sdk, "cmake").listFiles().orEmpty()
+                .filter { it.isDirectory }
+                .sortedWith(
+                    compareByDescending<File> { it.name.substringBefore('.').toIntOrNull() ?: 0 }
+                        .thenByDescending { it.name.split('.').getOrNull(1)?.toIntOrNull() ?: 0 }
+                        .thenByDescending { it.name.split('.').getOrNull(2)?.toIntOrNull() ?: 0 }
+                        .thenByDescending { it.name },
+                )
+                .map { it.resolve("bin/cmake") }
+        }.orEmpty()
+        return sdkCandidates.firstOrNull { it.isFile && it.canExecute() }
+            ?: throw GradleException("找不到 CMake，请安装 CMake 3.22.1 或更高版本，或配置 Android SDK 的 CMake")
+    }
+
+    private fun ensureVerifiedArchive(archive: File, expectedHash: String) {
+        if (archive.isFile && sha256(archive) == expectedHash) return
+
+        val partial = Files.createTempFile(archive.parentFile.toPath(), "llama.cpp-", ".part")
+        try {
+            val client = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .connectTimeout(Duration.ofSeconds(30))
+                .build()
+            val request = HttpRequest.newBuilder(URI.create(llamaSourceUrl.get()))
+                .timeout(Duration.ofMinutes(10))
+                .build()
+            val response = client.send(request, HttpResponse.BodyHandlers.ofFile(partial))
+            check(response.statusCode() == 200) { "下载 llama.cpp 源码失败：HTTP ${response.statusCode()}" }
+            check(sha256(partial.toFile()) == expectedHash) { "llama.cpp 源码压缩包 SHA-256 校验失败" }
+            Files.move(partial, archive.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            Files.deleteIfExists(partial)
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            var count = input.read(buffer)
+            while (count != -1) {
+                digest.update(buffer, 0, count)
+                count = input.read(buffer)
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest())
     }
 }
 
@@ -138,9 +289,34 @@ tasks.withType<CompileMacNativeDylib>().configureEach {
     onlyIf("仅 macOS 主机具备 Apple 系统框架") { (it as CompileMacNativeDylib).macOsHost.get() }
 }
 
+val macLlamaAndroidSdkDir = providers.environmentVariable("ANDROID_HOME").filter { it.isNotBlank() }
+    .orElse(providers.environmentVariable("ANDROID_SDK_ROOT").filter { it.isNotBlank() })
+    .orElse(
+        providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText
+            .map { content -> Properties().apply { load(content.reader()) }.getProperty("sdk.dir", "") }
+            .filter { it.isNotBlank() },
+    )
+    .orElse(providers.systemProperty("user.home").map { File(it, "Library/Android/sdk").absolutePath })
+
+val buildMacLlamaDylib = tasks.register<BuildMacLlamaDylib>("buildMacLlamaDylib") {
+    group = "build"
+    description = "构建 Apple Silicon Metal 加速的 llama.cpp JNI 库"
+    cmakeListsFile.set(layout.projectDirectory.file("src/desktopMain/native/macllama/CMakeLists.txt"))
+    nativeCppFile.set(layout.projectDirectory.file("../app/src/main/cpp/native-lib.cpp"))
+    jdkHome.set(nativeJavaHome)
+    macOsHost.set(isMacOsHost)
+    pathEnvironment.set(providers.environmentVariable("PATH").orElse(""))
+    androidSdkDir.set(macLlamaAndroidSdkDir)
+    llamaSourceUrl.convention("https://codeload.github.com/ggml-org/llama.cpp/tar.gz/36ee3caf7aa2dcb0210bedab1b61ee9f269765d3")
+    llamaSourceSha256.convention("f10eaf455fff10745f702a78760ea42c00a482db1ad6be16136de9b744653deb")
+    workDir.set(layout.buildDirectory.dir("macLlamaBuild"))
+    outputFile.set(macNativeDirectory.map { it.file("libinfinity_llama.dylib") })
+    onlyIf("仅 macOS 主机具备 Apple Metal 工具链") { (it as BuildMacLlamaDylib).macOsHost.get() }
+}
+
 val buildMacNativeDylibs = tasks.register("buildMacNativeDylibs") {
     group = "build"
-    dependsOn(buildMacChromeDylib, buildWkBridgeDylib, buildMacPtyDylib, buildMacCameraDylib, buildMacAudioDylib)
+    dependsOn(buildMacChromeDylib, buildWkBridgeDylib, buildMacPtyDylib, buildMacCameraDylib, buildMacAudioDylib, buildMacLlamaDylib)
 }
 tasks.matching { it.name == "desktopProcessResources" || it.name == "desktopJar" }.configureEach {
     dependsOn(buildMacNativeDylibs)

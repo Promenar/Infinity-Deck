@@ -4,13 +4,19 @@
 #include <cmath>
 #include <mutex>
 #include <algorithm>
-#include <android/log.h>
 
 #include "llama.h"
 
+#ifdef __ANDROID__
+#include <android/log.h>
 #define LOG_TAG "InfinityLlama"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+#else
+#include <cstdio>
+#define LOGI(...) ((void)0)
+#define LOGE(fmt, ...) fprintf(stderr, "[InfinityLlama] " fmt "\n", ##__VA_ARGS__)
+#endif
 
 struct LlamaSession {
     llama_model   *model = nullptr;
@@ -49,6 +55,13 @@ static llama_context * init_context_with_kv_fallback(
 }
 
 static std::once_flag backend_once;
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_promenar_infinity_data_local_inference_LlamaContext_00024Companion_nativeSupportsGpuOffload(
+        JNIEnv *, jobject) {
+    std::call_once(backend_once, llama_backend_init);
+    return llama_supports_gpu_offload() ? JNI_TRUE : JNI_FALSE;
+}
 
 static std::string utf8_bytes(JNIEnv *env, jbyteArray bytes) {
     const jsize length = env->GetArrayLength(bytes);
