@@ -2,14 +2,19 @@ package com.promenar.infinity.desktop
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.desktop.shell.applyDesktopThemeMode
+import com.promenar.infinity.desktop.shell.cycleDesktopThemeMode
+import com.promenar.infinity.desktop.shell.nextDesktopThemeMode
 import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
 import com.promenar.infinity.desktop.shell.resolveDesktopLocalTargetFile
 import com.promenar.infinity.desktop.shell.resolveSafeDesktopDownloadFile
 import com.promenar.infinity.desktop.shell.writeDesktopTextAtomically
 import com.promenar.infinity.desktop.ui.DesktopWorkspace
 import com.promenar.infinity.desktop.ui.buildDesktopDragRegionsSpec
+import com.promenar.infinity.desktop.ui.isDesktopRailSettingsActive
 import com.promenar.infinity.desktop.ui.shouldShowDesktopOnboarding
 import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.ui.theme.InfinityThemeMode
+import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import java.nio.file.Files
 import java.nio.file.Path
@@ -160,8 +165,42 @@ class DesktopAppShellTest {
             DesktopWorkspace.CHAT,
             DesktopWorkspace.THEATER,
             DesktopWorkspace.LIBRARY,
-            DesktopWorkspace.SETTINGS,
+            DesktopWorkspace.RECORDING,
         ).inOrder()
+        assertThat(DesktopWorkspace.CHAT.shortcut).isEqualTo("⌘1")
+        assertThat(DesktopWorkspace.THEATER.shortcut).isEqualTo("⌘2")
+        assertThat(DesktopWorkspace.LIBRARY.shortcut).isEqualTo("⌘3")
+        assertThat(DesktopWorkspace.RECORDING.shortcut).isEqualTo("⌘4")
+        assertThat(DesktopWorkspace.SETTINGS.shortcut).isEqualTo("⌘,")
+
+        assertThat(isDesktopRailSettingsActive(DesktopWorkspace.SETTINGS, viewingCrossDeviceSyncInSettings = false)).isTrue()
+        assertThat(isDesktopRailSettingsActive(DesktopWorkspace.SETTINGS, viewingCrossDeviceSyncInSettings = true)).isFalse()
+        assertThat(isDesktopRailSettingsActive(DesktopWorkspace.RECORDING, viewingCrossDeviceSyncInSettings = false)).isFalse()
+        assertThat(isDesktopRailSettingsActive(DesktopWorkspace.SYNC, viewingCrossDeviceSyncInSettings = true)).isFalse()
+    }
+
+    @Test
+    fun `桌面端左下角外观按钮三态循环覆盖跟随系统与深浅模式`() {
+        assertThat(nextDesktopThemeMode(InfinityThemeMode.SYSTEM)).isEqualTo(InfinityThemeMode.LIGHT)
+        assertThat(nextDesktopThemeMode(InfinityThemeMode.LIGHT)).isEqualTo(InfinityThemeMode.DARK)
+        assertThat(nextDesktopThemeMode(InfinityThemeMode.DARK)).isEqualTo(InfinityThemeMode.SYSTEM)
+
+        assertThat(resolveDesktopDarkTheme(InfinityThemePreferences(mode = InfinityThemeMode.SYSTEM), systemDark = true)).isTrue()
+        assertThat(resolveDesktopDarkTheme(InfinityThemePreferences(mode = InfinityThemeMode.SYSTEM), systemDark = false)).isFalse()
+        assertThat(resolveDesktopDarkTheme(InfinityThemePreferences(mode = InfinityThemeMode.LIGHT), systemDark = true)).isFalse()
+        assertThat(resolveDesktopDarkTheme(InfinityThemePreferences(mode = InfinityThemeMode.DARK), systemDark = false)).isTrue()
+
+        val paths = DesktopAppPaths.fromBaseDir(temp.toFile())
+        DesktopAppGraph.createEphemeral(paths).use { graph ->
+            val store = ThemePreferenceStore(graph.preferences.open("infinity_theme_test"))
+            store.setMode(InfinityThemeMode.SYSTEM)
+            assertThat(cycleDesktopThemeMode(store)).isEqualTo(InfinityThemeMode.LIGHT)
+            assertThat(store.state.value.mode).isEqualTo(InfinityThemeMode.LIGHT)
+            assertThat(cycleDesktopThemeMode(store)).isEqualTo(InfinityThemeMode.DARK)
+            assertThat(store.state.value.mode).isEqualTo(InfinityThemeMode.DARK)
+            assertThat(cycleDesktopThemeMode(store)).isEqualTo(InfinityThemeMode.SYSTEM)
+            assertThat(store.state.value.mode).isEqualTo(InfinityThemeMode.SYSTEM)
+        }
     }
 
     @Test

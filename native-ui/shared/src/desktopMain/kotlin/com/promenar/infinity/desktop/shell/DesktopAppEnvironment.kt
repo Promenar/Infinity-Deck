@@ -245,12 +245,18 @@ fun resolveDesktopDarkTheme(
     InfinityThemeMode.SYSTEM -> systemDark
 }
 
-/** 切换桌面端浅/深主题并写入共享 [ThemePreferenceStore]。 */
-fun toggleDesktopDarkTheme(
-    store: ThemePreferenceStore,
-    currentlyDark: Boolean,
-) {
-    store.setMode(if (currentlyDark) InfinityThemeMode.LIGHT else InfinityThemeMode.DARK)
+/** 桌面端外观模式三态循环顺序：跟随系统 → 浅色 → 深色 → 跟随系统。 */
+fun nextDesktopThemeMode(current: InfinityThemeMode): InfinityThemeMode = when (current) {
+    InfinityThemeMode.SYSTEM -> InfinityThemeMode.LIGHT
+    InfinityThemeMode.LIGHT -> InfinityThemeMode.DARK
+    InfinityThemeMode.DARK -> InfinityThemeMode.SYSTEM
+}
+
+/** 循环切换桌面端外观模式（跟随系统 / 浅色 / 深色）并写入共享 [ThemePreferenceStore]。 */
+fun cycleDesktopThemeMode(store: ThemePreferenceStore): InfinityThemeMode {
+    val next = nextDesktopThemeMode(store.state.value.mode)
+    store.setMode(next)
+    return next
 }
 
 /** 面向 CLI 启动参数（`--light`）与无头渲染的共享主题模式写入入口。 */

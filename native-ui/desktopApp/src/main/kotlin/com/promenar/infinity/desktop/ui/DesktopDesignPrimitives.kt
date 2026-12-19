@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,8 +65,8 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 
 /**
  * 桌面端工作区路由枚举：
- * 一级主标签 1:1 对齐 Android `MainTabScaffold.kt`（对话 ⌘1 / 剧场 ⌘2 / 资料 ⌘3 / 设置 ⌘4）；
- * 离线录音（⌘5）位于导航轨下部快捷工具槽；跨设备同步保留 `--workspace sync` 与 ⌘K 直达入口。
+ * 上区 4 项业务工作区：对话 ⌘1 / 剧场 ⌘2 / 资料 ⌘3 / 录音 ⌘4；
+ * 下区系统控制：同步悬停监控、外观三态切换（⌘⇧D）与设置（⌘,）；跨设备同步保留 `--workspace sync` 与 ⌘K 直达入口。
  */
 internal enum class DesktopWorkspace(
     val label: String,
@@ -75,8 +76,8 @@ internal enum class DesktopWorkspace(
     CHAT("对话", "⌘1", isPrimaryNav = true),
     THEATER("剧场", "⌘2", isPrimaryNav = true),
     LIBRARY("资料", "⌘3", isPrimaryNav = true),
-    SETTINGS("设置", "⌘4", isPrimaryNav = true),
-    RECORDING("录音", "⌘5", isPrimaryNav = false),
+    RECORDING("录音", "⌘4", isPrimaryNav = true),
+    SETTINGS("设置", "⌘,", isPrimaryNav = false),
     SYNC("同步", "", isPrimaryNav = false),
 }
 
@@ -153,12 +154,18 @@ internal fun DesktopIconButton(
     enabled: Boolean = true,
     size: Dp = 32.dp,
     circular: Boolean = false,
+    onHoverChanged: ((Boolean) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val reduce = LocalDesktopReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
+    if (onHoverChanged != null) {
+        LaunchedEffect(hovered) {
+            onHoverChanged(hovered)
+        }
+    }
     val pressScale by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduce) 0.94f else 1f,
         animationSpec = tween(durationMillis = if (reduce) 0 else if (pressed) 60 else 150),

@@ -20,11 +20,15 @@
     <string name="desktop_sync">多端同步</string>
     <string name="desktop_settings">设置</string>
     <string name="desktop_rail_quick_jump">快速跳转 ⌘K</string>
+    <string name="desktop_rail_theme_system">跟随系统</string>
+    <string name="desktop_rail_theme_light">浅色外观</string>
+    <string name="desktop_rail_theme_dark">深色外观</string>
+    <string name="desktop_rail_switch_system">切换跟随系统</string>
     <string name="desktop_rail_switch_light">切换浅色云白</string>
     <string name="desktop_rail_switch_dark">切换深色黑曜石</string>
     <string name="desktop_cmd_switch_to">切换到：%1$s</string>
     <string name="desktop_cmd_open_sync">打开：跨设备同步</string>
-    <string name="desktop_cmd_toggle_theme">切换深色黑曜石 / 浅色云白主题</string>
+    <string name="desktop_cmd_toggle_theme">切换外观（跟随系统 / 浅色 / 深色）</string>
     <string name="desktop_cmd_session_prefix">会话：%1$s</string>
     <string name="desktop_cmd_theater_prefix">剧场房间：%1$s</string>
     <string name="desktop_cmd_placeholder">快速跳转工作区、新建对话、搜索会话或剧场房间…</string>

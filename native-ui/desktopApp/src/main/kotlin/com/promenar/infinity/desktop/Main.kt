@@ -837,15 +837,15 @@ private fun FrameWindowScope.DesktopMenuBar(
             Item(libraryLabel, shortcut = KeyShortcut(Key.Three, meta = true)) {
                 chooseWorkspace(DesktopWorkspace.LIBRARY)
             }
-            Item(settingsLabel, shortcut = KeyShortcut(Key.Four, meta = true)) {
-                chooseWorkspace(DesktopWorkspace.SETTINGS)
-            }
-            Separator()
-            Item(recordingLabel, shortcut = KeyShortcut(Key.Five, meta = true)) {
+            Item(recordingLabel, shortcut = KeyShortcut(Key.Four, meta = true)) {
                 chooseWorkspace(DesktopWorkspace.RECORDING)
             }
+            Separator()
             Item(syncLabel) {
                 chooseWorkspace(DesktopWorkspace.SYNC)
+            }
+            Item(settingsLabel) {
+                chooseWorkspace(DesktopWorkspace.SETTINGS)
             }
         }
     }

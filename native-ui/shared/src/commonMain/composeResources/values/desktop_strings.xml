@@ -20,11 +20,15 @@
     <string name="desktop_sync">Device Sync</string>
     <string name="desktop_settings">Settings</string>
     <string name="desktop_rail_quick_jump">Quick Jump ⌘K</string>
+    <string name="desktop_rail_theme_system">Follow System</string>
+    <string name="desktop_rail_theme_light">Light Mode</string>
+    <string name="desktop_rail_theme_dark">Dark Mode</string>
+    <string name="desktop_rail_switch_system">Follow System Appearance</string>
     <string name="desktop_rail_switch_light">Switch to Light Mode</string>
     <string name="desktop_rail_switch_dark">Switch to Dark Mode</string>
     <string name="desktop_cmd_switch_to">Switch to %1$s</string>
     <string name="desktop_cmd_open_sync">Open Cross-Device Sync</string>
-    <string name="desktop_cmd_toggle_theme">Toggle Obsidian Dark / Cloud Light Theme</string>
+    <string name="desktop_cmd_toggle_theme">Cycle Appearance (System / Light / Dark)</string>
     <string name="desktop_cmd_session_prefix">Chat: %1$s</string>
     <string name="desktop_cmd_theater_prefix">Theater: %1$s</string>
     <string name="desktop_cmd_placeholder">Jump to workspace, create chat, search sessions or theater rooms…</string>

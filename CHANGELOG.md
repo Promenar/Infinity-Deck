@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.136.1-beta] - 2026-12-19
+
+- **macOS 桌面端左侧导航轨重构（方案 A）与外观三态循环切换**：
+  - **导航轨上下分区与视觉统一**：将「录音」工作区提升至导航轨上区（`对话 ⌘1 / 剧场 ⌘2 / 资料 ⌘3 / 录音 ⌘4`），与三大业务工作区保持统一图标+短字形态；将「设置」下移至底部分割线下方，与「跨设备同步」「外观切换」组成三枚统一 `34dp` 紧凑方形系统图标，右侧悬停展示带快捷键的轻提示条（`设置 ⌘,` / `跟随系统 · 浅色外观 · 深色外观 ⌘⇧D`），并在进入「设置 → 跨设备同步」时实行单点亮蓝互斥。
+  - **左下角外观切换补齐「跟随系统」三态**：新增 `nextDesktopThemeMode` / `cycleDesktopThemeMode`，底部外观按钮、`⌘⇧D` 与 `⌘K` 命令面板统一按「跟随系统 → 浅色 → 深色 → 跟随系统」三态循环并同步对应图标（`BrightnessAuto / LightMode / DarkMode`）；同步修正经 `--workspace sync` 或命令直达跨设备同步时的首帧渲染与按钮高亮态，补齐 `DesktopAppShellTest` 契约与三态持久化测试。
+
 ## [0.136.0-beta] - 2026-12-19
 
 - **macOS Apple Silicon Metal 端侧推理实装、跨端共享本地引擎与高阶推荐模型清单（Android + macOS）**：

@@ -1,6 +1,8 @@
 package com.promenar.infinity.desktop.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.DarkMode
@@ -79,6 +82,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -100,11 +104,11 @@ import com.promenar.infinity.desktop.shell.DesktopRecordingHost
 import com.promenar.infinity.desktop.shell.DesktopSettingsHost
 import com.promenar.infinity.desktop.shell.DesktopTheaterHost
 import com.promenar.infinity.desktop.shell.ProvideDesktopAppEnvironment
+import com.promenar.infinity.desktop.shell.cycleDesktopThemeMode
 import com.promenar.infinity.desktop.shell.openDesktopLibraryMemoryRoot
 import com.promenar.infinity.desktop.shell.parseDesktopFullPaneRoute
 import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
 import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
-import com.promenar.infinity.desktop.shell.toggleDesktopDarkTheme
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.resources.Res
@@ -113,12 +117,17 @@ import com.promenar.infinity.resources.desktop_library
 import com.promenar.infinity.resources.desktop_rail_recording
 import com.promenar.infinity.resources.desktop_rail_switch_dark
 import com.promenar.infinity.resources.desktop_rail_switch_light
+import com.promenar.infinity.resources.desktop_rail_switch_system
+import com.promenar.infinity.resources.desktop_rail_theme_dark
+import com.promenar.infinity.resources.desktop_rail_theme_light
+import com.promenar.infinity.resources.desktop_rail_theme_system
 import com.promenar.infinity.resources.desktop_settings
 import com.promenar.infinity.resources.desktop_theater
 import com.promenar.infinity.ui.rememberMainTabsState
 import com.promenar.infinity.ui.settings.DesktopActiveQuitDialog
 import com.promenar.infinity.ui.sync.RealtimePairingDialogHost
 import com.promenar.infinity.ui.theme.InfinityTheme
+import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.desktopInfinityColorScheme
 import java.util.Locale
@@ -269,6 +278,8 @@ internal fun DesktopAppRoot(
     var syncTriggerHovered by remember { mutableStateOf(false) }
     var syncPopoverHovered by remember { mutableStateOf(false) }
     var syncPopoverVisible by remember { mutableStateOf(false) }
+    var themeButtonHovered by remember { mutableStateOf(false) }
+    var settingsButtonHovered by remember { mutableStateOf(false) }
     var showRealtimeQrDialog by remember { mutableStateOf(false) }
     val showOnboarding = shouldShowDesktopOnboarding(
         step = onboardingState.step,
@@ -296,7 +307,7 @@ internal fun DesktopAppRoot(
     LaunchedEffect(toggleDarkTrigger) {
         if (toggleDarkTrigger != handledToggleDarkTrigger) {
             handledToggleDarkTrigger = toggleDarkTrigger
-            toggleDesktopDarkTheme(themeStore, isDark)
+            cycleDesktopThemeMode(themeStore)
         }
     }
 
@@ -312,8 +323,11 @@ internal fun DesktopAppRoot(
         onOverlayActiveChange(uiState.commandPaletteOpen || fullPaneDestination != null || showOnboarding)
     }
 
-    val viewingCrossDeviceSyncInSettings = uiState.workspace == DesktopWorkspace.SETTINGS &&
-        (mainTabsState.settingsStack.firstOrNull() ?: mainTabsState.settingsLastRoot) == NavDestinations.CROSS_DEVICE_SYNC
+    val viewingCrossDeviceSyncInSettings = uiState.workspace == DesktopWorkspace.SYNC ||
+        (
+            uiState.workspace == DesktopWorkspace.SETTINGS &&
+                (mainTabsState.settingsStack.firstOrNull() ?: mainTabsState.settingsLastRoot) == NavDestinations.CROSS_DEVICE_SYNC
+            )
 
     LaunchedEffect(
         syncTriggerHovered,
@@ -515,12 +529,15 @@ internal fun DesktopAppRoot(
                     Row(Modifier.fillMaxSize().backdropSource(paletteSource)) {
                         DesktopNavigationRail(
                             selectedWorkspace = uiState.workspace,
-                            darkMode = isDark,
+                            themeMode = themePrefs.mode,
                             frosted = nativeSidebar && desktopSettings.frostedSidebar,
                             realtimeSyncStatus = realtimeSyncStatus,
                             syncActive = viewingCrossDeviceSyncInSettings,
+                            settingsActive = isDesktopRailSettingsActive(uiState.workspace, viewingCrossDeviceSyncInSettings),
                             syncPopoverOpen = syncPopoverVisible,
                             onSyncHoverChanged = { syncTriggerHovered = it },
+                            onThemeHoverChanged = { themeButtonHovered = it },
+                            onSettingsHoverChanged = { settingsButtonHovered = it },
                             onSelectWorkspace = { ws ->
                                 syncPopoverVisible = false
                                 fullPaneDestination = null
@@ -531,8 +548,8 @@ internal fun DesktopAppRoot(
                                 }
                             },
                             onOpenSync = openCrossDeviceSyncSettings,
-                            onToggleDark = {
-                                toggleDesktopDarkTheme(themeStore, isDark)
+                            onCycleThemeMode = {
+                                cycleDesktopThemeMode(themeStore)
                             },
                             modifier = Modifier
                                 .width(DESKTOP_NAV_RAIL_WIDTH_DP.dp)
@@ -554,6 +571,17 @@ internal fun DesktopAppRoot(
 
                         Box(Modifier.weight(1f).fillMaxHeight().background(scheme.background)) {
                             val activeOverlay = fullPaneDestination
+                            val effectiveWorkspace = if (uiState.workspace == DesktopWorkspace.SYNC) {
+                                DesktopWorkspace.SETTINGS
+                            } else {
+                                uiState.workspace
+                            }
+                            if (uiState.workspace == DesktopWorkspace.SYNC &&
+                                mainTabsState.settingsLastRoot != NavDestinations.CROSS_DEVICE_SYNC
+                            ) {
+                                mainTabsState.settingsLastRoot = NavDestinations.CROSS_DEVICE_SYNC
+                                mainTabsState.settingsStack = listOf(NavDestinations.CROSS_DEVICE_SYNC)
+                            }
                             val primaryWorkspaces = remember {
                                 listOf(
                                     DesktopWorkspace.CHAT,
@@ -564,19 +592,19 @@ internal fun DesktopAppRoot(
                             }
                             var mountedPrimaryWorkspaces by remember {
                                 mutableStateOf(
-                                    if (uiState.workspace in primaryWorkspaces) setOf(uiState.workspace) else emptySet(),
+                                    if (effectiveWorkspace in primaryWorkspaces) setOf(effectiveWorkspace) else emptySet(),
                                 )
                             }
-                            if (uiState.workspace in primaryWorkspaces && uiState.workspace !in mountedPrimaryWorkspaces) {
-                                mountedPrimaryWorkspaces = mountedPrimaryWorkspaces + uiState.workspace
+                            if (effectiveWorkspace in primaryWorkspaces && effectiveWorkspace !in mountedPrimaryWorkspaces) {
+                                mountedPrimaryWorkspaces = mountedPrimaryWorkspaces + effectiveWorkspace
                             }
 
-                            // 四大核心工作区（对话/剧场/资料/设置）按首次访问懒挂载并常驻保活：
+                            // 四大核心容器（对话/剧场/资料/设置）按首次访问懒挂载并常驻保活：
                             // 非活跃层保持组合与 ViewModel/滚动/草稿状态，但跳过布局放置以零绘制、零事件透传实现桌面秒切。
                             primaryWorkspaces.forEach { workspace ->
                                 if (workspace in mountedPrimaryWorkspaces) {
                                     key(workspace) {
-                                        val isActive = activeOverlay == null && uiState.workspace == workspace
+                                        val isActive = activeOverlay == null && effectiveWorkspace == workspace
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -710,6 +738,36 @@ internal fun DesktopAppRoot(
                             .padding(start = 68.dp),
                     )
 
+                    val railTooltipBlocked = syncPopoverVisible ||
+                        uiState.commandPaletteOpen ||
+                        fullPaneDestination != null ||
+                        showQuitDialog ||
+                        showRealtimeQrDialog ||
+                        realtimeSyncStatus.activePairing != null
+                    val themeTooltipLabel = when (themePrefs.mode) {
+                        InfinityThemeMode.SYSTEM -> stringResource(Res.string.desktop_rail_theme_system)
+                        InfinityThemeMode.LIGHT -> stringResource(Res.string.desktop_rail_theme_light)
+                        InfinityThemeMode.DARK -> stringResource(Res.string.desktop_rail_theme_dark)
+                    }
+                    DesktopRailHoverTooltip(
+                        visible = themeButtonHovered && !railTooltipBlocked,
+                        label = themeTooltipLabel,
+                        shortcut = "⌘⇧D",
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 72.dp, bottom = 58.dp)
+                            .zIndex(30f),
+                    )
+                    DesktopRailHoverTooltip(
+                        visible = settingsButtonHovered && !railTooltipBlocked,
+                        label = stringResource(Res.string.desktop_settings),
+                        shortcut = "⌘,",
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 72.dp, bottom = 16.dp)
+                            .zIndex(30f),
+                    )
+
                     // 全局 ⌘K 命令面板（直读真实 Room 会话与剧场房间）
                     AnimatedVisibility(
                         visibleState = paletteState,
@@ -754,7 +812,7 @@ internal fun DesktopAppRoot(
                             onSelectChatSession = openChatSession,
                             onSelectTheaterRoom = openTheaterRoom,
                             onToggleDark = {
-                                toggleDesktopDarkTheme(themeStore, isDark)
+                                cycleDesktopThemeMode(themeStore)
                                 onUiStateChange(uiState.copy(commandPaletteOpen = false))
                             },
                         )
@@ -784,18 +842,27 @@ internal fun DesktopAppRoot(
     }
 }
 
+/** 桌面端导航轨底部「设置」与「跨设备同步」按钮单点亮蓝互斥判定。 */
+internal fun isDesktopRailSettingsActive(
+    workspace: DesktopWorkspace,
+    viewingCrossDeviceSyncInSettings: Boolean,
+): Boolean = workspace == DesktopWorkspace.SETTINGS && !viewingCrossDeviceSyncInSettings
+
 @Composable
 private fun DesktopNavigationRail(
     selectedWorkspace: DesktopWorkspace,
-    darkMode: Boolean,
+    themeMode: InfinityThemeMode,
     frosted: Boolean,
     realtimeSyncStatus: RealtimeSyncStatus,
     syncActive: Boolean,
+    settingsActive: Boolean,
     syncPopoverOpen: Boolean,
     onSyncHoverChanged: (Boolean) -> Unit,
+    onThemeHoverChanged: (Boolean) -> Unit,
+    onSettingsHoverChanged: (Boolean) -> Unit,
     onSelectWorkspace: (DesktopWorkspace) -> Unit,
     onOpenSync: () -> Unit,
-    onToggleDark: () -> Unit,
+    onCycleThemeMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -808,12 +875,12 @@ private fun DesktopNavigationRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 1:1 对齐 Android MainTabScaffold.kt 四大一级主标签：对话 / 剧场 / 资料 / 设置
+        // 上区 4 项业务工作区：对话 (⌘1) / 剧场 (⌘2) / 资料 (⌘3) / 录音 (⌘4)
         val chatLabel = stringResource(Res.string.desktop_chat)
         val theaterLabel = stringResource(Res.string.desktop_theater)
         val libraryLabel = stringResource(Res.string.desktop_library)
-        val settingsLabel = stringResource(Res.string.desktop_settings)
         val railRecordingLabel = stringResource(Res.string.desktop_rail_recording)
+        val settingsLabel = stringResource(Res.string.desktop_settings)
         val primaryTabs = listOf(
             Triple(
                 DesktopWorkspace.CHAT,
@@ -831,17 +898,16 @@ private fun DesktopNavigationRail(
                 libraryLabel,
             ),
             Triple(
-                DesktopWorkspace.SETTINGS,
-                Icons.Rounded.Settings,
-                settingsLabel,
+                DesktopWorkspace.RECORDING,
+                if (selectedWorkspace == DesktopWorkspace.RECORDING) Icons.Rounded.Mic else Icons.Rounded.MicNone,
+                railRecordingLabel,
             ),
         )
         primaryTabs.forEach { (ws, icon, label) ->
-            val isSelected = selectedWorkspace == ws || (ws == DesktopWorkspace.SETTINGS && selectedWorkspace == DesktopWorkspace.SYNC)
             RailItem(
                 icon = icon,
                 label = label,
-                selected = isSelected,
+                selected = selectedWorkspace == ws,
                 onClick = { onSelectWorkspace(ws) },
             )
         }
@@ -849,13 +915,7 @@ private fun DesktopNavigationRail(
         Spacer(Modifier.weight(1f))
         DesktopHairline(Modifier.padding(horizontal = 6.dp))
 
-        // 下部快捷工具槽：离线录音（⌘5）+ 局域网实时同步悬停监控 + 深浅外观切换
-        RailItem(
-            icon = if (selectedWorkspace == DesktopWorkspace.RECORDING) Icons.Rounded.Mic else Icons.Rounded.MicNone,
-            label = railRecordingLabel,
-            selected = selectedWorkspace == DesktopWorkspace.RECORDING,
-            onClick = { onSelectWorkspace(DesktopWorkspace.RECORDING) },
-        )
+        // 下区 3 项统一 34dp 系统与状态控件：跨设备同步 / 外观模式三态循环 / 设置 (⌘,)
         DesktopRailSyncButton(
             status = realtimeSyncStatus,
             active = syncActive,
@@ -864,14 +924,72 @@ private fun DesktopNavigationRail(
             onHoverChanged = onSyncHoverChanged,
             onClick = onOpenSync,
         )
+        val (themeIcon, themeCd) = when (themeMode) {
+            InfinityThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto to
+                "${stringResource(Res.string.desktop_rail_theme_system)} · ${stringResource(Res.string.desktop_rail_switch_light)}"
+            InfinityThemeMode.LIGHT -> Icons.Rounded.LightMode to
+                "${stringResource(Res.string.desktop_rail_theme_light)} · ${stringResource(Res.string.desktop_rail_switch_dark)}"
+            InfinityThemeMode.DARK -> Icons.Rounded.DarkMode to
+                "${stringResource(Res.string.desktop_rail_theme_dark)} · ${stringResource(Res.string.desktop_rail_switch_system)}"
+        }
         DesktopIconButton(
-            icon = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-            contentDescription = stringResource(
-                if (darkMode) Res.string.desktop_rail_switch_light else Res.string.desktop_rail_switch_dark,
-            ),
+            icon = themeIcon,
+            contentDescription = themeCd,
             size = 34.dp,
-            onClick = onToggleDark,
+            onHoverChanged = onThemeHoverChanged,
+            onClick = onCycleThemeMode,
+            modifier = Modifier.testTag("desktop_rail_theme_button"),
         )
+        DesktopIconButton(
+            icon = Icons.Rounded.Settings,
+            contentDescription = settingsLabel,
+            active = settingsActive,
+            size = 34.dp,
+            onHoverChanged = onSettingsHoverChanged,
+            onClick = { onSelectWorkspace(DesktopWorkspace.SETTINGS) },
+            modifier = Modifier.testTag("desktop_rail_settings_button"),
+        )
+    }
+}
+
+@Composable
+private fun DesktopRailHoverTooltip(
+    visible: Boolean,
+    label: String,
+    shortcut: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val reduce = LocalDesktopReduceMotion.current
+    val shape = RoundedCornerShape(8.dp)
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reduce) EnterTransition.None else fadeIn(tween(110)),
+        exit = if (reduce) ExitTransition.None else fadeOut(tween(90)),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .background(scheme.surfaceContainerHighest)
+                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.85f), shape)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DesktopOneLine(
+                text = label,
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            if (shortcut.isNotBlank()) {
+                DesktopMono(
+                    text = shortcut,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
     }
 }
 

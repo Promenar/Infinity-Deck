@@ -91,13 +91,13 @@ internal fun DesktopCommandPaletteOverlay(
     val panelLabel = if (cn) "当前会话" else "Current chat"
     val newChat = stringResource(Res.string.desktop_menu_new_chat)
     val sync = stringResource(Res.string.desktop_sync)
-    val theme = if (cn) "切换深浅主题" else "Toggle appearance"
+    val theme = if (cn) "切换外观模式（跟随系统 / 浅色 / 深色）" else "Cycle appearance (System / Light / Dark)"
     val workspaces = listOf(
         Triple(DesktopWorkspace.CHAT, stringResource(Res.string.desktop_chat), Icons.Rounded.ChatBubbleOutline),
         Triple(DesktopWorkspace.THEATER, roomsLabel, Icons.Rounded.TheaterComedy),
         Triple(DesktopWorkspace.LIBRARY, stringResource(Res.string.desktop_library), Icons.Rounded.FolderOpen),
-        Triple(DesktopWorkspace.SETTINGS, stringResource(Res.string.desktop_settings), Icons.Rounded.Settings),
         Triple(DesktopWorkspace.RECORDING, stringResource(Res.string.desktop_recording), Icons.Rounded.MicNone),
+        Triple(DesktopWorkspace.SETTINGS, stringResource(Res.string.desktop_settings), Icons.Rounded.Settings),
         Triple(DesktopWorkspace.SYNC, sync, Icons.Rounded.Sync),
     )
     val all = remember(snapshot, panels, panelLabel, roomsLabel, newChat, theme, workspaces) {
@@ -116,7 +116,16 @@ internal fun DesktopCommandPaletteOverlay(
                 add(QuickItem("workspace:${workspace.name}", label, workspace.shortcut, QuickKind.Action,
                     "${workspace.name} ${workspace.label}", icon))
             }
-            add(QuickItem("theme", theme, "⌘⇧D", QuickKind.Action, "外观 主题 theme dark light", Icons.Rounded.DarkMode))
+            add(
+                QuickItem(
+                    "theme",
+                    theme,
+                    "⌘⇧D",
+                    QuickKind.Action,
+                    "外观 主题 跟随系统 深色 浅色 theme dark light system",
+                    Icons.Rounded.BrightnessAuto,
+                ),
+            )
         }
     }
     val scheme = MaterialTheme.colorScheme
