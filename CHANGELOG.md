@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.135.1-beta] - 2026-12-19
+
+- **提供商管理内置本地推理入口排版与首帧定位修复（Android 侧载版）**：
+  - 修复 `ProviderListScreen` 显示内置「端侧推理」入口时，「云端提供商」分组标题未加 `weight(1f)` 挤压右侧统计文案（`N 个提供商 · M 个已启用模型`）成单字竖排的布局缺陷。
+  - 修复 `ProviderListScreenAndroid` 异步初始化 `localEntry` 导致进入页面时 `LazyColumn` 首帧上方插项并向下跳位、顶栏遮挡「端侧推理」区块的问题；补充「含端侧入口」中文 411dp / 英文 360dp 双端截图回归基线。
+  - 修复 `LocalModelsScreen` 在「推荐下载」区块下载模型且本机模型为空时，错误隐藏「本机模型」空态卡片留下空白缝隙的细节问题。
+
 ## [0.135.0-beta] - 2026-12-19
 
 - **热更新本地推荐模型目录、统一本地模型管理与全站按需调用（Android 侧载版）**：

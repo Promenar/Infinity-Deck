@@ -38,7 +38,11 @@ fun ProviderListScreen(
 
     val overrides by app.localModelOverrideStore.overrides.collectAsStateWithLifecycle()
     val localEngineEnabled = LocalSessionModelBridge.rememberLocalInferenceEnabled()
-    val localEntry by produceState<ProviderLocalEntryState?>(initialValue = null, app, localEngineEnabled, overrides) {
+    // 首帧同步占位端侧入口，避免异步磁盘枚举完成后在索引 0 上方插项导致 LazyColumn 向下跳位。
+    val initialLocalEntry = remember(localEngineEnabled) {
+        if (BuildConfig.LOCAL_INFERENCE_AVAILABLE && localEngineEnabled) ProviderLocalEntryState() else null
+    }
+    val localEntry by produceState(initialValue = initialLocalEntry, app, localEngineEnabled, overrides) {
         if (!BuildConfig.LOCAL_INFERENCE_AVAILABLE || !localEngineEnabled) {
             value = null
             return@produceState

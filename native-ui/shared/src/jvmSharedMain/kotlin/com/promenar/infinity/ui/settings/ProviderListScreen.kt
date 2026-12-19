@@ -320,10 +320,11 @@ internal fun ProviderListScreenContent(
                                     .padding(horizontal = 20.dp)
                                     .padding(bottom = InfinitySpacing.SectionHeaderBottom),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                             ) {
                                 SettingsSectionHeader(
                                     title = stringResource(Res.string.provider_cloud_section_title),
+                                    modifier = Modifier.weight(1f),
                                 )
                                 InfinityMetaLine(
                                     segments = listOf(
@@ -332,6 +333,7 @@ internal fun ProviderListScreenContent(
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
                                     modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY),
                                 )
                             }

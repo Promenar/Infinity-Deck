@@ -642,7 +642,7 @@ internal fun LocalModelsScreenContent(
                                 }
                             }
                             AnimatedVisibility(
-                                visible = modelsLoaded && modelError == null && availableModels.isEmpty() && downloadProgress == null,
+                                visible = modelsLoaded && modelError == null && availableModels.isEmpty() && (!showLegacyDownload || downloadProgress == null),
                                 enter = InfinityMotion.expandIn,
                                 exit = InfinityMotion.shrinkOut,
                             ) {

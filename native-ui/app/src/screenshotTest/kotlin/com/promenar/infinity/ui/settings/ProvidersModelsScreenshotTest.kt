@@ -167,6 +167,26 @@ private fun ProviderListPreviewContent() {
 fun providerListProvidersModels() = ProvidersModelsTheme(dark = true) { ProviderListPreviewContent() }
 
 @PreviewTest
+@Preview(name = "提供商列表 含端侧入口 深色中文 411", widthDp = 411, heightDp = 914, locale = "zh-rCN")
+@Preview(name = "提供商列表 含端侧入口 英文 360", widthDp = 360, heightDp = 914, locale = "en")
+@Composable
+fun providerListWithLocalEntryProvidersModels() = ProvidersModelsTheme(dark = true) {
+    ProviderListScreenContent(
+        state = ProviderListScreenState(
+            providers = PreviewProviders,
+            modelCounts = mapOf(
+                "deepseek" to ProviderModelCount(enabled = 2, total = 3),
+                "gpu-box" to ProviderModelCount(enabled = 1, total = 4),
+            ),
+            statuses = emptyMap(),
+            tailnetProviderIds = setOf("gpu-box"),
+            localEntry = ProviderLocalEntryState(installedCount = 2, enabledCount = 1),
+        ),
+        actions = ProviderListScreenActions(),
+    )
+}
+
+@PreviewTest
 @Preview(name = "提供商编辑 深色中文 411", widthDp = 411, heightDp = 1100, locale = "zh-rCN")
 @Composable
 fun providerFormProvidersModels() = ProvidersModelsTheme(dark = true) {
