@@ -17,6 +17,9 @@ data class GgufMetadata(
     val modelName: String = "",
     val poolingType: Int? = null,
     val chatTemplate: String? = null,
+    val isProjector: Boolean = false,
+    val hasVisionEncoder: Boolean = false,
+    val projectorType: String = "",
 )
 
 object GgufParser {
@@ -32,6 +35,8 @@ object GgufParser {
         -1, -1, 8, 8, 8
     )
 
+    fun isProjectorFileName(fileName: String): Boolean = fileName.contains("mmproj", ignoreCase = true)
+
     fun parse(filePath: String): GgufMetadata {
         val file = File(filePath)
         require(file.exists()) { "File not found: $filePath" }
@@ -46,8 +51,9 @@ object GgufParser {
             val version = readLeInt32(raf)
             val use64 = version >= 3
 
-            readCount(raf, use64)
+            val tensorCount = readCount(raf, use64)
             val kvCount = readCount(raf, use64)
+            require(version in 1..3 && tensorCount >= 0 && kvCount >= 0) { "无效的 GGUF 文件头" }
 
             val raw = linkedMapOf<String, Any?>()
             val limit = minOf(kvCount, MAX_KV_PAIRS)
@@ -99,8 +105,10 @@ object GgufParser {
     private fun skipArray(raf: RandomAccessFile, use64: Boolean) {
         val elementType = readLeUInt32(raf).toInt()
         val count = readCount(raf, use64)
+        require(count >= 0) { "无效的 GGUF 数组长度" }
 
         if (elementType in TYPE_SIZES.indices && TYPE_SIZES[elementType] > 0) {
+            require(count <= (raf.length() - raf.filePointer) / TYPE_SIZES[elementType]) { "GGUF 数组数据不完整" }
             skipBytesSafe(raf, count * TYPE_SIZES[elementType])
             return
         }
@@ -126,13 +134,8 @@ object GgufParser {
     }
 
     private fun skipBytesSafe(raf: RandomAccessFile, n: Long) {
-        var remaining = n
-        while (remaining > 0) {
-            val chunk = minOf(remaining, Int.MAX_VALUE.toLong()).toInt()
-            val skipped = raf.skipBytes(chunk)
-            if (skipped <= 0) break
-            remaining -= skipped
-        }
+        require(n >= 0 && n <= raf.length() - raf.filePointer) { "GGUF 元数据不完整" }
+        raf.seek(raf.filePointer + n)
     }
 
     private fun readLeUInt32(raf: RandomAccessFile): Long {
@@ -203,6 +206,8 @@ object GgufParser {
             ?.let { formatParamCount(numberVal(it)) }
             ?: guessParamCount(fallbackName)
 
+        val hasVisionEncoder = raw["clip.has_vision_encoder"] == true
+        val projectorType = strVal(raw["clip.projector_type"])
         return GgufMetadata(
             version = version,
             architecture = arch,
@@ -214,6 +219,9 @@ object GgufParser {
             modelName = modelName,
             poolingType = (archKey(raw, arch, "pooling_type") as? Number)?.toInt(),
             chatTemplate = raw[CHAT_TEMPLATE_KEY] as? String,
+            isProjector = arch.equals("clip", ignoreCase = true) || hasVisionEncoder || projectorType.isNotBlank(),
+            hasVisionEncoder = hasVisionEncoder,
+            projectorType = projectorType,
         )
     }
 

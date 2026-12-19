@@ -10,9 +10,20 @@ interface InferenceBackend {
 
     val contextSize: Int get() = 0
 
+    val supportsVision: Boolean get() = false
+
+    val mmprojPath: String? get() = null
+
+    suspend fun loadProjector(path: String): Result<Boolean> = Result.success(false)
+
+    suspend fun unloadProjector(): Result<Unit> = Result.success(Unit)
+
     suspend fun loadModel(path: String, config: LoadConfig): Result<Unit>
 
     fun generate(prompt: String, config: GenerateConfig): Flow<String>
+
+    fun generate(prompt: String, config: GenerateConfig, images: List<ByteArray>): Flow<String> =
+        generate(prompt, config)
 
     suspend fun embed(text: String): Result<FloatArray>
 
@@ -30,7 +41,8 @@ enum class BackendType(val displayName: String) {
 data class LoadConfig(
     val contextSize: Int = 2048,
     val threadCount: Int = recommendedInferenceThreadCount(),
-    val useGpu: Boolean = false
+    val useGpu: Boolean = false,
+    val mmprojPath: String? = null,
 )
 
 data class GenerateConfig(

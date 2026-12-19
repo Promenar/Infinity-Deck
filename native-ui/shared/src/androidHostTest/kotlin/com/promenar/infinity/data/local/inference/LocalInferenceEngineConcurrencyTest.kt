@@ -173,6 +173,47 @@ class LocalInferenceEngineConcurrencyTest {
         }
     }
 
+    @Test
+    fun `按需同步视觉编码器并透传图像而不重载主模型`() = runTest {
+        val finish = CompletableDeferred(Unit)
+        val fixture = fixture(main = ControlledBackend(generationFinish = finish))
+        var projector: String? = "first-mmproj.gguf"
+        fixture.engine.onDemandProjectorPathResolver = { name ->
+            assertThat(name).isEqualTo("first-model.gguf")
+            projector
+        }
+        fixture.engine.ensureMainModelLoadedByName("local::first-model.gguf").getOrThrow()
+        assertThat(fixture.engine.mainSlot.value.supportsVision).isTrue()
+        assertThat(fixture.engine.mainSlot.value.mmprojPath).isEqualTo(projector)
+        val images = listOf(byteArrayOf(1, 2), byteArrayOf(3))
+        assertThat(fixture.engine.generate("有图", images = images).toList()).containsExactly("token")
+        assertThat(fixture.main.lastImages).isSameInstanceAs(images)
+        projector = "second-mmproj.gguf"
+        assertThat(fixture.engine.syncMainProjector(projector).getOrThrow()).isTrue()
+        assertThat(fixture.engine.mainSlot.value.mmprojPath).isEqualTo(projector)
+        projector = null
+        fixture.engine.ensureMainModelLoaded("first-model.gguf", loadConfig).getOrThrow()
+        assertThat(fixture.engine.mainSlot.value.supportsVision).isFalse()
+        assertThat(fixture.engine.mainSlot.value.mmprojPath).isNull()
+        assertThat(fixture.main.loadedPaths).containsExactly("first-model.gguf")
+        assertThat(fixture.main.releaseCalls).isEqualTo(0)
+        fixture.engine.release()
+        runCurrent()
+    }
+
+    @Test
+    fun `首轮加载仅为主槽传入自动解析的视觉编码器`() = runTest {
+        val fixture = fixture()
+        fixture.engine.onDemandProjectorPathResolver = { "paired-mmproj.gguf" }
+        fixture.engine.loadModel(SlotType.MAIN, "second-model.gguf", loadConfig).getOrThrow()
+        assertThat(fixture.main.mmprojPath).isEqualTo("paired-mmproj.gguf")
+        assertThat(fixture.engine.mainSlot.value.supportsVision).isTrue()
+        fixture.engine.loadModel(SlotType.EMBEDDING, "embedding.gguf", loadConfig).getOrThrow()
+        assertThat(fixture.embedding.mmprojPath).isNull()
+        fixture.engine.release()
+        runCurrent()
+    }
+
     private suspend fun TestScope.fixture(
         main: ControlledBackend = ControlledBackend(),
         embedding: ControlledBackend = ControlledBackend(),
@@ -203,6 +244,11 @@ class LocalInferenceEngineConcurrencyTest {
         override val backendType = BackendType.LLAMA_CPU
         override var isLoaded = false
             private set
+        override var mmprojPath: String? = null
+            private set
+        override val supportsVision: Boolean get() = mmprojPath != null
+        var lastImages: List<ByteArray> = emptyList()
+            private set
         val loadedPaths = mutableListOf<String>()
         val generationPrompts = mutableListOf<String>()
         val embeddedTexts = mutableListOf<String>()
@@ -212,8 +258,24 @@ class LocalInferenceEngineConcurrencyTest {
 
         override suspend fun loadModel(path: String, config: LoadConfig): Result<Unit> {
             loadedPaths += path
+            mmprojPath = config.mmprojPath
             isLoaded = true
             return Result.success(Unit)
+        }
+
+        override suspend fun loadProjector(path: String): Result<Boolean> {
+            mmprojPath = path
+            return Result.success(true)
+        }
+
+        override suspend fun unloadProjector(): Result<Unit> {
+            mmprojPath = null
+            return Result.success(Unit)
+        }
+
+        override fun generate(prompt: String, config: GenerateConfig, images: List<ByteArray>): Flow<String> {
+            lastImages = images
+            return generate(prompt, config)
         }
 
         override fun generate(prompt: String, config: GenerateConfig): Flow<String> = flow {
@@ -240,6 +302,7 @@ class LocalInferenceEngineConcurrencyTest {
 
         override fun release() {
             releaseCalls += 1
+            mmprojPath = null
             isLoaded = false
         }
     }

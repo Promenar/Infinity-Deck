@@ -19,6 +19,10 @@ class LlamaCppBackend : InferenceBackend {
 
     override val contextSize: Int get() = ctx?.contextSize ?: 0
 
+    override val supportsVision: Boolean get() = ctx?.supportsVision == true
+
+    override val mmprojPath: String? get() = ctx?.mmprojPath
+
     override suspend fun loadModel(path: String, config: LoadConfig): Result<Unit> {
         return withContext(Dispatchers.IO) {
             try {
@@ -27,6 +31,7 @@ class LlamaCppBackend : InferenceBackend {
                     contextSize = config.contextSize,
                     nThreads = config.threadCount,
                     useGpu = config.useGpu,
+                    mmprojPath = config.mmprojPath,
                 ) ?: throw IllegalStateException("Failed to load model: $path")
 
                 ctx?.release()
@@ -38,9 +43,26 @@ class LlamaCppBackend : InferenceBackend {
         }
     }
 
-    override fun generate(prompt: String, config: GenerateConfig): Flow<String> {
+    override suspend fun loadProjector(path: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val context = checkNotNull(ctx) { "主模型尚未加载" }
+            context.loadProjector(path)
+        }
+    }
+
+    override suspend fun unloadProjector(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            ctx?.unloadProjector()
+            Unit
+        }
+    }
+
+    override fun generate(prompt: String, config: GenerateConfig): Flow<String> =
+        generate(prompt, config, emptyList())
+
+    override fun generate(prompt: String, config: GenerateConfig, images: List<ByteArray>): Flow<String> {
         val context = ctx ?: throw IllegalStateException("No model loaded")
-        return context.generate(prompt, config)
+        return context.generate(prompt, config, images)
     }
 
     override suspend fun embed(text: String): Result<FloatArray> {

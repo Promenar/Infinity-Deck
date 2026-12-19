@@ -26,7 +26,12 @@ data class LocalModelOverride(
     val reasoningConfig: ModelReasoningConfig? = null,
     val enabled: Boolean = true,
     val catalogId: String? = null,
-)
+    val mmprojFileName: String? = null,
+) {
+    companion object {
+        const val MMPROJ_DISABLED = "__none__"
+    }
+}
 
 /** 调用方通过 [PREFS_NAME] 打开专用偏好，每个文件独立持久化覆写。 */
 class LocalModelOverrideStore(private val store: KeyValueStore) {
@@ -47,6 +52,11 @@ class LocalModelOverrideStore(private val store: KeyValueStore) {
     @Synchronized
     fun setEnabled(fileName: String, enabled: Boolean) {
         upsert((get(fileName) ?: LocalModelOverride(fileName)).copy(enabled = enabled))
+    }
+
+    @Synchronized
+    fun setMmprojFileName(fileName: String, mmprojFileName: String?) {
+        upsert((get(fileName) ?: LocalModelOverride(fileName)).copy(mmprojFileName = mmprojFileName))
     }
 
     @Synchronized
@@ -123,11 +133,16 @@ fun buildLocalModelInfo(
     }
     val isChat = workload == ModelWorkload.GENERATIVE_TEXT
     val chatSupport = if (isChat) SupportState.SUPPORTED else SupportState.UNSUPPORTED
-    val capabilities = override?.capabilities ?: when (type) {
+    val hasVision = isChat && override?.mmprojFileName != LocalModelOverride.MMPROJ_DISABLED &&
+        ((stored.hasVisionProjector && LocalModelStorage.isValidProjectorPath(stored.mmprojPath)) ||
+            (slot?.supportsVision == true && LocalModelStorage.isValidProjectorPath(slot.mmprojPath)))
+    val baseCapabilities = override?.capabilities ?: when (type) {
         "reasoning" -> listOf("chat", "reasoning", "toolcalling")
         "chat" -> listOf("chat", "toolcalling")
         else -> listOf(type)
     }
+    val capabilities = baseCapabilities.filterNot { it.equals("vision", ignoreCase = true) } +
+        if (hasVision) listOf("vision") else emptyList()
     val displayName = override?.displayName?.takeIf(String::isNotBlank)
         ?: stored.modelName.ifBlank { stored.fileName.substringBeforeLast('.') }
     val contextTokens = override?.contextLength?.takeIf { it > 0 }
@@ -163,6 +178,7 @@ fun buildLocalModelInfo(
             workload = workload,
             capabilities = mapOf(
                 ModelCapability.CHAT_ENDPOINT to chatSupport,
+                ModelCapability.VISION_INPUT to if (hasVision) SupportState.SUPPORTED else SupportState.UNSUPPORTED,
                 ModelCapability.REASONING to if (isChat && "reasoning" in capabilities) SupportState.SUPPORTED else SupportState.UNSUPPORTED,
                 ModelCapability.TOOL_CALLING to if (isChat && "toolcalling" in capabilities) SupportState.SUPPORTED else SupportState.UNSUPPORTED,
             ),

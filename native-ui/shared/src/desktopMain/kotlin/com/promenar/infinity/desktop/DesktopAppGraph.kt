@@ -222,8 +222,14 @@ class DesktopAppGraph private constructor(
         }
     }
 
-    val localModelStorage = LocalModelStorage(platformPaths.filesDir.resolve("models"))
     val localModelOverrideStore = LocalModelOverrideStore(preferences.open(LocalModelOverrideStore.PREFS_NAME))
+    // 推荐目录接入点：由目录模块提供主模型文件名对应的视觉编码器文件名。
+    private val recommendedProjectorNameForModel: (String) -> String? = { null }
+    val localModelStorage = LocalModelStorage(
+        platformPaths.filesDir.resolve("models"),
+        overridesReader = { localModelOverrideStore.overrides.value },
+        mmprojFileNameProvider = recommendedProjectorNameForModel,
+    )
     internal val localModelSlotStore = LocalModelSlotStore(
         preferences.open("infinity_settings"), preferences.open("infinity_provider"),
     )
@@ -234,6 +240,9 @@ class DesktopAppGraph private constructor(
         createDesktopLocalInferenceEngine().also { engine ->
             engine.onDemandModelPathResolver = { name ->
                 localModelStorage.listModelsSnapshot().firstOrNull { it.fileName.equals(name, ignoreCase = true) }?.filePath
+            }
+            engine.onDemandProjectorPathResolver = { name ->
+                localModelStorage.listModelsSnapshot().firstOrNull { it.fileName.equals(name, ignoreCase = true) }?.mmprojPath
             }
         }
     }

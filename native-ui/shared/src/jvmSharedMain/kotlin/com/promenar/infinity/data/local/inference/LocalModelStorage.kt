@@ -3,6 +3,7 @@ package com.promenar.infinity.data.local.inference
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
@@ -20,7 +21,11 @@ import kotlinx.coroutines.withContext
  * 跨端 GGUF 模型目录存储：支持单文件与标准 llama.cpp 多分片（`<stem>-00001-of-0000N.gguf`）自动归并、
  * 原子导入、元数据头缓存与整组连带删除。
  */
-class LocalModelStorage(val modelsDir: File) {
+class LocalModelStorage(
+    val modelsDir: File,
+    private val overridesReader: () -> Map<String, LocalModelOverride> = { emptyMap() },
+    private val mmprojFileNameProvider: (String) -> String? = { null },
+) {
     private val _changeVersion = MutableStateFlow(0L)
     /** 本机模型目录发生导入、删除或下载落盘后的递增版本，供导航侧栏与提供商列表实时刷新统计。 */
     val changeVersion: StateFlow<Long> = _changeVersion.asStateFlow()
@@ -29,12 +34,26 @@ class LocalModelStorage(val modelsDir: File) {
         _changeVersion.update { it + 1L }
     }
 
-    private companion object {
-        val importCommit = Any()
-        val shardPattern = Regex("^(.+)-(\\d{5})-of-(\\d{5})\\.gguf$", RegexOption.IGNORE_CASE)
+    companion object {
+        private val importCommit = Any()
+        private val shardPattern = Regex("^(.+)-(\\d{5})-of-(\\d{5})\\.gguf$", RegexOption.IGNORE_CASE)
 
         private data class CacheKey(val path: String, val size: Long, val modified: Long)
-        private val parsedCache = ConcurrentHashMap<CacheKey, GgufMetadata?>()
+        private val parsedCache = ConcurrentHashMap<CacheKey, GgufMetadata>()
+        private val quantizationSuffix = Regex("[-_.](?:UD[-_.])?(?:IQ|Q|TQ)[0-9][A-Z0-9_]*$|[-_.](?:BF16|F16|F32|MXFP4|NVFP4)$", RegexOption.IGNORE_CASE)
+
+        private fun metadata(file: File): GgufMetadata? {
+            if (!file.isFile) return null
+            val key = CacheKey(file.absolutePath, file.length(), file.lastModified())
+            return parsedCache[key] ?: runCatching { GgufParser.parse(file.absolutePath) }.getOrNull()
+                ?.also { parsedCache[key] = it }
+        }
+
+        internal fun isValidProjectorPath(path: String?): Boolean {
+            val file = path?.takeIf(String::isNotBlank)?.let(::File) ?: return false
+            return file.extension.equals("gguf", ignoreCase = true) &&
+                metadata(file)?.let { it.isProjector || GgufParser.isProjectorFileName(file.name) } == true
+        }
     }
 
     private data class ShardMatch(val stem: String, val index: Int, val total: Int)
@@ -54,10 +73,15 @@ class LocalModelStorage(val modelsDir: File) {
     }
 
     /** 同步读取本机 GGUF 清单，自动归并多分片模型并缓存已解析的 GGUF 元数据头。 */
-    fun listModelsSnapshot(): List<StoredModel> {
+    fun listModelsSnapshot(): List<StoredModel> = listModelsSnapshot(overridesReader(), mmprojFileNameProvider)
+
+    fun listModelsSnapshot(
+        overrides: Map<String, LocalModelOverride>,
+        recommendedProjectorLookup: (String) -> String? = { null },
+    ): List<StoredModel> {
         if (!modelsDir.isDirectory) return emptyList()
         val files = modelsDir.listFiles()
-            ?.filter { it.isFile && it.extension.equals("gguf", ignoreCase = true) }
+            ?.filter { it.isFile && it.extension.equals("gguf", ignoreCase = true) && !isProjector(it) }
             .orEmpty()
         if (files.isEmpty()) return emptyList()
 
@@ -81,8 +105,142 @@ class LocalModelStorage(val modelsDir: File) {
             val primary = ordered.first()
             models.add(buildStoredModel(primaryFile = primary, shards = ordered))
         }
-        return models.sortedByDescending { it.addedAt }
+        val projectors = listProjectorsSnapshot()
+        return models.sortedByDescending { it.addedAt }.map { model ->
+            val projector = resolveProjector(
+                model.fileName, overrides[model.fileName]?.mmprojFileName,
+                recommendedProjectorLookup(model.fileName), projectors,
+            )
+            model.copy(
+                mmprojPath = projector?.filePath,
+                mmprojFileName = projector?.fileName,
+                mmprojSizeBytes = projector?.sizeBytes ?: 0L,
+            )
+        }
     }
+
+    private fun isProjector(file: File): Boolean =
+        GgufParser.isProjectorFileName(file.name) || metadata(file)?.isProjector == true
+
+    private fun isInsideModelsDir(file: File): Boolean = runCatching {
+        !Files.isSymbolicLink(file.toPath()) && file.canonicalFile.parentFile == modelsDir.canonicalFile
+    }.getOrDefault(false)
+
+    fun listProjectorsSnapshot(): List<StoredProjector> = modelsDir.listFiles().orEmpty()
+        .filter { it.isFile && it.extension.equals("gguf", ignoreCase = true) && isInsideModelsDir(it) }
+        .mapNotNull { file ->
+            val meta = metadata(file) ?: return@mapNotNull null
+            if (!meta.isProjector && !GgufParser.isProjectorFileName(file.name)) return@mapNotNull null
+            buildStoredProjector(file, meta)
+        }
+        .sortedByDescending { it.addedAt }
+
+    suspend fun listProjectors(): List<StoredProjector> = withContext(Dispatchers.IO) {
+        listProjectorsSnapshot()
+    }
+
+    fun resolveProjectorForModel(
+        modelFileName: String,
+        explicitFileName: String?,
+        recommendedFileName: String? = null,
+    ): StoredProjector? = resolveProjector(modelFileName, explicitFileName, recommendedFileName, listProjectorsSnapshot())
+
+    private fun resolveProjector(
+        modelFileName: String,
+        explicitFileName: String?,
+        recommendedFileName: String?,
+        projectors: List<StoredProjector>,
+    ): StoredProjector? {
+        if (explicitFileName == LocalModelOverride.MMPROJ_DISABLED) return null
+        for (name in listOfNotNull(explicitFileName, recommendedFileName)) {
+            projectors.firstOrNull { it.fileName == name }?.let { return it }
+            projectors.singleOrNull { it.fileName.equals(name, ignoreCase = true) }?.let { return it }
+        }
+        val modelStem = parseShard(modelFileName)?.stem ?: modelFileName.substringBeforeLast('.')
+        val stem = modelStem.replace(quantizationSuffix, "").lowercase()
+        // 仅匹配完整模型名，量化后缀可不同。多个候选时保留显式选择权。
+        return projectors.filter { projector ->
+            val name = projector.fileName.substringBeforeLast('.').lowercase()
+            val index = name.indexOf("mmproj")
+            if (index < 0) return@filter false
+            if (index > 0 && name[index - 1] !in "-_.") return@filter false
+            val suffixStart = index + "mmproj".length
+            if (suffixStart < name.length && name[suffixStart] !in "-_.") return@filter false
+            val prefix = name.substring(0, index).trimEnd('-', '_', '.')
+            val suffix = name.substring(suffixStart).trimStart('-', '_', '.')
+            prefix.replace(quantizationSuffix, "") == stem ||
+                (prefix.isEmpty() && suffix.replace(quantizationSuffix, "") == stem)
+        }.singleOrNull()
+    }
+
+    suspend fun importProjectorFile(sourceFile: File): Result<StoredProjector> =
+        importProjectorStream(sourceFile.name) { FileInputStream(sourceFile) }
+
+    internal suspend fun importProjectorStream(
+        fileName: String,
+        openSource: () -> InputStream,
+    ): Result<StoredProjector> = withContext(Dispatchers.IO) {
+        var staged: File? = null
+        try {
+            val cleanName = fileName.substringAfterLast('/').substringAfterLast(92.toChar())
+            val invalid = "所选文件不是有效的视觉编码器（mmproj）GGUF"
+            require(cleanName.endsWith(".gguf", ignoreCase = true) && cleanName.length <= 180) { invalid }
+            ensureDirectory()
+            val temp = File.createTempFile("import-", ".part", modelsDir)
+            staged = temp
+            openSource().use { input ->
+                FileOutputStream(temp).use { output ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                    }
+                    output.fd.sync()
+                }
+            }
+            val meta = runCatching { GgufParser.parse(temp.absolutePath) }.getOrNull()
+            require(meta != null && (meta.isProjector || GgufParser.isProjectorFileName(cleanName))) { invalid }
+            currentCoroutineContext().ensureActive()
+            val committed = commitImportedFile(temp, cleanName)
+            notifyChanged()
+            Result.success(buildStoredProjector(committed, metadata(committed) ?: meta))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        } finally {
+            staged?.delete()
+        }
+    }
+
+    suspend fun deleteProjector(filePath: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = File(filePath)
+            synchronized(importCommit) {
+                require(isInsideModelsDir(file) && isValidProjectorPath(file.path)) {
+                    "所选文件不是本机模型目录中的有效视觉编码器"
+                }
+                check(file.delete()) { "无法删除视觉编码器：${file.name}" }
+            }
+            notifyChanged()
+        }
+    }
+
+    internal fun commitImportedFile(temp: File, cleanName: String): File = synchronized(importCommit) {
+        Files.move(temp.toPath(), resolveUniqueDestination(cleanName).toPath()).toFile()
+    }
+
+    private fun buildStoredProjector(file: File, meta: GgufMetadata) = StoredProjector(
+        fileName = file.name,
+        filePath = file.absolutePath,
+        sizeBytes = file.length(),
+        addedAt = file.lastModified(),
+        quantization = meta.quantization,
+        projectorType = meta.projectorType,
+        hasVisionEncoder = meta.hasVisionEncoder,
+    )
 
     /** 导入一个或多个本地 GGUF 文件（支持一次选中多分片组），以临时文件落盘并 fsync 后原子移入模型目录。 */
     suspend fun importFiles(sourceFiles: List<File>): Result<StoredModel> = withContext(Dispatchers.IO) {
@@ -124,8 +282,13 @@ class LocalModelStorage(val modelsDir: File) {
                 }
             }
 
-            // 仅校验首片（或单文件）的 GGUF 魔数与头元数据，防止导入损坏文件。
-            GgufParser.parse(stagedPairs.first().first.absolutePath)
+            // 首片严格校验 GGUF 头，其余分片也检查投影器分类。
+            stagedPairs.forEachIndexed { index, (temp, cleanName) ->
+                val meta = if (index == 0) GgufParser.parse(temp.absolutePath) else metadata(temp)
+                require(meta?.isProjector != true && !GgufParser.isProjectorFileName(cleanName)) {
+                    "视觉编码器（mmproj）请通过专用导入入口添加"
+                }
+            }
             currentCoroutineContext().ensureActive()
 
             val committedFiles = synchronized(importCommit) {
@@ -161,6 +324,7 @@ class LocalModelStorage(val modelsDir: File) {
     suspend fun deleteModel(filePath: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val target = File(filePath)
+            require(!isProjector(target)) { "视觉编码器（mmproj）请通过专用删除入口移除" }
             val matched = listModelsSnapshot().firstOrNull { model ->
                 model.filePath == filePath || filePath in model.shardPaths
             }
@@ -219,10 +383,7 @@ class LocalModelStorage(val modelsDir: File) {
     private fun buildStoredModel(primaryFile: File, shards: List<File>): StoredModel {
         val totalSize = shards.sumOf(File::length)
         val latestModified = shards.maxOf(File::lastModified)
-        val key = CacheKey(primaryFile.absolutePath, primaryFile.length(), primaryFile.lastModified())
-        val meta = parsedCache.getOrPut(key) {
-            runCatching { GgufParser.parse(primaryFile.absolutePath) }.getOrNull()
-        }
+        val meta = metadata(primaryFile)
         val shardPaths = shards.map(File::getAbsolutePath)
         return if (meta != null) {
             StoredModel(

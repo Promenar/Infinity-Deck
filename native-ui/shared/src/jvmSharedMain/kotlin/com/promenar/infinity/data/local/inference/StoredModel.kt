@@ -16,4 +16,19 @@ data class StoredModel(
     val poolingType: Int? = null,
     val shardCount: Int = 1,
     val shardPaths: List<String> = listOf(filePath),
+    val mmprojPath: String? = null,
+    val mmprojFileName: String? = null,
+    val mmprojSizeBytes: Long = 0L,
+) {
+    val hasVisionProjector: Boolean get() = !mmprojPath.isNullOrBlank()
+}
+
+data class StoredProjector(
+    val fileName: String,
+    val filePath: String,
+    val sizeBytes: Long,
+    val addedAt: Long,
+    val quantization: String = "",
+    val projectorType: String = "",
+    val hasVisionEncoder: Boolean = true,
 )

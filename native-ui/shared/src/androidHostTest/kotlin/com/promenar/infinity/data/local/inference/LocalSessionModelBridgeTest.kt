@@ -55,6 +55,26 @@ class LocalSessionModelBridgeTest {
     )
 
     @Test
+    fun `主槽视觉能力随投影器文件消失而关闭`() {
+        val directory = java.nio.file.Files.createTempDirectory("bridge-vision").toFile()
+        try {
+            val encoder = writeVisionTestGguf(directory.resolve("encoder.gguf"), "clip")
+            val slot = loadedSlot().copy(supportsVision = true, mmprojPath = encoder.path)
+            val active = LocalSessionModelBridge.activeLocalModelInfo(slot, true)!!
+            assertThat(active.capabilities).contains("vision")
+            assertThat(active.providerMetadata?.capabilities?.get(ModelCapability.VISION_INPUT))
+                .isEqualTo(SupportState.SUPPORTED)
+            assertThat(encoder.delete()).isTrue()
+            val removed = LocalSessionModelBridge.activeLocalModelInfo(slot, true)!!
+            assertThat(removed.capabilities).doesNotContain("vision")
+            assertThat(removed.providerMetadata?.capabilities?.get(ModelCapability.VISION_INPUT))
+                .isEqualTo(SupportState.UNSUPPORTED)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `已注册的生成模型无需加载即可见且使用各自的元数据`() {
         val first = storedModel("first.gguf")
         val second = storedModel("second.gguf", 32_768)
