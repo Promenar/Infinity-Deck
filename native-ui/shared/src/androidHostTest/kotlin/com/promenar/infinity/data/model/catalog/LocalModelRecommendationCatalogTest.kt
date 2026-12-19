@@ -7,6 +7,7 @@ import io.mockk.mockk
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -30,7 +31,7 @@ class LocalModelRecommendationCatalogTest {
         assertEquals(9, recommendations.size)
         assertEquals(4, compatibleLocalRecommendations(recommendations, LocalModelPlatform.ANDROID).size)
         assertEquals(9, compatibleLocalRecommendations(recommendations, LocalModelPlatform.DESKTOP).size)
-        assertEquals(RecordingModelPackage.recommendation, recommendations[0])
+        assertEquals(RecordingModelPackage.recommendation, recommendations[0].copy(mmproj = null))
         val balanced = recommendations[0]
         val light = recommendations[1]
         assertEquals(balanced, selectPreferredRecordingRecommendation(recommendations, 7_000_000_000L))
@@ -73,6 +74,112 @@ class LocalModelRecommendationCatalogTest {
         }
         assertThrows(UnsupportedOperationException::class.java) {
             (recommendations.first().defaults.capabilities as MutableList<String>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (recommendations.first().mmproj!!.fallbackUrls as MutableList<String>).clear()
+        }
+    }
+
+    @Test fun bundledProjectorsMatchMultimodalModelsAndPackageSizes() {
+        val expectedBytes = mapOf(
+            "qwen3.5-2b-q4_k_m" to 668227264L,
+            "qwen3.5-0.8b-q4_k_m" to 204987232L,
+            "qwen3.5-9b-q4_k_m" to 918166080L,
+            "gemma-4-26b-a4b-ud-q4_k_m" to 1193058784L,
+            "qwen3.6-35b-a3b-ud-q4_k_m" to 899283680L,
+            "qwen4-35b-a3b-rp-uncensored-iq4_xs" to 899283648L,
+            "gemma-4-26b-a4b-zh-rp-uncensored-q4_k_m" to 1193058784L,
+        )
+        assertEquals(expectedBytes.keys, recommendations.filter { it.mmproj != null }.map { it.id }.toSet())
+        for (rec in recommendations) {
+            assertFalse("vision" in rec.defaults.capabilities)
+            val expected = expectedBytes[rec.id]
+            if (expected == null) {
+                assertNull(rec.mmproj)
+                assertEquals(rec.bytes, rec.totalPackageBytes)
+            } else {
+                val projector = requireNotNull(rec.mmproj)
+                assertEquals(expected.toLong(), projector.bytes)
+                assertEquals("F16", projector.quantization)
+                assertTrue(projector.filename.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.gguf")))
+                assertTrue(projector.sha256.matches(Regex("[0-9a-f]{64}")))
+                assertEquals(1, projector.fallbackUrls.size)
+                assertEquals(projector.url.replace("huggingface.co", "hf-mirror.com"), projector.fallbackUrls.single())
+                assertEquals(rec.bytes + expected, rec.totalPackageBytes)
+            }
+        }
+        assertEquals(recommendations[5].mmproj, recommendations[8].mmproj)
+        assertEquals(6, recommendations.mapNotNull { it.mmproj?.filename }.distinct().size)
+        assertEquals(recommendations, LocalModelRecommendation.fromJson(published(records)))
+    }
+
+    @Test fun optionalProjectorsAndSharedFilenamesAreBackwardCompatible() {
+        val omitted = JsonObject(records[0].jsonObject - "mmproj")
+        val explicitNull = JsonObject(records[1].jsonObject + ("mmproj" to JsonNull))
+        val parsed = LocalModelRecommendation.fromJson(standalone(JsonArray(listOf(omitted, explicitNull))))
+        assertEquals(listOf(null, null), parsed.map { it.mmproj })
+        val shared = records[8].jsonObject.getValue("mmproj").jsonObject
+        val caseVariant = JsonObject(shared + ("filename" to JsonPrimitive(recommendations[8].mmproj!!.filename.lowercase())))
+        val last = JsonObject(records[8].jsonObject + ("mmproj" to caseVariant))
+        val models = LocalModelRecommendation.fromJson(standalone(JsonArray(listOf(records[5], last))))
+        assertEquals(models[0].mmproj, models[1].mmproj)
+    }
+
+    @Test fun invalidProjectorsAndFileConflictsAreRejected() {
+        val first = records[0].jsonObject
+        val spec = first.getValue("mmproj").jsonObject
+        val url = spec.getValue("url")
+        val invalid = listOf(
+            "filename" to JsonPrimitive("../projector.gguf"),
+            "filename" to JsonPrimitive("dir\\projector.gguf"),
+            "filename" to JsonPrimitive("projector.GGUF"),
+            "quantization" to JsonPrimitive(" "),
+            "quantization" to JsonPrimitive(16),
+            "bytes" to JsonPrimitive(0),
+            "bytes" to JsonPrimitive(true),
+            "bytes" to JsonPrimitive(1.5),
+            "bytes" to JsonPrimitive("100"),
+            "bytes" to JsonPrimitive(Long.MAX_VALUE),
+            "sha256" to JsonPrimitive("A".repeat(64)),
+            "sha256" to JsonPrimitive("a".repeat(63)),
+            "url" to JsonPrimitive("http://example.invalid/projector"),
+            "url" to JsonPrimitive("https:///projector"),
+            "url" to JsonPrimitive("https://bad_host.invalid/projector"),
+            "url" to JsonPrimitive("https://example.invalid/%ZZ"),
+            "url" to JsonPrimitive("https://user@example.invalid/projector"),
+            "url" to JsonPrimitive("https://example.invalid:65536/projector"),
+            "fallbackUrls" to JsonArray(listOf(JsonPrimitive("file:///projector"))),
+            "fallbackUrls" to JsonArray(listOf(url)),
+            "fallbackUrls" to JsonArray(List(2) { JsonPrimitive("https://example.invalid/p") }),
+            "fallbackUrls" to JsonPrimitive("https://example.invalid/p"),
+        )
+        for ((field, value) in invalid) {
+            val changed = JsonObject(first + ("mmproj" to JsonObject(spec + (field to value))))
+            assertThrows(field, IllegalArgumentException::class.java) {
+                LocalModelRecommendation.fromJson(standalone(JsonArray(listOf(changed))))
+            }
+        }
+        for (invalidSpec in listOf(JsonArray(emptyList()), JsonPrimitive(false), JsonPrimitive("projector.gguf"))) {
+            val changed = JsonObject(first + ("mmproj" to invalidSpec))
+            assertThrows(IllegalArgumentException::class.java) {
+                LocalModelRecommendation.fromJson(standalone(JsonArray(listOf(changed))))
+            }
+        }
+        val collidingSpec = JsonObject(spec + ("filename" to JsonPrimitive(recommendations.last().filename.lowercase())))
+        val changed = JsonObject(first + ("mmproj" to collidingSpec))
+        assertThrows(IllegalArgumentException::class.java) {
+            LocalModelRecommendation.fromJson(standalone(JsonArray(listOf(changed, records.last()))))
+        }
+        val shared = records[8].jsonObject.getValue("mmproj").jsonObject
+        val sharedVariant = JsonObject(shared + ("filename" to JsonPrimitive(recommendations[8].mmproj!!.filename.lowercase())))
+        for ((field, value) in listOf(
+            "sha256" to JsonPrimitive("0".repeat(64)),
+            "bytes" to JsonPrimitive(recommendations[8].mmproj!!.bytes + 1),
+        )) {
+            val conflicting = JsonObject(records[8].jsonObject + ("mmproj" to JsonObject(sharedVariant + (field to value))))
+            assertThrows(field, IllegalArgumentException::class.java) {
+                LocalModelRecommendation.fromJson(published(JsonArray(listOf(records[5], conflicting))))
+            }
         }
     }
 

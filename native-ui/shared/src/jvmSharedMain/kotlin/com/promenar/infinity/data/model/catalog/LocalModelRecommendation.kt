@@ -33,6 +33,15 @@ data class LocalModelDefaults(
     val recordingMaxOutputTokens: Int? = null,
 )
 
+data class LocalModelProjectorSpec(
+    val filename: String,
+    val quantization: String,
+    val bytes: Long,
+    val sha256: String,
+    val url: String,
+    val fallbackUrls: List<String>,
+)
+
 data class LocalModelRecommendation(
     val id: String,
     val displayName: String,
@@ -53,9 +62,13 @@ data class LocalModelRecommendation(
     val defaults: LocalModelDefaults,
     val platforms: Set<LocalModelPlatform> = setOf(LocalModelPlatform.ANDROID, LocalModelPlatform.DESKTOP),
     val badge: LocalModelBadge? = null,
+    val mmproj: LocalModelProjectorSpec? = null,
 ) {
+    val totalPackageBytes: Long get() = bytes + (mmproj?.bytes ?: 0L)
+
     companion object {
         private val filenamePattern = Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.gguf", RegexOption.IGNORE_CASE)
+        private val projectorFilenamePattern = Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.gguf")
         private val digestPattern = Regex("[0-9a-f]{64}")
 
         /** 独立资产使用 schema v1，已发布目录使用可选的 localRecommendations 字段。 */
@@ -85,7 +98,20 @@ data class LocalModelRecommendation(
             require(recommendations.distinctBy { it.filename.lowercase() }.size == recommendations.size) {
                 "本地推荐模型 filename 重复"
             }
-            return Collections.unmodifiableList(recommendations)
+            val mainFilenames = recommendations.map { it.filename.lowercase() }.toSet()
+            val projectors = mutableMapOf<String, LocalModelProjectorSpec>()
+            val normalized = recommendations.map { recommendation ->
+                val projector = recommendation.mmproj ?: return@map recommendation
+                val key = projector.filename.lowercase()
+                require(key !in mainFilenames) { "mmproj.filename 与主模型 filename 冲突" }
+                val first = projectors.getOrPut(key) { projector }
+                require(first.sha256 == projector.sha256 && first.bytes == projector.bytes) {
+                    "mmproj.filename 对应的 sha256 或 bytes 不一致"
+                }
+                // 共享文件统一使用首次出现的拼写，兼容区分大小写的文件系统。
+                recommendation.copy(mmproj = projector.copy(filename = first.filename))
+            }
+            return Collections.unmodifiableList(normalized)
         }
 
         private fun parseRecord(record: JsonObject): LocalModelRecommendation {
@@ -143,6 +169,30 @@ data class LocalModelRecommendation(
                 defaults = parseDefaults(record["defaults"].requireObject("defaults")),
                 platforms = platforms,
                 badge = badge,
+                mmproj = record["mmproj"]?.takeUnless { it is JsonNull }?.let {
+                    parseProjector(it.requireObject("mmproj"), bytes)
+                },
+            )
+        }
+
+        private fun parseProjector(projector: JsonObject, mainBytes: Long): LocalModelProjectorSpec {
+            val filename = projector.text("filename")
+            require(projectorFilenamePattern.matches(filename)) { "mmproj.filename 非法" }
+            val digest = projector.text("sha256")
+            require(digestPattern.matches(digest)) { "mmproj.sha256 非法" }
+            val bytes = (projector["bytes"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            require(bytes != null && bytes > 0 && bytes <= Long.MAX_VALUE - mainBytes) {
+                "mmproj.bytes 必须为正整数且安装包总大小不能溢出"
+            }
+            val quantization = projector.text("quantization")
+            val url = projector.text("url").requireProjectorHttps()
+            val fallbackUrls = projector.strings("fallbackUrls").map { it.requireProjectorHttps() }
+            require(url !in fallbackUrls) { "mmproj.fallbackUrls 与主 URL 重复" }
+            require((listOf(filename, quantization, url) + fallbackUrls).all { it.codePointCount(0, it.length) <= 512 }) {
+                "mmproj 字符串长度超出目录限制"
+            }
+            return LocalModelProjectorSpec(
+                filename, quantization, bytes, digest, url, Collections.unmodifiableList(fallbackUrls),
             )
         }
 
@@ -193,6 +243,16 @@ data class LocalModelRecommendation(
             require(uri != null && uri.scheme.equals("https", ignoreCase = true) &&
                 !uri.host.isNullOrBlank() && uri.rawUserInfo == null && uri.port in -1..65535) {
                 "本地推荐模型下载地址必须使用有效 HTTPS URL"
+            }
+            return this
+        }
+
+        private fun String.requireProjectorHttps(): String {
+            requireHttps()
+            val uri = URI(this)
+            require(none { it.isWhitespace() || it.isISOControl() } &&
+                (!uri.host.startsWith("[") || Regex("\\[[0-9A-Fa-f:.]+\\](?::[0-9]*)?").matches(uri.rawAuthority))) {
+                "mmproj 下载地址必须使用有效 HTTPS URL"
             }
             return this
         }
