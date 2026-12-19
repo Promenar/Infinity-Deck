@@ -39,6 +39,7 @@ import com.promenar.infinity.data.local.inference.createDesktopLocalInferenceEng
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
+import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
 import com.promenar.infinity.data.media.DesktopMediaMetadataReader
 import com.promenar.infinity.data.media.download.WorkspaceMediaDownloader
 import com.promenar.infinity.data.mediagen.ProductionMediaRuntime
@@ -223,8 +224,9 @@ class DesktopAppGraph private constructor(
     }
 
     val localModelOverrideStore = LocalModelOverrideStore(preferences.open(LocalModelOverrideStore.PREFS_NAME))
-    // 推荐目录接入点：由目录模块提供主模型文件名对应的视觉编码器文件名。
-    private val recommendedProjectorNameForModel: (String) -> String? = { null }
+    private val recommendedProjectorNameForModel: (String) -> String? = { fileName ->
+        findRecommendationByFilename(ModelCatalogRuntime.localRecommendations, fileName)?.mmproj?.filename
+    }
     val localModelStorage = LocalModelStorage(
         platformPaths.filesDir.resolve("models"),
         overridesReader = { localModelOverrideStore.overrides.value },

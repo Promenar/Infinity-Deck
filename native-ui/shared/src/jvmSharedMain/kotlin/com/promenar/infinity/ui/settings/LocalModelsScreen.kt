@@ -25,6 +25,9 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Layers
@@ -33,7 +36,9 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VerticalAlignTop
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -72,6 +77,7 @@ import com.promenar.infinity.data.model.catalog.LocalModelPlatform
 import com.promenar.infinity.data.model.catalog.LocalModelPurpose
 import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
 import com.promenar.infinity.data.model.catalog.LocalModelTier
+import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
 import com.promenar.infinity.data.model.catalog.orderedRecommendationsForPlatform
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.domain.generation.GenerationFailureCode
@@ -86,6 +92,7 @@ import com.promenar.infinity.resources.local_model_editor_section_local
 import com.promenar.infinity.resources.local_model_editor_test_failed
 import com.promenar.infinity.resources.local_model_editor_test_ok
 import com.promenar.infinity.resources.local_model_editor_testing
+import com.promenar.infinity.resources.local_models_add_vision
 import com.promenar.infinity.resources.local_models_auto_load_on_startup
 import com.promenar.infinity.resources.local_models_auto_load_on_startup_off
 import com.promenar.infinity.resources.local_models_auto_load_on_startup_on
@@ -101,6 +108,7 @@ import com.promenar.infinity.resources.local_models_badge_metal_loaded
 import com.promenar.infinity.resources.local_models_badge_moe
 import com.promenar.infinity.resources.local_models_badge_recommended
 import com.promenar.infinity.resources.local_models_badge_uncensored
+import com.promenar.infinity.resources.local_models_badge_vision
 import com.promenar.infinity.resources.local_models_catalog_badge
 import com.promenar.infinity.resources.local_models_desktop_installed_footer
 import com.promenar.infinity.resources.local_models_desktop_recommended_footer
@@ -108,6 +116,9 @@ import com.promenar.infinity.resources.local_models_download
 import com.promenar.infinity.resources.local_models_download_details
 import com.promenar.infinity.resources.local_models_downloading
 import com.promenar.infinity.resources.local_models_downloading_progress
+import com.promenar.infinity.resources.local_models_downloading_stage_main
+import com.promenar.infinity.resources.local_models_downloading_stage_vision
+import com.promenar.infinity.resources.local_models_downloading_vision_only
 import com.promenar.infinity.resources.local_models_empty_library
 import com.promenar.infinity.resources.local_models_enable_engine
 import com.promenar.infinity.resources.local_models_engine_disabled
@@ -126,6 +137,17 @@ import com.promenar.infinity.resources.local_models_loaded
 import com.promenar.infinity.resources.local_models_locked
 import com.promenar.infinity.resources.local_models_no_compatible
 import com.promenar.infinity.resources.local_models_progress
+import com.promenar.infinity.resources.local_models_projector_download_with_size
+import com.promenar.infinity.resources.local_models_projector_hint_manual_only
+import com.promenar.infinity.resources.local_models_projector_hint_with_rec
+import com.promenar.infinity.resources.local_models_projector_import
+import com.promenar.infinity.resources.local_models_projector_replace
+import com.promenar.infinity.resources.local_models_projector_shared_hint
+import com.promenar.infinity.resources.local_models_projector_status_missing
+import com.promenar.infinity.resources.local_models_projector_status_ready
+import com.promenar.infinity.resources.local_models_projector_title
+import com.promenar.infinity.resources.local_models_projector_unbind_only
+import com.promenar.infinity.resources.local_models_projector_unbind_remove
 import com.promenar.infinity.resources.local_models_ram_hint
 import com.promenar.infinity.resources.local_models_ram_min_segment
 import com.promenar.infinity.resources.local_models_recording_pinned
@@ -153,10 +175,12 @@ import com.promenar.infinity.resources.local_models_type_rerank_label
 import com.promenar.infinity.resources.local_models_unassigned
 import com.promenar.infinity.resources.local_models_unload
 import com.promenar.infinity.resources.local_models_unpin
+import com.promenar.infinity.resources.local_models_vision_size_segment
 import com.promenar.infinity.resources.shared_loading
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonGroup
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
@@ -186,6 +210,7 @@ import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.brandAccentColor
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
+import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -253,6 +278,11 @@ internal fun LocalModelsScreenContent(
     onClearTestState: () -> Unit = {},
     hardwareProfile: LocalHardwareSnapshot? = null,
     isDesktopSurface: Boolean = false,
+    projectorDownloadsState: Map<String, ModelDownloader.DownloadState> = emptyMap(),
+    onDownloadProjector: ((LocalModelRecommendation) -> Unit)? = null,
+    onCancelProjector: (String) -> Unit = {},
+    onImportProjector: ((StoredModel) -> Unit)? = null,
+    onRemoveProjector: ((StoredModel) -> Unit)? = null,
 ) {
     var openRole by rememberSaveable { mutableStateOf<SlotType?>(null) }
     var editingModelPath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -266,9 +296,10 @@ internal fun LocalModelsScreenContent(
     val scope = rememberCoroutineScope()
     val slots = mapOf(SlotType.MAIN to mainSlot, SlotType.EMBEDDING to embeddingSlot, SlotType.RERANK to rerankSlot)
     val modelByPath = remember(availableModels) { availableModels.associateBy(StoredModel::filePath) }
-    val installedFileNames = remember(availableModels) {
-        availableModels.mapTo(mutableSetOf()) { it.fileName.lowercase() }
+    val installedByFileName = remember(availableModels) {
+        availableModels.associateBy { it.fileName.lowercase() }
     }
+    val installedFileNames = installedByFileName.keys
     val editingStoredModel = editingModelPath?.let(modelByPath::get)
     val platformRecommendations = remember(recommendations, isDesktopSurface) {
         orderedRecommendationsForPlatform(
@@ -377,6 +408,7 @@ internal fun LocalModelsScreenContent(
                             reasoningConfig = updated.reasoningConfig,
                             enabled = ov?.enabled ?: true,
                             catalogId = ov?.catalogId,
+                            mmprojFileName = ov?.mmprojFileName,
                         ),
                     )
                 },
@@ -406,6 +438,57 @@ internal fun LocalModelsScreenContent(
                             icon = Icons.Rounded.Storage,
                             onClick = {},
                         )
+                        if (isChatOrReasoning && (activeEditModel.hasVisionProjector || onImportProjector != null || onDownloadProjector != null)) {
+                            val matchedRec = remember(recommendations, activeEditModel.fileName) {
+                                findRecommendationByFilename(recommendations, activeEditModel.fileName)
+                            }
+                            val recommendedMmproj = matchedRec?.mmproj
+                            val projectorDownload = recommendedMmproj?.let { spec ->
+                                projectorDownloadsState[spec.filename]
+                                    ?: projectorDownloadsState.entries.firstOrNull { (key, _) ->
+                                        key.equals(spec.filename, ignoreCase = true)
+                                    }?.value
+                            }
+                            val sharedRecNames = remember(recommendations, matchedRec, recommendedMmproj) {
+                                val target = recommendedMmproj?.filename ?: return@remember emptyList<String>()
+                                recommendations
+                                    .filter { other ->
+                                        other.id != matchedRec?.id &&
+                                            other.mmproj?.filename.equals(target, ignoreCase = true)
+                                    }
+                                    .map(LocalModelRecommendation::displayName)
+                            }
+                            val projectorSharedOnDisk = remember(availableModels, activeEditModel) {
+                                val boundName = activeEditModel.mmprojFileName ?: return@remember false
+                                availableModels.any { other ->
+                                    other.fileName != activeEditModel.fileName &&
+                                        other.mmprojFileName.equals(boundName, ignoreCase = true)
+                                }
+                            }
+                            InfinityGroupDivider()
+                            LocalVisionProjectorSettingsRow(
+                                model = activeEditModel,
+                                matchedRecommendation = matchedRec,
+                                projectorDownload = projectorDownload,
+                                sharedRecommendationName = sharedRecNames.firstOrNull(),
+                                sharedOnDisk = projectorSharedOnDisk,
+                                actionEnabled = !isImporting,
+                                isDesktopSurface = isDesktopSurface,
+                                formatFileSize = formatFileSize,
+                                onDownloadRecommended = matchedRec?.takeIf { it.mmproj != null && onDownloadProjector != null }?.let { rec ->
+                                    { onDownloadProjector?.invoke(rec) }
+                                },
+                                onCancelDownload = recommendedMmproj?.let { spec ->
+                                    { onCancelProjector(spec.filename) }
+                                },
+                                onImportProjector = onImportProjector?.let { callback ->
+                                    { callback(activeEditModel) }
+                                },
+                                onRemoveProjector = onRemoveProjector?.let { callback ->
+                                    { callback(activeEditModel) }
+                                },
+                            )
+                        }
                         if (isChatOrReasoning && onSetPreferredRecordingModel != null) {
                             InfinityGroupDivider()
                             SettingsToggle(
@@ -637,6 +720,13 @@ internal fun LocalModelsScreenContent(
                                                 content = scheme.primary,
                                             )
                                         }
+                                        if (info.capabilities.any { it.equals("vision", ignoreCase = true) }) {
+                                            LocalSoftTag(
+                                                text = stringResource(Res.string.local_models_badge_vision),
+                                                container = scheme.secondaryContainer.copy(alpha = 0.72f),
+                                                content = scheme.onSecondaryContainer,
+                                            )
+                                        }
                                     }
                                     InfinityMetaLine(
                                         segments = subtitleSegments,
@@ -779,26 +869,50 @@ internal fun LocalModelsScreenContent(
                                 ) {
                                     filteredRecommendations.forEachIndexed { idx, rec ->
                                         if (idx > 0) HorizontalDivider()
-                                        val isInstalled = rec.filename.lowercase() in installedFileNames
+                                        val installedModel = installedByFileName[rec.filename.lowercase()]
+                                        val isInstalled = installedModel != null
+                                        val projectorInstalled = installedModel?.hasVisionProjector == true
                                         val recDownload = downloadsState[rec.id]
+                                        val projectorDownload = rec.mmproj?.let { spec ->
+                                            projectorDownloadsState[spec.filename]
+                                                ?: projectorDownloadsState.entries.firstOrNull { (key, _) ->
+                                                    key.equals(spec.filename, ignoreCase = true)
+                                                }?.value
+                                        }
                                         val isDownloading = recDownload?.isDownloading == true
-                                        val progressFraction = if (isDownloading && recDownload.totalBytes > 0L) {
-                                            (recDownload.downloadedBytes.toFloat() / recDownload.totalBytes.toFloat()).coerceIn(0f, 1f)
+                                        val isProjectorDownloading = !isDownloading && projectorDownload?.isDownloading == true
+                                        val activeDownload = when {
+                                            isDownloading -> recDownload
+                                            isProjectorDownloading -> projectorDownload
+                                            else -> null
+                                        }
+                                        val progressFraction = if (activeDownload != null && activeDownload.totalBytes > 0L) {
+                                            (activeDownload.downloadedBytes.toFloat() / activeDownload.totalBytes.toFloat()).coerceIn(0f, 1f)
                                         } else {
                                             null
                                         }
                                         RecommendedLocalModelRow(
                                             recommendation = rec,
                                             installed = isInstalled,
+                                            projectorInstalled = projectorInstalled,
                                             downloading = isDownloading,
-                                            downloadedBytes = recDownload?.downloadedBytes ?: 0L,
+                                            projectorDownloading = isProjectorDownloading,
+                                            downloadedBytes = activeDownload?.downloadedBytes ?: 0L,
+                                            totalDownloadBytes = activeDownload?.totalBytes ?: rec.bytes,
                                             progress = progressFraction,
                                             actionEnabled = !isImporting,
                                             formatFileSize = formatFileSize,
                                             hardwareRamGb = hardwareRamGb,
                                             isDesktopSurface = isDesktopSurface,
                                             onDownload = { onDownloadRecommendation?.invoke(rec) },
-                                            onCancel = { onCancelRecommendation(rec.id) },
+                                            onDownloadProjector = { onDownloadProjector?.invoke(rec) },
+                                            onCancel = {
+                                                if (isDownloading) {
+                                                    onCancelRecommendation(rec.id)
+                                                } else {
+                                                    rec.mmproj?.filename?.let(onCancelProjector)
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -902,14 +1016,18 @@ internal fun LocalModelsScreenContent(
 private fun RecommendedLocalModelRow(
     recommendation: LocalModelRecommendation,
     installed: Boolean,
+    projectorInstalled: Boolean,
     downloading: Boolean,
+    projectorDownloading: Boolean,
     downloadedBytes: Long,
+    totalDownloadBytes: Long,
     progress: Float?,
     actionEnabled: Boolean,
     formatFileSize: (Long) -> String,
     hardwareRamGb: Int,
     isDesktopSurface: Boolean,
     onDownload: () -> Unit,
+    onDownloadProjector: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -934,6 +1052,7 @@ private fun RecommendedLocalModelRow(
     val ramTight = isDesktopSurface && hardwareRamGb > 0 && recommendation.minRamGb > hardwareRamGb
     val warnContainer = domainColors.warningContainer.copy(alpha = 0.72f)
     val warnContent = domainColors.warning
+    val mmproj = recommendation.mmproj
 
     val capabilitySegments = buildList {
         when (recommendation.defaults.type.lowercase()) {
@@ -945,23 +1064,57 @@ private fun RecommendedLocalModelRow(
             "rerank" -> add(stringResource(Res.string.local_models_type_rerank_label))
             else -> add(stringResource(Res.string.local_models_type_chat_label))
         }
+        if (mmproj != null) {
+            add(stringResource(Res.string.local_models_badge_vision))
+        }
         add(formatFileSize(recommendation.bytes))
+        if (mmproj != null) {
+            add(stringResource(Res.string.local_models_vision_size_segment, formatFileSize(mmproj.bytes)))
+        }
         add(recommendation.quantization)
         if (isDesktopSurface && isChatFamily && recommendation.minRamGb > 0) {
             add(stringResource(Res.string.local_models_ram_min_segment, recommendation.minRamGb))
         }
     }
-    val subtitleSegments = if (downloading) {
-        listOf(
+    val subtitleSegments = when {
+        downloading && mmproj != null && totalDownloadBytes > recommendation.bytes -> {
+            if (downloadedBytes < recommendation.bytes) {
+                listOf(
+                    stringResource(
+                        Res.string.local_models_downloading_stage_main,
+                        formatFileSize(downloadedBytes),
+                        formatFileSize(recommendation.bytes),
+                    ),
+                )
+            } else {
+                val visionDone = (downloadedBytes - recommendation.bytes).coerceIn(0L, mmproj.bytes)
+                listOf(
+                    stringResource(
+                        Res.string.local_models_downloading_stage_vision,
+                        formatFileSize(visionDone),
+                        formatFileSize(mmproj.bytes),
+                    ),
+                )
+            }
+        }
+        downloading -> listOf(
             stringResource(
                 Res.string.local_models_downloading_progress,
                 formatFileSize(downloadedBytes),
                 formatFileSize(recommendation.bytes),
             ),
         )
-    } else {
-        capabilitySegments
+        projectorDownloading && mmproj != null -> listOf(
+            stringResource(
+                Res.string.local_models_downloading_vision_only,
+                formatFileSize(downloadedBytes),
+                formatFileSize(mmproj.bytes),
+            ),
+        )
+        else -> capabilitySegments
     }
+    val isAnyDownloading = downloading || projectorDownloading
+    val needsProjector = installed && mmproj != null && !projectorInstalled
     val brandKey = remember(recommendation.id, recommendation.family, recommendation.displayName) {
         ModelBrandResolver.brandKey(recommendation.family ?: recommendation.displayName, recommendation.family.orEmpty())
     }
@@ -1023,16 +1176,23 @@ private fun RecommendedLocalModelRow(
                 )
             }
             when {
-                installed -> LocalSoftTag(
-                    text = stringResource(Res.string.local_models_badge_installed),
-                    container = scheme.surfaceContainerHighest,
-                    content = scheme.onSurfaceVariant,
-                )
-                downloading -> InfinityPillButton(
+                isAnyDownloading -> InfinityPillButton(
                     text = stringResource(Res.string.common_btn_cancel),
                     onClick = onCancel,
                     tone = InfinityPillTone.NEUTRAL,
                     compact = true,
+                )
+                needsProjector -> InfinityPillButton(
+                    text = stringResource(Res.string.local_models_add_vision),
+                    onClick = onDownloadProjector,
+                    tone = InfinityPillTone.PRIMARY,
+                    enabled = actionEnabled,
+                    compact = true,
+                )
+                installed -> LocalSoftTag(
+                    text = stringResource(Res.string.local_models_badge_installed),
+                    container = scheme.surfaceContainerHighest,
+                    content = scheme.onSurfaceVariant,
                 )
                 else -> InfinityPillButton(
                     text = stringResource(Res.string.local_models_download),
@@ -1067,6 +1227,303 @@ private fun RecommendedLocalModelRow(
                         maxLines = 1,
                         softWrap = false,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalVisionProjectorSettingsRow(
+    model: StoredModel,
+    matchedRecommendation: LocalModelRecommendation?,
+    projectorDownload: ModelDownloader.DownloadState?,
+    sharedRecommendationName: String?,
+    sharedOnDisk: Boolean,
+    actionEnabled: Boolean,
+    isDesktopSurface: Boolean,
+    formatFileSize: (Long) -> String,
+    onDownloadRecommended: (() -> Unit)?,
+    onCancelDownload: (() -> Unit)?,
+    onImportProjector: (() -> Unit)?,
+    onRemoveProjector: (() -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val recommendedMmproj = matchedRecommendation?.mmproj
+    val isDownloading = projectorDownload?.isDownloading == true
+    val isReady = model.hasVisionProjector && !isDownloading
+    val progress = if (isDownloading && projectorDownload != null && projectorDownload.totalBytes > 0L) {
+        (projectorDownload.downloadedBytes.toFloat() / projectorDownload.totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+    val actionIndent = if (isDesktopSurface) 38.dp else 0.dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(InfinityMotion.contentSizeSpec())
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("local_model_projector_section_${model.fileName}"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Visibility,
+                contentDescription = null,
+                tint = when {
+                    isReady -> domain.success
+                    isDownloading -> scheme.primary
+                    else -> scheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(22.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.local_models_projector_title),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    when {
+                        isReady -> LocalSoftTag(
+                            text = stringResource(Res.string.local_models_projector_status_ready),
+                            container = domain.successContainer.copy(alpha = 0.72f),
+                            content = domain.success,
+                        )
+                        isDownloading && progress != null -> LocalSoftTag(
+                            text = stringResource(Res.string.local_models_progress, (progress * 100f).toInt().coerceIn(0, 100)),
+                            container = scheme.primaryContainer.copy(alpha = 0.72f),
+                            content = scheme.primary,
+                        )
+                        else -> LocalSoftTag(
+                            text = stringResource(Res.string.local_models_projector_status_missing),
+                            container = scheme.surfaceContainerHighest,
+                            content = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                when {
+                    isReady -> {
+                        val infoSegments = listOfNotNull(
+                            model.mmprojFileName?.takeIf(String::isNotBlank),
+                            model.mmprojSizeBytes.takeIf { it > 0L }?.let(formatFileSize),
+                        )
+                        InfinityMetaLine(
+                            segments = infoSegments,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = InfinityMonospace,
+                                fontSize = 11.5.sp,
+                            ),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    }
+                    isDownloading && projectorDownload != null -> {
+                        val total = projectorDownload.totalBytes.takeIf { it > 0L } ?: recommendedMmproj?.bytes ?: 0L
+                        Text(
+                            text = stringResource(
+                                Res.string.local_models_downloading_vision_only,
+                                formatFileSize(projectorDownload.downloadedBytes),
+                                formatFileSize(total),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    }
+                    else -> {
+                        val hintText = if (recommendedMmproj != null) {
+                            stringResource(
+                                Res.string.local_models_projector_hint_with_rec,
+                                formatFileSize(recommendedMmproj.bytes),
+                            )
+                        } else {
+                            stringResource(Res.string.local_models_projector_hint_manual_only)
+                        }
+                        Text(
+                            text = hintText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 3,
+                        )
+                        if (sharedRecommendationName != null) {
+                            Text(
+                                text = stringResource(Res.string.local_models_projector_shared_hint, sharedRecommendationName),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.primary.copy(alpha = 0.9f),
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                }
+            }
+            if (isDownloading && onCancelDownload != null) {
+                InfinityPillButton(
+                    text = stringResource(Res.string.common_btn_cancel),
+                    onClick = onCancelDownload,
+                    tone = InfinityPillTone.NEUTRAL,
+                    compact = true,
+                )
+            }
+        }
+
+        when {
+            isDownloading && progress != null -> {
+                InfinityLinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = actionIndent)
+                        .height(5.dp),
+                )
+            }
+            isReady -> {
+                InfinityButtonGroup(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = actionIndent),
+                    spacing = InfinitySpacing.Small,
+                ) {
+                    if (onImportProjector != null) {
+                        InfinityButton(
+                            onClick = onImportProjector,
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
+                            enabled = actionEnabled,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = LocalContentColor.current,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = stringResource(Res.string.local_models_projector_replace),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                    if (onRemoveProjector != null) {
+                        InfinityButton(
+                            onClick = onRemoveProjector,
+                            variant = InfinityButtonVariant.DestructiveSurface,
+                            size = InfinityButtonSize.Compact,
+                            enabled = actionEnabled,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = LocalContentColor.current,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (sharedOnDisk) Res.string.local_models_projector_unbind_only
+                                        else Res.string.local_models_projector_unbind_remove,
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                InfinityButtonGroup(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = actionIndent),
+                    spacing = InfinitySpacing.Small,
+                ) {
+                    if (recommendedMmproj != null && onDownloadRecommended != null) {
+                        InfinityButton(
+                            onClick = onDownloadRecommended,
+                            variant = InfinityButtonVariant.Primary,
+                            size = InfinityButtonSize.Compact,
+                            enabled = actionEnabled,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    tint = LocalContentColor.current,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = if (isDesktopSurface) {
+                                        stringResource(
+                                            Res.string.local_models_projector_download_with_size,
+                                            formatFileSize(recommendedMmproj.bytes),
+                                        )
+                                    } else {
+                                        stringResource(Res.string.local_models_add_vision)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                    if (onImportProjector != null) {
+                        InfinityButton(
+                            onClick = onImportProjector,
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
+                            enabled = actionEnabled,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileUpload,
+                                    contentDescription = null,
+                                    tint = LocalContentColor.current,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = stringResource(Res.string.local_models_projector_import),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

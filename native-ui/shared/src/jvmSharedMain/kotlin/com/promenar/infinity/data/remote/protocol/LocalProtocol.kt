@@ -74,7 +74,7 @@ class LocalProtocol(
 
     override val protocolType: ProtocolType = ProtocolType.Local
 
-    private suspend fun formatPrompt(rawRequest: PromptRequest): LocalPrompt = withContext(Dispatchers.IO) {
+    private suspend fun formatPrompt(rawRequest: PromptRequest): LocalPrompt {
         val model = modelName.ifBlank { rawRequest.model }
         val detected = rawRequest.localReasoning ?: localReasoning ?: (engine as? EngineProtocolAdapter)?.reasoningFor(model)
         val adapted = rawRequest.adaptedTo(
@@ -107,12 +107,16 @@ class LocalProtocol(
             val prepared = message.withLocalReasoningHistory(thinkingKind)
             if (!supportsVision || prepared.imageUrls.isNullOrEmpty()) prepared
             else {
+                val decodedList = withContext(Dispatchers.IO) {
+                    prepared.imageUrls.map { image ->
+                        decodeImageInputBytes(image)?.let {
+                            LocalMultimodalImageCodec.normalizeForMtmd(it, image.mimeType)
+                        }
+                    }
+                }
                 val placeholders = StringBuilder()
                 var failed = 0
-                for (image in prepared.imageUrls) {
-                    val bytes = decodeImageInputBytes(image)?.let {
-                        LocalMultimodalImageCodec.normalizeForMtmd(it, image.mimeType)
-                    }
+                for (bytes in decodedList) {
                     if (bytes == null) {
                         failed++
                     } else {
@@ -143,7 +147,7 @@ class LocalProtocol(
             LOCAL_MTMD_MEDIA_MARKER
         }
         check(images.size == imageBytes.size) { "本地聊天模板丢失了图片标记" }
-        LocalPrompt(markedPrompt, ProtocolParamAdapter.buildGenerateConfig(request), activeTools != null, images)
+        return LocalPrompt(markedPrompt, ProtocolParamAdapter.buildGenerateConfig(request), activeTools != null, images)
     }
 
     private data class LocalPrompt(

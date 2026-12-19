@@ -139,7 +139,8 @@ object ModelCatalogRuntime {
     /**
      * 合并远端热更新与内置本地推荐目录：
      * - 远端目录为空时回退内置目录；
-     * - 远端目录已含桌面专属条目时由远端热更新完整接管；
+     * - 远端目录完全缺少 mmproj 时，按主模型文件名补齐内置视觉编码器和 vision 能力；
+     * - 远端目录已含桌面专属条目时保留远端条目范围；
      * - 若本机缓存的远端目录仍是桌面端上线前的旧快照（不含桌面专属条目），保留远端通用条目并补齐内置桌面专属高阶条目。
      */
     internal fun mergeLocalRecommendations(
@@ -149,15 +150,32 @@ object ModelCatalogRuntime {
         val compatiblePublished = compatibleLocalRecommendations(published)
         val compatibleBundled = compatibleLocalRecommendations(bundled)
         if (compatiblePublished.isEmpty()) return compatibleBundled
-        if (compatiblePublished.any { it.isDesktopExclusive() }) return compatiblePublished
-        val publishedIds = compatiblePublished.mapTo(mutableSetOf()) { it.id.lowercase() }
+        val bundledWithMmproj = compatibleBundled.filter { it.mmproj != null }
+        val mergedPublished = if (compatiblePublished.none { it.mmproj != null } && bundledWithMmproj.isNotEmpty()) {
+            Collections.unmodifiableList(compatiblePublished.map { recommendation ->
+                // 主模型文件名必须一致，避免给已更换文件的同 ID 条目绑定旧视觉编码器。
+                val mmproj = findRecommendationByFilename(bundledWithMmproj, recommendation.filename)?.mmproj
+                    ?: return@map recommendation
+                val defaults = recommendation.defaults
+                recommendation.copy(
+                    mmproj = mmproj,
+                    defaults = if ("vision" in defaults.capabilities) defaults else defaults.copy(
+                        capabilities = Collections.unmodifiableList(defaults.capabilities + "vision"),
+                    ),
+                )
+            })
+        } else {
+            compatiblePublished
+        }
+        if (mergedPublished.any { it.isDesktopExclusive() }) return mergedPublished
+        val publishedIds = mergedPublished.mapTo(mutableSetOf()) { it.id.lowercase() }
         val supplementalDesktop = compatibleBundled.filter {
             it.isDesktopExclusive() && it.id.lowercase() !in publishedIds
         }
         return if (supplementalDesktop.isEmpty()) {
-            compatiblePublished
+            mergedPublished
         } else {
-            compatiblePublished + supplementalDesktop
+            mergedPublished + supplementalDesktop
         }
     }
 

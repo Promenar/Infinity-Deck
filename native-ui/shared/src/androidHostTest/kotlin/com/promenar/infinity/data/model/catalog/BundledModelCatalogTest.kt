@@ -402,6 +402,67 @@ class BundledModelCatalogTest {
         }
     }
 
+    @Test
+    fun `多模态上线前的远端推荐目录按文件名补齐视觉编码器`() {
+        val bundled = catalog.localRecommendations
+        val small = bundled.single { it.id == "qwen3.5-0.8b-q4_k_m" }
+        val desktop = bundled.single { it.id == "qwen3.5-9b-q4_k_m" }
+        assertThat(small.mmproj).isNotNull()
+        assertThat(desktop.mmproj).isNotNull()
+
+        val remoteSmall = small.copy(
+            id = small.id.uppercase(),
+            filename = small.filename.lowercase(),
+            defaults = small.defaults.copy(capabilities = listOf("chat", "toolcalling")),
+            mmproj = null,
+        )
+        val remoteChanged = bundled.single { it.id == "qwen3.5-2b-q4_k_m" }.copy(
+            filename = "Qwen3.5-2B-Q4_K_M-remote.gguf",
+            mmproj = null,
+        )
+        val remoteDesktop = desktop.copy(
+            id = "remote-${desktop.id}",
+            defaults = desktop.defaults.copy(capabilities = listOf("chat", "vision")),
+            mmproj = null,
+        )
+        val expectedSmall = remoteSmall.copy(
+            mmproj = small.mmproj,
+            defaults = remoteSmall.defaults.copy(capabilities = listOf("chat", "toolcalling", "vision")),
+        )
+        val expectedDesktop = remoteDesktop.copy(mmproj = desktop.mmproj)
+
+        val merged = ModelCatalogRuntime.mergeLocalRecommendations(listOf(remoteSmall, remoteChanged), bundled)
+        assertThat(merged).containsAtLeast(expectedSmall, remoteChanged, desktop)
+
+        val mergedWithDesktop = ModelCatalogRuntime.mergeLocalRecommendations(
+            listOf(remoteSmall, remoteChanged, remoteDesktop), bundled,
+        )
+        assertThat(mergedWithDesktop).containsExactly(expectedSmall, remoteChanged, expectedDesktop).inOrder()
+    }
+
+    @Test
+    fun `多模态上线后的远端推荐目录保留远端省略的视觉编码器`() {
+        val bundled = catalog.localRecommendations
+        val small = bundled.single { it.id == "qwen3.5-0.8b-q4_k_m" }
+        val other = bundled.single { it.id == "qwen3.5-2b-q4_k_m" }
+        val desktop = bundled.single { it.id == "qwen3.5-9b-q4_k_m" }
+        assertThat(small.mmproj).isNotNull()
+        assertThat(other.mmproj).isNotNull()
+        assertThat(desktop.mmproj).isNotNull()
+
+        val remoteSmall = small.copy(
+            defaults = small.defaults.copy(capabilities = listOf("chat", "toolcalling")),
+            mmproj = null,
+        )
+        val published = listOf(remoteSmall, other)
+        assertThat(ModelCatalogRuntime.mergeLocalRecommendations(published, bundled))
+            .containsAtLeast(remoteSmall, other, desktop)
+
+        val publishedWithDesktop = published + desktop
+        assertThat(ModelCatalogRuntime.mergeLocalRecommendations(publishedWithDesktop, bundled))
+            .containsExactlyElementsIn(publishedWithDesktop).inOrder()
+    }
+
     private fun publishedCatalogJson(localRecommendationsJson: String): String = """
         {
             "schemaVersion": 3,

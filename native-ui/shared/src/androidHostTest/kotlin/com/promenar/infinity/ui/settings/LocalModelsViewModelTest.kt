@@ -59,6 +59,7 @@ class LocalModelsViewModelTest {
                     every { recommendedModel } returns mockk {
                         every { state } returns MutableStateFlow<ModelDownloader.DownloadState?>(null)
                         every { downloadsState } returns MutableStateFlow(emptyMap())
+                        every { projectorDownloadsState } returns MutableStateFlow(emptyMap())
                     }
                 }
             }

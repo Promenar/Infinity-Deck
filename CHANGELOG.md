@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.137.0-beta] - 2026-12-19
+
+- **双端本地推理原生多模态视觉编码器（`libmtmd` + 配套 `mmproj`，Android 侧载版 + macOS Apple Silicon Metal）**：
+  - **原生 `libmtmd` 静态链接与 JNI 桥接**：在 Android NDK（arm64 NEON，保持 16 KB 页对齐）与 macOS（Apple Silicon Metal GPU）双端 `CMakeLists.txt` 启用 `llama.cpp b12076` 独立 `LLAMA_BUILD_MTMD=ON`（强制 `MTMD_VIDEO=OFF` 零额外依赖），扩展 `native-lib.cpp` 与 `LlamaContext` 支持 `mmproj` 视觉编码器随主模型加载与运行中热挂/热卸（无需重载主权重）、Gemma 4 non-causal `n_ubatch` 视觉 token 上限保护、Qwen3.5/Qwen3.6/Qwen4 2D M-RoPE `n_past` 位置续写与图文流式生成。
+  - **热更新推荐目录扩展与二阶段配套下载**：在保持 `schemaVersion = 3` 向后兼容的前提下，为 `local-model-recommendations.json` 7 款原生多模态推荐模型补充经实测 SHA-256 与 `hf-mirror.com` 双镜像核验的 `mmproj-F16.gguf`（`Gemma-4-26B-A4B` 标准版与中文 RP 去审查版复用同一共享编码器避免重复下载 1.11 GB）；`RecordingModelInstaller` 升级支持「主模型 + 配套视觉编码器」二阶段平滑连带安装、已装主模型一键「补装视觉」以及同底座共享编码器并发去重。
+  - **投影器自动归属、动态 `vision` 门控与多模态协议链路**：`GgufParser` 与 `LocalModelStorage` 识别 `clip` 视觉编码器 GGUF 并排除出主模型清单，支持显式绑定、推荐匹配与同名前缀自动配对；`LocalModelOverrideStore` 与 `LocalSessionModelBridge` 仅在绑定磁盘真实存在的有效 `mmproj` 文件时动态点亮 `vision` / `ModelCapability.VISION_INPUT`；新增跨平台 `LocalMultimodalImageCodec`（将 WebP/HEIC 或超大图归一化为兼容图像字节）并升级 `LocalProtocol` 在正确位置插入 `<__media__>`、转义正文字面标记、透传用户图片与 `view_media` 工具图片。
+  - **双端视觉编码器管理界面**：在 `ModelEditorScreen(ProtocolType.Local)`「本地文件与录音」分组新增「视觉编码器（mmproj）」三态设置行（已就绪 / 原地下载中 / 未配置可一键补装或手动导入 `.gguf` 及共享复用提示）；在 `LocalModelsScreen`「本机模型」诚实点亮已就绪模型的 `视觉` 徽章，在「推荐下载」标出配套视觉体积并为已装主模型缺失视觉的条目提供一键「补装视觉」。
+
 ## [0.136.1-beta] - 2026-12-19
 
 - **macOS 桌面端左侧导航轨重构（方案 A）与外观三态循环切换**：

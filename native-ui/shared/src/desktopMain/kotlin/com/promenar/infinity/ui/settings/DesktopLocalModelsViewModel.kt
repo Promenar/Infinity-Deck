@@ -30,6 +30,7 @@ import com.promenar.infinity.resources.local_models_import_failed
 import com.promenar.infinity.resources.local_models_load_failed
 import com.promenar.infinity.resources.local_models_locked
 import com.promenar.infinity.resources.local_models_pin_failed
+import com.promenar.infinity.resources.local_models_projector_import_failed
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -77,6 +78,7 @@ internal class DesktopLocalModelsViewModel(
     val preferredRecordingModel: StateFlow<String?> = overrideStore.preferredRecordingModel
     val recommendations: StateFlow<List<LocalModelRecommendation>> = ModelCatalogRuntime.localRecommendationsFlow
     val downloadsState: StateFlow<Map<String, ModelDownloader.DownloadState>> = installer.downloadsState
+    val projectorDownloadsState: StateFlow<Map<String, ModelDownloader.DownloadState>> = installer.projectorDownloadsState
     val downloadState: StateFlow<ModelDownloader.DownloadState?> = installer.state
 
     private val _isRefreshingCatalog = MutableStateFlow(false)
@@ -150,6 +152,18 @@ internal class DesktopLocalModelsViewModel(
                     }
                     storage.notifyChanged()
                     refreshModelList()
+                }
+                if (downloads.values.any { it.error != null }) {
+                    _modelError.value = Res.string.local_models_download_failed
+                }
+            }
+        }
+        viewModelScope.launch {
+            installer.projectorDownloadsState.collect { downloads ->
+                if (downloads.values.any { it.isComplete }) {
+                    storage.notifyChanged()
+                    refreshModelList()
+                    syncLoadedMainProjector()
                 }
                 if (downloads.values.any { it.error != null }) {
                     _modelError.value = Res.string.local_models_download_failed
@@ -251,6 +265,86 @@ internal class DesktopLocalModelsViewModel(
 
     fun cancelRecommendationDownload(recommendationId: String) {
         installer.pause(recommendationId)
+    }
+
+    fun downloadProjector(recommendation: LocalModelRecommendation) {
+        _modelError.value = null
+        val ov = overrideStore.get(recommendation.filename)
+        if (ov?.mmprojFileName == LocalModelOverride.MMPROJ_DISABLED) {
+            overrideStore.setMmprojFileName(recommendation.filename, null)
+            storage.notifyChanged()
+            refreshModelList()
+            syncLoadedMainProjector()
+        }
+        if (!installer.installedProjector(recommendation)) {
+            installer.startProjector(recommendation)
+        }
+    }
+
+    fun cancelProjectorDownload(mmprojFilename: String) {
+        installer.pauseProjector(mmprojFilename)
+    }
+
+    fun importProjectorForModel(model: StoredModel, sourceFile: File) {
+        viewModelScope.launch {
+            if (_isImporting.value) return@launch
+            _isImporting.value = true
+            _modelError.value = null
+            try {
+                withContext(ioDispatcher) { storage.importProjectorFile(sourceFile) }
+                    .onSuccess { projector ->
+                        overrideStore.setMmprojFileName(model.fileName, projector.fileName)
+                        storage.notifyChanged()
+                        refreshModelList()
+                        if (mainSlot.value.isLoaded && mainSlot.value.modelPath == model.filePath) {
+                            engine.syncMainProjector(projector.filePath)
+                        }
+                    }
+                    .onFailure { _modelError.value = Res.string.local_models_projector_import_failed }
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
+    fun removeProjectorForModel(model: StoredModel) {
+        viewModelScope.launch {
+            edits.withLock {
+                val boundPath = model.mmprojPath
+                val boundName = model.mmprojFileName
+                val sharedByOther = !boundName.isNullOrBlank() && _availableModels.value.any { other ->
+                    other.fileName != model.fileName && other.mmprojFileName.equals(boundName, ignoreCase = true)
+                }
+                overrideStore.setMmprojFileName(model.fileName, LocalModelOverride.MMPROJ_DISABLED)
+                if (mainSlot.value.isLoaded && mainSlot.value.modelPath == model.filePath) {
+                    engine.syncMainProjector(null)
+                }
+                if (!boundPath.isNullOrBlank() && !sharedByOther) {
+                    withContext(ioDispatcher) { storage.deleteProjector(boundPath) }
+                } else {
+                    storage.notifyChanged()
+                }
+                refreshModelList()
+            }
+        }
+    }
+
+    private fun syncLoadedMainProjector() {
+        val current = mainSlot.value
+        if (!current.isLoaded || current.modelPath.isNullOrBlank()) return
+        viewModelScope.launch {
+            edits.withLock {
+                val latest = mainSlot.value
+                val path = latest.modelPath ?: return@withLock
+                if (!latest.isLoaded) return@withLock
+                val resolved = withContext(ioDispatcher) {
+                    storage.listModelsSnapshot().firstOrNull { it.filePath == path }?.mmprojPath
+                }
+                if (resolved != latest.mmprojPath) {
+                    engine.syncMainProjector(resolved)
+                }
+            }
+        }
     }
 
     fun refreshCatalog() {

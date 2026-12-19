@@ -36,6 +36,7 @@ import com.promenar.infinity.data.local.inference.LocalInferenceEngine
 import com.promenar.infinity.data.local.inference.LocalInferenceRuntimeGate
 import com.promenar.infinity.data.local.inference.LocalModelStorage
 import com.promenar.infinity.data.local.inference.SlotType
+import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.ApprovalRequest
 import com.promenar.infinity.ui.chat.manager.registry.getAllToolsAsync
@@ -726,8 +727,9 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
 
-    // 推荐目录接入点：由目录模块提供主模型文件名对应的视觉编码器文件名。
-    private val recommendedProjectorNameForModel: (String) -> String? = { null }
+    private val recommendedProjectorNameForModel: (String) -> String? = { fileName ->
+        findRecommendationByFilename(ModelCatalogRuntime.localRecommendations, fileName)?.mmproj?.filename
+    }
     val localModelStorage: LocalModelStorage by lazy {
         LocalModelStorage(
             filesDir.resolve("models"),

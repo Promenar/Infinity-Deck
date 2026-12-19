@@ -7,10 +7,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.promenar.infinity.data.local.inference.StoredModel
 
 @Composable
 fun LocalModelsScreen(
@@ -37,13 +41,22 @@ fun LocalModelsScreen(
     val preferredRecordingModel by viewModel.preferredRecordingModel.collectAsState()
     val recommendations by viewModel.recommendations.collectAsState()
     val downloadsState by viewModel.downloadsState.collectAsState()
+    val projectorDownloadsState by viewModel.projectorDownloadsState.collectAsState()
     val isRefreshingCatalog by viewModel.isRefreshingCatalog.collectAsState()
     val testState by viewModel.testState.collectAsState()
+    var pendingProjectorTarget by remember { mutableStateOf<StoredModel?>(null) }
 
     val ggufPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) viewModel.importModel(uri)
+    }
+    val projectorPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val target = pendingProjectorTarget
+        pendingProjectorTarget = null
+        if (uri != null && target != null) viewModel.importProjectorForModel(target, uri)
     }
 
     LocalModelsScreenContent(
@@ -87,5 +100,13 @@ fun LocalModelsScreen(
         onTestModel = viewModel::testLocalModel,
         onCancelTestModel = viewModel::cancelTestLocalModel,
         onClearTestState = viewModel::clearTestState,
+        projectorDownloadsState = projectorDownloadsState,
+        onDownloadProjector = viewModel::downloadProjector,
+        onCancelProjector = viewModel::cancelProjectorDownload,
+        onImportProjector = { targetModel ->
+            pendingProjectorTarget = targetModel
+            projectorPickerLauncher.launch(arrayOf("*/*"))
+        },
+        onRemoveProjector = viewModel::removeProjectorForModel,
     )
 }

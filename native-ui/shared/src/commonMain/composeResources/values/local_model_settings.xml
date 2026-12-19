@@ -91,4 +91,23 @@
     <string name="local_models_type_reasoning_label">Reasoning</string>
     <string name="local_models_type_embedding_label">Embedding</string>
     <string name="local_models_type_rerank_label">Rerank</string>
+    <string name="local_models_badge_vision">Vision</string>
+    <string name="local_models_add_vision">Add Vision</string>
+    <string name="local_models_vision_size_segment">Vision %1$s</string>
+    <string name="local_models_downloading_stage_main">Downloading model (1/2) %1$s / %2$s</string>
+    <string name="local_models_downloading_stage_vision">Downloading vision encoder (2/2) %1$s / %2$s</string>
+    <string name="local_models_downloading_vision_only">Downloading vision encoder %1$s / %2$s</string>
+    <string name="local_models_projector_title">Vision encoder (mmproj)</string>
+    <string name="local_models_projector_status_ready">Ready</string>
+    <string name="local_models_projector_status_missing">Not set</string>
+    <string name="local_models_projector_hint_with_rec">Text-only right now. Install the matching vision encoder (%1$s) or import a .gguf file.</string>
+    <string name="local_models_projector_hint_manual_only">Text-only right now. Import a matching mmproj .gguf file to enable vision.</string>
+    <string name="local_models_projector_shared_hint">Shares the same vision encoder with %1$s — install once to reuse.</string>
+    <string name="local_models_projector_download_with_size">Install vision encoder (%1$s)</string>
+    <string name="local_models_projector_import">Import .gguf</string>
+    <string name="local_models_projector_replace">Replace .gguf</string>
+    <string name="local_models_projector_unbind_remove">Unbind &amp; remove</string>
+    <string name="local_models_projector_unbind_only">Unbind</string>
+    <string name="local_models_projector_pick_title">Choose vision encoder (mmproj) GGUF</string>
+    <string name="local_models_projector_import_failed">Selected file is not a valid vision encoder (mmproj) GGUF</string>
 </resources>

@@ -48,4 +48,5 @@
     <string name="local_models_recording_model">录音整理模型</string>
     <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="local_models_download_details">%1$s · %2$s · %3$s</string>
+    <string name="local_models_projector_import_failed">所选文件不是有效的视觉编码器（mmproj）GGUF</string>
 </resources>

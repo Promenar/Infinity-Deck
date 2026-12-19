@@ -91,4 +91,23 @@
     <string name="local_models_type_reasoning_label">推理</string>
     <string name="local_models_type_embedding_label">向量</string>
     <string name="local_models_type_rerank_label">重排</string>
+    <string name="local_models_badge_vision">视觉</string>
+    <string name="local_models_add_vision">补装视觉</string>
+    <string name="local_models_vision_size_segment">视觉 %1$s</string>
+    <string name="local_models_downloading_stage_main">正在下载主模型（1/2）%1$s / %2$s</string>
+    <string name="local_models_downloading_stage_vision">正在下载视觉编码器（2/2）%1$s / %2$s</string>
+    <string name="local_models_downloading_vision_only">正在下载视觉编码器 %1$s / %2$s</string>
+    <string name="local_models_projector_title">视觉编码器（mmproj）</string>
+    <string name="local_models_projector_status_ready">已就绪</string>
+    <string name="local_models_projector_status_missing">未配置</string>
+    <string name="local_models_projector_hint_with_rec">当前仅支持纯文本，可一键补装推荐视觉编码器（%1$s）或手动导入 .gguf</string>
+    <string name="local_models_projector_hint_manual_only">当前仅支持纯文本，可手动导入对应架构的 mmproj .gguf 文件开启识图</string>
+    <string name="local_models_projector_shared_hint">与 %1$s 共享同一视觉编码器，安装一次即可复用</string>
+    <string name="local_models_projector_download_with_size">补装推荐视觉编码器（%1$s）</string>
+    <string name="local_models_projector_import">手动导入 .gguf</string>
+    <string name="local_models_projector_replace">更换 .gguf</string>
+    <string name="local_models_projector_unbind_remove">解绑并移除</string>
+    <string name="local_models_projector_unbind_only">解除绑定</string>
+    <string name="local_models_projector_pick_title">选择视觉编码器（mmproj）GGUF 文件</string>
+    <string name="local_models_projector_import_failed">所选文件不是有效的视觉编码器（mmproj）GGUF</string>
 </resources>

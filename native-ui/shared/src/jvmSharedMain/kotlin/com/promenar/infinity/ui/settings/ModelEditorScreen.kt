@@ -828,7 +828,9 @@ internal fun ModelEditorScreen(
             item("capabilities") {
                 val activeLower = activeCaps.mapTo(mutableSetOf()) { it.lowercase() }
                 val selectedSpecs = ModelCapabilitySpecs.filter { it.key in activeLower }
-                val capabilityChoices = modelCapabilityChoices(model.id)
+                val capabilityChoices = modelCapabilityChoices(model.id).let { choices ->
+                    if (isLocalProtocol) choices.filterNot { it.value.equals("vision", ignoreCase = true) } else choices
+                }
                 val capabilitiesTitle = stringResource(Res.string.provider_models_editor_capabilities)
                 InfinitySettingsSection(
                     title = capabilitiesTitle,

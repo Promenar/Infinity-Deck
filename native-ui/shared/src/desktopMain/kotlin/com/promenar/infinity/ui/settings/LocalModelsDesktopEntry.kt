@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.local_models_pick_gguf_title
+import com.promenar.infinity.resources.local_models_projector_pick_title
 import java.awt.EventQueue
 import java.awt.FileDialog
 import java.awt.Frame
@@ -47,11 +48,13 @@ internal fun LocalModelsDesktopEntry(
     val preferredRecordingModel by viewModel.preferredRecordingModel.collectAsState()
     val recommendations by viewModel.recommendations.collectAsState()
     val downloadsState by viewModel.downloadsState.collectAsState()
+    val projectorDownloadsState by viewModel.projectorDownloadsState.collectAsState()
     val isRefreshingCatalog by viewModel.isRefreshingCatalog.collectAsState()
     val testState by viewModel.testState.collectAsState()
 
     val scope = rememberCoroutineScope()
     val pickerTitle = stringResource(Res.string.local_models_pick_gguf_title)
+    val projectorPickerTitle = stringResource(Res.string.local_models_projector_pick_title)
 
     LocalModelsScreenContent(
         availableModels = availableModels,
@@ -101,18 +104,28 @@ internal fun LocalModelsDesktopEntry(
         onClearTestState = viewModel::clearTestState,
         hardwareProfile = viewModel.hardwareProfile,
         isDesktopSurface = true,
+        projectorDownloadsState = projectorDownloadsState,
+        onDownloadProjector = viewModel::downloadProjector,
+        onCancelProjector = viewModel::cancelProjectorDownload,
+        onImportProjector = { targetModel ->
+            scope.launch {
+                val picked = withContext(Dispatchers.IO) { pickDesktopGgufFiles(projectorPickerTitle, multiple = false) }
+                picked.firstOrNull()?.let { file -> viewModel.importProjectorForModel(targetModel, file) }
+            }
+        },
+        onRemoveProjector = viewModel::removeProjectorForModel,
     )
 }
 
-/** 打开 macOS 原生多选文件对话框以导入单文件或多分片 GGUF 模型。 */
-private fun pickDesktopGgufFiles(title: String): List<File> {
+/** 打开 macOS 原生文件对话框以导入单文件、多分片 GGUF 或视觉编码器文件。 */
+private fun pickDesktopGgufFiles(title: String, multiple: Boolean = true): List<File> {
     if (GraphicsEnvironment.isHeadless()) return emptyList()
     var result: Result<List<File>>? = null
     val open = {
         result = runCatching {
             val picker = FileDialog(null as Frame?, title, FileDialog.LOAD)
             try {
-                picker.isMultipleMode = true
+                picker.isMultipleMode = multiple
                 picker.setFilenameFilter { _, name -> name.endsWith(".gguf", ignoreCase = true) }
                 picker.isVisible = true
                 picker.files.filter { it.isFile && it.name.endsWith(".gguf", ignoreCase = true) }
