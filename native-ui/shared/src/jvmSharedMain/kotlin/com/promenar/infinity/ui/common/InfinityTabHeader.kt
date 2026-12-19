@@ -1,10 +1,19 @@
 package com.promenar.infinity.ui.common
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,15 +53,17 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.common_search_placeholder
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * 主标签页（对话、资料、设置）共用的大标题页头。
  *
- * 标题与右侧操作同处一行；传入 [onSearchActiveChange] 时右侧出现搜索按钮，进入搜索后
- * 标题行下方展开搜索框并自动聚焦，返回键或“取消”退出搜索并清空查询。
- * 页头自带状态栏内边距，放在 Scaffold 的 topBar 槽位即可。
+ * 标题与右侧操作同处一行（64dp）；传入 [onSearchActiveChange] 时右侧出现搜索按钮，
+ * 进入搜索后在同一 64dp 顶栏行内从搜索按钮位置原地向左平滑展开输入框与「取消」（+0px 零撑高），
+ * 自动聚焦并在返回键或「取消」时退出搜索并清空查询。
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -69,6 +80,7 @@ fun InfinityTabHeader(
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val animationsEnabled = rememberAnimationsEnabled()
     val exitSearch: () -> Unit = {
         focusManager.clearFocus()
         onQueryChange("")
@@ -85,58 +97,84 @@ fun InfinityTabHeader(
             .then(if (LocalFrostedChromeMaterial.current != null) Modifier else Modifier.background(MaterialTheme.colorScheme.background))
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .padding(start = InfinitySpacing.ScreenHorizontal + InfinitySpacing.XSmall, end = InfinitySpacing.ScreenHorizontal),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InfinityHeaderTitle(
-                text = title,
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-            if (onSearchActiveChange != null && !searchActive) {
-                InfinityIconButton(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = searchPlaceholder,
-                    onClick = { onSearchActiveChange(true) },
-                    variant = InfinityIconButtonVariant.Ghost,
-                    size = InfinityIconButtonSize.Standard,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
-                )
-                Spacer(Modifier.width(InfinitySpacing.XSmall))
-            }
-            actions()
-        }
-        AnimatedVisibility(visible = searchActive) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = InfinitySpacing.ScreenHorizontal, end = InfinitySpacing.XSmall, bottom = InfinitySpacing.Small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                InfinitySearchBar(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    placeholder = searchPlaceholder,
-                    onSearch = { focusManager.clearFocus() },
-                    onEscape = if (onSearchActiveChange != null) exitSearch else null,
+        AnimatedContent(
+            targetState = searchActive && onSearchActiveChange != null,
+            transitionSpec = {
+                if (!animationsEnabled) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (targetState) {
+                    (fadeIn(tween(180)) + expandHorizontally(
+                        expandFrom = Alignment.End,
+                        animationSpec = tween(220, easing = InfinityMotion.EmphasizedDecelerate),
+                    )) togetherWith fadeOut(tween(120))
+                } else {
+                    fadeIn(tween(180)) togetherWith (fadeOut(tween(130)) + shrinkHorizontally(
+                        shrinkTowards = Alignment.End,
+                        animationSpec = tween(180, easing = InfinityMotion.Standard),
+                    ))
+                }
+            },
+            label = "infinity_tab_header_search",
+        ) { searching ->
+            if (searching) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .let { if (searchFieldTag != null) it.testTag(searchFieldTag) else it },
-                    fieldModifier = Modifier.focusRequester(focusRequester),
-                )
-                Spacer(Modifier.width(InfinitySpacing.XSmall))
-                InfinityButton(
-                    text = stringResource(Res.string.common_btn_cancel),
-                    onClick = exitSearch,
-                    variant = InfinityButtonVariant.Subtle,
-                    size = InfinityButtonSize.Compact,
-                )
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = InfinitySpacing.ScreenHorizontal),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                ) {
+                    InfinitySearchBar(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        placeholder = searchPlaceholder,
+                        borderless = true,
+                        onSearch = { focusManager.clearFocus() },
+                        onEscape = exitSearch,
+                        modifier = Modifier
+                            .weight(1f)
+                            .let { if (searchFieldTag != null) it.testTag(searchFieldTag) else it },
+                        fieldModifier = Modifier.focusRequester(focusRequester),
+                    )
+                    InfinityButton(
+                        text = stringResource(Res.string.common_btn_cancel),
+                        onClick = exitSearch,
+                        variant = InfinityButtonVariant.Subtle,
+                        size = InfinityButtonSize.Compact,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .padding(
+                            start = InfinitySpacing.ScreenHorizontal + InfinitySpacing.XSmall,
+                            end = InfinitySpacing.ScreenHorizontal,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    InfinityHeaderTitle(
+                        text = title,
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onSearchActiveChange != null) {
+                        InfinityIconButton(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = searchPlaceholder,
+                            onClick = { onSearchActiveChange(true) },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+                        )
+                        Spacer(Modifier.width(InfinitySpacing.XSmall))
+                    }
+                    actions()
+                }
             }
         }
     }

@@ -245,7 +245,7 @@
     <!-- ============ Hub ============ -->
     <string name="hub_title">&brand;</string>
     <string name="hub_subtitle">Your Agent Team</string>
-    <string name="hub_search_placeholder">Search agents…</string>
+    <string name="hub_search_placeholder">Search chats or agents</string>
     <string name="hub_btn_add_agent">Add Agent</string>
     <string name="hub_empty_title">No Agents Yet</string>
     <string name="hub_dialog_add_title">Add New Agent</string>

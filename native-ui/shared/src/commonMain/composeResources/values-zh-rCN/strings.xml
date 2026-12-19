@@ -240,7 +240,7 @@
     <!-- ============ Hub ============ -->
     <string name="hub_title">&brand;</string>
     <string name="hub_subtitle">你的智能体团队</string>
-    <string name="hub_search_placeholder">搜索智能体…</string>
+    <string name="hub_search_placeholder">搜索会话或助手</string>
     <string name="hub_btn_add_agent">添加智能体</string>
     <string name="hub_empty_title">还没有智能体</string>
     <string name="hub_dialog_add_title">创建新智能体</string>

@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.138.2-beta] - 2026-12-20
+
+- **Android 首页搜索恢复顶栏单行原地展开、全局快速查找废除上滑面板与宪法第一性原理升级**：
+  - **首页「对话」搜索恢复就地原地展开（`+0px` 零撑高）**：解除 `AgentHubScreen` 顶栏 `🔍` 按钮被 `AndroidQuickFinder` 上滑面板劫持的分支；重构 `InfinityTabHeader` 为同一 64dp 顶栏行内水平展开 `InfinitySearchBar(borderless = true)` + 次级「取消」按钮（零纵向撑高，16dp 左右基准线与下方分组卡片严格对齐），下方列表原地实时过滤会话与助手，并同步双语搜索占位文案为「搜索会话或助手 / Search chats or agents」。
+  - **方案 A 梳理 Android 全局快速查找并彻底去除上滑面板**：移除手机竖屏聊天页 `⋮` 溢出菜单中多余的「快速查找」项，保留折叠屏/平板宽屏聊天顶栏入口与全主工作区/会话页通用的外接键盘 `Ctrl+K / Cmd+K` 快捷键（`TouchQuickFind` 解除仅对话态绑定，支持从任意主 Tab 跳转会话）；重构 `AndroidQuickFinder` 为 `QuickFinderOverlayHost`，彻底废除 `InfinityModalSheet` 底部抽屉，宽屏采用顶部居中深色悬浮命令卡，窄屏快捷键采用紧贴状态栏的顶部锚定搜索视图并适配 `imePadding()`。
+  - **视觉与交互宪法升级为第一性原理（`AGENTS.md` §1 + `docs/design-system/DESIGN_SYSTEM.md` v1.7 §1.1）**：确立面向全站所有 UI 组件的「就地优先、最轻载体、逻辑与视口物理自洽」通用约束，防止跨语义套壳弹层或抽屉；新增 `MobileSearchRestraintContractTest` 契约回归锁定全部约束。
+
 ## [0.138.1-beta] - 2026-12-20
 
 - **macOS 桌面端全站右键菜单主题化重构与划词引用等动作补齐（Android + macOS 共享增强）**：

@@ -50,12 +50,12 @@ internal class TouchQuickFind {
     }
 
     fun onKey(event: KeyEvent, shortcuts: List<QuickItem>, activate: (QuickItem) -> Unit): Boolean {
-        if (event.type != KeyEventType.KeyDown || visible || (chat == null && directory == null)) return false
+        if (event.type != KeyEventType.KeyDown || visible) return false
         if ((event.isCtrlPressed || event.isMetaPressed) && event.key == Key.K) {
             visible = true
             return true
         }
-        if (!event.isAltPressed) return false
+        if (!event.isAltPressed || (chat == null && directory == null)) return false
         val keys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven)
         val token = shortcutPanel(keys.indexOf(event.key)) ?: return false
         val item = shortcuts.firstOrNull { it.id == token } ?: return false

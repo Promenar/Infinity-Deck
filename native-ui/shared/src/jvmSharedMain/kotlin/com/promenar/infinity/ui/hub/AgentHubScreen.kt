@@ -122,6 +122,7 @@ import com.promenar.infinity.resources.hub_dialog_label_prompt
 import com.promenar.infinity.resources.hub_dialog_placeholder_select_model
 import com.promenar.infinity.resources.hub_empty_title
 import com.promenar.infinity.resources.hub_new_chat
+import com.promenar.infinity.resources.hub_search_placeholder
 import com.promenar.infinity.resources.hub_section_agents
 import com.promenar.infinity.resources.hub_section_pinned
 import com.promenar.infinity.resources.hub_section_recent
@@ -291,8 +292,9 @@ fun AgentHubScreen(
         )
         val actions = AgentHubScreenActions(
             onSearch = viewModel::updateSearchQuery,
-            onSearchActiveChange = {
-                if (it && finder != null) finder.visible = true else searchActive = it
+            onSearchActiveChange = { active ->
+                searchActive = active
+                if (!active) viewModel.updateSearchQuery("")
             },
             onRequestAdd = { showAddDialog = true },
             onCancelAdd = { showAddDialog = false },
@@ -878,8 +880,9 @@ internal fun AgentHubScreenContent(
                             query = state.searchQuery,
                             onQueryChange = actions.onSearch,
                             onSearchActiveChange = actions.onSearchActiveChange.takeIf {
-                                com.promenar.infinity.ui.common.LocalTouchQuickFind.current != null || state.displayAgents.isNotEmpty()
+                                state.displayAgents.isNotEmpty()
                             },
+                            searchPlaceholder = stringResource(Res.string.hub_search_placeholder),
                             searchFieldTag = UiTags.HUB_SEARCH,
                         ) { create() }
                     }

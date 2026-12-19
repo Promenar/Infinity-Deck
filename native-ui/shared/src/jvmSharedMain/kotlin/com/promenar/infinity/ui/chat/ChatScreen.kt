@@ -4004,14 +4004,6 @@ internal fun ChatTopBar(
                     onDismissRequest = { showMenu = false },
                     minWidth = 190.dp,
                 ) {
-                    if (finder != null && !com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current) {
-                        InfinityMenuItem(
-                            text = { Text(inspectorWords("快速查找", "Quick find")) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                            modifier = Modifier.testTag("chat_quick_find"),
-                            onClick = { showMenu = false; finder.visible = true },
-                        )
-                    }
                     InfinityMenuItem(
                         leadingIcon = {
                             Icon(

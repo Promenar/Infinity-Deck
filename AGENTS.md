@@ -6,10 +6,10 @@
 
 本项目唯一权威视觉规范为 **[视觉与交互宪法（DESIGN_SYSTEM.md）](docs/design-system/DESIGN_SYSTEM.md)**（总入口与交互式 VI 大卡、特效参考实现库见 [docs/design-system/README.md](docs/design-system/README.md)）。凡涉及任何界面设计、原型制作、文案编写或组件实现，以下硬约束优先于一切局部习惯，**双端（Android / macOS）与评审原型同步验收**：
 
-- **选择器容器克制阶梯（严禁越级，严禁弹层套弹层）**：
-  - 二态开关用 `SettingsToggle`；2–3 个极短高频互斥项优先原地 `InfinitySegmentedControl`；
-  - **2–7 项闭合单选枚举**（无搜索、无长表滚动、无实时预览、点选即生效关闭）**强制使用 `InfinityDropdownMenu` + `InfinityMenuItem`**，锚定在触发控件或行尾，**紧贴入口展开（零脱节空隙）**，行尾配 `Icons.Rounded.ExpandMore`（`⌄`）；**严禁升格为 `InfinityBottomSheet` / `InfinitySingleChoiceSheet` / 上浮面板或模态弹窗**；
-  - `InfinityBottomSheet` 仅允许用于 ≥ 8 项/动态列表（需搜索或滚动）、多选集合、滑块/表单/动效预览或需二次确认的富交互场景；**严禁在 `InfinityBottomSheet` 内再弹第二层 `InfinityBottomSheet`**；
+- **容器与交互组件第一性原理（就地优先、最轻载体、逻辑与视口物理自洽；适用于全站所有 UI 组件）**：
+  - 选择任何容器或交互原语前，必须先判断当前页面既有空间与控件是否已能自然承接：**能原地内联就绝不新开层**，严禁因现成组件顺手就跨语义套壳（例如把页面搜索塞进上滑面板、把轻量单选升格为抽屉、把单步提示做成模态框、把局部信息摊成整页）；
+  - 载体形态必须与内容语义、输入方式及视口物理规律自洽：**列表页搜索/筛选须就地从顶栏搜索按钮原地单行展开输入框（`+0px`）并原位过滤列表**；跨页全局快速查找须采用与顶部输入和底部键盘物理方向一致的**顶部锚定浮层或顶部居中命令浮窗**，严禁使用自下而上的上滑面板；
+  - **选择器容器克制阶梯（严禁越级，严禁弹层套弹层）**：二态开关用 `SettingsToggle`；2–3 个极短高频互斥项优先原地 `InfinitySegmentedControl`；**2–7 项闭合单选枚举**（无搜索、无长表滚动、无实时预览、点选即生效关闭）**强制使用 `InfinityDropdownMenu` + `InfinityMenuItem`**，锚定在触发控件或行尾，**紧贴入口展开（零脱节空隙）**，行尾配 `Icons.Rounded.ExpandMore`（`⌄`）；`InfinityBottomSheet` 仅允许用于 ≥ 8 项/动态列表（需搜索或滚动的选择器）、多选集合、滑块/表单/动效预览或需二次确认的富交互场景，且**严禁在 `InfinityBottomSheet` 内再弹第二层 `InfinityBottomSheet`**；
   - 行尾箭头语义严格绑定：`⌄`（`ExpandMore`）表示原地展开下拉选单，`>`（`ChevronRight`）仅用于压栈跳转子页或打开合法富弹层。
 - **UI 文案极端克制与零散落说明铁律**：
   - **禁止到处乱怼散落的解释性小灰字与冗余脚注**：凡列表项标题、单行副标题、开关状态或控件图标已清楚表达语义的，分组 `footer` **默认留空（`null`）**，严禁在双行设置项下方再补一行重复解释、操作教导或防呆废话；
@@ -105,4 +105,4 @@
   4. **治理闭环**：同步 `.agent/registry.md` 的最新公开发行版、Actions 运行号与官网部署链接，按 HLG 追加交接记录并在 `.agent/` 提交推送。完整构建与发布细节见 [docs/distribution-builds.md](docs/distribution-builds.md)。
 
 ---
-*规范更新于 2026-12-19。请每次开启新会话时首先阅读本文件（尤其是第 1 节视觉与交互宪法），并检查 `.agent/handover.md` 的 Next Steps！*
+*规范更新于 2026-12-20。请每次开启新会话时首先阅读本文件（尤其是第 1 节视觉与交互宪法），并检查 `.agent/handover.md` 的 Next Steps！*
