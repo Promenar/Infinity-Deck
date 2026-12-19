@@ -45,6 +45,7 @@ import com.promenar.infinity.data.tailnet.TailnetConnector
 import com.promenar.infinity.data.tailnet.TailnetPhase
 import com.promenar.infinity.data.tailnet.TailnetState
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.TheaterPaneTarget
@@ -108,12 +109,13 @@ internal class DesktopTheaterRuntimeHost(
     private val defaultModelStore get() = graph.theaterRuntime.defaultModels
 
     private fun freezeEmbeddingRoute(): TheaterEmbeddingRoute? {
-        val modelId = graph.providerManager.embeddingModelId.value.takeIf(String::isNotBlank) ?: return null
+        val modelId = graph.providerManager.embeddingModelId.value.takeIf(String::isNotBlank)
         val modelKey = graph.wave3.embeddingSpaceKey() ?: return null
         val client = EmbeddingClient(
             "", "", httpClient = embeddingHttp ?: ownedEmbeddingHttp.value,
-            modelRouteResolver = { graph.providerRouter.requireModelRoute(modelId) },
-            allowLocalFallback = false,
+            localEngine = if (AppBuildInfo.localInferenceAvailable) graph.localInferenceEngine else null,
+            modelRouteResolver = modelId?.let { id -> { graph.providerRouter.requireModelRoute(id) } },
+            allowLocalFallback = modelId.isNullOrBlank(),
         ).frozenForIndex()
         if (client.vectorSpaceKey() != modelKey) return null
         val generation = client.localModelGeneration()
@@ -156,13 +158,13 @@ internal class DesktopTheaterRuntimeHost(
                 legacyModelId = settingsPreferences.getString("default_model", null),
                 summaryModelId = manager.summaryModelId.value,
                 mainConfiguredModelId = manager::getMainConfiguredModelId,
-                providerModels = manager.providerModels.value,
+                providerModels = graph.currentProviderModelsWithLocal(),
             ) { id -> graph.providerRouter.resolve(id) is ProviderResolution.Success }
         },
-        localProviderFactory = { _ -> error("当前桌面端剧场暂未启用本地推理模型，请选择云端聊天模型") },
+        localProviderFactory = graph::createLocalLlmProvider,
         tailnetGate = TailnetConnectGate(DesktopDirectTailnetConnector),
         contextLength = { id ->
-            graph.providerManager.providerModels.value.firstOrNull { it.id == id }?.contextLength
+            graph.currentProviderModelsWithLocal().firstOrNull { it.id == id }?.contextLength
         },
     )
 
@@ -257,6 +259,7 @@ internal class DesktopTheaterRuntimeHost(
                 graph.providerManager.providers,
                 graph.providerManager.providerModels,
                 graph.providerManager.embeddingModelId,
+                graph.localModelOverrideStore.overrides,
             ).collect {
                 providerConfigVersion.value += 1L
             }

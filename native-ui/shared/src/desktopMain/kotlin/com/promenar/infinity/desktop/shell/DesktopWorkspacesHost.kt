@@ -163,13 +163,14 @@ fun DesktopRecordingHost(
     incomingRevision: Int = 0,
     onBack: () -> Unit = {},
     onOpenDefaultModels: () -> Unit = {},
+    onOpenLocalModels: () -> Unit = onOpenDefaultModels,
 ) {
     val noticeController = LocalInfinityNoticeController.current
     RecordingDesktopEntry(
         runtime = graph.recordingRuntime,
         onBack = onBack,
         onQuickModels = onOpenDefaultModels,
-        onLocalModels = onOpenDefaultModels,
+        onLocalModels = onOpenLocalModels,
         incomingDocument = incomingDocumentId,
         incomingRevision = incomingRevision,
         onNotice = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message) },

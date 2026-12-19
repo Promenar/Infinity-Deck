@@ -157,7 +157,7 @@ private suspend fun estimateDesktopContextUsage(
     val conversationTokens = session.messages.sumOf { msg ->
         ApproximateTokenEstimator.estimate(msg.contentForModel())
     }
-    val modelContext = graph.providerManager.providerModels.value
+    val modelContext = graph.currentProviderModelsWithLocal()
         .firstOrNull { it.id == session.modelId }
         ?.contextLength
         ?.takeIf { it > 0 }
@@ -186,7 +186,7 @@ private suspend fun estimateDesktopDraftBudget(
             documents,
         )
     val modelId = session.modelId.orEmpty()
-    val modelContext = graph.providerManager.providerModels.value
+    val modelContext = graph.currentProviderModelsWithLocal()
         .firstOrNull { it.id == modelId }
         ?.contextLength
         ?.takeIf { it > 0 }
@@ -350,7 +350,7 @@ internal fun createDesktopChatViewModel(
         providerRequestRouter = graph.providerRouter,
         configResolver = configResolver,
         providerResolutionDispatcher = Dispatchers.IO,
-        localLlmProviderFactory = { error("当前桌面端未启用本地 GGUF 模型推理") },
+        localLlmProviderFactory = graph::createLocalLlmProvider,
         memoryManager = wave3.memoryManager,
         kgProvider = wave3.kgProvider,
         skillRegistry = graph.skillRegistry,

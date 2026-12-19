@@ -23,7 +23,9 @@ import com.promenar.infinity.data.workspace.CreateFolderResult
 import com.promenar.infinity.data.workspace.FolderNameError
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.WorkspaceFolder
+import com.promenar.infinity.data.local.inference.LocalSessionModelBridge
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.ui.browser.DefaultDesktopAgentBrowserHost
@@ -169,8 +171,13 @@ fun DesktopChatRoute(
             subagentApprovalBroker = runtimeOverrides.subagentApprovalBroker ?: graph.wave2S2.subagentApprovals,
             themePreferencesFlow = themePreferenceStore.state,
             providerManager = graph.providerManager,
-            rememberActiveLocalModel = { null },
-            localRuntimeProviderDisplayName = null,
+            rememberActiveLocalModel = { rememberDesktopActiveLocalModelInfo(graph) },
+            rememberVisibleLocalModels = { rememberDesktopVisibleLocalModels(graph) },
+            localRuntimeProviderDisplayName = if (AppBuildInfo.localInferenceAvailable) {
+                LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_ID to LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_NAME
+            } else {
+                null
+            },
             readAloudBackend = { readAloudBackend.value },
             chatInspectorPreferenceStore = inspectorPreferenceStore,
             gitStatusCache = graph.gitStatusCache,

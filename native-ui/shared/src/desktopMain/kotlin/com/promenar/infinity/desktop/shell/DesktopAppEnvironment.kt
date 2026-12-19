@@ -372,6 +372,7 @@ fun ProvideDesktopAppEnvironment(
             LocalFileManagerRemoteActions provides fileManagerRemoteActions,
             LocalProductionPanelRuntimeHost provides productionPanelHost,
             LocalDesktopLibraryRuntime provides libraryRuntime,
+            com.promenar.infinity.ui.chat.LocalDesktopSessionSettingsGraph provides graph,
             LocalDesktopReadAloudCacheDir provides graph.paths.cachesDir,
             LocalDesktopWindowTitle provides windowTitle,
             com.promenar.infinity.ui.common.LocalInfinityInspectorResize provides inspectorResizeController,

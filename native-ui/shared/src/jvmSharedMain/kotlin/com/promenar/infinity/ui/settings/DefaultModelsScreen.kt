@@ -38,6 +38,7 @@ import com.promenar.infinity.resources.settings_default_models
 import com.promenar.infinity.resources.settings_default_text_section
 import com.promenar.infinity.resources.settings_model_embedding
 import com.promenar.infinity.resources.settings_model_image
+import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 import com.promenar.infinity.resources.settings_model_quick_description
 import com.promenar.infinity.resources.settings_model_rerank
 import com.promenar.infinity.resources.settings_model_summary
@@ -80,7 +81,8 @@ fun DefaultModelsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToMediaModels: (() -> Unit)? = null,
 ) {
-    val allModels by viewModel.providerModels.collectAsState()
+    val persistedModels by viewModel.providerModels.collectAsState()
+    val allModels = rememberMergedProviderModels(persistedModels)
     val summaryModelId by viewModel.summaryModelId.collectAsState()
     val embeddingModelId by viewModel.embeddingModelId.collectAsState()
     val rerankModelId by viewModel.rerankModelId.collectAsState()

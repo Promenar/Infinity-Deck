@@ -136,6 +136,8 @@ fun ProviderListScreen(
     onEditProvider: (String) -> Unit,
     onProviderModels: (String) -> Unit,
     tailnetProviderIds: Set<String> = emptySet(),
+    localEntry: ProviderLocalEntryState? = null,
+    onOpenLocalModels: () -> Unit = {},
 ) {
     val providers by viewModel.providers.collectAsState()
     val unsupportedProviders by viewModel.unsupportedProviders.collectAsState()
@@ -153,6 +155,8 @@ fun ProviderListScreen(
         onEditProvider = onEditProvider,
         onProviderModels = onProviderModels,
         onDeleteProvider = viewModel::deleteProvider,
+        localEntry = localEntry,
+        onOpenLocalModels = onOpenLocalModels,
     )
 }
 
@@ -217,9 +221,10 @@ internal fun ProviderListScreenHost(
     }
 }
 
-internal data class ProviderLocalEntryState(
+data class ProviderLocalEntryState(
     val installedCount: Int = 0,
     val enabledCount: Int = 0,
+    val engineLabel: String = "llama.cpp",
 )
 
 internal data class ProviderListScreenState(
@@ -460,7 +465,7 @@ private fun LocalInferenceProviderCard(
         )
         InfinityMetaLine(
             segments = listOf(
-                "llama.cpp",
+                entry.engineLabel,
                 stringResource(Res.string.provider_local_installed_count, entry.installedCount),
                 stringResource(Res.string.provider_local_enabled_count, entry.enabledCount),
             ),

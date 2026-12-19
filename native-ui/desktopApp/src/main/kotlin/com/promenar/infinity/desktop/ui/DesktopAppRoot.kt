@@ -672,6 +672,9 @@ internal fun DesktopAppRoot(
                                         onOpenDefaultModels = {
                                             dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
                                         },
+                                        onOpenLocalModels = {
+                                            dispatchSecondaryRoute(NavDestinations.LOCAL_MODELS)
+                                        },
                                     )
                                 }
                             }

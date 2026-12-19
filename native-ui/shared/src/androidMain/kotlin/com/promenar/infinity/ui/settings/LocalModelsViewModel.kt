@@ -27,14 +27,6 @@ import com.promenar.infinity.R
 import kotlinx.coroutines.launch
 import java.io.File
 
-internal data class LocalModelTestState(
-    val fileName: String,
-    val running: Boolean = false,
-    val success: Boolean = false,
-    val latencyMs: Long? = null,
-    val message: String = "",
-)
-
 class LocalModelsViewModel internal constructor(
     application: Application,
     private val ioDispatcher: CoroutineDispatcher,

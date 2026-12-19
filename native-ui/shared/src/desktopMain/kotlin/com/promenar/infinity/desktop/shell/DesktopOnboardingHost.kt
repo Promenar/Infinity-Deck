@@ -18,6 +18,7 @@ import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.WebDavAuthRecordCodec
 import com.promenar.infinity.data.sync.engine.SyncSessionState
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.onboarding.OnboardingLanguageSelectionCoordinator
 import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.onboarding.isSuccessfulOnboardingAssistant
@@ -125,7 +126,7 @@ fun DesktopOnboardingHost(
             noticeController?.show(InfinityNoticeSeverity.SUCCESS, "数据已从备份恢复完成")
             onCompleteToMain()
         },
-        localInferenceAvailable = false,
+        localInferenceAvailable = AppBuildInfo.localInferenceAvailable,
         builtInProxyRunning = false,
         linuxSummary = null,
         linuxSlot = null,

@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -32,6 +33,7 @@ import com.promenar.infinity.data.remote.mcp.McpEndpointPolicy
 import com.promenar.infinity.data.skills.AgentSkillStore
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.desktop.DesktopKeepAliveSnapshot
+import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.generation.DEFAULT_STREAM_RETRY_LIMIT
 import com.promenar.infinity.domain.generation.MAX_STREAM_RETRY_LIMIT
 import com.promenar.infinity.domain.generation.STREAM_RETRY_LIMIT_KEY
@@ -75,6 +77,9 @@ import com.promenar.infinity.resources.production_tool_update
 import com.promenar.infinity.resources.production_tool_update_desc
 import com.promenar.infinity.resources.settings_default_user_name
 import com.promenar.infinity.resources.desktop_mcp_chrome_desc
+import com.promenar.infinity.resources.local_models_desktop_settings_enabled
+import com.promenar.infinity.resources.local_models_desktop_settings_off
+import com.promenar.infinity.resources.local_models_desktop_settings_ready
 import com.promenar.infinity.resources.skill_agent_task
 import com.promenar.infinity.resources.skill_agent_task_desc
 import com.promenar.infinity.resources.skill_calculator
@@ -153,6 +158,7 @@ import com.promenar.infinity.resources.theater_tool_query_desc
 import com.promenar.infinity.resources.theater_tool_room
 import com.promenar.infinity.resources.theater_tool_room_desc
 import com.promenar.infinity.ui.MainTabsState
+import com.promenar.infinity.ui.chat.rememberDesktopLocalInferenceEnabled
 import com.promenar.infinity.ui.chat.manager.registry.McpSyncResult
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
@@ -182,12 +188,14 @@ import com.promenar.infinity.ui.settings.DefaultModelsScreen
 import com.promenar.infinity.ui.settings.DesktopKeepAliveSettingsSection
 import com.promenar.infinity.ui.settings.DesktopSandboxSettingsScreen
 import com.promenar.infinity.ui.settings.DesktopSshSettingsScreen
+import com.promenar.infinity.ui.settings.LocalModelsDesktopEntry
 import com.promenar.infinity.ui.settings.McpServerConfigError
 import com.promenar.infinity.ui.settings.McpServerEntry
 import com.promenar.infinity.ui.settings.MediaSettingsRoutes
 import com.promenar.infinity.ui.settings.NetworkAccessSettingsScreen
 import com.promenar.infinity.ui.settings.ProviderFormScreen
 import com.promenar.infinity.ui.settings.ProviderListScreen
+import com.promenar.infinity.ui.settings.ProviderLocalEntryState
 import com.promenar.infinity.ui.settings.ProviderModelsScreen
 import com.promenar.infinity.ui.settings.ProviderSettingsViewModel
 import com.promenar.infinity.ui.settings.SearchConfigViewModel
@@ -235,7 +243,7 @@ private const val SETTINGS_HOME_ROUTE = "desktop_settings_home"
  * macOS 桌面端「设置（Tab 4）」生产总装宿主：
  * 宽屏渲染真实 [SettingsTwoPane]（左侧 [UserSettingsHomeScreen] + 右侧全部共享二级设置路由），
  * 窄窗口自动退化为单列 [InfinityPageNavHost]；
- * 彻底隐藏 macOS 永久排除项（Linux / Termux / Tailscale / 内置代理 / 本地 GGUF / 桌宠），不留任何死入口。
+ * 彻底隐藏 macOS 永久排除项（Linux / Termux / Tailscale / 内置代理 / 桌宠），不留任何死入口。
  */
 @Composable
 fun DesktopSettingsHost(
@@ -360,6 +368,37 @@ fun DesktopSettingsHost(
     val sshHostCount by remember(graph) {
         graph.sshHostStore.observeHosts().map { it.size }
     }.collectAsState(initial = null)
+    val localEngineEnabled = rememberDesktopLocalInferenceEnabled(graph)
+    val localOverrides by graph.localModelOverrideStore.overrides.collectAsStateWithLifecycle()
+    val initialLocalEntry = remember(localEngineEnabled) {
+        if (AppBuildInfo.localInferenceAvailable && localEngineEnabled) {
+            ProviderLocalEntryState(engineLabel = "llama.cpp Metal")
+        } else {
+            null
+        }
+    }
+    val localProviderEntry by produceState(initialValue = initialLocalEntry, graph, localEngineEnabled, localOverrides) {
+        if (!AppBuildInfo.localInferenceAvailable || !localEngineEnabled) {
+            value = null
+            return@produceState
+        }
+        val stored = withContext(Dispatchers.IO) {
+            runCatching { graph.localModelStorage.listModelsSnapshot() }.getOrDefault(emptyList())
+        }
+        val enabledCount = stored.count { (localOverrides[it.fileName]?.enabled ?: true) }
+        value = ProviderLocalEntryState(
+            installedCount = stored.size,
+            enabledCount = enabledCount,
+            engineLabel = "llama.cpp Metal",
+        )
+    }
+    val localInferenceSubtitle = when {
+        !AppBuildInfo.localInferenceAvailable -> null
+        !localEngineEnabled -> stringResource(Res.string.local_models_desktop_settings_off)
+        (localProviderEntry?.enabledCount ?: 0) > 0 ->
+            stringResource(Res.string.local_models_desktop_settings_enabled, localProviderEntry?.enabledCount ?: 0)
+        else -> stringResource(Res.string.local_models_desktop_settings_ready)
+    }
 
     val handleCheckUpdate: suspend (String) -> AppUpdateUiState = remember(graph) {
         { currentVersion ->
@@ -485,6 +524,7 @@ fun DesktopSettingsHost(
             skillCatalogViewModel = skillCatalogViewModel,
             skillStoreViewModel = skillStoreViewModel,
             searchConfigViewModel = searchConfigViewModel,
+            localProviderEntry = localProviderEntry,
             onOpenLibraryMemory = onOpenLibraryMemory,
             onOpenSession = onOpenSession,
             onNotify = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message) },
@@ -524,6 +564,7 @@ fun DesktopSettingsHost(
                             mcpServerCount = mcpServers.size,
                             keychainCount = keychainCount,
                             sshHostCount = sshHostCount,
+                            localInferenceSubtitle = localInferenceSubtitle,
                             onCheckUpdate = handleCheckUpdate,
                             onExportDiagnostics = handleExportDiagnostics,
                         )
@@ -551,6 +592,7 @@ fun DesktopSettingsHost(
                         mcpServerCount = mcpServers.size,
                         keychainCount = keychainCount,
                         sshHostCount = sshHostCount,
+                        localInferenceSubtitle = localInferenceSubtitle,
                         onCheckUpdate = handleCheckUpdate,
                         onExportDiagnostics = handleExportDiagnostics,
                     )
@@ -571,6 +613,7 @@ private val DESKTOP_VALID_SETTINGS_ROOTS = setOf(
     NavDestinations.THEME_CONFIG,
     NavDestinations.PROVIDER_LIST,
     NavDestinations.DEFAULT_MODELS,
+    NavDestinations.LOCAL_MODELS,
     NavDestinations.COMFY_HUB,
     NavDestinations.RECORDING_SETTINGS,
     NavDestinations.AGENT_BUDGET,
@@ -607,6 +650,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
     skillCatalogViewModel: SkillCatalogViewModel,
     skillStoreViewModel: SkillStoreViewModel,
     searchConfigViewModel: SearchConfigViewModel,
+    localProviderEntry: ProviderLocalEntryState?,
     onOpenLibraryMemory: () -> Unit,
     onOpenSession: (String) -> Unit,
     onNotify: (String) -> Unit,
@@ -641,6 +685,8 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
                 onAddProvider = { navigator.open(NavDestinations.providerForm()) },
                 onEditProvider = { providerId -> navigator.open(NavDestinations.providerForm(providerId)) },
                 onProviderModels = { providerId -> navigator.open(NavDestinations.providerModels(providerId)) },
+                localEntry = localProviderEntry,
+                onOpenLocalModels = { navigator.open(NavDestinations.LOCAL_MODELS) },
             )
         }
     }
@@ -667,7 +713,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
                         navigator.back()
                     }
                 },
-                localInferenceAvailable = false,
+                localInferenceAvailable = AppBuildInfo.localInferenceAvailable,
                 onSave = { protocolType, baseUrl, credential, model, name, _ ->
                     saveSharedProviderConfiguration(
                         providerManager = graph.providerManager,
@@ -713,6 +759,15 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
                 viewModel = providerViewModel,
                 onNavigateBack = { navigator.back() },
                 onNavigateToMediaModels = { navigator.open(MediaSettingsRoutes.MODELS) },
+            )
+        }
+    }
+
+    composablePage(NavDestinations.LOCAL_MODELS) { entry ->
+        navigator.Page(entry) {
+            LocalModelsDesktopEntry(
+                graph = graph,
+                onNavigateBack = { navigator.back() },
             )
         }
     }
@@ -998,7 +1053,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
                 runtime = graph.recordingRuntime,
                 onBack = { navigator.back() },
                 onQuickModels = { navigator.open(NavDestinations.DEFAULT_MODELS) },
-                onLocalModels = { navigator.open(NavDestinations.DEFAULT_MODELS) },
+                onLocalModels = { navigator.open(NavDestinations.LOCAL_MODELS) },
             )
         }
     }

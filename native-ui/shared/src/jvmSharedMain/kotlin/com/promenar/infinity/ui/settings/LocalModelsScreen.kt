@@ -1,10 +1,5 @@
 package com.promenar.infinity.ui.settings
 
-import android.app.Application
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -46,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,17 +51,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.promenar.infinity.R
+import com.promenar.infinity.data.local.inference.BackendType
+import com.promenar.infinity.data.local.inference.LocalHardwareSnapshot
 import com.promenar.infinity.data.local.inference.LocalModelOverride
 import com.promenar.infinity.data.local.inference.LocalModelRevision
 import com.promenar.infinity.data.local.inference.ModelDownloader
@@ -76,13 +67,17 @@ import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.data.local.inference.SlotType
 import com.promenar.infinity.data.local.inference.StoredModel
 import com.promenar.infinity.data.local.inference.buildLocalModelInfo
+import com.promenar.infinity.data.model.catalog.LocalModelBadge
+import com.promenar.infinity.data.model.catalog.LocalModelPlatform
 import com.promenar.infinity.data.model.catalog.LocalModelPurpose
 import com.promenar.infinity.data.model.catalog.LocalModelRecommendation
 import com.promenar.infinity.data.model.catalog.LocalModelTier
+import com.promenar.infinity.data.model.catalog.orderedRecommendationsForPlatform
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.local_model_editor_delete_file
 import com.promenar.infinity.resources.local_model_editor_file_info
 import com.promenar.infinity.resources.local_model_editor_pin_recording
@@ -91,6 +86,74 @@ import com.promenar.infinity.resources.local_model_editor_section_local
 import com.promenar.infinity.resources.local_model_editor_test_failed
 import com.promenar.infinity.resources.local_model_editor_test_ok
 import com.promenar.infinity.resources.local_model_editor_testing
+import com.promenar.infinity.resources.local_models_auto_load_on_startup
+import com.promenar.infinity.resources.local_models_auto_load_on_startup_off
+import com.promenar.infinity.resources.local_models_auto_load_on_startup_on
+import com.promenar.infinity.resources.local_models_available_models
+import com.promenar.infinity.resources.local_models_backend_cpu
+import com.promenar.infinity.resources.local_models_backend_gpu
+import com.promenar.infinity.resources.local_models_backend_metal_detail
+import com.promenar.infinity.resources.local_models_badge_flagship
+import com.promenar.infinity.resources.local_models_badge_installed
+import com.promenar.infinity.resources.local_models_badge_light
+import com.promenar.infinity.resources.local_models_badge_loaded
+import com.promenar.infinity.resources.local_models_badge_metal_loaded
+import com.promenar.infinity.resources.local_models_badge_moe
+import com.promenar.infinity.resources.local_models_badge_recommended
+import com.promenar.infinity.resources.local_models_badge_uncensored
+import com.promenar.infinity.resources.local_models_catalog_badge
+import com.promenar.infinity.resources.local_models_desktop_installed_footer
+import com.promenar.infinity.resources.local_models_desktop_recommended_footer
+import com.promenar.infinity.resources.local_models_download
+import com.promenar.infinity.resources.local_models_download_details
+import com.promenar.infinity.resources.local_models_downloading
+import com.promenar.infinity.resources.local_models_downloading_progress
+import com.promenar.infinity.resources.local_models_empty_library
+import com.promenar.infinity.resources.local_models_enable_engine
+import com.promenar.infinity.resources.local_models_engine_disabled
+import com.promenar.infinity.resources.local_models_engine_on_demand_footer
+import com.promenar.infinity.resources.local_models_filter_all
+import com.promenar.infinity.resources.local_models_filter_chat
+import com.promenar.infinity.resources.local_models_filter_embedding
+import com.promenar.infinity.resources.local_models_filter_rerank
+import com.promenar.infinity.resources.local_models_import
+import com.promenar.infinity.resources.local_models_import_gguf
+import com.promenar.infinity.resources.local_models_import_short
+import com.promenar.infinity.resources.local_models_importing
+import com.promenar.infinity.resources.local_models_inference
+import com.promenar.infinity.resources.local_models_load_failed
+import com.promenar.infinity.resources.local_models_loaded
+import com.promenar.infinity.resources.local_models_locked
+import com.promenar.infinity.resources.local_models_no_compatible
+import com.promenar.infinity.resources.local_models_progress
+import com.promenar.infinity.resources.local_models_ram_hint
+import com.promenar.infinity.resources.local_models_ram_min_segment
+import com.promenar.infinity.resources.local_models_recording_pinned
+import com.promenar.infinity.resources.local_models_refresh_catalog
+import com.promenar.infinity.resources.local_models_saved_status
+import com.promenar.infinity.resources.local_models_section_installed
+import com.promenar.infinity.resources.local_models_section_installed_footer
+import com.promenar.infinity.resources.local_models_section_recommended
+import com.promenar.infinity.resources.local_models_section_recommended_footer
+import com.promenar.infinity.resources.local_models_section_slots
+import com.promenar.infinity.resources.local_models_shard_count
+import com.promenar.infinity.resources.local_models_show_library
+import com.promenar.infinity.resources.local_models_slot_actions
+import com.promenar.infinity.resources.local_models_slot_chat_title
+import com.promenar.infinity.resources.local_models_slot_chat_unassigned
+import com.promenar.infinity.resources.local_models_slot_embedding_title
+import com.promenar.infinity.resources.local_models_slot_embedding_unassigned
+import com.promenar.infinity.resources.local_models_slot_rerank_title
+import com.promenar.infinity.resources.local_models_slot_rerank_unassigned
+import com.promenar.infinity.resources.local_models_title
+import com.promenar.infinity.resources.local_models_type_chat_label
+import com.promenar.infinity.resources.local_models_type_embedding_label
+import com.promenar.infinity.resources.local_models_type_reasoning_label
+import com.promenar.infinity.resources.local_models_type_rerank_label
+import com.promenar.infinity.resources.local_models_unassigned
+import com.promenar.infinity.resources.local_models_unload
+import com.promenar.infinity.resources.local_models_unpin
+import com.promenar.infinity.resources.shared_loading
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
@@ -125,94 +188,26 @@ import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import java.io.File
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource as composeStringResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
-private enum class LocalRecommendedFilter(@param:StringRes val labelRes: Int) {
-    ALL(R.string.local_models_filter_all),
-    CHAT(R.string.local_models_filter_chat),
-    EMBEDDING(R.string.local_models_filter_embedding),
-    RERANK(R.string.local_models_filter_rerank),
-}
+internal data class LocalModelTestState(
+    val fileName: String,
+    val running: Boolean = false,
+    val success: Boolean = false,
+    val latencyMs: Long? = null,
+    val message: String = "",
+)
 
-@Composable
-fun LocalModelsScreen(
-    onNavigateBack: () -> Unit,
-    viewModel: LocalModelsViewModel = viewModel(
-        // 折叠时设置页会在两个导航宿主之间迁移，下载与导入交给 Activity 持有。
-        viewModelStoreOwner = LocalActivity.current as ViewModelStoreOwner,
-        factory = LocalModelsViewModel.factory(LocalContext.current.applicationContext as Application),
-    ),
-) {
-    val availableModels by viewModel.availableModels.collectAsState()
-    val modelsLoaded by viewModel.modelsLoaded.collectAsState()
-    val engineEnabled by viewModel.isEngineEnabled.collectAsState()
-    val autoLoadOnStartup by viewModel.autoLoadOnStartup.collectAsState()
-    val mainSlot by viewModel.mainSlot.collectAsState()
-    val embeddingSlot by viewModel.embeddingSlot.collectAsState()
-    val rerankSlot by viewModel.rerankSlot.collectAsState()
-    val isImporting by viewModel.isImporting.collectAsState()
-    val pinned by viewModel.pinnedRevision.collectAsState()
-    val savedSlotPaths by viewModel.savedSlotPaths.collectAsState()
-    val modelError by viewModel.modelError.collectAsState()
-    val download by viewModel.downloadState.collectAsState()
-    val overrides by viewModel.overrides.collectAsState()
-    val preferredRecordingModel by viewModel.preferredRecordingModel.collectAsState()
-    val recommendations by viewModel.recommendations.collectAsState()
-    val downloadsState by viewModel.downloadsState.collectAsState()
-    val isRefreshingCatalog by viewModel.isRefreshingCatalog.collectAsState()
-    val testState by viewModel.testState.collectAsState()
-
-    val ggufPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) viewModel.importModel(uri)
-    }
-
-    LocalModelsScreenContent(
-        availableModels = availableModels,
-        engineEnabled = engineEnabled,
-        autoLoadOnStartup = autoLoadOnStartup,
-        mainSlot = mainSlot,
-        embeddingSlot = embeddingSlot,
-        rerankSlot = rerankSlot,
-        isImporting = isImporting,
-        gpuAvailable = viewModel.gpuAvailable,
-        onNavigateBack = onNavigateBack,
-        onImport = { ggufPickerLauncher.launch(arrayOf("*/*")) },
-        onInstall = viewModel::installRecordingModel,
-        onCancelInstall = viewModel::cancelDownload,
-        onTogglePin = viewModel::toggleRevision,
-        pinned = pinned,
-        modelError = modelError,
-        downloadProgress = download?.takeIf { it.isDownloading && it.totalBytes > 0 }
-            ?.let { (it.downloadedBytes * 100 / it.totalBytes).toInt() },
-        onEngineEnabledChange = viewModel::setEngineEnabled,
-        onAutoLoadOnStartupChange = viewModel::setAutoLoadOnStartup,
-        onLoadModel = viewModel::loadModel,
-        onUnloadModel = viewModel::unloadModel,
-        onDeleteModel = viewModel::deleteModel,
-        formatFileSize = viewModel::formatFileSize,
-        savedSlotPaths = savedSlotPaths,
-        modelsLoaded = modelsLoaded,
-        overrides = overrides,
-        preferredRecordingModel = preferredRecordingModel,
-        recommendations = recommendations,
-        downloadsState = downloadsState,
-        isRefreshingCatalog = isRefreshingCatalog,
-        testState = testState,
-        onDownloadRecommendation = viewModel::downloadRecommendation,
-        onCancelRecommendation = viewModel::cancelRecommendationDownload,
-        onRefreshCatalog = viewModel::refreshCatalog,
-        onSetModelEnabled = viewModel::setModelEnabled,
-        onUpdateOverride = viewModel::updateModelOverride,
-        onSetPreferredRecordingModel = viewModel::setPreferredRecordingModel,
-        onTestModel = viewModel::testLocalModel,
-        onCancelTestModel = viewModel::cancelTestLocalModel,
-        onClearTestState = viewModel::clearTestState,
-    )
+private enum class LocalRecommendedFilter(val labelRes: StringResource) {
+    ALL(Res.string.local_models_filter_all),
+    CHAT(Res.string.local_models_filter_chat),
+    EMBEDDING(Res.string.local_models_filter_embedding),
+    RERANK(Res.string.local_models_filter_rerank),
 }
 
 @Composable
@@ -237,7 +232,7 @@ internal fun LocalModelsScreenContent(
     onCancelInstall: () -> Unit = {},
     onTogglePin: ((String) -> Unit)? = null,
     pinned: LocalModelRevision? = null,
-    modelError: Int? = null,
+    modelErrorMessage: String? = null,
     downloadProgress: Int? = null,
     savedSlotPaths: Map<SlotType, String> = emptyMap(),
     modelsLoaded: Boolean = true,
@@ -256,6 +251,8 @@ internal fun LocalModelsScreenContent(
     onTestModel: ((StoredModel) -> Unit)? = null,
     onCancelTestModel: () -> Unit = {},
     onClearTestState: () -> Unit = {},
+    hardwareProfile: LocalHardwareSnapshot? = null,
+    isDesktopSurface: Boolean = false,
 ) {
     var openRole by rememberSaveable { mutableStateOf<SlotType?>(null) }
     var editingModelPath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -273,15 +270,21 @@ internal fun LocalModelsScreenContent(
         availableModels.mapTo(mutableSetOf()) { it.fileName.lowercase() }
     }
     val editingStoredModel = editingModelPath?.let(modelByPath::get)
-    val useCatalogRecommendations = recommendations.isNotEmpty()
+    val platformRecommendations = remember(recommendations, isDesktopSurface) {
+        orderedRecommendationsForPlatform(
+            recommendations = recommendations,
+            platform = if (isDesktopSurface) LocalModelPlatform.DESKTOP else LocalModelPlatform.ANDROID,
+        )
+    }
+    val useCatalogRecommendations = platformRecommendations.isNotEmpty()
     val showLegacyDownload = !useCatalogRecommendations &&
         modelsLoaded &&
         onInstall != null &&
         availableModels.none { it.fileName == RecordingModelPackage.filename }
     val legacyDownloadRows = if (showLegacyDownload) 1 else 0
     val ownedRows = availableModels.size + legacyDownloadRows
-    val filteredRecommendations = remember(recommendations, selectedFilter) {
-        recommendations.filter { rec ->
+    val filteredRecommendations = remember(platformRecommendations, selectedFilter) {
+        platformRecommendations.filter { rec ->
             when (selectedFilter) {
                 LocalRecommendedFilter.ALL -> true
                 LocalRecommendedFilter.CHAT ->
@@ -330,18 +333,24 @@ internal fun LocalModelsScreenContent(
             }
             val testStatusOverride = when {
                 modelTest == null -> null
-                modelTest.running -> composeStringResource(Res.string.local_model_editor_testing)
-                modelTest.success -> composeStringResource(Res.string.local_model_editor_test_ok, modelTest.message)
-                else -> composeStringResource(Res.string.local_model_editor_test_failed, modelTest.message)
+                modelTest.running -> stringResource(Res.string.local_model_editor_testing)
+                modelTest.success -> stringResource(Res.string.local_model_editor_test_ok, modelTest.message)
+                else -> stringResource(Res.string.local_model_editor_test_failed, modelTest.message)
             }
             val isChatOrReasoning = modelInfo.type in setOf("chat", "reasoning")
             val isPreferredRecording = preferredRecordingModel == activeEditModel.fileName
             val isPinnedRevision = pinned?.path == activeEditModel.filePath
-            val fileInfoSegments = remember(activeEditModel, pinned, formatFileSize) {
+            val shardLabel = if (activeEditModel.shardCount > 1) {
+                stringResource(Res.string.local_models_shard_count, activeEditModel.shardCount)
+            } else {
+                null
+            }
+            val fileInfoSegments = remember(activeEditModel, pinned, formatFileSize, shardLabel) {
                 buildList {
                     activeEditModel.architecture.takeIf { it.isNotBlank() }?.let(::add)
                     activeEditModel.quantization.takeIf { it.isNotBlank() && it != "Unknown" }?.let(::add)
                     add(formatFileSize(activeEditModel.sizeBytes))
+                    shardLabel?.let(::add)
                     if (isPinnedRevision && pinned != null) {
                         val sha = pinned.sha256
                         if (sha.length > 10) add("SHA-256 ${sha.take(4)}…${sha.takeLast(4)}")
@@ -384,15 +393,15 @@ internal fun LocalModelsScreenContent(
                     null
                 },
                 providerProtocolType = ProtocolType.Local,
-                deleteButtonLabel = composeStringResource(Res.string.local_model_editor_delete_file),
+                deleteButtonLabel = stringResource(Res.string.local_model_editor_delete_file),
                 testStatusOverride = testStatusOverride,
                 localSectionContent = {
                     InfinitySettingsSection(
-                        title = composeStringResource(Res.string.local_model_editor_section_local),
+                        title = stringResource(Res.string.local_model_editor_section_local),
                         typographicFooter = true,
                     ) {
                         InfinitySettingsItem(
-                            title = composeStringResource(Res.string.local_model_editor_file_info),
+                            title = stringResource(Res.string.local_model_editor_file_info),
                             subtitleSegments = fileInfoSegments,
                             icon = Icons.Rounded.Storage,
                             onClick = {},
@@ -400,8 +409,8 @@ internal fun LocalModelsScreenContent(
                         if (isChatOrReasoning && onSetPreferredRecordingModel != null) {
                             InfinityGroupDivider()
                             SettingsToggle(
-                                title = composeStringResource(Res.string.local_model_editor_pin_recording),
-                                description = composeStringResource(Res.string.local_model_editor_pin_recording_desc),
+                                title = stringResource(Res.string.local_model_editor_pin_recording),
+                                description = stringResource(Res.string.local_model_editor_pin_recording_desc),
                                 icon = Icons.Rounded.PushPin,
                                 checked = isPreferredRecording,
                                 onCheckedChange = { checked ->
@@ -412,7 +421,7 @@ internal fun LocalModelsScreenContent(
                         if (isPinnedRevision && onTogglePin != null) {
                             InfinityGroupDivider()
                             InfinitySettingsItem(
-                                title = stringResource(R.string.local_models_unpin),
+                                title = stringResource(Res.string.local_models_unpin),
                                 subtitle = pinned?.sha256?.take(12),
                                 icon = Icons.Rounded.PushPin,
                                 onClick = { onTogglePin(activeEditModel.filePath) },
@@ -423,34 +432,43 @@ internal fun LocalModelsScreenContent(
             )
         } else {
             val scheme = MaterialTheme.colorScheme
+            val hardwareRamGb = hardwareProfile?.totalRamGb ?: 0
+            val engineDescription = when {
+                isDesktopSurface && hardwareProfile != null && hardwareProfile.supportsGpuOffload && hardwareProfile.totalRamGb > 0 ->
+                    stringResource(
+                        Res.string.local_models_backend_metal_detail,
+                        hardwareProfile.chipName ?: "Apple Silicon",
+                        hardwareProfile.totalRamGb,
+                    )
+                gpuAvailable -> stringResource(Res.string.local_models_backend_gpu)
+                else -> stringResource(Res.string.local_models_backend_cpu)
+            }
             InfinitySettingsPageLayout(
-                title = stringResource(R.string.local_models_title),
+                title = stringResource(Res.string.local_models_title),
                 onBack = onNavigateBack,
             ) { padding ->
                 LazyColumn(state = listState, modifier = Modifier.fillMaxWidth(), contentPadding = padding) {
                     // Section 1: 本地推理引擎
                     item(key = "engine") {
                         val topFooter = if (engineEnabled) {
-                            stringResource(R.string.local_models_engine_on_demand_footer)
+                            stringResource(Res.string.local_models_engine_on_demand_footer)
                         } else {
                             null
                         }
                         InfinitySettingsGroup(footer = topFooter) {
                             SettingsToggle(
-                                title = stringResource(R.string.local_models_inference),
-                                description = stringResource(
-                                    if (gpuAvailable) R.string.local_models_backend_gpu else R.string.local_models_backend_cpu,
-                                ),
+                                title = stringResource(Res.string.local_models_inference),
+                                description = engineDescription,
                                 icon = Icons.Rounded.Memory,
                                 checked = engineEnabled,
                                 onCheckedChange = onEngineEnabledChange,
                             )
                             HorizontalDivider()
                             SettingsToggle(
-                                title = stringResource(R.string.local_models_auto_load_on_startup),
+                                title = stringResource(Res.string.local_models_auto_load_on_startup),
                                 description = stringResource(
-                                    if (autoLoadOnStartup) R.string.local_models_auto_load_on_startup_on
-                                    else R.string.local_models_auto_load_on_startup_off,
+                                    if (autoLoadOnStartup) Res.string.local_models_auto_load_on_startup_on
+                                    else Res.string.local_models_auto_load_on_startup_off,
                                 ),
                                 icon = Icons.Rounded.RestartAlt,
                                 checked = autoLoadOnStartup,
@@ -470,7 +488,7 @@ internal fun LocalModelsScreenContent(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             SettingsSectionHeader(
-                                title = stringResource(R.string.local_models_section_installed),
+                                title = stringResource(Res.string.local_models_section_installed),
                                 modifier = Modifier.weight(1f),
                             )
                             InfinityButton(
@@ -502,7 +520,11 @@ internal fun LocalModelsScreenContent(
                                     }
                                     Text(
                                         text = stringResource(
-                                            if (isImporting) R.string.local_models_importing else R.string.local_models_import_short,
+                                            when {
+                                                isImporting -> Res.string.local_models_importing
+                                                isDesktopSurface -> Res.string.local_models_import_gguf
+                                                else -> Res.string.local_models_import_short
+                                            },
                                         ),
                                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                                         fontWeight = FontWeight.Medium,
@@ -541,11 +563,17 @@ internal fun LocalModelsScreenContent(
                         val isEnabled = ov?.enabled ?: true
                         val isLoaded = engineEnabled && activeSlot?.isLoaded == true
                         val typeLabel = stringResource(localTypeLabelRes(info.type))
+                        val shardText = if (model.shardCount > 1) {
+                            stringResource(Res.string.local_models_shard_count, model.shardCount)
+                        } else {
+                            null
+                        }
                         val subtitleSegments = buildList {
                             add(typeLabel)
                             add(formatFileSize(model.sizeBytes))
                             model.quantization.takeIf { it.isNotBlank() && it != "Unknown" }?.let(::add)
                             if (info.contextLength > 0) add(formatTokenShort(info.contextLength))
+                            shardText?.let(::add)
                         }
                         val brandKey = remember(info.name, model.architecture, ov?.catalogId) {
                             ModelBrandResolver.brandKey(ov?.catalogId ?: info.name, model.architecture)
@@ -598,8 +626,13 @@ internal fun LocalModelsScreenContent(
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
                                         if (isLoaded) {
+                                            val loadedRes = if (isDesktopSurface && activeSlot?.backendType == BackendType.LLAMA_METAL) {
+                                                Res.string.local_models_badge_metal_loaded
+                                            } else {
+                                                Res.string.local_models_badge_loaded
+                                            }
                                             LocalSoftTag(
-                                                text = stringResource(R.string.local_models_badge_loaded),
+                                                text = stringResource(loadedRes),
                                                 container = scheme.primaryContainer.copy(alpha = 0.65f),
                                                 content = scheme.primary,
                                             )
@@ -623,16 +656,16 @@ internal fun LocalModelsScreenContent(
                     }
 
                     item(key = "library_footer") {
-                        val lastError = rememberLastNonNull(modelError)
+                        val lastError = rememberLastNonNull(modelErrorMessage)
                         Column(Modifier.fillMaxWidth()) {
                             AnimatedVisibility(
-                                visible = modelError != null,
+                                visible = modelErrorMessage != null,
                                 enter = InfinityMotion.expandIn,
                                 exit = InfinityMotion.shrinkOut,
                             ) {
                                 lastError?.let { err ->
                                     Text(
-                                        stringResource(err),
+                                        err,
                                         Modifier
                                             .padding(horizontal = InfinitySpacing.RowHorizontal)
                                             .padding(top = InfinitySpacing.FooterTop),
@@ -642,13 +675,13 @@ internal fun LocalModelsScreenContent(
                                 }
                             }
                             AnimatedVisibility(
-                                visible = modelsLoaded && modelError == null && availableModels.isEmpty() && (!showLegacyDownload || downloadProgress == null),
+                                visible = modelsLoaded && modelErrorMessage == null && availableModels.isEmpty() && (!showLegacyDownload || downloadProgress == null),
                                 enter = InfinityMotion.expandIn,
                                 exit = InfinityMotion.shrinkOut,
                             ) {
                                 BettboxListGroup(modifier = Modifier.padding(top = 4.dp)) {
                                     InfinitySettingsRowLayout(
-                                        title = stringResource(R.string.local_models_empty_library),
+                                        title = stringResource(Res.string.local_models_empty_library),
                                         icon = Icons.Rounded.FolderOpen,
                                         titleMaxLines = 3,
                                     )
@@ -656,7 +689,10 @@ internal fun LocalModelsScreenContent(
                             }
                             if (availableModels.isNotEmpty() && onUpdateOverride != null) {
                                 Text(
-                                    text = stringResource(R.string.local_models_section_installed_footer),
+                                    text = stringResource(
+                                        if (isDesktopSurface) Res.string.local_models_desktop_installed_footer
+                                        else Res.string.local_models_section_installed_footer,
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                     modifier = Modifier
@@ -679,7 +715,7 @@ internal fun LocalModelsScreenContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     SettingsSectionHeader(
-                                        title = stringResource(R.string.local_models_section_recommended),
+                                        title = stringResource(Res.string.local_models_section_recommended),
                                         modifier = Modifier.weight(1f),
                                     )
                                     Row(
@@ -687,7 +723,7 @@ internal fun LocalModelsScreenContent(
                                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         Text(
-                                            text = stringResource(R.string.local_models_catalog_badge),
+                                            text = stringResource(Res.string.local_models_catalog_badge),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -704,7 +740,7 @@ internal fun LocalModelsScreenContent(
                                             } else {
                                                 InfinityIconButton(
                                                     icon = Icons.Rounded.Refresh,
-                                                    contentDescription = stringResource(R.string.local_models_refresh_catalog),
+                                                    contentDescription = stringResource(Res.string.local_models_refresh_catalog),
                                                     onClick = onRefreshCatalog,
                                                 )
                                             }
@@ -736,7 +772,10 @@ internal fun LocalModelsScreenContent(
                                 }
 
                                 InfinitySettingsGroup(
-                                    footer = stringResource(R.string.local_models_section_recommended_footer),
+                                    footer = stringResource(
+                                        if (isDesktopSurface) Res.string.local_models_desktop_recommended_footer
+                                        else Res.string.local_models_section_recommended_footer,
+                                    ),
                                 ) {
                                     filteredRecommendations.forEachIndexed { idx, rec ->
                                         if (idx > 0) HorizontalDivider()
@@ -756,6 +795,8 @@ internal fun LocalModelsScreenContent(
                                             progress = progressFraction,
                                             actionEnabled = !isImporting,
                                             formatFileSize = formatFileSize,
+                                            hardwareRamGb = hardwareRamGb,
+                                            isDesktopSurface = isDesktopSurface,
                                             onDownload = { onDownloadRecommendation?.invoke(rec) },
                                             onCancel = { onCancelRecommendation(rec.id) },
                                         )
@@ -768,14 +809,14 @@ internal fun LocalModelsScreenContent(
                     // Section 4: 运行槽位（对话 / 向量 / 重排）
                     item(key = "slots") {
                         SettingsSectionHeader(
-                            stringResource(R.string.local_models_section_slots),
+                            stringResource(Res.string.local_models_section_slots),
                             modifier = Modifier.padding(
                                 start = InfinitySpacing.RowHorizontal,
                                 bottom = InfinitySpacing.SectionHeaderBottom,
                             ),
                         )
                         InfinitySettingsGroup(
-                            footer = if (!engineEnabled) stringResource(R.string.local_models_engine_disabled) else null,
+                            footer = if (!engineEnabled) stringResource(Res.string.local_models_engine_disabled) else null,
                         ) {
                             slots.entries.forEachIndexed { index, (role, state) ->
                                 if (index > 0) HorizontalDivider()
@@ -790,10 +831,12 @@ internal fun LocalModelsScreenContent(
                                     ?: savedPath?.let { path -> File(path).nameWithoutExtension }
                                 val subtitle = assignedModelName ?: stringResource(role.unassignedDescription)
                                 val status = when {
-                                    engineEnabled && state.isLoading -> R.string.shared_loading
-                                    engineEnabled && state.isLoaded -> R.string.local_models_loaded
-                                    savedPath != null -> R.string.local_models_saved_status
-                                    else -> R.string.local_models_unassigned
+                                    engineEnabled && state.isLoading -> Res.string.shared_loading
+                                    engineEnabled && state.isLoaded && isDesktopSurface && state.backendType == BackendType.LLAMA_METAL ->
+                                        Res.string.local_models_badge_metal_loaded
+                                    engineEnabled && state.isLoaded -> Res.string.local_models_loaded
+                                    savedPath != null -> Res.string.local_models_saved_status
+                                    else -> Res.string.local_models_unassigned
                                 }
                                 InfinitySettingsItem(
                                     title = stringResource(role.slotTitle),
@@ -864,37 +907,54 @@ private fun RecommendedLocalModelRow(
     progress: Float?,
     actionEnabled: Boolean,
     formatFileSize: (Long) -> String,
+    hardwareRamGb: Int,
+    isDesktopSurface: Boolean,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val domainColors = MaterialTheme.infinityDomainColors
     val lastProgress = rememberLastNonNull(progress)
     val isChatFamily = LocalModelPurpose.CHAT in recommendation.purposes ||
         LocalModelPurpose.RECORDING_ORGANIZE in recommendation.purposes
-    val tierBadge: Pair<String, Boolean>? = when {
-        isChatFamily && recommendation.tier == LocalModelTier.BALANCED ->
-            stringResource(R.string.local_models_badge_recommended) to true
-        isChatFamily && recommendation.tier == LocalModelTier.LIGHT ->
-            stringResource(R.string.local_models_badge_light) to false
-        else -> null
+    val tierBadge: Pair<String, Boolean>? = when (recommendation.badge) {
+        LocalModelBadge.RECOMMENDED -> stringResource(Res.string.local_models_badge_recommended) to true
+        LocalModelBadge.LIGHT -> stringResource(Res.string.local_models_badge_light) to false
+        LocalModelBadge.MOE -> stringResource(Res.string.local_models_badge_moe) to false
+        LocalModelBadge.FLAGSHIP -> stringResource(Res.string.local_models_badge_flagship) to true
+        LocalModelBadge.UNCENSORED -> stringResource(Res.string.local_models_badge_uncensored) to false
+        null -> when {
+            isChatFamily && recommendation.tier == LocalModelTier.BALANCED ->
+                stringResource(Res.string.local_models_badge_recommended) to true
+            isChatFamily && recommendation.tier == LocalModelTier.LIGHT ->
+                stringResource(Res.string.local_models_badge_light) to false
+            else -> null
+        }
     }
+    val ramTight = isDesktopSurface && hardwareRamGb > 0 && recommendation.minRamGb > hardwareRamGb
+    val warnContainer = domainColors.warningContainer.copy(alpha = 0.72f)
+    val warnContent = domainColors.warning
+
     val capabilitySegments = buildList {
         when (recommendation.defaults.type.lowercase()) {
             "reasoning" -> {
-                add(stringResource(R.string.local_models_type_chat_label))
-                add(stringResource(R.string.local_models_type_reasoning_label))
+                add(stringResource(Res.string.local_models_type_chat_label))
+                add(stringResource(Res.string.local_models_type_reasoning_label))
             }
-            "embedding" -> add(stringResource(R.string.local_models_type_embedding_label))
-            "rerank" -> add(stringResource(R.string.local_models_type_rerank_label))
-            else -> add(stringResource(R.string.local_models_type_chat_label))
+            "embedding" -> add(stringResource(Res.string.local_models_type_embedding_label))
+            "rerank" -> add(stringResource(Res.string.local_models_type_rerank_label))
+            else -> add(stringResource(Res.string.local_models_type_chat_label))
         }
         add(formatFileSize(recommendation.bytes))
         add(recommendation.quantization)
+        if (isDesktopSurface && isChatFamily && recommendation.minRamGb > 0) {
+            add(stringResource(Res.string.local_models_ram_min_segment, recommendation.minRamGb))
+        }
     }
     val subtitleSegments = if (downloading) {
         listOf(
             stringResource(
-                R.string.local_models_downloading_progress,
+                Res.string.local_models_downloading_progress,
                 formatFileSize(downloadedBytes),
                 formatFileSize(recommendation.bytes),
             ),
@@ -947,6 +1007,13 @@ private fun RecommendedLocalModelRow(
                             content = if (primary) scheme.primary else scheme.onSurfaceVariant,
                         )
                     }
+                    if (ramTight) {
+                        LocalSoftTag(
+                            text = stringResource(Res.string.local_models_ram_hint, recommendation.minRamGb),
+                            container = warnContainer,
+                            content = warnContent,
+                        )
+                    }
                 }
                 InfinityMetaLine(
                     segments = subtitleSegments,
@@ -957,18 +1024,18 @@ private fun RecommendedLocalModelRow(
             }
             when {
                 installed -> LocalSoftTag(
-                    text = stringResource(R.string.local_models_badge_installed),
+                    text = stringResource(Res.string.local_models_badge_installed),
                     container = scheme.surfaceContainerHighest,
                     content = scheme.onSurfaceVariant,
                 )
                 downloading -> InfinityPillButton(
-                    text = stringResource(R.string.common_btn_cancel),
+                    text = stringResource(Res.string.common_btn_cancel),
                     onClick = onCancel,
                     tone = InfinityPillTone.NEUTRAL,
                     compact = true,
                 )
                 else -> InfinityPillButton(
-                    text = stringResource(R.string.local_models_download),
+                    text = stringResource(Res.string.local_models_download),
                     onClick = onDownload,
                     tone = InfinityPillTone.PRIMARY,
                     enabled = actionEnabled,
@@ -994,7 +1061,7 @@ private fun RecommendedLocalModelRow(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = stringResource(R.string.local_models_progress, (shown * 100f).toInt().coerceIn(0, 100)),
+                        text = stringResource(Res.string.local_models_progress, (shown * 100f).toInt().coerceIn(0, 100)),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = scheme.primary,
                         maxLines = 1,
@@ -1042,11 +1109,11 @@ private fun RecordingModelDownloadRow(
             icon = Icons.Rounded.Layers,
             singleLineTitle = true,
             subtitle = if (progress == null) stringResource(
-                R.string.local_models_download_details,
+                Res.string.local_models_download_details,
                 RecordingModelPackage.displayName,
                 formatFileSize(RecordingModelPackage.bytes),
                 RecordingModelPackage.quantization,
-            ) else stringResource(R.string.local_models_downloading, RecordingModelPackage.displayName),
+            ) else stringResource(Res.string.local_models_downloading, RecordingModelPackage.displayName),
             subtitleMaxLines = 1,
             trailingContent = {
                 AnimatedContent(
@@ -1055,7 +1122,7 @@ private fun RecordingModelDownloadRow(
                     label = "recording_model_download_action",
                 ) { active ->
                     InfinityPillButton(
-                        text = stringResource(if (!active) R.string.local_models_download else R.string.common_btn_cancel),
+                        text = stringResource(if (!active) Res.string.local_models_download else Res.string.common_btn_cancel),
                         onClick = if (!active) onInstall else onCancel,
                         tone = if (!active) InfinityPillTone.PRIMARY else InfinityPillTone.NEUTRAL,
                         enabled = enabled || active,
@@ -1086,7 +1153,7 @@ private fun RecordingModelDownloadRow(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        stringResource(R.string.local_models_progress, shownProgress),
+                        stringResource(Res.string.local_models_progress, shownProgress),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -1137,22 +1204,22 @@ private fun AssignmentSheet(
         ) { phase ->
             Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
                 if (phase == 0) {
-                    SheetHint(stringResource(R.string.local_models_engine_disabled))
+                    SheetHint(stringResource(Res.string.local_models_engine_disabled))
                     InfinityOptionItem(
                         icon = Icons.Rounded.Memory,
-                        title = stringResource(R.string.local_models_enable_engine),
+                        title = stringResource(Res.string.local_models_enable_engine),
                         onClick = onEnable,
                         role = Role.Button,
                     )
                 } else if (phase == 1) {
                     InfinityLinearProgressIndicator(progress = { state.loadProgress }, modifier = Modifier.fillMaxWidth())
-                    SheetHint(stringResource(R.string.shared_loading))
+                    SheetHint(stringResource(Res.string.shared_loading))
                 } else {
-                    if (state.error != null) SheetHint(stringResource(R.string.local_models_load_failed), error = true)
+                    if (state.error != null) SheetHint(stringResource(Res.string.local_models_load_failed), error = true)
                     val options = models.filter { pinned == null || pinned.path == it.filePath }
                     if (options.isNotEmpty()) {
-                        InfinityOptionSectionHeader(stringResource(R.string.local_models_available_models))
-                        val pinnedLabel = stringResource(R.string.local_models_recording_pinned)
+                        InfinityOptionSectionHeader(stringResource(Res.string.local_models_available_models))
+                        val pinnedLabel = stringResource(Res.string.local_models_recording_pinned)
                         options.forEach { model ->
                             val isLoaded = state.isLoaded && model.filePath == state.modelPath
                             val label = overrides[model.fileName]?.displayName?.takeIf(String::isNotBlank)
@@ -1176,10 +1243,10 @@ private fun AssignmentSheet(
                         }
                     }
                     if (state.isLoaded) {
-                        InfinityOptionSectionHeader(stringResource(R.string.local_models_slot_actions))
+                        InfinityOptionSectionHeader(stringResource(Res.string.local_models_slot_actions))
                         InfinityOptionItem(
                             icon = Icons.Rounded.VerticalAlignTop,
-                            title = stringResource(R.string.local_models_unload),
+                            title = stringResource(Res.string.local_models_unload),
                             onClick = onUnload,
                             role = Role.Button,
                         )
@@ -1187,14 +1254,14 @@ private fun AssignmentSheet(
                     if (options.isEmpty() && !state.isLoaded) {
                         SheetHint(
                             stringResource(
-                                if (pinned == null) R.string.local_models_no_compatible else R.string.local_models_locked,
+                                if (pinned == null) Res.string.local_models_no_compatible else Res.string.local_models_locked,
                             ),
                         )
                         val seeModelLibrary = role == SlotType.MAIN
                         InfinityOptionItem(
                             icon = if (seeModelLibrary) Icons.Rounded.Layers else Icons.Rounded.Add,
                             title = stringResource(
-                                if (seeModelLibrary) R.string.local_models_show_library else R.string.local_models_import,
+                                if (seeModelLibrary) Res.string.local_models_show_library else Res.string.local_models_import,
                             ),
                             onClick = if (seeModelLibrary) onShowLibrary else onImport,
                             enabled = seeModelLibrary || importEnabled,
@@ -1222,12 +1289,11 @@ private fun StoredModel.displayName(): String =
 
 private fun StoredModel.specs(formatSize: (Long) -> String) = listOf(formatSize(sizeBytes), quantization, format)
 
-@StringRes
-private fun localTypeLabelRes(type: String): Int = when (type.lowercase()) {
-    "reasoning" -> R.string.local_models_type_reasoning_label
-    "embedding" -> R.string.local_models_type_embedding_label
-    "rerank" -> R.string.local_models_type_rerank_label
-    else -> R.string.local_models_type_chat_label
+private fun localTypeLabelRes(type: String): StringResource = when (type.lowercase()) {
+    "reasoning" -> Res.string.local_models_type_reasoning_label
+    "embedding" -> Res.string.local_models_type_embedding_label
+    "rerank" -> Res.string.local_models_type_rerank_label
+    else -> Res.string.local_models_type_chat_label
 }
 
 private fun localTypeIcon(type: String): ImageVector = when (type.lowercase()) {
@@ -1236,18 +1302,16 @@ private fun localTypeIcon(type: String): ImageVector = when (type.lowercase()) {
     else -> Icons.Rounded.Memory
 }
 
-@get:StringRes
-private val SlotType.slotTitle: Int get() = when (this) {
-    SlotType.MAIN -> R.string.local_models_slot_chat_title
-    SlotType.EMBEDDING -> R.string.local_models_slot_embedding_title
-    SlotType.RERANK -> R.string.local_models_slot_rerank_title
+private val SlotType.slotTitle: StringResource get() = when (this) {
+    SlotType.MAIN -> Res.string.local_models_slot_chat_title
+    SlotType.EMBEDDING -> Res.string.local_models_slot_embedding_title
+    SlotType.RERANK -> Res.string.local_models_slot_rerank_title
 }
 
-@get:StringRes
-private val SlotType.unassignedDescription: Int get() = when (this) {
-    SlotType.MAIN -> R.string.local_models_slot_chat_unassigned
-    SlotType.EMBEDDING -> R.string.local_models_slot_embedding_unassigned
-    SlotType.RERANK -> R.string.local_models_slot_rerank_unassigned
+private val SlotType.unassignedDescription: StringResource get() = when (this) {
+    SlotType.MAIN -> Res.string.local_models_slot_chat_unassigned
+    SlotType.EMBEDDING -> Res.string.local_models_slot_embedding_unassigned
+    SlotType.RERANK -> Res.string.local_models_slot_rerank_unassigned
 }
 
 private val SlotType.icon: ImageVector get() = when (this) {

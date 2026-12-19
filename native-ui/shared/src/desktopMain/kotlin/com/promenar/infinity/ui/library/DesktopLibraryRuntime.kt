@@ -488,7 +488,7 @@ private class DesktopLibraryKgActionsHost(
             concurrency = config.kgConcurrency.coerceIn(1, 8),
             gleaningPasses = config.kgGleaningPasses.coerceIn(0, 2),
             modelLimits = {
-                graph.providerManager.providerModels.value
+                graph.currentProviderModelsWithLocal()
                     .firstOrNull { it.id == extraction.modelId }
                     ?.let { KgModelLimits(it.maxOutputTokens, it.contextLength) }
             },
@@ -508,7 +508,7 @@ private class DesktopLibraryKgActionsHost(
 
     override fun kgModelLabel(): String? {
         val id = kgModelId() ?: return null
-        return graph.providerManager.providerModels.value
+        return graph.currentProviderModelsWithLocal()
             .firstOrNull { it.id == id }
             ?.name
             ?.takeIf { it.isNotBlank() }

@@ -229,6 +229,7 @@ fun UserSettingsHomeScreen(
     mcpServerCount: Int? = null,
     keychainCount: Int? = null,
     sshHostCount: Int? = null,
+    localInferenceSubtitle: String? = null,
     onCheckUpdate: (suspend (String) -> AppUpdateUiState)? = null,
     onExportDiagnostics: (() -> Unit)? = null,
     onLanguageChanged: ((String) -> Unit)? = null,
@@ -311,6 +312,7 @@ fun UserSettingsHomeScreen(
         sshHostCount,
         developerModeEnabled,
         capabilities.supportsLocalGgufInference,
+        localInferenceSubtitle,
     ) {
         UserSettingsHomeScreenState(
             userName = userName,
@@ -319,6 +321,7 @@ fun UserSettingsHomeScreen(
             profilePrefersBrand = profilePrefersBrand,
             error = avatarError,
             localInferenceAvailable = AppBuildInfo.localInferenceAvailable && capabilities.supportsLocalGgufInference,
+            localInferenceSubtitle = localInferenceSubtitle,
             language = language,
             mcpServerCount = mcpServerCount,
             keychainCount = keychainCount,
@@ -497,6 +500,7 @@ internal data class UserSettingsHomeScreenState(
     /** 已设头像时仍选择在顶部显示品牌标识。 */
     val profilePrefersBrand: Boolean = false,
     val localInferenceAvailable: Boolean = false,
+    val localInferenceSubtitle: String? = null,
     val error: UserSettingsErrorCode? = null,
     /** 偏好中保存的界面语言（"zh" / "en"），语言行按它显示，不读系统区域。 */
     val language: String = "zh",
@@ -658,7 +662,7 @@ internal fun UserSettingsHomeScreenContent(
                             UserSettingsNavigationItem(
                                 icon = Icons.Rounded.Memory,
                                 title = stringResource(Res.string.settings_local_models),
-                                subtitle = stringResource(Res.string.settings_local_models_desc),
+                                subtitle = state.localInferenceSubtitle ?: stringResource(Res.string.settings_local_models_desc),
                                 onClick = { actions.onNavigateToSecondary(NavDestinations.LOCAL_MODELS) },
                                 selected = state.selectedRoute == NavDestinations.LOCAL_MODELS,
                             )

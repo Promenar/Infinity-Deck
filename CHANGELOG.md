@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.136.0-beta] - 2026-12-19
+
+- **macOS Apple Silicon Metal 端侧推理实装、跨端共享本地引擎与高阶推荐模型清单（Android + macOS）**：
+  - **Apple Silicon Metal GPU 原生推理引擎**：新增 `native-ui/shared/src/desktopMain/native/macllama/CMakeLists.txt` 与 Gradle `BuildMacLlamaDylib` 任务，复用 `llama.cpp b12076`（与 Android 同源）启用 `GGML_METAL=ON` + `GGML_METAL_EMBED_LIBRARY=ON` + Accelerate BLAS，构建自包含 10 MB arm64 动态库 `libinfinity_llama.dylib` 并内嵌全部 36 组 Metal 着色器（含 `gated_delta_net` / Flash Attention），统一导出 `nativeSupportsGpuOffload` 等全部 JNI 符号并在 Apple M5 Max 实机验证 40.2 GB GPU 工作集与 19 ms 热加载。
+  - **共享端侧引擎与多分片 GGUF 存储**：将 `LlamaContext`、`LlamaCppBackend`、`Utf8TokenBuffer`、`LocalModelSlotStore`、`LocalModelStorage`、`LocalSessionModelBridge` 及录音端侧模型选择逻辑迁至 `jvmSharedMain`，新增 `BackendType.LLAMA_METAL`、统一内存/芯片硬件画像（`LocalHardwareProfile`）与多分片 GGUF（`-00001-of-0000N.gguf`）分组识别、合并体积计算、多选导入及原子整组删除。
+  - **热更新推荐目录桌面高阶档与双端统一界面**：在保持 `schemaVersion = 3` 向后兼容既有 Android 客户端的前提下，为 `local-model-recommendations.json` 新增 `platforms` 与可选 `badge`（`recommended`/`light`/`moe`/`flagship`/`uncensored`）字段，补充 5 款经 Hugging Face 与 `hf-mirror.com` 双源校验的单文件桌面高阶 GGUF（`Qwen3.5-9B`、`Gemma-4-26B-A4B`、`Qwen3.6-35B-A3B`、`Qwen4-35B-A3B RP 去审查`、`Gemma-4-26B-A4B 中文RP去审查`）；将 `LocalModelsScreen` 迁至 `jvmSharedMain` 并新增 `LocalModelsDesktopEntry`（展示 Apple Silicon Metal GPU 硬件规格、内存适配提示、Metal 加载标签与多选 `.gguf` 导入），全量打通桌面端设置双栏、提供商管理内置「端侧推理 / 本地推理」入口（`llama.cpp Metal`）、对话/智能体/剧场/默认模型/RAG 嵌入及离线录音整理全链路。
+
 ## [0.135.1-beta] - 2026-12-19
 
 - **提供商管理内置本地推理入口排版与首帧定位修复（Android 侧载版）**：
