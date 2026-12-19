@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="common_btn_cancel">Cancel</string>
+    <string name="common_search_placeholder">Search…</string>
+    <string name="common_cd_back">Back</string>
+    <string name="common_cd_clear">Clear</string>
+    <string name="common_cd_collapse">Collapse</string>
+    <string name="common_cd_expand">Expand</string>
+    <string name="common_color_custom">Custom</string>
+    <string name="common_dismiss">Dismiss</string>
+    <string name="shared_btn_close">Close</string>
+    <string name="shared_btn_retry">Retry</string>
+    <string name="status_strip_dismiss">Dismiss</string>
+    <string name="design_back_to_parent">Back to parent</string>
+
+    <string name="numeric_unlimited">Unlimited</string>
+    <string name="numeric_default_value">%1$s (default)</string>
+    <string name="numeric_custom">Custom…</string>
+    <string name="numeric_done">Done</string>
+    <string name="numeric_range">Allowed range: %1$s–%2$s</string>
+    <string name="numeric_restore_default">Restore default</string>
+    <string name="numeric_color_value">Color #%1$s</string>
+    <string name="p0_decrease_setting">Decrease %1$s</string>
+    <string name="p0_increase_setting">Increase %1$s</string>
+
+    <string name="settings_command_label">Command</string>
+    <string name="settings_copy_command">Copy command</string>
+    <string name="settings_command_copied">Command copied</string>
+
+    <string name="code_block_plain_text">plain text</string>
+    <string name="code_block_copy">Copy code</string>
+    <string name="code_block_copied">Code copied</string>
+    <string name="markdown_cd_heading">Heading: %1$s</string>
+</resources>

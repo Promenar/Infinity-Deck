@@ -289,11 +289,11 @@ private fun ProtoProviderListBoard(mode: InfinityThemeMode) {
         val rows = listOf(
             ProtoProviderRow("NEWAPI", "OpenAI", "api.promenar.com", 0, 23, null, null, fallbackIcon = Icons.Rounded.Hub),
             ProtoProviderRow("NEWAPI(T)", "OpenAI", "promenar-fnos.ts.net", 6, 16, null, null, isTailnet = true, fallbackIcon = Icons.Rounded.Lan),
-            ProtoProviderRow("OpenCode Go", "OpenAI", "opencode.ai", 1, 32, R.drawable.ic_provider_opencode, "opencode"),
-            ProtoProviderRow("Gemini", "Gemini", "generativelanguage.googleapis.com", 9, 65, R.drawable.ic_provider_gemini, "google", isProxy = true),
-            ProtoProviderRow("智谱 Coding Plan", "OpenAI", "open.bigmodel.cn", 3, 13, R.drawable.ic_provider_zhipu, "zhipu"),
-            ProtoProviderRow("MiniMax", "Anthropic", "api.minimax.cn", 1, 9, R.drawable.ic_provider_minimax, "minimax"),
-            ProtoProviderRow("DeepSeek 备用", "OpenAI", "api.deepseek.com", 0, 0, R.drawable.ic_provider_deepseek, "deepseek", missingKey = true),
+            ProtoProviderRow("OpenCode Go", "OpenAI", "opencode.ai", 1, 32, com.promenar.infinity.core.design.R.drawable.ic_provider_opencode, "opencode"),
+            ProtoProviderRow("Gemini", "Gemini", "generativelanguage.googleapis.com", 9, 65, com.promenar.infinity.core.design.R.drawable.ic_provider_gemini, "google", isProxy = true),
+            ProtoProviderRow("智谱 Coding Plan", "OpenAI", "open.bigmodel.cn", 3, 13, com.promenar.infinity.core.design.R.drawable.ic_provider_zhipu, "zhipu"),
+            ProtoProviderRow("MiniMax", "Anthropic", "api.minimax.cn", 1, 9, com.promenar.infinity.core.design.R.drawable.ic_provider_minimax, "minimax"),
+            ProtoProviderRow("DeepSeek 备用", "OpenAI", "api.deepseek.com", 0, 0, com.promenar.infinity.core.design.R.drawable.ic_provider_deepseek, "deepseek", missingKey = true),
         )
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             RedesignTopBar(
@@ -463,25 +463,25 @@ private fun ProtoProviderModelsBoard(mode: InfinityThemeMode) {
             ProtoModelRow(
                 "Gemini 3.8 Flash", "gemini-3.8-flash", "推理", reasoningFg, reasoningBg, "1M",
                 listOf(Icons.Rounded.Build, Icons.Rounded.Visibility, Icons.Rounded.Mic, Icons.Rounded.Videocam, Icons.Rounded.DataObject),
-                extraIconCount = 2, enabled = true, brandIcon = R.drawable.ic_provider_gemini, brandKey = "google",
+                extraIconCount = 2, enabled = true, brandIcon = com.promenar.infinity.core.design.R.drawable.ic_provider_gemini, brandKey = "google",
             ),
             ProtoModelRow(
                 "Gemini 4 Hydrogen", "gemini-4-hydrogen", "推理", reasoningFg, reasoningBg, "1M",
                 listOf(Icons.Rounded.Build, Icons.Rounded.Visibility, Icons.Rounded.Language, Icons.Rounded.Mic, Icons.Rounded.DataObject),
-                extraIconCount = 3, enabled = true, brandIcon = R.drawable.ic_provider_gemini, brandKey = "google",
+                extraIconCount = 3, enabled = true, brandIcon = com.promenar.infinity.core.design.R.drawable.ic_provider_gemini, brandKey = "google",
             ),
             ProtoModelRow(
                 "Gemini 3.8 Flash TTS", "gemini-3.8-flash-tts", "语音", speechFg, speechBg, null,
-                emptyList(), enabled = true, brandIcon = R.drawable.ic_provider_gemini, brandKey = "google",
+                emptyList(), enabled = true, brandIcon = com.promenar.infinity.core.design.R.drawable.ic_provider_gemini, brandKey = "google",
             ),
             ProtoModelRow(
                 "Lyria 3.5", "lyria-3.5", "音乐", musicFg, musicBg, "128K",
-                listOf(Icons.Rounded.Visibility), enabled = true, brandIcon = R.drawable.ic_provider_google, brandKey = "google",
+                listOf(Icons.Rounded.Visibility), enabled = true, brandIcon = com.promenar.infinity.core.design.R.drawable.ic_provider_google, brandKey = "google",
             ),
             ProtoModelRow(
                 "MiniMax-M3", "MiniMax-M3", "推理", reasoningFg, reasoningBg, "1M",
                 listOf(Icons.Rounded.Build, Icons.Rounded.Visibility, Icons.Rounded.Videocam, Icons.Rounded.DataObject, Icons.Rounded.Cached),
-                enabled = true, brandIcon = R.drawable.ic_provider_minimax, brandKey = "minimax",
+                enabled = true, brandIcon = com.promenar.infinity.core.design.R.drawable.ic_provider_minimax, brandKey = "minimax",
             ),
             ProtoModelRow(
                 "BGE M3", "BAAI/bge-m3", "嵌入", scheme.onSecondaryContainer, scheme.secondaryContainer.copy(alpha = 0.7f), "8K",
@@ -734,7 +734,7 @@ private fun ProtoModelEditorBoard(mode: InfinityThemeMode) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RedesignBrandTile(
-                            drawableRes = R.drawable.ic_provider_gemini,
+                            drawableRes = com.promenar.infinity.core.design.R.drawable.ic_provider_gemini,
                             accent = infinityBrandAccentColor("google"),
                             size = 44.dp,
                             iconSize = 24.dp,
@@ -1054,7 +1054,7 @@ private fun ProtoAddProviderBoard(mode: InfinityThemeMode) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RedesignBrandTile(
-                                drawableRes = R.drawable.ic_provider_minimax,
+                                drawableRes = com.promenar.infinity.core.design.R.drawable.ic_provider_minimax,
                                 accent = infinityBrandAccentColor("minimax"),
                                 size = 34.dp,
                                 iconSize = 18.dp,
@@ -1179,10 +1179,10 @@ private fun ProtoSheetsBoard(mode: InfinityThemeMode) {
     RedesignProtoFrame(mode) {
         val scheme = MaterialTheme.colorScheme
         val presets = listOf(
-            Triple("MiniMax Token Plan", "api.minimax.cn · 4 个区域/协议", R.drawable.ic_provider_minimax to "minimax"),
-            Triple("智谱 Coding Plan", "open.bigmodel.cn · 中国/国际", R.drawable.ic_provider_zhipu to "zhipu"),
-            Triple("OpenCode Go", "opencode.ai/zen/go · OpenAI/Anthropic", R.drawable.ic_provider_opencode to "opencode"),
-            Triple("Google Gemini", "generativelanguage.googleapis.com", R.drawable.ic_provider_gemini to "google"),
+            Triple("MiniMax Token Plan", "api.minimax.cn · 4 个区域/协议", com.promenar.infinity.core.design.R.drawable.ic_provider_minimax to "minimax"),
+            Triple("智谱 Coding Plan", "open.bigmodel.cn · 中国/国际", com.promenar.infinity.core.design.R.drawable.ic_provider_zhipu to "zhipu"),
+            Triple("OpenCode Go", "opencode.ai/zen/go · OpenAI/Anthropic", com.promenar.infinity.core.design.R.drawable.ic_provider_opencode to "opencode"),
+            Triple("Google Gemini", "generativelanguage.googleapis.com", com.promenar.infinity.core.design.R.drawable.ic_provider_gemini to "google"),
         )
         Column(
             modifier = Modifier
@@ -1295,7 +1295,7 @@ private fun ProtoSheetsBoard(mode: InfinityThemeMode) {
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             RedesignBrandTile(
-                                drawableRes = R.drawable.ic_provider_deepseek,
+                                drawableRes = com.promenar.infinity.core.design.R.drawable.ic_provider_deepseek,
                                 accent = infinityBrandAccentColor("deepseek"),
                                 size = 32.dp,
                                 iconSize = 18.dp,

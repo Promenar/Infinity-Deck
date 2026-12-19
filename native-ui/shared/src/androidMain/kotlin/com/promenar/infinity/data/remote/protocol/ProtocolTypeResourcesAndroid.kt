@@ -3,27 +3,28 @@ package com.promenar.infinity.data.remote.protocol
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.promenar.infinity.R
+import com.promenar.infinity.core.design.R as DesignR
 
 /** Android 尚未迁移页面与测试使用的资源 ID 兼容映射；跨端代码请改用 [iconResource] 与 [labelResource]。 */
 @get:DrawableRes
 val ProtocolType.iconRes: Int?
     get() = when (this) {
-        ProtocolType.OpenAI_ChatCompletions -> R.drawable.ic_provider_openai
-        ProtocolType.OpenAI_Responses -> R.drawable.ic_provider_openai
-        ProtocolType.Anthropic_Messages -> R.drawable.ic_provider_anthropic
-        ProtocolType.Google_VertexAI -> R.drawable.ic_provider_gemini
-        ProtocolType.Google_Gemini -> R.drawable.ic_provider_gemini
-        ProtocolType.Cohere_Chat -> R.drawable.ic_provider_cohere
-        ProtocolType.Mistral_Chat -> R.drawable.ic_provider_mistral
-        ProtocolType.DeepSeek -> R.drawable.ic_provider_deepseek
-        ProtocolType.Generic_OpenAI_Compat -> R.drawable.ic_provider_custom
-        ProtocolType.Moonshot_Kimi -> R.drawable.ic_provider_kimi
-        ProtocolType.Qwen_DashScope -> R.drawable.ic_provider_qwen
-        ProtocolType.Zhipu_GLM -> R.drawable.ic_provider_zhipu
-        ProtocolType.Doubao_ByteDance -> R.drawable.ic_provider_doubao
-        ProtocolType.Yi_ZeroOne -> R.drawable.ic_provider_yi
-        ProtocolType.Baichuan -> R.drawable.ic_provider_baichuan
-        ProtocolType.Local -> R.drawable.ic_provider_local
+        ProtocolType.OpenAI_ChatCompletions -> DesignR.drawable.ic_provider_openai
+        ProtocolType.OpenAI_Responses -> DesignR.drawable.ic_provider_openai
+        ProtocolType.Anthropic_Messages -> DesignR.drawable.ic_provider_anthropic
+        ProtocolType.Google_VertexAI -> DesignR.drawable.ic_provider_gemini
+        ProtocolType.Google_Gemini -> DesignR.drawable.ic_provider_gemini
+        ProtocolType.Cohere_Chat -> DesignR.drawable.ic_provider_cohere
+        ProtocolType.Mistral_Chat -> DesignR.drawable.ic_provider_mistral
+        ProtocolType.DeepSeek -> DesignR.drawable.ic_provider_deepseek
+        ProtocolType.Generic_OpenAI_Compat -> DesignR.drawable.ic_provider_custom
+        ProtocolType.Moonshot_Kimi -> DesignR.drawable.ic_provider_kimi
+        ProtocolType.Qwen_DashScope -> DesignR.drawable.ic_provider_qwen
+        ProtocolType.Zhipu_GLM -> DesignR.drawable.ic_provider_zhipu
+        ProtocolType.Doubao_ByteDance -> DesignR.drawable.ic_provider_doubao
+        ProtocolType.Yi_ZeroOne -> DesignR.drawable.ic_provider_yi
+        ProtocolType.Baichuan -> DesignR.drawable.ic_provider_baichuan
+        ProtocolType.Local -> DesignR.drawable.ic_provider_local
     }
 
 @get:StringRes

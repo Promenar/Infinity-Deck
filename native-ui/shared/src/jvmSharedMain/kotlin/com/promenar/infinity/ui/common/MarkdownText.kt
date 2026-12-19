@@ -247,14 +247,7 @@ private fun ASTNode.findLinkDestination(): ASTNode? {
     return null
 }
 
-internal sealed class ContentSegment {
-    data class Markdown(val content: String) : ContentSegment()
-    data class Latex(val content: String) : ContentSegment()
-    data class InlineLatex(val content: String) : ContentSegment()
-    data class Mermaid(val content: String) : ContentSegment()
-    data class ECharts(val content: String) : ContentSegment()
-    data class PlantUml(val content: String) : ContentSegment()
-}
+// ContentSegment / splitRichSegments / prepareMarkdownForRendering 等公共解析原语已上浮至 :core-design 的 MarkdownCore.kt。
 
 /** 仅接管 AST 已确认是“单个 CODE_SPAN 子节点”的顶层段落，不自行重写 CommonMark 分隔符规则。 */
 internal fun standaloneInlineCode(node: ASTNode, content: String): String? {
@@ -323,85 +316,6 @@ private fun nestedTableMinimumWidth(
     chromePerLevel: Dp = 48.dp,
 ): Dp? = tableAdapter.nestedTableMinimumWidth(content, root, chromePerLevel)
 
-internal fun stripBlockQuoteMarkers(text: String): String {
-    return text.lineSequence()
-        .map { line ->
-            val trimmed = line.trimStart()
-            if (trimmed.startsWith(">")) {
-                trimmed.removePrefix(">").let { if (it.startsWith(" ")) it.drop(1) else it }
-            } else {
-                line
-            }
-        }
-        .joinToString("\n")
-        .trim()
-}
-
-private data class PositionedContentSegment(val segment: ContentSegment, val start: Int, val end: Int) {
-    val firstTextOffset = (segment as? ContentSegment.Markdown)?.content?.indexOfFirst { !it.isWhitespace() } ?: -1
-}
-
-internal fun splitRichSegments(text: String): List<ContentSegment> = splitPositionedRichSegments(text).map { it.segment }
-
-private fun splitPositionedRichSegments(text: String): List<PositionedContentSegment> {
-    val blockPattern = Regex(
-        """(?s)```(mermaid|echarts|plantuml)\s*\n(.*?)\n```""",
-        RegexOption.IGNORE_CASE
-    )
-    val latexPattern = Regex("""\$\$(.+?)\$\$""", RegexOption.DOT_MATCHES_ALL)
-    // 闭合 `$` 后紧跟数字时视为货币金额（如 `$5/$10`），沿用 Pandoc 的 tex_math_dollars 约定。
-    val inlineLatexPattern = Regex("""(?<![\\\$])\$(?!\$)(?!\s)([^\$\n]+?)(?<!\s)(?<!\\)\$(?!\$)(?!\d)""")
-    // 行内代码、代码块与链接中的 `$` 是字面量，公式候选不得与其重叠。
-    val literalRanges = if ('$' in text) markdownMathLiteralRanges(text) else emptyList()
-
-    data class RichSpan(val start: Int, val end: Int, val segment: ContentSegment)
-
-    val spans = mutableListOf<RichSpan>()
-
-    for (m in blockPattern.findAll(text)) {
-        val type = m.groupValues[1].lowercase()
-        val content = m.groupValues[2].trim()
-        val seg = when (type) {
-            "mermaid" -> ContentSegment.Mermaid(content)
-            "echarts" -> ContentSegment.ECharts(content)
-            "plantuml" -> ContentSegment.PlantUml(content)
-            else -> continue
-        }
-        spans.add(RichSpan(m.range.first, m.range.last + 1, seg))
-    }
-
-    for (m in latexPattern.findAllOutside(text, literalRanges)) {
-        if (spans.none { it.start <= m.range.first && m.range.last < it.end }) {
-            spans.add(RichSpan(m.range.first, m.range.last + 1,
-                ContentSegment.Latex(m.groupValues[1].trim())))
-        }
-    }
-
-    for (m in inlineLatexPattern.findAllOutside(text, literalRanges)) {
-        if (spans.none { it.start <= m.range.first && m.range.last < it.end }) {
-            spans.add(RichSpan(m.range.first, m.range.last + 1,
-                ContentSegment.InlineLatex(m.groupValues[1].trim())))
-        }
-    }
-
-    if (spans.isEmpty()) return listOf(PositionedContentSegment(ContentSegment.Markdown(text), 0, text.length))
-
-    spans.sortBy { it.start }
-
-    val result = mutableListOf<PositionedContentSegment>()
-    var cursor = 0
-    for (span in spans) {
-        if (span.start > cursor) {
-            result.add(PositionedContentSegment(ContentSegment.Markdown(text.substring(cursor, span.start)), cursor, span.start))
-        }
-        result.add(PositionedContentSegment(span.segment, span.start, span.end))
-        cursor = span.end
-    }
-    if (cursor < text.length) {
-        result.add(PositionedContentSegment(ContentSegment.Markdown(text.substring(cursor)), cursor, text.length))
-    }
-    return result
-}
 
 internal fun replaceCodeInMarkdown(
     markdown: String,
@@ -532,30 +446,6 @@ fun MarkdownText(
     }
 }
 
-internal const val INLINE_CODE_PADDING_ID = "infinity-inline-code-padding"
-
-/** 行内代码相对正文的字号比例。 */
-internal const val InlineCodeScale = 0.9f
-
-/** 行内代码底块上下各收进的距离，单位为正文字号。 */
-internal const val InlineCodeVerticalInset = 0.2f
-
-/** 深色下默认正文相对 onSurface 的亮度比例。 */
-internal const val ReadingBodyEmphasisDark = 0.85f
-
-/** 默认正文颜色：深色主题下把 onSurface 向背景混合，得到不透明的较暗前景色；浅色主题保持不变。 */
-internal fun readingBodyColor(onSurface: Color, background: Color): Color =
-    if (background.luminance() >= 0.5f) onSurface else androidx.compose.ui.graphics.lerp(background, onSurface, ReadingBodyEmphasisDark)
-
-/** 行内代码底色：深色下用很淡的前景色叠加，浅色沿用容器色。 */
-internal fun inlineCodeBackground(colors: androidx.compose.material3.ColorScheme): Color =
-    if (colors.background.luminance() >= 0.5f) colors.surfaceContainerHigh else colors.onSurface.copy(alpha = 0.10f)
-
-/**
- * 行内代码内边距占位的替代文本。默认的 U+FFFD 会进入无障碍文本被读屏念成替换字符；
- * 不换行空格只被当作空白，且与 U+FFFD 一样不在占位与代码之间产生断行机会。
- */
-internal const val INLINE_CODE_PADDING_ALTERNATE_TEXT = "\u00A0"
 private val revealLiteralTypes = setOf(
     MarkdownTokenTypes.TEXT, MarkdownTokenTypes.SINGLE_QUOTE, MarkdownTokenTypes.DOUBLE_QUOTE,
     MarkdownTokenTypes.LPAREN, MarkdownTokenTypes.RPAREN, MarkdownTokenTypes.LBRACKET, MarkdownTokenTypes.RBRACKET,
@@ -711,23 +601,6 @@ internal fun readingInkInsets(height: Int, firstInkTop: Float, lastInkBottom: Fl
     val top = kotlin.math.floor(firstInkTop).toInt().coerceIn(0, height)
     val bottom = (height - kotlin.math.ceil(lastInkBottom).toInt()).coerceIn(0, height - top)
     return ReadingInkInsets(top, bottom)
-}
-
-internal fun readingInkLineText(text: AnnotatedString, start: Int, end: Int): String {
-    val placeholders = text.getStringAnnotations(start, end)
-        .filter { it.item == INLINE_CODE_PADDING_ID }
-        .sortedBy { it.start }
-    if (placeholders.isEmpty()) return text.text.substring(start, end)
-    return buildString {
-        var cursor = start
-        placeholders.forEach { placeholder ->
-            val from = placeholder.start.coerceIn(start, end)
-            val to = placeholder.end.coerceIn(start, end)
-            if (from > cursor) append(text.text, cursor, from)
-            cursor = maxOf(cursor, to)
-        }
-        if (cursor < end) append(text.text, cursor, end)
-    }
 }
 
 private data class ReadingTextEdges(val modifier: Modifier, val onTextLayout: (TextLayoutResult) -> Unit)
@@ -1050,163 +923,6 @@ private fun ReadingHighlightedCode(
     Text(visibleCode, style = style, softWrap = false, modifier = edges.testTag("CHAT_MARKDOWN_CODE_TEXT"))
 }
 
-internal val markdownCodeIndent = Regex("^(?: {4}| {0,3}\\t)")
-
-internal fun safeTrimIndent(text: String): String {
-    if (text.lines().any { markdownCodeIndent.containsMatchIn(it) && it.trimStart().isNotEmpty() }) {
-        return text
-    }
-    return text.trimIndent()
-}
-
-internal fun prepareMarkdownForRendering(text: String, isStreaming: Boolean = false): String {
-    val normalized = normalizeLatexDelimiters(text)
-    val raw = if (isStreaming) sanitizeStreamingMarkdown(normalized) else normalized
-    return collapseMarkdownBlankLines(repairCompressedMarkdownBoundaries(safeTrimIndent(raw)))
-}
-
-internal fun repairCompressedMarkdownBoundaries(text: String): String {
-    if (text.isBlank()) return text
-
-    val protectedMap = mutableMapOf<String, String>()
-    var counter = 0
-
-    fun protect(pattern: Regex, input: String): String =
-        pattern.replace(input) { match ->
-            val key = "\u0000MD${counter++}\u0000"
-            protectedMap[key] = match.value
-            key
-        }
-
-    val protectedTypes = setOf(
-        MarkdownElementTypes.CODE_FENCE,
-        MarkdownElementTypes.CODE_BLOCK,
-        MarkdownElementTypes.CODE_SPAN,
-        MarkdownElementTypes.INLINE_LINK,
-        MarkdownElementTypes.FULL_REFERENCE_LINK,
-        MarkdownElementTypes.SHORT_REFERENCE_LINK,
-        MarkdownElementTypes.LINK_DEFINITION,
-        MarkdownElementTypes.AUTOLINK,
-        MarkdownElementTypes.IMAGE,
-    )
-    val protectedNodes = mutableListOf<ASTNode>()
-    fun collectProtectedNodes(node: ASTNode) {
-        if (node.type in protectedTypes) {
-            protectedNodes += node
-        } else {
-            node.children.forEach(::collectProtectedNodes)
-        }
-    }
-
-    // 由解析器确定边界，保护多反引号、围栏、缩进代码和带嵌套括号的链接。
-    val hasProtectedSyntax = text.any { it == '`' || it == '~' || it == '[' || it == '<' } ||
-        text.lineSequence().any { markdownCodeIndent.containsMatchIn(it) }
-    if (hasProtectedSyntax) {
-        collectProtectedNodes(MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(text))
-    }
-    var processed = StringBuilder(text).apply {
-        protectedNodes.asReversed().forEach { node ->
-            val key = "\u0000MD${counter++}\u0000"
-            protectedMap[key] = text.substring(node.startOffset, node.endOffset)
-            replace(node.startOffset, node.endOffset, key)
-        }
-    }.toString()
-    // 公式作为整体保护，避免后续边界修复改变公式内部的 Markdown 字符。
-    processed = protect(Regex("""\$\$[\s\S]*?\$\$|\$[^\$\n]+\$"""), processed)
-
-    processed = processed.replace(Regex("""[ \t]+---(?=#{1,6}(?!#))""")) {
-        "\n\n---\n\n"
-    }
-
-    // 只移除本行未配对的 `**`；`**3.标题**` 这类成对加粗属于正常强调。代码与链接已替换为占位符，不参与计数。
-    processed = processed.replace(Regex("""(?m)(^|[^\S\n])\*\*(?=\d{1,2}\.(?!\d)[^\s])""")) { match ->
-        val lineStart = processed.lastIndexOf('\n', match.range.first) + 1
-        val lineEnd = processed.indexOf('\n', match.range.last).let { if (it < 0) processed.length else it }
-        val boldMarkers = boldMarkerPattern.findAll(processed.substring(lineStart, lineEnd)).count()
-        if (boldMarkers % 2 == 0) match.value else match.groupValues[1]
-    }
-
-    // 以竖线开头的行是表格行：单元格里的 `#`、编号和 `>` 是内容，拆行会破坏整张表格。
-    fun inTableRow(index: Int): Boolean =
-        processed.substring(processed.lastIndexOf('\n', index - 1) + 1, index).trimStart().startsWith('|')
-
-    processed = processed.replace(Regex("""(?m)(^|(?<=[^\nA-Za-z0-9#]))[ \t]*(#{1,6})(?!#)[ \t]*([^\s#])""")) { match ->
-        if (inTableRow(match.range.first)) return@replace match.value
-        val needsBreak = match.range.first > 0 && processed[match.range.first - 1] != '\n'
-        val prefix = if (needsBreak) "\n\n" else ""
-        "$prefix${match.groupValues[2]} ${match.groupValues[3]}"
-    }
-
-    processed = processed.replace(Regex("""(?m)(^|(?<=[^\nA-Za-z0-9.]))[ \t]*(\d{1,2})\.(?!\d)[ \t]*([^\s])""")) { match ->
-        // 编号前只有行首强调标记（可带列表或引用前缀）时是加粗的编号标题，拆行会让强调标记裸露。
-        val linePrefix = processed.substring(processed.lastIndexOf('\n', match.range.first - 1) + 1, match.range.first)
-        if (emphasizedLineStartPattern.matches(linePrefix) || inTableRow(match.range.first)) return@replace match.value
-        val needsBreak = match.range.first > 0 && processed[match.range.first - 1] != '\n'
-        val prefix = if (needsBreak) "\n" else ""
-        "$prefix${match.groupValues[2]}. ${match.groupValues[3]}"
-    }
-
-    // 冒号后至少两个同类标记才提供压缩列表的结构证据；普通句、算式和已有列表保持原文。
-    val compressedBulletList = Regex("""(?m)^([^:：\r\n]+[:：])[ \t]+([-*+])[ \t]+\S[^\r\n]*""")
-    val bulletMarker = Regex("""(?<!\S)([-*+])[ \t]+(?=\S)""")
-    processed = processed.replace(compressedBulletList) { list ->
-        val line = list.value
-        val prefix = list.groupValues[1]
-        val body = line.substring(prefix.length).trimStart(' ', '\t')
-        val markers = bulletMarker.findAll(body).toList()
-        if (markers.size < 2 || markers.any { it.groupValues[1] != list.groupValues[2] }) {
-            return@replace line
-        }
-        val items = markers.mapIndexed { index, marker ->
-            val end = markers.getOrNull(index + 1)?.range?.first ?: body.length
-            body.substring(marker.range.last + 1, end).trimEnd(' ', '\t')
-        }
-        if (items.any { it.isEmpty() || it.first().isDigit() || it.matches(Regex("""[\d.]+|[A-Za-z]""")) }) {
-            return@replace line
-        }
-        prefix + items.joinToString(separator = "\n", prefix = "\n") { "${list.groupValues[2]} $it" }
-    }
-
-    processed = processed.replace(Regex("""```(javascript|js|typescript|ts|kotlin|java|python|swift|go|rust|json|html|css)(?=(function|fun|class|const|let|var|import|def|public|private|val|return|\{|\[))""")) { match ->
-        "```${match.groupValues[1]}\n"
-    }
-
-    processed = processed.replace(Regex("""(#{1,6} [^|\n]+)(\|)""")) { match ->
-        "${match.groupValues[1]}\n${match.groupValues[2]}"
-    }
-    if (processed.contains(Regex("""\|\|[-:\s]*\|""")) || processed.contains(Regex("""\|\|[^|\n]+\|"""))) {
-        processed = processed.replace("||", "|\n|")
-        processed = processed.lines().joinToString("\n") { line ->
-            if (line.startsWith("|") && line.count { it == '|' } >= 2 && !line.endsWith("|")) {
-                "$line|"
-            } else {
-                line
-            }
-        }
-    }
-
-    processed = processed.replace(Regex("""(?m)(?<![\n<>=-])[ \t]*(>)[ \t]*([^\s])""")) { match ->
-        if (inTableRow(match.range.first)) return@replace match.value
-        val prefix = if (match.range.first > 0) "\n" else ""
-        "$prefix> ${match.groupValues[2]}"
-    }
-
-    // 中日韩标点与星号定界符的交界修复；裸网址中的星号是字面量，先整体保护。
-    processed = protect(bareUrlPattern, processed)
-    processed = bridgeCjkEmphasisDelimiters(processed)
-
-    for ((key, value) in protectedMap.entries.toList().asReversed()) {
-        processed = processed.replace(key, value)
-    }
-
-    return processed
-}
-
-private val boldMarkerPattern = Regex("""(?<!\*)\*\*(?!\*)""")
-private val bareUrlPattern = Regex("""(?i)\b(?:https?://|ftp://|www\.)[^\s<>\u0000]+""")
-private val emphasizedLineStartPattern = Regex("""[ \t]*(?:(?:[-+*>]|\d{1,2}[.)])[ \t]+)*[*_]{1,3}""")
-
-/** 同步解析的片段长度上限；更长的历史片段仍在后台解析。 */
 private const val SYNC_MARKDOWN_PARSE_MAX_CHARS = 12_000
 
 @Composable
@@ -1718,81 +1434,6 @@ private fun WideContentHost(
             }
         }
     }
-}
-
-private val bracketBlockLatex = Regex("""\\\[(.*?)\\]""", RegexOption.DOT_MATCHES_ALL)
-private val parenInlineLatex = Regex("""\\\((.*?)\\\)""")
-
-/** 把 `\[...\]`、`\(...\)` 归一为美元定界符；代码与链接中的同形字符保持原文。 */
-internal fun normalizeLatexDelimiters(text: String): String {
-    var result = text
-    if ("\\[" in result) {
-        result = bracketBlockLatex.replaceOutside(result, markdownMathLiteralRanges(result)) {
-            "$$\n${it.groupValues[1].trim()}\n$$"
-        }
-    }
-    if ("\\(" in result) {
-        result = parenInlineLatex.replaceOutside(result, markdownMathLiteralRanges(result)) {
-            "$${it.groupValues[1].trim()}$"
-        }
-    }
-    return result
-}
-
-private val streamingPartialFence = Regex("`{1,2}")
-
-internal fun sanitizeStreamingMarkdown(text: String): String {
-    var result = text
-
-    // Handle code block fences
-    val fenceCount = Regex("""(?m)^```""").findAll(result).count()
-    if (fenceCount % 2 != 0) {
-        val lastLine = result.substringAfterLast('\n')
-        result += when {
-            // 闭合围栏只到达一两个反引号时就地补全，避免它先作为代码行出现、围栏到齐后又消失，代码块先涨后缩。
-            streamingPartialFence.matches(lastLine) -> "`".repeat(3 - lastLine.length)
-            result.endsWith("\n") -> "```"
-            else -> "\n```"
-        }
-    }
-
-    // 只统计代码与链接之外的美元符号，避免 `echo $$` 之类的字面量被当作未闭合公式截断后文。
-    // 下方只删除尾部字符，已求出的区间在剩余文本中仍然有效。
-    val literalRanges = if ('$' in result) markdownMathLiteralRanges(result) else emptyList()
-
-    // Handle inline math $...$
-    val inlineMathCount = Regex("""(?<!\$)\$(?!\$)""").findAllOutside(result, literalRanges).size
-    if (inlineMathCount % 2 != 0) {
-        if (result.endsWith("$")) {
-            result = result.dropLast(1)
-        }
-    }
-
-    // Handle block math $$...$$
-    val blockMathMarkers = Regex("""\$\$""").findAllOutside(result, literalRanges)
-    if (blockMathMarkers.size % 2 != 0) {
-        result = result.substring(0, blockMathMarkers.last().range.first)
-    }
-
-    // Handle streaming bold spans such as "**预" before the closing marker arrives.
-    val emphasisScan = Regex("""```[\s\S]*?```|`[^`]*`""").replace(result, "")
-    val boldMarkerCount = Regex("""(?<!\*)\*\*(?!\*)""").findAll(emphasisScan).count()
-    if (boldMarkerCount % 2 != 0) {
-        result += "**"
-    }
-
-    return result
-}
-
-
-internal fun slugify(text: String): String {
-    return text.trim()
-        .replace(Regex("\\s+"), "-")
-        .replace(Regex("[^\\p{L}\\p{N}-]"), "")
-        .lowercase()
-        .replace(Regex("-+"), "-")
-        .trim('-')
-        .takeIf { it.isNotEmpty() } ?: "heading"
 }
 
 private fun anchoredHeading(

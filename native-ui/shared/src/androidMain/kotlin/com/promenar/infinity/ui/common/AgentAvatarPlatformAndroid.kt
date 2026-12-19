@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.res.ResourcesCompat
-import com.promenar.infinity.R
+import com.promenar.infinity.core.design.R as DesignR
 import com.promenar.infinity.ui.theme.InfinityAvatarInitialShadow
 
 @Composable
@@ -20,7 +20,7 @@ internal actual fun rememberAvatarGlyphDrawer(symbols: Boolean): AvatarGlyphDraw
     val context = LocalContext.current
     val typeface = remember(context, symbols) {
         if (symbols) {
-            runCatching { ResourcesCompat.getFont(context, R.font.infinity_avatar_symbols) }.getOrNull()
+            runCatching { ResourcesCompat.getFont(context, DesignR.font.infinity_avatar_symbols) }.getOrNull()
         } else {
             Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }

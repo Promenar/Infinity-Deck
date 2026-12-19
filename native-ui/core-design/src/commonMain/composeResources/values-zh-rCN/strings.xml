@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="common_btn_cancel">取消</string>
+    <string name="common_search_placeholder">搜索…</string>
+    <string name="common_cd_back">返回</string>
+    <string name="common_cd_clear">清除</string>
+    <string name="common_cd_collapse">收起</string>
+    <string name="common_cd_expand">展开</string>
+    <string name="common_color_custom">自定义</string>
+    <string name="common_dismiss">关闭</string>
+    <string name="shared_btn_close">关闭</string>
+    <string name="shared_btn_retry">重试</string>
+    <string name="status_strip_dismiss">关闭</string>
+    <string name="design_back_to_parent">返回上一级</string>
+
+    <string name="numeric_unlimited">不限</string>
+    <string name="numeric_default_value">%1$s（默认）</string>
+    <string name="numeric_custom">自定义…</string>
+    <string name="numeric_done">完成</string>
+    <string name="numeric_range">合法范围：%1$s–%2$s</string>
+    <string name="numeric_restore_default">恢复默认</string>
+    <string name="numeric_color_value">颜色 #%1$s</string>
+    <string name="p0_decrease_setting">减少%1$s</string>
+    <string name="p0_increase_setting">增加%1$s</string>
+
+    <string name="settings_command_label">命令</string>
+    <string name="settings_copy_command">复制命令</string>
+    <string name="settings_command_copied">命令已复制</string>
+
+    <string name="code_block_plain_text">纯文本</string>
+    <string name="code_block_copy">复制代码</string>
+    <string name="code_block_copied">代码已复制</string>
+    <string name="markdown_cd_heading">标题：%1$s</string>
+</resources>

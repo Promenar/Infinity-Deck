@@ -163,6 +163,7 @@ import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
+import com.promenar.infinity.ui.wallpaper.chatWallpaper
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer
 import com.promenar.infinity.ui.wallpaper.LocalWallpaperAssetStore
 import com.promenar.infinity.ui.wallpaper.ProceduralWallpaperPresetArtwork
@@ -301,7 +302,7 @@ fun WallpaperSettingsScreen(
 
     CompositionLocalProvider(LocalWallpaperAssetStore provides wallpaperAssetStore) {
         WallpaperSettingsScreenContent(
-            config = prefs.wallpaper,
+            config = prefs.chatWallpaper,
             importedWallpapers = libraryEntries,
             importing = importing,
             onNavigateBack = onNavigateBack,
@@ -315,7 +316,7 @@ fun WallpaperSettingsScreen(
             onSelectImportedPhoto = { entry ->
                 scope.launch {
                     val accent = wallpaperAssetStore.extractAccentForFile(entry.fileName)
-                    val current = prefs.wallpaper
+                    val current = prefs.chatWallpaper
                     val switched = if (current.source is WallpaperSource.Image) {
                         current.copy(
                             source = WallpaperSource.Image(fileName = entry.fileName, extractedAccentArgb = accent),
@@ -337,7 +338,7 @@ fun WallpaperSettingsScreen(
                 pendingDeleteFileName = fileName
             },
             onSelectPreset = { preset ->
-                val current = prefs.wallpaper
+                val current = prefs.chatWallpaper
                 themePreferenceStore.setWallpaper(
                     ChatWallpaperConfig.forPreset(
                         preset = preset,
@@ -347,16 +348,16 @@ fun WallpaperSettingsScreen(
                 )
             },
             onFramingChange = { wide, framing ->
-                themePreferenceStore.setWallpaper(prefs.wallpaper.withFraming(wide, framing))
+                themePreferenceStore.setWallpaper(prefs.chatWallpaper.withFraming(wide, framing))
             },
             onBlurChange = { blurDp ->
-                themePreferenceStore.setWallpaper(prefs.wallpaper.copy(blurDp = blurDp))
+                themePreferenceStore.setWallpaper(prefs.chatWallpaper.copy(blurDp = blurDp))
             },
             onDimChange = { dimFraction ->
-                themePreferenceStore.setWallpaper(prefs.wallpaper.copy(dimFraction = dimFraction))
+                themePreferenceStore.setWallpaper(prefs.chatWallpaper.copy(dimFraction = dimFraction))
             },
             onAssistantCardChange = { enabled ->
-                themePreferenceStore.setWallpaper(prefs.wallpaper.copy(assistantReadingCard = enabled))
+                themePreferenceStore.setWallpaper(prefs.chatWallpaper.copy(assistantReadingCard = enabled))
             },
             onApplyAccent = { argb ->
                 themePreferenceStore.rememberCustomColor(argb)
@@ -378,7 +379,7 @@ fun WallpaperSettingsScreen(
             onConfirm = {
                 pendingDeleteFileName = null
                 scope.launch {
-                    val activeFile = (prefs.wallpaper.source as? WallpaperSource.Image)?.fileName
+                    val activeFile = (prefs.chatWallpaper.source as? WallpaperSource.Image)?.fileName
                     wallpaperAssetStore.deleteImportedWallpaper(deleteTarget)
                     if (activeFile == deleteTarget) {
                         themePreferenceStore.resetWallpaper()

@@ -12,14 +12,14 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.infinity_avatar_symbols
+import com.promenar.infinity.design.resources.Res as DesignRes
+import com.promenar.infinity.design.resources.infinity_avatar_symbols
 import com.promenar.infinity.ui.theme.InfinityAvatarInitialShadow
 import org.jetbrains.compose.resources.Font
 
 @Composable
 internal actual fun rememberAvatarGlyphDrawer(symbols: Boolean): AvatarGlyphDrawer {
-    val symbolFont = if (symbols) Font(Res.font.infinity_avatar_symbols) else null
+    val symbolFont = if (symbols) Font(DesignRes.font.infinity_avatar_symbols) else null
     val fontFamily = remember(symbols, symbolFont) {
         if (symbolFont != null) FontFamily(symbolFont) else FontFamily.Default
     }

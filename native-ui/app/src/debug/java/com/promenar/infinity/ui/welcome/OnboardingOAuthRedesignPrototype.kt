@@ -321,7 +321,7 @@ fun OnboardingV2CnChinaProviderPreview() {
                 item = ProtoPresetRowItem(
                     name = "硅基流动",
                     subtitle = "api.siliconflow.cn · 中国提供商",
-                    iconRes = R.drawable.ic_provider_siliconflow,
+                    iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_siliconflow,
                     accentKey = "siliconflow",
                     badges = listOf(
                         ProtoInlineBadge("免费额度", BadgeTone.SUCCESS),
@@ -506,7 +506,7 @@ fun OnboardingV2CnPresetSheetBadgesPreview() {
                             ProtoPresetRowItem(
                                 name = "OpenRouter",
                                 subtitle = "openrouter.ai · 海外聚合 300+ 模型",
-                                iconRes = R.drawable.ic_provider_openrouter,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_openrouter,
                                 accentKey = "openrouter",
                                 badges = listOf(
                                     ProtoInlineBadge("一键登录", BadgeTone.PRIMARY),
@@ -523,7 +523,7 @@ fun OnboardingV2CnPresetSheetBadgesPreview() {
                             ProtoPresetRowItem(
                                 name = "硅基流动",
                                 subtitle = "api.siliconflow.cn · 2 个端点变体",
-                                iconRes = R.drawable.ic_provider_siliconflow,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_siliconflow,
                                 accentKey = "siliconflow",
                                 badges = listOf(
                                     ProtoInlineBadge("免费额度", BadgeTone.SUCCESS),
@@ -534,28 +534,28 @@ fun OnboardingV2CnPresetSheetBadgesPreview() {
                             ProtoPresetRowItem(
                                 name = "魔搭社区",
                                 subtitle = "api-inference.modelscope.cn",
-                                iconRes = R.drawable.ic_provider_qwen,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_qwen,
                                 accentKey = "qwen",
                                 badges = listOf(ProtoInlineBadge("每日免费", BadgeTone.SUCCESS)),
                             ),
                             ProtoPresetRowItem(
                                 name = "DeepSeek",
                                 subtitle = "api.deepseek.com",
-                                iconRes = R.drawable.ic_provider_deepseek,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_deepseek,
                                 accentKey = "deepseek",
                                 badges = listOf(ProtoInlineBadge("按量直连", BadgeTone.NEUTRAL)),
                             ),
                             ProtoPresetRowItem(
                                 name = "智谱 GLM",
                                 subtitle = "open.bigmodel.cn · 4 个端点变体",
-                                iconRes = R.drawable.ic_provider_zhipu,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_zhipu,
                                 accentKey = "zhipu",
                                 badges = listOf(ProtoInlineBadge("新客试用", BadgeTone.SUCCESS)),
                             ),
                             ProtoPresetRowItem(
                                 name = "通义千问",
                                 subtitle = "dashscope.aliyuncs.com · 2 个端点变体",
-                                iconRes = R.drawable.ic_provider_qwen,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_qwen,
                                 accentKey = "qwen",
                                 badges = listOf(ProtoInlineBadge("新客免费", BadgeTone.SUCCESS)),
                             ),
@@ -573,20 +573,20 @@ fun OnboardingV2CnPresetSheetBadgesPreview() {
                             ProtoPresetRowItem(
                                 name = "Gemini",
                                 subtitle = "generativelanguage.googleapis.com",
-                                iconRes = R.drawable.ic_provider_gemini,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_gemini,
                                 accentKey = "gemini",
                                 badges = listOf(ProtoInlineBadge("免费额度", BadgeTone.SUCCESS)),
                             ),
                             ProtoPresetRowItem(
                                 name = "OpenAI",
                                 subtitle = "api.openai.com",
-                                iconRes = R.drawable.ic_provider_openai,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_openai,
                                 accentKey = "openai",
                             ),
                             ProtoPresetRowItem(
                                 name = "Anthropic",
                                 subtitle = "api.anthropic.com",
-                                iconRes = R.drawable.ic_provider_anthropic,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_anthropic,
                                 accentKey = "anthropic",
                             ),
                         )
@@ -603,7 +603,7 @@ fun OnboardingV2CnPresetSheetBadgesPreview() {
                             ProtoPresetRowItem(
                                 name = "自定义提供商",
                                 subtitle = "OpenAI / Anthropic / Gemini 兼容协议",
-                                iconRes = R.drawable.ic_provider_custom,
+                                iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_custom,
                                 accentKey = "custom",
                             ),
                         )
@@ -637,7 +637,7 @@ fun OnboardingV2CnOpenRouterSelectedPreview() {
                 item = ProtoPresetRowItem(
                     name = "OpenRouter",
                     subtitle = "openrouter.ai · 海外聚合 300+ 模型",
-                    iconRes = R.drawable.ic_provider_openrouter,
+                    iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_openrouter,
                     accentKey = "openrouter",
                     badges = listOf(
                         ProtoInlineBadge("一键登录", BadgeTone.PRIMARY),
@@ -746,7 +746,7 @@ fun OnboardingV2EnGlobalDropdownPreview() {
                 item = ProtoPresetRowItem(
                     name = "OpenRouter",
                     subtitle = "openrouter.ai · 300+ global models",
-                    iconRes = R.drawable.ic_provider_openrouter,
+                    iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_openrouter,
                     accentKey = "openrouter",
                     badges = listOf(
                         ProtoInlineBadge("One-Click", BadgeTone.PRIMARY),
@@ -796,14 +796,14 @@ fun OnboardingV2EnGlobalDropdownPreview() {
                     ProtoPresetRowItem(
                         name = "Gemini",
                         subtitle = "Global · generativelanguage.googleapis.com",
-                        iconRes = R.drawable.ic_provider_gemini,
+                        iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_gemini,
                         accentKey = "gemini",
                         badges = listOf(ProtoInlineBadge("Free tier", BadgeTone.SUCCESS)),
                     ),
                     ProtoPresetRowItem(
                         name = "SiliconFlow",
                         subtitle = "China · api.siliconflow.cn",
-                        iconRes = R.drawable.ic_provider_siliconflow,
+                        iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_siliconflow,
                         accentKey = "siliconflow",
                         badges = listOf(
                             ProtoInlineBadge("Starter credit", BadgeTone.SUCCESS),
@@ -813,7 +813,7 @@ fun OnboardingV2EnGlobalDropdownPreview() {
                     ProtoPresetRowItem(
                         name = "ModelScope",
                         subtitle = "China · api-inference.modelscope.cn",
-                        iconRes = R.drawable.ic_provider_qwen,
+                        iconRes = com.promenar.infinity.core.design.R.drawable.ic_provider_qwen,
                         accentKey = "qwen",
                         badges = listOf(ProtoInlineBadge("Free daily", BadgeTone.SUCCESS)),
                     ),
@@ -860,7 +860,7 @@ fun SettingsV2AddProviderUnifiedPreview() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            ProtoBrandIconTile(R.drawable.ic_provider_openrouter, "openrouter", tileSize = 36.dp)
+                            ProtoBrandIconTile(com.promenar.infinity.core.design.R.drawable.ic_provider_openrouter, "openrouter", tileSize = 36.dp)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),

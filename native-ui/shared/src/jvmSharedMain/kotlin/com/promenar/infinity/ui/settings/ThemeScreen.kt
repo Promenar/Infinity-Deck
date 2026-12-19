@@ -140,6 +140,7 @@ import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.theme.TouchLockUnlock
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
+import com.promenar.infinity.ui.wallpaper.chatWallpaper
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer
 import com.promenar.infinity.ui.wallpaper.LocalWallpaperAssetStore
 import kotlin.math.roundToInt
@@ -243,7 +244,7 @@ fun ThemeScreenContent(
                         onModeSelect = onModeSelect,
                     )
                     ThemeWallpaperEntryRow(
-                        config = preferences.wallpaper,
+                        config = preferences.chatWallpaper,
                         onClick = onOpenWallpaper,
                     )
                 }

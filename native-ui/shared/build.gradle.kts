@@ -512,6 +512,7 @@ kotlin {
         val jvmSharedMain by getting
         jvmSharedMain.dependencies {
             api(project(":core-platform"))
+            api(project(":core-design"))
             api(project(":core-export-html"))
             api(project(":core-local-llm"))
             api(project(":core-backup-crypto"))

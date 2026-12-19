@@ -98,28 +98,29 @@ import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure
 import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeResult
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.design.resources.Res as DesignRes
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_oauth_openrouter_err_network_desc
 import com.promenar.infinity.resources.common_cancel
 import com.promenar.infinity.resources.common_cd_failed
 import com.promenar.infinity.resources.common_cd_success
-import com.promenar.infinity.resources.ic_provider_anthropic
-import com.promenar.infinity.resources.ic_provider_baichuan
-import com.promenar.infinity.resources.ic_provider_custom
-import com.promenar.infinity.resources.ic_provider_deepseek
-import com.promenar.infinity.resources.ic_provider_doubao
-import com.promenar.infinity.resources.ic_provider_gemini
-import com.promenar.infinity.resources.ic_provider_kimi
-import com.promenar.infinity.resources.ic_provider_local
-import com.promenar.infinity.resources.ic_provider_minimax
-import com.promenar.infinity.resources.ic_provider_mistral
-import com.promenar.infinity.resources.ic_provider_openai
-import com.promenar.infinity.resources.ic_provider_opencode
-import com.promenar.infinity.resources.ic_provider_openrouter
-import com.promenar.infinity.resources.ic_provider_qwen
-import com.promenar.infinity.resources.ic_provider_siliconflow
-import com.promenar.infinity.resources.ic_provider_xai
-import com.promenar.infinity.resources.ic_provider_zhipu
+import com.promenar.infinity.design.resources.ic_provider_anthropic
+import com.promenar.infinity.design.resources.ic_provider_baichuan
+import com.promenar.infinity.design.resources.ic_provider_custom
+import com.promenar.infinity.design.resources.ic_provider_deepseek
+import com.promenar.infinity.design.resources.ic_provider_doubao
+import com.promenar.infinity.design.resources.ic_provider_gemini
+import com.promenar.infinity.design.resources.ic_provider_kimi
+import com.promenar.infinity.design.resources.ic_provider_local
+import com.promenar.infinity.design.resources.ic_provider_minimax
+import com.promenar.infinity.design.resources.ic_provider_mistral
+import com.promenar.infinity.design.resources.ic_provider_openai
+import com.promenar.infinity.design.resources.ic_provider_opencode
+import com.promenar.infinity.design.resources.ic_provider_openrouter
+import com.promenar.infinity.design.resources.ic_provider_qwen
+import com.promenar.infinity.design.resources.ic_provider_siliconflow
+import com.promenar.infinity.design.resources.ic_provider_xai
+import com.promenar.infinity.design.resources.ic_provider_zhipu
 import com.promenar.infinity.resources.local_inference_release_unavailable
 import com.promenar.infinity.resources.local_models_title
 import com.promenar.infinity.resources.oauth_openrouter_btn_reopen
@@ -445,7 +446,7 @@ val PROVIDER_PRESETS = listOf(
         name = "OpenAI",
         protocolType = ProtocolType.OpenAI_ChatCompletions,
         defaultBaseUrl = "https://api.openai.com",
-        iconRes = Res.drawable.ic_provider_openai,
+        iconRes = DesignRes.drawable.ic_provider_openai,
         region = ProviderPresetRegion.GLOBAL,
         consoleKeyUrl = "https://platform.openai.com/api-keys",
         needsProxyInChinaMainland = true,
@@ -454,7 +455,7 @@ val PROVIDER_PRESETS = listOf(
         name = "DeepSeek",
         protocolType = ProtocolType.DeepSeek,
         defaultBaseUrl = "https://api.deepseek.com",
-        iconRes = Res.drawable.ic_provider_deepseek,
+        iconRes = DesignRes.drawable.ic_provider_deepseek,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.DIRECT_PAYG),
         consoleKeyUrl = "https://platform.deepseek.com/api_keys",
@@ -463,7 +464,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Anthropic",
         protocolType = ProtocolType.Anthropic_Messages,
         defaultBaseUrl = "https://api.anthropic.com",
-        iconRes = Res.drawable.ic_provider_anthropic,
+        iconRes = DesignRes.drawable.ic_provider_anthropic,
         region = ProviderPresetRegion.GLOBAL,
         consoleKeyUrl = "https://console.anthropic.com/settings/keys",
         needsProxyInChinaMainland = true,
@@ -472,7 +473,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Gemini",
         protocolType = ProtocolType.Google_Gemini,
         defaultBaseUrl = "https://generativelanguage.googleapis.com",
-        iconRes = Res.drawable.ic_provider_gemini,
+        iconRes = DesignRes.drawable.ic_provider_gemini,
         region = ProviderPresetRegion.GLOBAL,
         badges = listOf(ProviderPresetBadge.FREE_TIER),
         consoleKeyUrl = "https://aistudio.google.com/apikey",
@@ -482,7 +483,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Vertex AI",
         protocolType = ProtocolType.Google_VertexAI,
         defaultBaseUrl = "https://us-central1-aiplatform.googleapis.com",
-        iconRes = Res.drawable.ic_provider_gemini,
+        iconRes = DesignRes.drawable.ic_provider_gemini,
         region = ProviderPresetRegion.GLOBAL,
         needsProxyInChinaMainland = true,
     ),
@@ -490,7 +491,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Kimi",
         protocolType = ProtocolType.Moonshot_Kimi,
         defaultBaseUrl = "https://api.moonshot.cn",
-        iconRes = Res.drawable.ic_provider_kimi,
+        iconRes = DesignRes.drawable.ic_provider_kimi,
         region = ProviderPresetRegion.CHINA,
         consoleKeyUrl = "https://platform.moonshot.cn/console/api-keys",
         variants = listOf(
@@ -502,7 +503,7 @@ val PROVIDER_PRESETS = listOf(
         name = "通义千问",
         protocolType = ProtocolType.Qwen_DashScope,
         defaultBaseUrl = "https://dashscope.aliyuncs.com/compatible-mode",
-        iconRes = Res.drawable.ic_provider_qwen,
+        iconRes = DesignRes.drawable.ic_provider_qwen,
         labelRes = Res.string.provider_preset_qwen,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.NEW_USER_TRIAL),
@@ -516,7 +517,7 @@ val PROVIDER_PRESETS = listOf(
         name = "智谱",
         protocolType = ProtocolType.Zhipu_GLM,
         defaultBaseUrl = "https://open.bigmodel.cn/api/paas",
-        iconRes = Res.drawable.ic_provider_zhipu,
+        iconRes = DesignRes.drawable.ic_provider_zhipu,
         labelRes = Res.string.provider_preset_zhipu,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.NEW_USER_TRIAL),
@@ -532,7 +533,7 @@ val PROVIDER_PRESETS = listOf(
         name = "豆包",
         protocolType = ProtocolType.Doubao_ByteDance,
         defaultBaseUrl = "https://ark.cn-beijing.volces.com/api",
-        iconRes = Res.drawable.ic_provider_doubao,
+        iconRes = DesignRes.drawable.ic_provider_doubao,
         labelRes = Res.string.provider_preset_ark_media,
         region = ProviderPresetRegion.CHINA,
         badges = listOf(ProviderPresetBadge.NEW_USER_TRIAL),
@@ -542,7 +543,7 @@ val PROVIDER_PRESETS = listOf(
         name = "MiniMax",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://api.minimax.cn/v1",
-        iconRes = Res.drawable.ic_provider_minimax,
+        iconRes = DesignRes.drawable.ic_provider_minimax,
         region = ProviderPresetRegion.CHINA,
         consoleKeyUrl = "https://platform.minimaxi.com/user-center/basic-information/interface-key",
         variants = listOf(
@@ -556,7 +557,7 @@ val PROVIDER_PRESETS = listOf(
         name = "xAI",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://api.x.ai/v1",
-        iconRes = Res.drawable.ic_provider_xai,
+        iconRes = DesignRes.drawable.ic_provider_xai,
         region = ProviderPresetRegion.GLOBAL,
         consoleKeyUrl = "https://console.x.ai/",
         needsProxyInChinaMainland = true,
@@ -565,7 +566,7 @@ val PROVIDER_PRESETS = listOf(
         name = "百川",
         protocolType = ProtocolType.Baichuan,
         defaultBaseUrl = "https://api.baichuan-ai.com",
-        iconRes = Res.drawable.ic_provider_baichuan,
+        iconRes = DesignRes.drawable.ic_provider_baichuan,
         labelRes = Res.string.provider_preset_baichuan,
         region = ProviderPresetRegion.CHINA,
     ),
@@ -573,7 +574,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Mistral",
         protocolType = ProtocolType.Mistral_Chat,
         defaultBaseUrl = "https://api.mistral.ai",
-        iconRes = Res.drawable.ic_provider_mistral,
+        iconRes = DesignRes.drawable.ic_provider_mistral,
         region = ProviderPresetRegion.GLOBAL,
         consoleKeyUrl = "https://console.mistral.ai/api-keys",
         needsProxyInChinaMainland = true,
@@ -583,7 +584,7 @@ val PROVIDER_PRESETS = listOf(
         name = "OpenCode Go",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://opencode.ai/zen/go/v1",
-        iconRes = Res.drawable.ic_provider_opencode,
+        iconRes = DesignRes.drawable.ic_provider_opencode,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.GLOBAL,
         needsProxyInChinaMainland = true,
@@ -596,7 +597,7 @@ val PROVIDER_PRESETS = listOf(
         name = "OpenCode Zen",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://opencode.ai/zen/v1",
-        iconRes = Res.drawable.ic_provider_opencode,
+        iconRes = DesignRes.drawable.ic_provider_opencode,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.GLOBAL,
         needsProxyInChinaMainland = true,
@@ -609,7 +610,7 @@ val PROVIDER_PRESETS = listOf(
         name = "百炼 Coding Plan",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://coding.dashscope.aliyuncs.com/v1",
-        iconRes = Res.drawable.ic_provider_qwen,
+        iconRes = DesignRes.drawable.ic_provider_qwen,
         labelRes = Res.string.provider_preset_bailian_coding,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
@@ -622,7 +623,7 @@ val PROVIDER_PRESETS = listOf(
         name = "智谱 Coding Plan",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://open.bigmodel.cn/api/coding/paas/v4",
-        iconRes = Res.drawable.ic_provider_zhipu,
+        iconRes = DesignRes.drawable.ic_provider_zhipu,
         labelRes = Res.string.provider_preset_zhipu_coding,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
@@ -637,7 +638,7 @@ val PROVIDER_PRESETS = listOf(
         name = "MiniMax Token Plan",
         protocolType = ProtocolType.Anthropic_Messages,
         defaultBaseUrl = "https://api.minimax.cn/anthropic",
-        iconRes = Res.drawable.ic_provider_minimax,
+        iconRes = DesignRes.drawable.ic_provider_minimax,
         labelRes = Res.string.provider_preset_minimax_token_plan,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
@@ -652,7 +653,7 @@ val PROVIDER_PRESETS = listOf(
         name = "Kimi Coding Plan",
         protocolType = ProtocolType.Anthropic_Messages,
         defaultBaseUrl = "https://api.kimi.com/coding",
-        iconRes = Res.drawable.ic_provider_kimi,
+        iconRes = DesignRes.drawable.ic_provider_kimi,
         labelRes = Res.string.provider_preset_kimi_coding,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
@@ -665,7 +666,7 @@ val PROVIDER_PRESETS = listOf(
         name = "方舟 Coding Plan",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://ark.cn-beijing.volces.com/api/coding/v3",
-        iconRes = Res.drawable.ic_provider_doubao,
+        iconRes = DesignRes.drawable.ic_provider_doubao,
         labelRes = Res.string.provider_preset_ark_coding,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
@@ -678,7 +679,7 @@ val PROVIDER_PRESETS = listOf(
         name = "OpenRouter",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://openrouter.ai/api/v1",
-        iconRes = Res.drawable.ic_provider_openrouter,
+        iconRes = DesignRes.drawable.ic_provider_openrouter,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.OAUTH_ONE_CLICK,
         badges = listOf(ProviderPresetBadge.ONE_CLICK_OAUTH, ProviderPresetBadge.FREE_MODELS),
@@ -690,7 +691,7 @@ val PROVIDER_PRESETS = listOf(
         name = "SiliconFlow",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://api.siliconflow.cn/v1",
-        iconRes = Res.drawable.ic_provider_siliconflow,
+        iconRes = DesignRes.drawable.ic_provider_siliconflow,
         labelRes = Res.string.provider_preset_siliconflow,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
@@ -705,7 +706,7 @@ val PROVIDER_PRESETS = listOf(
         name = "ModelScope",
         protocolType = ProtocolType.Generic_OpenAI_Compat,
         defaultBaseUrl = "https://api-inference.modelscope.cn/v1",
-        iconRes = Res.drawable.ic_provider_qwen,
+        iconRes = DesignRes.drawable.ic_provider_qwen,
         labelRes = Res.string.provider_preset_modelscope,
         category = ProviderPresetCategory.SUBSCRIPTION_GATEWAY,
         region = ProviderPresetRegion.CHINA,
@@ -713,8 +714,8 @@ val PROVIDER_PRESETS = listOf(
         consoleKeyUrl = "https://modelscope.cn/my/myaccesstoken",
     ),
     // 本地与自定义
-    ProviderPreset("Local", ProtocolType.Local, "", Res.drawable.ic_provider_local, Res.string.provider_preset_local, ProviderPresetCategory.LOCAL_CUSTOM, region = ProviderPresetRegion.CUSTOM_LOCAL),
-    ProviderPreset("Custom", ProtocolType.Generic_OpenAI_Compat, "", Res.drawable.ic_provider_custom, Res.string.provider_preset_custom, ProviderPresetCategory.LOCAL_CUSTOM, region = ProviderPresetRegion.CUSTOM_LOCAL),
+    ProviderPreset("Local", ProtocolType.Local, "", DesignRes.drawable.ic_provider_local, Res.string.provider_preset_local, ProviderPresetCategory.LOCAL_CUSTOM, region = ProviderPresetRegion.CUSTOM_LOCAL),
+    ProviderPreset("Custom", ProtocolType.Generic_OpenAI_Compat, "", DesignRes.drawable.ic_provider_custom, Res.string.provider_preset_custom, ProviderPresetCategory.LOCAL_CUSTOM, region = ProviderPresetRegion.CUSTOM_LOCAL),
 )
 
 /** 通用协议按主机与路径精准匹配预设，保留自定义提供商的协议选择入口。 */
@@ -1521,10 +1522,10 @@ private fun ProviderProtocolSelector(state: ProviderFormUiState, actions: Provid
                     CUSTOM_PROTOCOL_OPTIONS.forEach { protocol ->
                         val selected = protocol == state.localProtocol
                         val (drawable, fallbackIcon, brandKey) = when (protocol) {
-                            ProtocolType.Generic_OpenAI_Compat -> Triple(Res.drawable.ic_provider_openai, null, "openai")
+                            ProtocolType.Generic_OpenAI_Compat -> Triple(DesignRes.drawable.ic_provider_openai, null, "openai")
                             ProtocolType.OpenAI_Responses -> Triple(null, Icons.Rounded.Hub, "openai")
-                            ProtocolType.Anthropic_Messages -> Triple(Res.drawable.ic_provider_anthropic, null, "anthropic")
-                            ProtocolType.Google_Gemini -> Triple(Res.drawable.ic_provider_gemini, null, "google")
+                            ProtocolType.Anthropic_Messages -> Triple(DesignRes.drawable.ic_provider_anthropic, null, "anthropic")
+                            ProtocolType.Google_Gemini -> Triple(DesignRes.drawable.ic_provider_gemini, null, "google")
                             else -> Triple(null, Icons.Rounded.Psychology, null)
                         }
                         val accent = brandAccentColor(brandKey)

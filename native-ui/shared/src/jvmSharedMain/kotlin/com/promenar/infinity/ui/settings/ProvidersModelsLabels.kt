@@ -8,7 +8,7 @@ import com.promenar.infinity.data.local.ProviderConnectionOutcome
 import com.promenar.infinity.data.local.ProviderConnectionRecord
 import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure
 import com.promenar.infinity.platform.LocalAppLocale
-import com.promenar.infinity.platform.rememberPlatformSystemLocale
+import com.promenar.infinity.platform.rememberPlatformDisplayLocale
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.provider_connection_failed
 import com.promenar.infinity.resources.provider_connection_failed_auth
@@ -31,17 +31,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 根据应用语言覆写解析当前展示区域；未覆写（`system`）时回退至平台界面区域（Android 遵循 Configuration 与多语言预览）。 */
 @Composable
-internal fun rememberAppDisplayLocale(): Locale {
-    val tag = LocalAppLocale.current
-    val systemLocale = rememberPlatformSystemLocale()
-    return remember(tag, systemLocale) {
-        when {
-            tag == "system" || tag.isBlank() -> systemLocale
-            tag == "zh" -> Locale.forLanguageTag("zh-CN")
-            else -> Locale.forLanguageTag(tag).takeUnless { it.language.isBlank() } ?: systemLocale
-        }
-    }
-}
+internal fun rememberAppDisplayLocale(): Locale = rememberPlatformDisplayLocale()
 
 /** 当前时间，每分钟刷新一次，让“N 分钟前”随时间推进。 */
 @Composable

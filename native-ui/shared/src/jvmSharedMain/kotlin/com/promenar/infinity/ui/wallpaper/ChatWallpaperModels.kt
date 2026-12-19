@@ -1,6 +1,14 @@
 package com.promenar.infinity.ui.wallpaper
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import com.promenar.infinity.platform.KeyValueEditor
+import com.promenar.infinity.ui.theme.InfinityThemePreferences
+import com.promenar.infinity.ui.theme.ThemePreferenceStore
+import com.promenar.infinity.ui.theme.ThemeWallpaperAdapter
+import com.promenar.infinity.ui.theme.ThemeWallpaperRegistry
+import com.promenar.infinity.ui.theme.ThemeWallpaperSpec
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
@@ -123,8 +131,8 @@ data class ChatWallpaperConfig(
     val compactFraming: WallpaperFraming = WallpaperFraming.Default,
     /** 折叠屏展开内屏 / 横屏宽画幅构图参数（缩放与焦点偏移）。 */
     val wideFraming: WallpaperFraming = WallpaperFraming.Default,
-) {
-    val isActive: Boolean get() = source != WallpaperSource.None
+) : ThemeWallpaperSpec {
+    override val isActive: Boolean get() = source != WallpaperSource.None
 
     /** 仅在壁纸启用且开关打开时启用助手半透衬底；关闭壁纸时完全还原原生无框排版。 */
     val effectiveAssistantCard: Boolean get() = isActive && assistantReadingCard
@@ -151,6 +159,10 @@ data class ChatWallpaperConfig(
     fun recommendedAccentColor(): Color? = recommendedAccentArgb()?.let { Color(it) }
 
     companion object {
+        init {
+            installChatWallpaperThemeAdapter()
+        }
+
         const val MIN_BLUR_DP = 0
         const val MAX_BLUR_DP = 24
         const val MIN_DIM_FRACTION = 0f
@@ -230,3 +242,87 @@ data class ChatWallpaperConfig(
 
 /** 当前生效的聊天壁纸配置；默认关闭（[WallpaperSource.None]），不影响未开启壁纸的页面与截图基线。 */
 val LocalChatWallpaperConfig = staticCompositionLocalOf { ChatWallpaperConfig() }
+
+
+/** 从 [InfinityThemePreferences.wallpaper] 安全解出 Deck 专属 [ChatWallpaperConfig]。 */
+val InfinityThemePreferences.chatWallpaper: ChatWallpaperConfig
+    get() = (wallpaper as? ChatWallpaperConfig) ?: ChatWallpaperConfig()
+
+object ChatWallpaperThemeAdapter : ThemeWallpaperAdapter {
+    override val default: ThemeWallpaperSpec = ChatWallpaperConfig()
+    override val preferenceKeys: Set<String> = ThemePreferenceStore.WALLPAPER_KEYS
+
+    override fun read(snapshot: Map<String, Any?>): ThemeWallpaperSpec =
+        ChatWallpaperConfig.fromPersisted(
+            kind = snapshot[ThemePreferenceStore.WALLPAPER_KIND_KEY] as? String,
+            presetKey = snapshot[ThemePreferenceStore.WALLPAPER_PRESET_KEY] as? String,
+            imageFileName = snapshot[ThemePreferenceStore.WALLPAPER_IMAGE_FILE_KEY] as? String,
+            extractedAccentArgb = if (ThemePreferenceStore.WALLPAPER_ACCENT_ARGB_KEY in snapshot) {
+                (snapshot[ThemePreferenceStore.WALLPAPER_ACCENT_ARGB_KEY] as? Int) ?: 0
+            } else {
+                null
+            },
+            blurDp = (snapshot[ThemePreferenceStore.WALLPAPER_BLUR_DP_KEY] as? Int)
+                ?: ChatWallpaperConfig.DEFAULT_PRESET_BLUR_DP,
+            dimFraction = (snapshot[ThemePreferenceStore.WALLPAPER_DIM_FRACTION_KEY] as? Float)
+                ?: ChatWallpaperConfig.DEFAULT_PHOTO_DIM_DARK,
+            assistantReadingCard = (snapshot[ThemePreferenceStore.WALLPAPER_ASSISTANT_CARD_KEY] as? Boolean) ?: true,
+            compactFramingEncoded = snapshot[ThemePreferenceStore.WALLPAPER_COMPACT_FRAMING_KEY] as? String,
+            wideFramingEncoded = snapshot[ThemePreferenceStore.WALLPAPER_WIDE_FRAMING_KEY] as? String,
+        )
+
+    override fun write(editor: KeyValueEditor, value: ThemeWallpaperSpec): ThemeWallpaperSpec {
+        val raw = (value as? ChatWallpaperConfig) ?: ChatWallpaperConfig()
+        val normalized = raw.copy(
+            blurDp = raw.clampedBlurDp,
+            dimFraction = raw.clampedDimFraction,
+            compactFraming = raw.compactFraming.normalized(),
+            wideFraming = raw.wideFraming.normalized(),
+        )
+        when (val source = normalized.source) {
+            WallpaperSource.None -> {
+                editor.putString(ThemePreferenceStore.WALLPAPER_KIND_KEY, ChatWallpaperConfig.KIND_NONE)
+                editor.remove(ThemePreferenceStore.WALLPAPER_PRESET_KEY)
+                editor.remove(ThemePreferenceStore.WALLPAPER_IMAGE_FILE_KEY)
+                editor.remove(ThemePreferenceStore.WALLPAPER_ACCENT_ARGB_KEY)
+                editor.remove(ThemePreferenceStore.WALLPAPER_COMPACT_FRAMING_KEY)
+                editor.remove(ThemePreferenceStore.WALLPAPER_WIDE_FRAMING_KEY)
+            }
+            is WallpaperSource.Preset -> {
+                editor.putString(ThemePreferenceStore.WALLPAPER_KIND_KEY, ChatWallpaperConfig.KIND_PRESET)
+                editor.putString(ThemePreferenceStore.WALLPAPER_PRESET_KEY, source.id.storageKey)
+                editor.remove(ThemePreferenceStore.WALLPAPER_IMAGE_FILE_KEY)
+                editor.remove(ThemePreferenceStore.WALLPAPER_ACCENT_ARGB_KEY)
+                editor.remove(ThemePreferenceStore.WALLPAPER_COMPACT_FRAMING_KEY)
+                editor.remove(ThemePreferenceStore.WALLPAPER_WIDE_FRAMING_KEY)
+            }
+            is WallpaperSource.Image -> {
+                editor.putString(ThemePreferenceStore.WALLPAPER_KIND_KEY, ChatWallpaperConfig.KIND_IMAGE)
+                editor.remove(ThemePreferenceStore.WALLPAPER_PRESET_KEY)
+                editor.putString(ThemePreferenceStore.WALLPAPER_IMAGE_FILE_KEY, source.fileName)
+                if (source.extractedAccentArgb != null) {
+                    editor.putInt(ThemePreferenceStore.WALLPAPER_ACCENT_ARGB_KEY, source.extractedAccentArgb)
+                } else {
+                    editor.remove(ThemePreferenceStore.WALLPAPER_ACCENT_ARGB_KEY)
+                }
+                editor.putString(ThemePreferenceStore.WALLPAPER_COMPACT_FRAMING_KEY, normalized.compactFraming.encode())
+                editor.putString(ThemePreferenceStore.WALLPAPER_WIDE_FRAMING_KEY, normalized.wideFraming.encode())
+            }
+        }
+        editor.putInt(ThemePreferenceStore.WALLPAPER_BLUR_DP_KEY, normalized.clampedBlurDp)
+        editor.putFloat(ThemePreferenceStore.WALLPAPER_DIM_FRACTION_KEY, normalized.clampedDimFraction)
+        editor.putBoolean(ThemePreferenceStore.WALLPAPER_ASSISTANT_CARD_KEY, normalized.assistantReadingCard)
+        return normalized
+    }
+
+    @Composable
+    override fun ProvideLocals(value: ThemeWallpaperSpec, content: @Composable () -> Unit) {
+        val resolved = (value as? ChatWallpaperConfig) ?: ChatWallpaperConfig()
+        CompositionLocalProvider(LocalChatWallpaperConfig provides resolved, content = content)
+    }
+}
+
+/** 幂等注册 Deck 聊天壁纸适配器；可在 Application.onCreate 与桌面图初始化时显式调用。 */
+fun installChatWallpaperThemeAdapter() {
+    ThemeWallpaperRegistry.register(ChatWallpaperThemeAdapter)
+}

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 
 class MonospaceFontContractTest {
     private val projectRoot = findNativeUiRoot()
-    private val fontRoot = File(projectRoot, "shared/src/androidMain/res/font")
+    private val fontRoot = File(projectRoot, "core-design/src/androidMain/res/font")
 
     @Test
     fun `等宽文本只经主题入口取字体，不直接使用系统 monospace`() {

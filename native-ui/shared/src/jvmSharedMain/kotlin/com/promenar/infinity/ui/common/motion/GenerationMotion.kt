@@ -21,24 +21,8 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
 
-/**
- * 生成过程的动效阶段，浮岛光效与生成状态指示共用；每种样式在各阶段保持同一视觉家族，只换节奏与颜色。
- * 灯语借用交换机面板：首字前像链路协商（慢扫或呼吸，不闪），流式输出像 ACT 收发（随机闪烁，跟随实际 Token 速率），
- * 工具执行像忙碌寻道（第三色按固定节拍推进），等待审批像告警慢闪（第三色每秒慢闪），重试等待像降速待机（压暗等间隔闪）。
- */
-enum class GenerationMotionPhase {
-    /** 已发出请求、还没有任何内容到达；思考阶段在思考内容到达前也算在这里。 */
-    WAIT,
-    /** 思考内容或正文逐字到达；两者共用同一套表现，速率按二者合计的 Token 数估算。 */
-    STREAM,
-    /** 在等工具结果。 */
-    TOOL,
-    /** 暂停，等用户批准或回答。 */
-    APPROVAL,
-    /** 自动重试前的退避倒计时。 */
-    RETRY,
-}
 
+// GenerationMotionPhase 与基础闪烁/呼吸数学原语已上浮至 :core-design 的 GenerationMotionMath.kt。
 /**
  * 把生成任务的阶段映射为动效阶段；[awaitingUser] 为有待批准的工具调用或待回答的提问。
  * 没有进行中的生成且无需用户处理时返回 null。重试倒计时由 [GenerationMotion] 按时间叠加，不在这里判断。
@@ -65,37 +49,6 @@ internal fun generationMotionPhase(phase: GenerationPhase?, awaitingUser: Boolea
     }
 }
 
-/** 审批：1 秒一次的慢闪，亮灭各半，边缘柔和。 */
-internal fun slowBlink(t: Float): Float {
-    val f = fract(t)
-    return smoothStep(0f, 0.08f, f) * (1 - smoothStep(0.5f, 0.6f, f))
-}
-
-/** 重试：0.8 秒一次的等间隔短闪。 */
-internal fun evenBlink(t: Float): Float = if (fract(t / 0.8f) < 0.3f) 1f else 0f
-
-/** 周期为 [period] 秒的呼吸，0..1。 */
-internal fun breath(t: Float, period: Float): Float = 0.5f - 0.5f * cos(Tau * t / period)
-
-/** 0→1→0 的往返。 */
-internal fun pingPong(u: Float): Float {
-    val f = fract(u)
-    return if (f < 0.5f) f * 2 else 2 - f * 2
-}
-
-/** 1.1 秒一次的心跳双拍。 */
-internal fun heartbeat(t: Float): Float {
-    val f = fract(t / 1.1f)
-    return exp(-((f - 0.05f) / 0.045f).pow(2)) + 0.7f * exp(-((f - 0.26f) / 0.045f).pow(2))
-}
-
-/** 流式的 ACT 灯：[act] 为 0 时熄灭，越高闪得越密越快。 */
-internal fun actOn(id: Int, time: Float, act: Float, seed: Float = 0f): Boolean {
-    if (act < 0.02f) return false
-    val burst = act * (0.55f + 0.45f * valueNoise(time * 2.1f + seed))
-    val hz = 16 + 34 * act
-    return motionHash(id * 3.3f, floor(time * hz + id * 5.1f)) < 0.08f + 0.8f * burst
-}
 
 /** Token 速率达到这个值（Token/秒）时流式动效最满。 */
 internal const val GenerationMotionFullRate = 36f
@@ -240,7 +193,7 @@ class GenerationMotion internal constructor(
     private val source: Source,
     private val pinned: GenerationMotionPhase? = null,
     private val delegate: GenerationMotion? = null,
-) {
+) : GenerationMotionState {
     internal enum class Source { LIVE, DEMO, AMBIENT, PINNED }
 
     private val controller = MotionPhaseController()
@@ -283,7 +236,7 @@ class GenerationMotion internal constructor(
     }
 
     /** [phase] 在当前画面中的权重，0..1；各阶段之和为 1。还没有显示过任何阶段时按流式显示。 */
-    fun weight(phase: GenerationMotionPhase): Float = when {
+    override fun weight(phase: GenerationMotionPhase): Float = when {
         source == Source.AMBIENT || controller.shown == null -> if (phase == GenerationMotionPhase.STREAM) 1f else 0f
         else -> controller.weight(phase)
     }
@@ -300,7 +253,7 @@ class GenerationMotion internal constructor(
         private set
 
     /** 流式动效强度 0..1：实际 Token 速率除以 [GenerationMotionFullRate]。环境与演示来源按 [time] 取噪声。 */
-    fun act(time: Float): Float = when (source) {
+    override fun act(time: Float): Float = when (source) {
         Source.LIVE -> meter.act
         Source.DEMO -> meter.act
         Source.AMBIENT -> clamp01(0.3f + 0.45f * valueNoise(time * 0.5f + 3f))

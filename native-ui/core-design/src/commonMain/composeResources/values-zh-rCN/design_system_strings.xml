@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="secret_field_placeholder">输入新密钥</string>
+    <string name="secret_field_show">临时显示完整密钥</string>
+    <string name="secret_field_hide">隐藏密钥</string>
+    <string name="secret_field_clear">清除已保存密钥</string>
+    <string name="field_row_secret_saved">已保存</string>
+</resources>

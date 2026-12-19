@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
+import com.promenar.infinity.core.design.R as DesignR
 import com.promenar.infinity.data.model.CredentialUpdate
 import com.promenar.infinity.data.model.SessionHeaderPolicy
 import com.promenar.infinity.data.proxy.BuiltInProxyUnavailableException
@@ -37,26 +38,27 @@ import com.promenar.infinity.data.tailnet.TailnetPeer
 import com.promenar.infinity.data.tailnet.TailnetPhase
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.platform.NoopPlatformUiActions
+import com.promenar.infinity.design.resources.Res as DesignRes
 import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.ic_provider_anthropic
-import com.promenar.infinity.resources.ic_provider_baichuan
-import com.promenar.infinity.resources.ic_provider_cohere
-import com.promenar.infinity.resources.ic_provider_custom
-import com.promenar.infinity.resources.ic_provider_deepseek
-import com.promenar.infinity.resources.ic_provider_doubao
-import com.promenar.infinity.resources.ic_provider_gemini
-import com.promenar.infinity.resources.ic_provider_kimi
-import com.promenar.infinity.resources.ic_provider_local
-import com.promenar.infinity.resources.ic_provider_minimax
-import com.promenar.infinity.resources.ic_provider_mistral
-import com.promenar.infinity.resources.ic_provider_openai
-import com.promenar.infinity.resources.ic_provider_opencode
-import com.promenar.infinity.resources.ic_provider_openrouter
-import com.promenar.infinity.resources.ic_provider_qwen
-import com.promenar.infinity.resources.ic_provider_siliconflow
-import com.promenar.infinity.resources.ic_provider_xai
-import com.promenar.infinity.resources.ic_provider_yi
-import com.promenar.infinity.resources.ic_provider_zhipu
+import com.promenar.infinity.design.resources.ic_provider_anthropic
+import com.promenar.infinity.design.resources.ic_provider_baichuan
+import com.promenar.infinity.design.resources.ic_provider_cohere
+import com.promenar.infinity.design.resources.ic_provider_custom
+import com.promenar.infinity.design.resources.ic_provider_deepseek
+import com.promenar.infinity.design.resources.ic_provider_doubao
+import com.promenar.infinity.design.resources.ic_provider_gemini
+import com.promenar.infinity.design.resources.ic_provider_kimi
+import com.promenar.infinity.design.resources.ic_provider_local
+import com.promenar.infinity.design.resources.ic_provider_minimax
+import com.promenar.infinity.design.resources.ic_provider_mistral
+import com.promenar.infinity.design.resources.ic_provider_openai
+import com.promenar.infinity.design.resources.ic_provider_opencode
+import com.promenar.infinity.design.resources.ic_provider_openrouter
+import com.promenar.infinity.design.resources.ic_provider_qwen
+import com.promenar.infinity.design.resources.ic_provider_siliconflow
+import com.promenar.infinity.design.resources.ic_provider_xai
+import com.promenar.infinity.design.resources.ic_provider_yi
+import com.promenar.infinity.design.resources.ic_provider_zhipu
 import com.promenar.infinity.resources.provider_badge_free_daily
 import com.promenar.infinity.resources.provider_badge_free_models
 import com.promenar.infinity.resources.provider_badge_free_tier
@@ -178,25 +180,25 @@ private fun androidPresetStringToCompose(@StringRes resId: Int): StringResource?
 }
 
 private fun androidPresetDrawableToCompose(@DrawableRes resId: Int): DrawableResource? = when (resId) {
-    R.drawable.ic_provider_openai -> Res.drawable.ic_provider_openai
-    R.drawable.ic_provider_deepseek -> Res.drawable.ic_provider_deepseek
-    R.drawable.ic_provider_anthropic -> Res.drawable.ic_provider_anthropic
-    R.drawable.ic_provider_gemini -> Res.drawable.ic_provider_gemini
-    R.drawable.ic_provider_kimi -> Res.drawable.ic_provider_kimi
-    R.drawable.ic_provider_qwen -> Res.drawable.ic_provider_qwen
-    R.drawable.ic_provider_zhipu -> Res.drawable.ic_provider_zhipu
-    R.drawable.ic_provider_doubao -> Res.drawable.ic_provider_doubao
-    R.drawable.ic_provider_minimax -> Res.drawable.ic_provider_minimax
-    R.drawable.ic_provider_xai -> Res.drawable.ic_provider_xai
-    R.drawable.ic_provider_baichuan -> Res.drawable.ic_provider_baichuan
-    R.drawable.ic_provider_mistral -> Res.drawable.ic_provider_mistral
-    R.drawable.ic_provider_opencode -> Res.drawable.ic_provider_opencode
-    R.drawable.ic_provider_openrouter -> Res.drawable.ic_provider_openrouter
-    R.drawable.ic_provider_siliconflow -> Res.drawable.ic_provider_siliconflow
-    R.drawable.ic_provider_local -> Res.drawable.ic_provider_local
-    R.drawable.ic_provider_custom -> Res.drawable.ic_provider_custom
-    R.drawable.ic_provider_cohere -> Res.drawable.ic_provider_cohere
-    R.drawable.ic_provider_yi -> Res.drawable.ic_provider_yi
+    DesignR.drawable.ic_provider_openai -> DesignRes.drawable.ic_provider_openai
+    DesignR.drawable.ic_provider_deepseek -> DesignRes.drawable.ic_provider_deepseek
+    DesignR.drawable.ic_provider_anthropic -> DesignRes.drawable.ic_provider_anthropic
+    DesignR.drawable.ic_provider_gemini -> DesignRes.drawable.ic_provider_gemini
+    DesignR.drawable.ic_provider_kimi -> DesignRes.drawable.ic_provider_kimi
+    DesignR.drawable.ic_provider_qwen -> DesignRes.drawable.ic_provider_qwen
+    DesignR.drawable.ic_provider_zhipu -> DesignRes.drawable.ic_provider_zhipu
+    DesignR.drawable.ic_provider_doubao -> DesignRes.drawable.ic_provider_doubao
+    DesignR.drawable.ic_provider_minimax -> DesignRes.drawable.ic_provider_minimax
+    DesignR.drawable.ic_provider_xai -> DesignRes.drawable.ic_provider_xai
+    DesignR.drawable.ic_provider_baichuan -> DesignRes.drawable.ic_provider_baichuan
+    DesignR.drawable.ic_provider_mistral -> DesignRes.drawable.ic_provider_mistral
+    DesignR.drawable.ic_provider_opencode -> DesignRes.drawable.ic_provider_opencode
+    DesignR.drawable.ic_provider_openrouter -> DesignRes.drawable.ic_provider_openrouter
+    DesignR.drawable.ic_provider_siliconflow -> DesignRes.drawable.ic_provider_siliconflow
+    DesignR.drawable.ic_provider_local -> DesignRes.drawable.ic_provider_local
+    DesignR.drawable.ic_provider_custom -> DesignRes.drawable.ic_provider_custom
+    DesignR.drawable.ic_provider_cohere -> DesignRes.drawable.ic_provider_cohere
+    DesignR.drawable.ic_provider_yi -> DesignRes.drawable.ic_provider_yi
     else -> ProtocolType.entries.firstOrNull { it.iconRes == resId }?.iconResource
 }
 

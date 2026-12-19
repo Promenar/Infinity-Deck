@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="secret_field_placeholder">Enter a new secret</string>
+    <string name="secret_field_show">Temporarily show full secret</string>
+    <string name="secret_field_hide">Hide secret</string>
+    <string name="secret_field_clear">Clear saved secret</string>
+    <string name="field_row_secret_saved">Saved</string>
+</resources>
