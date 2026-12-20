@@ -1,0 +1,718 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "d7c63986e8abca2ea85a43286efc9d35",
+    "entities": [
+      {
+        "tableName": "sync_replica_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `replica_epoch` TEXT NOT NULL, `lamport` INTEGER NOT NULL, `writer_seq` INTEGER NOT NULL, `data_seq` INTEGER NOT NULL, `secret_seq` INTEGER NOT NULL, `data_pruned_through` INTEGER NOT NULL, `secret_pruned_through` INTEGER NOT NULL, `secrets_enabled` INTEGER NOT NULL, `policy_epoch` INTEGER NOT NULL, `seed_state` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "replicaEpoch",
+            "columnName": "replica_epoch",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lamport",
+            "columnName": "lamport",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerSeq",
+            "columnName": "writer_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dataSeq",
+            "columnName": "data_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "secretSeq",
+            "columnName": "secret_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dataPrunedThrough",
+            "columnName": "data_pruned_through",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "secretPrunedThrough",
+            "columnName": "secret_pruned_through",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "secretsEnabled",
+            "columnName": "secrets_enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "policyEpoch",
+            "columnName": "policy_epoch",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seedState",
+            "columnName": "seed_state",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_paired_peers",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`device_id` TEXT NOT NULL, `spki_sha256` BLOB NOT NULL, `state` INTEGER NOT NULL, `trust_generation` INTEGER NOT NULL, `pair_id` TEXT, `transcript_hash` BLOB, `pair_expires_at_ms` INTEGER, `display_name` TEXT, `platform` TEXT, `sync_secrets_enabled` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`device_id`))",
+        "fields": [
+          {
+            "fieldPath": "deviceId",
+            "columnName": "device_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "spkiSha256",
+            "columnName": "spki_sha256",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trustGeneration",
+            "columnName": "trust_generation",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pairId",
+            "columnName": "pair_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "transcriptHash",
+            "columnName": "transcript_hash",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "pairExpiresAtMs",
+            "columnName": "pair_expires_at_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "platform",
+            "columnName": "platform",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "syncSecretsEnabled",
+            "columnName": "sync_secrets_enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updated_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "device_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_paired_peers_state",
+            "unique": false,
+            "columnNames": [
+              "state"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_paired_peers_state` ON `${TABLE_NAME}` (`state`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_peer_cursors",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`peer_id` TEXT NOT NULL, `lane` INTEGER NOT NULL, `remote_epoch` TEXT, `applied_seq` INTEGER NOT NULL, `local_epoch` TEXT NOT NULL, `acked_seq` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`peer_id`, `lane`))",
+        "fields": [
+          {
+            "fieldPath": "peerId",
+            "columnName": "peer_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lane",
+            "columnName": "lane",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remoteEpoch",
+            "columnName": "remote_epoch",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "appliedSeq",
+            "columnName": "applied_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "localEpoch",
+            "columnName": "local_epoch",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ackedSeq",
+            "columnName": "acked_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updated_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "peer_id",
+            "lane"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_peer_cursors_lane_acked_seq",
+            "unique": false,
+            "columnNames": [
+              "lane",
+              "acked_seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_peer_cursors_lane_acked_seq` ON `${TABLE_NAME}` (`lane`, `acked_seq`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_op_log",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`lane` INTEGER NOT NULL, `seq` INTEGER NOT NULL, `writer_id` TEXT NOT NULL, `writer_seq` INTEGER NOT NULL, `lamport` INTEGER NOT NULL, `domain` INTEGER NOT NULL, `payload` BLOB NOT NULL, `created_at_ms` INTEGER NOT NULL, PRIMARY KEY(`lane`, `seq`))",
+        "fields": [
+          {
+            "fieldPath": "lane",
+            "columnName": "lane",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seq",
+            "columnName": "seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerId",
+            "columnName": "writer_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerSeq",
+            "columnName": "writer_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lamport",
+            "columnName": "lamport",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "domain",
+            "columnName": "domain",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payload",
+            "columnName": "payload",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMs",
+            "columnName": "created_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "lane",
+            "seq"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_op_log_lane_created_at_ms_seq",
+            "unique": false,
+            "columnNames": [
+              "lane",
+              "created_at_ms",
+              "seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_op_log_lane_created_at_ms_seq` ON `${TABLE_NAME}` (`lane`, `created_at_ms`, `seq`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_records",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`lane` INTEGER NOT NULL, `domain` INTEGER NOT NULL, `entity_id` TEXT NOT NULL, `record_key` TEXT NOT NULL, `lamport` INTEGER NOT NULL, `writer_id` TEXT NOT NULL, `writer_seq` INTEGER NOT NULL, `payload` BLOB NOT NULL, `projection_state` INTEGER NOT NULL, PRIMARY KEY(`lane`, `domain`, `entity_id`, `record_key`))",
+        "fields": [
+          {
+            "fieldPath": "lane",
+            "columnName": "lane",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "domain",
+            "columnName": "domain",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entityId",
+            "columnName": "entity_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordKey",
+            "columnName": "record_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lamport",
+            "columnName": "lamport",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerId",
+            "columnName": "writer_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerSeq",
+            "columnName": "writer_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payload",
+            "columnName": "payload",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "projectionState",
+            "columnName": "projection_state",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "lane",
+            "domain",
+            "entity_id",
+            "record_key"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_records_projection_state_lane_domain",
+            "unique": false,
+            "columnNames": [
+              "projection_state",
+              "lane",
+              "domain"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_records_projection_state_lane_domain` ON `${TABLE_NAME}` (`projection_state`, `lane`, `domain`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_tombstones",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`lane` INTEGER NOT NULL, `domain` INTEGER NOT NULL, `entity_id` TEXT NOT NULL, `record_key` TEXT NOT NULL, `lamport` INTEGER NOT NULL, `writer_id` TEXT NOT NULL, `writer_seq` INTEGER NOT NULL, `deleted_at_ms` INTEGER NOT NULL, PRIMARY KEY(`lane`, `domain`, `entity_id`, `record_key`))",
+        "fields": [
+          {
+            "fieldPath": "lane",
+            "columnName": "lane",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "domain",
+            "columnName": "domain",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entityId",
+            "columnName": "entity_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordKey",
+            "columnName": "record_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lamport",
+            "columnName": "lamport",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerId",
+            "columnName": "writer_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerSeq",
+            "columnName": "writer_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deletedAtMs",
+            "columnName": "deleted_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "lane",
+            "domain",
+            "entity_id",
+            "record_key"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_pending_mutations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`lane` INTEGER NOT NULL, `domain` INTEGER NOT NULL, `entity_id` TEXT NOT NULL, `record_key` TEXT NOT NULL, `writer_id` TEXT NOT NULL, `writer_seq` INTEGER NOT NULL, `lamport` INTEGER NOT NULL, `dependency_key` TEXT NOT NULL, `payload` BLOB NOT NULL, PRIMARY KEY(`lane`, `domain`, `entity_id`, `record_key`, `writer_id`, `writer_seq`))",
+        "fields": [
+          {
+            "fieldPath": "lane",
+            "columnName": "lane",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "domain",
+            "columnName": "domain",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entityId",
+            "columnName": "entity_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordKey",
+            "columnName": "record_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerId",
+            "columnName": "writer_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "writerSeq",
+            "columnName": "writer_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lamport",
+            "columnName": "lamport",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dependencyKey",
+            "columnName": "dependency_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payload",
+            "columnName": "payload",
+            "affinity": "BLOB",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "lane",
+            "domain",
+            "entity_id",
+            "record_key",
+            "writer_id",
+            "writer_seq"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_pending_mutations_dependency_key",
+            "unique": false,
+            "columnNames": [
+              "dependency_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_pending_mutations_dependency_key` ON `${TABLE_NAME}` (`dependency_key`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_story_commit_nodes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`commit_id` TEXT NOT NULL, `room_id` TEXT NOT NULL, `logical_turn_id` TEXT NOT NULL, `parent_commit_id` TEXT, PRIMARY KEY(`commit_id`))",
+        "fields": [
+          {
+            "fieldPath": "commitId",
+            "columnName": "commit_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "roomId",
+            "columnName": "room_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "logicalTurnId",
+            "columnName": "logical_turn_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parentCommitId",
+            "columnName": "parent_commit_id",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "commit_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_story_commit_nodes_room_id_logical_turn_id",
+            "unique": false,
+            "columnNames": [
+              "room_id",
+              "logical_turn_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_story_commit_nodes_room_id_logical_turn_id` ON `${TABLE_NAME}` (`room_id`, `logical_turn_id`)"
+          },
+          {
+            "name": "index_sync_story_commit_nodes_parent_commit_id",
+            "unique": false,
+            "columnNames": [
+              "parent_commit_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_story_commit_nodes_parent_commit_id` ON `${TABLE_NAME}` (`parent_commit_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "session_local_workspace_bindings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `workspace_id` TEXT, `local_path` TEXT NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`session_id`))",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "workspaceId",
+            "columnName": "workspace_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "localPath",
+            "columnName": "local_path",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updated_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session_id"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_cas_objects",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sha256` TEXT NOT NULL, `byte_size` INTEGER NOT NULL, `state` INTEGER NOT NULL, PRIMARY KEY(`sha256`))",
+        "fields": [
+          {
+            "fieldPath": "sha256",
+            "columnName": "sha256",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "byteSize",
+            "columnName": "byte_size",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sha256"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_cas_refs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`domain` INTEGER NOT NULL, `owner_id` TEXT NOT NULL, `relative_path` TEXT NOT NULL, `sha256` TEXT NOT NULL, `byte_size` INTEGER NOT NULL, PRIMARY KEY(`domain`, `owner_id`, `relative_path`))",
+        "fields": [
+          {
+            "fieldPath": "domain",
+            "columnName": "domain",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerId",
+            "columnName": "owner_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "relativePath",
+            "columnName": "relative_path",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sha256",
+            "columnName": "sha256",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "byteSize",
+            "columnName": "byte_size",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "domain",
+            "owner_id",
+            "relative_path"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_cas_refs_sha256",
+            "unique": false,
+            "columnNames": [
+              "sha256"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_cas_refs_sha256` ON `${TABLE_NAME}` (`sha256`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd7c63986e8abca2ea85a43286efc9d35')"
+    ]
+  }
+}
