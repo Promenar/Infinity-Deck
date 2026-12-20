@@ -214,6 +214,7 @@ compose.desktop.application {
             "java.naming",
             "java.net.http",
             "java.management",
+            "jdk.management",
             "java.security.jgss",
             "java.sql",
             "jdk.crypto.ec",
