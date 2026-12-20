@@ -10,6 +10,8 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitMediaKind
 import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
+import com.promenar.infinity.data.story.catalog.manifest
 import java.io.File
 import java.io.IOException
 import kotlinx.serialization.json.Json
@@ -31,6 +33,8 @@ private val imageExtensions = setOf("png", "jpg", "jpeg", "webp", "gif", "apng",
 
 internal suspend fun resolveStoryRoomBackdrop(
     scope: StoryScope,
+    scenes: List<SessionSceneAssetEntity> = emptyList(),
+    activeSceneBindingId: String? = scope.room.activeSceneBindingId,
     loadCardPortrait: suspend (String) -> StoryPortraitManifest? = { null },
 ): List<StoryRoomBackdropItem> {
     val hideAbsent = scope.room.spoilerLocked && scope.viewer != StoryReader.Director
@@ -43,6 +47,12 @@ internal suspend fun resolveStoryRoomBackdrop(
 
     val seen = HashSet<String>(MAX_BACKDROP_ITEMS)
     return buildList(MAX_BACKDROP_ITEMS) {
+        val roomScenes = scenes.filter { it.sessionId == scope.sessionId }.sortedWith(compareBy({ it.sortIndex }, { it.id }))
+        fun sceneItem(scene: SessionSceneAssetEntity): StoryRoomBackdropItem? {
+            val path = scene.manifest().allAssets().firstNotNullOfOrNull { it.backdropPath() } ?: return null
+            return if (seen.add(path)) StoryRoomBackdropItem(path, isPortrait = false, label = scene.name) else null
+        }
+        roomScenes.firstOrNull { it.id == activeSceneBindingId }?.let(::sceneItem)?.let(::add)
         for ((actor, snapshot) in cast) {
             val manifest = snapshot.portraitManifest
             val override = snapshot.effectivePortraitOverrideManifest()
@@ -54,6 +64,10 @@ internal suspend fun resolveStoryRoomBackdrop(
                 add(StoryRoomBackdropItem(path, accentColor = snapshot.avatarColor, label = actor.displayName))
                 if (size == MAX_BACKDROP_ITEMS) return@buildList
             }
+        }
+        for (scene in roomScenes) {
+            sceneItem(scene)?.let(::add)
+            if (size == MAX_BACKDROP_ITEMS) return@buildList
         }
         for (candidate in scope.sceneImagePaths()) {
             val path = candidate.localImagePath() ?: continue

@@ -84,6 +84,9 @@ import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.data.story.storage.StoryLoreEmbeddingEntity
 import com.promenar.infinity.data.story.storage.StoryRoomDao
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
+import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
+import com.promenar.infinity.data.story.storage.StorySceneAssetDao
 import com.promenar.infinity.data.story.storage.StoryRunEntity
 import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
 import com.promenar.infinity.data.story.storage.StoryStorage
@@ -114,6 +117,8 @@ import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
         StoryDiceRollEntity::class,
         StoryLoreEmbeddingEntity::class,
         StoryRoomEntity::class,
+        StorySceneAssetEntity::class,
+        SessionSceneAssetEntity::class,
         StoryRunEntity::class,
         StoryStateBoardVersionEntity::class,
         StoryTurnCommitEntity::class,
@@ -183,7 +188,7 @@ import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
         SyncCasObjectEntity::class,
         SyncCasRefEntity::class,
     ],
-    version = 42,
+    version = 43,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -199,6 +204,7 @@ abstract class InfinityDatabase : RoomDatabase(), StoryStorage {
     abstract override fun playerPersonaDao(): PlayerPersonaDao
     abstract override fun lorebookDao(): LorebookDao
     abstract override fun storyRoomDao(): StoryRoomDao
+    abstract override fun storySceneAssetDao(): StorySceneAssetDao
     abstract override fun storyArtifactDao(): StoryArtifactDao
     abstract fun sessionDao(): SessionDao
     abstract fun sessionDeletionDao(): SessionDeletionDao

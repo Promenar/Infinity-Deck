@@ -54,9 +54,13 @@ interface SessionDao {
     @Query("UPDATE sessions SET parent_session_id = NULL, parent_session_deleted = 1 WHERE parent_session_id = :parentSessionId")
     suspend fun detachBranches(parentSessionId: String): Int
 
+    @Query("UPDATE story_rooms SET studio_session_id = NULL WHERE studio_session_id = :sessionId")
+    suspend fun clearStudioBindings(sessionId: String): Int
+
     @Transaction
     suspend fun deleteById(sessionId: String) {
         detachBranches(sessionId)
+        clearStudioBindings(sessionId)
         deleteRowById(sessionId)
     }
 

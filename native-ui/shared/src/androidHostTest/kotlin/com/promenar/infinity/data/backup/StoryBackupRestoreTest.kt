@@ -75,7 +75,7 @@ class StoryBackupRestoreTest {
             source.validateStaged(it)
             source.restore(it)
         }
-        assertThat(db.openHelper.readableDatabase.version).isEqualTo(42)
+        assertThat(db.openHelper.readableDatabase.version).isEqualTo(43)
         assertThat(dao.getStateVersion("room", "root")!!.snapshotJson).isEqualTo(oldJson)
         val restored = dao.getStateVersion("room", "gm-line")!!.snapshotJson
         assertThat(restored).isEqualTo(currentJson)
@@ -104,7 +104,7 @@ class StoryBackupRestoreTest {
             source.validateStaged(it)
             source.restore(it)
         }
-        assertThat(db.openHelper.readableDatabase.version).isEqualTo(42)
+        assertThat(db.openHelper.readableDatabase.version).isEqualTo(43)
         val restored = rooms.getParticipants("room").single { it.kind == "GM" }
         assertThat(restored).isEqualTo(legacy)
         val projected = StoryRoomSnapshotService(db).observeRoomSnapshot("room", StoryReader.Player)
@@ -649,9 +649,9 @@ class StoryBackupRestoreTest {
         const val NPC = "00000000-0000-4000-8000-000000000002"
         const val GUEST = "00000000-0000-4000-8000-000000000003"
         const val PRIVATE = "[\"$NPC\",\"GM\"]"
-        val LIBRARY_TABLES = setOf("character_cards", "player_personas", "lorebooks", "lorebook_entries")
+        val LIBRARY_TABLES = setOf("character_cards", "player_personas", "lorebooks", "lorebook_entries", "story_scene_assets")
         val STORY_TABLES = LIBRARY_TABLES + setOf(
-            "session_participants", "story_rooms", "session_lorebooks", "story_lore_embeddings", "story_runs",
+            "session_participants", "story_rooms", "session_lorebooks", "session_scene_assets", "story_lore_embeddings", "story_runs",
             "story_turn_commits", "story_state_board_versions", "story_dice_rolls", "story_artifacts", "story_artifact_sources",
         )
     }

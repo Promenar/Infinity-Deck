@@ -1,0 +1,71 @@
+package com.promenar.infinity.data.story.catalog
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class StoryStageMediaKind {
+    @SerialName("image") IMAGE,
+    @SerialName("video") VIDEO,
+}
+
+@Serializable
+enum class StoryStageMediaStatus {
+    @SerialName("queued") QUEUED,
+    @SerialName("running") RUNNING,
+    @SerialName("waiting_approval") WAITING_APPROVAL,
+    @SerialName("completed") COMPLETED,
+    @SerialName("failed") FAILED,
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class StoryStageMediaPayload(
+    val id: String,
+    val kind: StoryStageMediaKind,
+    val status: StoryStageMediaStatus,
+    val prompt: String,
+    val aspectRatio: String = "16:9",
+    val durationSeconds: Int? = null,
+    val studioSessionId: String,
+    val studioMessageId: String? = null,
+    val studioTaskId: String? = null,
+    /** 位于画室会话工作区内的虚拟路径。 */
+    val mediaPath: String? = null,
+    /** 视频的可选封面工作区虚拟路径。 */
+    val posterPath: String? = null,
+    val mimeType: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val referenceLabels: List<String> = emptyList(),
+    val sceneBindingId: String? = null,
+    val participantIds: List<String> = emptyList(),
+    val selected: Boolean = true,
+    val errorMessage: String? = null,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class StoryMediaSuggestionPayload(
+    val id: String,
+    val kind: StoryStageMediaKind,
+    val title: String,
+    val prompt: String,
+    val sceneBindingId: String? = null,
+    val participantIds: List<String> = emptyList(),
+    val dismissed: Boolean = false,
+    val createdAt: Long = 0L,
+)
+
+object StoryStageMediaCodec {
+    fun encode(payload: StoryStageMediaPayload): String = storySnapshotJson.encodeToString(payload)
+    fun decode(json: String): StoryStageMediaPayload? =
+        runCatching { storySnapshotJson.decodeFromString<StoryStageMediaPayload>(json) }.getOrNull()
+}
+
+object StoryMediaSuggestionCodec {
+    fun encode(payload: StoryMediaSuggestionPayload): String = storySnapshotJson.encodeToString(payload)
+    fun decode(json: String): StoryMediaSuggestionPayload? =
+        runCatching { storySnapshotJson.decodeFromString<StoryMediaSuggestionPayload>(json) }.getOrNull()
+}

@@ -26,6 +26,13 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
                     FROM messages WHERE session_id = ? ORDER BY id""",
                 listOf(sessionId),
             )
+            rows("SELECT * FROM session_scene_assets WHERE session_id = ? ORDER BY id", listOf(sessionId))
+            rows("SELECT studio_session_id, active_scene_binding_id FROM story_rooms WHERE session_id = ?", listOf(sessionId))
+            rows(
+                """SELECT s.id, s.title, s.agent_id, s.session_mode FROM sessions s
+                    JOIN story_rooms r ON r.studio_session_id = s.id WHERE r.session_id = ?""",
+                listOf(sessionId),
+            )
             rows("SELECT * FROM session_lorebooks WHERE session_id = ? ORDER BY id", listOf(sessionId))
             rows(
                 """SELECT l.id FROM lorebooks l JOIN session_lorebooks b ON b.source_lorebook_id = l.id
@@ -40,7 +47,7 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
             rows(
                 """SELECT id, anchor_message_id, kind, scope_key, item_key, visible_to_json, payload_json, created_at
                     FROM story_artifacts WHERE session_id = ?
-                    AND kind IN ('SUMMARY', 'MEMORY', 'SUBJECTIVE_MEMORY', 'STATE', 'GRAPH', 'QUICK_CHOICES', 'PRESENCE_EVENT', 'PRESENCE_SNAPSHOT', 'EXPRESSION_EVENT', 'CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT')
+                    AND kind IN ('SUMMARY', 'MEMORY', 'SUBJECTIVE_MEMORY', 'STATE', 'GRAPH', 'QUICK_CHOICES', 'PRESENCE_EVENT', 'PRESENCE_SNAPSHOT', 'EXPRESSION_EVENT', 'CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT', 'STAGE_MEDIA', 'MEDIA_SUGGESTION')
                     ORDER BY id""",
                 listOf(sessionId),
             )

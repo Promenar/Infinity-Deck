@@ -14,7 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.INFINITY_DATABASE_MIGRATIONS
 import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V40_IDENTITY_HASH
-import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V42_IDENTITY_HASH
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V43_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.MIGRATION_39_40
 import com.promenar.infinity.data.local.db.hasCompleteCurrentRoomSchema
@@ -108,9 +108,9 @@ class StoryTheaterMigrationTest {
             }
             assertTrustedPhysicalSchema()
             SQLiteDatabase.openDatabase(context.getDatabasePath(freshName).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-                assertThat(db.hasCompleteCurrentRoomSchema(42, INFINITY_SCHEMA_V42_IDENTITY_HASH)).isTrue()
+                assertThat(db.hasCompleteCurrentRoomSchema(43, INFINITY_SCHEMA_V43_IDENTITY_HASH)).isTrue()
                 db.execSQL("DROP INDEX index_messages_story_participant_id")
-                assertThat(db.hasCompleteCurrentRoomSchema(42, INFINITY_SCHEMA_V42_IDENTITY_HASH)).isFalse()
+                assertThat(db.hasCompleteCurrentRoomSchema(43, INFINITY_SCHEMA_V43_IDENTITY_HASH)).isFalse()
             }
         } finally {
             context.deleteDatabase(databaseName)
@@ -119,7 +119,7 @@ class StoryTheaterMigrationTest {
     }
 
     private fun assertTrustedPhysicalSchema(
-        expectedHash: String = INFINITY_SCHEMA_V42_IDENTITY_HASH,
+        expectedHash: String = INFINITY_SCHEMA_V43_IDENTITY_HASH,
         checkCurrent: Boolean = true,
     ) {
         SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
@@ -128,7 +128,7 @@ class StoryTheaterMigrationTest {
                 cursor.getString(0)
             }
             assertThat(identity).isEqualTo(expectedHash)
-            if (checkCurrent) assertThat(db.hasCompleteCurrentRoomSchema(42, identity)).isTrue()
+            if (checkCurrent) assertThat(db.hasCompleteCurrentRoomSchema(43, identity)).isTrue()
         }
     }
 

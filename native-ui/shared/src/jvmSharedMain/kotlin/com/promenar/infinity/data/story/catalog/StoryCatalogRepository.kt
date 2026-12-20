@@ -49,6 +49,7 @@ class StoryCatalogRepository(
     private val personas = db.playerPersonaDao()
     private val books = db.lorebookDao()
     private val rooms = db.storyRoomDao()
+    private val scenes = db.storySceneAssetDao()
     private val avatars = StoryAvatarFiles(avatarDirectory)
     internal val portraitStore: StoryPortraitStore get() = portraits
     private val roomPortraitBackfillMutex = Mutex()
@@ -190,6 +191,12 @@ class StoryCatalogRepository(
                     retained += seat.portraitManifest?.allPaths().orEmpty()
                     retained += seat.roomPortraitOverride?.paths().orEmpty()
                     retained += seat.roomPortraitOverrideManifest?.allPaths().orEmpty()
+                }
+                val sceneManifests = scenes.listAllScenes().map { it.manifestJson } + scenes.listRoomSceneManifests()
+                for (json in sceneManifests) {
+                    val manifest = runCatching { storySnapshotJson.decodeFromString<StorySceneManifest>(json) }.getOrNull()
+                        ?: return@runInDatabaseTransaction
+                    retained += manifest.allPaths()
                 }
                 val managedRetained = retained.mapNotNullTo(hashSetOf(), portraits::managedIdentity)
                 (candidates - retained).forEach { path ->
@@ -500,6 +507,215 @@ class StoryCatalogRepository(
             avatarIcon = raw?.get("avatarIcon").storyString(), avatarColor = raw?.get("avatarColor").storyString(),
             portraitManifest = card.portraitManifest(),
         )
+    }
+
+    fun observeScenes(): Flow<List<StorySceneAssetEntity>> = scenes.observeAllScenes()
+    suspend fun listScenes(): List<StorySceneAssetEntity> = scenes.listAllScenes()
+    suspend fun getScene(id: String): StorySceneAssetEntity? = scenes.getScene(id)
+    suspend fun countBoundRooms(sceneId: String): Int = scenes.countBoundRooms(sceneId)
+    fun observeRoomScenes(sessionId: String): Flow<List<SessionSceneAssetEntity>> = scenes.observeRoomScenes(sessionId)
+    suspend fun listRoomScenes(sessionId: String): List<SessionSceneAssetEntity> = scenes.listRoomScenes(sessionId)
+
+    suspend fun createSceneAsset(draft: StorySceneAssetDraft): StorySceneAssetEntity = changePortraitReferences { removed ->
+        validateSceneManifest(StorySceneManifest(), draft.manifest, removed)
+        validateSceneLorebook(draft.linkedLorebookId)
+        val now = clock()
+        StorySceneAssetEntity(
+            id = storyId(), name = sceneName(draft.name), description = draft.description,
+            atmosphere = draft.atmosphere.trim(), tagsJson = sceneTags(draft.tags),
+            linkedLorebookId = draft.linkedLorebookId, manifestJson = encodeStorySceneManifest(draft.manifest),
+            createdAt = now, updatedAt = now,
+        ).also { scenes.insertScene(it) }
+    }
+
+    suspend fun updateSceneAsset(id: String, patch: StorySceneAssetPatch): StorySceneAssetEntity =
+        changePortraitReferences { removed ->
+            val scene = requireNotNull(scenes.getScene(id)) { "场景不存在" }
+            val lorebookId = if (patch.updateLinkedLorebookId || patch.linkedLorebookId != null) patch.linkedLorebookId else scene.linkedLorebookId
+            validateSceneLorebook(lorebookId)
+            patch.manifest?.let { validateSceneManifest(scene.manifest(), it, removed) }
+            scene.copy(
+                name = patch.name?.let(::sceneName) ?: scene.name,
+                description = patch.description ?: scene.description,
+                atmosphere = patch.atmosphere?.trim() ?: scene.atmosphere,
+                tagsJson = patch.tags?.let(::sceneTags) ?: scene.tagsJson,
+                linkedLorebookId = lorebookId,
+                manifestJson = patch.manifest?.let(::encodeStorySceneManifest) ?: scene.manifestJson,
+                updatedAt = clock(),
+            ).also { check(scenes.updateScene(it) == 1) }
+        }
+
+    suspend fun deleteSceneAsset(id: String): Int = changePortraitReferences { removed ->
+        removed += scenes.getScene(id)?.manifest()?.allPaths().orEmpty()
+        scenes.deleteScene(id)
+    }
+
+    suspend fun setSceneDefaultImage(sceneId: String, asset: StoryPortraitAsset?): StorySceneAssetEntity =
+        editSceneManifest(sceneId) { it.copy(default = asset) }
+
+    suspend fun setSceneView(sceneId: String, slot: StorySceneViewSlot): StorySceneAssetEntity =
+        editSceneManifest(sceneId) { manifest ->
+            val index = manifest.views.indexOfFirst { it.id == slot.id }
+            manifest.copy(views = if (index < 0) manifest.views + slot
+                else manifest.views.map { if (it.id == slot.id) slot else it })
+        }
+
+    suspend fun deleteSceneView(sceneId: String, viewId: String): StorySceneAssetEntity =
+        editSceneManifest(sceneId) { it.copy(views = it.views.filterNot { view -> view.id == viewId }) }
+
+    suspend fun importSceneImage(sceneId: String, bytes: ByteArray, viewId: String? = null, label: String = ""): StorySceneAssetEntity =
+        changePortraitReferences { removed ->
+            val asset = withContext(NonCancellable) { portraits.importAsset(bytes).also { removed += it.paths() } }
+            if (viewId == null) setSceneDefaultImage(sceneId, asset)
+            else setSceneView(sceneId, StorySceneViewSlot(viewId, label, asset))
+        }
+
+    private suspend fun editSceneManifest(sceneId: String, transform: (StorySceneManifest) -> StorySceneManifest): StorySceneAssetEntity =
+        changePortraitReferences {
+            val scene = requireNotNull(scenes.getScene(sceneId)) { "场景不存在" }
+            updateSceneAsset(sceneId, StorySceneAssetPatch(manifest = transform(scene.manifest())))
+        }
+
+    suspend fun bindSceneToRoom(sessionId: String, sceneId: String): SessionSceneAssetEntity =
+        db.runInDatabaseTransaction {
+            val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+            val source = requireNotNull(scenes.getScene(sceneId)) { "场景不存在" }
+            val existing = scenes.listRoomScenes(sessionId).firstOrNull { it.sourceSceneId == sceneId }
+            if (existing != null) return@runInDatabaseTransaction existing
+            val now = clock()
+            val binding = SessionSceneAssetEntity(
+                id = storyId(), sessionId = sessionId, sourceSceneId = source.id,
+                name = source.name, description = source.description, atmosphere = source.atmosphere,
+                manifestJson = source.manifestJson, sortIndex = scenes.nextSortIndex(sessionId),
+                createdAt = now, updatedAt = now,
+            )
+            scenes.insertRoomScene(binding)
+            check(rooms.updateRoom(room.withPolicyChange(now).copy(activeSceneBindingId = room.activeSceneBindingId ?: binding.id)) == 1)
+            binding
+        }
+
+    /** 建房事务内按库场景 ID 绑定，并转换为房间绑定 ID。 */
+    suspend fun initializeRoomScenes(sessionId: String, draft: StoryRoomDraft): StoryRoomEntity =
+        db.runInDatabaseTransaction {
+            require(draft.sceneAssetIds.distinct().size == draft.sceneAssetIds.size) { "房间场景不能重复绑定" }
+            require(draft.activeSceneAssetId == null || draft.activeSceneAssetId in draft.sceneAssetIds) { "活动场景必须已绑定" }
+            val bindings = draft.sceneAssetIds.map { bindSceneToRoom(sessionId, it) }
+            val active = draft.activeSceneAssetId?.let { id -> bindings.first { it.sourceSceneId == id }.id }
+            if (active != null) setActiveRoomScene(sessionId, active)
+            requireNotNull(rooms.getRoom(sessionId))
+        }
+
+    suspend fun unbindSceneFromRoom(sessionId: String, bindingId: String): Int = changePortraitReferences { removed ->
+        val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+        val binding = requireRoomScene(sessionId, bindingId)
+        removed += binding.manifest().allPaths()
+        val count = scenes.deleteRoomScene(binding.id)
+        val active = if (room.activeSceneBindingId == bindingId) scenes.listRoomScenes(sessionId).firstOrNull()?.id
+            else room.activeSceneBindingId
+        check(rooms.updateRoom(room.withPolicyChange(clock()).copy(activeSceneBindingId = active)) == 1)
+        count
+    }
+
+    suspend fun updateRoomScene(sessionId: String, bindingId: String, patch: StoryRoomScenePatch): SessionSceneAssetEntity =
+        changePortraitReferences { removed ->
+            val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+            val binding = requireRoomScene(sessionId, bindingId)
+            patch.manifest?.let { validateSceneManifest(binding.manifest(), it, removed) }
+            val updated = binding.copy(
+                name = patch.name?.let(::sceneName) ?: binding.name,
+                description = patch.description ?: binding.description,
+                atmosphere = patch.atmosphere?.trim() ?: binding.atmosphere,
+                manifestJson = patch.manifest?.let(::encodeStorySceneManifest) ?: binding.manifestJson,
+                updatedAt = clock(),
+            )
+            val sourceId = if (patch.writeBackToLibrary) {
+                if (binding.sourceSceneId == null) {
+                    createSceneAsset(StorySceneAssetDraft(updated.name, updated.description, updated.atmosphere,
+                        manifest = updated.manifest())).id
+                } else {
+                    updateSceneAsset(binding.sourceSceneId, StorySceneAssetPatch(updated.name, updated.description,
+                        updated.atmosphere, manifest = updated.manifest())).id
+                }
+            } else binding.sourceSceneId
+            updated.copy(sourceSceneId = sourceId).also {
+                check(scenes.updateRoomScene(it) == 1)
+                check(rooms.updateRoom(room.withPolicyChange(clock())) == 1)
+            }
+        }
+
+    suspend fun setActiveRoomScene(sessionId: String, bindingId: String?): StoryRoomEntity = db.runInDatabaseTransaction {
+        val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+        if (bindingId != null) requireRoomScene(sessionId, bindingId)
+        room.copy(activeSceneBindingId = bindingId).withPolicyChange(clock()).also { check(rooms.updateRoom(it) == 1) }
+    }
+
+    suspend fun promoteFileToRoomScene(
+        sessionId: String, file: File, name: String, bindingId: String? = null, writeBackToLibrary: Boolean = false,
+    ): SessionSceneAssetEntity = changePortraitReferences { removed ->
+        val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+        val asset = withContext(NonCancellable) { portraits.importAssetFromFile(file).also { removed += it.paths() } }
+        val binding = if (bindingId != null) {
+            val old = requireRoomScene(sessionId, bindingId)
+            updateRoomScene(sessionId, bindingId, StoryRoomScenePatch(
+                manifest = old.manifest().copy(default = asset), writeBackToLibrary = writeBackToLibrary,
+            ))
+        } else {
+            val manifest = StorySceneManifest(default = asset)
+            validateSceneManifest(StorySceneManifest(), manifest, removed)
+            val now = clock()
+            val sourceId = if (writeBackToLibrary) createSceneAsset(StorySceneAssetDraft(name, manifest = manifest)).id else null
+            SessionSceneAssetEntity(
+                id = storyId(), sessionId = sessionId, sourceSceneId = sourceId, name = sceneName(name),
+                manifestJson = encodeStorySceneManifest(manifest), sortIndex = scenes.nextSortIndex(sessionId),
+                createdAt = now, updatedAt = now,
+            ).also { scenes.insertRoomScene(it) }
+        }
+        if (room.activeSceneBindingId != binding.id) setActiveRoomScene(sessionId, binding.id)
+        binding
+    }
+
+    fun observeBoundStudioSessionIds(): Flow<List<String>> = rooms.observeBoundStudioSessionIds()
+
+    suspend fun bindStudioSession(sessionId: String, studioSessionId: String): StoryRoomEntity = db.runInDatabaseTransaction {
+        val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+        require(rooms.getSession(studioSessionId) == null) { "画室必须绑定普通会话" }
+        val studio = requireNotNull(db.sessionDao().getById(studioSessionId)) { "画室会话不存在" }
+        require(studio.sessionMode != "theater") { "画室必须绑定普通会话" }
+        room.copy(studioSessionId = studio.id).withPolicyChange(clock()).also { check(rooms.updateRoom(it) == 1) }
+    }
+
+    suspend fun unbindStudioSession(sessionId: String): StoryRoomEntity = db.runInDatabaseTransaction {
+        val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+        room.copy(studioSessionId = null).withPolicyChange(clock()).also { check(rooms.updateRoom(it) == 1) }
+    }
+
+    suspend fun updateStudioConfig(sessionId: String, config: StoryRoomStudioConfig): StoryRoomEntity = db.runInDatabaseTransaction {
+        val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+        val player = room.playerSnapshot()
+        room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(
+            player.copy(roomConfig = player.roomConfig.copy(studio = config.normalized())),
+        )).withPolicyChange(clock()).also { check(rooms.updateRoom(it) == 1) }
+    }
+
+    private suspend fun requireRoomScene(sessionId: String, bindingId: String): SessionSceneAssetEntity =
+        requireNotNull(scenes.getRoomScene(bindingId)?.takeIf { it.sessionId == sessionId }) { "场景未绑定到当前房间" }
+
+    private fun sceneName(name: String): String = name.trim().also { require(it.isNotEmpty()) { "场景名称不能为空" } }
+    private fun sceneTags(tags: List<String>): String =
+        tags.map(String::trim).filter(String::isNotEmpty).distinct().storyJsonArray().toString()
+
+    private suspend fun validateSceneLorebook(id: String?) {
+        require(id == null || books.getById(id) != null) { "关联世界书不存在" }
+    }
+
+    private suspend fun validateSceneManifest(previous: StorySceneManifest, next: StorySceneManifest, removed: MutableSet<String>) {
+        require(next.views.all { it.id.isNotBlank() && it.label.isNotBlank() } &&
+            next.views.map { it.id }.distinct().size == next.views.size) { "场景视图名称或标识无效" }
+        require(next.allAssets().all { it.path.isNotBlank() && it.mediaKind == StoryPortraitMediaKind.STATIC_IMAGE }) { "场景图必须为静态图片" }
+        val oldPaths = previous.allPaths()
+        val newPaths = next.allPaths()
+        portraits.validatePaths(newPaths - oldPaths)
+        removed += oldPaths - newPaths
     }
 
     suspend fun getPersona(id: String): PlayerPersonaEntity? = personas.getById(id)

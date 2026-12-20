@@ -1,8 +1,10 @@
 package com.promenar.infinity.data.story.orchestration
 
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
+import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.story.agent.workspaceVirtualPath
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryPresenceWitnesses
 import com.promenar.infinity.data.story.access.StoryReader
@@ -10,6 +12,10 @@ import com.promenar.infinity.data.story.access.StoryScope
 import com.promenar.infinity.data.story.access.allowsDirector
 import kotlinx.serialization.Serializable
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
+import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
+import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionCodec
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
 import com.promenar.infinity.data.story.catalog.isManualStateAnchor
 import com.promenar.infinity.data.story.catalog.playerSnapshot
@@ -36,6 +42,104 @@ internal class StoryRunStore(
 ) {
     val rooms = db.storyRoomDao()
     val artifacts = db.storyArtifactDao()
+
+    suspend fun upsertStageMediaArtifact(
+        sessionId: String, anchorMessageId: String, payload: StoryStageMediaPayload,
+    ): StoryStageMediaPayload = db.runInDatabaseTransaction {
+        val room = room(sessionId)
+        require(payload.id.isNotBlank()) { "舞台媒体标识不能为空" }
+        val old = artifacts.getArtifacts(sessionId, StoryArtifactKind.STAGE_MEDIA.name).firstOrNull { it.itemKey == payload.id }
+        val previous = old?.let { StoryStageMediaCodec.decode(it.payloadJson) }
+        require(room.studioSessionId == payload.studioSessionId || previous?.studioSessionId == payload.studioSessionId) {
+            "舞台媒体必须来自房间画室"
+        }
+        val now = clock()
+        val saved = payload.copy(
+            mediaPath = payload.mediaPath?.let(::workspaceVirtualPath),
+            posterPath = payload.posterPath?.let(::workspaceVirtualPath),
+            createdAt = previous?.createdAt ?: payload.createdAt.takeIf { it > 0 } ?: now,
+            updatedAt = now,
+        )
+        putStudioArtifact(sessionId, anchorMessageId, StoryArtifactKind.STAGE_MEDIA, saved.id,
+            StoryStageMediaCodec.encode(saved), saved.createdAt)
+        saved
+    }
+
+    suspend fun selectStageMediaCandidate(sessionId: String, mediaId: String): StoryStageMediaPayload = db.runInDatabaseTransaction {
+        val rows = artifacts.getArtifacts(sessionId, StoryArtifactKind.STAGE_MEDIA.name)
+        val target = requireNotNull(rows.firstOrNull { it.itemKey == mediaId }) { "舞台媒体不存在" }
+        val anchor = visibleMessage(sessionId, target.anchorMessageId, currentViewer(room(sessionId)))
+        requireStudioArtifactVisible(sessionId, target)
+        val selected = requireNotNull(StoryStageMediaCodec.decode(target.payloadJson)) { "舞台媒体数据无效" }
+        val now = clock()
+        for (row in rows.filter { it.anchorMessageId == anchor.id }) {
+            requireStudioArtifactVisible(sessionId, row)
+            val payload = StoryStageMediaCodec.decode(row.payloadJson) ?: continue
+            val isSelected = row.id == target.id
+            if (payload.selected != isSelected) updateStudioArtifact(row,
+                StoryStageMediaCodec.encode(payload.copy(selected = isSelected, updatedAt = now)))
+        }
+        selected.copy(selected = true, updatedAt = if (selected.selected) selected.updatedAt else now)
+    }
+
+    suspend fun deleteStageMediaArtifact(sessionId: String, mediaId: String): Int = db.runInDatabaseTransaction {
+        val row = artifacts.getArtifacts(sessionId, StoryArtifactKind.STAGE_MEDIA.name).firstOrNull { it.itemKey == mediaId }
+            ?: return@runInDatabaseTransaction 0
+        requireStudioArtifactVisible(sessionId, row)
+        artifacts.deleteArtifact(sessionId, row.id)
+    }
+
+    suspend fun upsertMediaSuggestionArtifact(
+        sessionId: String, anchorMessageId: String, payload: StoryMediaSuggestionPayload,
+    ): StoryMediaSuggestionPayload = db.runInDatabaseTransaction {
+        require(payload.id.isNotBlank()) { "主持人建议标识不能为空" }
+        val previous = artifacts.getArtifacts(sessionId, StoryArtifactKind.MEDIA_SUGGESTION.name)
+            .firstOrNull { it.itemKey == payload.id }?.let { StoryMediaSuggestionCodec.decode(it.payloadJson) }
+        val saved = payload.copy(createdAt = previous?.createdAt ?: payload.createdAt.takeIf { it > 0 } ?: clock())
+        putStudioArtifact(sessionId, anchorMessageId, StoryArtifactKind.MEDIA_SUGGESTION, saved.id,
+            StoryMediaSuggestionCodec.encode(saved), saved.createdAt)
+        saved
+    }
+
+    suspend fun dismissMediaSuggestionArtifact(sessionId: String, suggestionId: String): StoryMediaSuggestionPayload =
+        db.runInDatabaseTransaction {
+            val row = requireNotNull(artifacts.getArtifacts(sessionId, StoryArtifactKind.MEDIA_SUGGESTION.name)
+                .firstOrNull { it.itemKey == suggestionId }) { "主持人建议不存在" }
+            requireStudioArtifactVisible(sessionId, row)
+            val payload = requireNotNull(StoryMediaSuggestionCodec.decode(row.payloadJson)) { "主持人建议数据无效" }
+            payload.copy(dismissed = true).also { updateStudioArtifact(row, StoryMediaSuggestionCodec.encode(it)) }
+        }
+
+    private suspend fun putStudioArtifact(
+        sessionId: String, anchorMessageId: String, kind: StoryArtifactKind, itemId: String, payload: String, createdAt: Long,
+    ) {
+        // 后台任务回执可能在用户切换视角后到达，继续沿用锚点的持久化可见范围。
+        val anchor = requireNotNull(rooms.getMessage(sessionId, anchorMessageId)) { "舞台产物的消息不存在或跨房间" }
+        val previous = artifacts.getArtifacts(sessionId, kind.name).firstOrNull { it.itemKey == itemId }
+        if (previous != null) {
+            require(previous.anchorMessageId == anchorMessageId) { "舞台产物不能跨消息移动" }
+            updateStudioArtifact(previous, payload)
+        } else {
+            artifacts.insertArtifact(StoryArtifactEntity(
+                storyId(), sessionId, anchorMessageId, kind.name, "STUDIO", itemId,
+                visibleToJson = anchor.visibleToJson, payloadJson = payload, createdAt = createdAt,
+            ))
+        }
+    }
+
+    private suspend fun requireStudioArtifactVisible(sessionId: String, row: StoryArtifactEntity) {
+        val viewer = currentViewer(room(sessionId))
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        visibleMessage(scope, row.anchorMessageId)
+        require(scope.access.isVisibleToReader(row.visibleToJson, viewer)) { "当前视角不可操作该舞台产物" }
+    }
+
+    private suspend fun updateStudioArtifact(row: StoryArtifactEntity, payload: String) {
+        db.executeBoundSql(
+            "UPDATE story_artifacts SET payload_json = ? WHERE session_id = ? AND id = ? AND kind = ?",
+            arrayOf(payload, row.sessionId, row.id, row.kind),
+        )
+    }
 
     suspend fun editStateRule(sessionId: String, viewer: StoryReader, edit: (StoryStateBoardEnvelope) -> StoryStateBoardEnvelope): StoryStateBoardVersionEntity = db.runInDatabaseTransaction {
         require(viewer == StoryReader.Director) { "微规则管理仅允许导演模式" }

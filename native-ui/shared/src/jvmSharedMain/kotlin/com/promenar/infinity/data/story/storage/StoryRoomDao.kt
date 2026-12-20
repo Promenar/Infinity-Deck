@@ -32,6 +32,21 @@ abstract class StoryRoomDao {
     @Query("SELECT * FROM sessions WHERE id = :sessionId AND id IN ($STORY_ROOM_SESSION_IDS)")
     abstract suspend fun getSession(sessionId: String): SessionEntity?
 
+    @Query("SELECT DISTINCT studio_session_id FROM story_rooms WHERE studio_session_id IS NOT NULL ORDER BY studio_session_id")
+    abstract fun observeBoundStudioSessionIds(): Flow<List<String>>
+
+    @Query("SELECT * FROM story_rooms WHERE studio_session_id = :studioSessionId")
+    abstract suspend fun listRoomsByStudioSessionId(studioSessionId: String): List<StoryRoomEntity>
+
+    @Query("UPDATE story_rooms SET studio_session_id = :studioSessionId, updated_at = :updatedAt WHERE session_id = :sessionId")
+    abstract suspend fun updateStudioSessionId(sessionId: String, studioSessionId: String?, updatedAt: Long): Int
+
+    @Query("UPDATE story_rooms SET active_scene_binding_id = :activeSceneBindingId, updated_at = :updatedAt WHERE session_id = :sessionId")
+    abstract suspend fun updateActiveSceneBindingId(sessionId: String, activeSceneBindingId: String?, updatedAt: Long): Int
+
+    @Query("UPDATE story_rooms SET studio_session_id = NULL, updated_at = :updatedAt WHERE studio_session_id = :studioSessionId")
+    abstract suspend fun clearStudioSessionId(studioSessionId: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM story_rooms WHERE session_id IN ($STORY_ROOM_SESSION_IDS)")
     abstract fun observeRooms(): Flow<List<StoryRoomEntity>>
 

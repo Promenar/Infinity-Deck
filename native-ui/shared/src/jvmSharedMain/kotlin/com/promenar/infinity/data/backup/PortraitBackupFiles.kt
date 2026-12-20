@@ -2,11 +2,14 @@ package com.promenar.infinity.data.backup
 
 import com.promenar.infinity.data.story.catalog.STORY_PORTRAIT_EXTENSION
 import com.promenar.infinity.data.story.catalog.StoryPortraitPaths
+import com.promenar.infinity.data.story.catalog.StorySceneManifest
+import com.promenar.infinity.data.story.catalog.storySnapshotJson
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.util.UUID
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -16,7 +19,11 @@ import kotlinx.serialization.json.JsonPrimitive
 internal object PortraitBackupFiles {
     const val PREFIX = "portraits/"
     private const val REFERENCE_PREFIX = "portrait:"
-    private val columns = mapOf("character_cards" to "raw_extensions_json", "session_participants" to "character_snapshot_json")
+    private val sceneTables = setOf("story_scene_assets", "session_scene_assets")
+    private val columns = mapOf(
+        "character_cards" to "raw_extensions_json", "session_participants" to "character_snapshot_json",
+        "story_scene_assets" to "manifest_json", "session_scene_assets" to "manifest_json",
+    )
 
     data class Capture<T>(
         val payload: DatabaseBackupPayload,
@@ -184,7 +191,8 @@ internal object PortraitBackupFiles {
         tables = payload.tables + columns.filterKeys { it in payload.tables }.mapValues { (table, column) ->
             BackupDatabaseRows.map(payload.tables.getValue(table)) { row ->
                 val original = jsonColumn(row, column) ?: return@map row
-                val next = if (table == "character_cards") original - STORY_PORTRAIT_EXTENSION
+                val next = if (table in sceneTables) original - setOf("default", "views")
+                else if (table == "character_cards") original - STORY_PORTRAIT_EXTENSION
                 else original - setOf("portraitManifest", "roomPortraitOverride", "roomPortraitOverrideManifest", "roomPortraitOverrideLabel")
                 replaceColumn(row, column, original, next)
             }
@@ -202,7 +210,17 @@ internal object PortraitBackupFiles {
 
     private fun rewriteRow(row: JsonObject, table: String, mapPath: (String) -> String?): JsonObject {
         val column = columns.getValue(table)
-        val original = jsonColumn(row, column) ?: return row
+        val original = jsonColumn(row, column) ?: if (table in sceneTables) {
+            throw BackupValidationException("场景图片清单无效")
+        } else return row
+        if (table in sceneTables) {
+            try {
+                storySnapshotJson.decodeFromString<StorySceneManifest>(original.toString())
+            } catch (error: IllegalArgumentException) {
+                throw BackupValidationException("场景图片清单无效", error)
+            }
+            return replaceColumn(row, column, original, rewriteManifest(original, mapPath))
+        }
         val next = original.toMutableMap()
         if (table == "character_cards") {
             val manifest = original[STORY_PORTRAIT_EXTENSION] as? JsonObject ?: return row
@@ -237,6 +255,12 @@ internal object PortraitBackupFiles {
             val asset = value as? JsonObject ?: return@mapNotNull null
             rewriteAsset(asset, mapPath)?.let { mood to it }
         }.toMap())
+        val views = manifest["views"] as? JsonArray
+        if (views != null) next["views"] = JsonArray(views.mapNotNull { value ->
+            val slot = value as? JsonObject ?: return@mapNotNull null
+            val asset = slot["asset"] as? JsonObject ?: return@mapNotNull null
+            rewriteAsset(asset, mapPath)?.let { JsonObject(slot + ("asset" to it)) }
+        })
         return JsonObject(next)
     }
 
