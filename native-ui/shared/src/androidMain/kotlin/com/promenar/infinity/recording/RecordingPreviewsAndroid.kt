@@ -56,6 +56,7 @@ private fun OrganizeStatusPreviewFrame(
     mode: InfinityThemeMode = InfinityThemeMode.DARK,
     content: @Composable () -> Unit,
 ) {
+    DeckRecordingMarkdownBridge.install()
     InfinityTheme(preferences = InfinityThemePreferences(mode = mode, colorSource = InfinityColorSource.INFINITY)) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize(), content = content)
     }

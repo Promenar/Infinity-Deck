@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,14 +38,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.withResumed
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFile
 import com.promenar.infinity.domain.export.SessionExportFormat
 import com.promenar.infinity.domain.export.SessionExportResult
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.recording_export_audio_action_m4a
-import com.promenar.infinity.resources.recording_export_audio_action_wav
-import com.promenar.infinity.resources.recording_export_share_chooser
+import com.promenar.infinity.recording.resources.Res
+import com.promenar.infinity.recording.resources.recording_export_audio_action_m4a
+import com.promenar.infinity.recording.resources.recording_export_audio_action_wav
+import com.promenar.infinity.recording.resources.recording_export_share_chooser
 import com.promenar.infinity.ui.chat.export.ContentResolverExportWriter
 import com.promenar.infinity.ui.chat.export.buildSessionExportShareIntent
 import com.promenar.infinity.ui.theme.InfinityTheme
@@ -76,21 +78,29 @@ class RecordingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        DeckRecordingMarkdownBridge.install()
         resumeAfterPermission = savedInstanceState?.getString("permissionSession")
         val app = application as InfinityApplication
         setContent {
             val preferences by app.themePreferenceStore.state.collectAsStateWithLifecycle()
+            val catalogRecommendations by ModelCatalogRuntime.localRecommendationsFlow.collectAsStateWithLifecycle()
+            val hostUiConfig = LocalRecordingUiHostConfig.current.copy(
+                localInferenceAvailable = app.localInferenceRuntimeGate.isAvailable,
+                localRecommendations = catalogRecommendations,
+            )
             InfinityTheme(preferences = preferences) {
-                RecordingAndroidHost(
-                    app = app,
-                    controller = controller,
-                    onBack = ::finish,
-                    onBegin = ::requestMicrophone,
-                    onFinish = { RecordingService.finish(this) },
-                    onDiscard = { RecordingService.discard(this) },
-                    incomingDocument = incomingDocument,
-                    incomingRevision = incomingRevision,
-                )
+                CompositionLocalProvider(LocalRecordingUiHostConfig provides hostUiConfig) {
+                    RecordingAndroidHost(
+                        app = app,
+                        controller = controller,
+                        onBack = ::finish,
+                        onBegin = ::requestMicrophone,
+                        onFinish = { RecordingService.finish(this) },
+                        onDiscard = { RecordingService.discard(this) },
+                        incomingDocument = incomingDocument,
+                        incomingRevision = incomingRevision,
+                    )
+                }
             }
         }
         incomingDocument = intent.getStringExtra("viewSession")

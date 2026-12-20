@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,36 +18,32 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.desktop.DesktopRecordingRuntime
 import com.promenar.infinity.desktop.nativebridge.MacMicrophoneAuthStatus
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFormat
 import com.promenar.infinity.platform.LocalPlatformUiActions
-import com.promenar.infinity.platform.PlatformFormatters
-import com.promenar.infinity.recording.contracts.RecordingBrandConfig
+import com.promenar.infinity.recording.resources.Res as RecordingRes
+import com.promenar.infinity.recording.resources.recording_export_audio_action_m4a
+import com.promenar.infinity.recording.resources.recording_export_audio_action_wav
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_recording_mic_denied_desc
 import com.promenar.infinity.resources.desktop_recording_mic_denied_title
 import com.promenar.infinity.resources.desktop_recording_mic_open_settings
 import com.promenar.infinity.resources.desktop_recording_mic_recheck
-import com.promenar.infinity.resources.recording_export_audio_action_m4a
-import com.promenar.infinity.resources.recording_export_audio_action_wav
 import com.promenar.infinity.resources.session_export_failed
 import com.promenar.infinity.resources.session_export_save_failed
 import com.promenar.infinity.resources.session_export_saved
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.Locale
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
@@ -56,125 +53,6 @@ private val DesktopExportFormats = listOf(
     SessionExportFormat.MARKDOWN,
     SessionExportFormat.TXT,
 )
-
-@Composable
-internal actual fun recordingPlatformMessageTextOverride(code: Int): String? {
-    val isZh = rememberRecordingLocale().language.equals("zh", ignoreCase = true)
-    return recordingDesktopPermissionMessage(code, isZh)
-}
-
-internal fun recordingDesktopPermissionMessage(
-    code: Int,
-    isZh: Boolean,
-    brandConfig: RecordingBrandConfig = RecordingBrandConfig(),
-): String? {
-    return when (code) {
-        recordingUiMessageCode(RecordingUiMessage.PERMISSION_DENIED) -> if (isZh) {
-            "未获得麦克风权限，请前往「系统设置 → 隐私与安全性 → 麦克风」允许 ${brandConfig.displayName} 访问麦克风后重试。"
-        } else {
-            "Microphone permission is required. Open System Settings → Privacy & Security → Microphone and allow ${brandConfig.displayName}."
-        }
-        RecordingMessage.CAPTURE_FAILED.code -> if (isZh) {
-            "录音采集失败，请检查麦克风输入，并前往「系统设置 → 隐私与安全性 → 麦克风」确认已授权 ${brandConfig.displayName} 访问麦克风。"
-        } else {
-            "Couldn't start recording. Check your microphone and allow ${brandConfig.displayName} in System Settings → Privacy & Security → Microphone."
-        }
-        else -> null
-    }
-}
-
-@Composable
-internal actual fun rememberRecordingLocale(): Locale = rememberAppDisplayLocale()
-
-@Composable
-internal actual fun formatRecordingShortFileSize(bytes: Long): String =
-    PlatformFormatters.formatFileSize(bytes)
-
-@Composable
-internal actual fun rememberMicrophonePermissionRequester(onResult: (Boolean) -> Unit): () -> Unit {
-    val scope = rememberCoroutineScope()
-    val latestOnResult by rememberUpdatedState(onResult)
-    return remember(scope) {
-        {
-            scope.launch {
-                val granted = withContext(Dispatchers.IO) {
-                    when (DesktopAudioCaptureSource.microphoneAuthorizationStatus()) {
-                        MacMicrophoneAuthStatus.AUTHORIZED,
-                        MacMicrophoneAuthStatus.UNAVAILABLE,
-                        -> true
-                        MacMicrophoneAuthStatus.NOT_DETERMINED ->
-                            DesktopAudioCaptureSource.requestMicrophoneAuthorization()
-                        MacMicrophoneAuthStatus.DENIED,
-                        MacMicrophoneAuthStatus.RESTRICTED,
-                        -> false
-                    }
-                }
-                latestOnResult(granted)
-            }
-        }
-    }
-}
-
-@Composable
-internal actual fun rememberHotwordFilePicker(
-    onReadFile: suspend (File) -> String,
-    onPicked: (sourceLabel: String, text: String) -> Unit,
-    onError: () -> Unit,
-): () -> Unit {
-    val actions = LocalPlatformUiActions.current
-    val scope = rememberCoroutineScope()
-    val latestRead by rememberUpdatedState(onReadFile)
-    val latestPicked by rememberUpdatedState(onPicked)
-    val latestError by rememberUpdatedState(onError)
-    return remember(actions, scope) {
-        {
-            scope.launch {
-                val picked = withContext(Dispatchers.IO) {
-                    runCatching { actions.pickFiles(allowMultiple = false).firstOrNull() }.getOrNull()
-                } ?: return@launch
-                try {
-                    val file = File(picked.pathOrUri)
-                    val text = withContext(Dispatchers.IO) { latestRead(file) }
-                    latestPicked(picked.displayName.ifBlank { file.name }, text)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    latestError()
-                }
-            }
-        }
-    }
-}
-
-internal actual suspend fun captureRecordingVoiceprint(
-    durationSeconds: Int,
-    onProgress: suspend (Int, Float) -> Unit,
-): FloatArray = withContext(Dispatchers.IO) {
-    val rate = RecordingCapturePolicy.SAMPLE_RATE
-    val source = DesktopAudioCaptureSource()
-    try {
-        source.start()
-        val input = FloatArray(rate * durationSeconds)
-        val buffer = ShortArray(rate / 20)
-        var cursor = 0
-        while (cursor < input.size) {
-            ensureActive()
-            val length = source.read(buffer)
-            check(length > 0) { "麦克风未返回有效音频数据" }
-            val copyCount = minOf(length, input.size - cursor)
-            var peak = 0f
-            for (index in 0 until copyCount) {
-                val value = buffer[index] / 32768f
-                input[cursor++] = value
-                peak = maxOf(peak, abs(value))
-            }
-            onProgress(cursor * 1_000 / rate, peak)
-        }
-        input
-    } finally {
-        runCatching { source.close() }
-    }
-}
 
 /** 桌面端播放桥接：在 IO 线程加载 WAV 并驱动 [RecordingAudioPlayer] 时间轴跳转。 */
 private class DesktopRecordingPlayback(
@@ -321,6 +199,7 @@ internal fun RecordingDesktopEntry(
     incomingRevision: Int = 0,
     onNotice: ((String) -> Unit)? = null,
 ) {
+    DeckRecordingMarkdownBridge.install()
     val controller = runtime.controller
     val exporter = runtime.exporter
     val platformActions = LocalPlatformUiActions.current
@@ -328,6 +207,7 @@ internal fun RecordingDesktopEntry(
     val isZh = rememberRecordingLocale().language.equals("zh", ignoreCase = true)
     val playback = remember(runtime.player, scope) { DesktopRecordingPlayback(runtime.player, scope) }
     val state by controller.state.collectAsStateWithLifecycle()
+    val catalogRecommendations by ModelCatalogRuntime.localRecommendationsFlow.collectAsStateWithLifecycle()
 
     var exportSessionId by rememberSaveable { mutableStateOf<String?>(null) }
     var exportFormat by rememberSaveable { mutableStateOf(SessionExportFormat.MARKDOWN) }
@@ -351,8 +231,8 @@ internal fun RecordingDesktopEntry(
     val saveAsLabel = if (isZh) "另存为" else "Save As"
     val saveAndRevealLabel = if (isZh) "保存并访达显示" else "Save & Reveal"
     val revealFinderLabel = if (isZh) "在访达中显示" else "Show in Finder"
-    val exportM4aLabel = stringResource(Res.string.recording_export_audio_action_m4a)
-    val exportWavLabel = stringResource(Res.string.recording_export_audio_action_wav)
+    val exportM4aLabel = stringResource(RecordingRes.string.recording_export_audio_action_m4a)
+    val exportWavLabel = stringResource(RecordingRes.string.recording_export_audio_action_wav)
 
     DisposableEffect(exporter, playback) {
         onDispose {
@@ -628,13 +508,19 @@ internal fun RecordingDesktopEntry(
         },
     )
 
-    RecordingContent(
-        controller = controller,
-        host = host,
-        onBack = onBack,
-        incomingDocument = incomingDocument,
-        incomingRevision = incomingRevision,
+    val hostUiConfig = LocalRecordingUiHostConfig.current.copy(
+        localInferenceAvailable = AppBuildInfo.localInferenceAvailable,
+        localRecommendations = catalogRecommendations,
     )
+    CompositionLocalProvider(LocalRecordingUiHostConfig provides hostUiConfig) {
+        RecordingContent(
+            controller = controller,
+            host = host,
+            onBack = onBack,
+            incomingDocument = incomingDocument,
+            incomingRevision = incomingRevision,
+        )
+    }
 
     if (micPermissionDialogVisible) {
         val retrySessionId = micPermissionDialogSessionId
@@ -727,14 +613,22 @@ internal fun RecordingDesktopSettingsEntry(
     onQuickModels: () -> Unit = {},
     onLocalModels: () -> Unit = {},
 ) {
-    RecordingSettingsScreen(
-        controller = runtime.controller,
-        onBack = onBack,
-        onQuickModels = onQuickModels,
-        onLocalModels = onLocalModels,
+    DeckRecordingMarkdownBridge.install()
+    val catalogRecommendations by ModelCatalogRuntime.localRecommendationsFlow.collectAsStateWithLifecycle()
+    val hostUiConfig = LocalRecordingUiHostConfig.current.copy(
         localInferenceAvailable = AppBuildInfo.localInferenceAvailable,
-        shortcutsSection = null,
+        localRecommendations = catalogRecommendations,
     )
+    CompositionLocalProvider(LocalRecordingUiHostConfig provides hostUiConfig) {
+        RecordingSettingsScreen(
+            controller = runtime.controller,
+            onBack = onBack,
+            onQuickModels = onQuickModels,
+            onLocalModels = onLocalModels,
+            localInferenceAvailable = AppBuildInfo.localInferenceAvailable,
+            shortcutsSection = null,
+        )
+    }
 }
 
 /** Desktop 独立离线录音模型下载引导页入口。 */
@@ -744,11 +638,14 @@ internal fun RecordingDesktopSetupEntry(
     onFinish: () -> Unit,
     firstRun: Boolean = false,
 ) {
+    DeckRecordingMarkdownBridge.install()
+    val catalogRecommendations by ModelCatalogRuntime.localRecommendationsFlow.collectAsStateWithLifecycle()
     RecordingSetupPage(
         controller = runtime.controller,
         onFinish = onFinish,
         firstRun = firstRun,
         supportsLocalInference = AppBuildInfo.localInferenceAvailable,
+        recommendations = catalogRecommendations,
     )
 }
 

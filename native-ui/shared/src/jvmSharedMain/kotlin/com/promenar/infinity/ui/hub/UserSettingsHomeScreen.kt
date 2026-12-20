@@ -86,6 +86,9 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformLocaleController
 import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.recording.resources.Res as RecordingRes
+import com.promenar.infinity.recording.resources.recording_settings
+import com.promenar.infinity.recording.resources.recording_settings_summary
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_recording_settings_summary
 import com.promenar.infinity.resources.devmode_already_enabled
@@ -101,8 +104,6 @@ import com.promenar.infinity.resources.keychain_title
 import com.promenar.infinity.resources.ltm_title
 import com.promenar.infinity.resources.pet_settings_desc
 import com.promenar.infinity.resources.pet_settings_title
-import com.promenar.infinity.resources.recording_settings
-import com.promenar.infinity.resources.recording_settings_summary
 import com.promenar.infinity.resources.settings_about_commit
 import com.promenar.infinity.resources.settings_about_infinity
 import com.promenar.infinity.resources.settings_about_version
@@ -749,10 +750,10 @@ internal fun UserSettingsHomeScreenContent(
                 ) {
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Mic,
-                        title = stringResource(Res.string.recording_settings),
+                        title = stringResource(RecordingRes.string.recording_settings),
                         subtitle = stringResource(
                             if (capabilities.isDesktop) Res.string.desktop_recording_settings_summary
-                            else Res.string.recording_settings_summary,
+                            else RecordingRes.string.recording_settings_summary,
                         ),
                         onClick = { actions.onNavigateToSecondary(NavDestinations.RECORDING_SETTINGS) },
                         selected = state.selectedRoute == NavDestinations.RECORDING_SETTINGS,

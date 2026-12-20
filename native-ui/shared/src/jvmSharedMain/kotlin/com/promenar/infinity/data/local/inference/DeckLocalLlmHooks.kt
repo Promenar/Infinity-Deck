@@ -35,6 +35,6 @@ fun installDeckLocalLlmHooks() {
 /** 保留 Deck 内置代理测试与调用方基于 [BuiltInProxyRouting] 构造下载客户端的兼容扩展。 */
 internal fun ModelDownloader.Companion.createDefaultModelDownloadClient(
     builtInProxy: () -> BuiltInProxyRouting,
-): OkHttpClient = createDefaultModelDownloadClient { builder ->
+): OkHttpClient = createModelDownloadClient { builder ->
     builder.applyOptionalBuiltInProxy(routing = builtInProxy, publicTargetOnly = true)
 }

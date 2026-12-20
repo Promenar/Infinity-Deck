@@ -2,6 +2,7 @@ package com.promenar.infinity.data.proxy
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.inference.ModelDownloader
+import com.promenar.infinity.data.local.inference.createDefaultModelDownloadClient
 import com.promenar.infinity.data.model.catalog.PagesCatalogTransport
 import com.promenar.infinity.data.remote.webdav.createDefaultWebDavOkHttpClient
 import com.promenar.infinity.data.update.createAppUpdateClient

@@ -1,6 +1,8 @@
 package com.promenar.infinity.recording
 
 import android.content.Intent
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.local.inference.ModelDownloadIntegrityException
 import com.promenar.infinity.data.local.inference.ModelDownloader
 import com.promenar.infinity.data.local.inference.RecordingModelInstaller
@@ -16,6 +18,7 @@ import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.protocol.StreamChunk
 import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.generation.GenerationFailureCode
+import com.promenar.infinity.domain.repository.WriteResult
 import com.promenar.infinity.recording.contracts.AudioFrameRange
 import com.promenar.infinity.recording.contracts.DefaultRecordingAtomicFiles
 import com.promenar.infinity.recording.contracts.NoOpRecordingLogger
@@ -899,6 +902,41 @@ class RecordingHostSeamsTest {
     @Test
     fun recordingDocumentsAreNotEligibleForAutomaticRemoteIndexing() {
         assertFalse(LOCAL_RECORDING_MIME in DocumentReferenceExtractor.SUPPORTED_MIME_TYPES)
+    }
+
+    @Test
+    fun androidRecordingLibraryPublishesAgainstLatestWorkspaceEntryHash() = kotlinx.coroutines.runBlocking {
+        val app = mockk<InfinityApplication>(relaxed = true)
+        every { app.startupState } returns MutableStateFlow<com.promenar.infinity.data.backup.BackupStartupState>(
+            com.promenar.infinity.data.backup.BackupStartupState.Ready,
+        )
+        val sessionId = "cas-publish-session"
+        val session = RecordingSession(
+            id = sessionId,
+            createdAt = 1L,
+            title = "会议记录",
+            phase = RecordingPhase.Finished,
+            segments = listOf(RecordingSegment(0L, 100L, "原始内容")),
+            organized = "再次发布",
+            documentHash = "旧版本",
+        )
+        val workspaceRoot = mockk<FileEntry> { every { uuid } returns "知识库" }
+        coEvery { app.globalKnowledgeWorkspaceProvisioner.ensureRoot() } returns workspaceRoot
+        val entry = mockk<FileEntry> {
+            every { hash } returns "当前资料库版本"
+            every { uuid } returns sessionId
+            every { materializedPath } returns "/录音.md"
+        }
+        coEvery { app.workspaceRepository.getByUuid("知识库", sessionId) } returns entry
+        coEvery {
+            app.fileOperationRepository.writeFileAtomicExact("知识库", sessionId, any(), "recording", "当前资料库版本")
+        } answers {
+            WriteResult.Success(RecordingDigest.sha256Hex(thirdArg<String>().toByteArray()))
+        }
+        var prepared: Pair<String?, String>? = null
+        val published = RecordingLibrary(app).publish(session) { base, target -> prepared = base to target }
+        org.junit.Assert.assertEquals("当前资料库版本" to published.hash, prepared)
+        org.junit.Assert.assertEquals("/录音.md", published.path)
     }
 
     private class MemoryExportSink : RecordingExportSink {

@@ -6,7 +6,7 @@ val sharedSourceSetNames = listOf("commonMain", "jvmSharedMain", "androidMain", 
 
 private const val packagePath = "com/promenar/infinity"
 private const val androidPackagePath = "shared/src/androidMain/kotlin/$packagePath"
-private val sharedKotlinPrefix = Regex("^native-ui/(?:shared|core-platform|core-design|core-local-llm|core-lan-sync|core-recording)/src/(?:${sharedSourceSetNames.joinToString("|")})/kotlin/")
+private val sharedKotlinPrefix = Regex("^native-ui/(?:shared|core-platform|core-design|core-local-llm|core-lan-sync|core-recording|feature-recording-ui)/src/(?:${sharedSourceSetNames.joinToString("|")})/kotlin/")
 
 fun findNativeUiRoot(startDir: File = currentWorkingDirectory()): File =
     generateSequence(startDir.absoluteFile.normalize()) { it.parentFile }
@@ -18,7 +18,7 @@ fun findRepositoryRoot(startDir: File = currentWorkingDirectory()): File =
         .firstOrNull { it.resolve("native-ui/$androidPackagePath").isDirectory }
         ?: error("从 ${startDir.absolutePath} 向上未找到 Infinity Deck 仓库根目录。")
 
-fun sharedKotlinRoots(nativeUiRoot: File): List<File> = listOf("shared", "core-platform", "core-design", "core-local-llm", "core-lan-sync", "core-recording")
+fun sharedKotlinRoots(nativeUiRoot: File): List<File> = listOf("shared", "core-platform", "core-design", "core-local-llm", "core-lan-sync", "core-recording", "feature-recording-ui")
     .flatMap { module -> sharedSourceSetNames.map { nativeUiRoot.resolve("$module/src/$it/kotlin") } }
     .filter(File::isDirectory)
 

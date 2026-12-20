@@ -25,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.recording.resources.Res as RecordingRes
+import com.promenar.infinity.recording.resources.recording_entry
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_storage_manage_local
 import com.promenar.infinity.resources.explorer_action_add_location
@@ -37,7 +39,6 @@ import com.promenar.infinity.resources.library_note_default_name
 import com.promenar.infinity.resources.library_note_name
 import com.promenar.infinity.resources.library_note_save
 import com.promenar.infinity.resources.library_note_title
-import com.promenar.infinity.resources.recording_entry
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuDivider
@@ -109,7 +110,7 @@ internal fun LibraryAddMenu(
                 InfinityMenuDivider()
             }
             InfinityMenuItem(
-                text = { Text(stringResource(Res.string.recording_entry)) },
+                text = { Text(stringResource(RecordingRes.string.recording_entry)) },
                 leadingIcon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
                 onClick = { expanded = false; onRecord() },
             )

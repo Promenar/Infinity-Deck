@@ -485,6 +485,7 @@ kotlin {
             api(project(":core-backup-crypto"))
             api(project(":core-lan-sync"))
             api(project(":core-recording"))
+            api(project(":feature-recording-ui"))
             implementation(libs.cmp.backhandler)
             implementation(libs.cmp.lifecycle.viewmodel)
             implementation(libs.cmp.lifecycle.runtime)

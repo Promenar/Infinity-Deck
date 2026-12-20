@@ -27,8 +27,8 @@ import com.promenar.infinity.data.rag.KgEntityResolutionStore
 import com.promenar.infinity.domain.files.FileManagerServices
 import com.promenar.infinity.domain.storage.RemoteTransferController
 import com.promenar.infinity.recording.LibraryRecordingPlayback
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.recording_play
+import com.promenar.infinity.recording.resources.Res
+import com.promenar.infinity.recording.resources.recording_play
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.files.LINUX_ROOT_LOCATION_ID
 import com.promenar.infinity.ui.linux.files.linuxAbsolutePath

@@ -14,8 +14,8 @@ import com.promenar.infinity.domain.storage.RemoteTransferController
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.platform.NoopPlatformUiActions
 import com.promenar.infinity.platform.PlatformFormatters
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.recording_play
+import com.promenar.infinity.recording.resources.Res
+import com.promenar.infinity.recording.resources.recording_play
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.memory.LongTermMemoryViewModel
 import com.promenar.infinity.ui.memory.factory

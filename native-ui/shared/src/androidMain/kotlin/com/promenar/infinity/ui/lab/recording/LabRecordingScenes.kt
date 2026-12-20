@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.promenar.infinity.recording.DeckRecordingMarkdownBridge
 import com.promenar.infinity.recording.RecordingAsrModelState
 import com.promenar.infinity.recording.RecordingDialogGroup
 import com.promenar.infinity.recording.RecordingDialogRow
@@ -29,11 +30,11 @@ import com.promenar.infinity.recording.RecordingSession
 import com.promenar.infinity.recording.RecordingSpeaker
 import com.promenar.infinity.recording.RecordingWaveformSamples
 import com.promenar.infinity.recording.RecordingWorkspaceSettings
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.recording_dialog_resources
-import com.promenar.infinity.resources.recording_hotword_library
-import com.promenar.infinity.resources.recording_setup_title
-import com.promenar.infinity.resources.recording_speaker_library
+import com.promenar.infinity.recording.resources.Res
+import com.promenar.infinity.recording.resources.recording_dialog_resources
+import com.promenar.infinity.recording.resources.recording_hotword_library
+import com.promenar.infinity.recording.resources.recording_setup_title
+import com.promenar.infinity.recording.resources.recording_speaker_library
 import com.promenar.infinity.ui.common.ImmersiveSystemBars
 import com.promenar.infinity.ui.lab.chat.LAB_MODEL
 import com.promenar.infinity.ui.lab.chat.isChinese
@@ -57,6 +58,7 @@ internal val labRecordingScenes: Map<String, () -> LabScene> = mapOf(
 
 @Composable
 private fun LabSceneScope.RecordingWorkbenchScene(showSettings: Boolean) {
+    DeckRecordingMarkdownBridge.install()
     val zh = isChinese(LocalContext.current.resources)
     val session = remember(zh) { sampleSession(zh) }
     val history = remember(zh, session) { sampleHistory(zh, session) }

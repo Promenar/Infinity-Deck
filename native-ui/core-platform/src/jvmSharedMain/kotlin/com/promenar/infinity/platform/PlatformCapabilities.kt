@@ -39,13 +39,25 @@ object PlatformCapabilitiesRegistry {
     @Volatile
     private var provider: PlatformCapabilitiesProvider? = null
 
+    private val discoveredProvider: PlatformCapabilitiesProvider? by lazy {
+        val loader = PlatformCapabilitiesProvider::class.java.classLoader
+        runCatching {
+            java.util.ServiceLoader.load(PlatformCapabilitiesProvider::class.java, loader).firstOrNull()
+        }.getOrNull() ?: runCatching {
+            Class.forName("com.promenar.infinity.platform.HostPlatformCapabilitiesProvider", true, loader)
+                .getDeclaredConstructor()
+                .newInstance() as? PlatformCapabilitiesProvider
+        }.getOrNull()
+    }
+
     /** 注册或替换宿主能力提供器；重复注册以最后一次为准。 */
     fun register(provider: PlatformCapabilitiesProvider) {
         this.provider = provider
     }
 
-    /** 返回当前生效的能力集：已注册提供器优先，否则回落到平台基线。 */
-    fun current(): PlatformCapabilities = provider?.capabilities() ?: PlatformCapabilitiesBaseline.capabilities()
+    /** 返回当前生效的能力集：已注册提供器优先，其次自动发现宿主 SPI 提供器，否则回落到平台基线。 */
+    fun current(): PlatformCapabilities =
+        (provider ?: discoveredProvider)?.capabilities() ?: PlatformCapabilitiesBaseline.capabilities()
 
     /** 是否已有宿主注册提供器。 */
     val isRegistered: Boolean get() = provider != null

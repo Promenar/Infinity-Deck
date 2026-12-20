@@ -51,7 +51,10 @@ class ModelDownloader(
             defaultClientDecorator = null
         }
 
-        fun createDefaultModelDownloadClient(
+        fun createDefaultModelDownloadClient(): OkHttpClient =
+            createModelDownloadClient(defaultClientDecorator)
+
+        fun createModelDownloadClient(
             clientDecorator: ((OkHttpClient.Builder) -> Unit)? = defaultClientDecorator,
         ): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)

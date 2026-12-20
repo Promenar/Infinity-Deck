@@ -110,6 +110,9 @@ import com.promenar.infinity.domain.storage.RemoteTransferDirection
 import com.promenar.infinity.domain.storage.RemoteTransferState
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.recording.LOCAL_RECORDING_MIME
+import com.promenar.infinity.recording.resources.Res as RecordingRes
+import com.promenar.infinity.recording.resources.recording_library_ui_document
+import com.promenar.infinity.recording.resources.recording_local_document
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.explorer_nav_home
 import com.promenar.infinity.resources.explorer_nav_pending_count
@@ -209,8 +212,6 @@ import com.promenar.infinity.resources.library_remote_add_mount
 import com.promenar.infinity.resources.library_transfers_more_queued
 import com.promenar.infinity.resources.library_view_all
 import com.promenar.infinity.resources.nav_tab_library
-import com.promenar.infinity.resources.recording_library_ui_document
-import com.promenar.infinity.resources.recording_local_document
 import com.promenar.infinity.resources.sftp_transfers_caching_from
 import com.promenar.infinity.resources.sftp_transfers_download_from
 import com.promenar.infinity.resources.sftp_transfers_upload_to
@@ -1605,8 +1606,8 @@ private fun DocumentDetailSheet(info: DocumentInsight, livePending: PendingDocum
         InfinityPropertyDivider()
         if (info.mimeType == LOCAL_RECORDING_MIME) {
             InfinityPropertyRow(
-                label = stringResource(Res.string.recording_library_ui_document),
-                value = stringResource(Res.string.recording_local_document),
+                label = stringResource(RecordingRes.string.recording_library_ui_document),
+                value = stringResource(RecordingRes.string.recording_local_document),
             )
         } else {
             DocumentGraphRows(info, pending, enabled, host)
