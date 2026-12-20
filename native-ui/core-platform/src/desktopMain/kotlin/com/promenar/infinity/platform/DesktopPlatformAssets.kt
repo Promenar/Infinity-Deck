@@ -7,15 +7,20 @@ class DesktopPlatformAssets(
 ) : PlatformAssets {
     private val entries: Map<String, String> by lazy {
         val merged = LinkedHashMap<String, String>()
-        val primaryStream = classLoader.getResourceAsStream("infinity-assets/_asset_index.txt")
-            ?: throw FileNotFoundException("缺少桌面资产索引")
-        primaryStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.filter { it.isNotBlank() }.map(::normalizedAssetPath).forEach { merged[it] = "infinity-assets/$it" }
+        var foundAnyIndex = false
+        val indexSpecs = listOf(
+            "infinity-assets/_asset_index.txt" to "infinity-assets/",
+            "recording-assets/_recording_asset_index.txt" to "recording-assets/",
+            "assets/_export_asset_index.txt" to "assets/",
+        )
+        for ((indexPath, prefix) in indexSpecs) {
+            val stream = classLoader.getResourceAsStream(indexPath) ?: continue
+            foundAnyIndex = true
+            stream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.filter { it.isNotBlank() }.map(::normalizedAssetPath).forEach { merged.putIfAbsent(it, "$prefix$it") }
+            }
         }
-        // 若同进程类路径携带独立导出模块资产索引，按需并入（主索引优先，零反向模块依赖）。
-        classLoader.getResourceAsStream("assets/_export_asset_index.txt")?.bufferedReader(Charsets.UTF_8)?.useLines { lines ->
-            lines.filter { it.isNotBlank() }.map(::normalizedAssetPath).forEach { merged.putIfAbsent(it, "assets/$it") }
-        }
+        if (!foundAnyIndex) throw FileNotFoundException("缺少桌面资产索引")
         merged
     }
     override fun open(relativePath: String): java.io.InputStream {
