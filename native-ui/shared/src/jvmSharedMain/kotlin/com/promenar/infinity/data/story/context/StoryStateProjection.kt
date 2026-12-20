@@ -6,6 +6,7 @@ import com.promenar.infinity.data.state.jsonNumberPattern
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
+import com.promenar.infinity.data.story.catalog.isDirectorParticipation
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.orchestration.StoryStateBoardHistory
 import com.promenar.infinity.data.story.orchestration.decodeBoard
@@ -50,9 +51,11 @@ class StoryStateProjection(private val db: InfinityDatabase) {
             }
             else -> restored
         }
+        val directorParticipation = scope.room.isDirectorParticipation()
         val availableCards = board.copy(cards = board.cards.filter {
             val seat = scope.participants[it.ownerId]
-            seat?.snapshot()?.retired != true && (legacy != null || seat == null || seat.presence == "PRESENT")
+            (!directorParticipation || !it.isPlayerCard()) &&
+                seat?.snapshot()?.retired != true && (legacy != null || seat == null || seat.presence == "PRESENT")
         })
         val clockCardIds = availableCards.cards.filter { card -> card.board.fields.any { it.type == "clock" } }
             .mapTo(hashSetOf()) { it.id }

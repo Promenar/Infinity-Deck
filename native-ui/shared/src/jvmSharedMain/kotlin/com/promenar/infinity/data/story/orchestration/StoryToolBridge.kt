@@ -11,6 +11,7 @@ import com.promenar.infinity.data.state.StateValueNormalizer
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
 import com.promenar.infinity.data.story.catalog.StoryStudioTriggerMode
@@ -51,6 +52,9 @@ internal data class StoryToolContext(
     val studioTriggerMode: StoryStudioTriggerMode = StoryStudioTriggerMode.MANUAL_ONLY,
     val boundScenes: List<SessionSceneAssetEntity> = emptyList(),
     val activeSceneBindingId: String? = null,
+    val isDirectorParticipation: Boolean = false,
+    val narrativeStyle: StoryNarrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE,
+    val sceneCastMap: Map<String, List<String>> = emptyMap(),
 ) {
     val availableExpressionMoods: Set<String> = if (actor.kind == "GM") emptySet()
         else actor.effectiveExpressionMoods().filterTo(linkedSetOf()) { it != StoryMood.NEUTRAL.key && StoryMood.fromKey(it) != null }
@@ -211,7 +215,7 @@ class StoryToolBridge(
             relationTool.takeIf { context.crossLaneHostSettlement || context.worldSettlement != null },
             ruleUpsertTool.takeIf { context.crossLaneHostSettlement },
             ruleRemoveTool.takeIf { context.crossLaneHostSettlement },
-            choicesTool.takeIf { context.isGm && context.audience == null && context.quickChoicesEnabled &&
+            choicesTool.takeIf { context.isGm && context.audience == null && context.quickChoicesEnabled && !context.isDirectorParticipation &&
                 context.hostStage != StoryHostStage.PLANNING },
             context.remainingReplies.takeIf { context.canPropose && it > 0 }?.let { planTool(it, context.cast.activeCharacterSeats()) },
             presenceTool.takeIf { context.canManagePresence },
@@ -425,7 +429,10 @@ class StoryToolBridge(
             buffer.mediaSuggestion?.let {
                 put("media_suggestion", "已附带舞台媒体建议，等待用户手动确认。")
             }
-            buffer.activeSceneBindingId?.let { put("active_scene_binding_id", it) }
+            buffer.activeSceneBindingId?.let {
+                put("active_scene_binding_id", it)
+                put("synced_participant_ids", JsonArray(sceneCastIds(ctx, it).map(::JsonPrimitive)))
+            }
         }
         return if (firstFailure == null) {
             success(data, terminal = true)
@@ -566,7 +573,25 @@ class StoryToolBridge(
         args.onlyFields("", "scene_id")
         val scene = resolveScene(ctx, args.stringAt("scene_id"))
         buffer.activeSceneBindingId = scene.id
-        return success(buildJsonObject { put("active_scene_binding_id", scene.id) })
+        val synced = sceneCastIds(ctx, scene.id)
+        if (synced.isNotEmpty()) {
+            val characters = ctx.cast.activeCharacterSeats()
+            val characterIds = characters.mapTo(hashSetOf()) { it.id }
+            buffer.presenceChanges.removeAll { it.participantId in characterIds }
+            buffer.presenceChanges += characters.map { seat ->
+                StoryPendingPresenceChange(seat.id, seat.displayName, seat.id in synced, "")
+            }
+        }
+        return success(buildJsonObject {
+            put("active_scene_binding_id", scene.id)
+            put("synced_participant_ids", JsonArray(synced.map(::JsonPrimitive)))
+        })
+    }
+
+    private fun sceneCastIds(ctx: StoryToolContext, sceneId: String): Set<String> {
+        if (!ctx.canManagePresence) return emptySet()
+        val assigned = ctx.sceneCastMap[sceneId].orEmpty().toSet()
+        return ctx.cast.activeCharacterSeats().filter { it.id in assigned }.mapTo(linkedSetOf()) { it.id }
     }
 
     private fun suggestMedia(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
@@ -1162,7 +1187,7 @@ class StoryToolBridge(
     private fun settlementActionTools(context: StoryToolContext): List<ProtocolTool> =
         stateTools.filter { it.function.name in stateWriteTools } + listOfNotNull(
             presenceTool, relationTool, ruleUpsertTool, ruleRemoveTool,
-            choicesTool.takeIf { context.quickChoicesEnabled },
+            choicesTool.takeIf { context.quickChoicesEnabled && !context.isDirectorParticipation },
             mediaSuggestionTool.takeIf { context.canSuggestStageMedia },
             activeSceneTool.takeIf { context.canSetActiveScene },
         )
@@ -1172,7 +1197,8 @@ class StoryToolBridge(
         val target = buildJsonObject {
             storyRuleProperties.getValue("target").jsonObject.forEach { (key, value) -> put(key, value) }
             put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("object"))))
-            put("description", "state_define、state_update、state_remove 填字符串 shared、PLAYER、席位 ID 或状态卡 ID。rule_upsert 填字段引用对象 {target, key, field_id?}。")
+            val targets = if (context.isDirectorParticipation) "shared、席位 ID 或状态卡 ID" else "shared、PLAYER、席位 ID 或状态卡 ID"
+            put("description", "state_define、state_update、state_remove 填字符串 $targets。rule_upsert 填字段引用对象 {target, key, field_id?}。")
         }
         val argumentProperties = actions.flatMap {
             Json.parseToJsonElement(it.function.parameters).jsonObject.getValue("properties").jsonObject.entries
@@ -1199,7 +1225,7 @@ class StoryToolBridge(
             add("relation_update: upsert 或 remove（至少一项非空）")
             add("rule_upsert: id、name、kind、target 及对应模板参数")
             add("rule_remove: rule_id")
-            if (context.quickChoicesEnabled) add("propose_player_choices: choices")
+            if (context.quickChoicesEnabled && !context.isDirectorParticipation) add("propose_player_choices: choices")
             if (context.canSuggestStageMedia) add("propose_stage_media: title、prompt，可选 kind、scene_id、participant_ids")
             if (context.canSetActiveScene) add("set_active_scene: scene_id")
         }.joinToString("；")

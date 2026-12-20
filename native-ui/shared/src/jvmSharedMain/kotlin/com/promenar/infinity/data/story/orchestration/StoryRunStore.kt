@@ -19,6 +19,7 @@ import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionCodec
 import com.promenar.infinity.data.story.catalog.StoryStudioTriggerMode
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
 import com.promenar.infinity.data.story.catalog.isManualStateAnchor
+import com.promenar.infinity.data.story.catalog.isDirectorParticipation
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.retrieval.*
 import com.promenar.infinity.data.story.relation.*
@@ -632,7 +633,7 @@ internal class StoryRunStore(
         retrievalTrace?.let {
             saveTurnArtifact(message, StoryArtifactKind.RETRIEVAL_TRACE, Json.encodeToString(it))
         }
-        if (actor?.kind == "GM" && message.visibleToJson == null &&
+        if (actor?.kind == "GM" && message.visibleToJson == null && !room.isDirectorParticipation() &&
             room.playerSnapshot().roomConfig.quickChoicesEnabled && !buffer?.quickChoices.isNullOrEmpty()
         ) {
             saveTurnArtifact(message, StoryArtifactKind.QUICK_CHOICES, StoryQuickChoiceCodec.encode(buffer!!.quickChoices))
@@ -825,10 +826,10 @@ internal class StoryRunStore(
     private suspend fun addTriggerWitnesses(
         scope: StoryScope, planningAnchorId: String, inputIds: List<String>, entrants: Set<String>,
     ) {
-        // 仅更新调用方标记的本回合公开玩家输入，且必须属于本次规划读取的分支。
+        // 仅更新调用方标记的本回合公开输入，且必须属于本次规划读取的分支。
         val publicInputs = inputIds.filter { id ->
             val row = scope.messagesById[id] ?: return@filter false
-            row.storyAuthorKind == "PLAYER" && row.role == "user" && row.visibleToJson == null
+            row.storyAuthorKind in setOf("PLAYER", "NARRATOR") && row.role == "user" && row.visibleToJson == null
         }
         if (publicInputs.isEmpty()) return
         val snapshots = artifacts.getWindowArtifacts(scope.sessionId, StoryArtifactKind.PRESENCE_SNAPSHOT.name, publicInputs)
@@ -1280,7 +1281,7 @@ internal fun StoryStateBoardVersionEntity.decodeBoard(): StoryStateBoardEnvelope
 
 internal fun StoryRoomEntity.stateBoardEditRevision(): Long = Math.addExact(headRevision, policyRevision)
 
-internal val editableStoryAuthors = setOf("PLAYER", "NARRATOR", "GM", "CHARACTER")
+internal val editableStoryAuthors = setOf("PLAYER", "DIRECTOR", "NARRATOR", "GM", "CHARACTER")
 
 data class StoryMessageDeleteResult(val activeHeadMessageId: String?, val headRevision: Long)
 

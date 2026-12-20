@@ -19,7 +19,9 @@ class StoryMessageProjector(private val db: InfinityDatabase) {
     internal fun attributed(scope: StoryScope): List<Pair<String, StoryPromptMessage>> = scope.stageMessages().mapNotNull { message ->
         val body = scope.cleanStoryHistoryText(message)
         if (body.isBlank()) return@mapNotNull null
-        val prompt = if (isOwnMessage(scope, message)) StoryPromptMessage("assistant", body) else {
+        val prompt = if (message.storyAuthorKind == "DIRECTOR") {
+            StoryPromptMessage("user", "【戏外导演指令】\n$body")
+        } else if (isOwnMessage(scope, message)) StoryPromptMessage("assistant", body) else {
             val names = scope.access.decode(message.visibleToJson)
                 ?.mapNotNull(scope::audienceDisplayName)?.distinct()?.joinToString("、")
             val channel = when {

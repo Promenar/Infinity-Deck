@@ -51,6 +51,7 @@ data class StoryRoomOverviewItem(
     val activeStage: StoryLiveStage? = null,
     val activeRetryAttempt: Int = 0,
     val activeRetryMaxAttempts: Int = 0,
+    val participationMode: StoryParticipationMode = StoryParticipationMode.ROLEPLAY,
 )
 
 data class StoryRoomLorebookInfo(
@@ -153,6 +154,10 @@ data class StoryRoomSnapshot(
     val stageMediaByAnchor: Map<String, List<StoryStageMediaPayload>> = emptyMap(),
     val allStageMedia: List<StoryStageMediaPayload> = emptyList(),
     val mediaSuggestionsByAnchor: Map<String, StoryMediaSuggestionPayload> = emptyMap(),
+    val participationMode: StoryParticipationMode = roomConfig.participationMode,
+    val narrativeStyle: StoryNarrativeStyle = roomConfig.narrativeStyle,
+    val isDirectorParticipation: Boolean = participationMode == StoryParticipationMode.DIRECTOR,
+    val sceneCastMap: Map<String, List<String>> = roomConfig.sceneCastMap,
 )
 
 internal data class StoryRoomSnapshotWindow(val limit: Int, val snapshot: StoryRoomSnapshot?)
@@ -213,6 +218,7 @@ class StoryRoomSnapshotService(
                             presentCount = availableCast.size,
                             absentCount = cast.count { it.presence == "ABSENT" },
                             roomModelId = session.modelId?.takeIf(String::isNotBlank),
+                            participationMode = room.participationMode(),
                             backdropMedia = resolveStoryRoomBackdrop(scope, db.storySceneAssetDao().listRoomScenes(session.id)) { cardId ->
                                 cardPortraits.getOrPut(cardId) {
                                     cards.getById(cardId)?.portraitManifest() ?: StoryPortraitManifest()
@@ -511,7 +517,7 @@ class StoryRoomSnapshotService(
         )
         // 只在可读分支上沿用旧建议。当前分支上已有玩家行动时，不越过该行动向前查找。
         val head = scope.activeChain.lastOrNull { !it.isManualStateAnchor() && canRead(scope, it) }
-        val choices = if (config.quickChoicesEnabled && head != null && head.visibleToJson == null) {
+        val choices = if (!scope.room.isDirectorParticipation() && config.quickChoicesEnabled && head != null && head.visibleToJson == null) {
             val byAnchor = artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name)
                 .filter { it.visibleToJson == null }.groupBy { it.anchorMessageId }
             val candidate = scope.activeChain.asReversed().asSequence()
@@ -797,7 +803,8 @@ class StoryRoomSnapshotService(
         return StoryTimelineItem.Visible(
             message.id, visibleParentId, requireNotNull(message.storyAuthorKind),
             actor?.id, author, actor?.avatarPath ?: scope.room.playerAvatarPath.takeIf { message.storyAuthorKind == "PLAYER" },
-            snapshot?.avatarIcon, snapshot?.avatarColor, message.content, names, message.createdAt,
+            snapshot?.avatarIcon, snapshot?.avatarColor, message.content,
+            names.takeUnless { message.storyAuthorKind == "DIRECTOR" }, message.createdAt,
             dice, speechOverride,
             orderedBranches.filterNot { it == message.id },
             canReroll,
@@ -810,7 +817,8 @@ class StoryRoomSnapshotService(
             retrievalTrace = retrievalTrace,
             canDelete = canModify,
             canEdit = canModify && !syncMessage && message.storyAuthorKind in editableStoryAuthors,
-            canRegenerate = (message.storyAuthorKind == "PLAYER" && !syncMessage) || canReroll,
+            canRegenerate = (message.storyAuthorKind == "PLAYER" && !syncMessage) ||
+                (message.storyAuthorKind == "DIRECTOR" && canModify && !syncMessage) || canReroll,
             canSettleWorldEffects = message.visibleToJson != null && !syncMessage &&
                 message.storyAuthorKind in setOf("PLAYER", "CHARACTER", "GM") && scope.gmSeat != null &&
                 scope.access.isVisibleToReader(message.visibleToJson, StoryReader.Player),
@@ -819,8 +827,12 @@ class StoryRoomSnapshotService(
         )
     }
 
-    private suspend fun projectBoard(scope: StoryScope): StoryProjectedStateBoard =
-        projectStoryStateBoard(scope, store.boardFor(scope))
+    private suspend fun projectBoard(scope: StoryScope): StoryProjectedStateBoard {
+        val board = store.boardFor(scope)
+        return projectStoryStateBoard(scope, if (scope.room.isDirectorParticipation()) {
+            board.copy(cards = board.cards.filterNot { it.isPlayerCard() })
+        } else board)
+    }
 
     private suspend fun projectGraph(scope: StoryScope): StoryGraphProjection {
         val graphAudiences = artifacts.getArtifacts(scope.sessionId, "GRAPH")
