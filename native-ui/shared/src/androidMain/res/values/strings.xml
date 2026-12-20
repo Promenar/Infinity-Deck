@@ -984,6 +984,8 @@
     <string name="skill_speech_generation_desc">Synthesize natural speech from text (single or multi-speaker TTS)</string>
     <string name="skill_music_generation">Music Generation</string>
     <string name="skill_music_generation_desc">Generate stereo music and scores from prompts, lyrics, or reference images</string>
+    <string name="skill_video_generation">Video Generation</string>
+    <string name="skill_video_generation_desc">Generate short video clips from text or reference images</string>
     <string name="skill_file_read">File Read</string>
     <string name="skill_file_read_desc">Read a file</string>
     <string name="skill_file_write">File Write</string>

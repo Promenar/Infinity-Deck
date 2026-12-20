@@ -96,6 +96,7 @@ import com.promenar.infinity.resources.remote_mount_approval_title_mkdir
 import com.promenar.infinity.resources.remote_mount_approval_title_rename
 import com.promenar.infinity.resources.schedule_approval_target
 import com.promenar.infinity.resources.sftp_transfer_overwrite_warning
+import com.promenar.infinity.resources.skill_video_generation
 import com.promenar.infinity.resources.theater_tool_admin
 import com.promenar.infinity.resources.theater_tool_character
 import com.promenar.infinity.resources.theater_tool_lorebook
@@ -854,6 +855,7 @@ internal fun approvalToolTitle(name: String): String = when {
     name == REQUEST_KNOWLEDGE_ACCESS_TOOL -> stringResource(Res.string.chat_approval_title_knowledge_access)
     name == com.promenar.infinity.domain.agentconfig.AgentConfigTools.WRITE -> stringResource(Res.string.agent_config_title_generic)
     name == "production_update" -> stringResource(Res.string.production_lock_approval_title)
+    name == "generate_video" || name == "video_generation" -> stringResource(Res.string.skill_video_generation)
     name == "remote_mount_archive" -> stringResource(Res.string.remote_mount_approval_title_archive)
     name == "remote_mount_download" -> stringResource(Res.string.remote_mount_approval_title_download)
     name == "remote_mount_mkdir" -> stringResource(Res.string.remote_mount_approval_title_mkdir)
@@ -871,10 +873,10 @@ internal fun approvalToolTitle(name: String): String = when {
 
 /**
  * 没有授权目标、但写入位置固定的工具在元信息行显示的位置。仅用于显示，不参与授权比较或“始终允许”。
- * 生图结果总是保存到默认媒体目录（`/media/<日期>/`），与 `media_fetch` 未指定路径时的显示一致。
+ * 生图和独立视频生成结果保存到默认媒体目录（`/media/<日期>/`），与 `media_fetch` 未指定路径时的显示一致。
  */
 internal fun approvalFixedWriteTarget(name: String): String? = when (name) {
-    "generate_image", "generate_speech", "generate_music" -> "/media"
+    "generate_image", "generate_video", "video_generation", "generate_speech", "generate_music" -> "/media"
     else -> null
 }
 

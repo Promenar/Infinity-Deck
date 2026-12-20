@@ -419,6 +419,7 @@ class SettingsViewModel(
             SkillInfo("image_generation", app.getString(R.string.skill_image_generation), app.getString(R.string.skill_image_generation_desc), enabledSet?.contains("image_generation") ?: true),
             SkillInfo("speech_generation", app.getString(R.string.skill_speech_generation), app.getString(R.string.skill_speech_generation_desc), BuiltinToolPreferences.isEnabled(prefs, "speech_generation")),
             SkillInfo("music_generation", app.getString(R.string.skill_music_generation), app.getString(R.string.skill_music_generation_desc), BuiltinToolPreferences.isEnabled(prefs, "music_generation")),
+            SkillInfo("video_generation", app.getString(R.string.skill_video_generation), app.getString(R.string.skill_video_generation_desc), BuiltinToolPreferences.isEnabled(prefs, "video_generation")),
             SkillInfo("copy_knowledge_to_linux", "复制资料到 Linux", "将已授权的资料文件或目录复制到 Linux，默认 /home/session/inbox", BuiltinToolPreferences.isEnabled(prefs, "copy_knowledge_to_linux")),
             SkillInfo("file_read", app.getString(R.string.skill_file_read), app.getString(R.string.skill_file_read_desc), enabledSet?.contains("file_read") ?: true),
             SkillInfo("file_write", app.getString(R.string.skill_file_write), app.getString(R.string.skill_file_write_desc), enabledSet?.contains("file_write") ?: true),

@@ -118,6 +118,8 @@ import com.promenar.infinity.resources.skill_move_file
 import com.promenar.infinity.resources.skill_move_file_desc
 import com.promenar.infinity.resources.skill_music_generation
 import com.promenar.infinity.resources.skill_music_generation_desc
+import com.promenar.infinity.resources.skill_video_generation
+import com.promenar.infinity.resources.skill_video_generation_desc
 import com.promenar.infinity.resources.skill_python_exec
 import com.promenar.infinity.resources.skill_python_exec_desc
 import com.promenar.infinity.resources.skill_python_sandbox
@@ -1397,6 +1399,7 @@ internal class DesktopAgentRuntimeSettingsViewModel(
             Triple("image_generation", Res.string.skill_image_generation, Res.string.skill_image_generation_desc),
             Triple("speech_generation", Res.string.skill_speech_generation, Res.string.skill_speech_generation_desc),
             Triple("music_generation", Res.string.skill_music_generation, Res.string.skill_music_generation_desc),
+            Triple("video_generation", Res.string.skill_video_generation, Res.string.skill_video_generation_desc),
             Triple("file_read", Res.string.skill_file_read, Res.string.skill_file_read_desc),
             Triple("file_write", Res.string.skill_file_write, Res.string.skill_file_write_desc),
             Triple("file_list", Res.string.skill_file_list, Res.string.skill_file_list_desc),

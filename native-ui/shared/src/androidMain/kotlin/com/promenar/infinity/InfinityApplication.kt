@@ -2781,6 +2781,17 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 mediaStore = workspaceMediaStore,
                 jobs = backgroundJobs,
             ))
+            register(com.promenar.infinity.ui.chat.manager.skills.VideoGenerationSkill(
+                registry = { installedProductionMediaRuntime.first { it != null }!!.registry },
+                queue = { mediaGenerationQueue },
+                mediaResolver = workspaceMediaResolver,
+                jobs = backgroundJobs,
+                scope = generationScope,
+                models = { providerManager.providerModels.value },
+                cloudModels = cloudAudioModelSource,
+                comfyTemplate = { comfyMedia.repository.templateByChannel(it).template },
+                normalizePath = { sessionId, path -> productionWorkspaceFiles.normalizeRelativePath(sessionId, path) },
+            ))
             register(com.promenar.infinity.ui.chat.manager.skills.MediaFetchSkill(workspaceMediaStore, workspaceMediaDownloader,
                 mounts = externalFolderManager, sessionWorkspace = sessionWorkspaceResolver::resolve, jobs = backgroundJobs))
             register(mounted(FileReadSkill(fileOperationRepository, workspaceRepository)))

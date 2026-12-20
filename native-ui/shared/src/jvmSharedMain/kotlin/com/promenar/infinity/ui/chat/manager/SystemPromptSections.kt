@@ -167,6 +167,7 @@ object SystemPromptSections {
     private val WORKSPACE_PROCESS_TOOLS = setOf("shell_exec", "python_exec", "git_exec", "run_script", "exec_js", "python_sandbox")
     private val MEDIA_TOOLS = setOf(
         "image_generation", "generate_image",
+        "video_generation", "generate_video",
         "speech_generation", "generate_speech",
         "music_generation", "generate_music",
         "media_fetch", "view_media",
@@ -263,6 +264,9 @@ object SystemPromptSections {
             appendLine("- 云端生图使用默认图像模型，ComfyUI 独立可用。编辑输入与输出使用工作区路径，按返回路径用 ![说明](路径) 展示" +
                 if ("view_media" in toolNames) "，用 view_media 查看。" else "。")
             appendLine("- 图像标注与编辑细则见内置 infinity-deck 的云端生图一节。")
+        }
+        if ("generate_video" in toolNames || "video_generation" in toolNames) {
+            appendLine("- 独立短视频用 generate_video（支持文本、首尾帧或参考图及视频通道），按返回路径用 [说明](路径) 引用供用户播放。")
         }
         if ("generate_speech" in toolNames || "speech_generation" in toolNames) {
             appendLine("- 云端语音合成用 generate_speech（支持默认语音模型或 model_id、音色 voice 与多角色 speakers），按返回路径用 [说明](路径) 引用供用户播放。")

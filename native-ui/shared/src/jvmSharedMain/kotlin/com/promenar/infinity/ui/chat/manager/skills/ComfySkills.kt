@@ -889,7 +889,11 @@ abstract class ComfySkill(
                     put("production_panel_hint", hint)
                 }
             }
-            return ToolResult(id = "comfy_${UUID.randomUUID()}", content = payload.toString())
+            return ToolResult(
+                id = "comfy_${UUID.randomUUID()}",
+                content = payload.toString(),
+                media = result.savedMedia.takeIf { it.isNotEmpty() },
+            )
         }
 
         return if (jobs != null) {

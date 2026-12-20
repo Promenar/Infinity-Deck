@@ -432,6 +432,17 @@ class DesktopWave2S2Runtime internal constructor(
             SpeechGenerationSkill(graph.providerManager, mediaModels, { runtime().geminiAudioBackend }, graph.s2WorkspaceFiles, backgroundJobManager),
             MusicGenerationSkill(graph.providerManager, mediaModels, mediaInputs, { runtime().geminiAudioBackend }, graph.s2WorkspaceFiles, backgroundJobManager),
         ).map(::productionTool).forEach(::register)
+        register(VideoGenerationSkill(
+            registry = { graph.productionMediaRuntime().registry },
+            queue = { runtime().queue },
+            mediaResolver = graph.s2WorkspaceFiles,
+            jobs = backgroundJobManager,
+            scope = scope,
+            models = { graph.providerManager.providerModels.value },
+            cloudModels = mediaModels,
+            comfyTemplate = { graph.comfyModule.repository.templateByChannel(it).template },
+            normalizePath = { sessionId, path -> graph.s2WorkspaceFiles.normalizeRelativePath(sessionId, path) },
+        ))
         val comfy = graph.comfyModule
         val comfySubmitter = graph.comfySubmitterSupport
         val productionComfyRun by lazy {

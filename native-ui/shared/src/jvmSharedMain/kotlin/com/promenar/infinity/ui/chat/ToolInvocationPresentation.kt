@@ -224,7 +224,7 @@ internal fun toolSummaryAction(name: String?): ToolSummaryAction = when (name) {
     "generate_speech", "speech_generation" -> ToolSummaryAction.SPEECH
     "generate_music", "music_generation" -> ToolSummaryAction.MUSIC
     "view_media" -> ToolSummaryAction.MEDIA_VIEW
-    "media_fetch" -> ToolSummaryAction.MEDIA_FETCH
+    "media_fetch", "generate_video", "video_generation" -> ToolSummaryAction.MEDIA_FETCH
     "initialize_plan", "update_plan", "get_plan", "drop_plan" -> ToolSummaryAction.PLAN
     "current_time" -> ToolSummaryAction.TIME
     "calculator" -> ToolSummaryAction.CALCULATE
@@ -256,7 +256,7 @@ internal fun toolSummaryWeight(action: ToolSummaryAction, invocation: ToolInvoca
     return counted.takeIf { it > 0 } ?: 1
 }
 
-/** 超时转入后台的生图、语音、音乐与媒体下载：成功结果是任务开始 JSON、没有媒体时返回任务号，产出由任务结束后的结果给出。 */
+/** 超时转入后台的生图、视频、语音、音乐与媒体下载：成功结果是任务开始 JSON、没有媒体时返回任务号，产出由任务结束后的结果给出。 */
 internal fun backgroundedJobId(invocation: ToolInvocationPresentation): String? {
     val action = toolSummaryAction(invocation.name)
     if (action !in MEDIA_BACKGROUNDABLE_ACTIONS) return null

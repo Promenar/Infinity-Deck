@@ -983,6 +983,8 @@
     <string name="skill_speech_generation_desc">将文本合成为自然语音（支持单人音色与多角色配音）</string>
     <string name="skill_music_generation">音乐生成</string>
     <string name="skill_music_generation_desc">根据曲风、情绪、歌词或参考图生成立体声音乐与配乐</string>
+    <string name="skill_video_generation">视频生成</string>
+    <string name="skill_video_generation_desc">按文本或参考图生成短视频片段</string>
     <string name="skill_file_read">文件读取</string>
     <string name="skill_file_read_desc">读取文件</string>
     <string name="skill_file_write">文件写入</string>
