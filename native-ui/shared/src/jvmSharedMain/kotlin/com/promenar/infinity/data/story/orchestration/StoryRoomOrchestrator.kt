@@ -15,6 +15,7 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.relation.StoryRelationService
 import com.promenar.infinity.data.story.relation.StoryRelationUpdate
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
+import com.promenar.infinity.data.story.catalog.isDirectorParticipation
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyId
@@ -293,6 +294,21 @@ class StoryRoomOrchestrator(
     ): StoryRunEntity = sendPlayerMessage(sessionId, choice.intent.ifBlank { choice.label }, requestKey = requestKey,
         expandIntent = true, sourceChoiceLabel = choice.label)
 
+    suspend fun sendDirectorCue(
+        sessionId: String, content: String, requestKey: String = storyId(),
+    ): StoryRunEntity {
+        suspend fun validateCue() {
+            require(store.room(sessionId).isDirectorParticipation()) { "仅导演模式房间支持发送导演指令" }
+            require(content.isNotBlank()) { "剧场消息不能为空" }
+        }
+        return run(sessionId, requestKey, "DIRECTOR", validateReplay = { validateCue() }, validate = { validateCue() }) {
+            val current = scope()
+            markFailureAudience(listOf("GM"))
+            val input = commitInput(content, "DIRECTOR", listOf("GM"), branch = current)
+            next { relay(content, explicit = null, publicPlanningInputs = listOf(input), directorCue = content) }
+        }
+    }
+
     suspend fun continueStory(sessionId: String, requestKey: String = storyId()): StoryRunEntity =
         run(sessionId, requestKey, "CONTINUE_STORY") { relay("", null, continuation = true) }
 
@@ -461,8 +477,11 @@ class StoryRoomOrchestrator(
         val kind = if (editedContent == null) "REGENERATE_PLAYER" else "EDIT_REGENERATE_PLAYER"
         suspend fun target(): MessageEntity {
             val message = store.visibleMessage(sessionId, messageId, viewer)
-            require(!StorySyncTurnCodec.isTagged(message.turnContext) && message.storyAuthorKind == "PLAYER") {
-                "仅可重生成单条玩家消息的回复"
+            require(!StorySyncTurnCodec.isTagged(message.turnContext) && message.storyAuthorKind in setOf("PLAYER", "DIRECTOR")) {
+                "仅可重生成单条玩家消息或导演指令的回复"
+            }
+            if (message.storyAuthorKind == "DIRECTOR") {
+                require(store.room(sessionId).isDirectorParticipation()) { "仅导演模式房间支持发送导演指令" }
             }
             if (editedContent != null) {
                 require(editedContent.isNotBlank()) { "剧场消息不能为空" }
@@ -479,7 +498,11 @@ class StoryRoomOrchestrator(
             val input = if (editedContent != null) commitEditedPlayer(original, editedContent, expandIntent) else original.also {
                 branchAnchor = it
             }
-            next { replyToPlayer(input, manualRegenerationTarget(original, input), settleWorldEffects) }
+            if (input.storyAuthorKind == "DIRECTOR") {
+                next { relay(input.content, explicit = null, publicPlanningInputs = listOf(input), directorCue = input.content) }
+            } else {
+                next { replyToPlayer(input, manualRegenerationTarget(original, input), settleWorldEffects) }
+            }
             if (editedContent != null) enqueueEditedMessage(input, lease.expectedHeadRevision)
         }
         return store.projectRun(result, viewer)
@@ -513,6 +536,7 @@ class StoryRoomOrchestrator(
     }
 
     private suspend fun enqueueEditedMessage(message: MessageEntity, revision: Long) {
+        if (message.storyAuthorKind == "DIRECTOR") return
         val audience = StoryAccessPolicy.AudiencePolicy(rooms.getParticipants(message.sessionId).mapTo(hashSetOf()) { it.id })
             .decode(message.visibleToJson)?.sorted()
         val speaker = when (message.storyAuthorKind) {
@@ -523,16 +547,17 @@ class StoryRoomOrchestrator(
         postTurnProcessor?.enqueue(message, speaker, audience, revision)
     }
 
-    @Suppress("UNUSED_PARAMETER")
     suspend fun injectNarration(
         sessionId: String, content: String, triggerRelay: Boolean = false, requestKey: String = storyId(),
-    ): StoryRunEntity = sendNarratorMessage(sessionId, content, requestKey)
+    ): StoryRunEntity = run(sessionId, requestKey, "NARRATION") {
+        val input = commitInput(content, "NARRATOR")
+        if (triggerRelay) next { relay(content, explicit = null, publicPlanningInputs = listOf(input)) }
+        enqueueInput(input, audience = null)
+    }
 
     suspend fun sendNarratorMessage(
         sessionId: String, content: String, requestKey: String = storyId(),
-    ): StoryRunEntity = run(sessionId, requestKey, "NARRATION") {
-        enqueueInput(commitInput(content, "NARRATOR"), audience = null)
-    }
+    ): StoryRunEntity = injectNarration(sessionId, content, requestKey = requestKey)
 
     suspend fun triggerActorTurn(
         sessionId: String, participantId: String, audience: List<String>? = null, requestKey: String = storyId(),
@@ -1177,7 +1202,7 @@ class StoryRoomOrchestrator(
             state.update { it.copy(stageAudienceJson = target.visibleToJson) }
             val (draft, branch) = db.runInDatabaseTransaction { store.editedMessage(target, content) }
             val audience = branch.access.decode(draft.visibleToJson)?.sorted()
-            val shouldExpand = expandIntent && audience.allowsPlayerIntentExpansion()
+            val shouldExpand = target.storyAuthorKind == "PLAYER" && expandIntent && audience.allowsPlayerIntentExpansion()
             val edited = if (shouldExpand) {
                 val intent = content.trim()
                 draft.copy(content = expandPlayerIntentStep(intent, branch, audience),
@@ -1397,12 +1422,12 @@ class StoryRoomOrchestrator(
 
         private fun followHostPlan(
             gmId: String, plan: List<StorySpeakerStep>, max: Int, initiallyNeedsSettlement: Boolean,
-            continuation: Boolean,
+            continuation: Boolean, directorCue: String? = null,
         ) {
             var needsSettlement = initiallyNeedsSettlement
             var stopped = false
             next {
-                val effects = if (needsSettlement) hostStep(gmId, StoryHostStage.SETTLEMENT) else null
+                val effects = if (needsSettlement) hostStep(gmId, StoryHostStage.SETTLEMENT, directorCue = directorCue) else null
                 if (state.value.completedAutoReplies == 0) {
                     next {
                         narratorStep(effects = effects, continuation = continuation)
@@ -1424,7 +1449,7 @@ class StoryRoomOrchestrator(
                         current.room.allowBackstageActions, remaining = 1)
                 }.getOrNull()?.singleOrNull() ?: return@next
                 if (valid.participantId == NARRATOR_STEP) {
-                    val effects = if (needsSettlement) hostStep(gmId, StoryHostStage.SETTLEMENT) else null
+                    val effects = if (needsSettlement) hostStep(gmId, StoryHostStage.SETTLEMENT, directorCue = directorCue) else null
                     next {
                         narratorStep(effects = effects, continuation = continuation)
                         needsSettlement = false
@@ -1441,7 +1466,7 @@ class StoryRoomOrchestrator(
 
         suspend fun relay(
             origin: String, explicit: String?, publicGuard: StoryWorldSettlement? = null, freezePolicy: Boolean = false,
-            continuation: Boolean = false, publicPlanningInputs: List<MessageEntity> = emptyList(),
+            continuation: Boolean = false, publicPlanningInputs: List<MessageEntity> = emptyList(), directorCue: String? = null,
         ) {
             phase(StoryOrchestratorPhase.PLANNING)
             val start = scope()
@@ -1471,10 +1496,11 @@ class StoryRoomOrchestrator(
                     return
                 }
                 val effects = hostStep(gm.id, StoryHostStage.PLANNING, remaining = max, continuation = continuation,
-                    publicPlanningInputs = publicPlanningInputs)
+                    publicPlanningInputs = publicPlanningInputs, directorCue = directorCue)
                 commitHostEffects(effects, triggeringPublicInputs = publicPlanningInputs.map { it.id })
                 followHostPlan(gm.id, effects.buffer.plan, max,
-                    initiallyNeedsSettlement = continuation || publicPlanningInputs.isNotEmpty(), continuation = continuation)
+                    initiallyNeedsSettlement = continuation || publicPlanningInputs.isNotEmpty(), continuation = continuation,
+                    directorCue = directorCue)
                 return
             }
 
@@ -1558,7 +1584,9 @@ class StoryRoomOrchestrator(
                     scope.room.allowSelfStateWrite, quickChoicesEnabled = false, publicEffectGuard = publicGuard,
                     studioTriggerMode = config.studio.triggerMode,
                     boundScenes = db.storySceneAssetDao().listRoomScenes(sessionId),
-                    activeSceneBindingId = scope.room.activeSceneBindingId)
+                    activeSceneBindingId = scope.room.activeSceneBindingId,
+                    isDirectorParticipation = scope.room.isDirectorParticipation(), narrativeStyle = config.narrativeStyle,
+                    sceneCastMap = config.sceneCastMap)
                 PreparedStep(scope, tools, StoryToolBuffer(privateBoard ?: store.boardFor(scope)), speakerModel(actor, config),
                     actorInstruction(actor, scope.outputAudienceNames(), replacement != null, config, continuation), actor.samplingJson)
             } ?: return null
@@ -1598,6 +1626,7 @@ class StoryRoomOrchestrator(
             publicGuard: StoryWorldSettlement? = world,
             continuation: Boolean = false,
             publicPlanningInputs: List<MessageEntity> = emptyList(),
+            directorCue: String? = null,
         ): HostEffects {
             val live = if (stage == StoryHostStage.PLANNING) StoryLiveStage.HOST_PLANNING else StoryLiveStage.HOST_SETTLEMENT
             val stageTrace = StoryHostTrace(sessionId, live)
@@ -1607,21 +1636,31 @@ class StoryRoomOrchestrator(
                     val base = scope()
                     val branch = if (replacement == null) base else store.scopeFromParent(base, replacement.parentMessageId)
                     val host = checkNotNull(presentGm(branch.participants.values)?.takeIf { it.id == actorId })
-                    val backstage = stage == StoryHostStage.PLANNING && branch.room.allowBackstageActions && !publicOnlyPlanning
+                    val directorParticipation = branch.room.isDirectorParticipation()
+                    val backstage = stage == StoryHostStage.PLANNING &&
+                        (directorParticipation || branch.room.allowBackstageActions && !publicOnlyPlanning)
                     val scope = access.withSpeaker(branch, StoryReader.Gm, listOf("GM").takeIf { backstage })
                     val config = scope.room.playerSnapshot().roomConfig
                     val tools = StoryToolContext(host, scope.participants.values.toList(), null,
                         allowBackstageActions = scope.room.allowBackstageActions && !publicOnlyPlanning, gmRelay = stage == StoryHostStage.PLANNING,
-                        remainingReplies = remaining, quickChoicesEnabled = config.quickChoicesEnabled,
+                        remainingReplies = remaining, quickChoicesEnabled = config.quickChoicesEnabled && !directorParticipation,
                         worldSettlement = world, hostStage = stage, backstagePlanning = backstage, publicEffectGuard = publicGuard,
                         relationEdges = if (stage == StoryHostStage.SETTLEMENT) StoryRelationService(db, clock).read(scope, forContext = true, hostPhase = true) else emptyList(),
                         studioTriggerMode = config.studio.triggerMode,
                         boundScenes = db.storySceneAssetDao().listRoomScenes(sessionId),
-                        activeSceneBindingId = scope.room.activeSceneBindingId)
+                        activeSceneBindingId = scope.room.activeSceneBindingId,
+                        isDirectorParticipation = directorParticipation, narrativeStyle = config.narrativeStyle,
+                        sceneCastMap = config.sceneCastMap)
+                    val cue = directorCue ?: branch.activeChain.lastOrNull {
+                        it.role == "user" && it.content.isNotBlank()
+                    }?.takeIf { it.storyAuthorKind == "DIRECTOR" }?.content
                     val guidance = hostInstruction(stage, tools) + world?.let { "\n\n" + it.instruction() }.orEmpty() +
                         storyContinuationInstruction.withNewParagraphIf(continuation) +
-                        if (stage == StoryHostStage.SETTLEMENT && world == null) store.latestRuleSummary(scope).takeIf(String::isNotBlank)
-                            ?.let { "\n\n上一轮声明式微规则执行摘要（仅主持人参考）：\n$it" }.orEmpty() else ""
+                        (if (stage == StoryHostStage.SETTLEMENT && world == null) store.latestRuleSummary(scope).takeIf(String::isNotBlank)
+                            ?.let { "\n\n上一轮声明式微规则执行摘要（仅主持人参考）：\n$it" }.orEmpty() else "") +
+                        cue?.takeIf { directorParticipation && it.isNotBlank() }?.let {
+                            "\n\n## 本轮导演指令（仅作执导安排，不向角色转述原文）\n$it"
+                        }.orEmpty()
                     PreparedStep(scope, tools, StoryToolBuffer(store.boardFor(scope), tools.crossLaneHostSettlement),
                         speakerModel(host, config), guidance, host.samplingJson)
                 }
@@ -1825,8 +1864,9 @@ class StoryRoomOrchestrator(
                     streamingHeadRevision = scope.headRevision, streamingPolicyRevision = scope.policyRevision)
             }
             val backstagePlanning = toolContext?.backstagePlanning == true
-            val querySource = if (backstagePlanning) scope.activeChain.lastOrNull { it.visibleToJson == null && it.content.isNotBlank() }
-                else scope.stageMessages().lastOrNull()
+            val querySource = if (backstagePlanning && !scope.room.isDirectorParticipation()) {
+                scope.activeChain.lastOrNull { it.visibleToJson == null && it.content.isNotBlank() }
+            } else scope.stageMessages().lastOrNull()
             val query = playerIntent ?: querySource?.let(scope::cleanStoryHistoryText).orEmpty()
             val config = scope.room.playerSnapshot().roomConfig
             val modelId = gateway.resolveModelId(requestedModel)
@@ -1837,7 +1877,8 @@ class StoryRoomOrchestrator(
                 rag && config.ragEnabled, externalEnabled)
             var fallbackReason: String? = null
             val embedding = if (world == null && rag && (config.ragEnabled || externalEnabled && (externalConfig.collections.isNotEmpty() ||
-                externalConfig.documentIds.isNotEmpty() || externalConfig.folderIds.isNotEmpty())) && query.isNotBlank()) {
+                externalConfig.documentIds.isNotEmpty() || externalConfig.folderIds.isNotEmpty() ||
+                externalConfig.gmOnlyDocumentIds.isNotEmpty() || externalConfig.gmOnlyFolderIds.isNotEmpty())) && query.isNotBlank()) {
                 try {
                     withTimeoutOrNull(10_000) { queryEmbed?.invoke(query) }?.takeIf { it.modelKey.isNotBlank() &&
                         it.values.isNotEmpty() && it.values.all(Float::isFinite) }
@@ -1868,7 +1909,8 @@ class StoryRoomOrchestrator(
                 externalResult = external,
                 instruction = instruction, tools = tools, boardOverride = boardOverride,
                 memoryTopK = 0.takeIf { world != null || playerIntent != null },
-                includeGraph = world == null && playerIntent == null, publicPlanningHistory = backstagePlanning,
+                includeGraph = world == null && playerIntent == null,
+                publicPlanningHistory = backstagePlanning && !scope.room.isDirectorParticipation(),
                 stateBoardPublicOnly = stage == StoryLiveStage.NARRATOR,
                 hostSettlementBoard = toolContext?.crossLaneHostSettlement == true,
                 ownActorStateSecrets = stage == StoryLiveStage.CHARACTER && scope.outputAudience == null,
@@ -1984,7 +2026,7 @@ class StoryRoomOrchestrator(
         private val skipRecoveryValidation: suspend () -> Unit = {}
         private val executionSlot = Mutex()
         private val syncReservationGate = Mutex()
-        private val messageRunKinds = setOf("EDIT_REGENERATE_PLAYER", "REGENERATE_PLAYER", "SETTLE_WORLD", "PRIVATE_WORLD", "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "CONTINUE_STORY") + syncStoryRunKinds
+        private val messageRunKinds = setOf("DIRECTOR", "EDIT_REGENERATE_PLAYER", "REGENERATE_PLAYER", "SETTLE_WORLD", "PRIVATE_WORLD", "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "CONTINUE_STORY") + syncStoryRunKinds
     }
 }
 

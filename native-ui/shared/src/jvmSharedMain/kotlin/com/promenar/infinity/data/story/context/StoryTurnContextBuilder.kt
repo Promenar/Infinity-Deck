@@ -10,6 +10,7 @@ import com.promenar.infinity.data.story.access.*
 import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
+import com.promenar.infinity.data.story.catalog.isDirectorParticipation
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.external.StoryExternalResult
@@ -104,18 +105,21 @@ class StoryTurnContextBuilder(
             val query = options.query ?: historyText.lastOrNull().orEmpty()
             val player = scope.room.playerSnapshot()
             val config = player.roomConfig
+            val directorParticipation = scope.room.isDirectorParticipation()
             val topK = minOf(options.memoryTopK ?: config.ragTopK, config.ragTopK).coerceAtLeast(0)
+            val externalConfig = config.externalKnowledge
+            val allowsBackstage = scope.speaker == StoryReader.Gm && scope.outputAudience == listOf("GM") &&
+                (scope.room.allowBackstageActions || directorParticipation) &&
+                (externalConfig.spoilerPolicy == StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA ||
+                    externalConfig.gmOnlyDocumentIds.isNotEmpty() || externalConfig.gmOnlyFolderIds.isNotEmpty())
             val externalCandidates = if (topK == 0 || !config.externalKnowledge.enabled) null else {
                 val result = options.externalResult?.resolve(scope, config.externalKnowledge, query)
                     ?: if (options.localExternalSearch) externalKnowledgeService.retrieve(
                         scope.sessionId, config.externalKnowledge, query, null, null,
-                        scope.speaker, scope.outputAudience, false, options.loreBudget?.availableTokens ?: 96_000,
+                        scope.speaker, scope.outputAudience, allowsBackstage, options.loreBudget?.availableTokens ?: 96_000,
                         options.estimateTokens, rankForSharedBudget = true,
                     ) else null
                 result?.let {
-                    val allowsBackstage = scope.speaker == StoryReader.Gm && scope.outputAudience == listOf("GM") &&
-                        scope.room.allowBackstageActions &&
-                        config.externalKnowledge.spoilerPolicy == StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA
                     if ((!allowsBackstage && it.hasBackstage) ||
                         !externalKnowledgeService.sourcesAreCurrent(config.externalKnowledge, it)
                     ) StoryExternalResult(StoryExternalStatus.STALE_CONTEXT) else it
@@ -167,7 +171,7 @@ class StoryTurnContextBuilder(
                         add(expand(seat.secretNotes))
                     }
                 }
-                add(expand(player.description))
+                if (!directorParticipation) add(expand(player.description))
                 if (listOf(scenario.premise, scenario.currentAct, scenario.publicObjective).any(String::isNotBlank)) {
                     add(listOf("## 剧本公开设定", scenario.premise, scenario.currentAct, scenario.publicObjective)
                         .filter(String::isNotBlank).joinToString("\n", transform = ::expand))
@@ -180,7 +184,7 @@ class StoryTurnContextBuilder(
                         scenario.hiddenTruth, scenario.worldTimeline, scenario.privateObjective)
                         .filter(String::isNotBlank).joinToString("\n", transform = ::expand))
                 }
-                if (scope.speaker == StoryReader.Player && scope.allows(scope.access.encode(listOf("PLAYER")))) {
+                if (!directorParticipation && scope.speaker == StoryReader.Player && scope.allows(scope.access.encode(listOf("PLAYER")))) {
                     add(expand(player.secretNotes))
                 }
             }.filter(String::isNotBlank)

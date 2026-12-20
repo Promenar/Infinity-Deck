@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.story.orchestration
 
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
+import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
@@ -38,7 +39,10 @@ internal fun narratorInstruction(config: StoryRoomConfig, audienceNames: List<St
         "只描写环境、氛围、时间、事件和外在可感知的因果。直接从叙述正文开始。" +
         "严禁替在场角色代写回应台词、主动互动或表态。禁止代写玩家或角色台词、内心与自主行动，禁止输出原始【状态卡】、数值面板或工具内容。" +
         "严禁复述紧邻上一轮旁白已描写的环境意象、物品细节与固定句式。聚焦本回合新产生的时间推移、动作后果与场景变化。" +
-        speechPrefixContract + if (config.narratorWordTarget == 0) {
+        speechPrefixContract + if (config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) {
+            "采用第三人称群像小说体，以自然段落衔接角色对戏、环境变化与事件后果，保持文学性的节奏和场景连续性。" +
+                if (config.narratorWordTarget == 0) "篇幅约 220～360 字，自然完成当前场景段落。" else wordTarget(config.narratorWordTarget)
+        } else if (config.narratorWordTarget == 0) {
             "节奏从容，自然收束在 2～3 个短段、约 180～280 字，避免拉长或堆砌重复环境描写。"
         } else wordTarget(config.narratorWordTarget)
 
@@ -54,7 +58,10 @@ internal fun actorInstruction(
     val stage = if (audienceNames == null) "保持当前公开场景。" else
         privateAudienceInstruction(audienceNames) + "只回应玩家当前一句私聊，禁止引发外在场景变化。"
     val plot = if (continuation) "当前回合顺延剧情。按场景氛围通过角色自身言行自然接续互动。" else "禁止推进公共剧情。"
-    "以 ${actor.storyDisplayName} 的身份${action}一条发言。直接从自身台词、神态或能力范围内的动作开始。" +
+    val opening = if (config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) {
+        "以 ${actor.storyDisplayName} 的身份${action}第三人称群像小说体段落。通过自然连贯的对话、动作、神态、心理与环境感知接续群像对戏，可完整展开当前角色的文学性叙事。"
+    } else "以 ${actor.storyDisplayName} 的身份${action}一条发言。直接从自身台词、神态或能力范围内的动作开始。"
+    opening +
         "引号内的台词保持角色自然口吻。引号外的动作、神态、体态和心理统一用第三人称，" +
         "以「${actor.storyDisplayName}」或「他」「她」指代自身。台词外禁止使用第一人称「我」。" +
         plot + "禁止代写他人、输出原始【状态卡】或数值面板。房间有主持人时，状态由主持人结算。" +
@@ -69,19 +76,32 @@ private fun privateAudienceInstruction(names: List<String>?): String =
 internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): String = buildString {
     when (stage) {
         StoryHostStage.PLANNING -> {
-            append("当前为主持人幕后规划，对玩家不可见。使用 propose_next_speakers 一次提交完整的非空计划，成功后立即结束本阶段。")
+            append(if (tools.isDirectorParticipation) "当前为主持人幕后规划。" else "当前为主持人幕后规划，对玩家不可见。")
+            append("使用 propose_next_speakers 一次提交完整的非空计划，成功后立即结束本阶段。")
             append("需要暗骰时使用 roll_dice（省略 secret 或填写 secret=true）。按实际舞台顺序安排发言，最多 ${tools.remainingReplies} 步。")
-            append("旁白使用 participant_id=NARRATOR，audience=PUBLIC。主角本回合公开发言中，只要向在场且能回应的角色开口（含引号对白）、提问、递交物品、肢体接触或点名互动，必须先安排该角色发言，再视情况安排旁白。")
-            append("仅在场上没有在场角色，或主角独处、移动、探索环境且未与在场角色互动时，才可只安排旁白。场上存在在场角色却全部跳过时，必须填写 skip_present_reason 说明具体剧情理由，例如角色昏迷、已离开听力范围或主角仅有内心活动。")
+            append("旁白使用 participant_id=NARRATOR，audience=PUBLIC。")
+            if (tools.isDirectorParticipation) {
+                append("根据本轮导演指令与场景中已经发生的剧情安排各角色之间的互动、行动与发言，再按需要安排公开旁白。场上存在在场角色却全部跳过时，必须填写 skip_present_reason 说明具体剧情理由。")
+            } else {
+                append("主角本回合公开发言中，只要向在场且能回应的角色开口（含引号对白）、提问、递交物品、肢体接触或点名互动，必须先安排该角色发言，再视情况安排旁白。")
+                append("仅在场上没有在场角色，或主角独处、移动、探索环境且未与在场角色互动时，才可只安排旁白。场上存在在场角色却全部跳过时，必须填写 skip_present_reason 说明具体剧情理由，例如角色昏迷、已离开听力范围或主角仅有内心活动。")
+            }
         }
         StoryHostStage.SETTLEMENT -> {
             append("当前为主持人幕后结算。只结算已发生行动的规则、状态和在场变化。状态字段支持 text、number、meter、list、inventory、clock；操作 set、add（increment 别名）、increment、append、remove、clear。roll_dice 可附 reason，单行最多 60 字。")
             if (tools.worldSettlement == null) {
                 append("根据公开历史和当前状态，用 submit_host_settlement 按顺序一次提交全部动作，每个动作填写 tool 和 arguments。无变更时提交空 actions。")
                 append("可附带可选 narration_cue，用最多 240 字提供 1～2 句可公开的外在神态、语气、体态或氛围，供紧随其后的旁白描写。禁止写入原始数值、私聊原文、随身空间和未公开秘密。")
-                append("时间、地点、天气与公共危机写入 shared。主角属性、库存、随身空间和系统数值写入 PLAYER。角色状态写入对应席位。默认 ACTOR_PLAYER，主角、该角色与主持人可见，其他角色与旁白不可见。ACTOR_SECRET 仅该角色与主持可见，PUBLIC 是全员可见的外在状态，GM_ONLY 仅主持可见。")
+                append("时间、地点、天气与公共危机写入 shared。")
+                if (!tools.isDirectorParticipation) append("主角属性、库存、随身空间和系统数值写入 PLAYER。")
+                append("角色状态写入对应席位。")
+                if (tools.isDirectorParticipation) {
+                    append("ACTOR_SECRET 仅该角色与主持可见，PUBLIC 是全员可见的外在状态，GM_ONLY 仅主持可见。")
+                } else {
+                    append("默认 ACTOR_PLAYER，主角、该角色与主持人可见，其他角色与旁白不可见。ACTOR_SECRET 仅该角色与主持可见，PUBLIC 是全员可见的外在状态，GM_ONLY 仅主持可见。")
+                }
                 append("无需 narration_cue 时，也可以在同一个响应中直接调用所需的单项工具：state_define、state_update、state_remove、relation_update、rule_upsert、rule_remove、set_actor_presence")
-                if (tools.quickChoicesEnabled) append("、propose_player_choices")
+                if (tools.quickChoicesEnabled && !tools.isDirectorParticipation) append("、propose_player_choices")
                 if (tools.canSetActiveScene) append("、set_active_scene")
                 if (tools.canSuggestStageMedia) append("、propose_stage_media")
                 append("。每批使用一种提交方式。结算成功即结束，公开外在变化由旁白描写。")
@@ -94,6 +114,7 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
                         }
                     })
                     append("已绑定场景：$scenes。剧情转场时用 set_active_scene 切换至相应场景。")
+                    if (tools.sceneCastMap.isNotEmpty()) append("切换已配置演员组的场景时，同步相应角色的在场状态。")
                 }
                 if (tools.canSuggestStageMedia) {
                     append("仅在转场、核心角色登场或高潮时刻，通过 propose_stage_media 提出供用户手动确认的画面建议。画面只包含可公开的场景与在场角色。")
