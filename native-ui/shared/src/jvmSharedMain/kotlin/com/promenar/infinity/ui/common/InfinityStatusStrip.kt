@@ -57,9 +57,11 @@ fun InfinityStatusStrip(
     dismissModifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
 ) {
-    val (containerTarget, contentTarget) = statusStripColors(kind)
+    val (containerTarget, accentTarget) = statusStripColors(kind)
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val scheme = MaterialTheme.colorScheme
     val container by animateColorAsState(containerTarget, tween(InfinityMotion.DurationShort), label = "status_strip_container")
-    val content by animateColorAsState(contentTarget, tween(InfinityMotion.DurationShort), label = "status_strip_content")
+    val accent by animateColorAsState(accentTarget, tween(InfinityMotion.DurationShort), label = "status_strip_accent")
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -68,24 +70,30 @@ fun InfinityStatusStrip(
             },
         shape = StripShape,
         color = container,
-        contentColor = content,
-        border = BorderStroke(0.8.dp, content.copy(alpha = 0.25f)),
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.75.dp, accent.copy(alpha = if (dark) 0.28f else 0.24f)),
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 44.dp)
-                .padding(start = 14.dp, end = if (onDismiss != null) 0.dp else 14.dp, top = 6.dp, bottom = 6.dp),
+                .heightIn(min = 42.dp)
+                .padding(
+                    start = 12.dp,
+                    end = if (onDismiss != null) 4.dp else 10.dp,
+                    top = 7.dp,
+                    bottom = 7.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (busy) {
-                InfinityCircularProgressIndicator(Modifier.size(16.dp), color = content, strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(Modifier.size(16.dp), color = accent, strokeWidth = 2.dp)
             } else {
-                Icon(statusStripIcon(kind), contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(statusStripIcon(kind), contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
             }
             Text(
                 text = message.keepCjkTailTogether(),
                 style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
             action?.invoke()
@@ -94,14 +102,15 @@ fun InfinityStatusStrip(
                     onClick = onDismiss,
                     enabled = dismissEnabled,
                     variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
                     contentDescription = stringResource(Res.string.status_strip_dismiss),
-                    accentOverride = content.copy(alpha = if (dismissEnabled) 0.85f else 0.4f),
-                    modifier = dismissModifier.size(48.dp),
+                    accentOverride = scheme.onSurfaceVariant.copy(alpha = if (dismissEnabled) 0.9f else 0.4f),
+                    modifier = dismissModifier,
                 ) {
                     Icon(
                         Icons.Rounded.Close,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -113,11 +122,16 @@ fun InfinityStatusStrip(
 private fun statusStripColors(kind: InfinityStatusKind): Pair<Color, Color> {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    val fillAlpha = if (dark) 0.11f else 0.07f
     return when (kind) {
-        InfinityStatusKind.Success -> domain.success.copy(alpha = 0.14f) to domain.success
-        InfinityStatusKind.Error -> scheme.errorContainer.copy(alpha = 0.55f) to scheme.onErrorContainer
-        InfinityStatusKind.Info -> domain.info.copy(alpha = 0.12f) to domain.info
-        InfinityStatusKind.Warning -> domain.warning.copy(alpha = 0.14f) to domain.warning
+        InfinityStatusKind.Success -> domain.success.copy(alpha = fillAlpha) to domain.success
+        InfinityStatusKind.Error -> {
+            val accent = if (dark) domain.ragError else scheme.error
+            accent.copy(alpha = fillAlpha) to accent
+        }
+        InfinityStatusKind.Info -> domain.info.copy(alpha = fillAlpha) to domain.info
+        InfinityStatusKind.Warning -> domain.warning.copy(alpha = fillAlpha) to domain.warning
     }
 }
 

@@ -13,14 +13,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import kotlinx.coroutines.CompletableDeferred
 
-/** Android 兼容入口：保留原生 [ActivityResultContracts.PickVisualMedia] 图库选择器与 Toast 回退。 */
+/** Android 兼容入口：保留原生 [ActivityResultContracts.PickVisualMedia] 图库选择器，提示优先走顶部悬浮胶囊，无宿主时回退 Toast。 */
 @Composable
 fun WallpaperSettingsScreen(
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val noticeController = LocalInfinityNoticeController.current
     val app = context.applicationContext as InfinityApplication
     var pendingPick by remember { mutableStateOf<CompletableDeferred<Uri?>?>(null) }
 
@@ -52,7 +55,11 @@ fun WallpaperSettingsScreen(
             app.wallpaperAssetStore.importFromUri(uri)
         },
         onFallbackNotify = { message ->
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            if (noticeController != null) {
+                noticeController.show(InfinityNoticeSeverity.INFO, message)
+            } else {
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
         },
     )
 }

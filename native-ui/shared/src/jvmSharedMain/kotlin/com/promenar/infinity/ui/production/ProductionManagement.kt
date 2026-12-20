@@ -957,14 +957,33 @@ private fun ProductionReviewRounds(rounds: List<ReviewRound>) {
 
 private const val REVIEW_ROUNDS_SHOWN = 10
 
-/** 试验项目提示条：页内置顶，带烧瓶图标。 */
+/** 试验项目提示条：页内置顶，保留烧瓶图标，采用与状态条一致的低饱和警示微染与 0.75dp 发丝线描边。 */
 @Composable
 internal fun ProductionTrialStrip(modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    Surface(shape = InfinityShapeTokens.Field, color = domain.warningContainer, contentColor = domain.onWarningContainer, modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Rounded.Science, null, Modifier.size(18.dp))
-            Text(stringResource(Res.string.p2_experimental_strip), style = MaterialTheme.typography.bodyMedium)
+    val dark = domain.isDark
+    val accent = domain.warning
+    Surface(
+        shape = InfinityShapeTokens.Medium,
+        color = accent.copy(alpha = if (dark) 0.11f else 0.07f),
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.75.dp, accent.copy(alpha = if (dark) 0.28f else 0.24f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 42.dp)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Rounded.Science, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+            Text(
+                text = stringResource(Res.string.p2_experimental_strip),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurface,
+            )
         }
     }
 }

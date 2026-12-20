@@ -89,6 +89,7 @@ import com.promenar.infinity.ui.common.InfinityChip
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySearchBar
@@ -101,6 +102,7 @@ import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -125,12 +127,13 @@ fun SkillStoreScreen(
     val event by viewModel.event.collectAsState()
     var openedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingConfirm by remember { mutableStateOf<Pair<String, ConfirmReason>?>(null) }
+    val noticeController = LocalInfinityNoticeController.current
     val snackbarHost = remember { SnackbarHostState() }
     var snackbarType by remember { mutableStateOf(SnackbarType.SUCCESS) }
 
     // 事件消费后键变为 null 会取消本次效果，提示条因此放在独立作用域里显示。
     val snackbarScope = rememberCoroutineScope()
-    LaunchedEffect(event) {
+    LaunchedEffect(event, noticeController) {
         val current = event ?: return@LaunchedEffect
         viewModel.consumeEvent()
         val message = when (current) {
@@ -148,8 +151,16 @@ fun SkillStoreScreen(
             is SkillStoreEvent.Failed -> storeFailureMessage(current.failure, current.httpStatus)
         }
         if (message != null) {
-            snackbarType = if (current is SkillStoreEvent.Failed) SnackbarType.ERROR else SnackbarType.SUCCESS
-            snackbarScope.launch { snackbarHost.showSnackbar(message) }
+            val isError = current is SkillStoreEvent.Failed
+            if (noticeController != null) {
+                noticeController.show(
+                    severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
+                    message = message,
+                )
+            } else {
+                snackbarType = if (isError) SnackbarType.ERROR else SnackbarType.SUCCESS
+                snackbarScope.launch { snackbarHost.showSnackbar(message) }
+            }
         }
     }
 
@@ -199,10 +210,12 @@ fun SkillStoreScreen(
                 }
             }
         }
-        SnackbarHost(
-            hostState = snackbarHost,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-        ) { data -> InfinitySnackbar(InfinitySnackbarData(data.visuals.message, snackbarType)) }
+        if (noticeController == null) {
+            SnackbarHost(
+                hostState = snackbarHost,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            ) { data -> InfinitySnackbar(InfinitySnackbarData(data.visuals.message, snackbarType)) }
+        }
     }
 
     val confirmTarget = pendingConfirm

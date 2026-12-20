@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.rag
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,7 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.rag.RagConfiguration
 import com.promenar.infinity.resources.Res
@@ -98,10 +102,8 @@ import com.promenar.infinity.resources.settings_ia_summary_prompt
 import com.promenar.infinity.resources.settings_ia_vector_chunks
 import com.promenar.infinity.resources.settings_ia_vector_stats
 import com.promenar.infinity.resources.settings_ia_vector_weight
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
-import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityNumericSetting
 import com.promenar.infinity.ui.common.InfinitySettingsExpandableRow
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
@@ -111,7 +113,9 @@ import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySettingsSubheader
 import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
+import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.common.InfinityValueRow
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
 import com.promenar.infinity.ui.settings.ProviderSettingsViewModel
@@ -156,6 +160,7 @@ fun KnowledgeDebugSettingsScreen(
     val config by viewModel.config.collectAsState()
     val indexed by viewModel.indexedChunkSettings.collectAsState()
     val vectorStats by viewModel.vectorStats.collectAsState()
+    val globalNotice = LocalInfinityNoticeController.current
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
@@ -177,7 +182,14 @@ fun KnowledgeDebugSettingsScreen(
                             } else {
                                 getPluralString(Res.plurals.settings_ia_reindex_submitted, submitted, submitted)
                             }
-                            snackbarHost.showSnackbar(message)
+                            if (globalNotice != null) {
+                                globalNotice.show(
+                                    severity = if (submitted == 0) InfinityNoticeSeverity.INFO else InfinityNoticeSeverity.SUCCESS,
+                                    message = message,
+                                )
+                            } else {
+                                snackbarHost.showSnackbar(message)
+                            }
                         }
                     }
                 },
@@ -185,10 +197,12 @@ fun KnowledgeDebugSettingsScreen(
                 onConfigChanged = { transform -> viewModel.updateConfig(transform) },
             ),
         )
-        SnackbarHost(
-            hostState = snackbarHost,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-        ) { data -> InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.SUCCESS)) }
+        if (globalNotice == null) {
+            SnackbarHost(
+                hostState = snackbarHost,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            ) { data -> InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.SUCCESS)) }
+        }
     }
 }
 
@@ -322,56 +336,63 @@ internal fun KnowledgeDebugSettingsContent(
     )
 }
 
-/** 页顶警示条：当前分块参数与已建索引不同（A2）。 */
+/** 页顶警示条：当前分块参数与已建索引不同（A2），采用低饱和警示微染 + 0.75dp 发丝线规范。 */
 @Composable
 private fun ChunkChangedNotice(vectorCount: Int, onReindex: () -> Unit) {
-    val colors = MaterialTheme.infinityDomainColors
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    val accent = domain.warning
+    val fill = accent.copy(alpha = if (dark) 0.11f else 0.07f)
+    val border = accent.copy(alpha = if (dark) 0.28f else 0.24f)
     val locale = rememberAppDisplayLocale()
     val formattedCount = remember(vectorCount, locale) { String.format(locale, "%,d", vectorCount) }
     val fontScale = LocalDensity.current.fontScale
     val reindexAction: @Composable (Modifier) -> Unit = { actionModifier ->
-        InfinityButton(
+        InfinityStripActionButton(
             text = stringResource(Res.string.settings_ia_reindex_all),
             onClick = onReindex,
-            variant = InfinityButtonVariant.AccentSurface,
-            size = InfinityButtonSize.Compact,
-            accentOverride = colors.warning,
+            emphasized = true,
+            accentOverride = accent,
             modifier = actionModifier.testTag("kb_debug_chunk_notice_reindex"),
         )
     }
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         // 页面外侧左右各有 16dp 边距，容器宽度 < 368dp 等价于 400dp 屏幕断点。
         val stackAction = fontScale >= 1.3f && maxWidth < 368.dp
+        val stripModifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = InfinitySpacing.SectionGap)
+            .background(fill, InfinityShapeTokens.Medium)
+            .border(0.75.dp, border, InfinityShapeTokens.Medium)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("kb_debug_chunk_notice")
         if (stackAction) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = InfinitySpacing.SectionGap)
-                    .background(colors.warningContainer, InfinityShapeTokens.Large)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .testTag("kb_debug_chunk_notice"),
+                modifier = stripModifier,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
                         Icons.Rounded.WarningAmber,
                         contentDescription = null,
-                        tint = colors.onWarningContainer,
-                        modifier = Modifier.padding(top = 2.dp).size(20.dp),
+                        tint = accent,
+                        modifier = Modifier.padding(top = 2.dp).size(17.dp),
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = stringResource(Res.string.settings_ia_chunk_notice_title),
                             style = MaterialTheme.typography.titleSmall,
-                            color = colors.onWarningContainer,
+                            color = scheme.onSurface,
                         )
                         Text(
                             text = stringResource(Res.string.settings_ia_chunk_notice_body, formattedCount),
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.onWarningContainer,
+                            color = scheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -379,31 +400,26 @@ private fun ChunkChangedNotice(vectorCount: Int, onReindex: () -> Unit) {
             }
         } else {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = InfinitySpacing.SectionGap)
-                    .background(colors.warningContainer, InfinityShapeTokens.Large)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .testTag("kb_debug_chunk_notice"),
+                modifier = stripModifier,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
                     Icons.Rounded.WarningAmber,
                     contentDescription = null,
-                    tint = colors.onWarningContainer,
-                    modifier = Modifier.size(20.dp),
+                    tint = accent,
+                    modifier = Modifier.size(17.dp),
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(Res.string.settings_ia_chunk_notice_title),
                         style = MaterialTheme.typography.titleSmall,
-                        color = colors.onWarningContainer,
+                        color = scheme.onSurface,
                     )
                     Text(
                         text = stringResource(Res.string.settings_ia_chunk_notice_body, formattedCount),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.onWarningContainer,
+                        color = scheme.onSurfaceVariant,
                     )
                 }
                 reindexAction(Modifier)

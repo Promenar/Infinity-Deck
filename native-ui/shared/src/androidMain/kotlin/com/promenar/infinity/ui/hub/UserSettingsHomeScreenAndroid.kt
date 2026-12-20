@@ -26,6 +26,8 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.settings_diagnostics_export
 import com.promenar.infinity.resources.ux2_settings_version_copied
 import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.developer.DeveloperModeStore
 import com.promenar.infinity.ui.keychain.rememberKeychainCount
 import com.promenar.infinity.ui.settings.EnvironmentConnectionRows
@@ -45,6 +47,7 @@ fun UserSettingsHomeScreen(
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
+    val noticeController = LocalInfinityNoticeController.current
     val viewModel = viewModel<SettingsViewModel>(
         factory = SettingsViewModel.factory(context.applicationContext as Application),
     )
@@ -145,14 +148,20 @@ fun UserSettingsHomeScreen(
         onCopyVersion = { label, text ->
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            if (noticeController != null) {
+                noticeController.show(InfinityNoticeSeverity.SUCCESS, copiedToast)
+            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
             }
         },
         onNotify = { message ->
-            // 连点时新提示顶掉旧提示，避免排队弹很久。
-            activeToast?.cancel()
-            activeToast = Toast.makeText(context, message, Toast.LENGTH_SHORT).also { it.show() }
+            if (noticeController != null) {
+                noticeController.show(InfinityNoticeSeverity.INFO, message)
+            } else {
+                // 连点时新提示顶掉旧提示，避免排队弹很久。
+                activeToast?.cancel()
+                activeToast = Toast.makeText(context, message, Toast.LENGTH_SHORT).also { it.show() }
+            }
         },
         environmentSectionSlot = {
             EnvironmentConnectionRows(

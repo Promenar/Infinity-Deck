@@ -80,6 +80,8 @@ import com.promenar.infinity.ui.chat.LocalDesktopReadAloudCacheDir
 import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeHost
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.desktop.dragdrop.desktopWindowDragAndDropBridge
+import com.promenar.infinity.ui.common.LocalDesktopDropRegistry
 import com.promenar.infinity.ui.common.ProvideDesktopTextContextMenu
 import com.promenar.infinity.ui.files.FileManagerRemoteActions
 import com.promenar.infinity.ui.files.LocalFileManagerRemoteActions
@@ -400,7 +402,12 @@ fun ProvideDesktopAppEnvironment(
                     mountUserPromptHost = true,
                 ) {
                     ProvideDesktopTextContextMenu {
-                        Box(Modifier.fillMaxSize()) {
+                        val dropRegistry = LocalDesktopDropRegistry.current
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .desktopWindowDragAndDropBridge(dropRegistry),
+                        ) {
                             content()
                             InfinityNoticeHost(
                                 controller = noticeController,

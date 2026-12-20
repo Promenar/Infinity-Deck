@@ -11,6 +11,8 @@ import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.domain.branch.BranchControls
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.workspace.PrivateWorkspaceSummary
+import com.promenar.infinity.ui.common.InfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -71,22 +73,40 @@ fun worktreeBranchLoader(app: InfinityApplication): suspend (String) -> String? 
     }
 }
 
-/** 删除分支会话前移除它的 worktree：Git 拒绝（例如有未提交改动）时只提示原因，会话照常删除。 */
-suspend fun removeBranchWorktree(context: Context, controls: BranchControls, sessionId: String) {
+/** 删除分支会话前移除它的 worktree：Git 拒绝（例如有未提交改动）时只提示原因，会话照常删除；优先走顶部悬浮胶囊，无宿主时兜底 Toast。 */
+suspend fun removeBranchWorktree(
+    context: Context,
+    controls: BranchControls,
+    sessionId: String,
+    noticeController: InfinityNoticeController? = null,
+) {
     controls.removeWorktree(sessionId).onFailure { failure ->
-        Toast.makeText(context, context.getString(R.string.delete_session_worktree_failed, failure.message.orEmpty()), Toast.LENGTH_LONG).show()
+        val text = context.getString(R.string.delete_session_worktree_failed, failure.message.orEmpty())
+        if (noticeController != null) {
+            noticeController.show(InfinityNoticeSeverity.WARNING, text)
+        } else {
+            Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        }
     }
 }
 
-/** 保留了文件时提示归档或转正位置；会话页删除后会立即返回，因此用 Toast 而不是页内提示。 */
-fun announceKeptFiles(context: Context, result: SessionDeletionResult) {
+/** 保留了文件时提示归档或转正位置；会话页删除后会立即返回，优先走全局顶部悬浮胶囊，无宿主时兜底 Toast。 */
+fun announceKeptFiles(
+    context: Context,
+    result: SessionDeletionResult,
+    noticeController: InfinityNoticeController? = null,
+) {
     val kept = result as? SessionDeletionResult.DeletedKeepingFiles ?: return
     val text = if (kept.archivePath != null) {
         context.getString(R.string.delete_session_archived_kb, kept.displayName)
     } else {
         context.getString(R.string.delete_session_promoted_project, kept.displayName)
     }
-    Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    if (noticeController != null) {
+        noticeController.show(InfinityNoticeSeverity.INFO, text)
+    } else {
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    }
 }
 
 private fun PrivateWorkspaceSummary.toDeleteSessionFileSummary(): DeleteSessionFileSummary =

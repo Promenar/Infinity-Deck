@@ -9,6 +9,8 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.recovery.LegacyAttachmentCodec
 import com.promenar.infinity.data.local.db.recovery.LegacyAttachmentItem
 import com.promenar.infinity.data.local.db.recovery.LegacyAttachmentOpenResult
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,8 +39,17 @@ internal actual fun parseChatLegacyAttachments(payload: String?): List<ChatLegac
 @Composable
 internal actual fun rememberChatLegacyAttachmentOpener(): (ChatLegacyAttachmentItem) -> Unit {
     val context = LocalContext.current
+    val noticeController = LocalInfinityNoticeController.current
     val scope = rememberCoroutineScope()
-    return remember(context, scope) {
+    return remember(context, noticeController, scope) {
+        fun showUnreadableNotice() {
+            val text = context.getString(R.string.chat_legacy_attachment_unreadable)
+            if (noticeController != null) {
+                noticeController.show(InfinityNoticeSeverity.ERROR, text)
+            } else {
+                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            }
+        }
         { item ->
             scope.launch {
                 val legacy = LegacyAttachmentItem(
@@ -52,11 +63,8 @@ internal actual fun rememberChatLegacyAttachmentOpener(): (ChatLegacyAttachmentI
                 val result = withContext(Dispatchers.IO) { LegacyAttachmentCodec.open(context, legacy) }
                 when (result) {
                     is LegacyAttachmentOpenResult.Ready -> runCatching { context.startActivity(result.intent) }
-                        .onFailure {
-                            Toast.makeText(context, R.string.chat_legacy_attachment_unreadable, Toast.LENGTH_SHORT).show()
-                        }
-                    is LegacyAttachmentOpenResult.Unreadable ->
-                        Toast.makeText(context, R.string.chat_legacy_attachment_unreadable, Toast.LENGTH_SHORT).show()
+                        .onFailure { showUnreadableNotice() }
+                    is LegacyAttachmentOpenResult.Unreadable -> showUnreadableNotice()
                 }
             }
         }

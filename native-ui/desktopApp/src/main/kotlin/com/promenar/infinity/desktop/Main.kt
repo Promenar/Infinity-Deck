@@ -609,7 +609,7 @@ private fun FrameWindowScope.DesktopWindowContent(
     var handledExternalNewChat by remember { mutableIntStateOf(externalNewChatTrigger) }
     val dropRegistry = remember { DesktopDropRegistry() }
 
-    DisposableEffect(window, chromeReady) {
+    DisposableEffect(window, chromeReady, windowVisible) {
         val handle = DesktopWindowDropTarget.attach(window, dropRegistry)
         onDispose { handle.close() }
     }

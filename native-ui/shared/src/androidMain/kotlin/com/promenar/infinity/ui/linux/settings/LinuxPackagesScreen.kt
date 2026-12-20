@@ -62,7 +62,9 @@ import com.promenar.infinity.domain.linux.LinuxPackageAction
 import com.promenar.infinity.domain.linux.LinuxPackageOperation
 import com.promenar.infinity.domain.linux.LinuxPackageOrigin
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -82,14 +84,20 @@ fun LinuxPackagesScreen(onBack: () -> Unit) {
     val resources = LocalResources.current
     val viewModel: LinuxPackagesViewModel = viewModel(factory = LinuxPackagesViewModel.factory(context.applicationContext as Application))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val noticeController = LocalInfinityNoticeController.current
     val snackbar = remember { SnackbarHostState() }
     var searchActive by rememberSaveable { mutableStateOf(state.query.isNotEmpty()) }
-    LaunchedEffect(state.failure) {
+    LaunchedEffect(state.failure, noticeController) {
         val failure = state.failure ?: return@LaunchedEffect
         val label = resources.getString(linuxPackageActionLabel(failure.action))
         val detail = failure.result?.failure?.let { resources.getString(linuxFailureText(it.code)) }
         viewModel.consumeFailure()
-        snackbar.showSnackbar(listOfNotNull(resources.getString(R.string.linux_packages_operation_failed, label), detail).joinToString(" "))
+        val message = listOfNotNull(resources.getString(R.string.linux_packages_operation_failed, label), detail).joinToString(" ")
+        if (noticeController != null) {
+            noticeController.show(InfinityNoticeSeverity.ERROR, message)
+        } else {
+            snackbar.showSnackbar(message)
+        }
     }
     InfinitySettingsPageLayout(
         title = stringResource(R.string.linux_packages_title),
@@ -125,7 +133,9 @@ fun LinuxPackagesScreen(onBack: () -> Unit) {
                     onUpgradeAll = viewModel::upgradeAll,
                 ),
             )
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            if (noticeController == null) {
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
 }

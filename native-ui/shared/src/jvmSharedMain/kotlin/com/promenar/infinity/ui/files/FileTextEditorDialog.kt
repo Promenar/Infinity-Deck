@@ -63,6 +63,9 @@ import com.promenar.infinity.resources.explorer_editor_unsaved
 import com.promenar.infinity.resources.fm_cancel
 import com.promenar.infinity.resources.fm_error_io
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
@@ -224,41 +227,15 @@ internal fun FileTextEditorDialog(
                 enter = InfinityMotion.expandIn,
                 exit = InfinityMotion.shrinkOut,
             ) {
-                Surface(
-                    color = scheme.errorContainer.copy(alpha = 0.5f),
-                    shape = InfinityShapeTokens.Field,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small)
-                        .border(0.5.dp, scheme.error.copy(alpha = 0.45f), InfinityShapeTokens.Field),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.Small),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                    ) {
-                        Icon(
-                            Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = scheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurface,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (conflictError) {
-                            InfinityPillButton(
+                InfinityStatusStrip(
+                    kind = InfinityStatusKind.Error,
+                    message = errorMessage.orEmpty(),
+                    modifier = Modifier.padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small),
+                    action = if (conflictError) {
+                        {
+                            InfinityStripActionButton(
                                 text = stringResource(Res.string.explorer_editor_reload),
                                 icon = Icons.Rounded.Refresh,
-                                tone = InfinityPillTone.NEUTRAL,
-                                compact = true,
                                 enabled = !reloading,
                                 onClick = {
                                     reloading = true
@@ -284,8 +261,8 @@ internal fun FileTextEditorDialog(
                                 modifier = Modifier.testTag("fm_text_editor_reload"),
                             )
                         }
-                    }
-                }
+                    } else null,
+                )
             }
 
             val scrollState = rememberScrollState()

@@ -67,7 +67,7 @@ fun InfinityDisclosureRow(
     }
 }
 
-/** 错误或空状态居中的“重试”：中性胶囊配刷新图标，全应用统一。 */
+/** 错误或空状态居中的“重试”：紧凑微边扁平按钮配刷新图标，全应用统一。 */
 @Composable
 fun InfinityRetryButton(
     onClick: () -> Unit,
@@ -75,5 +75,13 @@ fun InfinityRetryButton(
     text: String = stringResource(Res.string.shared_btn_retry),
     enabled: Boolean = true,
 ) {
-    InfinityPillButton(text = text, onClick = onClick, modifier = modifier, icon = Icons.Rounded.Refresh, enabled = enabled)
+    InfinityButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        variant = InfinityButtonVariant.Surface,
+        size = InfinityButtonSize.Compact,
+        icon = Icons.Rounded.Refresh,
+        enabled = enabled,
+    )
 }

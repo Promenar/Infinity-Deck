@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -16,7 +15,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.domain.media.MediaKind
@@ -26,7 +24,12 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.media_failure_unavailable
 import com.promenar.infinity.ui.annotation.LocalImageAnnotationLauncher
 import com.promenar.infinity.ui.common.InfinityModalSheet
+import com.promenar.infinity.ui.common.InfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeHost
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.ReportInfinityNoticeTopOffset
 import com.promenar.infinity.ui.renderer.ImageLightboxActions
 import com.promenar.infinity.ui.renderer.ImageLightboxGallery
 import com.promenar.infinity.ui.renderer.ImageLightboxPage
@@ -50,9 +53,20 @@ fun WorkspaceImageViewer(
     subtitle: String? = null,
 ) {
     val environment = LocalWorkspaceMedia.current ?: return
-    val hostState = remember { SnackbarHostState() }
-    val messenger = rememberSnackbarMediaMessenger(hostState)
-    CompositionLocalProvider(LocalMediaMessenger provides messenger) {
+    // 全屏 Lightbox 运行在独立 Dialog 窗口内，自建顶栏悬浮微光胶囊宿主以免被窗口遮挡。
+    val viewerNotice = remember { InfinityNoticeController() }
+    val messenger = remember(viewerNotice) {
+        MediaMessenger { message, isError ->
+            viewerNotice.show(
+                severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
+                message = message,
+            )
+        }
+    }
+    CompositionLocalProvider(
+        LocalInfinityNoticeController provides viewerNotice,
+        LocalMediaMessenger provides messenger,
+    ) {
         val runner = rememberMediaActionRunner(environment)
         val annotate = LocalImageAnnotationLauncher.current
         val displayTitle = title?.takeIf(String::isNotBlank) ?: mediaDisplayName(model.path)
@@ -77,9 +91,10 @@ fun WorkspaceImageViewer(
                 )
             },
             overlay = {
-                MediaSnackbarHost(
-                    hostState = hostState,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+                InfinityNoticeHost(
+                    controller = viewerNotice,
+                    backdrop = null,
+                    respectStatusBarInset = true,
                 )
             },
         )
@@ -124,10 +139,20 @@ fun WorkspaceImageGroupViewer(
             subtitle = item.subtitle,
         )
     }
-    val hostState = remember { SnackbarHostState() }
-    val messenger = rememberSnackbarMediaMessenger(hostState)
+    val viewerNotice = remember { InfinityNoticeController() }
+    val messenger = remember(viewerNotice) {
+        MediaMessenger { message, isError ->
+            viewerNotice.show(
+                severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
+                message = message,
+            )
+        }
+    }
     val unavailableText = stringResource(Res.string.media_failure_unavailable)
-    CompositionLocalProvider(LocalMediaMessenger provides messenger) {
+    CompositionLocalProvider(
+        LocalInfinityNoticeController provides viewerNotice,
+        LocalMediaMessenger provides messenger,
+    ) {
         val runner = rememberMediaActionRunner(environment)
         val annotate = LocalImageAnnotationLauncher.current
         ImageLightboxGallery(
@@ -151,9 +176,10 @@ fun WorkspaceImageGroupViewer(
                 )
             },
             overlay = {
-                MediaSnackbarHost(
-                    hostState = hostState,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+                InfinityNoticeHost(
+                    controller = viewerNotice,
+                    backdrop = null,
+                    respectStatusBarInset = true,
                 )
             },
         )
@@ -216,10 +242,21 @@ fun WorkspaceMediaViewer(path: String, onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MediaPanelSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val hostState = remember { SnackbarHostState() }
-    val messenger = rememberSnackbarMediaMessenger(hostState)
+    val sheetNotice = remember { InfinityNoticeController() }
+    val messenger = remember(sheetNotice) {
+        MediaMessenger { message, isError ->
+            sheetNotice.show(
+                severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
+                message = message,
+            )
+        }
+    }
     InfinityModalSheet(onDismissRequest = onDismiss, height = InfinitySheetHeight.Content) {
-        CompositionLocalProvider(LocalMediaMessenger provides messenger) {
+        CompositionLocalProvider(
+            LocalInfinityNoticeController provides sheetNotice,
+            LocalMediaMessenger provides messenger,
+        ) {
+            ReportInfinityNoticeTopOffset(8.dp)
             Box {
                 Column(
                     modifier = Modifier
@@ -231,7 +268,12 @@ private fun MediaPanelSheet(onDismiss: () -> Unit, content: @Composable () -> Un
                 ) {
                     content()
                 }
-                MediaSnackbarHost(hostState = hostState, modifier = Modifier.align(Alignment.BottomCenter))
+                InfinityNoticeHost(
+                    controller = sheetNotice,
+                    backdrop = null,
+                    respectStatusBarInset = false,
+                    modifier = Modifier.matchParentSize(),
+                )
             }
         }
     }

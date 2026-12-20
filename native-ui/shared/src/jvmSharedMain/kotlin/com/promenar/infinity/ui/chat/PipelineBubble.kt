@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_action_branch
 import com.promenar.infinity.resources.chat_action_cancel_read_aloud
@@ -219,7 +220,6 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.horizontalScroll
@@ -276,13 +276,9 @@ import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.status.UiStatusNotice
 import com.promenar.infinity.ui.renderer.ImageLightbox
-import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.infinityPointerHand
-import com.promenar.infinity.ui.common.obsidianTopGlint
-import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
-import com.promenar.infinity.ui.theme.InfinityIndication
+import com.promenar.infinity.ui.common.InfinityInlineFailureStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -310,7 +306,6 @@ import com.promenar.infinity.ui.common.InfinityMenuTouch
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
-import com.promenar.infinity.ui.common.InfinityPillMenuButton
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Settings
@@ -1011,12 +1006,6 @@ private fun ErrorMessageSegment(
     var rawExpanded by rememberSaveable(messageId) { mutableStateOf(false) }
     var copiedRaw by remember(messageId) { mutableStateOf(false) }
     val menuTouch = rememberInfinityMenuTouch()
-    val scheme = MaterialTheme.colorScheme
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    val cardBg = if (dark) InfinityObsidianDialogContainer else scheme.surfaceContainerLowest
-    val borderColor = if (dark) scheme.error.copy(alpha = 0.30f) else scheme.error.copy(alpha = 0.24f)
-    val iconTileBg = if (dark) scheme.error.copy(alpha = 0.14f) else scheme.errorContainer.copy(alpha = 0.72f)
-    val iconTint = if (dark) scheme.error else scheme.onErrorContainer
     val statusIcon = when (visualKind) {
         FailureVisualKind.QUOTA -> Icons.Rounded.AccountBalanceWallet
         FailureVisualKind.AUTH -> Icons.Rounded.VpnKey
@@ -1046,6 +1035,19 @@ private fun ErrorMessageSegment(
     val errorCodeLabel = if (nonBlankErrorCode != null) stringResource(Res.string.chat_failure_code_meta, nonBlankErrorCode) else null
     val rawDetailsLabel = stringResource(Res.string.chat_failure_raw_details)
     val diagnosticCopyHeader = listOfNotNull(httpLabel, errorCodeLabel).joinToString(" / ").ifBlank { rawDetailsLabel }
+    val rawHeaderLabel = listOfNotNull(httpLabel, errorCodeLabel).joinToString(" $InfinityMetaSeparator ").ifBlank { rawDetailsLabel }
+    val toggleCd = if (hasRawSection) {
+        stringResource(
+            if (rawExpanded) Res.string.chat_failure_toggle_collapse_cd else Res.string.chat_failure_toggle_expand_cd,
+        )
+    } else {
+        null
+    }
+    val copyText = if (hasRawSection) {
+        stringResource(if (copiedRaw) Res.string.chat_failure_copied else Res.string.chat_failure_copy_raw)
+    } else {
+        null
+    }
     LaunchedEffect(copiedRaw) {
         if (copiedRaw) {
             delay(1_800)
@@ -1054,13 +1056,10 @@ private fun ErrorMessageSegment(
     }
 
     Box(modifier = Modifier.padding(top = InfinitySpacing.Small)) {
-        Surface(
-            shape = InfinityShapeTokens.Large,
-            color = cardBg,
-            contentColor = scheme.onSurface,
-            border = BorderStroke(1.dp, borderColor),
+        InfinityInlineFailureStrip(
+            icon = statusIcon,
+            title = text,
             modifier = Modifier
-                .fillMaxWidth()
                 .testTag(UiTags.CHAT_FAILURE_CARD)
                 // 长按或鼠标右键只弹菜单，不铺按压涟漪；菜单从按住或右键光标位置长出。
                 .infinityMenuTouch(menuTouch)
@@ -1072,295 +1071,46 @@ private fun ErrorMessageSegment(
                     onClick = {},
                     onLongClick = { showMenu = true },
                 ),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .obsidianTopGlint(
-                        color = if (dark) scheme.error.copy(alpha = 0.22f) else Color.Transparent,
-                        cornerRadius = 16.dp,
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = if (detail == null) Alignment.CenterVertically else Alignment.Top,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = if (detail == null) 0.dp else 1.dp)
-                            .size(28.dp)
-                            .background(iconTileBg, InfinityShapeTokens.Small),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = statusIcon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text(
-                            text = text,
-                            style = InfinityTypography.bodyMedium.copy(
-                                fontSize = (fontSize - 2).coerceAtLeast(10).sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = scheme.onSurface,
-                        )
-                        // 服务商原因经脱敏清洗后附在下方，便于判断余额、限流或参数问题。
-                        if (detail != null) {
-                            Text(
-                                text = detail,
-                                style = InfinityTypography.bodySmall.copy(
-                                    fontSize = (fontSize - 4).coerceAtLeast(10).sp,
-                                ),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag(UiTags.CHAT_FAILURE_PROVIDER_DETAIL),
-                            )
-                        }
-                    }
+            detail = detail,
+            detailTestTag = UiTags.CHAT_FAILURE_PROVIDER_DETAIL,
+            titleFontSize = (fontSize - 2).coerceAtLeast(10).sp,
+            detailFontSize = (fontSize - 4).coerceAtLeast(10).sp,
+            rawMetaLabel = if (hasRawSection) httpLabel else null,
+            rawToggleLabel = if (hasRawSection) rawDetailsLabel else null,
+            rawToggleContentDescription = toggleCd,
+            rawToggleTestTag = if (hasRawSection) UiTags.CHAT_FAILURE_RAW_TOGGLE else null,
+            rawExpanded = rawExpanded,
+            onToggleRawExpanded = if (hasRawSection) {
+                { rawExpanded = !rawExpanded }
+            } else {
+                null
+            },
+            rawHeaderLabel = if (hasRawSection) rawHeaderLabel else null,
+            rawPayload = diagnosticBody,
+            rawPanelTestTag = UiTags.CHAT_FAILURE_RAW_PANEL,
+            rawCopyLabel = copyText,
+            rawCopied = copiedRaw,
+            rawCopyTestTag = UiTags.CHAT_FAILURE_RAW_COPY,
+            onCopyRaw = if (hasRawSection) {
+                {
+                    platformUiActions.copyToClipboard("$diagnosticCopyHeader\n${diagnosticBody.orEmpty()}")
+                    copiedRaw = true
                 }
-
-                if (hasRawSection) {
-                    val toggleCd = stringResource(
-                        if (rawExpanded) Res.string.chat_failure_toggle_collapse_cd else Res.string.chat_failure_toggle_expand_cd,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Start,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val toggleSpec = resolveInfinityButtonSpec(
-                            variant = if (rawExpanded) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                            enabled = true,
-                            accentOverride = if (rawExpanded) scheme.error else null,
-                        )
-                        val toggleShape = InfinityShapeTokens.Field
-                        val toggleInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .testTag(UiTags.CHAT_FAILURE_RAW_TOGGLE)
-                                .semantics { contentDescription = toggleCd }
-                                .minimumInteractiveComponentSize()
-                                .clip(toggleShape)
-                                .background(toggleSpec.fill)
-                                .then(
-                                    if (toggleSpec.borderWidth > 0.dp && toggleSpec.borderColor.alpha > 0f) {
-                                        Modifier.border(toggleSpec.borderWidth, toggleSpec.borderColor, toggleShape)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .infinityPointerHand()
-                                .clickable(
-                                    interactionSource = toggleInteraction,
-                                    indication = InfinityIndication,
-                                    role = Role.Button,
-                                    onClick = { rawExpanded = !rawExpanded },
-                                ),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .heightIn(min = 28.dp)
-                                    .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                val chipContentColor = if (rawExpanded) toggleSpec.content else scheme.onSurfaceVariant
-                                if (httpLabel != null) {
-                                    Text(
-                                        text = httpLabel,
-                                        style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
-                                        color = chipContentColor,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                    Text(
-                                        text = InfinityMetaSeparator,
-                                        style = InfinityTypography.labelSmall,
-                                        color = chipContentColor.copy(alpha = 0.72f),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                                Text(
-                                    text = rawDetailsLabel,
-                                    style = InfinityTypography.labelSmall,
-                                    color = chipContentColor,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                                Icon(
-                                    imageVector = if (rawExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = chipContentColor,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = rawExpanded,
-                        enter = InfinityMotion.expandIn,
-                        exit = InfinityMotion.shrinkOut,
-                    ) {
-                        val payload = diagnosticBody.orEmpty()
-                        Surface(
-                            shape = InfinityShapeTokens.Chip,
-                            color = if (dark) InfinityObsidianSolidContainer else scheme.surfaceContainerHigh,
-                            contentColor = scheme.onSurfaceVariant,
-                            border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = if (dark) 0.4f else 0.65f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag(UiTags.CHAT_FAILURE_RAW_PANEL),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    val metaTint = scheme.error.copy(alpha = if (dark) 0.9f else 0.85f)
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        if (httpLabel != null) {
-                                            Text(
-                                                text = httpLabel,
-                                                style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
-                                                color = metaTint,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                            if (errorCodeLabel != null) {
-                                                Text(
-                                                    text = InfinityMetaSeparator,
-                                                    style = InfinityTypography.labelSmall,
-                                                    color = metaTint.copy(alpha = 0.7f),
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                        }
-                                        if (errorCodeLabel != null) {
-                                            Text(
-                                                text = errorCodeLabel,
-                                                style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
-                                                color = metaTint,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
-                                            )
-                                        } else if (httpLabel == null) {
-                                            Text(
-                                                text = rawDetailsLabel,
-                                                style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
-                                                color = metaTint,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    val copyText = stringResource(
-                                        if (copiedRaw) Res.string.chat_failure_copied else Res.string.chat_failure_copy_raw,
-                                    )
-                                    val copySpec = resolveInfinityButtonSpec(
-                                        variant = if (copiedRaw) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                                        enabled = true,
-                                        accentOverride = if (copiedRaw) MaterialTheme.infinityDomainColors.success else null,
-                                    )
-                                    val copyShape = InfinityShapeTokens.Medium
-                                    val copyInteraction = remember { MutableInteractionSource() }
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .testTag(UiTags.CHAT_FAILURE_RAW_COPY)
-                                            .minimumInteractiveComponentSize()
-                                            .clip(copyShape)
-                                            .background(copySpec.fill)
-                                            .then(
-                                                if (copySpec.borderWidth > 0.dp && copySpec.borderColor.alpha > 0f) {
-                                                    Modifier.border(copySpec.borderWidth, copySpec.borderColor, copyShape)
-                                                } else {
-                                                    Modifier
-                                                },
-                                            )
-                                            .infinityPointerHand()
-                                            .clickable(
-                                                interactionSource = copyInteraction,
-                                                indication = InfinityIndication,
-                                                role = Role.Button,
-                                                onClick = {
-                                                    platformUiActions.copyToClipboard("$diagnosticCopyHeader\n$payload")
-                                                    copiedRaw = true
-                                                },
-                                            ),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .heightIn(min = 28.dp)
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (copiedRaw) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                                contentDescription = null,
-                                                tint = copySpec.content,
-                                                modifier = Modifier.size(13.dp),
-                                            )
-                                            Text(
-                                                text = copyText,
-                                                style = InfinityTypography.labelSmall,
-                                                color = copySpec.content,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
-                                }
-                                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
-                                Text(
-                                    text = payload,
-                                    style = InfinityTypography.bodySmall.copy(
-                                        fontFamily = InfinityMonospace,
-                                        fontSize = 11.sp,
-                                        lineHeight = 15.sp,
-                                    ),
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (actions != null) {
+            } else {
+                null
+            },
+            footerActions = if (actions != null) {
+                {
                     when {
                         tailnetKind != null -> TailnetFailureActionRow(tailnetKind, actions)
                         emptyReply -> EmptyReplyActionRow(actions)
                         else -> StandardFailureActionRow(prefersSwitchModel, actions)
                     }
                 }
-            }
-        }
+            } else {
+                null
+            },
+        )
         MessageContextMenu(
             expanded = showMenu,
             onDismiss = { showMenu = false },
@@ -1384,11 +1134,11 @@ data class GenerationFailureActions(
 /** 内网失败气泡下的处理方式。 */
 internal enum class TailnetFailureAction { RETRY, SWITCH_MODEL, ENABLE, LOGIN, SETTINGS }
 
-/** [row] 为操作行上的胶囊，从左到右排列、最后一个是主操作；[menu] 为行尾“⋯”菜单项，为空时不显示菜单。 */
+/** [row] 为底栏紧凑操作钮，从左到右排列、最后一个是主操作；[menu] 为行尾“⋯”菜单项，为空时不显示菜单。 */
 internal data class TailnetFailureActions(val row: List<TailnetFailureAction>, val menu: List<TailnetFailureAction>)
 
 /**
- * 最多两个胶囊并排，主操作在右；其余处理方式收进行尾“⋯”，避免三个按钮竖排撑高失败气泡。
+ * 最多两个紧凑操作钮并排，主操作在右；其余处理方式收进行尾“⋯”，避免三个按钮撑宽底栏。
  * 每种失败都同时提供重试与换用公网模型；有 Tailscale 设置入口时，开启、登录或设置也必须可达。
  */
 internal fun tailnetFailureActions(kind: TailnetFailureKind, hasSettings: Boolean): TailnetFailureActions {
@@ -1413,100 +1163,119 @@ internal fun tailnetFailureActions(kind: TailnetFailureKind, hasSettings: Boolea
 private fun TailnetFailureActionRow(kind: TailnetFailureKind, actions: GenerationFailureActions) {
     val openSettings = actions.onOpenTailscaleSettings
     val layout = tailnetFailureActions(kind, hasSettings = openSettings != null)
+    var menuExpanded by remember { mutableStateOf(false) }
     fun onClickOf(action: TailnetFailureAction): () -> Unit = when (action) {
         TailnetFailureAction.RETRY -> actions.onRetry
         TailnetFailureAction.SWITCH_MODEL -> actions.onSwitchModel
         TailnetFailureAction.ENABLE, TailnetFailureAction.LOGIN, TailnetFailureAction.SETTINGS -> openSettings ?: {}
     }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(UiTags.CHAT_TAILNET_FAILURE_ACTIONS),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag(UiTags.CHAT_TAILNET_FAILURE_ACTIONS),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InfinityPillRow(modifier = Modifier.weight(1f), spacing = 8.dp) {
-            layout.row.forEachIndexed { index, action ->
-                InfinityPillButton(
-                    text = stringResource(action.labelRes()),
-                    onClick = onClickOf(action),
-                    tone = if (index == layout.row.lastIndex) InfinityPillTone.PRIMARY else InfinityPillTone.NEUTRAL,
-                    compact = true,
-                    modifier = Modifier.testTag(action.testTag()),
-                )
-            }
+        layout.row.forEachIndexed { index, action ->
+            InfinityStripActionButton(
+                text = stringResource(action.labelRes()),
+                onClick = onClickOf(action),
+                emphasized = index == layout.row.lastIndex,
+                modifier = Modifier.testTag(action.testTag()),
+            )
         }
         if (layout.menu.isNotEmpty()) {
-            InfinityPillMenuButton(contentDescription = stringResource(Res.string.tailnet_failure_more_cd)) { dismiss ->
-                layout.menu.forEach { action ->
-                    InfinityMenuItem(
-                        text = { Text(stringResource(action.labelRes())) },
-                        leadingIcon = { Icon(action.menuIcon(), contentDescription = null) },
-                        onClick = { dismiss(); onClickOf(action)() },
-                        modifier = Modifier.testTag(action.testTag()),
+            Box {
+                InfinityIconButton(
+                    onClick = { menuExpanded = true },
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(Res.string.tailnet_failure_more_cd),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
                     )
+                }
+                InfinityDropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    minWidth = 188.dp,
+                ) {
+                    layout.menu.forEach { action ->
+                        InfinityMenuItem(
+                            text = { Text(stringResource(action.labelRes())) },
+                            leadingIcon = { Icon(action.menuIcon(), contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onClickOf(action)()
+                            },
+                            modifier = Modifier.testTag(action.testTag()),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** 空回复失败没有正文，也就没有底部操作行；在气泡内给出重试与换模型，主操作在右。 */
+/** 空回复失败没有正文，也就没有底部操作行；在失败条底栏右对齐给出重试与换模型，主操作在右。 */
 @Composable
 private fun EmptyReplyActionRow(actions: GenerationFailureActions) {
-    InfinityPillRow(modifier = Modifier.fillMaxWidth().testTag(UiTags.CHAT_EMPTY_REPLY_ACTIONS), spacing = 8.dp) {
-        InfinityPillButton(
+    Row(
+        modifier = Modifier.testTag(UiTags.CHAT_EMPTY_REPLY_ACTIONS),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        InfinityStripActionButton(
             text = stringResource(Res.string.exec_steer_empty_reply_switch_model),
             onClick = actions.onSwitchModel,
-            tone = InfinityPillTone.NEUTRAL,
-            compact = true,
+            emphasized = false,
             modifier = Modifier.testTag(UiTags.CHAT_EMPTY_REPLY_SWITCH_MODEL),
         )
-        InfinityPillButton(
+        InfinityStripActionButton(
             text = stringResource(Res.string.exec_steer_empty_reply_retry),
             onClick = actions.onRetry,
-            tone = InfinityPillTone.PRIMARY,
-            compact = true,
+            emphasized = true,
             modifier = Modifier.testTag(UiTags.CHAT_EMPTY_REPLY_RETRY),
         )
     }
 }
 
-/** 标准失败卡片底部动作行：余额/鉴权/参数类主推「换模型」，网络/超时/限流类主推「重试」，主操作始终在右。 */
+/** 标准失败条底栏动作组：余额/鉴权/参数类主推「换模型」，网络/超时/限流类主推「重试」，主操作始终在右。 */
 @Composable
 private fun StandardFailureActionRow(
     prefersSwitchModel: Boolean,
     actions: GenerationFailureActions,
 ) {
-    InfinityPillRow(modifier = Modifier.fillMaxWidth().testTag(UiTags.CHAT_FAILURE_ACTIONS), spacing = 8.dp) {
+    Row(
+        modifier = Modifier.testTag(UiTags.CHAT_FAILURE_ACTIONS),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (prefersSwitchModel) {
-            InfinityPillButton(
+            InfinityStripActionButton(
                 text = stringResource(Res.string.chat_failure_retry),
                 onClick = actions.onRetry,
-                tone = InfinityPillTone.NEUTRAL,
-                compact = true,
+                emphasized = false,
                 modifier = Modifier.testTag(UiTags.CHAT_FAILURE_RETRY),
             )
-            InfinityPillButton(
+            InfinityStripActionButton(
                 text = stringResource(Res.string.chat_failure_switch_model),
                 onClick = actions.onSwitchModel,
-                tone = InfinityPillTone.PRIMARY,
-                compact = true,
+                emphasized = true,
                 modifier = Modifier.testTag(UiTags.CHAT_FAILURE_SWITCH_MODEL),
             )
         } else {
-            InfinityPillButton(
+            InfinityStripActionButton(
                 text = stringResource(Res.string.chat_failure_switch_model),
                 onClick = actions.onSwitchModel,
-                tone = InfinityPillTone.NEUTRAL,
-                compact = true,
+                emphasized = false,
                 modifier = Modifier.testTag(UiTags.CHAT_FAILURE_SWITCH_MODEL),
             )
-            InfinityPillButton(
+            InfinityStripActionButton(
                 text = stringResource(Res.string.chat_failure_retry),
                 onClick = actions.onRetry,
-                tone = InfinityPillTone.PRIMARY,
-                compact = true,
+                emphasized = true,
                 modifier = Modifier.testTag(UiTags.CHAT_FAILURE_RETRY),
             )
         }
@@ -2811,12 +2580,16 @@ private fun LinuxRuntimeChip() {
 @Composable
 internal fun RuntimeChangesNotice(changes: List<String>, modifier: Modifier = Modifier) {
     val shown = changes.take(RuntimeChangesVisibleLimit)
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val accent = MaterialTheme.colorScheme.error
+    val stripShape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f), InfinityShapeTokens.Chip)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .background(accent.copy(alpha = if (dark) 0.11f else 0.07f), stripShape)
+            .border(0.75.dp, accent.copy(alpha = if (dark) 0.28f else 0.24f), stripShape)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(UiTags.CHAT_RUNTIME_CHANGES),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Top,

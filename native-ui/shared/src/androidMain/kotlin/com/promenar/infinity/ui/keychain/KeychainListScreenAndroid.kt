@@ -8,14 +8,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.domain.keychain.KeychainItem
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 @Composable
 internal actual fun rememberKeychainPlatformFeedback(): ((String) -> Unit)? {
     val context = LocalContext.current
-    return remember(context) {
-        { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+    val noticeController = LocalInfinityNoticeController.current
+    return remember(context, noticeController) {
+        { message ->
+            if (noticeController != null) {
+                noticeController.show(InfinityNoticeSeverity.SUCCESS, message)
+            } else {
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }
 

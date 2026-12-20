@@ -9,12 +9,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,8 +34,9 @@ import com.promenar.infinity.R
 import com.promenar.infinity.domain.linux.LinuxFileEntry
 import com.promenar.infinity.domain.linux.LinuxFileErrorCode
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -81,7 +79,7 @@ internal fun linuxOutcomeSegments(outcome: LinuxFileOpOutcome): List<String> {
     return if (outcome.succeeded == 0) listOf(failed) else listOf(done, failed)
 }
 
-/** 页面内的提示条：可关闭，读屏以礼貌方式播报。 */
+/** 页面内的提示条：可关闭，复用全站低饱和微染状态条。 */
 @Composable
 internal fun LinuxNoticeBar(
     text: String,
@@ -89,29 +87,12 @@ internal fun LinuxNoticeBar(
     modifier: Modifier = Modifier,
     error: Boolean = false,
 ) {
-    Surface(
-        color = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = if (error) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = MaterialTheme.shapes.large,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = InfinitySpacing.Large)) {
-            Text(
-                text,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = InfinitySpacing.Medium)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            InfinityIconButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.shared_btn_close),
-                onClick = onDismiss,
-                tint = if (error) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        }
-    }
+    InfinityStatusStrip(
+        kind = if (error) InfinityStatusKind.Error else InfinityStatusKind.Info,
+        message = text,
+        onDismiss = onDismiss,
+        modifier = modifier,
+    )
 }
 
 /**

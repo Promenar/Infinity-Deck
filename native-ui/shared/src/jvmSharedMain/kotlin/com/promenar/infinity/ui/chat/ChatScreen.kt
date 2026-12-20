@@ -4,7 +4,6 @@ package com.promenar.infinity.ui.chat
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.promenar.infinity.ui.common.InfinityButtonGroup
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.horizontalFadingEdges
@@ -150,6 +149,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.ui.text.font.FontWeight
 import com.promenar.infinity.data.generation.ContextCompactionFailureReason
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -429,13 +429,16 @@ import com.promenar.infinity.ui.common.InfinityPopoverSide
 import com.promenar.infinity.ui.common.InfinityPopoverAlign
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonSurface
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.Compress
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -4445,7 +4448,7 @@ private fun formatCompactAttachmentSize(bytes: Long): String {
     return String.format(java.util.Locale.US, "%.2f GB", gb)
 }
 
-/** 附件超限提示：一行说明加“存入工作区 / 换模型”两个出路。 */
+/** 附件超限提示：遵循升级版状态条警示微染规范，提供“存入工作区 / 换模型”紧凑出路。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DraftBudgetNoticeBar(
@@ -4454,11 +4457,14 @@ private fun DraftBudgetNoticeBar(
     onSaveDocument: (suspend (String) -> com.promenar.infinity.data.document.DocumentWorkspaceSaveResult)?,
     onSwitchModel: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val domainColors = MaterialTheme.infinityDomainColors
+    val dark = domainColors.isDark
+    val accent = domainColors.warning
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var saveFailure by remember { mutableStateOf<com.promenar.infinity.data.document.DocumentWorkspaceSaveFailure?>(null) }
-    // 发送被拦下时提示条底色闪一次，提醒出路就在这里。
+    // 发送被拦下时柔和增强发丝描边与微染底色一次，提醒出路就在这里。
     val flash = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(flashes) {
         if (flashes > 0) {
@@ -4474,114 +4480,222 @@ private fun DraftBudgetNoticeBar(
         DraftBudgetNoticeKind.COMPACTABLE -> stringResource(Res.string.chat_draft_budget_compactable, estimated, budget)
         DraftBudgetNoticeKind.UNKNOWN_WINDOW -> stringResource(Res.string.chat_draft_budget_unknown_window)
     }
-    val containerColor = androidx.compose.ui.graphics.lerp(
-        domainColors.warningContainer,
-        domainColors.warning,
-        flash.value * 0.35f,
-    )
-    val singleActionInline = onSaveDocument == null && LocalDensity.current.fontScale < 1.3f
-    Column(
+    val baseFillAlpha = if (dark) 0.11f else 0.07f
+    val baseBorderAlpha = if (dark) 0.28f else 0.24f
+    val containerColor = accent.copy(alpha = baseFillAlpha + flash.value * if (dark) 0.12f else 0.09f)
+    val borderColor = accent.copy(alpha = baseBorderAlpha + flash.value * if (dark) 0.44f else 0.42f)
+    val fontScale = LocalDensity.current.fontScale
+    val saveLabel = stringResource(Res.string.chat_draft_budget_save)
+    val switchModelLabel = stringResource(Res.string.chat_draft_budget_switch_model)
+    val onTriggerSave: (() -> Unit)? = if (onSaveDocument != null) {
+        {
+            if (!saving) {
+                saving = true
+                saveFailure = null
+                scope.launch {
+                    try {
+                        for (id in notice.flaggedDocumentIds) {
+                            val result = onSaveDocument(id)
+                            if (result is com.promenar.infinity.data.document.DocumentWorkspaceSaveResult.Failure) {
+                                saveFailure = result.reason
+                                break
+                            }
+                        }
+                    } finally {
+                        saving = false
+                    }
+                }
+            }
+        }
+    } else {
+        null
+    }
+
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
-            .background(containerColor, InfinityShapeTokens.Field)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-            .testTag(UiTags.CHAT_DRAFT_BUDGET_NOTICE),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .testTag(UiTags.CHAT_DRAFT_BUDGET_NOTICE)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = InfinityShapeTokens.Medium,
+        color = containerColor,
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.75.dp, borderColor),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 42.dp)
+                .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Icon(
-                if (notice.kind == DraftBudgetNoticeKind.UNKNOWN_WINDOW) Icons.AutoMirrored.Rounded.HelpOutline else Icons.Rounded.Warning,
-                contentDescription = null,
-                tint = domainColors.onWarningContainer,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                message,
-                style = MaterialTheme.typography.bodySmall,
-                color = domainColors.onWarningContainer,
-                modifier = Modifier.weight(1f),
-            )
-            if (singleActionInline) {
-                InfinityButton(
-                    text = stringResource(Res.string.chat_draft_budget_switch_model),
-                    onClick = onSwitchModel,
-                    variant = InfinityButtonVariant.AccentSurface,
-                    size = InfinityButtonSize.Compact,
-                    accentOverride = domainColors.warning,
-                    modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SWITCH_MODEL),
-                )
+            // 宽屏或单按钮正常字号放同一行右端；窄屏双按钮或大字号自动右对齐换到第二行，避免挤压正文。
+            val inlineActions = if (onTriggerSave == null) {
+                fontScale < 1.3f && maxWidth >= 280.dp
+            } else {
+                fontScale < 1.15f && maxWidth >= 460.dp
             }
-        }
-        val activeSaveFailure = saveFailure
-        if (activeSaveFailure != null) {
-            Text(
-                stringResource(draftDocumentSaveFailureText(activeSaveFailure)),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE_ERROR),
-            )
-        }
-        if (!singleActionInline) {
-            // 两个按钮或大字号下放得下时横排，否则整组竖排等宽，按钮文字保持单行。
-            InfinityButtonGroup {
-                if (onSaveDocument != null) {
-                    InfinityButton(
-                        onClick = click@{
-                            if (saving) return@click
-                            saving = true
-                            saveFailure = null
-                            scope.launch {
-                                try {
-                                    for (id in notice.flaggedDocumentIds) {
-                                        val result = onSaveDocument(id)
-                                        if (result is com.promenar.infinity.data.document.DocumentWorkspaceSaveResult.Failure) {
-                                            saveFailure = result.reason
-                                            break
-                                        }
-                                    }
-                                } finally {
-                                    saving = false
-                                }
-                            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = if (notice.kind == DraftBudgetNoticeKind.UNKNOWN_WINDOW) {
+                            Icons.AutoMirrored.Rounded.HelpOutline
+                        } else {
+                            Icons.Rounded.WarningAmber
                         },
-                        variant = InfinityButtonVariant.Primary,
-                        size = InfinityButtonSize.Compact,
-                        accentOverride = domainColors.warning,
-                        enabled = !saving,
-                        modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE),
-                    ) {
-                        if (saving) {
-                            InfinityCircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        text = message.keepCjkTailTogether(),
+                        style = InfinityTypography.bodySmall.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (inlineActions) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DraftBudgetActionButtons(
+                                saveLabel = saveLabel,
+                                switchModelLabel = switchModelLabel,
+                                saving = saving,
+                                onSave = onTriggerSave,
+                                onSwitchModel = onSwitchModel,
                             )
-                            Spacer(Modifier.width(6.dp))
                         }
-                        Text(
-                            stringResource(Res.string.chat_draft_budget_save),
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
-                InfinityButton(
-                    text = stringResource(Res.string.chat_draft_budget_switch_model),
-                    onClick = onSwitchModel,
-                    variant = InfinityButtonVariant.AccentSurface,
-                    size = InfinityButtonSize.Compact,
-                    accentOverride = domainColors.warning,
-                    modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SWITCH_MODEL),
-                )
+                val activeSaveFailure = saveFailure
+                if (activeSaveFailure != null) {
+                    Text(
+                        text = stringResource(draftDocumentSaveFailureText(activeSaveFailure)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (dark) domainColors.ragError else scheme.error,
+                        modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE_ERROR),
+                    )
+                }
+                if (!inlineActions) {
+                    val stackVertically = onTriggerSave != null && LocalDensity.current.fontScale >= 1.5f
+                    if (stackVertically) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            DraftBudgetActionButtons(
+                                saveLabel = saveLabel,
+                                switchModelLabel = switchModelLabel,
+                                saving = saving,
+                                onSave = onTriggerSave,
+                                onSwitchModel = onSwitchModel,
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DraftBudgetActionButtons(
+                                saveLabel = saveLabel,
+                                switchModelLabel = switchModelLabel,
+                                saving = saving,
+                                onSave = onTriggerSave,
+                                onSwitchModel = onSwitchModel,
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun DraftBudgetActionButtons(
+    saveLabel: String,
+    switchModelLabel: String,
+    saving: Boolean,
+    onSave: (() -> Unit)?,
+    onSwitchModel: () -> Unit,
+) {
+    if (onSave != null) {
+        DraftBudgetSaveStripButton(
+            text = saveLabel,
+            saving = saving,
+            onClick = onSave,
+            modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE),
+        )
+    }
+    InfinityStripActionButton(
+        text = switchModelLabel,
+        onClick = onSwitchModel,
+        emphasized = true,
+        modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SWITCH_MODEL),
+    )
+}
+
+/** 与 [InfinityStripActionButton] 完全同尺寸的存入工作区按钮，保存中原地切换加载指示器避免布局跳动。 */
+@Composable
+private fun DraftBudgetSaveStripButton(
+    text: String,
+    saving: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!saving) {
+        InfinityStripActionButton(
+            text = text,
+            onClick = onClick,
+            emphasized = false,
+            modifier = modifier,
+        )
+        return
+    }
+    InfinityButtonSurface(
+        onClick = onClick,
+        variant = InfinityButtonVariant.Subtle,
+        modifier = modifier,
+        enabled = false,
+        shape = InfinityShapeTokens.Small,
+        glintCornerRadius = 8.dp,
+        minHeight = 30.dp,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+    ) { contentColor ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            InfinityCircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 1.8.dp,
+                color = contentColor,
+            )
+            Text(
+                text = text,
+                style = InfinityTypography.labelMedium.copy(
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

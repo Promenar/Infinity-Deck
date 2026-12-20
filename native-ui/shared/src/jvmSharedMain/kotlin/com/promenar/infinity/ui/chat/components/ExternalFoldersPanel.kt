@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,13 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -182,6 +178,8 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ReportInfinityNoticeTopOffset
@@ -189,7 +187,6 @@ import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.breakableIdentifier
@@ -1431,7 +1428,7 @@ private fun ExternalMountBrowserPage(
     }
 }
 
-/** 面板顶部的提示条：出现与消失时纵向展开收起，读屏按礼貌级别播报。 */
+/** 面板顶部的提示条：出现与消失时纵向展开收起，统一使用低饱和微染状态条。 */
 @Composable
 private fun MountNoticeBanner(resource: StringResource?, error: Boolean = true) {
     val lastResource = remember { arrayOfNulls<StringResource>(1) }
@@ -1439,19 +1436,16 @@ private fun MountNoticeBanner(resource: StringResource?, error: Boolean = true) 
     AnimatedVisibility(visible = resource != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
         // 收起动画期间提示已清空，沿用最后一次的文案避免文字先消失。
         val shown = lastResource[0] ?: return@AnimatedVisibility
-        Text(
-            text = stringResource(shown),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = InfinitySpacing.XSmall)
-                .clip(InfinityShapeTokens.Medium)
-                .background(
-                    if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-                )
-                .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Medium)
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            color = if (error) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-            style = InfinityTypography.bodySmall,
+        val kind = when {
+            error -> InfinityStatusKind.Error
+            shown == Res.string.mount_imported -> InfinityStatusKind.Success
+            shown == Res.string.mount_source_changed -> InfinityStatusKind.Warning
+            else -> InfinityStatusKind.Info
+        }
+        InfinityStatusStrip(
+            kind = kind,
+            message = stringResource(shown),
+            modifier = Modifier.padding(vertical = InfinitySpacing.XSmall),
         )
     }
 }

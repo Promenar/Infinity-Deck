@@ -174,6 +174,8 @@ import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityInlineFailureStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
@@ -1359,8 +1361,8 @@ private fun TheaterStageRunStatusStrip(
 }
 
 /**
- * 时间线末尾的回合断点恢复行（对齐已确认原型 theater-reliability-v1）：
- * 随消息流自然滚动（绝不钉死底栏），保留已完成回复，提供有界「重试」与「忽略」操作。
+ * 时间线末尾的回合断点恢复条（对齐已确认原型 unified-failure-notice-v1）：
+ * 随消息流自然滚动（绝不钉死底栏），直接复用全站统一内联失败条单行紧凑模式，保留已完成回复与「重试 / 忽略」操作。
  */
 @Composable
 internal fun TheaterStageFailureRecoveryRow(
@@ -1370,13 +1372,7 @@ internal fun TheaterStageFailureRecoveryRow(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    val dark = domain.isDark
     val haptics = LocalInfinityHaptics.current
-    val accent = domain.ragError
-    val cardFill = if (dark) scheme.surfaceContainerLow else scheme.surfaceContainerLowest
-    val cardBorder = accent.copy(alpha = if (dark) 0.30f else 0.28f)
-    val shape = RoundedCornerShape(12.dp)
 
     val title = when (failure.stage) {
         StoryLiveStage.HOST_PLANNING -> stringResource(Res.string.theater_recovery_title_stage_host_planning)
@@ -1401,119 +1397,44 @@ internal fun TheaterStageFailureRecoveryRow(
     val retryLabel = stringResource(Res.string.theater_recovery_retry_action)
     val dismissCd = stringResource(Res.string.theater_recovery_dismiss_cd)
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        color = cardFill,
-        border = BorderStroke(0.75.dp, cardBorder),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 54.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(54.dp)
-                    .background(accent.copy(alpha = 0.85f)),
-            )
+    InfinityInlineFailureStrip(
+        icon = Icons.Rounded.ErrorOutline,
+        title = title,
+        detail = detail,
+        modifier = modifier,
+        inlineTrailingActions = {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ErrorOutline,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(18.dp),
+                InfinityStripActionButton(
+                    text = retryLabel,
+                    onClick = {
+                        haptics.perform(InfinityHapticEvent.SELECTION)
+                        onRetry()
+                    },
+                    emphasized = true,
+                    icon = Icons.Rounded.Refresh,
                 )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                InfinityIconButton(
+                    onClick = {
+                        haptics.perform(InfinityHapticEvent.SELECTION)
+                        onDismiss()
+                    },
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = dismissCd,
+                    accentOverride = scheme.onSurfaceVariant,
                 ) {
-                    Text(
-                        text = title,
-                        style = InfinityTypography.labelLarge,
-                        color = scheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
                     )
-                    Text(
-                        text = detail,
-                        style = InfinityTypography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = scheme.primary.copy(alpha = if (dark) 0.18f else 0.11f),
-                    border = BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.44f)),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClickLabel = retryLabel) {
-                            haptics.perform(InfinityHapticEvent.SELECTION)
-                            onRetry()
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .height(32.dp)
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = retryLabel,
-                            style = InfinityTypography.labelMedium,
-                            color = scheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLow,
-                    border = BorderStroke(
-                        0.65.dp,
-                        if (dark) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.55f),
-                    ),
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClickLabel = dismissCd) {
-                            haptics.perform(InfinityHapticEvent.SELECTION)
-                            onDismiss()
-                        }
-                        .semantics { contentDescription = dismissCd },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable

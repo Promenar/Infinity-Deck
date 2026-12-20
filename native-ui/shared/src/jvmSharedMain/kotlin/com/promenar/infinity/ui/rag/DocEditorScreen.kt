@@ -35,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
@@ -101,7 +100,6 @@ import com.promenar.infinity.resources.doc_editor_copy_local
 import com.promenar.infinity.resources.doc_editor_discard_confirm
 import com.promenar.infinity.resources.doc_editor_discard_description
 import com.promenar.infinity.resources.doc_editor_discard_title
-import com.promenar.infinity.resources.doc_editor_dismiss
 import com.promenar.infinity.resources.doc_editor_document_type
 import com.promenar.infinity.resources.doc_editor_edit
 import com.promenar.infinity.resources.doc_editor_editing
@@ -148,6 +146,10 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
@@ -312,20 +314,26 @@ fun DocEditorRouteContent(
     var confirmation by rememberSaveable(stateKey) {
         mutableStateOf<DocEditorConfirmation?>(null)
     }
+    val noticeController = LocalInfinityNoticeController.current
     val snackbarHostState = remember(stateKey) { SnackbarHostState() }
+    val activeNoticeIdState = remember(stateKey) { mutableStateOf<Long?>(null) }
     val savingFeedbackJobState = remember(stateKey) { mutableStateOf<Job?>(null) }
     val coroutineScope = rememberCoroutineScope()
     val savingBackFeedback = stringResource(Res.string.doc_editor_saving_back_feedback)
-    LaunchedEffect(stateKey, editorState.phase) {
+    LaunchedEffect(stateKey, editorState.phase, noticeController) {
         if (editorState.phase != DocEditorPhase.Saving) {
             savingFeedbackJobState.value?.cancel()
             savingFeedbackJobState.value = null
+            activeNoticeIdState.value?.let { noticeController?.dismiss(it) }
+            activeNoticeIdState.value = null
             snackbarHostState.currentSnackbarData?.dismiss()
         }
     }
-    DisposableEffect(stateKey, snackbarHostState) {
+    DisposableEffect(stateKey, snackbarHostState, noticeController) {
         onDispose {
             savingFeedbackJobState.value?.cancel()
+            activeNoticeIdState.value?.let { noticeController?.dismiss(it) }
+            activeNoticeIdState.value = null
             snackbarHostState.currentSnackbarData?.dismiss()
         }
     }
@@ -336,7 +344,12 @@ fun DocEditorRouteContent(
                 confirmation = DocEditorConfirmation.DiscardChanges
             }
             DocEditorBackDecision.StaySaving -> {
-                if (savingFeedbackJobState.value?.isActive != true) {
+                if (noticeController != null) {
+                    activeNoticeIdState.value = noticeController.show(
+                        severity = InfinityNoticeSeverity.INFO,
+                        message = savingBackFeedback,
+                    )
+                } else if (savingFeedbackJobState.value?.isActive != true) {
                     val feedbackJob = coroutineScope.launch(start = CoroutineStart.LAZY) {
                         try {
                             snackbarHostState.showSnackbar(savingBackFeedback)
@@ -424,7 +437,7 @@ fun DocEditorScreenContent(
         modifier = modifier.testTagCompat(UiTags.DOC_EDITOR_ROOT),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
-            if (snackbarHostState != null) {
+            if (snackbarHostState != null && LocalInfinityNoticeController.current == null) {
                 SnackbarHost(hostState = snackbarHostState)
             }
         },
@@ -1245,38 +1258,12 @@ private fun MetadataOnlyState(
     ) {
         DocumentIdentityReadOnly(editor)
         if (!editor.warningDismissed && editor.readonlyReason == DocEditorReadonlyReason.UnsupportedContent) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.errorContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = InfinitySpacing.Medium),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Rounded.Warning,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                    Spacer(Modifier.width(InfinitySpacing.Small))
-                    Text(
-                        text = stringResource(Res.string.doc_editor_unsupported_content_warning),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InfinityIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = stringResource(Res.string.doc_editor_dismiss),
-                        onClick = onDismissWarning,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier
-                            .size(InfinitySpacing.MinimumTouchTarget)
-                            .testTagCompat(UiTags.DOC_EDITOR_WARNING_DISMISS),
-                    )
-                }
-            }
+            InfinityStatusStrip(
+                kind = InfinityStatusKind.Warning,
+                message = stringResource(Res.string.doc_editor_unsupported_content_warning),
+                onDismiss = onDismissWarning,
+                dismissModifier = Modifier.testTagCompat(UiTags.DOC_EDITOR_WARNING_DISMISS),
+            )
         }
         StatePanel(
             icon = Icons.Rounded.Description,

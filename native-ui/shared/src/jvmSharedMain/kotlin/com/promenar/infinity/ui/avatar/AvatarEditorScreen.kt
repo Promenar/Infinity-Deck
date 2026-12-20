@@ -44,11 +44,12 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,9 +109,14 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeHost
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySlider
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.reportInfinityNoticeHeaderBottom
 import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
 import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -147,52 +153,61 @@ internal fun AvatarEditorContent(
     initiallyDragging: Boolean = false,
 ) {
     val ready = image != null && !saving
+    // 头像编辑器运行在独立 Activity 或全屏 Dialog 中，自建顶栏微光胶囊宿主并接管上游传入的 snackbarHostState 失败提示。
+    val editorNotice = remember { InfinityNoticeController() }
+    LaunchedEffect(snackbarHostState.currentSnackbarData) {
+        val pending = snackbarHostState.currentSnackbarData ?: return@LaunchedEffect
+        editorNotice.show(InfinityNoticeSeverity.ERROR, pending.visuals.message)
+        pending.dismiss()
+    }
     // 用 Surface 提供内容色；只铺背景色时图标与标题沿用默认黑色，深色主题下看不见。
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                EditorTopBar(saving = saving, doneEnabled = ready, onClose = actions.onClose, onDone = actions.onDone)
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        val side = if (maxWidth < ViewportMaxSide) maxWidth else ViewportMaxSide
-                        CropViewport(
-                            image = image,
-                            state = state,
-                            enabled = ready,
-                            onChange = actions.onChange,
-                            initiallyDragging = initiallyDragging,
-                            modifier = Modifier.size(side).align(Alignment.Center),
-                        )
+        CompositionLocalProvider(LocalInfinityNoticeController provides editorNotice) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxWidth().reportInfinityNoticeHeaderBottom()) {
+                        EditorTopBar(saving = saving, doneEnabled = ready, onClose = actions.onClose, onDone = actions.onDone)
                     }
-                    Text(
-                        text = stringResource(Res.string.avatar_editor_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 24.dp),
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            val side = if (maxWidth < ViewportMaxSide) maxWidth else ViewportMaxSide
+                            CropViewport(
+                                image = image,
+                                state = state,
+                                enabled = ready,
+                                onChange = actions.onChange,
+                                initiallyDragging = initiallyDragging,
+                                modifier = Modifier.size(side).align(Alignment.Center),
+                            )
+                        }
+                        Text(
+                            text = stringResource(Res.string.avatar_editor_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                        Spacer(Modifier.size(16.dp))
+                        PreviewRow(image = image, state = state)
+                        Spacer(Modifier.size(12.dp))
+                        ZoomRow(image = image, state = state, enabled = ready, onChange = actions.onChange)
+                    }
+                    ToolRow(
+                        enabled = ready,
+                        onChange = actions.onChange,
+                        onReplace = actions.onReplace,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     )
-                    Spacer(Modifier.size(16.dp))
-                    PreviewRow(image = image, state = state)
-                    Spacer(Modifier.size(12.dp))
-                    ZoomRow(image = image, state = state, enabled = ready, onChange = actions.onChange)
                 }
-                ToolRow(
-                    enabled = ready,
-                    onChange = actions.onChange,
-                    onReplace = actions.onReplace,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                InfinityNoticeHost(
+                    controller = editorNotice,
+                    backdrop = null,
+                    respectStatusBarInset = false,
                 )
             }
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(bottom = 96.dp),
-            )
         }
     }
 }

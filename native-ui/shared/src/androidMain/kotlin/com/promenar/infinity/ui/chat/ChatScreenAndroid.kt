@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.Dp
 import com.promenar.infinity.background.schedule.canScheduleExact
 import com.promenar.infinity.data.generation.TailnetWaitState
 import com.promenar.infinity.domain.generation.GenerationPhase
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.pet.PetOverlay
 import com.promenar.infinity.ui.pet.petLineData
 
@@ -35,8 +37,15 @@ internal actual fun rememberCanScheduleExact(): Boolean {
 @Composable
 internal actual fun rememberChatPlatformToastFallback(): (String) -> Unit {
     val context = LocalContext.current
-    return remember(context) {
-        { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+    val noticeController = LocalInfinityNoticeController.current
+    return remember(context, noticeController) {
+        { message ->
+            if (noticeController != null) {
+                noticeController.show(InfinityNoticeSeverity.INFO, message)
+            } else {
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }
 

@@ -237,6 +237,9 @@ import com.promenar.infinity.ui.common.InfinityPropertyValueAligned
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.InfinityTextField
@@ -1858,36 +1861,28 @@ private class LatestValue<T : Any> {
     var value: T? = null
 }
 
-/** 窄屏正文上方的提示条：左侧状态文字，右侧对应动作；索引失败用 errorContainer 配色。 */
+/** 窄屏正文上方的提示条：统一使用低饱和微染状态条与紧凑操作按钮。 */
 @Composable
 private fun DocumentAttentionBar(attention: DocumentAttention, enabled: Boolean, onAction: () -> Unit, modifier: Modifier = Modifier) {
-    val failed = attention == DocumentAttention.INDEX_FAILED
-    val container = if (failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
-    val content = if (failed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = container,
-        contentColor = content,
-        modifier = modifier.fillMaxWidth().testTag("library_doc_attention"),
-    ) {
-        Row(
-            Modifier
-                .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                .padding(start = InfinitySpacing.Large, end = InfinitySpacing.XSmall, top = InfinitySpacing.XSmall, bottom = InfinitySpacing.XSmall),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        ) {
-            Text(stringResource(documentAttentionText(attention)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            InfinityPillButton(
+    val kind = when (attention) {
+        DocumentAttention.INDEX_FAILED -> InfinityStatusKind.Error
+        DocumentAttention.STALE -> InfinityStatusKind.Warning
+        DocumentAttention.GRAPH_CONFIRM -> InfinityStatusKind.Info
+    }
+    InfinityStatusStrip(
+        kind = kind,
+        message = stringResource(documentAttentionText(attention)),
+        modifier = modifier.testTag("library_doc_attention"),
+        action = {
+            InfinityStripActionButton(
                 text = stringResource(documentAttentionAction(attention)),
                 onClick = onAction,
+                emphasized = attention == DocumentAttention.INDEX_FAILED,
                 enabled = enabled,
-                tone = if (failed) InfinityPillTone.DESTRUCTIVE else InfinityPillTone.NEUTRAL,
-                compact = true,
                 modifier = Modifier.testTag("library_doc_attention_action"),
             )
-        }
-    }
+        },
+    )
 }
 
 private fun documentAttentionText(attention: DocumentAttention): StringResource = when (attention) {

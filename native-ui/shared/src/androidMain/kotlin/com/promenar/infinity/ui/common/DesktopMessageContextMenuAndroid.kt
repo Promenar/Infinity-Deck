@@ -7,3 +7,11 @@ import androidx.compose.ui.Modifier
 internal actual fun Modifier.desktopMessageContextMenu(
     actions: DesktopMessageContextMenuActions?,
 ): Modifier = this
+
+@Composable
+internal actual fun Modifier.desktopEditablePasteContextMenu(
+    enabled: Boolean,
+    allowImages: Boolean,
+    onPasteImages: ((List<com.promenar.infinity.ui.chat.PlatformChatUri>) -> Unit)?,
+    onPasteText: (String) -> Unit,
+): Modifier = this

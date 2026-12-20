@@ -2,10 +2,16 @@ package com.promenar.infinity.ui.hub
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -16,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +66,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** 冲突提示条：琥珀色底，说明在上，操作按钮在下；按钮文字单行，放不下时整组竖排。 */
+/** 冲突提示条：低饱和警示微染底 + 0.75dp 发丝线描边，说明在上，操作按钮在下；按钮文字单行，放不下时整组竖排。 */
 @Composable
 internal fun AgentConflictBanner(
     message: String,
@@ -67,10 +74,16 @@ internal fun AgentConflictBanner(
     details: @Composable () -> Unit = {},
     actions: @Composable () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    val accent = domain.warning
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Field,
-        color = MaterialTheme.infinityDomainColors.warningContainer,
+        shape = InfinityShapeTokens.Medium,
+        color = accent.copy(alpha = if (dark) 0.11f else 0.07f),
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.75.dp, accent.copy(alpha = if (dark) 0.28f else 0.24f)),
     ) {
         Column(
             Modifier
@@ -78,11 +91,23 @@ internal fun AgentConflictBanner(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium.forReading(),
-                color = MaterialTheme.infinityDomainColors.onWarningContainer,
-            )
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.padding(top = 2.dp).size(17.dp),
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium.forReading(),
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             details()
             // 三个操作是同级的替代方案，竖排时保持原顺序。
             InfinityPillRow(Modifier.fillMaxWidth(), stackedSpacing = 8.dp, reverseWhenStacked = false) { actions() }
@@ -109,13 +134,13 @@ internal fun AgentFieldConflictBanner(
                     Text(
                         text = stringResource(Res.string.agent_edit_conflict_mine, local(field)),
                         style = MaterialTheme.typography.bodySmall.forReading(),
-                        color = MaterialTheme.infinityDomainColors.onWarningContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         text = stringResource(Res.string.agent_edit_conflict_theirs, agentFieldDisplay(field, conflict.remote)),
                         style = MaterialTheme.typography.bodySmall.forReading(),
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.infinityDomainColors.onWarningContainer,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
@@ -175,7 +200,7 @@ internal fun AgentPromptConflictBanner(
                                 Text(
                                     text = stringResource(Res.string.agent_edit_conflict_diff_caption),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.infinityDomainColors.onWarningContainer,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 FileDiffView(
                                     oldText = handle.text,

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -18,7 +17,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -38,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -97,13 +94,11 @@ import com.promenar.infinity.resources.keychain_value_missing
 import com.promenar.infinity.resources.keychain_value_vertex
 import com.promenar.infinity.ui.chat.rememberSecretAuthenticator
 import com.promenar.infinity.ui.chat.rememberSensitiveClipboardCopy
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
-import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPropertyRow
@@ -114,6 +109,10 @@ import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.settings.GitCredentialSettingsViewModel
 import com.promenar.infinity.ui.settings.openGitHubVerification
@@ -174,6 +173,7 @@ fun KeychainEntryScreen(
     val item = items?.firstOrNull { it.ref == ref }
     val usage by remember(ref) { viewModel.usage(ref) }.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
+    val noticeController = LocalInfinityNoticeController.current
     val snackbar = remember { SnackbarHostState() }
     val authenticator = rememberSecretAuthenticator()
     // 显示中的值：分量引用 → 字符数组；隐藏、到期、离开页面或切到后台时清零。
@@ -188,7 +188,13 @@ fun KeychainEntryScreen(
         revealed = emptyMap()
         secondsLeft = 0
     }
-    fun notify(message: String) { scope.launch { snackbar.showSnackbar(message) } }
+    fun notify(message: String, severity: InfinityNoticeSeverity = InfinityNoticeSeverity.SUCCESS) {
+        if (noticeController != null) {
+            noticeController.show(severity, message)
+        } else {
+            scope.launch { snackbar.showSnackbar(message) }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -246,13 +252,13 @@ fun KeychainEntryScreen(
                     authenticator.authenticate(revealSubtitle, onSuccess = {
                         scope.launch {
                             val chars = viewModel.readValue(item.ref, valueRef, KeychainAction.REVEAL)
-                            if (chars == null) notify(missing) else {
+                            if (chars == null) notify(missing, InfinityNoticeSeverity.ERROR) else {
                                 revealed[valueRef]?.fill('\u0000')
                                 revealed = revealed + (valueRef to chars)
                                 secondsLeft = KEYCHAIN_REVEAL_SECONDS
                             }
                         }
-                    }, onError = ::notify)
+                    }, onError = { notify(it, InfinityNoticeSeverity.ERROR) })
                 },
                 onHide = ::hideAll,
                 onCopy = { valueRef ->
@@ -260,17 +266,17 @@ fun KeychainEntryScreen(
                     if (shown != null) {
                         copySensitive(item.name, shown)
                         scope.launch { viewModel.recordUsage(item.ref, KeychainAction.COPY) }
-                        notify(copied)
+                        notify(copied, InfinityNoticeSeverity.SUCCESS)
                     } else {
                         authenticator.authenticate(copySubtitle, onSuccess = {
                             scope.launch {
                                 val chars = viewModel.readValue(item.ref, valueRef, KeychainAction.COPY)
-                                if (chars == null) notify(missing) else {
+                                if (chars == null) notify(missing, InfinityNoticeSeverity.ERROR) else {
                                     try { copySensitive(item.name, chars) } finally { chars.fill('\u0000') }
-                                    notify(copied)
+                                    notify(copied, InfinityNoticeSeverity.SUCCESS)
                                 }
                             }
-                        }, onError = ::notify)
+                        }, onError = { notify(it, InfinityNoticeSeverity.ERROR) })
                     }
                 },
                 onEdit = { onEdit(item.ref) },
@@ -280,8 +286,10 @@ fun KeychainEntryScreen(
                 onOpenSettings = onOpenSettings,
             ),
         )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
-            InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.SUCCESS))
+        if (noticeController == null) {
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
+                InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.SUCCESS))
+            }
         }
     }
 
@@ -298,12 +306,15 @@ fun KeychainEntryScreen(
                 val host = item.gitHost()
                 if (host != null) {
                     gitViewModel.delete(host)
-                    notify(deletedMessage)
+                    notify(deletedMessage, InfinityNoticeSeverity.SUCCESS)
                 } else scope.launch {
                     when (val result = viewModel.delete(item.ref)) {
-                        KeychainDeleteResult.Deleted, KeychainDeleteResult.NotFound -> notify(deletedMessage)
-                        is KeychainDeleteResult.InUse -> notify(inUseTemplate.replace("%s", result.hosts.joinToString("、") { it.alias }))
-                        null -> notify(deleteFailed)
+                        KeychainDeleteResult.Deleted, KeychainDeleteResult.NotFound -> notify(deletedMessage, InfinityNoticeSeverity.SUCCESS)
+                        is KeychainDeleteResult.InUse -> notify(
+                            inUseTemplate.replace("%s", result.hosts.joinToString("、") { it.alias }),
+                            InfinityNoticeSeverity.WARNING,
+                        )
+                        null -> notify(deleteFailed, InfinityNoticeSeverity.ERROR)
                     }
                 }
             },
@@ -432,31 +443,21 @@ private fun KeychainDetailActionsMenu(item: KeychainItem, actions: KeychainDetai
 
 @Composable
 private fun KeychainGitRejectedBanner(item: KeychainItem, actions: KeychainDetailActions) {
-    val warning = MaterialTheme.infinityDomainColors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = InfinitySpacing.SectionGap)
-            .background(warning.warningContainer, InfinityShapeTokens.Large)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-    ) {
-        Icon(Icons.Rounded.Warning, contentDescription = null, tint = warning.warning)
-        Text(
-            stringResource(if (item.gitFromGitHubLogin) Res.string.keychain_sub_git_rejected_login else Res.string.keychain_sub_git_rejected_token),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        InfinityButton(
-            text = stringResource(if (item.gitFromGitHubLogin) Res.string.keychain_relogin else Res.string.keychain_replace_token),
-            onClick = if (item.gitFromGitHubLogin) actions.onReloginGitHub else actions.onReplaceToken,
-            variant = InfinityButtonVariant.Primary,
-            size = InfinityButtonSize.Compact,
-            modifier = Modifier.testTag("keychain_git_fix"),
-        )
-    }
+    InfinityStatusStrip(
+        kind = InfinityStatusKind.Warning,
+        message = stringResource(
+            if (item.gitFromGitHubLogin) Res.string.keychain_sub_git_rejected_login else Res.string.keychain_sub_git_rejected_token,
+        ),
+        modifier = Modifier.padding(bottom = InfinitySpacing.SectionGap),
+        action = {
+            InfinityStripActionButton(
+                text = stringResource(if (item.gitFromGitHubLogin) Res.string.keychain_relogin else Res.string.keychain_replace_token),
+                onClick = if (item.gitFromGitHubLogin) actions.onReloginGitHub else actions.onReplaceToken,
+                emphasized = true,
+                modifier = Modifier.testTag("keychain_git_fix"),
+            )
+        },
+    )
 }
 
 @Composable

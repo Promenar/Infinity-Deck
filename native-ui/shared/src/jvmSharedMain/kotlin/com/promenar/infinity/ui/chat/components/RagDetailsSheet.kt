@@ -44,6 +44,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,9 +99,15 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityModalSheet
+import com.promenar.infinity.ui.common.InfinityNoticeAction
+import com.promenar.infinity.ui.common.InfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeHost
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.ReportInfinityNoticeTopOffset
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -216,17 +223,28 @@ fun RagDetailsSheet(
     trace: RagRetrievalTrace? = null,
     knowledgeSearch: KnowledgeSearchDetails? = null,
 ) {
-    // 外框与内容同为 surfaceContainerLow，顶部拖动条一带不会露出另一层底色。
+    // 外框与内容同为 surfaceContainerLow，顶部拖动条一带不会露出另一层底色；独立弹层自建顶栏悬浮微光胶囊宿主。
+    val sheetNotice = remember { InfinityNoticeController() }
     InfinityModalSheet(onDismissRequest = onDismissRequest, height = InfinitySheetHeight.Large, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        RagDetailsSheetContent(
-            references = references.orEmpty(),
-            citations = citations.orEmpty(),
-            kgPaths = kgPaths.orEmpty(),
-            modifier = Modifier.weight(1f),
-            openLink = openLink,
-            trace = trace,
-            knowledgeSearch = knowledgeSearch,
-        )
+        CompositionLocalProvider(LocalInfinityNoticeController provides sheetNotice) {
+            ReportInfinityNoticeTopOffset(8.dp)
+            Box(Modifier.weight(1f)) {
+                RagDetailsSheetContent(
+                    references = references.orEmpty(),
+                    citations = citations.orEmpty(),
+                    kgPaths = kgPaths.orEmpty(),
+                    modifier = Modifier.fillMaxSize(),
+                    openLink = openLink,
+                    trace = trace,
+                    knowledgeSearch = knowledgeSearch,
+                )
+                InfinityNoticeHost(
+                    controller = sheetNotice,
+                    backdrop = null,
+                    respectStatusBarInset = false,
+                )
+            }
+        }
     }
 }
 
@@ -246,6 +264,7 @@ fun RagDetailsSheetContent(
     val tabs = RagDetailsTab.entries
     val uriHandler = LocalUriHandler.current
     val linkOpener = openLink ?: uriHandler::openUri
+    val noticeController = LocalInfinityNoticeController.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val failureMessage = stringResource(Res.string.rag_details_link_error)
@@ -258,12 +277,23 @@ fun RagDetailsSheetContent(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                val result = snackbarHostState.showSnackbar(
-                    message = failureMessage,
-                    actionLabel = retryLabel,
-                    withDismissAction = false,
-                )
-                if (result == SnackbarResult.ActionPerformed) requestOpen(url)
+                if (noticeController != null) {
+                    noticeController.show(
+                        severity = InfinityNoticeSeverity.ERROR,
+                        message = failureMessage,
+                        action = InfinityNoticeAction(
+                            label = retryLabel,
+                            onClick = { requestOpen(url) },
+                        ),
+                    )
+                } else {
+                    val result = snackbarHostState.showSnackbar(
+                        message = failureMessage,
+                        actionLabel = retryLabel,
+                        withDismissAction = false,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) requestOpen(url)
+                }
             }
         }
     }
@@ -274,23 +304,25 @@ fun RagDetailsSheetContent(
             .testTag(UiTags.RAG_DETAILS_ROOT),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                Snackbar(
-                    modifier = Modifier.testTag(UiTags.RAG_DETAILS_LINK_ERROR),
-                    action = {
-                        InfinityButton(
-                            text = data.visuals.actionLabel.orEmpty(),
-                            onClick = data::performAction,
-                            variant = InfinityButtonVariant.Subtle,
-                            size = InfinityButtonSize.Compact,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(UiTags.RAG_DETAILS_LINK_RETRY),
-                        )
-                    },
-                    dismissAction = null,
-                ) {
-                    Text(data.visuals.message)
+            if (noticeController == null) {
+                SnackbarHost(snackbarHostState) { data ->
+                    Snackbar(
+                        modifier = Modifier.testTag(UiTags.RAG_DETAILS_LINK_ERROR),
+                        action = {
+                            InfinityButton(
+                                text = data.visuals.actionLabel.orEmpty(),
+                                onClick = data::performAction,
+                                variant = InfinityButtonVariant.Subtle,
+                                size = InfinityButtonSize.Compact,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag(UiTags.RAG_DETAILS_LINK_RETRY),
+                            )
+                        },
+                        dismissAction = null,
+                    ) {
+                        Text(data.visuals.message)
+                    }
                 }
             }
         },

@@ -1148,19 +1148,22 @@ private fun ConsolidatedWarningStrip(warnings: List<String>) {
         return
     }
     var expanded by remember(warnings) { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    val accent = domain.warning
     Surface(
         shape = InfinityShapeTokens.Medium,
-        color = domain.warning.copy(alpha = 0.14f),
-        contentColor = domain.warning,
-        border = BorderStroke(0.8.dp, domain.warning.copy(alpha = 0.25f)),
+        color = accent.copy(alpha = if (dark) 0.11f else 0.07f),
+        contentColor = scheme.onSurface,
+        border = BorderStroke(0.75.dp, accent.copy(alpha = if (dark) 0.28f else 0.24f)),
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(InfinityMotion.contentSizeSpec())
             .clickable(role = Role.Button) { expanded = !expanded },
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -1168,22 +1171,24 @@ private fun ConsolidatedWarningStrip(warnings: List<String>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
                 Text(
                     text = if (expanded) warnings.first() else "${warnings.first()} (+${warnings.size - 1})",
                     style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
             }
             if (expanded) {
                 warnings.drop(1).forEach { extra ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 26.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 25.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
@@ -1191,11 +1196,12 @@ private fun ConsolidatedWarningStrip(warnings: List<String>) {
                             modifier = Modifier
                                 .padding(top = 7.dp)
                                 .size(4.dp)
-                                .background(domain.onWarningContainer.copy(alpha = 0.7f), CircleShape),
+                                .background(accent.copy(alpha = 0.7f), CircleShape),
                         )
                         Text(
                             text = extra,
                             style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -1207,23 +1213,16 @@ private fun ConsolidatedWarningStrip(warnings: List<String>) {
 
 @Composable
 private fun ReviewWarningBanner(warning: String, onReview: () -> Unit) {
-    val domain = MaterialTheme.infinityDomainColors
-    Surface(
-        shape = InfinityShapeTokens.Field,
-        color = domain.warningContainer,
-        border = BorderStroke(0.8.dp, domain.onWarningContainer.copy(alpha = 0.25f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp), tint = domain.onWarningContainer)
-            Text(warning, style = MaterialTheme.typography.bodySmall, color = domain.onWarningContainer, modifier = Modifier.weight(1f))
-            InfinityPillButton(stringResource(Res.string.p2_go_review), onClick = onReview, tone = InfinityPillTone.NEUTRAL, compact = true)
-        }
-    }
+    InfinityStatusStrip(
+        kind = InfinityStatusKind.Warning,
+        message = warning,
+        action = {
+            InfinityStripActionButton(
+                text = stringResource(Res.string.p2_go_review),
+                onClick = onReview,
+            )
+        },
+    )
 }
 
 private fun GenerationMode.toShotMode(): ShotMode? = when (this) {

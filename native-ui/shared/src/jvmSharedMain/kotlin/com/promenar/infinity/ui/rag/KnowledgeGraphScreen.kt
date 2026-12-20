@@ -2,10 +2,8 @@ package com.promenar.infinity.ui.rag
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,7 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -88,6 +85,9 @@ import com.promenar.infinity.ui.common.InfinityPageSearch
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.common.ProvideGroupedPress
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.rag.canvas.GraphPhysicsSimulator
@@ -327,28 +327,19 @@ fun KnowledgeGraphScreen(
                 )
             }
             AnimatedVisibility(visible = loadError != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.XSmall)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.Small),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(kgLoadErrorMessageResource(graphState.isStale)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InfinityIconButton(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(Res.string.shared_btn_retry),
-                        onClick = viewModel::retryLoad,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
+                InfinityStatusStrip(
+                    kind = InfinityStatusKind.Error,
+                    message = stringResource(kgLoadErrorMessageResource(graphState.isStale)),
+                    modifier = Modifier.padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.XSmall),
+                    action = {
+                        InfinityStripActionButton(
+                            text = stringResource(Res.string.shared_btn_retry),
+                            onClick = viewModel::retryLoad,
+                            emphasized = true,
+                            icon = Icons.Rounded.Refresh,
+                        )
+                    },
+                )
             }
             Box(
                 modifier = Modifier

@@ -84,6 +84,8 @@ import com.promenar.infinity.resources.ltm_title
 import com.promenar.infinity.resources.ltm_undo
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityModalSheet
+import com.promenar.infinity.ui.common.InfinityNoticeAction
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPageSearch
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -96,6 +98,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -145,22 +148,39 @@ fun LongTermMemoryScreen(
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val noticeController = LocalInfinityNoticeController.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     val deletedMessage = stringResource(Res.string.ltm_deleted)
     val undoLabel = stringResource(Res.string.ltm_undo)
     val saveFailed = stringResource(Res.string.ltm_save_failed)
-    LaunchedEffect(notice) {
+    LaunchedEffect(notice, noticeController) {
         when (val current = notice) {
             is LongTermMemoryNotice.Deleted -> {
                 viewModel.consumeNotice()
-                val result = snackbar.showSnackbar(deletedMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long)
-                if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete(current.memory)
+                if (noticeController != null) {
+                    noticeController.show(
+                        severity = InfinityNoticeSeverity.INFO,
+                        message = deletedMessage,
+                        action = InfinityNoticeAction(
+                            label = undoLabel,
+                            onClick = { viewModel.undoDelete(current.memory) },
+                        ),
+                    )
+                } else {
+                    val result = snackbar.showSnackbar(deletedMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long)
+                    if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete(current.memory)
+                }
             }
             is LongTermMemoryNotice.SaveFailed -> {
                 viewModel.consumeNotice()
-                snackbar.showSnackbar(current.message.ifBlank { saveFailed })
+                val text = current.message.ifBlank { saveFailed }
+                if (noticeController != null) {
+                    noticeController.show(InfinityNoticeSeverity.ERROR, text)
+                } else {
+                    snackbar.showSnackbar(text)
+                }
             }
             null -> Unit
         }
@@ -196,7 +216,9 @@ fun LongTermMemoryScreen(
                 onOpen = { editingId = it.id },
                 contentPadding = padding,
             )
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+            if (noticeController == null) {
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+            }
         }
     }
 

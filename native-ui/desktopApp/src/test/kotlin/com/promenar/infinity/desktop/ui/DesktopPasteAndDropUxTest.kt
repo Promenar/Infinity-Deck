@@ -1,0 +1,246 @@
+package com.promenar.infinity.desktop.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.desktop.DesktopVerificationSeeder
+import com.promenar.infinity.desktop.dragdrop.DesktopWindowDropTarget
+import com.promenar.infinity.desktop.dragdrop.desktopWindowDragAndDropBridge
+import com.promenar.infinity.ui.common.DesktopDropPreview
+import com.promenar.infinity.ui.common.DesktopDropRegistry
+import com.promenar.infinity.ui.common.LocalDesktopDropRegistry
+import com.promenar.infinity.ui.common.RegisterDesktopDropTarget
+import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityTheme
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
+import java.awt.EventQueue
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
+import java.awt.image.BufferedImage
+import java.io.File
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
+class DesktopPasteAndDropUxTest {
+    @TempDir
+    lateinit var temp: File
+
+    @Test
+    fun `真实桌面会话输入框右键粘贴系统剪贴板文本可正确写入输入框`() {
+        if (java.awt.GraphicsEnvironment.isHeadless()) return
+        withRestoredClipboard(StringSelection("系统剪贴板右键粘贴实测文本")) {
+            DesktopVerificationSeeder.seedAndRun(temp) { graph, seed ->
+                var state by mutableStateOf(DesktopRootUiState())
+                val scene = onUi {
+                    ImageComposeScene(width = 1440, height = 900, density = Density(1f)) {
+                        CompositionLocalProvider(LocalDesktopReduceMotion provides true) {
+                            DesktopAppRoot(
+                                graph = graph,
+                                uiState = state,
+                                onUiStateChange = { state = it },
+                                bypassOnboarding = true,
+                                initialSessionId = seed.primarySessionId,
+                            )
+                        }
+                    }
+                }
+                try {
+                    val inputNode = awaitTaggedNode(scene, UiTags.CHAT_INPUT)
+                    rightClickAndClickPaste(scene, inputNode.boundsInRoot.center)
+                    val updated = awaitNode(scene, "粘贴后的输入文本") { node ->
+                        node.config.getOrNull(SemanticsProperties.TestTag) == UiTags.CHAT_INPUT &&
+                            node.config.getOrNull(SemanticsProperties.EditableText)?.text?.contains("系统剪贴板右键粘贴实测文本") == true
+                    }
+                    assertThat(updated.config.getOrNull(SemanticsProperties.EditableText)?.text)
+                        .contains("系统剪贴板右键粘贴实测文本")
+                } finally {
+                    onUi { scene.close() }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `真实桌面会话输入框右键粘贴系统剪贴板截图时粘贴保持可用并附加图片`() {
+        if (java.awt.GraphicsEnvironment.isHeadless()) return
+        val screenshot = BufferedImage(48, 36, BufferedImage.TYPE_INT_ARGB)
+        val imageTransferable = object : Transferable {
+            override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(DataFlavor.imageFlavor)
+            override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor.equals(DataFlavor.imageFlavor)
+            override fun getTransferData(flavor: DataFlavor): Any {
+                if (!isDataFlavorSupported(flavor)) throw UnsupportedFlavorException(flavor)
+                return screenshot
+            }
+        }
+        withRestoredClipboard(imageTransferable) {
+            DesktopVerificationSeeder.seedAndRun(temp) { graph, seed ->
+                var state by mutableStateOf(DesktopRootUiState())
+                val scene = onUi {
+                    ImageComposeScene(width = 1440, height = 900, density = Density(1f)) {
+                        CompositionLocalProvider(LocalDesktopReduceMotion provides true) {
+                            DesktopAppRoot(
+                                graph = graph,
+                                uiState = state,
+                                onUiStateChange = { state = it },
+                                bypassOnboarding = true,
+                                initialSessionId = seed.primarySessionId,
+                            )
+                        }
+                    }
+                }
+                try {
+                    val inputNode = awaitTaggedNode(scene, UiTags.CHAT_INPUT)
+                    rightClickAndClickPaste(scene, inputNode.boundsInRoot.center)
+                    // 粘贴图片成功后输入框上方出现附件缩略图角标。
+                    val badge = awaitNode(scene, "图片粘贴后的附件缩略图") { node ->
+                        node.config.getOrNull(SemanticsProperties.TestTag) == UiTags.chatImageAnnotationBadge(0)
+                    }
+                    assertThat(badge).isNotNull()
+                } finally {
+                    onUi { scene.close() }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `Compose根容器拖放桥接挂载到真实桌面根布局后正确路由拖放注册表`() {
+        val registry = DesktopDropRegistry()
+        var lastPreview: DesktopDropPreview? = null
+        var dropped: List<File> = emptyList()
+        val scene = onUi {
+            ImageComposeScene(width = 480, height = 320, density = Density(1f)) {
+                InfinityTheme {
+                    CompositionLocalProvider(LocalDesktopDropRegistry provides registry) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .desktopWindowDragAndDropBridge(registry),
+                        ) {
+                            RegisterDesktopDropTarget(
+                                enabled = true,
+                                priority = 10,
+                                onDragChanged = { lastPreview = it },
+                                onDrop = { files ->
+                                    dropped = files
+                                    true
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            onUi { scene.render(System.nanoTime()).close() }
+            assertThat(registry.hasActiveTarget()).isTrue()
+            val sample = listOf(File("/tmp/cross-app-drop.png"))
+            registry.dispatchDragChanged(DesktopDropPreview(files = sample, hasImageFlavor = true))
+            assertThat(lastPreview?.files).isEqualTo(sample)
+            assertThat(registry.dispatchDrop(sample)).isTrue()
+            assertThat(dropped).isEqualTo(sample)
+            assertThat(lastPreview).isNull()
+        } finally {
+            onUi { scene.close() }
+        }
+    }
+
+    private fun rightClickAndClickPaste(scene: ImageComposeScene, position: Offset) {
+        onUi {
+            scene.render(System.nanoTime()).close()
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Press,
+                position = position,
+                buttons = PointerButtons(isSecondaryPressed = true),
+                button = PointerButton.Secondary,
+            )
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Release,
+                position = position,
+                buttons = PointerButtons(),
+                button = PointerButton.Secondary,
+            )
+            scene.render(System.nanoTime()).close()
+        }
+        val menuNode = awaitTaggedNode(scene, "desktop_text_context_menu")
+        val clickablePaste = onUi {
+            collectNodes(menuNode).firstOrNull { node ->
+                node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                    collectNodes(node).any { child ->
+                        child.config.getOrNull(SemanticsProperties.Text).orEmpty().any {
+                            it.text == "粘贴" || it.text.equals("Paste", ignoreCase = true)
+                        }
+                    }
+            }
+        }
+        assertThat(clickablePaste).isNotNull()
+        assertThat(clickablePaste!!.config.getOrNull(SemanticsProperties.Disabled)).isNull()
+        onUi {
+            check(clickablePaste.config[SemanticsActions.OnClick].action?.invoke() == true)
+            scene.render(System.nanoTime()).close()
+        }
+    }
+
+    private fun collectNodes(node: SemanticsNode): Sequence<SemanticsNode> = sequence {
+        yield(node)
+        node.children.forEach { yieldAll(collectNodes(it)) }
+    }
+
+    private fun findNode(scene: ImageComposeScene, matches: (SemanticsNode) -> Boolean): SemanticsNode? = onUi {
+        scene.render(System.nanoTime()).close()
+        scene.semanticsOwners.asSequence().flatMap { collectNodes(it.unmergedRootSemanticsNode) }.firstOrNull(matches)
+    }
+
+    private fun awaitNode(scene: ImageComposeScene, description: String, matches: (SemanticsNode) -> Boolean): SemanticsNode {
+        val deadline = System.nanoTime() + 12_000_000_000L
+        do {
+            val found = findNode(scene, matches)
+            if (found != null) return found
+            Thread.sleep(20)
+        } while (System.nanoTime() < deadline)
+        error("未找到$description")
+    }
+
+    private fun awaitTaggedNode(scene: ImageComposeScene, tag: String): SemanticsNode =
+        awaitNode(scene, tag) { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+
+    private fun withRestoredClipboard(replacement: Transferable, block: () -> Unit) {
+        val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+        val previous = runCatching { clipboard.getContents(null) }.getOrNull()
+        clipboard.setContents(replacement, null)
+        try {
+            block()
+        } finally {
+            if (previous != null) {
+                runCatching { clipboard.setContents(previous, null) }
+            }
+        }
+    }
+
+    private fun <T> onUi(action: () -> T): T {
+        var result: Result<T>? = null
+        EventQueue.invokeAndWait { result = runCatching(action) }
+        return result!!.getOrThrow()
+    }
+}

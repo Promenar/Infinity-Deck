@@ -12,6 +12,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import com.promenar.infinity.R
 import com.promenar.infinity.data.artifact.ArtifactFileSnapshot
+import com.promenar.infinity.ui.common.InfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.document.external.excludingOwnViewer
 import com.promenar.infinity.ui.media.MediaFileActions
 import java.io.File
@@ -23,13 +26,18 @@ import kotlinx.coroutines.withContext
 @Composable
 internal actual fun rememberPlatformOpenArtifactExternally(): suspend (ArtifactFileSnapshot) -> Unit {
     val context = LocalContext.current
-    return remember(context) {
-        { snapshot -> openArtifactExternally(context, snapshot) }
+    val noticeController = LocalInfinityNoticeController.current
+    return remember(context, noticeController) {
+        { snapshot -> openArtifactExternally(context, snapshot, noticeController) }
     }
 }
 
-/** 复制到分享缓存目录（文件名用产物原名），再以只读 content URI 交给其它应用。 */
-internal suspend fun openArtifactExternally(context: Context, snapshot: ArtifactFileSnapshot) {
+/** 复制到分享缓存目录（文件名用产物原名），再以只读 content URI 交给其它应用；错误提示优先走顶部悬浮胶囊。 */
+internal suspend fun openArtifactExternally(
+    context: Context,
+    snapshot: ArtifactFileSnapshot,
+    noticeController: InfinityNoticeController? = null,
+) {
     val uri = try {
         withContext(Dispatchers.IO) {
             MediaFileActions.cleanupShareCache(context.cacheDir)
@@ -45,7 +53,12 @@ internal suspend fun openArtifactExternally(context: Context, snapshot: Artifact
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        Toast.makeText(context, R.string.artifact_file_load_error, Toast.LENGTH_SHORT).show()
+        val text = context.getString(R.string.artifact_file_load_error)
+        if (noticeController != null) {
+            noticeController.show(InfinityNoticeSeverity.ERROR, text)
+        } else {
+            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        }
         return
     }
     val mime = snapshot.summary.mimeType?.takeIf { it.contains('/') } ?: "application/octet-stream"
@@ -61,6 +74,11 @@ internal suspend fun openArtifactExternally(context: Context, snapshot: Artifact
             },
         )
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, R.string.artifact_no_app, Toast.LENGTH_SHORT).show()
+        val text = context.getString(R.string.artifact_no_app)
+        if (noticeController != null) {
+            noticeController.show(InfinityNoticeSeverity.WARNING, text)
+        } else {
+            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        }
     }
 }

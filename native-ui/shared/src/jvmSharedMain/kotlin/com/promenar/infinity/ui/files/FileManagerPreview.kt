@@ -445,13 +445,14 @@ private fun PreviewKnowledgeStatusStrip(knowledge: FileKnowledge, modifier: Modi
     val graphResource = knowledge.graph?.let(::graphStatusLabelResource)
     val graphLabel = if (graphResource != null) stringResource(graphResource) else null
     val graphExtracted = knowledge.graph == FileGraphState.EXTRACTED
+    val dark = MaterialTheme.infinityDomainColors.isDark
     val container = if (knowledge.state == KnowledgeIndexState.FAILED) {
-        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.error.copy(alpha = if (dark) 0.11f else 0.07f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
     val border = if (knowledge.state == KnowledgeIndexState.FAILED) {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+        MaterialTheme.colorScheme.error.copy(alpha = if (dark) 0.28f else 0.24f)
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     }

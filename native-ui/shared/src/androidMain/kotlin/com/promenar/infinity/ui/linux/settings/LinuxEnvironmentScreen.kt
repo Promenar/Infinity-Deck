@@ -1,6 +1,8 @@
 package com.promenar.infinity.ui.linux.settings
 
 import com.promenar.infinity.ui.theme.InfinityMonospace
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SdStorage
@@ -66,7 +70,7 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityDisclosureRow
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
@@ -74,8 +78,13 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.common.InfinityMetaLine
@@ -120,29 +129,34 @@ fun LinuxEnvironmentScreen(
     val viewModel: LinuxEnvironmentViewModel =
         viewModel(factory = LinuxEnvironmentViewModel.factory(context.applicationContext as android.app.Application))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val noticeController = LocalInfinityNoticeController.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         viewModel.ensureMirrorLatency()
         viewModel.refreshOptionalPackages()
     }
-    LaunchedEffect(state.notice) {
-        val message = when (val notice = state.notice) {
-            null -> return@LaunchedEffect
-            is LinuxEnvironmentNotice.CacheCleared -> resources.getString(
+    LaunchedEffect(state.notice, noticeController) {
+        val notice = state.notice ?: return@LaunchedEffect
+        val (severity, message) = when (notice) {
+            is LinuxEnvironmentNotice.CacheCleared -> InfinityNoticeSeverity.SUCCESS to resources.getString(
                 R.string.linux_storage_cleared,
                 android.text.format.Formatter.formatShortFileSize(context, notice.bytes),
             )
-            is LinuxEnvironmentNotice.Failed -> listOfNotNull(
+            is LinuxEnvironmentNotice.Failed -> InfinityNoticeSeverity.ERROR to listOfNotNull(
                 resources.getString(R.string.linux_operation_failed),
                 notice.detail?.takeIf(String::isNotBlank),
             ).joinToString(": ")
-            is LinuxEnvironmentNotice.PackageFailed -> listOfNotNull(
+            is LinuxEnvironmentNotice.PackageFailed -> InfinityNoticeSeverity.ERROR to listOfNotNull(
                 resources.getString(R.string.linux_packages_operation_failed, resources.getString(linuxPackageActionLabel(notice.failure.action))),
                 notice.failure.result?.failure?.let { resources.getString(linuxFailureText(it.code)) },
             ).joinToString(" ")
         }
         viewModel.consumeNotice()
-        snackbar.showSnackbar(message)
+        if (noticeController != null) {
+            noticeController.show(severity, message)
+        } else {
+            snackbar.showSnackbar(message)
+        }
     }
     InfinitySettingsPageLayout(
         title = stringResource(R.string.linux_title),
@@ -173,7 +187,9 @@ fun LinuxEnvironmentScreen(
                     onOpenSsh = onOpenSsh,
                 ),
             )
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            if (noticeController == null) {
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
 }
@@ -373,24 +389,11 @@ private fun LinuxInstallGuideContent(
 /** 警示说明块：命令的权限边界等需要用户知情的内容。 */
 @Composable
 internal fun LinuxCallout(text: String, modifier: Modifier = Modifier) {
-    Surface(
-        shape = InfinityShapeTokens.Large,
-        color = MaterialTheme.infinityDomainColors.warningContainer,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.padding(horizontal = InfinitySpacing.Large, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-        ) {
-            Icon(
-                Icons.Rounded.WarningAmber,
-                contentDescription = null,
-                tint = MaterialTheme.infinityDomainColors.onWarningContainer,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.infinityDomainColors.onWarningContainer)
-        }
-    }
+    InfinityStatusStrip(
+        kind = InfinityStatusKind.Warning,
+        message = text,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -504,26 +507,44 @@ internal fun LinuxOutputBox(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun LinuxFailureCard(failure: LinuxFailure) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Surface(shape = InfinityShapeTokens.Large, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Medium)) {
-            Text(
-                stringResource(linuxFailureText(failure.code)),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-            val detail = failure.detail?.takeIf(String::isNotBlank)
-            if (detail != null) {
-                InfinityDisclosureRow(
-                    text = stringResource(R.string.linux_failure_details),
-                    expanded = expanded,
-                    onClick = { expanded = !expanded },
-                )
-                if (expanded) {
+    val detail = failure.detail?.takeIf(String::isNotBlank)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+    ) {
+        InfinityStatusStrip(
+            kind = InfinityStatusKind.Error,
+            message = stringResource(linuxFailureText(failure.code)),
+            action = if (detail != null) {
+                {
+                    InfinityStripActionButton(
+                        text = stringResource(R.string.linux_failure_details),
+                        onClick = { expanded = !expanded },
+                        icon = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    )
+                }
+            } else {
+                null
+            },
+        )
+        if (detail != null) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = InfinityMotion.expandIn,
+                exit = InfinityMotion.shrinkOut,
+            ) {
+                Surface(
+                    shape = InfinityShapeTokens.Medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     SelectionContainer {
                         Text(
-                            detail,
+                            text = detail,
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = InfinitySpacing.Medium, vertical = 10.dp),
                         )
                     }
                 }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +97,7 @@ import com.promenar.infinity.resources.agent_prompt_history_row_empty
 import com.promenar.infinity.resources.common_model_picker_title
 import com.promenar.infinity.resources.settings_not_set
 import com.promenar.infinity.resources.settings_retrieval_agent_actions_section
+import com.promenar.infinity.resources.shared_btn_retry
 import com.promenar.infinity.resources.workspace_agent_default_none
 import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.chat.ChatReasoningControl
@@ -104,12 +106,16 @@ import com.promenar.infinity.ui.common.AgentAvatar
 import com.promenar.infinity.ui.common.EditorMode
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ModelPicker
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
@@ -119,7 +125,6 @@ import com.promenar.infinity.ui.common.params.samplingParamLayout
 import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.rememberLastNonNull
@@ -353,6 +358,7 @@ fun AgentEditScreen(
         },
     )
 
+    val noticeController = LocalInfinityNoticeController.current
     val snackbarHostState = remember { SnackbarHostState() }
     var snackbarIsError by remember { mutableStateOf(false) }
     val noticeText = when (notice) {
@@ -363,12 +369,16 @@ fun AgentEditScreen(
         AgentEditNotice.RESTORED -> stringResource(Res.string.agent_edit_notice_restored)
         null -> null
     }
-    LaunchedEffect(notice, showSystemPromptEditor, noticeText) {
+    LaunchedEffect(notice, showSystemPromptEditor, noticeText, noticeController) {
         if (!showSystemPromptEditor && notice != null && noticeText != null) {
             snackbarIsError = false
             viewModel.consumeNotice()
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(noticeText)
+            if (noticeController != null) {
+                noticeController.show(InfinityNoticeSeverity.SUCCESS, noticeText)
+            } else {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(noticeText)
+            }
         }
     }
 
@@ -398,31 +408,26 @@ fun AgentEditScreen(
                             exit = InfinityMotion.shrinkOut,
                         ) {
                             lastSaveError?.let { error ->
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(InfinityShapeTokens.Medium)
-                                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.2f))
-                                        .padding(12.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            when (error) {
-                                                AgentEditErrorCode.NOT_FOUND -> Res.string.agent_edit_error_load
-                                                AgentEditErrorCode.LOAD_FAILED -> Res.string.agent_edit_error_load
-                                                AgentEditErrorCode.SAVE_FAILED -> Res.string.agent_edit_error_save
-                                                AgentEditErrorCode.DELETE_FAILED -> Res.string.agent_edit_error_delete
-                                                AgentEditErrorCode.AVATAR_IMPORT_FAILED -> Res.string.agent_edit_error_avatar
-                                            },
-                                        ),
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    InfinityRetryButton(
-                                        onClick = viewModel::retryLastFailure,
-                                        modifier = Modifier.padding(top = 8.dp),
-                                    )
-                                }
+                                InfinityStatusStrip(
+                                    kind = InfinityStatusKind.Error,
+                                    message = stringResource(
+                                        when (error) {
+                                            AgentEditErrorCode.NOT_FOUND -> Res.string.agent_edit_error_load
+                                            AgentEditErrorCode.LOAD_FAILED -> Res.string.agent_edit_error_load
+                                            AgentEditErrorCode.SAVE_FAILED -> Res.string.agent_edit_error_save
+                                            AgentEditErrorCode.DELETE_FAILED -> Res.string.agent_edit_error_delete
+                                            AgentEditErrorCode.AVATAR_IMPORT_FAILED -> Res.string.agent_edit_error_avatar
+                                        },
+                                    ),
+                                    action = {
+                                        InfinityStripActionButton(
+                                            text = stringResource(Res.string.shared_btn_retry),
+                                            onClick = viewModel::retryLastFailure,
+                                            emphasized = true,
+                                            icon = Icons.Rounded.Refresh,
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
@@ -700,19 +705,21 @@ fun AgentEditScreen(
                 }
             }
         }
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Large),
-        ) { data ->
-            InfinitySnackbar(
-                InfinitySnackbarData(
-                    message = data.visuals.message,
-                    type = if (snackbarIsError) SnackbarType.ERROR else SnackbarType.SUCCESS,
-                ),
-            )
+        if (noticeController == null) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Large),
+            ) { data ->
+                InfinitySnackbar(
+                    InfinitySnackbarData(
+                        message = data.visuals.message,
+                        type = if (snackbarIsError) SnackbarType.ERROR else SnackbarType.SUCCESS,
+                    ),
+                )
+            }
         }
     }
 }

@@ -14,6 +14,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.139.0-beta] - 2026-12-20
+
+- **本地多模态推理历史图滑动窗口淘汰、真实 `n_ctx` 统一与原生预检恢复（Android + macOS 共享）**：
+  - **历史图片 FIFO 滑动窗口淘汰与工作区引用保留**：新增 `HistoricalImageWindow` 并扩展 `UserAttachmentModelContent`、`ChatGenerationContentStrategy` 与 `PreparedPromptBudgetGate`，本地多模态模型（`local::*`）在上下文窗口内保留近期历史图片，超限时按最早优先逐张移出视觉窗口（工具会话替换为可经 `view_media` 二次主动读取的 `[INFINITY_WORKSPACE_IMAGE ... path="..."]` 引用，纯会话或未落盘图替换为轻量文本占位，持久消息 `Message.userImages` 与界面展示原样保留）。
+  - **单事实源上下文容量统一与动态重载**：在 `LocalPlatformInference`（Android / macOS 双端硬件安全上限）与 `LocalInferenceEngine` 统一 `LocalModelOverride.contextLength`、硬件上限与 GGUF 训练上下文的夹紧计算，覆写变化时自动卸载重建主槽位并同步至 `LocalSessionModelBridge` 与预算门禁；补齐 `LocalInferenceEngine.ensureMainModelLoadedByNameLocked` 在无硬件/覆写配置下的边界保护。
+  - **原生精确预检、真实用量校准与逐张回退自动恢复**：升级 `native-lib.cpp`（兼容 `#if !defined(INFINITY_ENABLE_MTMD) || INFINITY_ENABLE_MTMD`）、`LlamaContext`、`LlamaCppBackend` 与 `LocalProtocol`，在清空 KV 缓存前调用 `mtmd_tokenize` / `mtmd_helper_get_n_tokens` / `mtmd_helper_get_n_pos`（含 M-RoPE 位置跨度与逐图视觉 token 统计）执行精确容量预检，通过 `nativeGetPromptResult` 回传结构化 `NativePromptStatus` 与真实视觉/输入用量并写入 `PromptUsageCalibration`；原生 `CONTEXT_OVERFLOW` 映射为 `GenerationFailureCode.CONTEXT_LIMIT`（`UPSTREAM`）驱动 `ContextLimitRecovery` 逐张淘汰最旧历史图后自动重试，同步补齐 ADB 脱敏诊断桥覆盖。
+- **macOS 桌面端输入框右键粘贴图片/文本与跨应用拖拽修复**：
+  - **共享剪贴板/拖拽提取与右键菜单原地粘贴图片/文本**：新增 `DesktopTransferableExtractor` 统一解析 `javaFileListFlavor`、`text/uri-list`（String/Reader/InputStream）、`application/x-java-url`、`file://` URI、Retina `MultiResolutionImage`、`image/*` 流与多味纯文本；在 `ComposerIslandShell` 通过外层祖先 `Modifier.desktopEditablePasteContextMenu` 拦截并原位升级右键「粘贴」（支持直接粘贴截图、图片、文件与文本，保留光标选区语义），同时修复全站桌面 `BasicTextField` 剪贴板实时可用状态判断。
+  - **全组件树跨应用拖拽恢复**：移除 `DesktopWindowDropTarget` `depth >= 3` 遍历截断并递归挂载 `ContainerListener` 与窗口可见重挂，放宽 `ACTION_COPY_OR_MOVE | ACTION_LINK` 动作协商，并在 `DesktopAppEnvironment` 根容器挂载 Compose 原生 `Modifier.desktopWindowDragAndDropBridge`；新增 `DesktopPasteAndDropUxTest` 端到端回归覆盖。
+- **全站非录音失败、警示与轻提示三层视觉收敛（Android + macOS，对照确认原型 `unified-failure-notice-v1`）**：
+  - **三层统一共享原语**：新增 `InfinityInlineFailureStrip`（左侧语义竖线 + 10%/6% 低饱和微染底 + 0.75dp 细描边 + 紧凑 `8dp` 圆角 `InfinityStripActionButton`）与整页失败态 `InfinityEmptyErrorState`；升级 `InfinityStatusStrip` 为 11%/7% 低饱和语义微染 + 0.75dp 描边 + `onSurface` 正文，收紧 `InfinityDisclosureRow.InfinityRetryButton` 为紧凑按钮。
+  - **全站失败卡片、高饱和砖块与私有轻提示清扫**：重构聊天 `PipelineBubble`（普通失败、空回复、Tailnet 失败、`RuntimeChangesNotice`）、剧场 `TheaterStageChrome` 失败恢复条与输入框 `DraftBudgetNoticeBar`，彻底退场臃肿圆角卡与半宽双大胶囊按钮；清扫 25 处高饱和实底 `errorContainer`/`warningContainer` 警示/报错横幅，并将 26 处私有底部 `SnackbarHost` 与非录音 Android `Toast` 收敛至根级微光胶囊 `LocalInfinityNoticeController`（独立 Dialog/BottomSheet 挂载局部 `InfinityNoticeHost` 防遮挡）；新增 `UnifiedFailureAndNoticeContractTest` 锁定契约并更新 21 类 44 张视觉审阅通过的截图基线及 9 条 Linux 覆盖清单。
+
 ## [0.138.2-beta] - 2026-12-20
 
 - **Android 首页搜索恢复顶栏单行原地展开、全局快速查找废除上滑面板与宪法第一性原理升级**：

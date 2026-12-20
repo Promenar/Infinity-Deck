@@ -167,15 +167,20 @@ class LocalInferenceEngine internal constructor(
     private suspend fun ensureMainModelLoadedByNameLocked(modelName: String): Result<Unit> {
         val targetName = modelName.substringAfter("::").trim()
         val current = _mainSlot.value
-        val config = defaultLoadConfig(SlotType.MAIN)
+        val baseConfig = defaultLoadConfig(SlotType.MAIN)
         if (current.isLoaded && (targetName.isBlank() || current.modelName.equals(targetName, ignoreCase = true))) {
             val path = current.modelPath ?: return Result.failure(IllegalStateException("主模型路径不可用"))
+            val overrideContext = onDemandContextOverrideResolver?.invoke(current.modelName)?.takeIf { it > 0 }
+            val config = if (mainHardwareProfile == null && overrideContext == null && current.requestedContextSize > 0) {
+                baseConfig.copy(contextSize = current.requestedContextSize)
+            } else baseConfig
             return ensureMainModelLoadedLocked(path, config)
         }
         val resolvedPath = targetName.takeIf(String::isNotBlank)?.let { onDemandModelPathResolver?.invoke(it) }
         if (resolvedPath != null) {
-            return ensureMainModelLoadedLocked(resolvedPath, config)
+            return ensureMainModelLoadedLocked(resolvedPath, baseConfig)
         }
+        if (current.isLoaded && onDemandModelPathResolver == null) return Result.success(Unit)
         return Result.failure(IllegalStateException("未找到可加载的本地模型：$targetName"))
     }
 

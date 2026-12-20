@@ -65,6 +65,7 @@ import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPageSearch
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -72,6 +73,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.settings.GitCredentialSettingsViewModel
 import com.promenar.infinity.ui.settings.openGitHubVerification
@@ -121,14 +123,15 @@ fun KeychainScreen(
     val viewModel: KeychainViewModel = viewModel(factory = keychainFactory)
     val gitViewModel: GitCredentialSettingsViewModel = viewModel(factory = gitFactory)
     val uiActions = LocalPlatformUiActions.current
+    val noticeController = LocalInfinityNoticeController.current
     val platformFeedback = rememberKeychainPlatformFeedback()
     val fallbackSnackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun notify(message: String) {
-        if (platformFeedback != null) {
-            platformFeedback(message)
-        } else {
-            scope.launch { fallbackSnackbar.showSnackbar(message) }
+        when {
+            noticeController != null -> noticeController.show(InfinityNoticeSeverity.SUCCESS, message)
+            platformFeedback != null -> platformFeedback(message)
+            else -> scope.launch { fallbackSnackbar.showSnackbar(message) }
         }
     }
 
@@ -160,7 +163,7 @@ fun KeychainScreen(
                 onGitHubLogin = gitViewModel::startGitHubLogin,
             ),
         )
-        if (platformFeedback == null) {
+        if (noticeController == null && platformFeedback == null) {
             SnackbarHost(fallbackSnackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
                 InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.SUCCESS))
             }

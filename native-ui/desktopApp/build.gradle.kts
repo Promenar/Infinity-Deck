@@ -94,7 +94,7 @@ compose.desktop.application {
         targetFormats(TargetFormat.Dmg)
         packageName = "Infinity Deck"
         // Apple jpackage 要求 CFBundleShortVersionString 首段整数 >= 1，采用 1.<次>.<补丁> 对应 v0.<次>.<补丁> 内核线。
-        packageVersion = "1.138.1"
+        packageVersion = "1.139.0"
         modules("java.logging", "java.naming", "java.net.http", "java.management", "java.security.jgss", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.unsupported")
         macOS {
             bundleID = "com.promenar.infinity.desktop"

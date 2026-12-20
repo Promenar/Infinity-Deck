@@ -80,6 +80,7 @@ import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.LocalAmbientLightField
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.RegisterAmbientLightEmitter
+import com.promenar.infinity.ui.common.desktopEditablePasteContextMenu
 import com.promenar.infinity.ui.common.infinityImeSafeKeyEvent
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
@@ -272,6 +273,34 @@ internal fun ChatComposerIslandShell(
                                     fieldValueState = fieldValue
                                 }
                             }
+                            // `BasicTextField` 内部 `CommonContextMenuArea` 的右键节点会沿祖先链向上收集菜单项，
+                            // 因此必须在 `BasicTextField` 外层祖先 Box 上挂载桌面粘贴覆盖修饰符。
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .desktopEditablePasteContextMenu(
+                                        enabled = isDesktop,
+                                        allowImages = onPasteImages != null,
+                                        onPasteImages = onPasteImages,
+                                        onPasteText = { pasted ->
+                                            val current = if (fieldValueState.text == text) fieldValueState else fieldValue
+                                            val start = current.selection.min.coerceIn(0, current.text.length)
+                                            val end = current.selection.max.coerceIn(start, current.text.length)
+                                            val merged = buildString(current.text.length - (end - start) + pasted.length) {
+                                                append(current.text, 0, start)
+                                                append(pasted)
+                                                append(current.text, end, current.text.length)
+                                            }
+                                            val nextCaret = start + pasted.length
+                                            val nextValue = TextFieldValue(
+                                                text = merged,
+                                                selection = TextRange(nextCaret),
+                                            )
+                                            fieldValueState = nextValue
+                                            if (merged != text) onTextChange(merged)
+                                        },
+                                    ),
+                            ) {
                             BasicTextField(
                                 value = fieldValue,
                                 onValueChange = { next ->
@@ -366,6 +395,7 @@ internal fun ChatComposerIslandShell(
                                     }
                                 },
                             )
+                            }
                             if (islandStyle.toolbarTray) Spacer(Modifier.height(ComposerToolbarInset))
                             val trayColor = MaterialTheme.colorScheme.surfaceContainerLow
                             val trayLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)

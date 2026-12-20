@@ -39,3 +39,17 @@ internal data class DesktopMessageContextMenuActions(
 internal expect fun Modifier.desktopMessageContextMenu(
     actions: DesktopMessageContextMenuActions?,
 ): Modifier
+
+/**
+ * 为桌面端可编辑输入框右键菜单接管「粘贴」动作，使其与 `⌘V` 行为完全一致：
+ * - 支持直接读取系统剪贴板文本（含外部应用的 `text/plain` 字符流）与剪贴板图片/截图文件；
+ * - 即使右键弹窗打开导致焦点切换，也按右键前的光标与选区原位插入文本；
+ * - Android 端透传无副作用。
+ */
+@Composable
+internal expect fun Modifier.desktopEditablePasteContextMenu(
+    enabled: Boolean = true,
+    allowImages: Boolean = false,
+    onPasteImages: ((List<com.promenar.infinity.ui.chat.PlatformChatUri>) -> Unit)? = null,
+    onPasteText: (String) -> Unit,
+): Modifier

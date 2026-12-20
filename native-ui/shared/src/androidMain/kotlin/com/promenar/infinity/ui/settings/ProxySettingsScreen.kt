@@ -116,6 +116,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMarqueeLine
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -125,8 +126,11 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.InfinityTypographicFootnote
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
 import com.promenar.infinity.ui.production.ProductionStatusChip
@@ -184,6 +188,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     val viewModel: ProxyViewModel =
         viewModel(factory = ProxyViewModel.factory(context.applicationContext as Application))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val noticeController = LocalInfinityNoticeController.current
     val noticeHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -191,20 +196,26 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     var showYamlEditor by rememberSaveable { mutableStateOf(false) }
     var yamlInitialText by remember { mutableStateOf("") }
 
-    LaunchedEffect(state.notice) {
+    LaunchedEffect(state.notice, noticeController) {
         val notice = state.notice ?: return@LaunchedEffect
         viewModel.consumeNotice()
-        noticeHost.currentSnackbarData?.dismiss()
-        val message = when (notice) {
-            is ProxyNotice.Imported -> resources.getString(R.string.proxy_notice_imported, notice.count)
-            is ProxyNotice.SubscriptionRefreshed -> resources.getString(R.string.proxy_notice_sub_refreshed, notice.count)
-            ProxyNotice.YamlSaved -> resources.getString(R.string.proxy_notice_yaml_saved)
-            ProxyNotice.YamlSynced -> resources.getString(R.string.proxy_notice_yaml_synced)
-            ProxyNotice.LatencyDone -> resources.getString(R.string.proxy_notice_latency_done)
-            is ProxyNotice.Failure -> notice.message?.takeIf(String::isNotBlank)
-                ?: resources.getString(R.string.proxy_notice_operation_failed)
+        val (severity, message) = when (notice) {
+            is ProxyNotice.Imported -> InfinityNoticeSeverity.SUCCESS to resources.getString(R.string.proxy_notice_imported, notice.count)
+            is ProxyNotice.SubscriptionRefreshed -> InfinityNoticeSeverity.SUCCESS to resources.getString(R.string.proxy_notice_sub_refreshed, notice.count)
+            ProxyNotice.YamlSaved -> InfinityNoticeSeverity.SUCCESS to resources.getString(R.string.proxy_notice_yaml_saved)
+            ProxyNotice.YamlSynced -> InfinityNoticeSeverity.SUCCESS to resources.getString(R.string.proxy_notice_yaml_synced)
+            ProxyNotice.LatencyDone -> InfinityNoticeSeverity.SUCCESS to resources.getString(R.string.proxy_notice_latency_done)
+            is ProxyNotice.Failure -> InfinityNoticeSeverity.ERROR to (
+                notice.message?.takeIf(String::isNotBlank)
+                    ?: resources.getString(R.string.proxy_notice_operation_failed)
+                )
         }
-        noticeHost.showSnackbar(message)
+        if (noticeController != null) {
+            noticeController.show(severity, message)
+        } else {
+            noticeHost.currentSnackbarData?.dismiss()
+            noticeHost.showSnackbar(message)
+        }
     }
 
     val openYamlEditor: () -> Unit = {
@@ -216,10 +227,13 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                noticeHost.showSnackbar(
-                    error.message?.takeIf(String::isNotBlank)
-                        ?: resources.getString(R.string.proxy_notice_operation_failed),
-                )
+                val errorText = error.message?.takeIf(String::isNotBlank)
+                    ?: resources.getString(R.string.proxy_notice_operation_failed)
+                if (noticeController != null) {
+                    noticeController.show(InfinityNoticeSeverity.ERROR, errorText)
+                } else {
+                    noticeHost.showSnackbar(errorText)
+                }
             }
         }
     }
@@ -273,13 +287,15 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                 ),
                 contentPadding = contentPadding,
             )
-            SnackbarHost(
-                hostState = noticeHost,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = InfinitySpacing.Large)
-                    .padding(bottom = contentPadding.calculateBottomPadding()),
-            )
+            if (noticeController == null) {
+                SnackbarHost(
+                    hostState = noticeHost,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = InfinitySpacing.Large)
+                        .padding(bottom = contentPadding.calculateBottomPadding()),
+                )
+            }
         }
     }
 
@@ -1452,7 +1468,6 @@ private fun ProxyAdvancedYamlEditor(
         placeholder = stringResource(R.string.proxy_yaml_editor_placeholder),
         showPreviewTab = false,
         banner = { handle ->
-            val domain = MaterialTheme.infinityDomainColors
             val scheme = MaterialTheme.colorScheme
             Column(Modifier.fillMaxWidth()) {
                 Row(
@@ -1490,35 +1505,16 @@ private fun ProxyAdvancedYamlEditor(
                     exit = InfinityMotion.shrinkOut,
                 ) {
                     validation?.let { result ->
-                        val bg = if (result.valid) domain.successContainer.copy(alpha = 0.55f) else scheme.errorContainer
-                        val fg = if (result.valid) domain.onSuccessContainer else scheme.onErrorContainer
-                        val iconTint = if (result.valid) domain.signalOn else scheme.error
-                        Surface(color = bg, modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .semantics { liveRegion = LiveRegionMode.Polite },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (result.valid) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                                    contentDescription = null,
-                                    tint = iconTint,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = if (result.valid) {
-                                        stringResource(R.string.proxy_yaml_valid_summary, result.nodes.size)
-                                    } else {
-                                        result.error?.takeIf(String::isNotBlank)
-                                            ?: stringResource(R.string.proxy_yaml_invalid_fallback)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = fg,
-                                )
-                            }
-                        }
+                        InfinityStatusStrip(
+                            kind = if (result.valid) InfinityStatusKind.Success else InfinityStatusKind.Error,
+                            message = if (result.valid) {
+                                stringResource(R.string.proxy_yaml_valid_summary, result.nodes.size)
+                            } else {
+                                result.error?.takeIf(String::isNotBlank)
+                                    ?: stringResource(R.string.proxy_yaml_invalid_fallback)
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
                     }
                 }
             }

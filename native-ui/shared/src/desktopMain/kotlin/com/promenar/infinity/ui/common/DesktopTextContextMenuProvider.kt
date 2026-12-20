@@ -113,6 +113,9 @@ import com.promenar.infinity.resources.desktop_ctx_paste
 import com.promenar.infinity.resources.desktop_ctx_quote_reply
 import com.promenar.infinity.resources.desktop_ctx_select_all
 import com.promenar.infinity.resources.turn_collapse_copy_all_process
+import com.promenar.infinity.desktop.dragdrop.DesktopTransferableExtractor
+import com.promenar.infinity.ui.chat.PlatformChatUri
+import com.promenar.infinity.ui.chat.readPlatformClipboardImages
 import com.promenar.infinity.ui.chat.quote.QuoteMenuItemKey
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureWhite
@@ -136,6 +139,7 @@ internal sealed interface DesktopContextMenuActionKey {
     data object CopyAllProcess : DesktopContextMenuActionKey
     data class Extra(val id: String, val icon: ImageVector?, val destructive: Boolean) : DesktopContextMenuActionKey
     data object Delete : DesktopContextMenuActionKey
+    data class OverridePaste(val allowImages: Boolean) : DesktopContextMenuActionKey
 }
 
 /** 桌面端标准文本菜单的多语言文案集合（确保与 App 内切换语言实时一致）。 */
@@ -290,6 +294,38 @@ internal actual fun Modifier.desktopMessageContextMenu(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal actual fun Modifier.desktopEditablePasteContextMenu(
+    enabled: Boolean,
+    allowImages: Boolean,
+    onPasteImages: ((List<PlatformChatUri>) -> Unit)?,
+    onPasteText: (String) -> Unit,
+): Modifier {
+    if (!enabled) return this
+    val pasteLabel = stringResource(Res.string.desktop_ctx_paste)
+    val latestAllowImages by androidx.compose.runtime.rememberUpdatedState(allowImages && onPasteImages != null)
+    val latestOnPasteImages by androidx.compose.runtime.rememberUpdatedState(onPasteImages)
+    val latestOnPasteText by androidx.compose.runtime.rememberUpdatedState(onPasteText)
+    return this.appendTextContextMenuComponents {
+        item(key = DesktopContextMenuActionKey.OverridePaste(allowImages = latestAllowImages), label = pasteLabel) {
+            if (latestAllowImages) {
+                val pastedImages = readPlatformClipboardImages()
+                if (pastedImages.isNotEmpty()) {
+                    latestOnPasteImages?.invoke(pastedImages)
+                    close()
+                    return@item
+                }
+            }
+            val pastedText = DesktopTransferableExtractor.readClipboardPlainText()
+            if (!pastedText.isNullOrEmpty()) {
+                latestOnPasteText(pastedText)
+            }
+            close()
+        }
+    }
+}
+
 /** 公开 API 实现的桌面文本上下文菜单 Provider，管理当前打开会话生命周期与互斥打开。 */
 private class DesktopThemedTextContextMenuProvider : TextContextMenuProvider {
     private val mutatorMutex = MutatorMutex()
@@ -384,7 +420,9 @@ internal fun resolveDesktopTextContextMenuEntries(
     if (rawItems.isEmpty()) return emptyList()
 
     val isEditableField = rawItems.any {
-        it.key == TextContextMenuKeys.CutKey || it.key == TextContextMenuKeys.PasteKey
+        it.key == TextContextMenuKeys.CutKey ||
+            it.key == TextContextMenuKeys.PasteKey ||
+            it.key is DesktopContextMenuActionKey.OverridePaste
     }
     val copyItem = rawItems.firstOrNull { it.key == TextContextMenuKeys.CopyKey }
     val hasTextSelection = copyItem?.enabled == true
@@ -398,7 +436,8 @@ internal fun resolveDesktopTextContextMenuEntries(
             TextContextMenuKeys.CopyKey -> EntryVisual(
                 standardLabels.copy, Icons.Rounded.ContentCopy, desktopShortcutLabel("C", isMacOs), false, false,
             )
-            TextContextMenuKeys.PasteKey -> EntryVisual(
+            TextContextMenuKeys.PasteKey,
+            is DesktopContextMenuActionKey.OverridePaste -> EntryVisual(
                 standardLabels.paste, Icons.Rounded.ContentPaste, desktopShortcutLabel("V", isMacOs), false, false,
             )
             TextContextMenuKeys.SelectAllKey -> EntryVisual(
@@ -461,11 +500,20 @@ internal fun resolveDesktopTextContextMenuEntries(
     val consumedKeys = mutableSetOf<Any>()
 
     if (isEditableField) {
-        // 输入框菜单：剪切 / 复制 / 粘贴 | 全选 | 其它自定义项
+        // 输入框菜单：剪切 / 复制 / 粘贴 | 全选 | 其它自定义项。
+        // 挂载了 [OverridePaste] 时直接顶替内置 PasteKey（保留原位与快捷键），避免出现双「粘贴」项。
+        val overridePaste = rawItems.firstOrNull { it.key is DesktopContextMenuActionKey.OverridePaste }
+        val builtInPaste = byKey[TextContextMenuKeys.PasteKey]
+        val effectivePaste = if (overridePaste != null) {
+            consumedKeys += TextContextMenuKeys.PasteKey
+            overridePaste.copy(enabled = overridePaste.enabled || (builtInPaste?.enabled == true))
+        } else {
+            builtInPaste
+        }
         val clipboardGroup = listOfNotNull(
             byKey[TextContextMenuKeys.CutKey],
             byKey[TextContextMenuKeys.CopyKey],
-            byKey[TextContextMenuKeys.PasteKey],
+            effectivePaste,
         ).map {
             consumedKeys += it.key
             toStandardAction(it)
@@ -609,8 +657,23 @@ private fun DesktopThemedTextContextMenuPopup(
         selectAll = stringResource(Res.string.desktop_ctx_select_all),
     )
     val data by remember(dataProvider) { derivedStateOf { dataProvider.data() } }
-    val entries = remember(data, standardLabels) {
-        val rawItems = data.components.mapNotNull { it.toDesktopRawItem() }
+    // 右键菜单弹出瞬间实时探查系统剪贴板，避免 Compose 内部 `hasAvailableTextToPaste` 未同步或遇到图片/非 stringFlavor 时误灰置「粘贴」。
+    val liveClipboardCanPasteText = remember(session) {
+        DesktopTransferableExtractor.hasClipboardText()
+    }
+    val liveClipboardCanPasteAny = remember(session) {
+        liveClipboardCanPasteText || DesktopTransferableExtractor.hasClipboardImages()
+    }
+    val entries = remember(data, standardLabels, liveClipboardCanPasteText, liveClipboardCanPasteAny) {
+        val rawItems = data.components.mapNotNull { it.toDesktopRawItem() }.map { raw ->
+            when (val key = raw.key) {
+                is DesktopContextMenuActionKey.OverridePaste -> raw.copy(
+                    enabled = if (key.allowImages) liveClipboardCanPasteAny else liveClipboardCanPasteText,
+                )
+                TextContextMenuKeys.PasteKey -> if (!raw.enabled && liveClipboardCanPasteText) raw.copy(enabled = true) else raw
+                else -> raw
+            }
+        }
         resolveDesktopTextContextMenuEntries(
             rawItems = rawItems,
             standardLabels = standardLabels,

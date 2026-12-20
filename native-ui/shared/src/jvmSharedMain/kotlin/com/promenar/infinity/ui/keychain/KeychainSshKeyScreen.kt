@@ -86,6 +86,7 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -98,6 +99,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.ssh.SshPrivateKeyInput
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -324,10 +326,17 @@ internal fun KeychainSshKeyEntry(item: KeychainItem, usage: List<KeychainUsage>?
     val platformIo = rememberSshKeyPlatformIo()
     val hosts by ssh.hosts.collectAsState()
     val scope = rememberCoroutineScope()
+    val noticeController = LocalInfinityNoticeController.current
     val snackbar = remember { SnackbarHostState() }
     var sheet by remember { mutableStateOf<SshKeySheet?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    fun notify(message: String) { scope.launch { snackbar.showSnackbar(message) } }
+    fun notify(message: String, severity: InfinityNoticeSeverity = InfinityNoticeSeverity.SUCCESS) {
+        if (noticeController != null) {
+            noticeController.show(severity, message)
+        } else {
+            scope.launch { snackbar.showSnackbar(message) }
+        }
+    }
 
     val publicKeyCopied = stringResource(Res.string.keychain_public_key_copied)
     val deletedMessage = stringResource(Res.string.keychain_deleted, item.name)
@@ -358,8 +367,10 @@ internal fun KeychainSshKeyEntry(item: KeychainItem, usage: List<KeychainUsage>?
                 onDelete = { confirmDelete = true },
             ),
         )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
-            InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.SUCCESS))
+        if (noticeController == null) {
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
+                InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.SUCCESS))
+            }
         }
     }
 
@@ -383,9 +394,12 @@ internal fun KeychainSshKeyEntry(item: KeychainItem, usage: List<KeychainUsage>?
                 confirmDelete = false
                 scope.launch {
                     when (val result = viewModel.delete(item.ref)) {
-                        KeychainDeleteResult.Deleted, KeychainDeleteResult.NotFound -> notify(deletedMessage)
-                        is KeychainDeleteResult.InUse -> notify(inUseTemplate.replace("%s", result.hosts.joinToString("、") { it.alias }))
-                        null -> notify(deleteFailed)
+                        KeychainDeleteResult.Deleted, KeychainDeleteResult.NotFound -> notify(deletedMessage, InfinityNoticeSeverity.SUCCESS)
+                        is KeychainDeleteResult.InUse -> notify(
+                            inUseTemplate.replace("%s", result.hosts.joinToString("、") { it.alias }),
+                            InfinityNoticeSeverity.WARNING,
+                        )
+                        null -> notify(deleteFailed, InfinityNoticeSeverity.ERROR)
                     }
                 }
             },

@@ -2,7 +2,6 @@ package com.promenar.infinity.ui.ssh
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,13 +17,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,6 +72,9 @@ import com.promenar.infinity.ui.common.InfinityMarqueeText
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.linux.terminal.ExtraKeys
 import com.promenar.infinity.ui.linux.terminal.JobOutputPane
 import com.promenar.infinity.ui.linux.terminal.TerminalExtraKey
@@ -414,59 +413,33 @@ private fun TerminalTabs(tabs: List<SshReadOnlyTab>, selected: String, onSelect:
 /** 连接断开时的细横幅：有错误时给出原因；不自动重连，由用户点“重新连接”。 */
 @Composable
 private fun ClosedBanner(error: String?, connecting: Boolean, onReconnect: () -> Unit) {
-    Surface(
-        color = if (error != null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (error != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Small).testTag(SshTerminalTags.CLOSED_BANNER),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = InfinitySpacing.Medium),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        ) {
-            if (error != null) Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(InfinitySpacing.Large))
-            Text(
-                text = if (error != null) sshErrorText(error) else stringResource(Res.string.ssh_term_closed_banner),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            // 横幅底色随错误状态切换，图标沿用横幅的内容色。
-            InfinityIconButton(
-                icon = Icons.Rounded.Refresh,
-                contentDescription = stringResource(Res.string.ssh_terminal_reconnect),
+    InfinityStatusStrip(
+        kind = if (error != null) InfinityStatusKind.Error else InfinityStatusKind.Info,
+        message = if (error != null) sshErrorText(error) else stringResource(Res.string.ssh_term_closed_banner),
+        busy = connecting,
+        modifier = Modifier
+            .padding(bottom = InfinitySpacing.Small)
+            .testTag(SshTerminalTags.CLOSED_BANNER),
+        action = {
+            InfinityStripActionButton(
+                text = stringResource(Res.string.ssh_terminal_reconnect),
                 onClick = onReconnect,
+                emphasized = error != null,
                 enabled = !connecting,
-                tint = if (error != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+                icon = Icons.Rounded.Refresh,
                 modifier = Modifier.testTag(SshTerminalTags.RECONNECT),
             )
-        }
-    }
+        },
+    )
 }
 
 @Composable
 private fun TruncatedBanner() {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Small),
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Rounded.WarningAmber,
-            contentDescription = null,
-            tint = MaterialTheme.infinityDomainColors.warning,
-            modifier = Modifier.size(InfinitySpacing.Large),
-        )
-        Text(
-            stringResource(Res.string.ssh_terminal_truncated),
-            color = MaterialTheme.infinityDomainColors.warning,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    InfinityStatusStrip(
+        kind = InfinityStatusKind.Warning,
+        message = stringResource(Res.string.ssh_terminal_truncated),
+        modifier = Modifier.padding(bottom = InfinitySpacing.Small),
+    )
 }
 
 /** 只读页签底部：命令显示“运行中：命令”与停止；交互会话只说明只读。 */

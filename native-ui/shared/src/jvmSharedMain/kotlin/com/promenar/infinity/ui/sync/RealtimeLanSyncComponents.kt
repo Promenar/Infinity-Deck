@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LaptopMac
@@ -179,6 +178,8 @@ import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -1263,31 +1264,10 @@ private fun RealtimeWorkspaceIsolationNoteCard() {
 
 @Composable
 private fun RealtimeInlineErrorBanner(message: String) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(scheme.errorContainer.copy(alpha = 0.45f))
-            .border(0.75.dp, scheme.error.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.ErrorOutline,
-            contentDescription = null,
-            tint = scheme.error,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = stringResource(Res.string.sync_rt_error_banner_prefix, message),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onErrorContainer,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    InfinityStatusStrip(
+        kind = InfinityStatusKind.Error,
+        message = stringResource(Res.string.sync_rt_error_banner_prefix, message),
+    )
 }
 
 @Composable

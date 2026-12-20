@@ -57,6 +57,7 @@ import com.promenar.infinity.resources.skill_store_updates_group
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPropertyRow
 import com.promenar.infinity.ui.common.InfinityPropertySheet
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -66,6 +67,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
@@ -84,11 +86,12 @@ fun SkillStoreSourcesScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val event by viewModel.event.collectAsState()
+    val noticeController = LocalInfinityNoticeController.current
     val snackbarHost = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     var snackbarType by remember { mutableStateOf(SnackbarType.SUCCESS) }
 
-    LaunchedEffect(event) {
+    LaunchedEffect(event, noticeController) {
         val current = event ?: return@LaunchedEffect
         val message = when (current) {
             is SkillStoreEvent.SourceAdded -> getString(Res.string.skill_store_event_source_added)
@@ -96,8 +99,16 @@ fun SkillStoreSourcesScreen(
             else -> null
         } ?: return@LaunchedEffect
         viewModel.consumeEvent()
-        snackbarType = if (current is SkillStoreEvent.Failed) SnackbarType.ERROR else SnackbarType.SUCCESS
-        snackbarScope.launch { snackbarHost.showSnackbar(message) }
+        val isError = current is SkillStoreEvent.Failed
+        if (noticeController != null) {
+            noticeController.show(
+                severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
+                message = message,
+            )
+        } else {
+            snackbarType = if (isError) SnackbarType.ERROR else SnackbarType.SUCCESS
+            snackbarScope.launch { snackbarHost.showSnackbar(message) }
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -112,10 +123,12 @@ fun SkillStoreSourcesScreen(
                 onAutoCheckChange = viewModel::setAutoCheck,
             ),
         )
-        SnackbarHost(
-            hostState = snackbarHost,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-        ) { data -> InfinitySnackbar(InfinitySnackbarData(data.visuals.message, snackbarType)) }
+        if (noticeController == null) {
+            SnackbarHost(
+                hostState = snackbarHost,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            ) { data -> InfinitySnackbar(InfinitySnackbarData(data.visuals.message, snackbarType)) }
+        }
     }
 }
 

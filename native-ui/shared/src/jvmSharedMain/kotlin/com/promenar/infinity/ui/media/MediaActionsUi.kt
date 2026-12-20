@@ -71,9 +71,10 @@ fun rememberSnackbarMediaMessenger(hostState: SnackbarHostState): MediaMessenger
     }
 }
 
-/** 与会话 Snackbar 同样式的媒体提示宿主。 */
+/** 媒体提示宿主：存在全站顶部通知宿主时直接退场，仅在无根宿主环境中保留底部 Snackbar 兜底。 */
 @Composable
 fun MediaSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+    if (LocalInfinityNoticeController.current != null) return
     SnackbarHost(hostState = hostState, modifier = modifier) { data ->
         val isError = (data.visuals as? MediaSnackbarVisuals)?.isError == true
         InfinitySnackbar(

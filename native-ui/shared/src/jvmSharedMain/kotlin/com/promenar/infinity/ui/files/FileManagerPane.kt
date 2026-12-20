@@ -108,11 +108,13 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.DesktopDropOverlay
 import com.promenar.infinity.ui.common.DesktopDropOverlayPill
@@ -120,6 +122,7 @@ import com.promenar.infinity.ui.common.DesktopDropPreview
 import com.promenar.infinity.ui.common.RegisterDesktopDropTarget
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.files.state.FileManagerController
+import com.promenar.infinity.ui.files.state.FileManagerNotice
 import com.promenar.infinity.ui.files.state.FileManagerUiState
 import com.promenar.infinity.ui.files.state.FileSearchState
 import com.promenar.infinity.ui.files.state.FileViewMode
@@ -187,38 +190,44 @@ fun FileManagerPane(
 ) {
     val state by controller.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val noticeController = LocalInfinityNoticeController.current
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<FileManagerDialog?>(null) }
     val inInspector = LocalInfinityPanePresentation.current == InfinityPanePresentation.Inspector
     var desktopDropPreview by remember { mutableStateOf<DesktopDropPreview?>(null) }
 
-    val message: (String) -> Unit = remember(scope, snackbar) {
-        { text ->
-            scope.launch {
-                snackbar.currentSnackbarData?.dismiss()
-                snackbar.showSnackbar(text)
+    val showNotice: (String, InfinityNoticeSeverity) -> Unit = remember(noticeController, scope, snackbar) {
+        { text, severity ->
+            if (noticeController != null) {
+                noticeController.show(severity, text)
+            } else {
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(text)
+                }
             }
         }
     }
 
     val platformBridge = rememberFileManagerPlatformBridge(onImportUris = controller::importUris)
 
-    val actions = remember(controller, host, platformBridge, message, scope) {
+    val actions = remember(controller, host, platformBridge, showNotice, scope) {
         suspend fun uriOf(item: FileItem): String? = try {
             controller.shareUri(item)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: FileOpException) {
-            message(
+            showNotice(
                 getString(
                     Res.string.fm_notice_failed,
                     getString(Res.string.fm_kind_share),
                     getString(opCodeReasonResource(failure.code)),
                 ),
+                InfinityNoticeSeverity.ERROR,
             )
             null
         } catch (_: Exception) {
-            message(getString(Res.string.fm_share_failed))
+            showNotice(getString(Res.string.fm_share_failed), InfinityNoticeSeverity.ERROR)
             null
         }
         FileManagerUiActions(
@@ -230,7 +239,7 @@ fun FileManagerPane(
                     val uri = uriOf(item) ?: return@launch
                     val opened = platformBridge.openWith(uri, item.mimeType, getString(Res.string.fm_open_with))
                     if (!opened) {
-                        message(getString(Res.string.fm_no_app))
+                        showNotice(getString(Res.string.fm_no_app), InfinityNoticeSeverity.WARNING)
                     }
                 }
             },
@@ -245,7 +254,7 @@ fun FileManagerPane(
                         }
                     }
                     if (uris.isNotEmpty() && !platformBridge.share(uris, getString(Res.string.fm_share))) {
-                        message(getString(Res.string.fm_no_app))
+                        showNotice(getString(Res.string.fm_no_app), InfinityNoticeSeverity.WARNING)
                     }
                 }
             },
@@ -254,7 +263,7 @@ fun FileManagerPane(
                 scope.launch {
                     val text = platformBridge.readClipboardText()
                     if (text.isNullOrBlank()) {
-                        message(getString(Res.string.fm_clipboard_empty))
+                        showNotice(getString(Res.string.fm_clipboard_empty), InfinityNoticeSeverity.INFO)
                     } else {
                         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm", Locale.ROOT))
                         dialog = FileManagerDialog.PasteAsFile(text, getString(Res.string.fm_paste_default_name, stamp))
@@ -265,11 +274,19 @@ fun FileManagerPane(
     }
 
     val notice = state.notice
-    LaunchedEffect(notice) {
+    LaunchedEffect(notice, showNotice) {
         if (notice != null) {
             val text = fileNoticeText(notice)
+            val severity = when (notice) {
+                is FileManagerNotice.Done -> InfinityNoticeSeverity.SUCCESS
+                is FileManagerNotice.Failed -> if (notice.total > 1 && notice.failedCount < notice.total) {
+                    InfinityNoticeSeverity.WARNING
+                } else {
+                    InfinityNoticeSeverity.ERROR
+                }
+            }
             controller.consumeNotice()
-            message(text)
+            showNotice(text, severity)
         }
     }
 
@@ -286,14 +303,20 @@ fun FileManagerPane(
                     classifyDesktopLibraryDrop(droppedFiles)
                 }
                 if (plan.importableFiles.isEmpty()) {
-                    message(getString(Res.string.desktop_drop_notice_unsupported))
+                    showNotice(getString(Res.string.desktop_drop_notice_unsupported), InfinityNoticeSeverity.WARNING)
                     return@launch
                 }
                 controller.importUris(plan.importableFiles.map { it.toURI().toString() })
                 if (plan.truncatedCount > 0) {
-                    message(getString(Res.string.desktop_drop_library_truncated, plan.importableFiles.size, plan.truncatedCount))
+                    showNotice(
+                        getString(Res.string.desktop_drop_library_truncated, plan.importableFiles.size, plan.truncatedCount),
+                        InfinityNoticeSeverity.WARNING,
+                    )
                 } else {
-                    message(getString(Res.string.desktop_drop_library_imported, plan.importableFiles.size))
+                    showNotice(
+                        getString(Res.string.desktop_drop_library_imported, plan.importableFiles.size),
+                        InfinityNoticeSeverity.SUCCESS,
+                    )
                 }
             }
             true
@@ -348,12 +371,14 @@ fun FileManagerPane(
             }
         }
 
-        SnackbarHost(
-            hostState = snackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Large),
-        )
+        if (noticeController == null) {
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Large),
+            )
+        }
 
         val folderLabel = state.crumbs.lastOrNull()?.title?.takeIf { it.isNotBlank() }
             ?: state.location?.title.orEmpty()

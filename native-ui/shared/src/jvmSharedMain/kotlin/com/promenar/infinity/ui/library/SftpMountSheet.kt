@@ -123,6 +123,8 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SettingsSectionHeader
@@ -593,26 +595,11 @@ private fun SftpMountFormBody(
                     }
                 }
             } else if (!errorMessage.isNullOrBlank()) {
-                Surface(
-                    shape = InfinityShapeTokens.Large,
-                    color = scheme.errorContainer.copy(alpha = 0.4f),
-                    border = BorderStroke(0.75.dp, scheme.error.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth().testTag("sftp_mount_probe_error"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(InfinitySpacing.Medium),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                    ) {
-                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = scheme.error, modifier = Modifier.size(20.dp))
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                InfinityStatusStrip(
+                    kind = InfinityStatusKind.Error,
+                    message = errorMessage,
+                    modifier = Modifier.testTag("sftp_mount_probe_error"),
+                )
             }
 
             // 5. 编辑模式下的移出列表危险操作区

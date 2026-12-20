@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.library
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -464,12 +465,37 @@ private fun RemoteTransferTaskCard(
         task.direction == RemoteTransferDirection.UPLOAD -> Icons.Rounded.CloudUpload
         else -> Icons.Rounded.CloudDownload
     }
-    val (iconBg, iconTint) = when (statusTone) {
-        ProductionTone.SUCCESS -> domain.successContainer to domain.onSuccessContainer
-        ProductionTone.WARNING -> domain.warningContainer to domain.onWarningContainer
-        ProductionTone.ERROR -> scheme.errorContainer to scheme.onErrorContainer
-        ProductionTone.INFO -> domain.infoContainer to domain.onInfoContainer
-        ProductionTone.NEUTRAL -> scheme.surfaceContainerHigh to scheme.onSurfaceVariant
+    val dark = domain.isDark
+    val fillAlpha = if (dark) 0.11f else 0.07f
+    val borderAlpha = if (dark) 0.28f else 0.24f
+    val errorAccent = if (dark) domain.ragError else scheme.error
+    // 语义图标徽章采用低饱和微染底 + 0.75dp 发丝线，避免实底警示/错误块刺眼。
+    val (iconBg, iconBorder, iconTint) = when (statusTone) {
+        ProductionTone.SUCCESS -> Triple(
+            domain.success.copy(alpha = fillAlpha),
+            domain.success.copy(alpha = borderAlpha),
+            domain.success,
+        )
+        ProductionTone.WARNING -> Triple(
+            domain.warning.copy(alpha = fillAlpha),
+            domain.warning.copy(alpha = borderAlpha),
+            domain.warning,
+        )
+        ProductionTone.ERROR -> Triple(
+            errorAccent.copy(alpha = fillAlpha),
+            errorAccent.copy(alpha = borderAlpha),
+            errorAccent,
+        )
+        ProductionTone.INFO -> Triple(
+            domain.info.copy(alpha = fillAlpha),
+            domain.info.copy(alpha = borderAlpha),
+            domain.info,
+        )
+        ProductionTone.NEUTRAL -> Triple(
+            scheme.surfaceContainerHigh,
+            scheme.outlineVariant.copy(alpha = 0.45f),
+            scheme.onSurfaceVariant,
+        )
     }
     val route = remember(task.sourceLabel, task.targetLabel, task.hostAlias, task.remoteFullPath) {
         val left = task.sourceLabel.ifBlank { task.mountVirtualPath }
@@ -479,7 +505,7 @@ private fun RemoteTransferTaskCard(
     val progress = transferProgressFraction(task.bytesTransferred, task.bytesTotal)
     val showProgressBar = task.state != RemoteTransferState.SUCCEEDED && task.state != RemoteTransferState.CANCELLED
     val progressColor = when (statusTone) {
-        ProductionTone.ERROR -> scheme.error
+        ProductionTone.ERROR -> errorAccent
         ProductionTone.WARNING -> domain.warning
         else -> scheme.primary
     }
@@ -502,7 +528,8 @@ private fun RemoteTransferTaskCard(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(iconBg),
+                        .background(iconBg)
+                        .border(0.75.dp, iconBorder, RoundedCornerShape(11.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(directionIcon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
@@ -585,50 +612,72 @@ private fun RemoteTransferTaskCard(
 
             val isFailed = task.state == RemoteTransferState.FAILED
             val detailSegments = transferDetailSegments(task)
-            val detailColor = if (isFailed) scheme.error else scheme.onSurfaceVariant
-            if (inlineAction != null) {
+            if (isFailed) {
+                Surface(
+                    shape = InfinityShapeTokens.Medium,
+                    color = errorAccent.copy(alpha = fillAlpha),
+                    contentColor = scheme.onSurface,
+                    border = BorderStroke(0.75.dp, errorAccent.copy(alpha = borderAlpha)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = errorAccent,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        InfinityMetaLine(
+                            segments = detailSegments,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurface,
+                            maxLines = 3,
+                            modifier = Modifier.weight(1f),
+                        )
+                        inlineAction?.invoke()
+                    }
+                }
+                if (inlineAction == null) {
+                    TransferTaskActions(
+                        task = task,
+                        onPause = onPause,
+                        onResume = onResume,
+                        onCancel = onCancel,
+                        onRetry = onRetry,
+                        onRemove = onRemove,
+                        onCopySha = onCopySha,
+                    )
+                }
+            } else if (inlineAction != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                 ) {
-                    if (isFailed) {
+                    InfinityScrollingLine(Modifier.weight(1f)) {
                         InfinityMetaLine(
                             segments = detailSegments,
                             style = MaterialTheme.typography.labelSmall,
-                            color = detailColor,
-                            maxLines = 3,
-                            modifier = Modifier.weight(1f),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
-                    } else {
-                        InfinityScrollingLine(Modifier.weight(1f)) {
-                            InfinityMetaLine(
-                                segments = detailSegments,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = detailColor,
-                                maxLines = 1,
-                            )
-                        }
                     }
                     inlineAction()
                 }
             } else {
-                if (isFailed) {
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
                     InfinityMetaLine(
                         segments = detailSegments,
                         style = MaterialTheme.typography.labelSmall,
-                        color = detailColor,
-                        maxLines = 3,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
-                } else {
-                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                        InfinityMetaLine(
-                            segments = detailSegments,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = detailColor,
-                            maxLines = 1,
-                        )
-                    }
                 }
                 TransferTaskActions(
                     task = task,

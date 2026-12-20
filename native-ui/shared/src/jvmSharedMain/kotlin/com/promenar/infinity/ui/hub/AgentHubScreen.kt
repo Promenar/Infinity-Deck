@@ -152,6 +152,7 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -162,6 +163,7 @@ import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelPicker
 import com.promenar.infinity.ui.common.ModelSelectionUiModel
@@ -234,11 +236,16 @@ fun AgentHubScreen(
         sessionListViewModel.loadSessions()
     }
     val operationFailed by sessionListViewModel.operationFailed.collectAsState()
+    val noticeController = LocalInfinityNoticeController.current
     val snackbarHostState = remember { SnackbarHostState() }
     val operationFailedMessage = stringResource(Res.string.sessions_operation_failed)
-    LaunchedEffect(operationFailed) {
+    LaunchedEffect(operationFailed, noticeController) {
         if (operationFailed) {
-            snackbarHostState.showSnackbar(operationFailedMessage)
+            if (noticeController != null) {
+                noticeController.show(InfinityNoticeSeverity.ERROR, operationFailedMessage)
+            } else {
+                snackbarHostState.showSnackbar(operationFailedMessage)
+            }
             sessionListViewModel.dismissOperationFailure()
         }
     }
@@ -838,6 +845,14 @@ internal fun AgentHubScreenContent(
     // 同一时间只展开一个助手，就地列出它的会话与“新建会话”。
     var expandedAgentId by rememberSaveable { mutableStateOf(initialExpandedAgentId) }
     val haptics = LocalInfinityHaptics.current
+    val globalNotice = LocalInfinityNoticeController.current
+    // 若外层存在全站通知宿主且有调用方仍经 snackbarHostState 发送提示，立即转发至顶栏微光胶囊避免弹出底部条。
+    LaunchedEffect(globalNotice, snackbarHostState.currentSnackbarData) {
+        val host = globalNotice ?: return@LaunchedEffect
+        val pending = snackbarHostState.currentSnackbarData ?: return@LaunchedEffect
+        host.show(InfinityNoticeSeverity.ERROR, pending.visuals.message)
+        pending.dismiss()
+    }
     LaunchedEffect(sessionGroupsShown) {
         if (listState.firstVisibleItemIndex <= 1) listState.animateScrollToItem(0)
     }

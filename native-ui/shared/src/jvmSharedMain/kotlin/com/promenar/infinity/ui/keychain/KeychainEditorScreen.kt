@@ -55,10 +55,12 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityFieldRow
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SecretKeyboardOptions
 import com.promenar.infinity.ui.common.SecretTextInput
 import com.promenar.infinity.ui.common.SnackbarType
@@ -115,6 +117,7 @@ fun KeychainEditorScreen(ref: String?, onBack: () -> Unit, onSaved: (String) -> 
     val items by viewModel.items.collectAsState()
     val editing = ref?.let { r -> items?.firstOrNull { it.ref == r } }
     val scope = rememberCoroutineScope()
+    val noticeController = LocalInfinityNoticeController.current
     val snackbar = remember { SnackbarHostState() }
     // 名称、网址、用户名与备注随配置变化保留；值不进 saveable 状态。
     var name by rememberSaveable { mutableStateOf<String?>(null) }
@@ -180,17 +183,29 @@ fun KeychainEditorScreen(ref: String?, onBack: () -> Unit, onSaved: (String) -> 
                         saving = false
                         when (result) {
                             is KeychainSaveResult.Saved -> { value = ""; onSaved(result.ref) }
-                            is KeychainSaveResult.Failed -> when (result.error) {
-                                KeychainSaveError.INVALID_URL -> { urlError = true; snackbar.showSnackbar(invalidUrl) }
-                                KeychainSaveError.FAILED -> snackbar.showSnackbar(saveFailed)
+                            is KeychainSaveResult.Failed -> {
+                                val errorText = when (result.error) {
+                                    KeychainSaveError.INVALID_URL -> {
+                                        urlError = true
+                                        invalidUrl
+                                    }
+                                    KeychainSaveError.FAILED -> saveFailed
+                                }
+                                if (noticeController != null) {
+                                    noticeController.show(InfinityNoticeSeverity.ERROR, errorText)
+                                } else {
+                                    snackbar.showSnackbar(errorText)
+                                }
                             }
                         }
                     }
                 },
             ),
         )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
-            InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.ERROR))
+        if (noticeController == null) {
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
+                InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.ERROR))
+            }
         }
     }
 }

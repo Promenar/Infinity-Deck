@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.VerifiedUser
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -812,23 +814,14 @@ internal fun SessionRecordRows(message: Message, modifier: Modifier = Modifier) 
 /** 连续被会话消息唤醒达到上限后的提示：之后的消息只写入，等用户回来继续。 */
 @Composable
 internal fun BranchAutoWakePausedNotice(modifier: Modifier = Modifier) {
-    Row(
+    InfinityStatusStrip(
+        kind = InfinityStatusKind.Warning,
+        message = stringResource(Res.string.branch_auto_wake_paused, BranchLimits.MAX_AUTO_WAKES),
         modifier = modifier
-            .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .background(MaterialTheme.infinityDomainColors.warningContainer.copy(alpha = 0.45f), InfinityShapeTokens.Medium)
             .semantics(mergeDescendants = true) {}
-            .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("CHAT_BRANCH_WAKE_PAUSED"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(Icons.Rounded.PauseCircle, contentDescription = null, modifier = Modifier.padding(top = 1.dp).size(16.dp), tint = MaterialTheme.infinityDomainColors.warning)
-        Text(
-            stringResource(Res.string.branch_auto_wake_paused, BranchLimits.MAX_AUTO_WAKES),
-            style = InfinityTypography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
+    )
 }
 
 /** 分支会话开头的方案入口：“由「主会话」派发 · 工作方案”，点开回到主会话。 */

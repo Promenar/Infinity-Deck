@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Warning
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -517,18 +519,11 @@ internal fun SecretInfoRow(head: String, value: String, monospace: Boolean = fal
 /** 警示色风险提示块。 */
 @Composable
 internal fun SecretWarningNote(text: String, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.infinityDomainColors
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Medium,
-        color = colors.warningContainer,
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Rounded.Warning, contentDescription = null, tint = colors.onWarningContainer, modifier = Modifier.size(16.dp).padding(top = 1.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onWarningContainer)
-        }
-    }
+    InfinityStatusStrip(
+        kind = InfinityStatusKind.Warning,
+        message = text,
+        modifier = modifier,
+    )
 }
 
 // ── 提交后的单行回执 ──

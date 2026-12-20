@@ -87,7 +87,9 @@ import com.promenar.infinity.data.tailnet.TailnetPeer
 import com.promenar.infinity.data.tailnet.TailnetPhase
 import com.promenar.infinity.data.tailnet.TailnetState
 import com.promenar.infinity.data.tailnet.TailnetStatusSummary
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
@@ -128,6 +130,7 @@ fun TailscaleSettingsScreen(
     val viewModel: TailscaleSettingsViewModel =
         viewModel(factory = TailscaleSettingsViewModel.factory(context.applicationContext as android.app.Application))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val noticeController = LocalInfinityNoticeController.current
     val noticeHost = remember { SnackbarHostState() }
     val sshHosts by remember(context, onAddSshHost != null) {
         if (onAddSshHost == null) kotlinx.coroutines.flow.flowOf(emptyList())
@@ -138,22 +141,32 @@ fun TailscaleSettingsScreen(
         viewModel.refresh()
         onPauseOrDispose { }
     }
-    LaunchedEffect(viewModel) {
+    LaunchedEffect(viewModel, noticeController) {
         viewModel.effects.collect { event ->
             when (event) {
                 is TailscaleSettingsEvent.OpenLogin -> try {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(event.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: ActivityNotFoundException) {
-                    noticeHost.showSnackbar(resources.getString(R.string.tailscale_error_browser))
+                    val errorText = resources.getString(R.string.tailscale_error_browser)
+                    if (noticeController != null) {
+                        noticeController.show(InfinityNoticeSeverity.ERROR, errorText)
+                    } else {
+                        noticeHost.showSnackbar(errorText)
+                    }
                 }
             }
         }
     }
-    LaunchedEffect(state.notice) {
+    LaunchedEffect(state.notice, noticeController) {
         val notice = state.notice ?: return@LaunchedEffect
         viewModel.consumeNotice()
-        noticeHost.currentSnackbarData?.dismiss()
-        noticeHost.showSnackbar(resources.getString(tailscaleNoticeText(notice)))
+        val message = resources.getString(tailscaleNoticeText(notice))
+        if (noticeController != null) {
+            noticeController.show(tailscaleNoticeSeverity(notice), message)
+        } else {
+            noticeHost.currentSnackbarData?.dismiss()
+            noticeHost.showSnackbar(message)
+        }
     }
 
     InfinitySettingsPageLayout(title = stringResource(R.string.tailscale_title), onBack = onBack) { contentPadding ->
@@ -181,12 +194,14 @@ fun TailscaleSettingsScreen(
                 sshHosts = sshHosts,
                 onAddSshHost = onAddSshHost,
             )
-            SnackbarHost(
-                hostState = noticeHost,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = InfinitySpacing.Large)
-                    .padding(bottom = contentPadding.calculateBottomPadding()),
-            )
+            if (noticeController == null) {
+                SnackbarHost(
+                    hostState = noticeHost,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = InfinitySpacing.Large)
+                        .padding(bottom = contentPadding.calculateBottomPadding()),
+                )
+            }
         }
     }
 }
@@ -199,6 +214,18 @@ private fun tailscaleNoticeText(notice: TailscaleNotice): Int = when (notice) {
     TailscaleNotice.LOGGED_OUT -> R.string.tailscale_notice_logged_out
     TailscaleNotice.LOGOUT_FAILED -> R.string.tailscale_notice_logout_failed
     TailscaleNotice.OPERATION_FAILED -> R.string.tailscale_notice_failed
+}
+
+private fun tailscaleNoticeSeverity(notice: TailscaleNotice): InfinityNoticeSeverity = when (notice) {
+    TailscaleNotice.AUTH_KEY_SAVED,
+    TailscaleNotice.AUTH_KEY_CLEARED,
+    TailscaleNotice.CONTROL_URL_SAVED,
+    TailscaleNotice.LOGGED_OUT,
+    -> InfinityNoticeSeverity.SUCCESS
+    TailscaleNotice.LOGIN_UNAVAILABLE -> InfinityNoticeSeverity.WARNING
+    TailscaleNotice.LOGOUT_FAILED,
+    TailscaleNotice.OPERATION_FAILED,
+    -> InfinityNoticeSeverity.ERROR
 }
 
 /** 阶段文案；入口副标题与设置页共用。 */

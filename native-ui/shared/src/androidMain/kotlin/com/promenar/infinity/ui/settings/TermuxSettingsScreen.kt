@@ -83,12 +83,14 @@ import com.promenar.infinity.data.termux.TermuxCommandResult
 import com.promenar.infinity.data.termux.TermuxPreferences
 import com.promenar.infinity.ui.common.InfinityCommandBlock
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -117,6 +119,7 @@ fun TermuxSettingsScreen(onBack: () -> Unit, onOpenSsh: () -> Unit) {
     val runtime = application.termuxRuntime
     val hostStore = application.sshHostStore
     val scope = rememberCoroutineScope()
+    val noticeController = LocalInfinityNoticeController.current
     val noticeHost = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
     var enabled by remember { mutableStateOf(false) }
@@ -134,9 +137,16 @@ fun TermuxSettingsScreen(onBack: () -> Unit, onOpenSsh: () -> Unit) {
     fun showNotice(message: String, isError: Boolean = false) {
         notice = message
         noticeIsError = isError
-        scope.launch {
-            noticeHost.currentSnackbarData?.dismiss()
-            noticeHost.showSnackbar(message, duration = if (isError) SnackbarDuration.Long else SnackbarDuration.Short)
+        if (noticeController != null) {
+            noticeController.show(
+                severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
+                message = message,
+            )
+        } else {
+            scope.launch {
+                noticeHost.currentSnackbarData?.dismiss()
+                noticeHost.showSnackbar(message, duration = if (isError) SnackbarDuration.Long else SnackbarDuration.Short)
+            }
         }
     }
 
@@ -299,12 +309,14 @@ fun TermuxSettingsScreen(onBack: () -> Unit, onOpenSsh: () -> Unit) {
                 ),
                 contentPadding = contentPadding,
             )
-            SnackbarHost(
-                hostState = noticeHost,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = InfinitySpacing.Large)
-                    .padding(bottom = contentPadding.calculateBottomPadding()),
-            )
+            if (noticeController == null) {
+                SnackbarHost(
+                    hostState = noticeHost,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = InfinitySpacing.Large)
+                        .padding(bottom = contentPadding.calculateBottomPadding()),
+                )
+            }
         }
     }
 }

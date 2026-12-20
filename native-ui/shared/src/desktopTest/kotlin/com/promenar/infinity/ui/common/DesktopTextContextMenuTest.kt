@@ -190,4 +190,48 @@ class DesktopTextContextMenuTest {
             "删除",
         ).inOrder()
     }
+
+    @Test
+    fun `输入框挂载覆盖粘贴后顶替内置PasteKey且不产生双粘贴项并允许图片剪贴板启用`() {
+        var overrideInvoked = false
+        var builtInInvoked = false
+        val items = listOf(
+            DesktopRawContextMenuItem(TextContextMenuKeys.CutKey, "Cut", enabled = false, onClick = {}),
+            DesktopRawContextMenuItem(TextContextMenuKeys.CopyKey, "Copy", enabled = false, onClick = {}),
+            DesktopRawContextMenuItem(TextContextMenuKeys.PasteKey, "Paste", enabled = false, onClick = { builtInInvoked = true }),
+            DesktopRawContextMenuItem(
+                DesktopContextMenuActionKey.OverridePaste(allowImages = true),
+                "粘贴",
+                enabled = true,
+                onClick = { overrideInvoked = true },
+            ),
+            DesktopRawContextMenuItem(TextContextMenuKeys.SelectAllKey, "Select All", enabled = true, onClick = {}),
+        )
+
+        val entries = resolveDesktopTextContextMenuEntries(
+            rawItems = items,
+            standardLabels = zhLabels,
+            isMacOs = true,
+            onInvoke = { item -> item.onClick(object : androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession { override fun close() {} }) },
+        )
+
+        val summary = entries.map { entry ->
+            when (entry) {
+                ResolvedDesktopContextEntry.Divider -> "---"
+                is ResolvedDesktopContextEntry.Action -> "${entry.label}:${entry.shortcut}:${entry.enabled}"
+            }
+        }
+        assertThat(summary).containsExactly(
+            "剪切:⌘X:false",
+            "复制:⌘C:false",
+            "粘贴:⌘V:true",
+            "---",
+            "全选:⌘A:true",
+        ).inOrder()
+
+        val pasteEntry = entries[2] as ResolvedDesktopContextEntry.Action
+        pasteEntry.onClick()
+        assertThat(overrideInvoked).isTrue()
+        assertThat(builtInInvoked).isFalse()
+    }
 }

@@ -9,6 +9,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,13 +65,17 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinitySnackbarHost
+import com.promenar.infinity.ui.common.InfinityStatusKind
+import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SnackbarType
-import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -95,6 +100,8 @@ fun CommandOutputScreen(
         factory = CommandOutputViewModel.factory(app, source),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val globalNotice = LocalInfinityNoticeController.current
+    val latestGlobalNotice by rememberUpdatedState(globalNotice)
     val snackbarHost = remember { SnackbarHostState() }
     var snackbar by remember { mutableStateOf<InfinitySnackbarData?>(null) }
     val copiedText = stringResource(R.string.linux_output_copied)
@@ -104,9 +111,19 @@ fun CommandOutputScreen(
     val shareTitle = stringResource(R.string.linux_output_share_title)
 
     suspend fun show(message: String, type: SnackbarType) {
-        snackbar = InfinitySnackbarData(message, type)
-        snackbarHost.currentSnackbarData?.dismiss()
-        snackbarHost.showSnackbar(message)
+        val host = latestGlobalNotice
+        if (host != null) {
+            val severity = when (type) {
+                SnackbarType.SUCCESS -> InfinityNoticeSeverity.SUCCESS
+                SnackbarType.ERROR -> InfinityNoticeSeverity.ERROR
+                SnackbarType.INFO -> InfinityNoticeSeverity.INFO
+            }
+            host.show(severity, message)
+        } else {
+            snackbar = InfinitySnackbarData(message, type)
+            snackbarHost.currentSnackbarData?.dismiss()
+            snackbarHost.showSnackbar(message)
+        }
     }
 
     LaunchedEffect(viewModel) {
@@ -143,11 +160,13 @@ fun CommandOutputScreen(
             onRerun = { command -> onRerunInTerminal(command, source.sessionId) },
             onRetry = viewModel::reload,
         )
-        InfinitySnackbarHost(
-            hostState = snackbarHost,
-            snackbarData = snackbar,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
-        )
+        if (globalNotice == null) {
+            InfinitySnackbarHost(
+                hostState = snackbarHost,
+                snackbarData = snackbar,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+            )
+        }
     }
 }
 
@@ -270,43 +289,75 @@ private fun OutputPlaceholder(phase: CommandOutputPhase, onRetry: () -> Unit) {
 private fun OutputTags(output: CommandOutput) {
     val colors = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    val fillAlpha = if (dark) 0.12f else 0.08f
+    val borderAlpha = if (dark) 0.28f else 0.24f
+    val errorAccent = if (dark) domain.ragError else colors.error
+    val neutralBorder = colors.outlineVariant.copy(alpha = 0.45f)
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall + 2.dp),
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall + 2.dp),
     ) {
         when {
-            output.timedOut -> OutputTag(stringResource(R.string.linux_output_tag_timeout), colors.errorContainer, colors.onErrorContainer)
-            output.errorCode == STOPPED -> OutputTag(stringResource(R.string.linux_output_tag_stopped), domain.warningContainer, domain.onWarningContainer)
+            output.timedOut -> OutputTag(
+                text = stringResource(R.string.linux_output_tag_timeout),
+                container = errorAccent.copy(alpha = fillAlpha),
+                content = errorAccent,
+                border = errorAccent.copy(alpha = borderAlpha),
+            )
+            output.errorCode == STOPPED -> OutputTag(
+                text = stringResource(R.string.linux_output_tag_stopped),
+                container = domain.warning.copy(alpha = fillAlpha),
+                content = domain.warning,
+                border = domain.warning.copy(alpha = borderAlpha),
+            )
             output.exitCode != null -> {
                 val failed = output.exitCode != 0
+                val accent = if (failed) errorAccent else domain.success
                 OutputTag(
-                    stringResource(R.string.linux_output_tag_exit, output.exitCode),
-                    if (failed) colors.errorContainer else domain.successContainer,
-                    if (failed) colors.onErrorContainer else domain.onSuccessContainer,
+                    text = stringResource(R.string.linux_output_tag_exit, output.exitCode),
+                    container = accent.copy(alpha = fillAlpha),
+                    content = accent,
+                    border = accent.copy(alpha = borderAlpha),
                 )
             }
-            output.errorCode != null -> OutputTag(output.errorCode, colors.errorContainer, colors.onErrorContainer)
+            output.errorCode != null -> OutputTag(
+                text = output.errorCode,
+                container = errorAccent.copy(alpha = fillAlpha),
+                content = errorAccent,
+                border = errorAccent.copy(alpha = borderAlpha),
+            )
         }
         output.durationMs?.let { duration ->
             val text = if (duration < 1_000) stringResource(R.string.linux_output_duration_ms, duration)
             else stringResource(R.string.linux_output_duration_seconds, formatSeconds(duration))
-            OutputTag(text, colors.surfaceContainerHighest, colors.onSurfaceVariant)
+            OutputTag(text, colors.surfaceContainerHighest, colors.onSurfaceVariant, border = neutralBorder)
         }
         runtimeLabel(output.runtime)?.let { label ->
-            OutputTag(stringResource(label), colors.secondaryContainer, colors.onSecondaryContainer)
+            OutputTag(
+                text = stringResource(label),
+                container = domain.info.copy(alpha = fillAlpha),
+                content = domain.info,
+                border = domain.info.copy(alpha = borderAlpha),
+            )
         }
         val sizes = if (output.combinedOnly) {
             stringResource(R.string.linux_output_size_log, formatBytes(output.stdout.retainedBytes))
         } else {
             stringResource(R.string.linux_output_sizes, formatBytes(output.stdout.retainedBytes), formatBytes(output.stderr.retainedBytes))
         }
-        OutputTag(sizes, colors.surfaceContainerHighest, colors.onSurfaceVariant)
+        OutputTag(sizes, colors.surfaceContainerHighest, colors.onSurfaceVariant, border = neutralBorder)
     }
 }
 
 @Composable
-private fun OutputTag(text: String, container: Color, content: Color) {
-    Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.small) {
+private fun OutputTag(text: String, container: Color, content: Color, border: Color? = null) {
+    Surface(
+        color = container,
+        contentColor = content,
+        shape = MaterialTheme.shapes.small,
+        border = border?.let { BorderStroke(0.75.dp, it) },
+    ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
@@ -373,20 +424,11 @@ private fun TruncationNotice(state: CommandOutputUiState, output: CommandOutput)
             else -> stringResource(R.string.linux_output_truncated_tail, name, kept, original ?: "?")
         }
     }
-    Surface(
-        color = MaterialTheme.infinityDomainColors.warningContainer,
-        contentColor = MaterialTheme.infinityDomainColors.onWarningContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth().testTag(UiTags.LINUX_OUTPUT_TRUNCATED),
-    ) {
-        Row(
-            modifier = Modifier.padding(InfinitySpacing.Medium),
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        ) {
-            Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
-        }
-    }
+    InfinityStatusStrip(
+        kind = InfinityStatusKind.Warning,
+        message = lines.joinToString("\n"),
+        modifier = Modifier.testTag(UiTags.LINUX_OUTPUT_TRUNCATED),
+    )
 }
 
 @Composable
