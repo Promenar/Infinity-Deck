@@ -36,6 +36,31 @@ internal object VoiceDesktopFileDialogs {
     fun isImportableMediaFileName(fileName: String): Boolean =
         ExternalAudioImportFormats.isSupportedFileName(fileName)
 
+    /** 判断文件名是否为本地 GGUF 模型文件。 */
+    fun isLocalModelFileName(fileName: String): Boolean =
+        fileName.trim().endsWith(".gguf", ignoreCase = true)
+
+    /** 判断文件名是否为支持的 `.ivb` 或 `.iwb` 备份文件。 */
+    fun isBackupArchiveFileName(fileName: String): Boolean {
+        val clean = fileName.trim().lowercase(Locale.ROOT)
+        return clean.endsWith(".ivb") || clean.endsWith(".iwb")
+    }
+
+    /** 规范化备份保存目标路径：若用户移除了扩展名则自动补齐 `.ivb`。 */
+    fun ensureBackupArchiveExtension(chosenFile: File, expectedExtension: String = "ivb"): File {
+        val ext = expectedExtension.lowercase(Locale.ROOT)
+        val leafName = chosenFile.name.trim()
+        if (leafName.isEmpty()) {
+            return File(chosenFile.parentFile, "infinity-voice-backup.$ext")
+        }
+        val dotIndex = leafName.lastIndexOf('.')
+        return when {
+            dotIndex > 0 && leafName.substring(dotIndex + 1).equals(ext, ignoreCase = true) -> chosenFile
+            dotIndex <= 0 -> File(chosenFile.parentFile, "$leafName.$ext")
+            else -> chosenFile
+        }
+    }
+
     /**
      * 规范化单文件保存对话框返回的目标路径：
      * 若用户清除了扩展名则自动补齐 `.${format.extension}`，已有目标扩展名时保持不变。
@@ -140,6 +165,63 @@ internal object VoiceDesktopFileDialogs {
             suggestedFileName = null,
             filenameFilter = { name -> isImportableMediaFileName(name) },
         ).firstOrNull { it.isFile && isImportableMediaFileName(it.name) }
+    }
+
+    /** 弹出 macOS 原生文件选择对话框挑选本地 `.gguf` 模型文件。 */
+    fun pickLocalModelFile(
+        parentWindow: Window? = null,
+        title: String = "选择本地模型 (.gguf)",
+    ): File? {
+        if (GraphicsEnvironment.isHeadless()) return null
+        return runFileDialog(
+            parentWindow = parentWindow,
+            title = title,
+            mode = FileDialog.LOAD,
+            selectDirectory = false,
+            suggestedFileName = null,
+            filenameFilter = { name -> isLocalModelFileName(name) },
+        ).firstOrNull { it.isFile && isLocalModelFileName(it.name) }
+    }
+
+    /** 弹出 macOS 原生保存对话框写出加密 `.ivb` 备份，并支持在访达中定位。 */
+    fun saveBackupArchiveFile(
+        parentWindow: Window? = null,
+        stagedFile: File,
+        suggestedFileName: String,
+        revealInFinderAfterSave: Boolean = true,
+        title: String = "保存加密备份",
+    ): File? {
+        if (GraphicsEnvironment.isHeadless() || !stagedFile.isFile) return null
+        val safeSuggested = sanitizeExportLeafName(suggestedFileName, "infinity-voice-backup.ivb")
+        val chosen = runFileDialog(
+            parentWindow = parentWindow,
+            title = title,
+            mode = FileDialog.SAVE,
+            selectDirectory = false,
+            suggestedFileName = safeSuggested,
+        ).firstOrNull() ?: return null
+        val target = ensureBackupArchiveExtension(chosen, expectedExtension = "ivb")
+        val saved = copyStagedExportFiles(listOf(stagedFile to target)).firstOrNull()
+        if (saved != null && revealInFinderAfterSave) {
+            revealInFinder(saved)
+        }
+        return saved
+    }
+
+    /** 弹出 macOS 原生文件选择对话框挑选 `.ivb` 或 `.iwb` 备份归档文件。 */
+    fun pickBackupArchiveFile(
+        parentWindow: Window? = null,
+        title: String = "选择备份文件 (.ivb / .iwb)",
+    ): File? {
+        if (GraphicsEnvironment.isHeadless()) return null
+        return runFileDialog(
+            parentWindow = parentWindow,
+            title = title,
+            mode = FileDialog.LOAD,
+            selectDirectory = false,
+            suggestedFileName = null,
+            filenameFilter = { name -> isBackupArchiveFileName(name) },
+        ).firstOrNull { it.isFile && isBackupArchiveFileName(it.name) }
     }
 
     /**

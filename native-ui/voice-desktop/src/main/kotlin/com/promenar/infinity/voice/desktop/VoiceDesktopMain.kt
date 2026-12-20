@@ -453,6 +453,45 @@ private fun buildDesktopVoicePlatformHost(
         }
     },
     isDesktopWindow = true,
+    onPickLocalModelFile = { onPicked ->
+        scope.launch {
+            val picked = withContext(Dispatchers.IO) {
+                VoiceDesktopFileDialogs.pickLocalModelFile(parentWindow = window)
+            }
+            if (picked != null) {
+                onPicked(picked, picked.name)
+            }
+        }
+    },
+    onSaveBackupArchive = { stagedFile, suggestedFileName, onDone ->
+        scope.launch {
+            val saved = try {
+                withContext(Dispatchers.IO) {
+                    VoiceDesktopFileDialogs.saveBackupArchiveFile(
+                        parentWindow = window,
+                        stagedFile = stagedFile,
+                        suggestedFileName = suggestedFileName,
+                        revealInFinderAfterSave = true,
+                    )
+                }
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { stagedFile.delete() }
+            }
+            onDone(saved != null)
+        }
+    },
+    onPickBackupArchiveFile = { onPicked ->
+        scope.launch {
+            val picked = withContext(Dispatchers.IO) {
+                VoiceDesktopFileDialogs.pickBackupArchiveFile(parentWindow = window)
+            }
+            if (picked != null) {
+                onPicked(picked, picked.name)
+            }
+        }
+    },
 )
 
 private fun isMicrophoneAlreadyAuthorized(): Boolean {

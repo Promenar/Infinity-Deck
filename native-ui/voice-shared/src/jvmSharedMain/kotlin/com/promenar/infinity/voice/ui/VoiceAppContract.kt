@@ -42,4 +42,7 @@ public data class VoicePlatformHost(
     val onPinShortcut: (() -> Unit)? = null,
     val onRequestMicrophonePermission: ((Boolean) -> Unit) -> Unit = { it(true) },
     val isDesktopWindow: Boolean = false,
+    val onPickLocalModelFile: ((File, String?) -> Unit) -> Unit = {},
+    val onSaveBackupArchive: (stagedFile: File, suggestedFileName: String, onDone: (Boolean) -> Unit) -> Unit = { _, _, done -> done(false) },
+    val onPickBackupArchiveFile: ((File, String?) -> Unit) -> Unit = {},
 )

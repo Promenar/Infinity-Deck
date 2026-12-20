@@ -45,7 +45,7 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * Infinity Voice 设置中心与子页栈：
  * - 直接复用 `:feature-recording-ui` 的 [RecordingSettingsScreen]、[RecordingHotwordLibrary]、[RecordingVoiceLibrary]；
- * - 预留「离线模型中心」与「本地加密备份与迁移」两个 P1 路由入口，点击后进入受控占位页 [VoiceP1PendingScreen]。
+ * - 接入「离线模型中心」[VoiceModelCenterScreen] 与「本地加密备份与迁移」[VoiceBackupScreen]。
  */
 @Composable
 internal fun VoiceSettingsHubScreen(
@@ -88,8 +88,8 @@ internal fun VoiceSettingsHubScreen(
         onPop = { activeSubRouteName = null },
         modifier = modifier.fillMaxSize(),
     ) { stack ->
-        when (stack.lastOrNull()) {
-            VoiceSettingsSubRoute.HOTWORD_LIBRARY -> CompositionLocalProvider(
+        when (stack.lastOrNull()?.let(::resolveVoiceSettingsDestination)) {
+            VoiceSettingsSubRouteDestination.HOTWORD_LIBRARY -> CompositionLocalProvider(
                 LocalInfinitySettingsPaneRoot provides false,
             ) {
                 RecordingHotwordLibrary(
@@ -97,7 +97,7 @@ internal fun VoiceSettingsHubScreen(
                     onBack = popSubRoute,
                 )
             }
-            VoiceSettingsSubRoute.VOICE_LIBRARY -> CompositionLocalProvider(
+            VoiceSettingsSubRouteDestination.VOICE_LIBRARY -> CompositionLocalProvider(
                 LocalInfinitySettingsPaneRoot provides false,
             ) {
                 RecordingVoiceLibrary(
@@ -105,14 +105,24 @@ internal fun VoiceSettingsHubScreen(
                     onBack = popSubRoute,
                 )
             }
-            VoiceSettingsSubRoute.P1_OFFLINE_MODEL_CENTER -> VoiceP1PendingScreen(
-                title = stringResource(Res.string.voice_settings_model_center_title),
-                onBack = popSubRoute,
-            )
-            VoiceSettingsSubRoute.P1_LOCAL_BACKUP -> VoiceP1PendingScreen(
-                title = stringResource(Res.string.voice_settings_local_backup_title),
-                onBack = popSubRoute,
-            )
+            VoiceSettingsSubRouteDestination.OFFLINE_MODEL_CENTER -> CompositionLocalProvider(
+                LocalInfinitySettingsPaneRoot provides false,
+            ) {
+                VoiceModelCenterScreen(
+                    runtime = runtime,
+                    platformHost = platformHost,
+                    onBack = popSubRoute,
+                )
+            }
+            VoiceSettingsSubRouteDestination.LOCAL_BACKUP -> CompositionLocalProvider(
+                LocalInfinitySettingsPaneRoot provides false,
+            ) {
+                VoiceBackupScreen(
+                    runtime = runtime,
+                    platformHost = platformHost,
+                    onBack = popSubRoute,
+                )
+            }
             null -> RecordingSettingsScreen(
                 controller = runtime.controller,
                 onBack = onBack,

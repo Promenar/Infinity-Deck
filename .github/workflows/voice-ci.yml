@@ -1,0 +1,118 @@
+name: Infinity Voice CI
+
+on:
+  pull_request:
+    paths:
+      - "native-ui/voice-*/**"
+      - "native-ui/voice-brand.properties"
+      - "native-ui/core-*/**"
+      - "native-ui/feature-recording-ui/**"
+      - "native-ui/gradle/**"
+      - "native-ui/gradlew"
+      - "native-ui/gradle.properties"
+      - "native-ui/build.gradle.kts"
+      - "native-ui/settings.gradle.kts"
+      - "assets/branding/infinity-voice-*"
+      - "scripts/verify-voice-apk.py"
+      - "scripts/ci/test_verify_voice_apk.py"
+      - "scripts/ci/android-static-checks.sh"
+      - "scripts/release/build-voice-signed-local.py"
+      - ".github/workflows/voice-ci.yml"
+      - ".github/workflows/voice-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-checks:
+    name: Voice 静态检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.14"
+      - name: 验证 APK 静态门禁
+        run: python3 -m unittest scripts/ci/test_verify_voice_apk.py
+      - name: 运行仓库静态检查
+        run: bash scripts/ci/android-static-checks.sh
+
+  android:
+    name: Voice Android 单测与 Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    needs: static-checks
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.14"
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-36
+            platforms;android-37
+            build-tools;36.0.0
+            cmake;3.22.1
+      - uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
+        with:
+          dependency-graph: disabled
+      - name: Voice 共享内核 Android 宿主单测
+        working-directory: native-ui
+        run: ./gradlew :voice-shared:testAndroidHostTest --console=plain
+      - name: Voice Android 单测
+        working-directory: native-ui
+        run: ./gradlew :voice-android:testDebugUnitTest --console=plain
+      - name: 构建 Voice Debug APK
+        working-directory: native-ui
+        run: ./gradlew :voice-android:assembleDebug --console=plain
+      - name: 验收 Voice Debug APK
+        run: python3 scripts/verify-voice-apk.py --allow-debug native-ui/voice-android/build/outputs/apk/debug/voice-android-debug.apk
+
+  desktop:
+    name: Voice macOS 单测
+    runs-on: macos-15
+    timeout-minutes: 120
+    needs: static-checks
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      # 多平台模块的 Gradle 配置仍需 Android SDK。
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-36
+            platforms;android-37
+            build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
+        with:
+          dependency-graph: disabled
+      - name: 校验 Apple Silicon 构建环境
+        run: test "$(uname -m)" = arm64
+      - name: Voice 共享内核桌面单测
+        working-directory: native-ui
+        run: ./gradlew :voice-shared:desktopTest --console=plain
+      - name: Voice 桌面单测
+        working-directory: native-ui
+        run: ./gradlew :voice-desktop:test --console=plain

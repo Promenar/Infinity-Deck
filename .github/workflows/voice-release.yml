@@ -1,0 +1,285 @@
+name: Infinity Voice Release
+
+on:
+  push:
+    tags:
+      - "voice-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  validate-release-inputs:
+    name: 校验 Voice 版本与标签
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.metadata.outputs.tag }}
+      version-name: ${{ steps.metadata.outputs.version-name }}
+      version-code: ${{ steps.metadata.outputs.version-code }}
+      prerelease: ${{ steps.metadata.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.14"
+      - name: 读取独立品牌版本
+        id: metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          import runpy
+          from pathlib import Path
+
+          properties = runpy.run_path("scripts/verify-voice-apk.py")["properties"]
+          brand = properties(Path("native-ui/voice-brand.properties"))
+          version = brand["voice.versionName"]
+          code = int(brand["voice.versionCode"])
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", version) or code <= 0:
+              raise SystemExit("Voice 版本配置非法")
+          if not brand["voice.applicationId"]:
+              raise SystemExit("Voice 包名缺失")
+          tag = f"voice-v{version}"
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              if os.environ["GITHUB_REF_NAME"] != tag:
+                  raise SystemExit(f"标签与 Voice 源码版本不一致，预期 {tag}")
+          elif os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
+              raise SystemExit("仅支持 Voice 标签或手动候选构建")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"tag={tag}\nversion-name={version}\nversion-code={code}\n")
+              output.write(f"prerelease={str('-' in version).lower()}\n")
+          PY
+      - name: 验证 APK 静态门禁
+        run: python3 -m unittest scripts/ci/test_verify_voice_apk.py
+
+  signed-android:
+    name: 构建 Voice 签名 Android APK
+    needs: validate-release-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: release
+    env:
+      VOICE_TAG: ${{ needs.validate-release-inputs.outputs.tag }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.14"
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-36
+            platforms;android-37
+            build-tools;36.0.0
+            cmake;3.22.1
+      - uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
+        with:
+          dependency-graph: disabled
+          # 签名构建复用缓存读取，避免上传含签名配置的 Gradle 状态。
+          cache-read-only: true
+      - name: 临时还原发行 keystore
+        env:
+          INFINITY_KEYSTORE_BASE64: ${{ secrets.NEXARA_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import base64
+          import binascii
+          import os
+          from pathlib import Path
+
+          try:
+              data = base64.b64decode(os.environ["INFINITY_KEYSTORE_BASE64"], validate=True)
+              if not data:
+                  raise ValueError
+              target = Path(os.environ["RUNNER_TEMP"]) / "infinity-voice-release.jks"
+              target.write_bytes(data)
+          except (KeyError, ValueError, binascii.Error, OSError):
+              raise SystemExit("无法还原 Voice 发行 keystore") from None
+          PY
+      - name: 构建并静态校验签名 APK
+        env:
+          INFINITY_KEYSTORE_PATH: ${{ runner.temp }}/infinity-voice-release.jks
+          INFINITY_STORE_PASSWORD: ${{ secrets.NEXARA_STORE_PASSWORD }}
+          INFINITY_KEY_ALIAS: ${{ secrets.NEXARA_KEY_ALIAS }}
+          INFINITY_KEY_PASSWORD: ${{ secrets.NEXARA_KEY_PASSWORD }}
+        # 复用签名脚本执行 :voice-android:assembleRelease。
+        run: python3 scripts/release/build-voice-signed-local.py --in-place
+      - name: 删除临时 keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/infinity-voice-release.jks"
+      - name: 验收并生成 Android 发行文件与校验值
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="native-ui/voice-android/build/outputs/apk/release/voice-android-release.apk"
+          python3 scripts/verify-voice-apk.py "${apk}"
+          apksigner="${ANDROID_HOME}/build-tools/36.0.0/apksigner"
+          "${apksigner}" verify "${apk}"
+          mkdir -p dist
+          name="infinity-${VOICE_TAG}-android-arm64.apk"
+          cp "${apk}" "dist/${name}"
+          cd dist
+          sha256sum "${name}" > "${name}.sha256"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: voice-android-${{ github.run_id }}
+          path: |
+            dist/*.apk
+            dist/*.apk.sha256
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  desktop:
+    name: 构建 Voice macOS DMG
+    needs: validate-release-inputs
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      VOICE_TAG: ${{ needs.validate-release-inputs.outputs.tag }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.14"
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-36
+            platforms;android-37
+            build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
+        with:
+          dependency-graph: disabled
+      - name: 校验 Apple Silicon 构建环境
+        run: test "$(uname -m)" = arm64
+      - name: 构建 Voice DMG
+        working-directory: native-ui
+        run: ./gradlew :voice-desktop:packageDmg -Pcompose.desktop.packaging.checkJdkVendor=false --console=plain
+      - name: 核对 DMG 路径并生成校验值
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import runpy
+          import shutil
+          from pathlib import Path
+
+          properties = runpy.run_path("scripts/verify-voice-apk.py")["properties"]
+          brand = properties(Path("native-ui/voice-brand.properties"))
+          name = f"{brand['voice.displayName']}-{brand['voice.desktopPackageVersion']}.dmg"
+          source = Path("native-ui/voice-desktop/build/compose/binaries/main/dmg") / name
+          target = Path("dist") / f"infinity-{os.environ['VOICE_TAG']}-macos-arm64.dmg"
+          target.parent.mkdir(exist_ok=True)
+          shutil.copyfile(source, target)
+          PY
+          cd dist
+          name="infinity-${VOICE_TAG}-macos-arm64.dmg"
+          shasum -a 256 "${name}" > "${name}.sha256"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: voice-macos-${{ github.run_id }}
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  publish:
+    name: 发布 Infinity Voice GitHub Release
+    needs: [validate-release-inputs, signed-android, desktop]
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'voice-v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VOICE_TAG: ${{ needs.validate-release-inputs.outputs.tag }}
+      PRERELEASE: ${{ needs.validate-release-inputs.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: voice-android-${{ github.run_id }}
+          path: dist
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: voice-macos-${{ github.run_id }}
+          path: dist
+      - name: 发布前核对双端产物哈希
+        working-directory: dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c "infinity-${VOICE_TAG}-android-arm64.apk.sha256"
+          sha256sum -c "infinity-${VOICE_TAG}-macos-arm64.dmg.sha256"
+      - name: 创建或恢复独立 Voice Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${VOICE_TAG}"
+          test "${tag}" = "${GITHUB_REF_NAME}"
+          [[ "${tag}" == voice-v* ]]
+          title="Infinity Voice ${tag#voice-v}"
+          assets=(
+            "dist/infinity-${tag}-android-arm64.apk"
+            "dist/infinity-${tag}-android-arm64.apk.sha256"
+            "dist/infinity-${tag}-macos-arm64.dmg"
+            "dist/infinity-${tag}-macos-arm64.dmg.sha256"
+          )
+          # --latest=false 对应 GitHub Release 的 make_latest: false。
+          if ! gh release view "${tag}" >/dev/null 2>&1; then
+            gh release create "${tag}" --verify-tag --draft \
+              --prerelease="${PRERELEASE}" --latest=false --title "${title}" \
+              --notes "Infinity Voice 独立版 Android ARM64 APK 与 Apple Silicon macOS DMG，附 SHA-256 校验文件。"
+          fi
+          read -r is_draft is_prerelease < <(
+            gh release view "${tag}" --json isDraft,isPrerelease --jq '[.isDraft,.isPrerelease] | @tsv'
+          )
+          test "${is_prerelease}" = "${PRERELEASE}"
+          existing="$(gh release view "${tag}" --json assets --jq '.assets[].name')"
+          verified="$(mktemp -d)"
+          trap 'rm -rf "${verified}"' EXIT
+          for asset in "${assets[@]}"; do
+            name="$(basename "${asset}")"
+            if ! grep -Fxq "${name}" <<<"${existing}"; then
+              test "${is_draft}" = true
+              gh release upload "${tag}" "${asset}"
+            fi
+            gh release download "${tag}" --pattern "${name}" --dir "${verified}"
+            cmp "${asset}" "${verified}/${name}"
+          done
+          gh release edit "${tag}" --draft=false --prerelease="${PRERELEASE}" --latest=false

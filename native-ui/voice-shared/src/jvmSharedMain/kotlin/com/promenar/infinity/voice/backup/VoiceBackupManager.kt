@@ -92,6 +92,8 @@ public data class VoiceBackupPreview(
     val containsHotwords: Boolean,
     val containsDefaults: Boolean,
     val containsVoiceprints: Boolean,
+    val hotwordCount: Int = 0,
+    val voiceprintPersonCount: Int = 0,
 )
 
 /** `.ivb` 恢复或 `.iwb` 单向导入安全合并后的执行回执。 */
@@ -348,9 +350,9 @@ public class VoiceBackupManager(
         }
 
         // 预览阶段同样先完整校验小部件语义，保证坏包在预览期即暴露明确错误。
-        contents.hotwords?.let(::parseHotwordsBlob)
+        val parsedHotwords = contents.hotwords?.let(::parseHotwordsBlob)
         contents.recordingDefaults?.let(::parseDefaultsBlob)
-        if (contents.voiceprints != null) {
+        val parsedVoiceprints = if (contents.voiceprints != null) {
             if (!contents.encrypted) {
                 throw VoiceBackupException(
                     VoiceBackupError.UNENCRYPTED_VOICEPRINTS,
@@ -358,6 +360,18 @@ public class VoiceBackupManager(
                 )
             }
             parseVoiceprintsBlob(contents.voiceprints!!)
+        } else {
+            null
+        }
+        val sessionHotwordCount = if (contents.origin == VoiceBackupOrigin.DECK_IWB) {
+            parsedSessions.values.asSequence()
+                .flatMap { it.hotwords.asSequence() }
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotEmpty() && it.length <= RecordingHotwordPolicy.MAX_LENGTH }
+                .distinct()
+                .count()
+        } else {
+            0
         }
 
         return VoiceBackupPreview(
@@ -369,9 +383,11 @@ public class VoiceBackupManager(
             newSessionIds = newIds,
             updatableSessionIds = updatableIds,
             skippedNewerOrCapturingLocalSessionIds = skippedIds,
-            containsHotwords = contents.hotwords != null,
+            containsHotwords = contents.hotwords != null || sessionHotwordCount > 0,
             containsDefaults = contents.recordingDefaults != null,
             containsVoiceprints = contents.voiceprints != null,
+            hotwordCount = parsedHotwords?.size ?: sessionHotwordCount,
+            voiceprintPersonCount = parsedVoiceprints?.size ?: 0,
         )
     }
 

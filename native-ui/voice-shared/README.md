@@ -34,10 +34,10 @@
   - `VoiceRuntimeGraph` + `createAndroidVoiceRuntimeGraph` / `createDesktopVoiceRuntimeGraph`：一键装配全部领域组件与双端完整 7 格式 `RecordingExporter`，自动注册 `PlatformCapabilitiesRegistry`（开启端侧 GGUF 与桌面端 WKWebView），Android 端自动注册 `RecordingAndroidHostRegistry`。
   - `HostPlatformCapabilitiesProvider` + `voicePlatformCapabilities()`：供预览、宿主测试与运行时统一暴露 Infinity Voice 平台能力集。
 
-- **`ui/`（P0 跨端 Compose Multiplatform 界面与回放桥）**
-  - `VoiceAppContract` + `InfinityVoiceApp`：供 `:voice-android` 与 `:voice-desktop` 挂载的跨端统一入口契约（支持 `VoiceAppCommand` 10 类命令分发、深浅色与动态取色、桌面原生拖放及外部分享导入）。
+- **`ui/`（跨端 Compose Multiplatform 界面与回放桥）**
+  - `VoiceAppContract` + `InfinityVoiceApp`：供 `:voice-android` 与 `:voice-desktop` 挂载的跨端统一入口契约（支持 `VoiceAppCommand` 10 类命令分发、深浅色与动态取色、桌面原生拖放、外部分享导入，以及 `.gguf`/`.ivb`/`.iwb` 文件选择与保存宿主回调）。
   - `rememberAndroidVoicePlayback` / `rememberDesktopVoicePlayback`：双端回放工厂（Android 基于 Media3 `RecordingPlaybackPlayer`，macOS 基于 `RecordingAudioPlayer` / `DesktopAudioPlaybackPlayer`）。
-  - `VoiceOnboardingScreen` / `VoiceMainStageScreen` / `VoiceDetailScreen` / `VoiceExportSheet` / `VoiceImportSheet` / `VoiceSettingsHubScreen` / `VoiceP1PendingScreen`：两步首次引导、`< 840dp` 单舞台与 `>= 840dp` 两栏 Master-Detail 自适应主舞台、`+0px` 原地顶栏搜索与四档筛选、`4dp` 贴合下拉菜单、全 7 格式导出弹层、外部音视频导入弹层，以及离线模型中心与本地加密备份的受控占位路由。
+  - `VoiceOnboardingScreen` / `VoiceMainStageScreen` / `VoiceDetailScreen` / `VoiceExportSheet` / `VoiceImportSheet` / `VoiceSettingsHubScreen` / `VoiceModelCenterScreen` / `VoiceBackupScreen`：两步首次引导、`< 840dp` 单舞台与 `>= 840dp` 两栏 Master-Detail 自适应主舞台、`+0px` 原地顶栏搜索与四档筛选、`4dp` 贴合下拉菜单、全 7 格式导出弹层、外部音视频导入弹层、4 卡统一离线模型中心，以及本地加密备份（`.ivb`）与 Infinity Deck（`.iwb`）迁移页。
 
 ## 主控挂载与验证说明
 

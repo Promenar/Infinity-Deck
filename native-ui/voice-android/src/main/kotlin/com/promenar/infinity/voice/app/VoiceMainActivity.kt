@@ -69,6 +69,9 @@ public class VoiceMainActivity : ComponentActivity() {
     private var notificationPermissionPromptedThisSession: Boolean = false
 
     private var pendingImportPickerCallback: ((File, String?) -> Unit)? = null
+    private var pendingLocalModelPickerCallback: ((File, String?) -> Unit)? = null
+    private var pendingBackupArchivePickerCallback: ((File, String?) -> Unit)? = null
+    private var pendingBackupSaveRequest: PendingBackupSaveRequest? = null
     private var pendingExportDelivery: VoiceExportDeliveryRequest? = null
     private var activeSharedExportResult: RecordingExportResult? = null
 
@@ -110,6 +113,65 @@ public class VoiceMainActivity : ComponentActivity() {
             uri = uri,
             fallbackMimeType = null,
             directCallback = callback,
+        )
+    }
+
+    private val openLocalModelDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        val callback = pendingLocalModelPickerCallback
+        pendingLocalModelPickerCallback = null
+        if (uri == null || callback == null) return@registerForActivityResult
+        stageAndDispatchPickedFile(
+            uri = uri,
+            stagingDirName = MODEL_IMPORT_STAGING_DIR_NAME,
+            fallbackFileName = "local-model.gguf",
+            maxBytes = MAX_LOCAL_MODEL_IMPORT_BYTES,
+            onStaged = callback,
+        )
+    }
+
+    private val createBackupArchiveLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { targetUri: Uri? ->
+        val request = pendingBackupSaveRequest
+        pendingBackupSaveRequest = null
+        if (request == null) return@registerForActivityResult
+        if (targetUri == null) {
+            runCatching { request.stagedFile.delete() }
+            request.onDone(false)
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            var saved = false
+            try {
+                withContext(Dispatchers.IO) {
+                    writeFileToContentUri(source = request.stagedFile, target = targetUri)
+                }
+                saved = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                saved = false
+            } finally {
+                runCatching { request.stagedFile.delete() }
+            }
+            request.onDone(saved)
+        }
+    }
+
+    private val openBackupArchiveDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        val callback = pendingBackupArchivePickerCallback
+        pendingBackupArchivePickerCallback = null
+        if (uri == null || callback == null) return@registerForActivityResult
+        stageAndDispatchPickedFile(
+            uri = uri,
+            stagingDirName = BACKUP_IMPORT_STAGING_DIR_NAME,
+            fallbackFileName = "backup.ivb",
+            maxBytes = MAX_BACKUP_IMPORT_BYTES,
+            onStaged = callback,
         )
     }
 
@@ -224,6 +286,9 @@ public class VoiceMainActivity : ComponentActivity() {
                     },
                     onRequestMicrophonePermission = ::requestMicrophonePermission,
                     isDesktopWindow = false,
+                    onPickLocalModelFile = ::pickLocalModelFile,
+                    onSaveBackupArchive = ::saveBackupArchive,
+                    onPickBackupArchiveFile = ::pickBackupArchiveFile,
                 )
             }
 
@@ -260,6 +325,11 @@ public class VoiceMainActivity : ComponentActivity() {
             pendingExportDelivery = null
             activeSharedExportResult?.let { app.runtimeGraph.exporter.release(it) }
             activeSharedExportResult = null
+            pendingBackupSaveRequest?.let { req ->
+                runCatching { req.stagedFile.delete() }
+                req.onDone(false)
+            }
+            pendingBackupSaveRequest = null
         }
         super.onDestroy()
     }
@@ -349,6 +419,137 @@ public class VoiceMainActivity : ComponentActivity() {
             pendingImportPickerCallback = null
             Toast.makeText(this, R.string.voice_export_no_target, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun pickLocalModelFile(onPicked: (File, String?) -> Unit) {
+        pendingLocalModelPickerCallback = onPicked
+        try {
+            openLocalModelDocumentLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+        } catch (_: ActivityNotFoundException) {
+            pendingLocalModelPickerCallback = null
+            Toast.makeText(this, R.string.voice_export_no_target, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveBackupArchive(
+        stagedFile: File,
+        suggestedFileName: String,
+        onDone: (Boolean) -> Unit,
+    ) {
+        pendingBackupSaveRequest?.let { previous ->
+            if (previous.stagedFile != stagedFile) {
+                runCatching { previous.stagedFile.delete() }
+            }
+            previous.onDone(false)
+        }
+        pendingBackupSaveRequest = PendingBackupSaveRequest(
+            stagedFile = stagedFile,
+            onDone = onDone,
+        )
+        try {
+            createBackupArchiveLauncher.launch(suggestedFileName)
+        } catch (_: ActivityNotFoundException) {
+            pendingBackupSaveRequest = null
+            runCatching { stagedFile.delete() }
+            Toast.makeText(this, R.string.voice_export_no_target, Toast.LENGTH_SHORT).show()
+            onDone(false)
+        }
+    }
+
+    private fun pickBackupArchiveFile(onPicked: (File, String?) -> Unit) {
+        pendingBackupArchivePickerCallback = onPicked
+        try {
+            openBackupArchiveDocumentLauncher.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
+        } catch (_: ActivityNotFoundException) {
+            pendingBackupArchivePickerCallback = null
+            Toast.makeText(this, R.string.voice_export_no_target, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun stageAndDispatchPickedFile(
+        uri: Uri,
+        stagingDirName: String,
+        fallbackFileName: String,
+        maxBytes: Long,
+        onStaged: (File, String?) -> Unit,
+    ) {
+        lifecycleScope.launch {
+            try {
+                val (stagedFile, displayName) = withContext(Dispatchers.IO) {
+                    stageUriToPrivateCache(
+                        uri = uri,
+                        stagingDirName = stagingDirName,
+                        fallbackFileName = fallbackFileName,
+                        maxBytes = maxBytes,
+                    )
+                }
+                onStaged(stagedFile, displayName)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                Toast.makeText(
+                    this@VoiceMainActivity,
+                    R.string.voice_import_read_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    private suspend fun stageUriToPrivateCache(
+        uri: Uri,
+        stagingDirName: String,
+        fallbackFileName: String,
+        maxBytes: Long,
+    ): Pair<File, String> = withContext(Dispatchers.IO) {
+        verifyExternalUriNotPrivateStorage(uri)
+
+        val queriedName = queryDisplayName(uri)
+        val cleanLeaf = sanitizeSafLeafName(queriedName, fallbackFileName)
+
+        val stagingRoot = File(cacheDir, stagingDirName).apply { mkdirs() }
+        pruneExpiredStagingDirectories(stagingRoot)
+        val slotDir = File(stagingRoot, UUID.randomUUID().toString())
+        check(slotDir.mkdirs()) { "无法创建外部文件导入缓存目录" }
+
+        val targetFile = File(slotDir, cleanLeaf)
+        try {
+            val inputStream = contentResolver.openInputStream(uri)
+                ?: throw IOException("无法打开所选文件输入流：$uri")
+            inputStream.use { input ->
+                targetFile.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        copied += read
+                        if (copied > maxBytes) {
+                            throw IOException("所选文件体积超过上限")
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                    if (copied <= 0L) {
+                        throw IOException("所选文件为空")
+                    }
+                }
+            }
+            slotDir.setLastModified(System.currentTimeMillis())
+            targetFile to cleanLeaf
+        } catch (error: Throwable) {
+            slotDir.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun sanitizeSafLeafName(rawName: String?, fallback: String): String {
+        val leaf = rawName.orEmpty()
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace(Regex("[\\x00-\\x1F]+"), "_")
+            .trim()
+        return if (leaf.isEmpty() || leaf == "." || leaf == "..") fallback else leaf.take(180)
     }
 
     private fun stageAndDispatchExternalMedia(
@@ -586,6 +787,10 @@ public class VoiceMainActivity : ComponentActivity() {
 
     public companion object {
         private const val IMPORT_STAGING_DIR_NAME: String = "voice-import-staging"
+        private const val MODEL_IMPORT_STAGING_DIR_NAME: String = "voice-model-import-staging"
+        private const val BACKUP_IMPORT_STAGING_DIR_NAME: String = "voice-backup-import-staging"
+        private const val MAX_LOCAL_MODEL_IMPORT_BYTES: Long = 16L * 1024L * 1024L * 1024L
+        private const val MAX_BACKUP_IMPORT_BYTES: Long = 2L * 1024L * 1024L * 1024L
         private const val STAGING_TTL_MS: Long = 24L * 60L * 60L * 1000L
 
         public fun createLaunchIntent(
@@ -640,6 +845,11 @@ public class VoiceMainActivity : ComponentActivity() {
         }
     }
 }
+
+private data class PendingBackupSaveRequest(
+    val stagedFile: File,
+    val onDone: (Boolean) -> Unit,
+)
 
 private class CreateTypedExportDocumentContract : ActivityResultContract<RecordingExportFile, Uri?>() {
     override fun createIntent(context: Context, input: RecordingExportFile): Intent =
