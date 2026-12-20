@@ -17,6 +17,8 @@ import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
+import com.promenar.infinity.data.story.catalog.StoryParticipationMode
+import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -206,7 +208,8 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
 
     fun externalKnowledge(previous: StoryExternalKnowledgeConfig = StoryExternalKnowledgeConfig()): StoryExternalKnowledgeConfig? =
         obj("external_knowledge")?.let { args ->
-            args.allowOnly("enabled", "graph_enabled", "spoiler_policy", "collections", "document_ids", "folder_ids")
+            args.allowOnly("enabled", "graph_enabled", "spoiler_policy", "collections", "document_ids", "folder_ids",
+                "gm_only_document_ids", "gm_only_folder_ids")
             val mounts = if (args.has("collections")) args.objects("collections").map { mount ->
                 mount.allowOnly("collection_id", "cutoff_doc_id", "cutoff_ordinal")
                 StoryExternalCollectionMount(mount.required("collection_id"), mount.nonBlank("cutoff_doc_id"),
@@ -218,6 +221,8 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
                 collections = mounts,
                 documentIds = args.strings("document_ids") ?: previous.documentIds,
                 folderIds = args.strings("folder_ids") ?: previous.folderIds,
+                gmOnlyDocumentIds = args.strings("gm_only_document_ids") ?: previous.gmOnlyDocumentIds,
+                gmOnlyFolderIds = args.strings("gm_only_folder_ids") ?: previous.gmOnlyFolderIds,
                 spoilerPolicy = args.enum("spoiler_policy", StoryCanonSpoilerPolicy.entries) ?: previous.spoilerPolicy,
             )
         }
@@ -226,6 +231,8 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
 
     fun playerIntentPov(): StoryIntentPov? = enum("player_intent_pov", StoryIntentPov.entries)
     fun defaultInputMode(): StoryPlayerInputMode? = enum("default_input_mode", StoryPlayerInputMode.entries)
+    fun participationMode(): StoryParticipationMode? = enum("participation_mode", StoryParticipationMode.entries)
+    fun narrativeStyle(): StoryNarrativeStyle? = enum("narrative_style", StoryNarrativeStyle.entries)
 
     fun roomScenario(previous: StoryRoomScenario = StoryRoomScenario()): StoryRoomScenario? = obj("scenario")?.let {
         previous.copy(

@@ -27,7 +27,8 @@ private val theaterRoomSettingsArguments = setOf("title", "persona_id", "model_i
     "allow_backstage_actions", "allow_self_state_write", "max_auto_replies", "budget_preset", "rag_enabled", "rag_top_k",
     "auto_compaction_threshold", "keep_recent_messages", "character_word_target", "narrator_word_target", "narrator_model_id",
     "host_model_id", "intent_expander_model_id", "player_intent_word_target", "player_intent_pov", "default_input_mode",
-    "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled", "external_knowledge", "scenario")
+    "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled", "external_knowledge", "scenario",
+    "participation_mode", "narrative_style")
 
 /** 每个动作精确声明有效入参，Schema、查询矩阵与两层执行入口共享。 */
 internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = buildMap {
@@ -36,6 +37,7 @@ internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = bui
     put("theater_query", actions(
         "capabilities" to emptySet(), "list_rooms" to keys("keyword", "limit"),
         "get_room" to keys("room_id", "include_history", "limit"), "list_bookmarks" to keys("room_id"),
+        "export_transcript" to keys("room_id", "from_bookmark_id", "to_bookmark_id", "recent_limit", "include_director_cues", "include_state_delta"),
         "list_characters" to keys("keyword", "limit"), "get_character" to keys("character_id"),
         "list_personas" to keys("keyword", "limit"), "list_lorebooks" to keys("keyword", "limit"),
         "list_scenes" to keys("keyword", "limit"), "get_scene" to keys("scene_id"),
@@ -69,7 +71,8 @@ internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = bui
         "clear_room_portrait_override" to keys("room_id", "participant_id", "mood"),
         "bind_scene_image" to keys("scene_id", "workspace_path", "view_label"),
         "bind_room_scene_image" to keys("room_id", "binding_id", "workspace_path", "view_label"),
-        "set_active_scene" to keys("room_id", "binding_id")))
+        "set_active_scene" to keys("room_id", "binding_id", "sync_cast"),
+        "set_scene_cast" to keys("room_id", "binding_id", "participant_ids")))
     put("theater_admin", actions(
         "delete_room" to keys("room_id"), "delete_character" to keys("character_id"), "delete_persona" to keys("persona_id"),
         "delete_lorebook" to keys("lorebook_id"), "update_started_room" to (theaterRoomSettingsArguments + "room_id"),
@@ -352,6 +355,8 @@ internal class TheaterAgentService(
                         playerIntentWordTarget = args.integer("player_intent_word_target") ?: defaults.playerIntentWordTarget,
                         playerIntentPov = args.playerIntentPov() ?: defaults.playerIntentPov,
                         defaultInputMode = args.defaultInputMode() ?: defaults.defaultInputMode,
+                        participationMode = args.participationMode() ?: defaults.participationMode,
+                        narrativeStyle = args.narrativeStyle() ?: defaults.narrativeStyle,
                     )
                 },
                 scenario = args.roomScenario(),
@@ -428,11 +433,13 @@ internal class TheaterAgentService(
     private suspend fun updateRoom(room: StoryRoomEntity, args: TheaterArgs, draft: Boolean) {
         val id = room.sessionId
         val perspective = args.perspective()
+        val participationMode = args.participationMode()
         if (draft && perspective == StoryPerspective.DIRECTOR && room.perspectiveMode != perspective.name) {
             theaterFailure(DIRECTOR_MODE_SWITCH, TheaterError.ACCESS_DENIED)
         }
         if (args.flag("spoiler_locked") == false && room.spoilerLocked) theaterFailure("剧场工具不能解除防剧透锁", TheaterError.ACCESS_DENIED)
-        if (room.spoilerLocked && (perspective == StoryPerspective.DIRECTOR || args.has("persona_id", "opening"))) {
+        if (room.spoilerLocked && (perspective == StoryPerspective.DIRECTOR ||
+                participationMode == StoryParticipationMode.DIRECTOR || args.has("persona_id", "opening"))) {
             theaterFailure("防剧透锁定时不能修改房间保密设置", TheaterError.ACCESS_DENIED)
         }
         if (!draft && args.has("opening")) theaterFailure("开场白只能在草稿房间修改")
@@ -472,6 +479,8 @@ internal class TheaterAgentService(
             playerIntentWordTarget = args.integer("player_intent_word_target"),
             playerIntentPov = args.playerIntentPov(),
             defaultInputMode = args.defaultInputMode(),
+            participationMode = participationMode,
+            narrativeStyle = args.narrativeStyle(),
         )
         if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
         val previousScenario = room.playerSnapshot().scenario
@@ -557,8 +566,25 @@ internal class TheaterAgentService(
             val bindingId = args.required("binding_id")
             writableRoom(roomId)
             requireRoomScene(roomId, bindingId)
-            catalog.setActiveRoomScene(roomId, bindingId)
+            manager.setActiveScene(roomId, bindingId, args.flag("sync_cast") ?: true)
             receipt(action, bindingId)
+        }
+        "set_scene_cast" -> db.runInDatabaseTransaction {
+            val roomId = args.required("room_id")
+            val bindingId = args.required("binding_id")
+            val participantIds = args.strings("participant_ids") ?: args.missing("participant_ids", JsonArray(emptyList()))
+            writableRoom(roomId)
+            requireRoomScene(roomId, bindingId)
+            val room = manager.updateSceneCast(roomId, bindingId, participantIds)
+            val castMap = room.playerSnapshot().roomConfig.sceneCastMap
+            buildJsonObject {
+                put("action", action)
+                put("id", bindingId)
+                put("room_id", roomId)
+                put("binding_id", bindingId)
+                put("participant_ids", JsonArray(castMap[bindingId].orEmpty().map(::JsonPrimitive)))
+                put("scene_cast_map", storySnapshotJson.encodeToJsonElement(castMap))
+            }
         }
         else -> portraitMedia(action, args, sessionId)
     }

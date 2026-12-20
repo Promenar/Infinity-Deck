@@ -47,6 +47,7 @@ internal class TheaterAgentQueries(
                 val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
                 results(StoryRunStore(db, access, System::currentTimeMillis).listChapterBookmarks(id, viewer(room)).map { it.toTheaterJson() })
             }
+            "export_transcript" -> exportTranscript(args)
             "list_rooms" -> results(rooms.listTheaterSessions().filter { it.title.contains(keyword, true) }
                 .take(limit).mapNotNull { session -> rooms.getRoom(session.id)?.let { roomSummary(session, it) } })
             "list_library_collections" -> results(externalKnowledgeService.listAvailableCollections()
@@ -155,6 +156,7 @@ internal class TheaterAgentQueries(
     private suspend fun listRoomScenes(id: String): JsonObject {
         val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
         val scenes = catalog.listRoomScenes(id)
+        val castMap = room.playerSnapshot().roomConfig.sceneCastMap
         return buildJsonObject {
             put("room_id", id)
             put("active_scene_binding_id", room.activeSceneBindingId)
@@ -166,6 +168,7 @@ internal class TheaterAgentQueries(
                     put("description", binding.description)
                     put("atmosphere", binding.atmosphere)
                     put("active", binding.id == room.activeSceneBindingId)
+                    put("linked_participant_ids", JsonArray(castMap[binding.id].orEmpty().map(::JsonPrimitive)))
                     binding.manifest().imageFields().forEach { (key, value) -> put(key, value) }
                 }
             }))
@@ -212,6 +215,9 @@ internal class TheaterAgentQueries(
         put("max_auto_replies", room.maxAutoReplies)
         val snapshot = room.playerSnapshot()
         val config = snapshot.roomConfig
+        put("participation_mode", config.participationMode.name)
+        put("narrative_style", config.narrativeStyle.name)
+        put("scene_cast_map", storySnapshotJson.encodeToJsonElement(config.sceneCastMap))
         put("budget_preset", config.contextBudgetPreset.name)
         put("rag_enabled", config.ragEnabled)
         put("rag_top_k", config.ragTopK)
@@ -354,6 +360,10 @@ internal class TheaterAgentQueries(
                     }
                     put("document_ids", JsonArray(external.documentIds.map(::JsonPrimitive)))
                     put("folder_ids", JsonArray(external.folderIds.map(::JsonPrimitive)))
+                    if (director) {
+                        put("gm_only_document_ids", JsonArray(external.gmOnlyDocumentIds.map(::JsonPrimitive)))
+                        put("gm_only_folder_ids", JsonArray(external.gmOnlyFolderIds.map(::JsonPrimitive)))
+                    }
                 }
             }
             putJsonObject("player") {
@@ -391,6 +401,98 @@ internal class TheaterAgentQueries(
             }
         }
         return messages to dice
+    }
+
+    private suspend fun exportTranscript(args: TheaterArgs): JsonObject {
+        val id = args.required("room_id")
+        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+        val session = rooms.getSession(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+        if (room.spoilerLocked) theaterFailure("防剧透锁定房间不能导出实录", TheaterError.ACCESS_DENIED)
+        val reader = viewer(room)
+        val includeCues = args.flag("include_director_cues") == true && reader == StoryReader.Director
+        val includeState = args.flag("include_state_delta") ?: true
+        val from = args.text("from_bookmark_id")?.trim()?.takeIf(String::isNotEmpty)
+        val to = args.text("to_bookmark_id")?.trim()?.takeIf(String::isNotEmpty)
+        val recentLimit = args.integer("recent_limit")?.also {
+            if (it !in 1..200) args.invalid("recent_limit", "最近消息数量须为 1～200", JsonPrimitive(30))
+        }
+        val scope = access.openScope(id, reader, StoryReader.Player)
+        val runs = StoryRunStore(db, access, System::currentTimeMillis)
+        val bookmarks = if (from != null || to != null) runs.listChapterBookmarks(id, reader) else emptyList()
+        fun bookmarkIndex(bookmarkId: String, key: String): Int {
+            val bookmark = bookmarks.firstOrNull { it.id == bookmarkId && it.isOnActiveBranch }
+                ?: args.invalid(key, "章节存档点不存在、不可见或不在当前活跃分支")
+            return scope.chainOrder.getValue(bookmark.anchorMessageId)
+        }
+        // 按原始消息链确定闭区间，锚点即使在正文过滤时被跳过也仍然有效。
+        val start = from?.let { bookmarkIndex(it, "from_bookmark_id") } ?: 0
+        val end = to?.let { bookmarkIndex(it, "to_bookmark_id") } ?: scope.activeChain.lastIndex
+        if (to != null && end < start) args.invalid("to_bookmark_id", "结束存档点须位于起始存档点之后或与其相同")
+        val visible = access.projectMessages(scope).filterIsInstance<StoryMessageUi.Visible>()
+            .filter { scope.chainOrder.getValue(it.messageId) in start..end }
+        val filteredCues = if (includeCues) 0 else visible.count { it.authorKind == "DIRECTOR" }
+        val filtered = if (includeCues) visible else visible.filterNot { it.authorKind == "DIRECTOR" }
+        val entries = if (from == null && to == null && recentLimit != null) filtered.takeLast(recentLimit) else filtered
+        val config = room.playerSnapshot().roomConfig
+        val activeSceneName = room.activeSceneBindingId?.let { bindingId ->
+            db.storySceneAssetDao().getRoomScene(bindingId)?.takeIf { it.sessionId == id }?.name
+        }
+        val cast = manager.getCast(id).filter { it.kind != "GM" }
+        val state = if (includeState) projectStoryStateBoard(scope, runs.boardFor(scope)) else null
+        return buildJsonObject {
+            put("room_id", id)
+            put("title", session.title)
+            put("participation_mode", config.participationMode.name)
+            put("narrative_style", config.narrativeStyle.name)
+            put("active_scene_name", activeSceneName)
+            put("filtered_director_cue_count", filteredCues)
+            put("entry_count", entries.size)
+            putJsonArray("cast") {
+                cast.forEach { seat -> add(buildJsonObject {
+                    put("id", seat.id)
+                    put("name", seat.displayName)
+                    put("presence", seat.presence)
+                    val description = seat.snapshot().description
+                    val length = minOf(200, description.codePointCount(0, description.length))
+                    put("description", description.substring(0, description.offsetByCodePoints(0, length)))
+                }) }
+            }
+            putJsonArray("entries") {
+                entries.forEach { item -> add(buildJsonObject {
+                    put("message_id", item.messageId)
+                    put("author_kind", item.authorKind)
+                    put("author_name", item.authorDisplayName)
+                    put("content", item.content)
+                    put("created_at", item.createdAt)
+                }) }
+            }
+            state?.let { projected ->
+                putJsonObject("state_summary") {
+                    put("shared", projected.shared.transcriptSummary())
+                    putJsonArray("cards") {
+                        projected.cards.forEach { card -> add(buildJsonObject {
+                            put("id", card.id)
+                            put("owner_id", card.ownerId)
+                            card.partition.transcriptSummary().forEach { (key, value) -> put(key, value) }
+                        }) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun StoryProjectedPartition.transcriptSummary() = buildJsonObject {
+        put("title", title)
+        putJsonArray("fields") {
+            fields.forEach { field -> add(buildJsonObject {
+                put("id", field.id)
+                put("key", field.key)
+                put("label", field.label)
+                put("type", field.type)
+                put("value", field.value)
+                put("unit", field.unit)
+            }) }
+        }
     }
 
     private suspend fun getLorebook(id: String, limit: Int): JsonObject {
