@@ -149,11 +149,12 @@ object SystemPromptSections {
         }
         appendLine("- 审批被拒后不得重试同一操作或改换参数、工具、环境或子代理绕过。")
         appendLine(if (isDesktop) "- 两档均硬拦截工具策略识别的针对系统根、应用数据根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。" else "- 两档均硬拦截针对系统根、Android 共享存储根、应用数据根、Linux 系统根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。")
-        appendLine("- 两档均逐次审批：install_skill、技能目录变更、ComfyUI 配置或模板变更与 fixed_overrides、SSH 主机配置、schedule_create、request_knowledge_access、resolve_startup_issue，及许可会话族之外的查询与读取。agents_write 每次都需用户审批且不可限时免批，修改从下一轮生效。")
         if (isDesktop) {
+            appendLine("- 两档均逐次审批：install_skill、技能目录变更、ComfyUI 配置或模板变更与 fixed_overrides、production_update 锁定项修改、SSH 主机配置、schedule_create、theater_admin、远程挂载写操作，及许可会话族之外的查询与读取。")
             appendLine("- 修改用户技能使用文件工具并经审批，整包安装或替换用 install_skill。完整审批矩阵见内置 infinity-deck。")
             return@buildString
         }
+        appendLine("- 两档均逐次审批：install_skill、技能目录变更、ComfyUI 配置或模板变更与 fixed_overrides、production_update 锁定项修改、SSH 主机配置、schedule_create、request_knowledge_access、resolve_startup_issue，及许可会话族之外的查询与读取。agents_write 每次都需用户审批且不可限时免批，修改从下一轮生效。")
         appendLine("- 关键运行数据 databases/（含 infinity_v2.db）、shared_prefs/、no_backup/ 与诊断日志（files/infinity_diagnostics.jsonl、files/infinity_logs.txt、files/diag-keep）仅供文件工具只读自诊断，写删硬拒。用命令修改前须说明目的与影响并取得用户明确书面同意，审批卡不可替代。infinity_encrypted_secrets.xml* 读写全硬拒，禁止用命令绕开。")
         appendLine("- 用户技能 files/agent_skills/（Linux 为 /mnt/skills）用文件工具逐次审批，只需审批卡，无需另取书面同意。整包安装或替换用 install_skill，禁止用命令绕过审批。files/python-user 装 pip 包属正常使用。")
         appendLine("- 内置命令的 runtime_changes 是事后检测，runtime_scan_notes 列出跳过的扫描。无报告不能证明无变更。完整审批矩阵与安装细则见内置 infinity-deck。")
@@ -418,9 +419,9 @@ object SystemPromptSections {
                 appendLine(when {
                     mount.isSftpRemoteSource && remoteSpec == null -> "- `/mnt/$alias/`：远程 SFTP 配置不可用，请用户检查挂载和 SSH 主机设置。"
                     remoteSpec != null && mount.unavailableReason != null -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias`），当前不可用；请用户检查 SSH 主机配置或网络连接。"
-                    remoteSpec != null && mount.readOnly && isDesktop -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias`，只读，逻辑挂载）。列目录/读小文本用文件工具，下载大文件到工作区用 `remote_mount_download`。"
+                    remoteSpec != null && mount.readOnly && isDesktop -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias`，只读，逻辑挂载）。列目录/读小文本用文件工具，跨主机下载用 `sftp_download`。"
                     remoteSpec != null && mount.readOnly -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias` · 只读 · 非本地 Linux 路径）。列目录/读小文本用文件工具，下载大文件到工作区用 `remote_mount_download`。"
-                    remoteSpec != null && isDesktop -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias`，可归档，逻辑挂载）。列目录/读小文本用文件工具，归档上传用 `remote_mount_archive`（返回远端校验 `sha256` 与 `size_bytes` 回执），下载/建目录/重命名/删除用对应 `remote_mount_*` 工具；写入均需逐次审批且默认拒绝覆盖已有不同文件。"
+                    remoteSpec != null && isDesktop -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias`，可写，逻辑挂载）。列目录/读小文本用文件工具，建目录/重命名/删除用 `remote_mount_mkdir`/`rename`/`delete`（逐次审批），跨主机传输用 `sftp_upload`/`sftp_download`。"
                     remoteSpec != null -> "- `/mnt/$alias/`：远程 SFTP（主机 `$hostAlias` · 可归档 · 非本地 Linux 路径）。列目录/读小文本用文件工具，归档上传用 `remote_mount_archive`（返回远端校验 `sha256` 与 `size_bytes` 回执），下载/建目录/重命名/删除用对应 `remote_mount_*` 工具；写入均需逐次审批且默认拒绝覆盖已有不同文件。"
                     mount.unavailableReason != null -> "- `/mnt/$alias/`: currently unavailable; ask the user to check or re-authorize it."
                     mount.isKnowledgeBaseSource && mount.readOnly -> "- `/mnt/$alias/`：只读知识库。普通资料和原始录音 .wav 可读取；录音整理稿 .md 可带 expectedHash 版本化编辑并同步录音工作台。仅文件工具可访问，命令无法访问知识库挂载。"

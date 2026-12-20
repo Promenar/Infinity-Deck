@@ -3071,6 +3071,8 @@
     <string name="theater_studio_suggest_video">主持人建议生成片段</string>
     <string name="theater_studio_suggest_tweak">微调</string>
     <string name="theater_studio_suggest_confirm">生成</string>
+    <string name="theater_studio_suggest_skip">暂不</string>
+    <string name="theater_studio_sync_action">刷新</string>
     <string name="theater_studio_action_set_backdrop">设为当前场景</string>
     <string name="theater_studio_action_save_scene">存入场景库</string>
     <string name="theater_studio_action_animate">图生视频</string>

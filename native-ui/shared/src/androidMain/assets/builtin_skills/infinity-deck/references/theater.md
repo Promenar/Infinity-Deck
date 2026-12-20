@@ -37,20 +37,20 @@
 
 ## 参与模式、信息视角与防剧透锁
 
-- 房间具备两条正交配置：
-  - **参与模式（`participation_mode`）**：`ROLEPLAY`（扮演模式，默认，拥有主角人设 `PLAYER`）与 `DIRECTOR`（导演模式，无主角化身，固定全局上帝视角且禁用防剧透锁，用户以戏外 `DIRECTOR` 指令与旁白调度群像）。已开演房间不支持更改 `participation_mode`。
+- 房间具备三项核心配置（其中参与模式会约束信息视角与防剧透锁）：
+  - **参与模式（`participation_mode`）**：`ROLEPLAY`（扮演模式，默认，拥有主角人设 `PLAYER`）与 `DIRECTOR`（导演模式，无主角化身，自动固定全局上帝视角且强制禁用防剧透锁，用户以戏外 `DIRECTOR` 指令与旁白调度群像）。已开演房间不支持更改 `participation_mode`。**注意**：经 `theater_room(create / update_draft)` 建导演模式房时须只传 `participation_mode="DIRECTOR"` 并**省略 `perspective`**（直接传 `perspective="DIRECTOR"` 会报 `ACCESS_DENIED`），由系统自动置为全局视角。
   - **信息视角（`perspective`）**：仅扮演模式可切换 `PLAYER`（玩家视角，可配 `spoiler_locked` 硬核防剧透锁定）与 `DIRECTOR`（界面称「上帝视角」，底层参数值仍为 `"DIRECTOR"`）。
   - **叙事风格（`narrative_style`）**：`RPG_DIALOGUE`（跑团对戏，默认）与 `NOVEL_ENSEMBLE`（群像小说体，放宽短回合限制以支持第三人称文学长文连贯互动）。
 - `theater_query` 和 `inspect_state_board` 按房间当前持久化视角披露房间内容。状态板检查只接受 `action` 和 `room_id`。
 - 玩家视角下，`migrate_state_fields` 可将 `shared` 公开字段迁入 `PLAYER` 的 `PLAYER_PRIVATE`，也可将同一角色卡内的 `PUBLIC` 字段收窄为 `ACTOR_PLAYER`。这两种收窄在防剧透锁开启时也可执行。存量公开字段在主动收窄前保留原权限。其他迁移需要未锁定的上帝视角。
 - 切换上帝视角由用户在状态面板操作，或经 `theater_admin(action="update_started_room", perspective="DIRECTOR")` 逐次审批。防剧透锁只能由用户在剧场内解除。
-- 外部资料挂载支持文档级与目录级仅主持参考字段（`external_knowledge.gm_only_document_ids`、`gm_only_folder_ids`）；标为仅主持的文档会从角色与旁白公开检索池中剔除，即使所在目录已公开挂载也仅注入主持人幕后规划。
+- 外部资料挂载支持文档级与目录级仅主持参考字段（`external_knowledge.gm_only_document_ids`、`gm_only_folder_ids`）；标为仅主持的文档会从角色与旁白公开检索池中剔除，即使所在目录已公开挂载也仅注入主持人幕后规划。扮演模式的玩家视角下 `get_room` 不披露这两项且更新改动会被忽略，仅建房、未锁定上帝视角或导演模式可读写。
 
 ## 幕后结算与公开旁白
 
 常规幕后结算用 `submit_host_settlement` 提交 `actions`。本轮无状态动作时可提交空数组。可选 `narration_cue` 接受最多 240 字的单行提示，用 1～2 句描述可公开的神态、语气、体态或氛围，供紧随其后的公开旁白参考。提示中禁止包含原始数值、私聊原文、随身空间、状态卡面板和任何未公开秘密。收到私聊回显拒绝时，移除私聊细节后重新提交，只保留公开客观变化和可公开阅读的行动建议。
 
-公开旁白聚焦本回合新增的时间推移、动作后果与场景变化，避免复述紧邻上一轮旁白的意象、物品细节与句式。旁白篇幅设为 0 时，自然收束在 2～3 个短段、约 180～280 字。
+公开旁白聚焦本回合新增的时间推移、动作后果与场景变化，避免复述紧邻上一轮旁白的意象、物品细节与句式。旁白篇幅设为 0 时，`RPG_DIALOGUE` 下自然收束在 2～3 个短段、约 180～280 字，`NOVEL_ENSEMBLE`（群像小说体）下引导为约 220～360 字自然完成当前场景段落。
 
 ## 模型与玩家指令
 
@@ -69,14 +69,14 @@
 | `theater_character` | 创建或更新角色库卡片。修改特定已开演房间的席位用 `theater_admin`。 |
 | `theater_persona` | 创建或更新玩家人设库条目。 |
 | `theater_lorebook` | 创建或更新世界书，按词条 ID 更新、删除条目。 |
-| `theater_media` | 用当前会话的工作区路径绑定媒体。库头像、库立绘与库场景图同步至沿用默认资产的房间；房间覆盖与 `set_active_scene` 只影响指定房间，主角头像可绑定玩家人设。 |
+| `theater_media` | 用当前会话的工作区路径绑定媒体。库头像与库立绘同步至沿用默认资产的房间；`bind_scene_image` 仅更新全局场景库（不同步到已绑定的房间场景快照），房间场景图与 `set_active_scene` 只影响指定房间，主角头像可绑定玩家人设。 |
 | `theater_admin` | 逐次审批。更新已开演房间或席位、设置在场、解绑世界书、切换模式与删除房间或库条目。 |
 
 ## 查询能力与精确参数
 
 说明、评估或排查剧场功能能力前，须先读取本文件 `references/theater.md` 或调用 `theater_query(action="capabilities")`。能力矩阵直接读取执行常量，包含类型、操作、上限、各阶段原生工具与每个动作的 `arguments_by_action`。未知参数或当前动作不生效的参数统一返回 `UNKNOWN_ARGUMENT` 及升序 `allowed_arguments`，不会回显非法参数的键值；按该清单修正后重试。
 
-`get_room` 按当前视角返回有效 `moods`、`has_portrait_override` 和 `override_moods`。未锁定时返回可见 `bookmarks`、`relations`、`rules`；导演可检查完整规则，玩家仅看到目标与所有源字段均对其可见的规则。防剧透锁定时不披露这三项。`list_bookmarks` 仅披露可见元数据，锁定时为空，从不返回 `scenarioSnapshot`。
+`get_room` 按当前视角返回有效 `moods`、`has_portrait_override` 和 `override_moods`。未锁定时返回可见 `bookmarks`、`relations`、`rules`；未锁定的上帝视角（含导演模式）可检查完整规则，玩家仅看到目标与所有源字段均对其可见的规则。防剧透锁定时不披露这三项。`list_bookmarks` 仅披露可见元数据，锁定时为空，从不返回 `scenarioSnapshot`。
 
 ## 六种状态类型、操作与容量
 
@@ -137,11 +137,11 @@
 
 ## 场景资产与舞台视觉画室
 
-场景库（`list_scenes` / `get_scene`）维护可复用的全局环境资产，支持多视角参考图与可选关联世界书；房间通过快照绑定场景（`list_room_scenes`），并将当前活跃场景作为舞台背景与画室默认参考。`bind_scene_image` 与 `bind_room_scene_image` 用工作区路径绑定场景视角图，`set_scene_cast` 为房间场景绑定常驻角色组，`set_active_scene` 切换房间当前活跃场景（默认 `sync_cast=true` 同步关联演员在场/暂离，传 `sync_cast=false` 仅切换背景），`list_stage_media` 按类型查询房间已生成的舞台图片或视频。
+场景库（`list_scenes` / `get_scene`）维护可复用的全局环境资产，支持多视角参考图与可选关联世界书（场景库新建/删除与房间绑/解绑当前仅限界面操作）；房间通过快照绑定场景（`list_room_scenes`），并将当前活跃场景作为舞台背景与画室默认参考。`bind_scene_image` 更新全局场景库（不同步已有房间快照），`bind_room_scene_image` 更新指定房间场景图，`set_scene_cast` 为房间场景绑定常驻角色组；戏外 `theater_media(action="set_active_scene")` 必填 `room_id` 与 `binding_id`（可选 `sync_cast`，默认 `true`，仅当该场景已配置 `sceneCastMap` 且命中候选角色时同步全房在场，传 `false` 仅切背景）；`list_stage_media` 按类型查询房间已生成的舞台图片或视频。
 
-`theater_query(action="export_transcript")` 按书签区间（`from_bookmark_id` / `to_bookmark_id`）或最近条数（`recent_limit`）导出当前活跃分支的干净实录（默认 `include_director_cues=false` 自动过滤戏外 `DIRECTOR` 导演指令并附带状态摘要），供绑定协作者智能体会话直接整编为小说章节正文。
+`theater_query(action="export_transcript")` 按书签区间（`from_bookmark_id` / `to_bookmark_id`）或最近条数（`recent_limit` 1–200，仅同时省略起止书签时生效）导出当前活跃分支的干净实录（防剧透锁开启时拒绝；默认 `include_director_cues=false` 自动过滤戏外 `DIRECTOR` 导演指令，`include_director_cues=true` 仅未锁定上帝视角/导演模式生效；`include_state_delta` 默认 `true`），供绑定协作者智能体会话直接整编为小说章节正文。
 
-剧场画室默认仅由用户手动触发（`MANUAL_ONLY`），不自动生图或生视频。当房间开启主持人建议（`HOST_SUGGEST`）时，常规幕后结算按条件开放 `propose_stage_media`，仅提交供用户手动确认的画面建议，绝不自动消耗额度；房间存在已绑定场景时，常规幕后结算同步开放 `set_active_scene`。
+剧场画室默认仅由用户手动触发（`MANUAL_ONLY`），不自动生图或生视频。当房间开启主持人建议（`HOST_SUGGEST`）时，常规幕后结算按条件开放 `propose_stage_media`，仅提交供用户手动确认的画面建议，绝不自动消耗额度；房间存在已绑定场景时，常规幕后结算同步开放房内 `set_active_scene(scene_id)`（传绑定 ID 或唯一场景名，无 `sync_cast` 参数，已配置演员组时自动同步）。
 
 ## 七个戏外工具的完整动作清单
 
@@ -155,7 +155,7 @@
 | `theater_media` / SESSION_STATE | `bind_avatar`, `clear_avatar`, `bind_room_avatar`, `clear_room_avatar`, `bind_persona_avatar`, `clear_persona_avatar`, `bind_portrait`, `clear_portrait`, `bind_room_portrait_override`, `clear_room_portrait_override`, `bind_scene_image`, `bind_room_scene_image`, `set_active_scene`, `set_scene_cast` |
 | `theater_admin` / AGENT_CONFIG | `delete_room`, `delete_character`, `delete_persona`, `delete_lorebook`, `update_started_room`, `update_room_participant`, `set_participant_presence`, `unbind_lorebook`, `reset_to_draft` |
 
-`theater_admin` 上列全部动作均逐次一次性审批，`oneShot=true`、`canRemember=false`，不可限时免批；普通模式与开发者模式均遵守该契约，子代理不能直接执行。
+`theater_admin` 上列全部动作均逐次一次性审批，`oneShot=true`、`canRemember=false`，不可限时免批；按风险审批与免批准两档均遵守该契约，子代理不能直接执行。
 
 ## 房内各阶段原生工具清单
 
@@ -171,7 +171,7 @@
 | 主持人定向私聊 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `get_actor_presence` |
 | 公开旁白 | 无工具。 |
 
-`submit_host_settlement.actions[].tool` 为 `state_define`、`state_update`、`state_remove`、`relation_update`、`rule_upsert`、`rule_remove`、`set_actor_presence`、`propose_player_choices`。同批只选批量提交或直接单项调用一种方式；非法动作整批拒绝，受限的最终降级仅按明确回执处理。
+`submit_host_settlement.actions[].tool` 固定包含 `state_define`、`state_update`、`state_remove`、`relation_update`、`rule_upsert`、`rule_remove`、`set_actor_presence`、`propose_player_choices`（导演模式下强制关闭 `propose_player_choices` 且结算 `target` 不含 `PLAYER`），并按条件开放 `propose_stage_media`（`HOST_SUGGEST`）与 `set_active_scene`（房间已绑定场景）。同批只选批量提交或直接单项调用一种方式；非法动作整批拒绝，受限的最终降级仅按明确回执处理。
 
 ## 不支持的边界
 

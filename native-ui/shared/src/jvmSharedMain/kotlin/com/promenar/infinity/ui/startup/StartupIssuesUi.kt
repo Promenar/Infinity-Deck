@@ -46,11 +46,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.ui.common.InfinityOpticalVeilActionCue
+import com.promenar.infinity.ui.common.InfinityOpticalVeilContainer
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.file_cleanup_incomplete
 import com.promenar.infinity.resources.run_mode_startup_action
@@ -215,7 +220,7 @@ fun StartupWritePausedBanner(onOpen: () -> Unit, modifier: Modifier = Modifier) 
     )
 }
 
-/** 内嵌于列表留白中的提醒卡片：浅色警示底、圆形图标徽标、标题与说明两层，整卡可点按进入处理。 */
+/** 内嵌于列表留白中的提醒雾带：光学左渐隐警示带，整条可点按进入处理。 */
 @Composable
 internal fun StartupNotice(
     title: String,
@@ -227,33 +232,56 @@ internal fun StartupNotice(
     titleMaxLines: Int = 1,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = InfinityShapeTokens.Large
-    Row(
+    val accent = MaterialTheme.infinityDomainColors.warning
+    InfinityOpticalVeilContainer(
+        accent = accent,
         modifier = modifier
-            .fillMaxWidth()
             .padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.XSmall)
-            .clip(shape)
-            .background(colors.tertiary.copy(alpha = 0.10f).compositeOver(colors.surfaceContainer))
-            .border(1.dp, colors.tertiary.copy(alpha = 0.22f), shape)
-            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
-            .heightIn(min = 56.dp)
-            .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.Small, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick),
     ) {
-        StartupIconBadge(icon, size = 32.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = InfinityTypography.labelLarge, color = colors.onSurface, maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis)
-            if (detail != null) {
-                Text(detail, style = InfinityTypography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.padding(top = 2.dp).size(15.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = InfinityTypography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
+                    color = colors.onSurface,
+                    maxLines = titleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        style = InfinityTypography.bodySmall.copy(fontSize = 12.sp),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
-        Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = colors.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
+        Row(
+            modifier = Modifier.padding(start = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InfinityOpticalVeilActionCue(
+                text = actionLabel,
+                accent = accent,
+                trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            )
+        }
     }
 }
 

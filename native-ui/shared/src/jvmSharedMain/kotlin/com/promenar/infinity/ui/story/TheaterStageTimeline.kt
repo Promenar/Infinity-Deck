@@ -973,36 +973,24 @@ internal fun TheaterStageVisibleRow(
                                     .fillMaxWidth()
                                     .padding(start = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                if (onRequestDrawMedia != null) {
-                                    InfinityButton(
-                                        text = drawMediaLabel,
-                                        icon = Icons.Rounded.AutoAwesome,
-                                        variant = InfinityButtonVariant.Subtle,
-                                        size = InfinityButtonSize.Compact,
-                                        onClick = onRequestDrawMedia,
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AssistantActionRow(
+                                        modelDisplayName = "",
+                                        timestamp = timestampText,
+                                        isGenerating = false,
+                                        onCopy = onCopy,
+                                        onVisualize = onRequestDrawMedia,
+                                        visualizeContentDescription = drawMediaLabel,
+                                        onReadAloud = onReadAloud,
+                                        readAloudPhase = readAloudPhase,
+                                        onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                        onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                        onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                        onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                        extraMenuItems = narratorExtraMenu,
+                                        animateVisibility = false,
                                     )
-                                }
-                                if (item.canReroll) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        AssistantActionRow(
-                                            modelDisplayName = "",
-                                            timestamp = timestampText,
-                                            isGenerating = false,
-                                            onCopy = onCopy,
-                                            onReadAloud = onReadAloud,
-                                            readAloudPhase = readAloudPhase,
-                                            onRegenerate = if (!busy) onReroll else null,
-                                            onSelectText = if (item.content.isNotBlank()) onSelectText else null,
-                                            onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
-                                            onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                                            extraMenuItems = narratorExtraMenu,
-                                            animateVisibility = false,
-                                        )
-                                    }
-                                } else {
-                                    Spacer(Modifier.weight(1f))
                                 }
                                 if (totalBranches > 1) {
                                     Spacer(Modifier.width(4.dp))
@@ -1241,27 +1229,20 @@ internal fun TheaterStageVisibleRow(
 
                                 stageMediaAndSuggestionBlock()
 
-                                // 1:1 复用智能体会话页 AssistantActionRow + 行内和谐融入绘制画面与分支切换
+                                // 1:1 复用智能体会话页 AssistantActionRow：剧情正文将「绘制画面」内联收归统一 48dp 无底纹图标行；戏外主持私聊仅在更多/右键菜单保留。
+                                val inlineDrawMedia = onRequestDrawMedia.takeUnless { isGm && isPrivate }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    if (onRequestDrawMedia != null) {
-                                        InfinityButton(
-                                            text = drawMediaLabel,
-                                            icon = Icons.Rounded.AutoAwesome,
-                                            variant = InfinityButtonVariant.Subtle,
-                                            size = InfinityButtonSize.Compact,
-                                            onClick = onRequestDrawMedia,
-                                        )
-                                    }
                                     Box(modifier = Modifier.weight(1f)) {
                                         AssistantActionRow(
                                             modelDisplayName = "",
                                             timestamp = timestampText,
                                             isGenerating = false,
                                             onCopy = onCopy,
+                                            onVisualize = inlineDrawMedia,
+                                            visualizeContentDescription = drawMediaLabel,
                                             onReadAloud = onReadAloud,
                                             readAloudPhase = readAloudPhase,
                                             onRegenerate = if (item.canReroll && !busy) onReroll else null,

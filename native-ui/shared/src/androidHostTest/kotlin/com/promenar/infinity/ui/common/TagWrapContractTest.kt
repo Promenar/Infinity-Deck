@@ -21,6 +21,8 @@ class TagWrapContractTest {
         // 任务日志弹窗副标题仅含状态、执行器、结束时间、耗时与范围 4–5 项固定元信息，窄屏大字号下自动折行防挤压。
         "chat/components/BackgroundJobLogDialog.kt",
         "common/CacheSegmentBar.kt",
+        // 光学左渐隐雾带底栏仅含 1–4 项固定微动作按钮（如生成/微调/暂不、重试/详情/忽略），极窄屏与大字号下自动折行防挤压。
+        "common/InfinityInlineFailureStrip.kt",
         "common/params/SamplingParamsEditor.kt",
         "linux/output/CommandOutputScreen.kt",
         "linux/settings/LinuxManageContent.kt",

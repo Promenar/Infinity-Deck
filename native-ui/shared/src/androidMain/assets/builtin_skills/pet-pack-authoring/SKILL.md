@@ -3,7 +3,9 @@ name: pet-pack-authoring
 description: 当用户询问 Infinity Deck 宠物的使用、操作，或需要设计、制作、校验、打包 .idpet 宠物包时使用。
 ---
 
-# 会话宠物包制作
+# 会话宠物包制作（仅 Android）
+
+> **平台要求**：桌面宠物功能、`pet` 工具与本制作规范仅在 **Android** 端可用（macOS 桌面端不支持宠物）。视频片段（`type: "video"`）依赖 `RuntimeShader`，须 **Android 13+（API 33）** 才会播放，低于 Android 13 自动回退 `fallback` 静态/帧图。
 
 `.idpet` 是 ZIP 包，根目录包含必需的 `manifest.json`、`thumbnail.webp`、`clips/` 素材目录，可包含 `persona.json` 与 `LICENSE.txt`。素材是声明式文件，角色只响应基座发出的信号。
 
@@ -32,15 +34,15 @@ description: 当用户询问 Infinity Deck 宠物的使用、操作，或需要�
 
 映射支持持续 `clip`、进入动作 `enter` 和 `enter_ms`、周期插入 `sometimes`（`clip`、`every_s`、`for_ms`）、空闲 `behaviors`（`clip`、`weight`、`move`、`min_s`、`max_s`）、`expression`、`say` 和 `sequence`（`clip`、`launch`、`into_island`）。至少提供不带限定的 `idle`；状态信号回退到所属大类再到 `idle`。每个映射键最多带一个限定后缀：位置 `@perch`、`@message`、`@stage`，时长 `@long`（60 秒起）、`@verylong`（300 秒起），心情 `@mood.high`、`@mood.low`，作息 `@morning`（6–11 点）、`@day`（11–18 点）、`@evening`（18–23 点）、`@night`（23–6 点，手机本地时间）。每级按位置、时长、心情、作息、无后缀查找，`@verylong` 可回退到 `@long`。工具状态按工具名、类别、`task.tool`、`task.working`、`idle` 回退；类别为 `read`、`write`、`search`、`web`、`shell`、`image`、`schedule`、`subagent`、`other`。
 
-`zones` 支持 `head`、`belly`、`tail`，每个 `center` 和 `radius` 是两个 0 到 1 的数。`props.perch` 支持 `cloud`、`bubble`；可选 `file` 为包内 PNG/WebP 图片，`seat` 是两个 0 到 1 的数，`width_dp` 为 60 至 200，`appear` 和 `vanish` 引用已有片段。映射可选 `haptic`：`tick`、`thud`、`buzz`。
+`zones` 支持 `head`、`belly`、`tail`，每个 `center` 和 `radius` 是两个 0 到 1 的数。`props.perch` 支持 `cloud`、`bubble`；可选 `file` 为包内 PNG/WebP 图片，`seat` 是两个 0 到 1 的数，`width_dp` 为 60 至 200（`appear` 和 `vanish` 会通过清单校验但当前基座暂不播放，仅预留兼容）。映射可选 `haptic`：`tick`、`thud`、`buzz`。
 
 ## 信号与数据
 
-状态：`idle`、`idle.long`、`sleep`；`task.waiting`、`task.working`、`task.needs_user`、`task.queued`、`task.thinking`、`task.generating`、`task.tool`（可加工具名后缀）、`task.approval`、`task.ask`、`task.finishing`、`task.done`、`task.error`、`task.cancelled`；`env.reduced_motion`、`env.power_save`、`env.theme.dark`、`env.theme.light`。
+已接通状态：`idle`、`idle.long`、`sleep`；`task.waiting`、`task.working`、`task.needs_user`、`task.queued`、`task.thinking`、`task.generating`、`task.tool`（可加工具名后缀）、`task.approval`、`task.ask`、`task.finishing`、`task.done`、`task.error`、`task.cancelled`。
 
-事件：`island.fx.wait`、`island.fx.stream`、`island.fx.tool`、`island.fx.approval`、`island.fx.retry`、`island.wider`、`island.narrower`、`island.focus`、`island.blur`、`island.send`、`device.unfold`、`device.fold`、`push.left`、`push.right`、`touch.tap`、`touch.held`、`touch.fall`、`touch.land.soft`、`touch.land.hard`、`fall.over`、`get.up`、`role.enter`、`role.exit`、`session.other.active`。
+已接通事件：`island.wider`、`island.narrower`、`push.left`、`push.right`、`touch.tap`、`touch.held`、`touch.fall`、`touch.land.soft`、`touch.land.hard`、`fall.over`、`get.up`、`role.enter`、`role.exit`（以及下表契约 0.3 玩法事件）。注：规范中预留的 `env.*`、`island.fx.*`、`island.focus`/`blur`/`send`、`device.unfold`/`fold`、`session.other.active` 当前基座尚未触发，无需为它们单独画图。
 
-台词模板可使用 `{session.title}`、`{model.name}`、`{tool.name}`、`{tool.target}`、`{output.chars}`、`{elapsed.s}`、`{error.kind}`、`{ask.text}`、`{idle.s}`、`{daypart}`，以及记忆数据 `{memory.session.last}`（上次在这个会话的时间，如“昨天”）、`{memory.session.visits}`（来过的天数）、`{memory.last_result}`（上一轮结果）、`{memory.streak.days}`（连续使用天数）；没有值的模板会被跳过。
+当前实际填充的台词模板变量：`{session.title}`、`{model.name}`、`{output.chars}`、`{elapsed.s}`、`{ask.text}`、`{idle.s}`、`{daypart}`、`{mood}`，以及记忆数据 `{memory.session.last}`（上次在这个会话的时间，如“昨天”）、`{memory.session.visits}`（来过的天数）、`{memory.last_result}`（上一轮结果）、`{memory.streak.days}`（连续使用天数）。遇到缺失键的模板会被跳过；**当前运行时未注入 `{tool.name}`、`{tool.target}`、`{error.kind}`，请勿在 `fallback` 中使用这三个占位符，否则对应台词会静默失效**。
 
 ### 玩法信号（契约 0.3）
 
@@ -65,7 +67,7 @@ description: 当用户询问 Infinity Deck 宠物的使用、操作，或需要�
 
 在栖息点上的表现用位置限定配置，例如 `idle@perch` 写一组不带 `move` 的 `behaviors`（趴着、坐在边缘、打哈欠）；没配时用 `idle` 里不走动的行为。心情用 `@mood.high`、`@mood.low` 配置，例如 `touch.tap@mood.low`。长任务用 `@long`、`@verylong`，例如 `task.tool@long`。
 
-`haptic` 只对点按、抚摸、抛掷、落地、摇晃、栖息点这些交互事件生效。兜底台词 `fallback` 按信号名精确查找（工具状态除外），`touch.poke.head`、`tilt.slide.left` 这类信号要说话就各写一条。数据通道 `mood` 为 `high`、`normal` 或 `low`。
+`haptic` 对所有进入事件流的交互与场景事件生效（不含 `touch.held`）。兜底台词 `fallback` 对状态信号会沿大类回退（如 `task.generating` → `task.working`、`idle.long` → `idle`），对事件信号按信号名精确查找（如 `touch.poke.head`、`tilt.slide.left` 需各自填写）。物理直查类信号（`touch.held`/`fall`/`throw`/`bounce`、`role.dismiss`/`enter`/`exit`、`tilt.slide.*`、`push.*`、`place.perch.pop`/`blown`）不支持 `@mood.*`/`@night` 限定后缀。数据通道 `mood` 为 `high`、`normal` 或 `low`。
 
 作息用 `@morning`、`@day`、`@evening`、`@night` 配置，例如 `idle@night` 写一组抱枕头、打哈欠的 `behaviors`；台词里的 `{daypart}` 取值为“早晨”“白天”“晚上”“深夜”。
 
@@ -73,9 +75,9 @@ description: 当用户询问 Infinity Deck 宠物的使用、操作，或需要�
 
 ## 玩法与操作
 
-在“设置 → 宠物”打开宠物总开关，选择默认宠物并管理宠物包；台词、视频、甩出收起与摇晃唤回、倾斜与摇晃反应、触感、栖息点样式及吹气开关也在此页。
+在 **「设置 → 通用 → 宠物」** 打开宠物总开关，选择默认宠物、配置模型关联并管理宠物包；台词、视频、甩出收起与摇晃唤回、倾斜与摇晃反应、触感、栖息点样式及吹气开关（需麦克风权限，录音或键盘弹出时自动暂停监听）也在此页。
 
-按住宠物可以提起；轻甩会落回平台，中等力度会撞边反弹，用力甩出屏幕会收起。宠物不见时，可摇晃手机唤回，在“设置 → 宠物”点“唤回”，或请 Agent 调用 `pet` 工具的 `summon`；总开关须开启。把宠物拖到屏幕上部松手可落在云朵或七彩泡泡上；点破泡泡可让它落下，开启吹气功能后可吹散云朵。在头部左右来回滑动是抚摸，点头、肚子、尾巴各有反应，3 秒内连点 5 次会生气；倾斜手机时宠物会打滑，轻摇手机它会发晕。这些动作需要宠物包配置了对应信号才有专属姿势，否则只有通用反应。
+按住宠物可以提起；轻甩会落回平台，中等力度会撞边反弹，用力甩出屏幕会收起。宠物不见时，可摇晃手机唤回，在「设置 → 通用 → 宠物」点 **「唤回宠物」**，或请 Agent 调用 `pet` 工具（免审批，支持 **`summon`** 唤回、**`dismiss`** 收起与 **`status`** 查询状态，需总开关开启）。把宠物拖到屏幕上部松手可落在云朵或七彩泡泡上；点破泡泡可让它落下，开启吹气功能后可吹散云朵。在头部左右来回滑动是抚摸，点头、肚子、尾巴各有反应，3 秒内连点 5 次会生气；倾斜手机时宠物会打滑，轻摇手机它会发晕。这些动作需要宠物包配置了对应信号才有专属姿势，否则只有通用反应。
 
 ## 角色配置
 

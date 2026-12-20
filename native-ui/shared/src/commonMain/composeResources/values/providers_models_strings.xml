@@ -3,6 +3,8 @@
     <!-- 通用组件 -->
     <string name="field_row_secret_saved">Saved</string>
     <string name="status_strip_dismiss">Dismiss</string>
+    <string name="status_strip_collapse">Dismiss</string>
+    <string name="status_strip_ignore">Dismiss</string>
     <string name="relative_time_just_now">Just now</string>
     <plurals name="relative_time_minutes">
         <item quantity="one">%1$d minute ago</item>

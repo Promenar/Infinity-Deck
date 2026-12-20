@@ -26,6 +26,7 @@ class RuntimeGuideToolContractTest {
     private val nativeUiRoot = findNativeUiRoot()
     private val sourceRoots = sharedPackageRoots(nativeUiRoot)
     private val guide = nativeUiRoot.resolve("shared/src/androidMain/assets/builtin_skills/infinity-deck/SKILL.md")
+    private val permissionsMatrix = nativeUiRoot.resolve("shared/src/androidMain/assets/builtin_skills/infinity-deck/references/permissions-matrix.md")
 
     @Test fun `历史用户附件重看说明同时存在于系统媒体段和运行指南`() {
         val media = SystemPromptSections.toolGuidance(setOf("view_media", "read_file"), generic = false)
@@ -81,7 +82,7 @@ class RuntimeGuideToolContractTest {
     @Test fun `指南覆盖全部模型内置工具并与四种运行配置的审批判定一致`() {
         val tools = tools().distinctBy { it.name }
         assertThat(tools.size).isAtLeast(60)
-        val rows = guide.readLines().filter { it.startsWith("| `") }.associate { line ->
+        val rows = permissionsMatrix.readLines().filter { it.startsWith("| `") }.associate { line ->
             val cells = line.split('|').map(String::trim)
             cells[1].trim('`') to cells.drop(2).take(5)
         }

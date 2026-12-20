@@ -167,6 +167,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -435,7 +436,10 @@ import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityOpticalVeilContainer
 import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.InfinityStripActionRow
+import com.promenar.infinity.ui.common.InfinityStripActionTone
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
@@ -4448,8 +4452,7 @@ private fun formatCompactAttachmentSize(bytes: Long): String {
     return String.format(java.util.Locale.US, "%.2f GB", gb)
 }
 
-/** 附件超限提示：遵循升级版状态条警示微染规范，提供“存入工作区 / 换模型”紧凑出路。 */
-@OptIn(ExperimentalLayoutApi::class)
+/** 附件超限提示：采用「光学左渐隐雾带」警示语义，提供“存入工作区 / 换模型”紧凑出路。 */
 @Composable
 private fun DraftBudgetNoticeBar(
     notice: DraftBudgetNotice,
@@ -4464,7 +4467,7 @@ private fun DraftBudgetNoticeBar(
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var saveFailure by remember { mutableStateOf<com.promenar.infinity.data.document.DocumentWorkspaceSaveFailure?>(null) }
-    // 发送被拦下时柔和增强发丝描边与微染底色一次，提醒出路就在这里。
+    // 发送被拦下时柔和增强左光带与微染雾带一次，提醒出路就在这里。
     val flash = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(flashes) {
         if (flashes > 0) {
@@ -4480,11 +4483,6 @@ private fun DraftBudgetNoticeBar(
         DraftBudgetNoticeKind.COMPACTABLE -> stringResource(Res.string.chat_draft_budget_compactable, estimated, budget)
         DraftBudgetNoticeKind.UNKNOWN_WINDOW -> stringResource(Res.string.chat_draft_budget_unknown_window)
     }
-    val baseFillAlpha = if (dark) 0.11f else 0.07f
-    val baseBorderAlpha = if (dark) 0.28f else 0.24f
-    val containerColor = accent.copy(alpha = baseFillAlpha + flash.value * if (dark) 0.12f else 0.09f)
-    val borderColor = accent.copy(alpha = baseBorderAlpha + flash.value * if (dark) 0.44f else 0.42f)
-    val fontScale = LocalDensity.current.fontScale
     val saveLabel = stringResource(Res.string.chat_draft_budget_save)
     val switchModelLabel = stringResource(Res.string.chat_draft_budget_switch_model)
     val onTriggerSave: (() -> Unit)? = if (onSaveDocument != null) {
@@ -4511,116 +4509,59 @@ private fun DraftBudgetNoticeBar(
         null
     }
 
-    Surface(
+    InfinityOpticalVeilContainer(
+        accent = accent,
+        intensityBoost = flash.value,
         modifier = Modifier
-            .fillMaxWidth()
             .padding(bottom = 8.dp)
             .testTag(UiTags.CHAT_DRAFT_BUDGET_NOTICE)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = InfinityShapeTokens.Medium,
-        color = containerColor,
-        contentColor = scheme.onSurface,
-        border = BorderStroke(0.75.dp, borderColor),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 42.dp)
-                .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
-            contentAlignment = Alignment.CenterStart,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            // 宽屏或单按钮正常字号放同一行右端；窄屏双按钮或大字号自动右对齐换到第二行，避免挤压正文。
-            val inlineActions = if (onTriggerSave == null) {
-                fontScale < 1.3f && maxWidth >= 280.dp
-            } else {
-                fontScale < 1.15f && maxWidth >= 460.dp
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = if (notice.kind == DraftBudgetNoticeKind.UNKNOWN_WINDOW) {
-                            Icons.AutoMirrored.Rounded.HelpOutline
-                        } else {
-                            Icons.Rounded.WarningAmber
-                        },
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Text(
-                        text = message.keepCjkTailTogether(),
-                        style = InfinityTypography.bodySmall.copy(
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = scheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (inlineActions) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            DraftBudgetActionButtons(
-                                saveLabel = saveLabel,
-                                switchModelLabel = switchModelLabel,
-                                saving = saving,
-                                onSave = onTriggerSave,
-                                onSwitchModel = onSwitchModel,
-                            )
-                        }
-                    }
-                }
-                val activeSaveFailure = saveFailure
-                if (activeSaveFailure != null) {
-                    Text(
-                        text = stringResource(draftDocumentSaveFailureText(activeSaveFailure)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (dark) domainColors.ragError else scheme.error,
-                        modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE_ERROR),
-                    )
-                }
-                if (!inlineActions) {
-                    val stackVertically = onTriggerSave != null && LocalDensity.current.fontScale >= 1.5f
-                    if (stackVertically) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            DraftBudgetActionButtons(
-                                saveLabel = saveLabel,
-                                switchModelLabel = switchModelLabel,
-                                saving = saving,
-                                onSave = onTriggerSave,
-                                onSwitchModel = onSwitchModel,
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            DraftBudgetActionButtons(
-                                saveLabel = saveLabel,
-                                switchModelLabel = switchModelLabel,
-                                saving = saving,
-                                onSave = onTriggerSave,
-                                onSwitchModel = onSwitchModel,
-                            )
-                        }
-                    }
-                }
-            }
+            Icon(
+                imageVector = if (notice.kind == DraftBudgetNoticeKind.UNKNOWN_WINDOW) {
+                    Icons.AutoMirrored.Rounded.HelpOutline
+                } else {
+                    Icons.Rounded.WarningAmber
+                },
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.padding(top = 2.dp).size(15.dp),
+            )
+            Text(
+                text = message.keepCjkTailTogether(),
+                style = InfinityTypography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        val activeSaveFailure = saveFailure
+        if (activeSaveFailure != null) {
+            Text(
+                text = stringResource(draftDocumentSaveFailureText(activeSaveFailure)),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (dark) domainColors.ragError else scheme.error,
+                modifier = Modifier
+                    .padding(start = 22.dp)
+                    .testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE_ERROR),
+            )
+        }
+        InfinityStripActionRow(modifier = Modifier.padding(start = 22.dp)) {
+            DraftBudgetActionButtons(
+                saveLabel = saveLabel,
+                switchModelLabel = switchModelLabel,
+                saving = saving,
+                onSave = onTriggerSave,
+                onSwitchModel = onSwitchModel,
+            )
         }
     }
 }
@@ -4644,7 +4585,7 @@ private fun DraftBudgetActionButtons(
     InfinityStripActionButton(
         text = switchModelLabel,
         onClick = onSwitchModel,
-        emphasized = true,
+        tone = if (onSave == null) InfinityStripActionTone.Primary else InfinityStripActionTone.Secondary,
         modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SWITCH_MODEL),
     )
 }
@@ -4661,37 +4602,40 @@ private fun DraftBudgetSaveStripButton(
         InfinityStripActionButton(
             text = text,
             onClick = onClick,
-            emphasized = false,
+            tone = InfinityStripActionTone.Primary,
             modifier = modifier,
         )
         return
     }
-    InfinityButtonSurface(
-        onClick = onClick,
-        variant = InfinityButtonVariant.Subtle,
-        modifier = modifier,
-        enabled = false,
-        shape = InfinityShapeTokens.Small,
-        glintCornerRadius = 8.dp,
-        minHeight = 30.dp,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-    ) { contentColor ->
+    val accent = MaterialTheme.infinityDomainColors.warning
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.minimumInteractiveComponentSize(),
+    ) {
         Row(
+            modifier = Modifier
+                .heightIn(min = 26.dp)
+                .clip(shape)
+                .background(accent.copy(alpha = if (dark) 0.10f else 0.08f))
+                .border(0.5.dp, accent.copy(alpha = if (dark) 0.16f else 0.14f), shape)
+                .padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             InfinityCircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(13.dp),
                 strokeWidth = 1.8.dp,
-                color = contentColor,
+                color = accent.copy(alpha = 0.72f),
             )
             Text(
                 text = text,
                 style = InfinityTypography.labelMedium.copy(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                 ),
-                color = contentColor,
+                color = accent.copy(alpha = 0.72f),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,

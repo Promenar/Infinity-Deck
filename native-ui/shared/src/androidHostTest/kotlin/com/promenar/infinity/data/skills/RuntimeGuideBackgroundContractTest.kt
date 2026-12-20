@@ -83,7 +83,7 @@ class RuntimeGuideBackgroundContractTest {
         assertThat(document.metadata.description).contains("定时任务")
         val section = document.body.substringAfter("## 命令执行与后台任务").substringBefore("\n## ")
         listOf("background: true", "job_status", "job_wait", "job_input", "job_stop", "job_list", "schedule_create",
-            "nohup", "setsid", "tmux", "设置 → 后台与定时", backgroundReference, executionReference)
+            "nohup", "setsid", "tmux", "设置 → 执行环境与连接 → 后台与定时", backgroundReference, executionReference)
             .forEach { assertWithMessage(it).that(section).contains(it) }
         assertThat(section.length).isAtMost(1000)
         // 参数取值、状态枚举等细节只出现在附带文件。
@@ -98,7 +98,7 @@ class RuntimeGuideBackgroundContractTest {
         BackgroundJobExitAction.entries.forEach { assertWithMessage(it.wireName).that(reference).contains("`${it.wireName}`") }
         listOf("schedule_create", "schedule_list", "schedule_pause", "schedule_resume", "schedule_cancel", "infinity-wake",
             "max_runtime_minutes", "until_output", "until_file", "keep_alive", "foreground_only", "launch_confirmed",
-            "JOB_SESSION_LIMIT", "JOB_STOP_UNCONFIRMED", "systemd", "设置 → 后台与定时")
+            "JOB_SESSION_LIMIT", "JOB_STOP_UNCONFIRMED", "systemd", "设置 → 执行环境与连接 → 后台与定时")
             .forEach { assertWithMessage(it).that(reference).contains(it) }
         assertThat(reference.length).isAtMost(8_000)
     }

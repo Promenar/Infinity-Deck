@@ -306,6 +306,7 @@ import com.promenar.infinity.ui.common.InfinityMenuTouch
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Settings
@@ -1693,6 +1694,9 @@ internal fun AssistantActionRow(
     timestamp: String,
     isGenerating: Boolean,
     onCopy: () -> Unit,
+    /** 可选前置「绘制画面」主色图标按钮（由剧场正文消息传入，纳入同一 48dp 无底纹等距栅格，避免外部拼接与负出血重叠）。 */
+    onVisualize: (() -> Unit)? = null,
+    visualizeContentDescription: String? = null,
     onReadAloud: (() -> Unit)? = null,
     readAloudPhase: ReadAloudPhase = ReadAloudPhase.IDLE,
     onRegenerate: (() -> Unit)? = null,
@@ -1725,12 +1729,28 @@ internal fun AssistantActionRow(
             Box(modifier = Modifier.fillMaxWidth().height(36.dp).testTag("CHAT_ASSISTANT_ACTIONS")) {
                 Row(
                     modifier = Modifier.align(Alignment.Center).layout { measurable, constraints ->
-                        val bleed = 17.5.dp.roundToPx()
+                        val bleed = (if (onVisualize != null) 15.dp else 17.5.dp).roundToPx()
                         val row = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + bleed, maxWidth = constraints.maxWidth + bleed))
                         layout(constraints.maxWidth, row.height) { row.placeRelative(-bleed, 0) }
                     }.fillMaxWidth().wrapContentHeight(unbounded = true).height(48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (onVisualize != null) {
+                        InfinityIconButton(
+                            onClick = { haptics.perform(InfinityHapticEvent.CONFIRM); onVisualize() },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = visualizeContentDescription,
+                            modifier = Modifier.size(48.dp).testTag("THEATER_ASSISTANT_VISUALIZE"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     InfinityIconButton(
                         onClick = { haptics.perform(InfinityHapticEvent.CONFIRM); onCopy() },
                         variant = InfinityIconButtonVariant.Ghost,

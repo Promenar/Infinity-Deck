@@ -46,7 +46,8 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.InfinityStripActionTone
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
@@ -131,17 +132,20 @@ internal fun WorkspaceSessionBar(status: WorkspaceSwitchStatus, runMode: Session
 @Composable
 private fun WorkspaceSwitchHintStrip(hint: SwitchHint, onStop: (() -> Unit)?) {
     val failed = hint.kind == SwitchHintKind.FAILED
+    val domain = MaterialTheme.infinityDomainColors
+    val stopAccent = if (domain.isDark) domain.ragError else MaterialTheme.colorScheme.error
     InfinityStatusStrip(
         kind = if (failed) InfinityStatusKind.Error else InfinityStatusKind.Info,
         message = stringResource(if (failed) Res.string.workspace_switch_failed else Res.string.agent_reach_switch_busy_hint),
         modifier = Modifier.testTag("workspace_picker_switch_hint"),
         action = if (hint.showStop && onStop != null) {
             {
-                InfinityIconButton(
+                InfinityStripActionButton(
+                    text = stringResource(Res.string.agent_reach_stop_generation),
                     icon = Icons.Rounded.Stop,
-                    contentDescription = stringResource(Res.string.agent_reach_stop_generation),
+                    tone = InfinityStripActionTone.Primary,
+                    accentOverride = stopAccent,
                     onClick = onStop,
-                    tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("workspace_picker_stop_generation"),
                 )
             }

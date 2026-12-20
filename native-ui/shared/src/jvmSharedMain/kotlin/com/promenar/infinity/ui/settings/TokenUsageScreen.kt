@@ -27,9 +27,11 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,6 +90,11 @@ import com.promenar.infinity.resources.token_est_cost
 import com.promenar.infinity.resources.token_filter_active
 import com.promenar.infinity.resources.token_filter_clear
 import com.promenar.infinity.resources.token_in_out
+import com.promenar.infinity.ui.common.InfinityOpticalVeilContainer
+import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.InfinityStripActionRow
+import com.promenar.infinity.ui.common.InfinityStripActionTone
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.resources.token_in_short
 import com.promenar.infinity.resources.token_input_label
 import com.promenar.infinity.resources.token_load_failed
@@ -437,28 +444,38 @@ private fun TokenUsageErrorBanner(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(InfinityShapeTokens.Medium)
-            .background(scheme.error.copy(alpha = 0.08f))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val domain = MaterialTheme.infinityDomainColors
+    val accent = if (domain.isDark) domain.ragError else scheme.error
+    InfinityOpticalVeilContainer(
+        accent = accent,
+        modifier = modifier,
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.error,
-            modifier = Modifier.weight(1f),
-        )
-        InfinityButton(
-            text = stringResource(Res.string.shared_btn_retry),
-            onClick = onRetry,
-            variant = InfinityButtonVariant.Surface,
-            size = InfinityButtonSize.Compact,
-            icon = Icons.Rounded.Refresh,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.padding(top = 2.dp).size(15.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        InfinityStripActionRow(modifier = Modifier.padding(start = 22.dp)) {
+            InfinityStripActionButton(
+                text = stringResource(Res.string.shared_btn_retry),
+                onClick = onRetry,
+                tone = InfinityStripActionTone.Primary,
+                icon = Icons.Rounded.Refresh,
+            )
+        }
     }
 }
 

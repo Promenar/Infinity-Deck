@@ -8,9 +8,11 @@
 
 `production_get(scope="overview")` 读取修订号、清单同步状态、阶段与成本提醒。`episode` 需要 `episode_id`，`shot` 还需 `shot_code`，`assets` 列资产与生成次数，`changes` 查审核与未结事项。只有 `changes` 的 `runs`、`chains`、`unregistered_files`、`open_items` 使用 `limit`（1～50，默认 10）与 `offset`（默认 0，非负）分页。
 
-`production_cut` 用 camelCase 参数。list 可传 `episodeId`，create 必填 `episodeId`（每集最多 20 版），export 和 status 必填 `versionId`，可用 `episodeId` 核对归属。create 或 export 可传布尔 `burnSubtitles`。export 返回 accepted 后用 status 取进度与产物。
+`production_remove` 解绑当前会话与制作项目的关联（保留项目清单与全部磁盘文件）。
 
-`production_previs` 为指定集绑定或更新离线 3D 白模分镜预演（Previs DSL v1），用于在制作面板「剪辑 → 分镜预演」实时预览 3D 走位、机位焦段、180° 轴线并离线导出白模构图 PNG、线性深度图 PNG 与 H.264 预演视频。编写 3D 预演前，先用 `read_skill_file(name="infinity-deck", path="references/production-previs.md")` 读取完整坐标系与 DSL 规范。
+`production_cut`（**仅 Android 可用**）用 camelCase 参数。list 可传 `episodeId`，create 必填 `episodeId`（每集最多 20 版），export 和 status 必填 `versionId`，可用 `episodeId` 核对归属。create 或 export 可传布尔 `burnSubtitles`。export 返回 accepted 后用 status 取进度与产物。
+
+`production_previs`（**仅 Android 可用**，macOS 桌面端未注册该工具且不支持 3D 预演渲染与导出）为指定集绑定或更新离线 3D 白模分镜预演（Previs DSL v1），用于在制作面板「剪辑 → 分镜预演」实时预览 3D 走位、机位焦段、180° 轴线并离线导出白模构图 PNG、线性深度图 PNG 与 H.264 预演视频。编写 3D 预演前，先用 `read_skill_file(name="infinity-deck", path="references/production-previs.md")` 读取完整坐标系与 DSL 规范。
 
 ## 批量更新
 
@@ -25,7 +27,7 @@
 | set_shot_status | episode_id, shot_code, status | |
 | add_take | episode_id, shot_code, path, service，有 task_id 时须提供实际 plan_snapshot | model, mode, task_id, usage_ref, plan_snapshot, note |
 | upsert_asset | id, kind, name | description, looks, reference_voice, reference_views |
-| add_asset_version | asset_id, path | note, task_id |
+| add_asset_version | asset_id, path | note, task_id, duration_seconds |
 | upsert_look | asset_id, look_id, name | note, sheet_path, sheet_note, slots |
 | set_look_slot | asset_id, look_id, slot_id | name, path, note |
 | set_asset_view | asset_id, view_id | name, path, note, remove |
@@ -94,16 +96,16 @@
 ### 执行路径优先级（保留外部脚本能力，但优先内置片场工具）
 
 1. **第一优先：内置片场工具**（`production_plan` → `production_generate` / `production_derive` / `production_extend` / `production_score`）：自动组装参考图、提示词、单镜规格并接入总览任务队列与审片流。
-2. **第二优先：ComfyUI 兼容层工作流工具**（`comfy_list_workflows` / `comfy_run_workflow` / `comfy_get_chain_state` / `comfy_set_chain_tip`）适用于有状态多段链式生成（`stateful_chain`）、自定义提交器或带 `TIMED_FILES / GUIDES` 锁帧槽的工作流。会话已绑定制作项目时，调用 `comfy_run_workflow` 传入 `shot_ref`（如 `S1E01/SC01-03` 或唯一镜头编码 `SC01-03`）。应用实时同步制作总览「任务」进度，并在调用方省略 `CONTENT` 锁帧槽时自动透传该镜头的 `ANCHOR` 锚点。`output_dir` 省略或空白时，产物默认保存到该镜头所在集的 `takes/` 目录。项目目录内的视频自动登记为镜头候选，视频输入匹配已有候选时保存直接来源并激活「后处理」。执行结果返回 `production_run_id`，成功登记后同时返回 `registered_take_id`。**收到 `registered_take_id` 后跳过 `add_take`。** 通过 `content_inputs` 传入工作流声明的 `CONTENT` 参数。偏离 `FIXED` 基线的覆写须经一次性 Diff 审批。
+2. **第二优先：ComfyUI 兼容层工作流工具**（`comfy_list_workflows` / `comfy_run_workflow` / `comfy_get_chain_state` / `comfy_set_chain_tip`）适用于有状态多段链式生成（`stateful_chain`）、自定义提交器或带 `TIMED_FILES / GUIDES` 锁帧槽的工作流。会话已绑定制作项目时，调用 `comfy_run_workflow` 可传入互斥参数 **`shot_ref`**（如 `S1E01/SC01-03` 或唯一镜头编码 `SC01-03`）或 **`asset_id`**（目标资产 ID）：应用实时同步制作总览「任务」进度；传 `shot_ref` 且省略锁帧槽时自动透传该镜头 `ANCHOR` 锚点，默认保存至该集 `takes/`，项目内视频自动登记为镜头候选并返回 `production_run_id` 与 **`registered_take_id`**（收到后跳过 `add_take`）；传 `asset_id` 时默认保存至 `<rootPath>/assets/<asset_id>/`，项目内媒体自动登记为资产新版本并返回 `production_run_id` 与 **`registered_version`**（收到后跳过 `add_asset_version`）。视频输入匹配已有候选时自动保存直接来源并激活「后处理」。通过 `content_inputs` 传 `CONTENT` 参数，偏离 `FIXED` 基线的覆写须经一次性 Diff 审批。
 3. **第三兜底：外部脚本 / SSH 编排 + `production_run`**：仅当上述两层均无法满足特殊后处理或远端流水线时再采用，务必通过 `production_run(start/progress/finish/fail)` 同步进度和产物来源。
 
 制作面板负责审核、检视、批准、取消以及可选快捷重试；链式分段与锁帧锚点编排统一由智能体通过工具管理，面板只做只读检视与成片回放。先用 `production_get` 读取项目、镜头、资产和用户决定，再用 `production_operations(episode_id, shot_code)` 查询当前可执行的尾帧衔接、派生工作流及参数表；`production_plan` 返回的 `guides` 数组直接给出该镜头登记的 `anchor` 锁帧路径与时间点。请求不可用时按错误返回的可用项调整规划。
 
-- `production_plan` 预览镜头输入和通道，`production_generate(episode_id, shot_code, params?)` 提交生成。两者优先使用镜头已保存的非空 `prompt`，空白时按结构化字段编译。`params` 按通道参数表传入，省略时取通道默认值。
+- `production_plan(episode_id, shot_code, frames?)` 预览镜头输入和通道，`production_generate(episode_id, shot_code, params?, frames?)` 提交生成。两者优先使用镜头已保存的非空 `prompt`，空白时按结构化字段编译。`params` 按通道参数表传入，省略时取通道默认值；`frames` 可选显式覆盖 ComfyUI 帧数。
 - `production_derive(episode_id, shot_code, take_id, operation_id, params?)` 使用 `production_operations` 返回的操作 ID 和参数表。旧 DERIVE 模板（`source: template`）直接入队并返回 `task_id`。通过预检的通用 ComfyUI 后处理或视频输入工作流（`source: comfy_workflow`）使用其声明的 `CONTENT` 视频槽接收 `take_id` 对应的文件，按参数表接收非视频 `CONTENT` 参数，实时回报进度并返回 `run_id`、`take_id` 和 `output_paths`。登记保存直接来源、操作名、调用入参和文件实际规格。新候选可作为下一次派生的来源。带 `unavailable_reason` 的工作流需按其字段契约另行编排。
-- `production_score(asset_id, template_id?, prompt?, duration_seconds?, versions?)` 生成声音资产版本。工作流须为 AUDIO/GENERATE、支持 MUSIC 且声明 DURATION、SEED 与音频输出；版本数缺省 4，各版本种子不同。省略时长时取项目最新剪辑版本的成片时长。已批准资产保留当前版本，新版本进入版本列表待审。
+- `production_score(asset_id, channel_id?, template_id?, prompt?, duration_seconds?, versions?)` 生成声音资产版本，同时支持云端 `MUSIC` 通道（如 Lyria 3 / 3.5）与 ComfyUI 模板（模板分组须为 **`MUSIC/GENERATE`**、支持 MUSIC 且声明 DURATION、SEED 与音频输出）；`versions` 范围 1～30、缺省 4，各版本种子不同。省略时长时取项目最新剪辑版本的成片时长。已批准资产保留当前版本，新版本进入版本列表待审。
 - `production_extend(action, episode_id, shot_code, ...)` 管理尾帧衔接链。`start` 可带 `start_take_id`、`segments`（默认 3，含起点段，最多 8）、`segment_seconds`（时长槽位可控的工作流或通道）、`segment_prompts`（与段数相同）。起点候选直接作为段 0；后段只以上一段尾帧为首帧。`status`、`retry`、`cancel` 需要 `chain_id`；重试保留成功段并重做失败段及后段。应用在拼接时裁掉每个后续段开头一帧，成片登记为一个候选。
-- `production_generation_tasks` 查询直接入队的媒体任务。ComfyUI 工作流与提交器变更通过 `comfy_save_workflow`、`comfy_save_submitter` 或传统 `comfy_define_template` 审批。
+- `production_generation_tasks(episode_id?, shot_code?, limit?, offset?)` 查询直接入队的媒体任务（传 `shot_code` 时必填 `episode_id`；`limit` 1～100 默认 50，`offset` ≥ 0 默认 0）。ComfyUI 工作流与提交器变更通过 `comfy_save_workflow`、`comfy_save_submitter` 或传统 `comfy_define_template` 审批。
 
 一次工作流提交与按序尾帧串联由应用执行。有状态多段链式提交使用 `comfy_run_workflow(workflow_id, stage="first"|"next", ...)` 与 `comfy_get_chain_state`；其它需要通过已授权 SSH/命令路线执行的远端脚本编排，可通过 `production_run` 登记进度和来源：
 

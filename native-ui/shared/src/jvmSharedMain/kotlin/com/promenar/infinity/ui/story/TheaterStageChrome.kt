@@ -180,6 +180,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityInlineFailureStrip
 import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.InfinityStripActionTone
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
@@ -216,6 +217,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.status_strip_ignore
 import com.promenar.infinity.resources.chat_context_percentage
 import com.promenar.infinity.resources.chat_context_usage_title
 import com.promenar.infinity.resources.chat_inspector_collapse
@@ -1550,44 +1552,32 @@ internal fun TheaterStageFailureRecoveryRow(
         stringResource(Res.string.theater_recovery_detail_uncommitted, failure.errorMessage)
     }
     val retryLabel = stringResource(Res.string.theater_recovery_retry_action)
-    val dismissCd = stringResource(Res.string.theater_recovery_dismiss_cd)
+    val ignoreLabel = stringResource(Res.string.status_strip_ignore)
 
     InfinityInlineFailureStrip(
         icon = Icons.Rounded.ErrorOutline,
         title = title,
         detail = detail,
         modifier = modifier,
+        onSwipeDismiss = onDismiss,
         inlineTrailingActions = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                InfinityStripActionButton(
-                    text = retryLabel,
-                    onClick = {
-                        haptics.perform(InfinityHapticEvent.SELECTION)
-                        onRetry()
-                    },
-                    emphasized = true,
-                    icon = Icons.Rounded.Refresh,
-                )
-                InfinityIconButton(
-                    onClick = {
-                        haptics.perform(InfinityHapticEvent.SELECTION)
-                        onDismiss()
-                    },
-                    variant = InfinityIconButtonVariant.Ghost,
-                    size = InfinityIconButtonSize.Compact,
-                    contentDescription = dismissCd,
-                    accentOverride = scheme.onSurfaceVariant,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
+            InfinityStripActionButton(
+                text = retryLabel,
+                onClick = {
+                    haptics.perform(InfinityHapticEvent.SELECTION)
+                    onRetry()
+                },
+                tone = InfinityStripActionTone.Primary,
+                icon = Icons.Rounded.Refresh,
+            )
+            InfinityStripActionButton(
+                text = ignoreLabel,
+                onClick = {
+                    haptics.perform(InfinityHapticEvent.SELECTION)
+                    onDismiss()
+                },
+                tone = InfinityStripActionTone.QuietDismiss,
+            )
         },
     )
 }

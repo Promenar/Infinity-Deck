@@ -3,12 +3,25 @@ package com.promenar.infinity.desktop
 import com.promenar.infinity.data.document.DocumentWorkspaceBytesSaveResult
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.mediagen.comfy.ComfyFixedOverrideApprovalPlanner
+import com.promenar.infinity.data.mediagen.comfy.ComfyHost
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageDocumentAttachment
 import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.model.UserAttachmentModelContent
 import com.promenar.infinity.data.model.isBoundTo
+import com.promenar.infinity.domain.mediagen.ComfyMediaCategory
+import com.promenar.infinity.domain.mediagen.ComfyWorkflow
+import com.promenar.infinity.domain.mediagen.FieldMutability
+import com.promenar.infinity.domain.mediagen.FieldValueType
+import com.promenar.infinity.domain.mediagen.GenerationMode
+import com.promenar.infinity.domain.mediagen.MediaCapabilities
+import com.promenar.infinity.domain.mediagen.WorkflowFieldSpec
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.putJsonObject
 import com.promenar.infinity.data.remote.ProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.ResolvedProviderModel
@@ -401,6 +414,44 @@ class DesktopWave2S2Test {
             val results = checkNotNull(graph.sessionRepository.getById(sessionId)).messages.filter { it.role == MessageRole.TOOL }
             assertEquals(1, results.count { it.toolCallId == "read" })
             assertEquals(1, results.count { it.toolCallId == "host" })
+        }
+    }
+
+    @Test
+    fun `桌面审批目标解析支持 comfy_run_workflow 固定参数覆写校验`() = runBlocking<Unit> {
+        DesktopAppGraph.createEphemeral(paths()).use { graph ->
+            seedSession(graph)
+            val session = graph.wave2S2.prepareSession("s2-session")
+            val rawGraph = Json.parseToJsonElement(
+                """{"1":{"class_type":"TestNode","inputs":{"prompt":"","steps":40}},"2":{"class_type":"SaveImage","inputs":{}}}""",
+            ).jsonObject
+            graph.comfyModule.repository.saveHost(ComfyHost("host_local", "Local Comfy", "http://127.0.0.1:8188"))
+            graph.comfyModule.repository.saveWorkflow(
+                ComfyWorkflow(
+                    workflowId = "wf_desktop_override",
+                    hostId = "host_local",
+                    name = "Desktop Override Test",
+                    mediaCategory = ComfyMediaCategory.IMAGE,
+                    rawWorkflowJson = rawGraph,
+                    outputNodeIds = listOf("2"),
+                    fields = listOf(
+                        WorkflowFieldSpec(key = "prompt", label = "提示词", mutability = FieldMutability.CONTENT, valueType = FieldValueType.TEXT, required = true, nodeId = "1", inputKey = "prompt"),
+                        WorkflowFieldSpec(key = "steps", label = "采样步数", mutability = FieldMutability.FIXED, valueType = FieldValueType.INT, defaultValue = JsonPrimitive(40), nodeId = "1", inputKey = "steps"),
+                    ),
+                    capabilities = MediaCapabilities(setOf(GenerationMode.TEXT)),
+                ),
+                runPreflight = false,
+            )
+            val tool = graph.wave2S2.sessionToolResolver.resolveForExecution(session).single { it.function.name == "comfy_run_workflow" }
+            val args = buildJsonObject {
+                put("workflow_id", "wf_desktop_override")
+                putJsonObject("fixed_overrides") { put("steps", 60) }
+                put("reason", "验证桌面端固定参数覆写审批目标")
+            }
+            val expected = ComfyFixedOverrideApprovalPlanner.analyze(graph.comfyModule.repository, args)!!.authorizationTarget
+            val actual = graph.wave2S2.approvalTarget(session, tool, args.toString())
+            assertEquals(expected, actual)
+            assertTrue(ComfyFixedOverrideApprovalPlanner.isOverrideTarget(actual))
         }
     }
 

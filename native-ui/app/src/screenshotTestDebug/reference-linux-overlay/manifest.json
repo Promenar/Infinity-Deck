@@ -225,8 +225,8 @@
       "linux_sha256": "f9a17b18e7ffa8c81d196306483851c6972350cf4f031f25368b0fb62b50edbd"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatInspectorCardLightLargeFontPreview_检视器卡片 浅英 大字_7a6e3f69_0.png": {
-      "base_sha256": "4da3623a4096b84b5712f3f2553252aec81da2c53cb1b15b12628b76f2ed7fd4",
-      "linux_sha256": "4da3623a4096b84b5712f3f2553252aec81da2c53cb1b15b12628b76f2ed7fd4"
+      "base_sha256": "24fac071861388b776d558577a9113b601cec836383a9ed91a4cb53ef7e85e16",
+      "linux_sha256": "24fac071861388b776d558577a9113b601cec836383a9ed91a4cb53ef7e85e16"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatInspectorInnerShiftDarkPreview_内屏检视器让位 深中814_68c06936_0.png": {
       "base_sha256": "084045d52919124c880c70dc85a8595e41f77ed057097a641b0179e01644883b",
@@ -621,8 +621,8 @@
       "linux_sha256": "55fd6cfa9341bff460aae5119ffca7c6e5fb6b1afe2ebd94c61e9af766f936e9"
     },
     "com/promenar/infinity/ui/production/ProductionPanelScreenshotTestKt/productionManifestExternalChangePreview_制作面板 外部改动 浅中360_d92533a0_0.png": {
-      "base_sha256": "e8db065d58d7dc59f3dc95c28fd59f4d28faff25f74e3ad0c4abef3270e0b28c",
-      "linux_sha256": "e8db065d58d7dc59f3dc95c28fd59f4d28faff25f74e3ad0c4abef3270e0b28c"
+      "base_sha256": "777896c30e8cba15cd9cc3481cebd5a63ba520193edb2ed8e98f7edd34981849",
+      "linux_sha256": "777896c30e8cba15cd9cc3481cebd5a63ba520193edb2ed8e98f7edd34981849"
     },
     "com/promenar/infinity/ui/production/ProductionPanelScreenshotTestKt/productionOverviewDarkEnglishLargeFontPreview_制作面板 总览 深英360 大字_25af3baa_0.png": {
       "base_sha256": "61db7621b5ac03e255942667d7cbca48852ef912403888b9b19e9965148be329",
@@ -721,12 +721,12 @@
       "linux_sha256": "a49f07d28afe56f4c50a07f22c3733516c4ffa9f3bc08f4b01a78101dd6c51f8"
     },
     "com/promenar/infinity/ui/rag/RetrievalBatch1ScreenshotTestKt/knowledgeDebugSettingsExpandedPreview_调试与高级 展开 分块已改 深色 中文 360dp_7f796904_0.png": {
-      "base_sha256": "e2ff531d92f2d008025efc0bdb8bcbe124580b40ad5285284cf35c62cee29156",
-      "linux_sha256": "e2ff531d92f2d008025efc0bdb8bcbe124580b40ad5285284cf35c62cee29156"
+      "base_sha256": "c3fce5765087bbe551cde01b42224f8b4250d908159ee73b76b9b33009096dfb",
+      "linux_sha256": "c3fce5765087bbe551cde01b42224f8b4250d908159ee73b76b9b33009096dfb"
     },
     "com/promenar/infinity/ui/rag/RetrievalBatch1ScreenshotTestKt/knowledgeDebugSettingsExpandedPreview_调试与高级 展开 分块已改 深色 中文 411dp_434a3e54_0.png": {
-      "base_sha256": "a65425e189b766023317031a07061be3120f005f978790826f9ce8a363204e16",
-      "linux_sha256": "a65425e189b766023317031a07061be3120f005f978790826f9ce8a363204e16"
+      "base_sha256": "f9e29070f9725025957fddd70d0bdeb858f77d01800cf47febd3adbbf44cfac9",
+      "linux_sha256": "f9e29070f9725025957fddd70d0bdeb858f77d01800cf47febd3adbbf44cfac9"
     },
     "com/promenar/infinity/ui/remote/RemotePanelScreenshotTestKt/remoteInspectorLightPreview_远程 检视器 浅色英文 Tailscale 需处理_9b3479f9_0.png": {
       "base_sha256": "68512e0e9678dad6e73ea69cac1ad5b71623037b58283c9e3fd44e05063332d5",
@@ -905,12 +905,12 @@
       "linux_sha256": "e5e4d2cfed87a63d9923eea9d6978209073268634edeb00e5b086e5e0f0e7558"
     },
     "com/promenar/infinity/ui/skills/store/SkillStoreScreenshotTestKt/skillStoreListDarkPreview_技能商店 列表 深色中文_fd22151c_0.png": {
-      "base_sha256": "9a2b65ac0f45256a62ad49048657c656189676444015f6d5ad6040561d79fb66",
-      "linux_sha256": "9a2b65ac0f45256a62ad49048657c656189676444015f6d5ad6040561d79fb66"
+      "base_sha256": "0e078736d52608de7498b8834f17d36bdc54f888e429bbcfaa4fa363a9ce32f1",
+      "linux_sha256": "0e078736d52608de7498b8834f17d36bdc54f888e429bbcfaa4fa363a9ce32f1"
     },
     "com/promenar/infinity/ui/skills/store/SkillStoreScreenshotTestKt/skillStoreListLightPreview_技能商店 列表 浅色英文 字号130_72773b2d_0.png": {
-      "base_sha256": "66f6710b3088d08509706a51f03776ea377c263da27e860a552855121807386b",
-      "linux_sha256": "66f6710b3088d08509706a51f03776ea377c263da27e860a552855121807386b"
+      "base_sha256": "7f8a05cd3ab8359d509c81dd668efac01cd9dd98de0822bf82d4022271d55689",
+      "linux_sha256": "7f8a05cd3ab8359d509c81dd668efac01cd9dd98de0822bf82d4022271d55689"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingAgentPreview_Onboarding agent Chinese_e4713435_0.png": {
       "base_sha256": "b632808341d3287048ece6c6176067fc06d66ca23e1825fc8ac5ec5e479ad560",

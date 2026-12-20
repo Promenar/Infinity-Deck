@@ -108,12 +108,15 @@ class BuiltinSkillCatalog(
 
         /** 随应用打包的附带文件白名单（相对技能目录，按字典序）；新增文件须同时登记在这里。 */
         val REFERENCE_FILES = listOf(
+            "references/app-features-and-troubleshooting.md",
             "references/background-processes.md",
             "references/comfyui-submitters.md",
             "references/command-execution.md",
+            "references/permissions-matrix.md",
             "references/production-previs.md",
             "references/production.md",
             "references/runtime-isolation.md",
+            "references/skill-authoring.md",
             "references/theater.md",
         )
 

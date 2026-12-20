@@ -227,13 +227,13 @@ class DesktopCommandEnvAndPromptTest {
             SystemPromptSections.toolGuidance(tools, generic = false, builtinWorkspacePath = workspace, isDesktop = isDesktop),
         ).joinToString("\n")
         val desktop = sections(true)
-        for (anchor in listOf("macOS 桌面应用", "Seatbelt", "/bin/zsh", workspace, skills, "$workspace/.agents/skills", "infinity-deck", "宿主机 python3", "宿主机 git", "agents_write", "EXEC_BLOCKED_CATASTROPHIC_COMMAND")) {
+        for (anchor in listOf("macOS 桌面应用", "Seatbelt", "/bin/zsh", workspace, skills, "$workspace/.agents/skills", "infinity-deck", "宿主机 python3", "宿主机 git", "install_skill", "production_update", "EXEC_BLOCKED_CATASTROPHIC_COMMAND")) {
             assertTrue(anchor in desktop, anchor)
         }
-        val androidOnly = listOf("/system/bin/sh", "Android UID", "Termux", "dulwich", "/mnt/skills", "Sideload arm64", "真实 Android 路径")
+        val androidOnly = listOf("/system/bin/sh", "Android UID", "Termux", "dulwich", "/mnt/skills", "Sideload arm64", "真实 Android 路径", "agents_write", "request_knowledge_access", "resolve_startup_issue")
         for (anchor in androidOnly) assertFalse(anchor in desktop, anchor)
         val android = sections(false)
-        for (anchor in listOf("运行在 Android 应用内", "真实 Android 路径", "/system/bin/sh", "Android UID", "Termux 身份", "Sideload arm64")) {
+        for (anchor in listOf("运行在 Android 应用内", "真实 Android 路径", "/system/bin/sh", "Android UID", "Termux 身份", "Sideload arm64", "agents_write")) {
             assertTrue(anchor in android, anchor)
         }
         assertFalse("Seatbelt" in android)
@@ -243,7 +243,8 @@ class DesktopCommandEnvAndPromptTest {
         val desktopFullAccess = SystemPromptSections.permissions(ExecutionMode.FULL_ACCESS, isDesktop = true)
         assertTrue("免批准档" in desktopFullAccess && "默认在 macOS 宿主直接执行" in desktopFullAccess)
         assertTrue("sandbox_mode=\"workspace_write\"" in desktopFullAccess)
-        assertTrue("agents_write" in desktopFullAccess && "EXEC_BLOCKED_CATASTROPHIC_COMMAND" in desktopFullAccess)
+        assertTrue("install_skill" in desktopFullAccess && "EXEC_BLOCKED_CATASTROPHIC_COMMAND" in desktopFullAccess)
+        assertFalse("agents_write" in desktopFullAccess)
         val desktopFullAccessEnvironment = SystemPromptSections.runtimeEnvironment("测试模型", mode = ExecutionMode.FULL_ACCESS, isDesktop = true)
         assertTrue("权限档：免批准" in desktopFullAccessEnvironment)
         assertFalse("默认使用 Seatbelt" in desktopFullAccessEnvironment)

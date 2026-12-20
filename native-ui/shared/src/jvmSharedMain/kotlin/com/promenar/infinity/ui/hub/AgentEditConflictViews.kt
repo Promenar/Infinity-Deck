@@ -52,6 +52,7 @@ import com.promenar.infinity.resources.agent_edit_notice_kept_prompt
 import com.promenar.infinity.resources.agent_edit_notice_restored
 import com.promenar.infinity.resources.agent_edit_prompt_label
 import com.promenar.infinity.ui.chat.agentConfigFieldLabel
+import com.promenar.infinity.ui.common.InfinityOpticalVeilContainer
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -66,7 +67,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** 冲突提示条：低饱和警示微染底 + 0.75dp 发丝线描边，说明在上，操作按钮在下；按钮文字单行，放不下时整组竖排。 */
+/** 冲突提示条：光学左渐隐警示雾带，说明在上，操作按钮在下；按钮文字单行，放不下时整组竖排。 */
 @Composable
 internal fun AgentConflictBanner(
     message: String,
@@ -75,39 +76,32 @@ internal fun AgentConflictBanner(
     actions: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    val dark = domain.isDark
-    val accent = domain.warning
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Medium,
-        color = accent.copy(alpha = if (dark) 0.11f else 0.07f),
-        contentColor = scheme.onSurface,
-        border = BorderStroke(0.75.dp, accent.copy(alpha = if (dark) 0.28f else 0.24f)),
+    val accent = MaterialTheme.infinityDomainColors.warning
+    InfinityOpticalVeilContainer(
+        accent = accent,
+        modifier = modifier.animateContentSize(InfinityMotion.contentSizeSpec()),
     ) {
-        Column(
-            Modifier
-                .animateContentSize(InfinityMotion.contentSizeSpec())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.padding(top = 2.dp).size(17.dp),
-                )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium.forReading(),
-                    color = scheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.padding(top = 2.dp).size(15.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium.forReading(),
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Column(
+            modifier = Modifier.padding(start = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             details()
             // 三个操作是同级的替代方案，竖排时保持原顺序。
             InfinityPillRow(Modifier.fillMaxWidth(), stackedSpacing = 8.dp, reverseWhenStacked = false) { actions() }

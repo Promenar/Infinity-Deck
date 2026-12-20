@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.7 (2026-12-20)
+> Version: v1.8 (2026-12-20)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/` · `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -202,7 +202,8 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 - **精密微边扁平（Flat Precision）**：全站按钮、圆形图标钮与筛选芯片均采用纯平 2D 表面与 `graphicsLayer` 按压缩放（`0.975×`，零重组），严禁叠加纵向明暗鼓包渐变或 `obsidianTopGlint`。主行动（`Primary`）与危险主操作（`Destructive`）纯色高对比实底无描边；次按钮与芯片采用低透微染底面 + `0.5–0.75dp` 极细发丝边。
 - **筛选芯片与互斥页签边界**：面板顶部等互斥单选页签（含剧场检视器顶部「状态 / 演员 / 图谱 / 设置」）统一采用 `InfinitySegmentedControl` 单轨扁平滑块，避免独立芯片堆叠。
 - **`InfinityButton` vs `InfinityPillButton`**：常规按钮用 `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton`；卡片/审批区多按钮自适应防折行行组用 `InfinityPillRow` + `InfinityPillButton`，带附加下拉菜单的主操作用 `InfinitySplitPillButton` / `InfinityPillMenuButton`。
-- **顶栏图标按钮与侧栏切换图标**：主工作区顶栏互动按钮统一使用无边框 `InfinityIconButtonVariant.Ghost`；宽屏侧边栏收起/展开图标全站统一采用 `Icons.AutoMirrored.Rounded.MenuOpen` 与 `Icons.Rounded.Menu`。
+- **顶栏图标按钮、消息操作行与侧栏切换图标**：主工作区顶栏互动按钮统一使用无边框 `InfinityIconButtonVariant.Ghost`；对话与剧场消息底部操作行统一复用 `AssistantActionRow` 单行 `48dp` 无底纹 `Ghost` 图标栅格（剧场剧情正文将 `AutoAwesome` 主色图标作为内置首槽，戏外私聊仅留更多与右键菜单），严禁在 `AssistantActionRow` 外部前置胶囊按钮与负出血重叠；宽屏侧边栏收起/展开图标全站统一采用 `Icons.AutoMirrored.Rounded.MenuOpen` 与 `Icons.Rounded.Menu`。
+- **全站内联状态 / 失败 / 建议 / 警示雾带（Obsidian Optical Veil）**：全站所有非瞬时内联条带（`InfinityStatusStrip`、`InfinityInlineFailureStrip`、剧场画室建议/失败/待审批条、草稿预算条、启动/写入暂停/冲突警示横幅）统一采用 `InfinityOpticalVeilContainer`——零封闭圆角外框，左侧 `2dp` 纵向柔化语义光柱配向右渐隐微光雾带（深色 `11% → 3.5% → 0%`、浅色 `8% → 2.5% → 0%`），操作组统一收于正文左对齐下方，采用 `6dp` 柔角低存在感微动作按钮（`InfinityStripActionButton`：`Primary` / `Secondary` / `QuietDismiss`）；严禁在条带右端放置突兀孤立的 `×` 图标，可忽略条带一律提供低权重 `QuietDismiss` 收口词（`暂不` / `忽略` / `收起`）并配合左滑忽略手势。
 - **云端模型选择器列表行**：全站所有云端模型选择器统一复用提供商模型管理行视觉结构——左侧 `38dp`（`11dp` 圆角）`ModelBrandTile`，中央严格三行定高（模型名 `15sp SemiBold` / 等宽 `模型 ID · 提供商` `11.5sp` / 彩色类型微标 + 等宽上下文窗 + 能力图标串与 `+N`），右侧固定勾选槽。
 - **无框输入行留白守卫**：分组内 `InfinityFieldRow` 的聚焦底线底部内缩 `10dp`，下方紧跟的状态提示行须保有上下留白，禁止贴近分组卡片底边。
 
@@ -220,7 +221,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 确认与提示弹窗 | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | 已退役 `ConfirmDialog`、裸 MD3 `AlertDialog`、业务层裸 `Dialog(` |
 | 弹窗/弹层单选卡片 | `InfinityChoiceOptionCard` | 手写 `Surface`/`Row` 单选卡 |
 | 折叠分区 / 单选分段 / 滑块步进 | `InfinityCollapsibleSection` / `InfinitySegmentedControl` / `InfinitySlider` / `InfinityInlineStepper` | 已退役 `CollapsibleSection`、裸 MD3 `TabRow` / `Slider` |
-| 一次性反馈 vs 持久状态 | 一次性结果走 `LocalInfinityNoticeController`（顶部悬浮胶囊）或原地复用行内态；持久阻塞错误留原位 `InfinityStatusStrip` | 页面私有 `SnackbarHost`、撑高布局的外挂临时条 |
+| 一次性反馈 vs 内联持久条带 | 一次性结果走 `LocalInfinityNoticeController`（顶部悬浮胶囊）或原地复用行内态；持久状态/失败/建议/警示统一走 `InfinityOpticalVeilContainer`（`InfinityStatusStrip` / `InfinityInlineFailureStrip`）+ `InfinityStripActionButton` | 页面私有 `SnackbarHost`、撑高布局的外挂临时条、封闭硬边框警示方盒与右侧孤立 `×` 图标 |
 
 ---
 

@@ -112,6 +112,7 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.resources.shared_btn_save
+import com.promenar.infinity.resources.status_strip_ignore
 import com.promenar.infinity.resources.theater_bookmarks_default_act
 import com.promenar.infinity.resources.theater_chapter_compile_agent_hint
 import com.promenar.infinity.resources.theater_chapter_compile_archive_library
@@ -196,8 +197,10 @@ import com.promenar.infinity.resources.theater_studio_subtab_gallery
 import com.promenar.infinity.resources.theater_studio_subtab_scenes
 import com.promenar.infinity.resources.theater_studio_suggest_confirm
 import com.promenar.infinity.resources.theater_studio_suggest_image
+import com.promenar.infinity.resources.theater_studio_suggest_skip
 import com.promenar.infinity.resources.theater_studio_suggest_tweak
 import com.promenar.infinity.resources.theater_studio_suggest_video
+import com.promenar.infinity.resources.theater_studio_sync_action
 import com.promenar.infinity.resources.theater_studio_trigger_manual
 import com.promenar.infinity.resources.theater_studio_trigger_subtitle
 import com.promenar.infinity.resources.theater_studio_trigger_suggest
@@ -218,6 +221,10 @@ import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityOpticalVeilContainer
+import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.InfinityStripActionRow
+import com.promenar.infinity.ui.common.InfinityStripActionTone
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
@@ -822,7 +829,7 @@ private fun StageGeneratingSkeletonCard(
                     .background(scheme.surface.copy(alpha = 0.72f))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = stringResource(Res.string.theater_studio_generating_elapsed, liveClockText(elapsedSec)),
@@ -833,18 +840,15 @@ private fun StageGeneratingSkeletonCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                InfinityButton(
+                InfinityStripActionButton(
                     text = stringResource(Res.string.theater_studio_view_action),
                     icon = Icons.Rounded.OpenInNew,
-                    variant = InfinityButtonVariant.Subtle,
-                    size = InfinityButtonSize.Compact,
+                    tone = InfinityStripActionTone.Secondary,
                     onClick = onOpenStudio,
                 )
-                InfinityIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = stringResource(Res.string.common_btn_cancel),
-                    variant = InfinityIconButtonVariant.Ghost,
-                    size = InfinityIconButtonSize.Compact,
+                InfinityStripActionButton(
+                    text = stringResource(Res.string.common_btn_cancel),
+                    tone = InfinityStripActionTone.QuietDismiss,
                     onClick = onCancel,
                 )
             }
@@ -859,47 +863,38 @@ private fun StageWaitingApprovalStrip(
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val dark = domain.isDark
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Medium,
-        color = domain.warning.copy(alpha = if (dark) 0.11f else 0.08f),
-        border = BorderStroke(0.75.dp, domain.warning.copy(alpha = if (dark) 0.30f else 0.25f)),
-    ) {
+    InfinityOpticalVeilContainer(accent = domain.warning) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.WarningAmber,
                 contentDescription = null,
                 tint = domain.warning,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.padding(top = 2.dp).size(15.dp),
             )
             Text(
                 text = stringResource(Res.string.theater_studio_waiting_approval),
-                style = InfinityTypography.bodySmall,
+                style = InfinityTypography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                 color = scheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            InfinityIconButton(
-                icon = Icons.Rounded.Sync,
-                contentDescription = stringResource(Res.string.theater_studio_action_reroll),
-                variant = InfinityIconButtonVariant.Ghost,
-                size = InfinityIconButtonSize.Compact,
-                onClick = onSync,
-            )
-            InfinityButton(
+        }
+        InfinityStripActionRow(modifier = Modifier.padding(start = 22.dp)) {
+            InfinityStripActionButton(
                 text = stringResource(Res.string.theater_studio_handle_approval),
-                variant = InfinityButtonVariant.AccentSurface,
-                size = InfinityButtonSize.Compact,
-                accentOverride = domain.warning,
+                tone = InfinityStripActionTone.Primary,
                 onClick = onOpenStudio,
+            )
+            InfinityStripActionButton(
+                text = stringResource(Res.string.theater_studio_sync_action),
+                icon = Icons.Rounded.Sync,
+                tone = InfinityStripActionTone.Secondary,
+                onClick = onSync,
             )
         }
     }
@@ -912,54 +907,50 @@ private fun StageMediaFailedStrip(
     onDelete: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val dark = MaterialTheme.infinityDomainColors.isDark
+    val domain = MaterialTheme.infinityDomainColors
+    val accent = if (domain.isDark) domain.ragError else scheme.error
     val detail = media.errorMessage?.takeIf(String::isNotBlank) ?: media.status.name.lowercase()
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Medium,
-        color = scheme.error.copy(alpha = if (dark) 0.11f else 0.07f),
-        border = BorderStroke(0.75.dp, scheme.error.copy(alpha = if (dark) 0.30f else 0.24f)),
+    InfinityOpticalVeilContainer(
+        accent = accent,
+        onSwipeDismiss = onDelete,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.ErrorOutline,
                 contentDescription = null,
-                tint = scheme.error,
-                modifier = Modifier.size(16.dp),
+                tint = accent,
+                modifier = Modifier.padding(top = 2.dp).size(15.dp),
             )
             Text(
                 text = stringResource(Res.string.theater_studio_failed_prefix, detail),
-                style = InfinityTypography.bodySmall,
+                style = InfinityTypography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                 color = scheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            InfinityButton(
+        }
+        InfinityStripActionRow(modifier = Modifier.padding(start = 22.dp)) {
+            InfinityStripActionButton(
                 text = stringResource(Res.string.theater_studio_action_reroll),
-                variant = InfinityButtonVariant.AccentSurface,
-                size = InfinityButtonSize.Compact,
-                accentOverride = scheme.error,
+                icon = Icons.Rounded.Refresh,
+                tone = InfinityStripActionTone.Primary,
                 onClick = onRetry,
             )
-            InfinityIconButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = stringResource(Res.string.shared_btn_delete),
-                variant = InfinityIconButtonVariant.Ghost,
-                size = InfinityIconButtonSize.Compact,
+            InfinityStripActionButton(
+                text = stringResource(Res.string.status_strip_ignore),
+                tone = InfinityStripActionTone.QuietDismiss,
                 onClick = onDelete,
             )
         }
     }
 }
 
-/** 主持人可选绘制建议确认条（仅开启「主持人建议」后由主持人提出，绝不自动扣费）。 */
+/** 主持人可选绘制建议确认条（光学左渐隐雾带，仅开启「主持人建议」后由主持人提出，绝不自动扣费）。 */
 @Composable
 internal fun TheaterMediaSuggestionStrip(
     suggestion: StoryMediaSuggestionPayload,
@@ -971,62 +962,60 @@ internal fun TheaterMediaSuggestionStrip(
     if (suggestion.dismissed) return
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Medium,
-        color = scheme.primary.copy(alpha = if (dark) 0.10f else 0.07f),
-        border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = if (dark) 0.28f else 0.22f)),
+    InfinityOpticalVeilContainer(
+        accent = scheme.primary,
+        modifier = modifier,
+        onSwipeDismiss = onDismiss,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = null,
                 tint = scheme.primary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.padding(top = 2.dp).size(15.dp),
             )
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = stringResource(
                         if (suggestion.kind == StoryStageMediaKind.VIDEO) Res.string.theater_studio_suggest_video
                         else Res.string.theater_studio_suggest_image,
                     ),
-                    style = InfinityTypography.labelSmall,
-                    color = scheme.primary,
+                    style = InfinityTypography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = scheme.primary.copy(alpha = if (dark) 0.92f else 0.88f),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = suggestion.title,
-                    style = InfinityTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    style = InfinityTypography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                     color = scheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            InfinityButton(
-                text = stringResource(Res.string.theater_studio_suggest_tweak),
-                variant = InfinityButtonVariant.Surface,
-                size = InfinityButtonSize.Compact,
-                onClick = onEdit,
-            )
-            InfinityButton(
+        }
+        InfinityStripActionRow(modifier = Modifier.padding(start = 22.dp)) {
+            InfinityStripActionButton(
                 text = stringResource(Res.string.theater_studio_suggest_confirm),
-                variant = InfinityButtonVariant.Primary,
-                size = InfinityButtonSize.Compact,
+                tone = InfinityStripActionTone.Primary,
                 onClick = onConfirmGenerate,
             )
-            InfinityIconButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = stringResource(Res.string.common_btn_cancel),
-                variant = InfinityIconButtonVariant.Ghost,
-                size = InfinityIconButtonSize.Compact,
+            InfinityStripActionButton(
+                text = stringResource(Res.string.theater_studio_suggest_tweak),
+                tone = InfinityStripActionTone.Secondary,
+                onClick = onEdit,
+            )
+            InfinityStripActionButton(
+                text = stringResource(Res.string.theater_studio_suggest_skip),
+                tone = InfinityStripActionTone.QuietDismiss,
                 onClick = onDismiss,
             )
         }

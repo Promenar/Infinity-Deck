@@ -641,7 +641,35 @@ class DesktopWave2S2Runtime internal constructor(
         null
     }
 
-    private suspend fun approvalTarget(session: Session, tool: ProtocolTool, arguments: String): String? {
+    internal suspend fun approvalTarget(
+        session: Session,
+        tool: ProtocolTool,
+        arguments: String,
+        assistantMessageId: String? = null,
+        expectedTarget: String? = null,
+    ): String? {
+        if (tool.function.name == "production_update" && assistantMessageId != null) {
+            val validArgs = (com.promenar.infinity.domain.tool.ToolArgumentsValidator()
+                .validate(arguments) as? com.promenar.infinity.domain.tool.ToolArgumentsValidation.Valid)?.arguments
+            val ops = validArgs?.get("operations") as? kotlinx.serialization.json.JsonArray
+            val reason = validArgs?.let {
+                runCatching { com.promenar.infinity.data.production.ProductionLockApprovalPlanner.extractReason(it) }.getOrDefault("")
+            }.orEmpty()
+            return ops?.let {
+                graph.productionRepository
+                    .preflightLockApproval(session.id, assistantMessageId, it, reason, expectedTarget = expectedTarget)
+                    ?.authorizationTarget
+            }
+        }
+        if (tool.function.name == "comfy_run_workflow") {
+            val validArgs = (com.promenar.infinity.domain.tool.ToolArgumentsValidator()
+                .validate(arguments) as? com.promenar.infinity.domain.tool.ToolArgumentsValidation.Valid)?.arguments
+            return validArgs?.let {
+                com.promenar.infinity.data.mediagen.comfy.ComfyFixedOverrideApprovalPlanner
+                    .analyze(graph.comfyModule.repository, it)
+                    ?.authorizationTarget
+            }
+        }
         if (ExecutionModeCodec.parseOrWorkspace(session.executionMode) == ExecutionMode.WORKSPACE &&
             isDesktopHostShellRequest(tool, arguments)) {
             return currentHostApprovalTarget(session)
@@ -665,7 +693,9 @@ class DesktopWave2S2Runtime internal constructor(
             val args = session.messages.firstOrNull { it.id == assistantId }?.toolCalls
                 ?.firstOrNull { it.id == identity.toolCallId }?.arguments
             val definition = mainChatToolResolver.resolveForExecution(session).singleOrNull { it.runtimeToolId == identity.runtimeToolId }
-            if (args == null || definition == null) null else approvalTarget(session, definition, args)
+            if (args == null || definition == null) null else approvalTarget(
+                session, definition, args, assistantMessageId = assistantId, expectedTarget = identity.executionTarget,
+            )
         },
         timedGrants = grants,
     ).apply {
@@ -737,7 +767,7 @@ class DesktopWave2S2Runtime internal constructor(
             builtinUserSkillsPathProvider = { userSkillsDir.canonicalFile.path },
             mediaContextLoader = ViewedMediaContextLoader(mediaViewer, ::mediaTarget),
             composerQueueStore = graph.composerQueueStore, stateBoardRepository = graph.stateBoardRepository,
-            productionRepository = graph.productionRepository, runModeCheck = { null }, platformToolTarget = ::approvalTarget, askUserLedger = questions,
+            productionRepository = graph.productionRepository, runModeCheck = { null }, platformToolTarget = { s, t, a -> approvalTarget(s, t, a) }, askUserLedger = questions,
             secretInputLedger = secretInputs,
             subagentUsage = subagentRuns, subagentCompletions = subagentCompletions, branchService = { graph.branchSessionService },
             branchPlans = graph.s2BranchPlans, sessionMailbox = mailbox, timedGrants = grants,

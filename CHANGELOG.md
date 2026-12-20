@@ -14,6 +14,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.142.0-beta] - 2026-12-20
+
+- **全站内联状态 / 失败 / 建议 / 警示条带统一升级为沉浸式「光学左渐隐雾带」（Android + macOS 共享）**：
+  - **统一底座与微动作体系**：在 `InfinityInlineFailureStrip.kt` 新增 `InfinityOpticalVeilContainer`（零封闭外框，以 `Modifier.drawBehind` 绘制左侧 `2dp` 纵向柔化语义光柱 + 水平右向渐隐微光雾带，规避 `IntrinsicSize.Min` 嵌套测量问题）、`LocalInfinityStripAccent` 语义色自动透传、`InfinityStripActionTone`（`Primary` / `Secondary` / `QuietDismiss` `6dp` 柔角低存在感微动作按钮，保留 `48dp` 无障碍触控热区）与左滑忽略手势支持。
+  - **全站 5 大类内联条带完整落位**：同步升级 `InfinityStatusStrip`（全站 35 处设置/工作区/SSH/资料库/制作/同步/钥匙串提示，并将 `WorkspaceSwitchStatus` 孤立停止方标升级为带标签「停止生成」微动作钮）、`InfinityInlineFailureStrip` + `TheaterStageChrome`（对话与剧场流内失败条）、`TheaterStudioStageUi`（画室绘制中操作条、待审批条、绘制失败条、主持人绘制建议条 4 处）、`ChatScreen` `DraftBudgetNoticeBar`（保留拦截微光闪烁提醒）、`StartupIssuesUi` `StartupNotice`、`AgentEditConflictViews` `AgentConflictBanner` 与 `TokenUsageScreen` `TokenUsageErrorBanner`；全站清除内联条带右侧孤立 `×` 图标，统一改用极轻「收起 / 忽略 / 暂不」+ 左滑忽略双路径。
+  - **视觉宪法与基线同步**：升级 `docs/design-system/DESIGN_SYSTEM.md` 至 `v1.8`，更新 `UnifiedFailureAndNoticeContractTest` 守护契约与 20 组受影响截图基线（含 6 条 Linux 覆盖清单同步）。
+- **剧场消息操作行底纹重叠修复与无底纹图标栅格统一（Android + macOS 共享）**：
+  - 在 `PipelineBubble.kt` 的 `AssistantActionRow` 新增内置前置 `onVisualize` 槽位（`48dp` `InfinityIconButtonVariant.Ghost` + `18dp` 主色 `Icons.Rounded.AutoAwesome`），并调整光学负出血确保与正文左缘对齐。
+  - 在 `TheaterStageTimeline.kt` 移除旁白与角色/主持行外部拼接的胶囊按钮，彻底消除与 `AssistantActionRow` 负出血碰撞导致的底纹重叠与间距不均；戏外主持私聊回复（`isGm && isPrivate`）自动隐藏行内绘制图标并在更多/右键菜单保留入口。
+- **双端内置智能体说明书（Builtin Skills）全面核验与三层渐进式披露重构（Android + macOS 共享）**：
+  - 瘦身 `infinity-deck/SKILL.md`（由 12,065 字符压缩至 7,914 字符）并新增 `references/app-features-and-troubleshooting.md`、`references/permissions-matrix.md`（42 项 Android 权限矩阵 + 条件 L2 + macOS 差异）与 `references/skill-authoring.md`，全量刷新 `background-processes.md`、`command-execution.md`、`runtime-isolation.md`、`comfyui-submitters.md`、`theater.md`、`production.md`、`production-previs.md` 与 `pet-pack-authoring/SKILL.md`，补齐 `v0.130–v0.141` 新能力（剧场导演模式/画室/场景库/整编章节、端侧多模态与空闲卸载、录音热词导入与同步、独立 `generate_video` 等）并修正过时设置路径与 macOS 能力描述。
+  - 同步 `BuiltinSkillCatalog.REFERENCE_FILES`（10 份排序参考文件），删除零引用死代码 `DesktopS2BuiltInSkillCatalog.kt`，修复 `SystemPromptSections.kt` 桌面端未注册工具描述偏差，并在 `DesktopWave2S2Runtime.kt` 补齐 `production_update` 锁定项与 `comfy_run_workflow` `fixed_overrides` 审批目标核验及对应单元测试。
+
 ## [0.141.0-beta] - 2026-12-20
 
 - **剧场「导演模式」与长篇群像小说创作体系升级、信息视角更名「上帝视角」（Android + macOS 共享，Room 保持 v43 零迁移）**：
