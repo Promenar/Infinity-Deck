@@ -104,7 +104,7 @@ class LocalInferenceArtifactVerificationTest(ApkFixtureTestCase):
             verify_release_apk.verify_recording_artifacts(self.make_apk(native + ["assets/asr/bpe.vocab"]))
 
     def test_recording_asset_digests_and_excludes_downloaded_model(self) -> None:
-        assets = Path(__file__).resolve().parents[2] / "native-ui/shared/src/androidMain/assets/asr"
+        assets = Path(__file__).resolve().parents[2] / "native-ui/core-recording/src/androidMain/assets/asr"
         entries = {f"assets/asr/{name}": (assets / name).read_bytes() for name in ("bpe.vocab", "silero_vad.onnx")}
         entries.update({f"lib/arm64-v8a/{name}": b"fixture" for name in (
             "libonnxruntime.so", "libsherpa-onnx-jni.so", "libsherpa-onnx-c-api.so", "libsherpa-onnx-cxx-api.so",

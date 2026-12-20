@@ -1,12 +1,13 @@
 package com.promenar.infinity.recording
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
+import com.promenar.infinity.core.recording.R
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.local.inference.ModelStorageManager
 import com.promenar.infinity.data.local.inference.RecordingModelInstaller
@@ -14,6 +15,7 @@ import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.protocol.LocalProtocol
+import com.promenar.infinity.recording.contracts.RecordingBrandConfig
 import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.host.InfinityRecordingHotwordDocumentReader
 import com.promenar.infinity.recording.host.InfinityRecordingHotwordKnowledgeSource
@@ -129,7 +131,7 @@ internal fun RecordingController(
         ),
         organizationEnabled = organizationEnabled,
         recognizeWithWakeLock = recognizeWithWakeLock,
-        openLegacyOutput = { destination -> requireNotNull(app.contentResolver.openOutputStream(destination, "wt")) },
+        openLegacyOutput = { destination -> requireNotNull(app.contentResolver.openOutputStream(Uri.parse(destination), "wt")) },
         archiveCoordinator = archiveCoordinator ?: RecordingAudioArchiveCoordinator(store, AndroidRecordingAudioArchiver()),
         captureResilience = resolvedResilience,
         hotwordDocumentReader = InfinityRecordingHotwordDocumentReader(),
@@ -199,6 +201,23 @@ internal fun RecordingModel(app: InfinityApplication): RecordingModel = Recordin
     logger = InfinityRecordingLogger,
 )
 
-internal fun RecordingController.exportRaw(id: String, destination: Uri) = exportLegacyRaw(id, destination)
+internal fun RecordingController.exportRaw(id: String, destination: Uri) = exportLegacyRaw(id, destination.toString())
 
 internal fun Context.recordingController() = (applicationContext as InfinityApplication).recordings
+
+internal fun installDeckRecordingAndroidHostBridge() {
+    RecordingAndroidHostRegistry.register(
+        object : RecordingAndroidHostBridge {
+            override val brandConfig: RecordingBrandConfig = RecordingBrandConfig()
+
+            override fun controller(context: Context): RecordingController =
+                (context.applicationContext as InfinityApplication).recordings
+
+            override fun createLaunchIntent(context: Context, autoStart: Boolean): Intent =
+                Intent(context, RecordingActivity::class.java).apply {
+                    if (autoStart) action = "recording.start"
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+        },
+    )
+}

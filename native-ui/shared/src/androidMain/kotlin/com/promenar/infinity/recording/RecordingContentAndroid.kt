@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.R
+import com.promenar.infinity.core.recording.R
 import com.promenar.infinity.platform.LocalAppLocale
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.recording_add_tile

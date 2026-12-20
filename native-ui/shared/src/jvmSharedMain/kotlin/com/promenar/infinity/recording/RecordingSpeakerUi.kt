@@ -313,8 +313,9 @@ internal fun RecordingSpeakerSheet(
     } else {
         null
     }
+    val confidence = speaker.confidence
     val match = when {
-        speaker.confidence != null -> stringResource(Res.string.recording_speaker_matched, (speaker.confidence * 100).toInt())
+        confidence != null -> stringResource(Res.string.recording_speaker_matched, (confidence * 100).toInt())
         person != null -> stringResource(Res.string.recording_speaker_assigned)
         else -> stringResource(Res.string.recording_speaker_unmatched)
     }

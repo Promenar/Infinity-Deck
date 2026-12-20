@@ -1,5 +1,4 @@
 import com.android.build.gradle.tasks.GenerateTestConfig
-import com.promenar.infinity.buildlogic.FetchVerifiedFile
 import com.promenar.infinity.buildlogic.LinuxRuntimeInputs
 import com.promenar.infinity.buildlogic.PackagedPythonRelease
 import groovy.json.JsonSlurper
@@ -123,17 +122,6 @@ val buildMacCameraDylib = tasks.register<CompileMacNativeDylib>("buildMacCameraD
     extraFlags.set(listOf("-fobjc-arc"))
     outputFile.set(macNativeDirectory.map { it.file("libmaccamera.dylib") })
 }
-val buildMacAudioDylib = tasks.register<CompileMacNativeDylib>("buildMacAudioDylib") {
-    sourceFile.set(layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioCapture.m"))
-    additionalSourceFiles.from(
-        layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioArchive.m"),
-        layout.projectDirectory.file("src/desktopMain/native/macaudio/MacAudioPlayback.m"),
-    )
-    libraryName.set("macaudio")
-    frameworks.set(listOf("AVFoundation", "CoreMedia", "CoreAudio", "AudioToolbox", "AppKit", "Foundation"))
-    extraFlags.set(listOf("-fobjc-arc"))
-    outputFile.set(macNativeDirectory.map { it.file("libmacaudio.dylib") })
-}
 tasks.withType<CompileMacNativeDylib>().configureEach {
     group = "build"
     jdkHome.set(nativeJavaHome)
@@ -143,7 +131,7 @@ tasks.withType<CompileMacNativeDylib>().configureEach {
 
 val buildMacNativeDylibs = tasks.register("buildMacNativeDylibs") {
     group = "build"
-    dependsOn(buildMacChromeDylib, buildMacPtyDylib, buildMacCameraDylib, buildMacAudioDylib)
+    dependsOn(buildMacChromeDylib, buildMacPtyDylib, buildMacCameraDylib)
 }
 tasks.matching { it.name == "desktopProcessResources" || it.name == "desktopJar" }.configureEach {
     dependsOn(buildMacNativeDylibs)
@@ -449,27 +437,6 @@ val desktopBuildInfo = tasks.register<GenerateDesktopBuildInfo>("generateDesktop
     outputDirectory.set(layout.buildDirectory.dir("generated/sources/desktopBuildInfo"))
 }
 
-val recordingInputs = File(gradle.gradleUserHomeDir, "caches/infinity-recording")
-val sherpaAndroidAar = tasks.register<FetchVerifiedFile>("fetchSherpaAndroidAar") {
-    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar")
-    sha256.set("1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc")
-    outputFile.set(recordingInputs.resolve("sherpa-onnx-2.0.4.aar"))
-}
-val sherpaAndroidFiles = files(sherpaAndroidAar.flatMap { it.outputFile }).builtBy(sherpaAndroidAar)
-val sherpaJvmJar = tasks.register<FetchVerifiedFile>("fetchSherpaJvmJar") {
-    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-jvm-2.0.4.jar")
-    sha256.set("fcafcfc2f038d3b6837f6169fb1a1ff58fa67d75dc1461b0045a9f40669df899")
-    outputFile.set(recordingInputs.resolve("sherpa-onnx-jvm-2.0.4.jar"))
-}
-val sherpaMacosArm64NativeJar = tasks.register<FetchVerifiedFile>("fetchSherpaMacosArm64NativeJar") {
-    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar")
-    sha256.set("6c5236d7304ccbd48440b415e5da5e8e9f38b0f1be46a297e703ed2399202b92")
-    outputFile.set(recordingInputs.resolve("sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar"))
-}
-val sherpaDesktopFiles = files(
-    sherpaJvmJar.flatMap { it.outputFile },
-    sherpaMacosArm64NativeJar.flatMap { it.outputFile },
-).builtBy(sherpaJvmJar, sherpaMacosArm64NativeJar)
 val androidComposeBom = dependencies.platform(libs.androidx.compose.bom)
 
 kotlin {
@@ -517,6 +484,7 @@ kotlin {
             api(project(":core-local-llm"))
             api(project(":core-backup-crypto"))
             api(project(":core-lan-sync"))
+            api(project(":core-recording"))
             implementation(libs.cmp.backhandler)
             implementation(libs.cmp.lifecycle.viewmodel)
             implementation(libs.cmp.lifecycle.runtime)
@@ -562,7 +530,6 @@ kotlin {
             kotlin.srcDir(buildConfigShim.flatMap { it.outputDirectory })
 
             dependencies {
-                implementation(sherpaAndroidFiles)
                 implementation(androidComposeBom)
                 implementation(libs.androidx.compose.ui)
                 implementation(libs.androidx.compose.material3)
@@ -604,7 +571,6 @@ kotlin {
         }
         desktopMain.dependencies {
             implementation(libs.pdfbox.desktop)
-            implementation(sherpaDesktopFiles)
             implementation(compose.desktop.currentOs)
             implementation(libs.androidx.sqlite.bundled)
             implementation(libs.kotlinx.coroutines.swing)

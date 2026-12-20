@@ -12,7 +12,7 @@ import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.contracts.RecordingRecommendedModelCatalog
 import com.promenar.infinity.recording.host.InfinityRecordingRecommendedModelCatalog
 
-internal fun listRecordingLocalModelOptions(
+fun listRecordingLocalModelOptions(
     localInferenceAvailable: Boolean,
     storedModels: List<StoredModel>,
     overrides: Map<String, LocalModelOverride>,
@@ -23,7 +23,7 @@ internal fun listRecordingLocalModelOptions(
     InfinityRecordingRecommendedModelCatalog { catalog },
 )
 
-internal fun listRecordingLocalModelOptions(
+fun listRecordingLocalModelOptions(
     localInferenceAvailable: Boolean,
     storedModels: List<StoredModel>,
     overrides: Map<String, LocalModelOverride>,
@@ -63,7 +63,7 @@ internal fun listRecordingLocalModelOptions(
     }
 }
 
-internal fun resolveRecordingLocalTarget(
+fun resolveRecordingLocalTarget(
     localInferenceAvailable: Boolean,
     localModelsEnabled: Boolean,
     storedModels: List<StoredModel>,

@@ -7,6 +7,7 @@ import com.promenar.infinity.data.local.inference.RecordingModelInstaller
 import com.promenar.infinity.data.local.inference.RecordingModelPackage
 import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.data.model.params.ReasoningEffort
+import com.promenar.infinity.data.rag.DocumentReferenceExtractor
 import com.promenar.infinity.data.remote.ResolvedProviderModel
 import com.promenar.infinity.data.remote.UnifiedProviderConfig
 import com.promenar.infinity.data.remote.protocol.LlmProtocol
@@ -298,10 +299,10 @@ class RecordingHostSeamsTest {
 
     @Test
     fun recordingCoreDoesNotImportHostPrimitivesDirectly() {
-        val relative = "src/jvmSharedMain/kotlin/com/promenar/infinity/recording"
-        val module = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
-            .flatMap { sequenceOf(it, it.resolve("shared"), it.resolve("native-ui/shared")) }
-            .first { it.resolve(relative).isDirectory }
+        val relative = "src/jvmSharedMain/kotlin/com/promenar/infinity/recording/RecordingController.kt"
+        val module = generateSequence(File(requireNotNull(System.getProperty("user.dir"))).absoluteFile) { it.parentFile }
+            .flatMap { sequenceOf(it, it.resolve("core-recording"), it.resolve("native-ui/core-recording")) }
+            .first { it.resolve(relative).isFile }
         val files = listOf(
             "jvmSharedMain" to "RecordingController.kt",
             "jvmSharedMain" to "RecordingAudioArchiver.kt",
@@ -893,6 +894,11 @@ class RecordingHostSeamsTest {
         override fun close() {
             closed = true
         }
+    }
+
+    @Test
+    fun recordingDocumentsAreNotEligibleForAutomaticRemoteIndexing() {
+        assertFalse(LOCAL_RECORDING_MIME in DocumentReferenceExtractor.SUPPORTED_MIME_TYPES)
     }
 
     private class MemoryExportSink : RecordingExportSink {

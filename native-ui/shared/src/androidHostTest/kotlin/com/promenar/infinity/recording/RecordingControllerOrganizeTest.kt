@@ -230,7 +230,8 @@ class RecordingControllerOrganizeTest {
             val failed = controller.state.value.sessions.single()
             assertEquals("旧稿", failed.organized)
             assertNull(controller.state.value.failure)
-            assertEquals(60_000L, failed.lastOrganizeFailure!!.retryAtEpochMs!! - failed.lastOrganizeFailure.failedAt)
+            val failure = failed.lastOrganizeFailure!!
+            assertEquals(60_000L, failure.retryAtEpochMs!! - failure.failedAt)
             assertEquals(failed.lastOrganizeFailure, RecordingStore(app).restore().single().lastOrganizeFailure)
         }
     }
@@ -389,10 +390,11 @@ class RecordingControllerOrganizeTest {
         val controller = controller()
         waitFor { controller.state.value.sessions.firstOrNull()?.organizedSource != null }
         val completed = controller.state.value.sessions.single()
-        assertEquals(RecordingOrganizeEngine(true, "提供商", "云模型"), completed.organizedSource!!.engine)
-        assertEquals(RecordingLanguage.English, completed.organizedSource.language)
+        val source = completed.organizedSource!!
+        assertEquals(RecordingOrganizeEngine(true, "提供商", "云模型"), source.engine)
+        assertEquals(RecordingLanguage.English, source.language)
         assertEquals(RecordingLanguage.English, completed.publishedLanguage)
-        assertTrue(completed.organizedSource.completedAt > 0)
+        assertTrue(source.completedAt > 0)
         assertNull(completed.summaryProgress)
         assertEquals(emptyList<RecordingDraftBatch>(), completed.draftBatches)
     }

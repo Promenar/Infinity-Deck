@@ -10,8 +10,6 @@ import com.promenar.infinity.platform.KeyValueStoreFactory
 import com.promenar.infinity.platform.PlatformAssets
 import com.promenar.infinity.platform.PlatformPaths
 import com.promenar.infinity.recording.*
-import com.promenar.infinity.recording.contracts.RecordingAudioArchiveLocator
-import com.promenar.infinity.recording.contracts.RecordingAudioFormat
 import com.promenar.infinity.recording.contracts.RecordingHotwordKnowledgeSource
 import com.promenar.infinity.recording.contracts.RecordingLibraryGateway
 import com.promenar.infinity.recording.contracts.RecordingLocalTarget
@@ -79,35 +77,15 @@ internal class DesktopRecordingRuntime(
     val library = RecordingLibrary { libraryBackend }
     internal val recordingStore = RecordingStore(paths, preferences.open("recording_defaults"))
     val archiveCoordinator = RecordingAudioArchiveCoordinator(recordingStore, DesktopRecordingAudioArchiver())
-    val exporter = RecordingExporter(
-        cacheDir = { paths.cacheDir },
-        audioSourceProvider = archiveCoordinator.asResolvingAudioSourceProvider(
-            loadSession = { sessionId ->
-                controller.state.value.sessions.firstOrNull { it.id == sessionId } ?: recordingStore.readSession(sessionId)
-            },
-            onSessionRestored = { controller.applyRestoredAudio(it) },
-        ),
-        audioArchiveLocator = object : RecordingAudioArchiveLocator {
-            override fun verifiedArchiveFile(sessionId: String, audioRevision: Long): File? = runCatching {
-                if (UUID.fromString(sessionId).toString() != sessionId) return@runCatching null
-                val file = recordingStore.archiveAudio(sessionId)
-                if (file.canonicalFile != file.absoluteFile || !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) {
-                    return@runCatching null
-                }
-                // 读取已保存的会话元数据，核对归档修订号。
-                val metadata = file.resolveSibling("transcript.json").toPath()
-                if (!Files.isRegularFile(metadata, NOFOLLOW_LINKS)) return@runCatching null
-                val session = Files.newInputStream(metadata, NOFOLLOW_LINKS).bufferedReader().use {
-                    decodeRecordingSession(it.readText())
-                }
-                val archive = session.audio.archive ?: return@runCatching null
-                file.takeIf {
-                    session.id == sessionId && session.audio.audioRevision == audioRevision &&
-                        archive.audioRevision == audioRevision && archive.format == RecordingAudioFormat.M4A_AAC_LC &&
-                        archive.verificationVersion > 0 && archive.encodedBytes > 0 && file.length() == archive.encodedBytes
-                }
-            }.getOrNull()
+    val exporter = createDesktopRecordingExporter(
+        paths = paths,
+        store = recordingStore,
+        assets = assets,
+        archiveCoordinator = archiveCoordinator,
+        loadSession = { sessionId ->
+            controller.state.value.sessions.firstOrNull { it.id == sessionId } ?: recordingStore.readSession(sessionId)
         },
+        onSessionRestored = { controller.applyRestoredAudio(it) },
     )
     private val vad = DesktopRecordingVadAsset(paths.cacheDir.resolve("recording-model-assets/silero_vad.onnx"), assets)
     val controller: RecordingController = RecordingController(
