@@ -91,7 +91,11 @@ class StoryExternalKnowledgeService(
     ): List<StoryExternalMountDiagnostic> = read {
         val collections = library.collections(config.collections.map { it.collectionId }).associateBy { it.id }
         val restricted = spoilerLocked && !isDirectorView
-        val files = library.files(config.documentIds + config.folderIds).associateBy { it.uuid }
+        val privateDocuments = if (isDirectorView) config.gmOnlyDocumentIds else emptyList()
+        val privateFolders = if (isDirectorView) config.gmOnlyFolderIds else emptyList()
+        val documents = (config.documentIds + privateDocuments).distinct()
+        val folders = (config.folderIds + privateFolders).distinct()
+        val files = library.files(documents + folders).associateBy { it.uuid }
         val diagnostics = config.collections.map { mount ->
             val collection = collections[mount.collectionId]
             val resolved = collection?.let { resolve(it, mount) }
@@ -102,10 +106,15 @@ class StoryExternalKnowledgeService(
                     available -> "可用"
                     else -> "合集已移除或没有可用资料"
                 }, resolved?.anchor?.docId, resolved?.anchor?.title, resolved?.anchor?.ordinal, resolved?.chapters?.size)
-        } + (config.documentIds.map { it to false } + config.folderIds.map { it to true }).map { (id, folder) ->
+        } + (documents.map { it to false } + folders.map { it to true }).map { (id, folder) ->
             val file = files[id]?.takeIf { it.isDirectory == folder }
+            val gmOnly = if (folder) id in privateFolders else id in privateDocuments
             StoryExternalMountDiagnostic(id, if (folder) "folder" else "document", file?.name.orEmpty(),
-                file != null, if (file != null) "可用" else "资料已移除")
+                file != null, when {
+                    file == null -> "资料已移除"
+                    gmOnly -> "仅主持参考"
+                    else -> "可用"
+                })
         }
         if (restricted) diagnostics.map { it.copy(id = "", title = "", cutoffDocId = null, cutoffTitle = null,
             cutoffOrdinal = null, totalChapters = null) } else diagnostics
@@ -130,12 +139,15 @@ class StoryExternalKnowledgeService(
                 require(mount.orderFingerprint == null || mount.orderFingerprint == fingerprint) { "资料篇序已变化，请重新选择切入点" }
                 StoryExternalCollectionMount(collection.id, anchor.docId, anchor.ordinal, fingerprint)
             }
-            val newDocuments = config.documentIds.toSet() - previous?.documentIds.orEmpty().toSet()
-            val newFolders = config.folderIds.toSet() - previous?.folderIds.orEmpty().toSet()
+            val newDocuments = (config.documentIds + config.gmOnlyDocumentIds).toSet() -
+                (previous?.documentIds.orEmpty() + previous?.gmOnlyDocumentIds.orEmpty()).toSet()
+            val newFolders = (config.folderIds + config.gmOnlyFolderIds).toSet() -
+                (previous?.folderIds.orEmpty() + previous?.gmOnlyFolderIds.orEmpty()).toSet()
             val requested = library.files(newDocuments + newFolders).associateBy { it.uuid }
             require(newDocuments.all { requested[it]?.isDirectory == false }) { "仅可挂载未移除的资料库文档" }
             require(newFolders.all { requested[it]?.isDirectory == true }) { "仅可挂载未移除的资料库文件夹" }
-            config.copy(collections = mounts, documentIds = config.documentIds.distinct(), folderIds = config.folderIds.distinct())
+            config.copy(collections = mounts, documentIds = config.documentIds.distinct(), folderIds = config.folderIds.distinct(),
+                gmOnlyDocumentIds = config.gmOnlyDocumentIds.distinct(), gmOnlyFolderIds = config.gmOnlyFolderIds.distinct())
         }
     }
 
@@ -149,20 +161,17 @@ class StoryExternalKnowledgeService(
         if (mounts.any { it.invalid }) return false
         val live = library.files(docs).filterNot { it.isDirectory }.mapTo(hashSetOf()) { it.uuid }
         if (live != docs) return false
-        val future = mounts.flatMapTo(hashSetOf()) { it.future }
-        val visible = mounts.flatMapTo(hashSetOf()) { it.visible }
-        visible += config.documentIds
-        val unresolved = result.snippets.map { it.documentId }.filterNot { it in visible }
-        if (unresolved.isNotEmpty()) visible += library.descendantDocuments(config.folderIds)
+        val (visible, backstageDocs) = documentScope(config, mounts)
         val mountsById = mounts.associateBy { it.collection.id }
         fun pathIsCurrent(path: KgPath, backstage: Boolean): Boolean {
             val mount = mountsById[result.graphCollections[path]] ?: return false
-            val expected = if (backstage) mount.future.toSet() else mount.visible.toSet() - future
+            val expected = if (backstage) mount.chapters.map { it.docId }.toSet().intersect(backstageDocs)
+                else mount.visible.toSet().intersect(visible)
             return path.sourceDocumentIds.all { it in expected } &&
                 (path.narrativeEventDocId?.let { it in expected } ?: true)
         }
-        return result.snippets.all { it.documentId in visible && it.documentId !in future } &&
-            result.backstageSnippets.all { it.documentId in future } &&
+        return result.snippets.all { it.documentId in visible } &&
+            result.backstageSnippets.all { it.documentId in backstageDocs } &&
             result.graphPaths.all { pathIsCurrent(it, backstage = false) } &&
             result.backstageGraphPaths.all { pathIsCurrent(it, backstage = true) } &&
             result.evidenceFingerprint == library.evidenceFingerprint(docs, result.evidenceVectors, result.hasGraph)
@@ -189,26 +198,24 @@ class StoryExternalKnowledgeService(
             if (mounts.any { it.invalid } || config.collections.any { it.hasCutoff() && it.collectionId !in collections }) {
                 return@read StoryExternalResult(StoryExternalStatus.CUTOFF_INVALID)
             }
-            val future = mounts.flatMapTo(linkedSetOf()) { it.future }
-            val visible = mounts.flatMapTo(linkedSetOf()) { it.visible }.apply {
-                addAll(library.descendantDocuments(config.folderIds))
-                addAll(library.files(config.documentIds).filterNot { it.isDirectory }.map { it.uuid })
-                removeAll(future)
+            val (visible, backstageDocs) = documentScope(config, mounts)
+            if (visible.isEmpty() && backstageDocs.isEmpty()) {
+                return@read StoryExternalResult(StoryExternalStatus.SOURCE_UNAVAILABLE)
             }
-            if (visible.isEmpty()) return@read StoryExternalResult(StoryExternalStatus.SOURCE_UNAVAILABLE)
 
-            val backstage = if (config.spoilerPolicy == StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA &&
-                speaker == StoryReader.Gm && outputAudience == listOf("GM") && allowBackstageInertia && future.isNotEmpty()
+            val backstage = if (speaker == StoryReader.Gm && outputAudience == listOf("GM") &&
+                allowBackstageInertia && backstageDocs.isNotEmpty()
             ) {
                 val backstageBudget = (externalTokenBudget * 0.40).toInt()
-                references(sessionId, config, query, queryEmbedding, embeddingModelKey, future, mounts,
+                references(sessionId, config, query, queryEmbedding, embeddingModelKey, backstageDocs, mounts,
                     backstageBudget, backstageBudget / 4, estimateTokens, backstage = true, candidatesOnly = rankForSharedBudget)
             } else null
             val public = references(sessionId, config, query, queryEmbedding, embeddingModelKey, visible, mounts,
                 externalTokenBudget, externalTokenBudget / 4, estimateTokens, backstage = false,
                 reservedBackstage = backstage, candidatesOnly = rankForSharedBudget)
             val privatePaths = backstage?.paths.orEmpty()
-            val result = StoryExternalResult(if (public.lexicalOnly) StoryExternalStatus.LEXICAL_ONLY else StoryExternalStatus.READY,
+            val lexicalOnly = if (visible.isEmpty()) backstage?.lexicalOnly == true else public.lexicalOnly
+            val result = StoryExternalResult(if (lexicalOnly) StoryExternalStatus.LEXICAL_ONLY else StoryExternalStatus.READY,
                 public.snippets, public.paths.map { it.path }, backstage?.snippets.orEmpty(), privatePaths.map { it.path },
                 graphCollections = (public.paths + privatePaths).associate { it.path to it.collectionId })
             val documents = result.evidenceDocuments
@@ -223,6 +230,23 @@ class StoryExternalKnowledgeService(
     ) {
         val visible = chapters.filter { anchor == null || it.ordinal <= anchor.ordinal }.map { it.docId }
         val future = chapters.filter { anchor != null && it.ordinal > anchor.ordinal }.map { it.docId }
+    }
+
+    private suspend fun resolveDocuments(documentIds: List<String>, folderIds: List<String>): Set<String> =
+        library.descendantDocuments(folderIds) + library.files(documentIds).filterNot { it.isDirectory }.map { it.uuid }
+
+    // 仅主持参考的设置优先于公开挂载，检索和提交前复验使用同一来源资格。
+    private suspend fun documentScope(config: StoryExternalKnowledgeConfig, mounts: List<Mount>): Pair<Set<String>, Set<String>> {
+        val future = mounts.flatMapTo(linkedSetOf()) { it.future }
+        val gmOnlyDocs = resolveDocuments(config.gmOnlyDocumentIds, config.gmOnlyFolderIds)
+        val visible = mounts.flatMapTo(linkedSetOf()) { it.visible }.apply {
+            addAll(resolveDocuments(config.documentIds, config.folderIds))
+            removeAll(future)
+            removeAll(gmOnlyDocs)
+        }
+        val backstageDocs = if (config.spoilerPolicy == StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA)
+            gmOnlyDocs + future else gmOnlyDocs
+        return visible to backstageDocs
     }
 
     private suspend fun resolve(collection: StoryLibraryCollection, mount: StoryExternalCollectionMount): Mount {
@@ -253,7 +277,7 @@ class StoryExternalKnowledgeService(
         estimate: (String) -> Int, backstage: Boolean, reservedBackstage: References? = null,
         candidatesOnly: Boolean = false,
     ): References {
-        if (budget <= 0 || query.isBlank()) return References(emptyList(), emptyList(), false)
+        if (budget <= 0 || query.isBlank() || docs.isEmpty()) return References(emptyList(), emptyList(), false)
         val reservedSnippets = reservedBackstage?.snippets.orEmpty()
         val reservedPaths = reservedBackstage?.paths.orEmpty()
         val suffix = referenceBlock(reservedSnippets, reservedPaths.map { it.path }, backstage = true).withReferenceSeparator()
@@ -287,7 +311,8 @@ class StoryExternalKnowledgeService(
         val paths = mutableListOf<SourcedPath>()
         if (config.graphEnabled && graphBudget > 0) {
             mounts.flatMap { mount ->
-                val scoped = (if (backstage) mount.future else mount.visible).filterTo(linkedSetOf()) { it in docs }
+                val scoped = (if (backstage) mount.chapters.map { it.docId } else mount.visible)
+                    .filterTo(linkedSetOf()) { it in docs }
                 if (scoped.isEmpty()) return@flatMap emptyList()
                 val asOf = if (mount.collection.kind != "work") null else if (backstage) scoped.last()
                     else mount.anchor?.docId?.takeIf { it in scoped } ?: scoped.last()
@@ -339,7 +364,6 @@ class StoryExternalKnowledgeService(
     private suspend fun <T> read(block: suspend () -> T): T = withContext(Dispatchers.IO) { db.runInDatabaseTransaction { block() } }
 }
 
-private fun StoryExternalKnowledgeConfig.isEmpty() = collections.isEmpty() && documentIds.isEmpty() && folderIds.isEmpty()
 private fun StoryExternalCollectionMount.hasCutoff() = cutoffDocId != null || cutoffOrdinal != null || orderFingerprint != null
 private fun String.completeCodePoint() = if (lastOrNull()?.isHighSurrogate() == true) dropLast(1) else this
 private fun FloatArray?.isNullOrEmpty() = this == null || isEmpty()

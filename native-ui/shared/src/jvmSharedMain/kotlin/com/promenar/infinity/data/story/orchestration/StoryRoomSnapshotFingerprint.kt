@@ -107,13 +107,13 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
             }
             add(null)
         }
-        val documents = config.documentIds.toSet()
-        val folders = config.folderIds.toSet()
+        val documents = (config.documentIds + config.gmOnlyDocumentIds).toSet()
+        val folders = (config.folderIds + config.gmOnlyFolderIds).toSet()
         val files = library.files(documents + folders).filter {
             if (it.isDirectory) it.uuid in folders else it.uuid in documents
         }.sortedBy { it.uuid }
         evidenceDocs += documents
-        evidenceDocs += library.descendantDocuments(config.folderIds)
+        evidenceDocs += library.descendantDocuments(folders)
         for (file in files) {
             add("挂载文件")
             add(file.uuid)

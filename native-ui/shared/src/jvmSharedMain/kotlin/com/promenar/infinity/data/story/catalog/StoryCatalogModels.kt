@@ -17,6 +17,12 @@ import kotlinx.serialization.json.*
 const val STORY_HOST_DISPLAY_NAME = "主持人"
 
 enum class StoryPerspective { DIRECTOR, PLAYER }
+@Serializable
+enum class StoryParticipationMode { ROLEPLAY, DIRECTOR }
+
+@Serializable
+enum class StoryNarrativeStyle { RPG_DIALOGUE, NOVEL_ENSEMBLE }
+
 enum class StoryActorKind { CHARACTER, GM }
 enum class StoryScheduling { MANUAL, ROUND_ROBIN, NATURAL, GM_LED }
 
@@ -113,6 +119,9 @@ data class StoryRoomConfig(
     val playerIntentPov: StoryIntentPov = StoryIntentPov.AUTO,
     val defaultInputMode: StoryPlayerInputMode = StoryPlayerInputMode.INTENT,
     val studio: StoryRoomStudioConfig = StoryRoomStudioConfig(),
+    val participationMode: StoryParticipationMode = StoryParticipationMode.ROLEPLAY,
+    val narrativeStyle: StoryNarrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE,
+    val sceneCastMap: Map<String, List<String>> = emptyMap(),
 ) {
     internal fun normalized() = copy(
         ragTopK = ragTopK.coerceIn(0, 20),
@@ -126,6 +135,9 @@ data class StoryRoomConfig(
         intentExpanderModelId = intentExpanderModelId?.trim()?.takeIf(String::isNotEmpty),
         playerIntentWordTarget = playerIntentWordTarget.coerceIn(0, 1000),
         studio = studio.normalized(),
+        sceneCastMap = sceneCastMap.filterKeys(String::isNotBlank)
+            .mapValues { (_, ids) -> ids.filter(String::isNotBlank).distinct() }
+            .filterValues { it.isNotEmpty() },
     )
 
     companion object {
@@ -279,6 +291,12 @@ internal fun StoryRoomEntity.playerSnapshot(): StoryPlayerSnapshot =
         it.copy(roomConfig = it.roomConfig.normalized())
     }
 
+fun StoryRoomEntity.participationMode(): StoryParticipationMode = playerSnapshot().roomConfig.participationMode
+
+fun StoryRoomEntity.isDirectorParticipation(): Boolean = participationMode() == StoryParticipationMode.DIRECTOR
+
+fun StoryRoomEntity.narrativeStyle(): StoryNarrativeStyle = playerSnapshot().roomConfig.narrativeStyle
+
 internal data class StoryParticipantProfile(
     val description: String,
     val personality: String,
@@ -307,7 +325,7 @@ internal fun StoryRoomEntity.playerProfile(): StoryPlayerProfile = playerSnapsho
 
 internal fun hasStartedStoryTurns(messages: List<MessageEntity>): Boolean =
     messages.any { !it.isManualStateAnchor() &&
-        (it.parentMessageId != null || it.storyAuthorKind in setOf("PLAYER", "CHARACTER", "GM")) }
+        (it.parentMessageId != null || it.storyAuthorKind in setOf("PLAYER", "DIRECTOR", "CHARACTER", "GM")) }
 
 /** 空正文、无定向受众的旁白子节点承载手动状态版本。 */
 internal fun MessageEntity.isManualStateAnchor(): Boolean =

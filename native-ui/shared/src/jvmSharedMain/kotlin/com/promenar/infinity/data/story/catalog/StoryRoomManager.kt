@@ -49,9 +49,11 @@ class StoryRoomManager(
         val roomConfig = requestedConfig.copy(externalKnowledge = externalKnowledgeService.validate(requestedConfig.externalKnowledge))
         val id = storyId()
         val now = clock()
-        val inline = draft.inlinePlayerPersona
+        val director = roomConfig.participationMode == StoryParticipationMode.DIRECTOR
+        val inline = draft.inlinePlayerPersona.takeUnless { director }
         catalog.validateAvatarPath(inline?.avatarPath)
         val player = when {
+            director -> null
             inline == null -> resolvePersona(draft.playerPersonaId)
             inline.saveToLibrary -> catalog.savePersona(PlayerPersonaEntity(
                 storyId(), inline.name, inline.avatarPath, inline.description, inline.secretNotes,
@@ -64,15 +66,17 @@ class StoryRoomManager(
         }
         validateCast(participants, draft.scheduling, draft.maxAutoReplies)
         val hostModel = roomConfig.hostModelId ?: participants.singleOrNull { it.kind == "GM" }?.modelId
-        val playerSnapshot = (inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) }
-            ?: player.toSnapshot()).copy(
+        val profile = if (director) StoryPlayerSnapshot(name = "", description = "", secretNotes = "")
+            else inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) } ?: player.toSnapshot()
+        val playerSnapshot = profile.copy(
             roomConfig = roomConfig.copy(hostModelId = hostModel),
             scenario = draft.scenario ?: StoryRoomScenario(),
         )
         val room = StoryRoomEntity(
             id, player?.id, inline?.avatarPath ?: player?.avatarPath,
             storySnapshotJson.encodeToString(playerSnapshot),
-            draft.perspective.name, spoilerLocked = draft.spoilerLocked,
+            if (director) StoryPerspective.DIRECTOR.name else draft.perspective.name,
+            spoilerLocked = !director && draft.spoilerLocked,
             schedulingMode = draft.scheduling.name, maxAutoReplies = draft.maxAutoReplies,
             allowBackstageActions = draft.allowBackstageActions, allowSelfStateWrite = draft.allowSelfStateWrite,
             createdAt = now, updatedAt = now,
@@ -126,8 +130,18 @@ class StoryRoomManager(
         val id = storyId()
         val cast = openingCast(sourceSessionId, opening.id).filterNot { it.snapshot().retired }
         val seatIds = cast.associate { it.id to storyId() }
+        val sourceScenes = db.storySceneAssetDao().listRoomScenes(sourceSessionId)
+        val sceneBindingIdMap = sourceScenes.associate { it.id to storyId() }
         val anchorId = storyId()
-        val player = source.playerSnapshot().copy(stateFieldNarrowing = null)
+        val sourcePlayer = source.playerSnapshot()
+        val characterIds = cast.filter { it.kind == "CHARACTER" }.mapTo(hashSetOf()) { it.id }
+        val sceneCastMap = sourcePlayer.roomConfig.sceneCastMap.mapNotNull { (sceneId, participantIds) ->
+            val scene = sceneBindingIdMap[sceneId] ?: return@mapNotNull null
+            val participants = participantIds.filter { it in characterIds }.mapNotNull(seatIds::get).distinct()
+            if (participants.isEmpty()) null else scene to participants
+        }.toMap()
+        val player = sourcePlayer.copy(stateFieldNarrowing = null,
+            roomConfig = sourcePlayer.roomConfig.copy(sceneCastMap = sceneCastMap))
         val draft = source.copy(
             sessionId = id, playerSnapshotJson = storySnapshotJson.encodeToString(player),
             spoilerLocked = false, concludedAt = null, unlockedAt = null,
@@ -148,18 +162,12 @@ class StoryRoomManager(
                 entryAclMapJson = remapSeatReferences(storySnapshotJson.parseToJsonElement(binding.entryAclMapJson), seatIds).toString(),
                 createdAt = now, updatedAt = now))
         }
-        val sceneBindingIdMap = mutableMapOf<String, String>()
-        db.storySceneAssetDao().listRoomScenes(sourceSessionId).forEach { scene ->
-            val newSceneId = storyId()
-            sceneBindingIdMap[scene.id] = newSceneId
+        sourceScenes.forEach { scene ->
             db.storySceneAssetDao().insertRoomScene(
-                scene.copy(id = newSceneId, sessionId = id, createdAt = now, updatedAt = now),
+                scene.copy(id = sceneBindingIdMap.getValue(scene.id), sessionId = id, createdAt = now, updatedAt = now),
             )
         }
         val clonedActiveSceneId = source.activeSceneBindingId?.let(sceneBindingIdMap::get)
-        if (clonedActiveSceneId != null) {
-            rooms.updateActiveSceneBindingId(id, clonedActiveSceneId, now)
-        }
         val anchor = MessageEntity(anchorId, id, opening.role, opening.content, status = "completed",
             images = opening.images, userImages = opening.userImages, createdAt = now, storyAuthorKind = "NARRATOR")
         rooms.insertMessage(anchor)
@@ -182,7 +190,8 @@ class StoryRoomManager(
                     visibleToJson = relation.visibleToJson?.let { remapSeatReferences(storySnapshotJson.parseToJsonElement(it), seatIds).toString() },
                     payloadJson = remapSeatReferences(storySnapshotJson.encodeToJsonElement(copied), seatIds).toString(), createdAt = now))
             }
-        draft.copy(activeHeadMessageId = anchorId, headRevision = 1).also { check(rooms.updateRoom(it) == 1) }
+        draft.copy(activeHeadMessageId = anchorId, headRevision = 1, activeSceneBindingId = clonedActiveSceneId)
+            .also { check(rooms.updateRoom(it) == 1) }
     }.also { if (rooms.getLorebookBindings(it.sessionId).isNotEmpty()) catalog.loreIndex?.ensureIndexed(it.sessionId) }
 
     suspend fun resetRoomToDraft(sessionId: String, allowWhenSpoilerLocked: Boolean = false): StoryRoomEntity {
@@ -241,6 +250,24 @@ class StoryRoomManager(
     suspend fun getCast(sessionId: String): List<SessionParticipantEntity> =
         rooms.getParticipants(sessionId).filterNot { it.snapshot().retired }
 
+    suspend fun updateSceneCast(sessionId: String, sceneBindingId: String, participantIds: List<String>): StoryRoomEntity =
+        db.runInDatabaseTransaction {
+            val room = requireRoom(sessionId)
+            require(db.storySceneAssetDao().getRoomScene(sceneBindingId)?.sessionId == sessionId) {
+                "场景未绑定到当前房间"
+            }
+            val characters = getCast(sessionId).filter { it.kind == "CHARACTER" }.mapTo(hashSetOf()) { it.id }
+            require(participantIds.all { it in characters }) { "场景关联演员须为当前房间未移除的角色席位" }
+            val snapshot = room.playerSnapshot()
+            val config = snapshot.roomConfig
+            val castMap = if (participantIds.isEmpty()) config.sceneCastMap - sceneBindingId
+                else config.sceneCastMap + (sceneBindingId to participantIds.distinct())
+            savePolicyChange(room.withConfig(snapshot, config.copy(sceneCastMap = castMap)), clock())
+        }
+
+    suspend fun setActiveScene(sessionId: String, bindingId: String?, syncCast: Boolean = true): StoryRoomEntity =
+        catalog.setActiveRoomScene(sessionId, bindingId, syncCast)
+
     suspend fun addParticipant(sessionId: String, actor: StoryParticipantDraft): SessionParticipantEntity = db.runInDatabaseTransaction {
         val room = requireRoom(sessionId)
         val snapshot = room.playerSnapshot()
@@ -251,7 +278,7 @@ class StoryRoomManager(
             .withHostModel(config.hostModelId)
         validateCast(all.filterNot { it.snapshot().retired } + newActor, room.scheduling(), room.maxAutoReplies)
         rooms.saveParticipant(newActor)
-        refreshDraftOpeningPresence(room)
+        catalog.refreshDraftOpeningPresence(room)
         val updated = if (newActor.kind == "GM" && newActor.modelId != config.hostModelId) {
             room.withConfig(snapshot, config.copy(hostModelId = newActor.modelId))
         } else room
@@ -522,7 +549,7 @@ class StoryRoomManager(
         val now = clock()
         val updated = if (next == old) old else next.copy(updatedAt = now).also { rooms.saveParticipant(it) }
         if (old.presence != updated.presence || old.snapshot().retired != updated.snapshot().retired) {
-            refreshDraftOpeningPresence(room)
+            catalog.refreshDraftOpeningPresence(room)
         }
         savePolicyChange(updatedRoom, now)
         updated
@@ -543,25 +570,10 @@ class StoryRoomManager(
         } else if (artifacts.getTurnCommit(sessionId, anchor.id) == null) {
             artifacts.insertTurnCommit(StoryTurnCommitEntity(anchor.id, sessionId, createdAt = now))
         }
-        refreshOpeningPresence(updated)
+        catalog.refreshOpeningPresence(updated)
         if (text == anchor.content) return@runInDatabaseTransaction room
         check(rooms.updateSessionSummary(sessionId, text.takeIf(String::isNotBlank), now) == 1)
         savePolicyChange(room.copy(headRevision = Math.addExact(room.headRevision, 1)), now)
-    }
-
-    private suspend fun refreshDraftOpeningPresence(room: StoryRoomEntity) {
-        val anchor = rooms.getMessages(room.sessionId).filterNot { it.isManualStateAnchor() }.singleOrNull() ?: return
-        if (anchor.parentMessageId == null &&
-            anchor.storyAuthorKind == "NARRATOR" && anchor.content.isNotBlank()) refreshOpeningPresence(anchor)
-    }
-
-    private suspend fun refreshOpeningPresence(anchor: MessageEntity) {
-        val sessionId = anchor.sessionId
-        artifacts.getWindowArtifacts(sessionId, "PRESENCE_SNAPSHOT", listOf(anchor.id))
-            .forEach { artifacts.deleteArtifact(sessionId, it.id) }
-        if (anchor.content.isNotBlank()) {
-            artifacts.insertArtifact(anchor.presenceSnapshot(getCast(sessionId).filter { it.presence == "PRESENT" }))
-        }
     }
 
     internal suspend fun updateDraftInitialState(sessionId: String, draft: StoryInitialStateDraft): StoryRoomEntity =
@@ -718,6 +730,7 @@ class StoryRoomManager(
 
     suspend fun switchRoomPlayerPersona(sessionId: String, personaId: String?): StoryRoomEntity = catalog.changePortraitReferences {
         val room = requireRoom(sessionId)
+        require(!room.isDirectorParticipation()) { "导演模式不绑定玩家人设" }
         val persona = resolvePersona(personaId)
         val old = room.playerSnapshot()
         val profile = persona.toSnapshot()
@@ -740,6 +753,7 @@ class StoryRoomManager(
     ): StoryRoomEntity = catalog.changePortraitReferences {
         require(name.isNotBlank()) { "玩家人设名称不能为空" }
         val room = requireRoom(sessionId)
+        require(!room.isDirectorParticipation()) { "导演模式不使用玩家人设" }
         val old = room.playerSnapshot()
         val snapshot = old.copy(name = name, description = description, secretNotes = secretNotes ?: old.secretNotes)
         if (writeBackToLibrary) {
@@ -795,18 +809,32 @@ class StoryRoomManager(
         playerIntentWordTarget: Int? = null,
         playerIntentPov: StoryIntentPov? = null,
         defaultInputMode: StoryPlayerInputMode? = null,
+        participationMode: StoryParticipationMode? = null,
+        narrativeStyle: StoryNarrativeStyle? = null,
     ): StoryRoomEntity {
         val nested = db.isInPlatformDatabaseTransaction()
         val (room, ragChanged, changed) = try {
-            db.runInDatabaseTransaction {
+            val update: suspend () -> Triple<StoryRoomEntity, Boolean, Boolean> = {
                 val room = requireRoom(sessionId)
                 val snapshot = room.playerSnapshot()
                 val old = snapshot.roomConfig
-                val external = if (externalKnowledge == null || externalKnowledge == old.externalKnowledge) old.externalKnowledge else {
+                val modeChanged = participationMode != null && participationMode != old.participationMode
+                if (modeChanged) {
+                    require(room.concludedAt == null && !hasStartedStoryTurns(rooms.getMessages(sessionId))) {
+                        "房间已开演或结束，不能更改参与模式"
+                    }
+                }
+                // 玩家侧配置投影不含仅主持参考，编辑公开挂载时保留这两组原始引用。
+                val directorParticipation = (participationMode ?: old.participationMode) == StoryParticipationMode.DIRECTOR
+                val requestedExternal = if (externalKnowledge != null && !isDirectorView && !directorParticipation) externalKnowledge.copy(
+                    gmOnlyDocumentIds = old.externalKnowledge.gmOnlyDocumentIds,
+                    gmOnlyFolderIds = old.externalKnowledge.gmOnlyFolderIds,
+                ) else externalKnowledge
+                val external = if (requestedExternal == null || requestedExternal == old.externalKnowledge) old.externalKnowledge else {
                     require(room.canChangeExternalKnowledge(isDirectorView)) {
                         "防剧透锁定时玩家不能修改外部资料挂载"
                     }
-                    externalKnowledgeService.validate(externalKnowledge, old.externalKnowledge)
+                    externalKnowledgeService.validate(requestedExternal, old.externalKnowledge)
                 }
                 val config = old.copy(
                     contextBudgetPreset = budgetPreset ?: old.contextBudgetPreset,
@@ -826,6 +854,8 @@ class StoryRoomManager(
                     playerIntentWordTarget = playerIntentWordTarget ?: old.playerIntentWordTarget,
                     playerIntentPov = playerIntentPov ?: old.playerIntentPov,
                     defaultInputMode = defaultInputMode ?: old.defaultInputMode,
+                    participationMode = participationMode ?: old.participationMode,
+                    narrativeStyle = narrativeStyle ?: old.narrativeStyle,
                 ).normalized()
                 val now = clock()
                 val changedHosts = if (clearHostModel || hostModelId != null) {
@@ -833,10 +863,22 @@ class StoryRoomManager(
                 } else emptyList()
                 changedHosts.forEach { rooms.saveParticipant(it.copy(modelId = config.hostModelId, updatedAt = now)) }
                 if (config == old && changedHosts.isEmpty()) Triple(room, false, false) else {
-                    val updated = savePolicyChange(room.withConfig(snapshot, config), now)
+                    val configured = if (modeChanged && config.participationMode == StoryParticipationMode.DIRECTOR) {
+                        catalog.releaseAvatar(room.playerAvatarPath)
+                        room.copy(sourcePlayerPersonaId = null, playerAvatarPath = null,
+                            perspectiveMode = StoryPerspective.DIRECTOR.name, spoilerLocked = false, unlockedAt = null)
+                            .withConfig(snapshot.copy(name = "", description = "", secretNotes = ""), config)
+                    } else {
+                        val profile = if (modeChanged && snapshot.name.isBlank()) snapshot.copy(name = StoryPlayerSnapshot().name)
+                            else snapshot
+                        room.withConfig(profile, config)
+                    }
+                    val updated = savePolicyChange(configured, now)
                     Triple(updated, (config.ragEnabled && config.ragTopK > 0) != (old.ragEnabled && old.ragTopK > 0), true)
                 }
             }
+            if (participationMode == StoryParticipationMode.DIRECTOR) catalog.changePortraitReferences { update() }
+            else db.runInDatabaseTransaction { update() }
         } catch (failure: Exception) {
             if (!nested) recordMessageOperation(sessionId, "UPDATE_ROOM_CONFIG", operationFailure(failure), null)
             throw failure
@@ -877,11 +919,15 @@ class StoryRoomManager(
     }
 
     suspend fun setPerspective(sessionId: String, perspective: StoryPerspective): StoryRoomEntity = changeRoom(sessionId) {
+        require(!it.isDirectorParticipation() || perspective != StoryPerspective.PLAYER) {
+            "导演模式固定为全局导演视角，不支持切换为玩家视角"
+        }
         require(perspective != StoryPerspective.DIRECTOR || it.allowsDirector()) { "导演模式处于锁定状态" }
         it.copy(perspectiveMode = perspective.name)
     }
 
     suspend fun setSpoilerLock(sessionId: String, locked: Boolean): StoryRoomEntity = changeRoom(sessionId) {
+        require(!locked || !it.isDirectorParticipation()) { "导演模式不支持防剧透锁定" }
         require(locked || it.allowsDirector()) { "请先显式解锁房间" }
         it.copy(
             spoilerLocked = locked,

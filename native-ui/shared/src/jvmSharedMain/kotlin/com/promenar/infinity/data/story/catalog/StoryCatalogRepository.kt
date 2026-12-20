@@ -5,8 +5,10 @@ import com.promenar.infinity.data.local.db.isInPlatformDatabaseTransaction
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.interop.*
 import com.promenar.infinity.data.story.lore.*
+import com.promenar.infinity.data.story.orchestration.presenceSnapshot
 import com.promenar.infinity.data.story.storage.*
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
@@ -612,7 +614,14 @@ class StoryCatalogRepository(
         val count = scenes.deleteRoomScene(binding.id)
         val active = if (room.activeSceneBindingId == bindingId) scenes.listRoomScenes(sessionId).firstOrNull()?.id
             else room.activeSceneBindingId
-        check(rooms.updateRoom(room.withPolicyChange(clock()).copy(activeSceneBindingId = active)) == 1)
+        val player = room.playerSnapshot()
+        val config = player.roomConfig
+        val snapshotJson = if (bindingId in config.sceneCastMap) storySnapshotJson.encodeToString(
+            player.copy(roomConfig = config.copy(sceneCastMap = config.sceneCastMap - bindingId)),
+        ) else room.playerSnapshotJson
+        check(rooms.updateRoom(room.withPolicyChange(clock()).copy(
+            activeSceneBindingId = active, playerSnapshotJson = snapshotJson,
+        )) == 1)
         count
     }
 
@@ -643,10 +652,51 @@ class StoryCatalogRepository(
             }
         }
 
-    suspend fun setActiveRoomScene(sessionId: String, bindingId: String?): StoryRoomEntity = db.runInDatabaseTransaction {
+    suspend fun setActiveRoomScene(
+        sessionId: String, bindingId: String?, syncCast: Boolean = true,
+    ): StoryRoomEntity = db.runInDatabaseTransaction {
         val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
         if (bindingId != null) requireRoomScene(sessionId, bindingId)
-        room.copy(activeSceneBindingId = bindingId).withPolicyChange(clock()).also { check(rooms.updateRoom(it) == 1) }
+        val now = clock()
+        val updatedRoom = room.copy(activeSceneBindingId = bindingId).withPolicyChange(now)
+        val assigned = if (bindingId != null && syncCast)
+            room.playerSnapshot().roomConfig.sceneCastMap[bindingId].orEmpty().toSet() else emptySet()
+        if (assigned.isNotEmpty()) {
+            val characters = rooms.getParticipants(sessionId).filter { it.kind == "CHARACTER" && !it.snapshot().retired }
+            if (characters.any { it.id in assigned }) {
+                for (seat in characters) {
+                    val present = seat.id in assigned
+                    // 场景同步与手动在场设置一样对全房生效，旧分支事件不再覆盖当前演员组。
+                    val snapshot = seat.snapshot().copy(
+                        absenceNote = "", absenceUpdatedBy = if (present) null else "SCENE_SYNC",
+                        presenceRevision = updatedRoom.policyRevision, presenceBaseline = null, presenceNoteArtifactId = null,
+                    )
+                    rooms.saveParticipant(seat.copy(
+                        presence = if (present) "PRESENT" else "ABSENT",
+                        characterSnapshotJson = storySnapshotJson.encodeToString(snapshot), updatedAt = now,
+                    ))
+                }
+                refreshDraftOpeningPresence(room)
+            }
+        }
+        updatedRoom.also { check(rooms.updateRoom(it) == 1) }
+    }
+
+    internal suspend fun refreshDraftOpeningPresence(room: StoryRoomEntity) {
+        val anchor = rooms.getMessages(room.sessionId).filterNot { it.isManualStateAnchor() }.singleOrNull() ?: return
+        if (anchor.parentMessageId == null &&
+            anchor.storyAuthorKind == "NARRATOR" && anchor.content.isNotBlank()) refreshOpeningPresence(anchor)
+    }
+
+    internal suspend fun refreshOpeningPresence(anchor: MessageEntity) {
+        val sessionId = anchor.sessionId
+        val artifacts = db.storyArtifactDao()
+        artifacts.getWindowArtifacts(sessionId, "PRESENCE_SNAPSHOT", listOf(anchor.id))
+            .forEach { artifacts.deleteArtifact(sessionId, it.id) }
+        if (anchor.content.isNotBlank()) {
+            artifacts.insertArtifact(anchor.presenceSnapshot(rooms.getParticipants(sessionId)
+                .filter { it.presence == "PRESENT" && !it.snapshot().retired }))
+        }
     }
 
     suspend fun promoteFileToRoomScene(

@@ -23,10 +23,19 @@ data class StoryExternalKnowledgeConfig(
     val documentIds: List<String> = emptyList(),
     val folderIds: List<String> = emptyList(),
     val spoilerPolicy: StoryCanonSpoilerPolicy = StoryCanonSpoilerPolicy.STRICT_CUTOFF,
+    val gmOnlyDocumentIds: List<String> = emptyList(),
+    val gmOnlyFolderIds: List<String> = emptyList(),
 ) {
+    fun totalMountCount(): Int = collections.distinctBy { it.collectionId }.size +
+        (documentIds + gmOnlyDocumentIds).toSet().size + (folderIds + gmOnlyFolderIds).toSet().size
+
+    internal fun isEmpty(): Boolean = collections.isEmpty() && documentIds.isEmpty() && folderIds.isEmpty() &&
+        gmOnlyDocumentIds.isEmpty() && gmOnlyFolderIds.isEmpty()
+
     internal fun forViewer(director: Boolean, spoilerLocked: Boolean): StoryExternalKnowledgeConfig =
         if (!director && spoilerLocked) StoryExternalKnowledgeConfig(enabled, graphEnabled)
-        else if (!director) copy(spoilerPolicy = StoryCanonSpoilerPolicy.STRICT_CUTOFF)
+        else if (!director) copy(spoilerPolicy = StoryCanonSpoilerPolicy.STRICT_CUTOFF,
+            gmOnlyDocumentIds = emptyList(), gmOnlyFolderIds = emptyList())
         else this
 }
 
