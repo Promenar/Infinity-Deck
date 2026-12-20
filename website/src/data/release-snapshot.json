@@ -1,20 +1,20 @@
 {
-  "tag": "v0.133.4-beta",
-  "version": "0.133.4-beta",
-  "publishedAt": "2026-12-18T17:17:26Z",
-  "pageUrl": "https://github.com/Promenar/Infinity-Deck/releases/tag/v0.133.4-beta",
+  "tag": "v0.139.0-beta",
+  "version": "0.139.0-beta",
+  "publishedAt": "2026-12-20T04:08:18Z",
+  "pageUrl": "https://github.com/Promenar/Infinity-Deck/releases/tag/v0.139.0-beta",
   "apk": {
-    "name": "infinity-v0.133.4-beta.apk",
-    "size": 155390628,
-    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.133.4-beta/infinity-v0.133.4-beta.apk"
+    "name": "infinity-v0.139.0-beta.apk",
+    "size": 156892495,
+    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.139.0-beta/infinity-v0.139.0-beta.apk"
   },
-  "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.133.4-beta/infinity-v0.133.4-beta.apk.sha256",
-  "sha256": "03de48cc6ea21f8f03cea5a7688f724a74477c722e7f10bc015a1a6d347ea440",
+  "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.139.0-beta/infinity-v0.139.0-beta.apk.sha256",
+  "sha256": "b9d4cc908ce2f91daa1075278f5b750219bedc951b4221dbd7e72847706f5ca0",
   "macos": {
-    "name": "infinity-v0.133.4-beta-macos-arm64.dmg",
-    "size": 237203720,
-    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.133.4-beta/infinity-v0.133.4-beta-macos-arm64.dmg",
-    "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.133.4-beta/infinity-v0.133.4-beta-macos-arm64.dmg.sha256",
-    "sha256": "bcefcba844724449976394712f94acaf4c6881027fd8bd489741b11f28e6a24f"
+    "name": "infinity-v0.139.0-beta-macos-arm64.dmg",
+    "size": 242037868,
+    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.139.0-beta/infinity-v0.139.0-beta-macos-arm64.dmg",
+    "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.139.0-beta/infinity-v0.139.0-beta-macos-arm64.dmg.sha256",
+    "sha256": "7d4dd003b6e814ae3315076976c9077af37007ae05fc9f3963045ab328401495"
   }
 }

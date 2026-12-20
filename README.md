@@ -14,18 +14,18 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 
 ---
 
-> 当前源码版本：`v0.139.0-beta`（Android `391` · macOS `1.139.0`；最新公开发行版：`v0.133.4-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本与最新公开发行版：`v0.139.0-beta`（Android `391` · macOS `1.139.0`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
 
 ## 核心能力
 
 Infinity Deck 把模型调度、真实执行环境、多模态创作与个人知识库放进同一套跨端工作台：手机单手随手记与听写，折叠屏展开或回到 Mac 桌面无缝进入三栏工作台继续把复杂任务做完。
 
-- **Android 与 macOS 同源共享，局域网实时同步**：手机、折叠屏与 Apple Silicon Mac 共享会话、剧场、资料与设置；同局域网自动发现设备并免重启增量同步，支持 6 位核对码配对、扫码迁移与绕开代理直连。
+- **Android 与 macOS 同源共享，局域网实时同步**：手机、折叠屏与 Apple Silicon Mac 共享会话、剧场、资料、录音记录与设置；同局域网自动发现设备并免重启增量同步，支持 6 位核对码配对、扫码迁移与绕开代理直连；桌面端支持主题化右键菜单（划词引用与粘贴图文）、跨应用拖放与居中设置布局。
 - **多步智能体与真实本地执行**：支持多步计划、子代理并行、分支会话、Git 检视器、交互画布与统一任务面板；Android 侧载版内置免 Root Alpine Linux 与受控浏览器，macOS 原生接入桌面沙箱与宿主机终端。
 - **多角色跑团与互动叙事「剧场」**：独立管理房间、角色与世界书，支持戏外主持人、旁白与角色多方同步行动、立绘与情绪差分、物品栏、事件时钟、自动微规则、命名章节存档软回滚及双向关系矩阵。
 - **影视短片制作面板**：覆盖剧本、角色/场景/道具/声音资产库、分镜、多候选出片与剪辑连播，可串联云端视频模型或家中 ComfyUI 算力。
-- **离线录音听写与混合知识库**：全程离线流式听写、说话人分段与本地声纹库、倍速回听与 M4A 音频归档；内置中文自动同音纠偏，支持粘贴、文档、资料库、知识图谱实体、桌面拖放与 Android 外部分享一键导入热词；「资料」页融合全文检索、向量语义、知识图谱与透明主动记忆。
-- **本地优先、自带密钥（BYOK）与开源合规**：直连你选择的云端模型、OpenRouter OAuth、自托管端点或端侧本地模型，无官方中转账号；凭据由系统安全存储加密托管，支持加密备份、内置 Tailscale 与多协议代理，代码以 GPL-3.0 开源。
+- **离线录音听写与混合知识库**：全程离线流式听写、说话人分段与本地声纹库、自然段归并、波形交互式逐字稿预览、倍速回听及局域网实时同步与备份；内置中文自动同音纠偏，支持粘贴、文档、资料库、知识图谱实体、桌面拖放与 Android 外部分享一键导入热词；「资料」页融合全文检索、向量语义、知识图谱与透明主动记忆。
+- **本地优先、自带密钥（BYOK）与双端原生端侧多模态推理**：直连云端模型、OpenRouter OAuth、自托管端点或本机 GGUF 模型（Android NEON + macOS Apple Silicon Metal GPU）；内置热更新推荐本地模型清单、视觉编码器一键配套/补装、离线识图与多轮带图滑动窗口淘汰，支持按设备独立的空闲自动卸载；凭据由系统安全存储加密托管，支持加密备份、内置 Tailscale 与多协议代理，代码以 GPL-3.0 开源。
 
 ---
 
@@ -87,17 +87,17 @@ Infinity Deck 把模型调度、真实执行环境、多模态创作与个人知
 
 ## 快速安装
 
-- **Android**：要求 Android 12 及以上（推荐 `arm64-v8a`），前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载侧载版 `infinity-v0.133.4-beta.apk` 与 `.sha256` 文件并核对摘要：
+- **Android**：要求 Android 12 及以上（推荐 `arm64-v8a`），前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载侧载版 `infinity-v0.139.0-beta.apk` 与 `.sha256` 文件并核对摘要：
 
 ```bash
-sha256sum infinity-v0.133.4-beta.apk
+sha256sum infinity-v0.139.0-beta.apk
 ```
 
-- **macOS（Apple Silicon）**：要求 macOS 13+，前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载 `infinity-v0.133.4-beta-macos-arm64.dmg`（或按 [macOS 桌面构建指南](docs/guide/development.md#macos-桌面构建) 从源码打包），打开镜像并将 `Infinity Deck.app` 拖入「应用程序」：
+- **macOS（Apple Silicon）**：要求 macOS 13+，前往 [GitHub Releases](https://github.com/Promenar/Infinity-Deck/releases/latest) 下载 `infinity-v0.139.0-beta-macos-arm64.dmg`（或按 [macOS 桌面构建指南](docs/guide/development.md#macos-桌面构建) 从源码打包），打开镜像并将 `Infinity Deck.app` 拖入「应用程序」：
 
 ```bash
 # 核对镜像校验值
-shasum -a 256 infinity-v0.133.4-beta-macos-arm64.dmg
+shasum -a 256 infinity-v0.139.0-beta-macos-arm64.dmg
 
 # 因开源项目未购置付费 Apple 开发者公证，首次打开若提示「已损坏」或「无法验证开发者」，
 # 仅清除本应用的下载隔离标记即可（无需 sudo，不关闭系统级 Gatekeeper）：
